@@ -148,3 +148,23 @@ def test_deliver_at_prompt_checks_the_agent_started_working(monkeypatch, tmp_pat
     state["status"] = "done"
     after = agents.deliver("cc-platform", "Again")["after"]
     assert after["stuck"] is True and after["status"] == "done"
+
+
+def test_read_uses_visible_screen_when_blocked_and_strips_panel(monkeypatch, capsys):
+    import argparse
+
+    from coordinator import cli
+    from test_screen import QUESTION, SIDE_PANEL, beside_panel
+
+    state = {"status": "blocked"}
+    monkeypatch.setattr(agents, "status", lambda target: state["status"])
+    monkeypatch.setattr(herdr, "visible", lambda target: beside_panel(QUESTION))
+    monkeypatch.setattr(herdr, "read", lambda target, n: SIDE_PANEL)
+    cli.cmd_read(argparse.Namespace(agent="cc-platform", lines=80, visible=False))
+    shown = capsys.readouterr().out
+    assert "Do you prefer red or blue?" in shown and "/trip" not in shown
+    state["status"] = "working"
+    cli.cmd_read(argparse.Namespace(agent="cc-platform", lines=80, visible=False))
+    assert "I've hit two platform gaps" in (shown := capsys.readouterr().out) and "/trip" not in shown
+    cli.cmd_read(argparse.Namespace(agent="cc-platform", lines=80, visible=True))
+    assert "Do you prefer red or blue?" in capsys.readouterr().out

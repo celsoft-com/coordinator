@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 
 OPTION = re.compile(r"^\s*(❯)?\s*(?:(\d+)\.\s+)?(\S.*?)\s*(✔)?\s*$")
 RULE = re.compile(r"^[─╌]{10,}")
@@ -6,8 +7,20 @@ TAB = re.compile(r"([☐☒])\s+(.+?)(?=\s{2,}|$)")
 UNSAFE = ("always", "don't ask", "switch to", "and allow")
 
 
+def strip_panel(text: str) -> str:
+    # A side panel (a diff, say) sits right of a │ border in one column on most rows; drop it so it never leaks into questions or options.
+    rows = text.splitlines()
+    borders = Counter(i for row in rows for i, ch in enumerate(row) if ch == "│" and i >= 20)
+    if not borders:
+        return text
+    col, count = borders.most_common(1)[0]
+    if count < max(5, sum(1 for row in rows if row.strip()) // 2):
+        return text
+    return "\n".join(row[:col].rstrip() if len(row) > col and row[col] == "│" else row for row in rows)
+
+
 def lines(text: str) -> list[str]:
-    return [line.rstrip() for line in text.splitlines() if line.strip()]
+    return [line.rstrip() for line in strip_panel(text).splitlines() if line.strip()]
 
 
 def _options(rows: list[str], numbered: bool) -> list[dict]:

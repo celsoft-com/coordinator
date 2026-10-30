@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, issues, system, watch, web
+from coordinator import agents, gate, herdr, issues, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline
 
 WORKTREE_ADD = Path(
@@ -274,7 +274,9 @@ def cmd_choose(args):
 
 
 def cmd_read(args):
-    out(herdr.read(args.agent, args.lines))
+    # Herdr refuses a scrollback read while an agent is blocked; only its visible screen can be read then.
+    visible = args.visible or agents.status(args.agent) == "blocked"
+    out(screen.strip_panel(herdr.visible(args.agent) if visible else herdr.read(args.agent, args.lines)))
 
 
 def cmd_keys(args):
@@ -531,6 +533,7 @@ def main():
     s = add("read", cmd_read, "raw recent output of an agent; last resort when brief is not enough")
     s.add_argument("agent")
     s.add_argument("--lines", type=int, default=80)
+    s.add_argument("--visible", action="store_true", help="read the visible screen; automatic when the agent is blocked")
 
     s = add("keys", cmd_keys, "raw keys to an agent's UI; last resort when approve/choose do not fit")
     s.add_argument("agent")

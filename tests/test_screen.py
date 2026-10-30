@@ -235,3 +235,51 @@ def test_review_screen_is_its_own_dialog():
     assert [o["label"] for o in d["options"]] == ["Submit answers", "Cancel"]
     assert keys_to(d, d["options"][0]) == ["enter"]
     assert d["current"] is None
+
+
+SIDE_PANEL = (__import__("pathlib").Path(__file__).parent / "screens" / "side_panel.txt").read_text()
+
+
+# Diff rows seen in the same agent's side panel moments before the capture above.
+DIFF_PANEL = """\
+│ 26 -  "Organization is a folder tree and nothing more. A path is a bundle an
+│    -d holds everything at or under it: /trip " +
+│ 27 -  "holds /trip/items, /trip/images/photo.jpg and /trip/day1/items alike,
+│    - and /trip/day1 holds that last one too. " +
+│ 28 -  "Pages, collections and assets are all just resources at paths. None o
+│    -f them owns or belongs to another, there " +
+│ 29 -  "is no owner and no owning page, and nothing is ever unfiled or ungrou
+│    -ped: a resource's own path already says " +
+│ 30 -  "which bundles hold it, so publishing a page at /trip changes nothing
+│    -about what is under /trip. Matching is on " +
+│ 31 -  "whole path segments, so /photos does not hold /photos-archive/lessons
+│    -. One exception: / is not a bundle, " +
+│ 32 -  "because it would hold the entire site. A resource may still sit at /.
+│    - What a browser gets at / is the page " +
+│ 33 -  "stored at /root, or the site contents, a generated list of every publ
+│    -ic page, until one is published there. " +
+│
+""".splitlines()
+
+
+def beside_panel(dialog_text: str) -> str:
+    return "\n".join(left.ljust(98) + right for left, right in zip(dialog_text.splitlines(), DIFF_PANEL)) + "\n"
+
+
+def test_side_panel_never_leaks_into_question_or_options():
+    from coordinator.screen import strip_panel
+
+    d = dialog(beside_panel(QUESTION))
+    assert d["question"] == "Do you prefer red or blue?"
+    assert [o["label"] for o in d["options"]] == ["Red", "Blue", "Type something."]
+    review = dialog(beside_panel(REVIEW))
+    assert review["answers"][0] == {"question": "Push the fix-redirect branch to origin now?", "answer": "Yes, push it"}
+    assert [o["label"] for o in review["options"]] == ["Submit answers", "Cancel"]
+    assert "│" not in strip_panel(SIDE_PANEL).replace("─", "")
+    assert strip_panel(QUESTION) == QUESTION and strip_panel(TRUST) == TRUST
+
+
+def test_side_panel_capture_reads_only_the_agent_side():
+    said = last_message(SIDE_PANEL, 20000)
+    assert said.startswith("⏺ I've hit two platform gaps")
+    assert "/trip" not in said and "import" not in said

@@ -1,0 +1,54 @@
+                                                                                                  │                                                                            ✕
+                                                                                                  │1 file changed                                              source: Current ▾
+⏺ I've hit two platform gaps in the collection endpoints; I'm recording them, then I'll ask how   │1 test/generated (show)
+  you want the first one handled.                                                                 │
+                                                                                                  │
+  Made 1 scratchpad edit +3 -1                                                                    │
+                                                                                                  │
+⏺ User answered Claude's questions:                                                               │
+  ⎿  · count_items and match_names take a filter of field=value. Over GET, a number like          │
+     filter[stars]=4 arrives as the string "4" and matches nothing; the skill gives no way to type│
+     a GET value, but says reads should be GET so read-only tokens reach them. How should I       │
+     handle it? → Wait for platform                                                               │
+                                                                                                  │
+  Ran 2 shell commands                                                                            │
+                                                                                                  │
+⏺ I've stopped for a platform fix. A GET can't carry a typed value, so count_items and match_names│
+  filters on numbers match nothing.                                                               │
+                                                                                                  │
+  Gap: GET loses value types the schema leaves open                                               │
+  - What the skill says: strings from a URL are converted to the schema's types, and reads should │
+    be GET so read-only tokens can reach them.                                                    │
+  - What pages needs: a filter whose values may be a string, number, boolean or null, as in       │
+    filter: {stars: 4}.                                                                           │
+  - What happens: filter[stars]=4 arrives as the string "4", so it never matches a stored number  │
+    and count_items returns 0.                                                                    │
+  - Fix proposal: a documented way to send a JSON-typed value in a GET, or conversion that tries  │                   Only tests and generated files changed
+    number, boolean and null before string for a union that allows them.                          │   Tests and generated files are hidden · click "show" above to view them
+                                                                                                  │
+  Gap found alongside, not blocking                                                               │
+  - Refusals lose their message in the client: a refused t.as(user).call(...) throws an error     │
+    whose message is just "Bad Request" and which carries only status.                            │
+  - Where the message is: the HTTP body has the real reason, for example "No collection exists at │
+    /drinks. Create it before constraining it."                                                   │
+  - Effect: tests can't check what a refusal says, and any app using the generated client would   │
+    show its users only the status text.                                                          │
+  - Fix proposal: have the client's error carry the body's message.                               │
+                                                                                                  │
+  Done since 0.34.2                                                                               │
+                                                                                                  │
+  - 51f8a4d: the upgrade to 0.34.2. No Postgres servers are left running after tests now.         │
+  - 7c561b0: the collection endpoints, with the shared helpers moved to shared.ts                 │
+    (src/endpoints/shared.ts).                                                                    │
+  - Two of my own bugs fixed in it:                                                               │
+    - Paths: collection paths now drop a trailing .json.                                          │
+    - check_refs: its warning was being stripped from the reply.                                  │
+  - Held back: data.test.ts (src/endpoints/data.test.ts) stays uncommitted because its            │
+    numeric-filter test fails on the gap; the other 10 tests in it pass.                          │
+  - Suite: the committed 126 tests pass and typecheck is clean.                                   │
+  - Notes: both gaps are in [platform-issues.md](/private/tmp/claude-501/-Users-seanodell-Developm│
+                                                          ✔ Update installed · Restart to update  │
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · ⧉ index · esc to interrupt
