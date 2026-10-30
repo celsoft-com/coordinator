@@ -1,41 +1,42 @@
 from coordinator import herdr, system, watch
 
+PAGES = "/r/pages/.git"
 SNAPSHOT = {
     "workspaces": [
-        {"workspace_id": "w3", "label": "s/dotfiles"},
-        {"workspace_id": "w2D", "label": "s/coordinator"},
-        {"workspace_id": "w9"},
+        {"workspace_id": "wZ", "label": "cc/pages", "worktree": {"repo_key": PAGES, "repo_name": "pages", "is_linked_worktree": False}},
+        {"workspace_id": "w21", "label": "backups", "worktree": {"repo_key": PAGES, "repo_name": "pages", "is_linked_worktree": True}},
+        {"workspace_id": "w1Y", "label": "features", "worktree": {"repo_key": "/r/draw/.git", "repo_name": "draw", "is_linked_worktree": True}},
+        {"workspace_id": "w2A", "label": "cc/platform", "worktree": None},
     ],
-    "tabs": [
-        {"tab_id": "w3:tF", "label": "edit", "workspace_id": "w3"},
-        {"tab_id": "w2D:tA", "label": "coord:platform-conversion", "workspace_id": "w2D"},
-    ],
+    "tabs": [],
     "agents": [
-        {"pane_id": "w3:p18", "workspace_id": "w3", "tab_id": "w3:tF", "agent_status": "done", "cwd": "/r/dot"},
-        {"pane_id": "w2D:pD", "workspace_id": "w2D", "tab_id": "w2D:tA", "name": "coord-platform-conversion", "agent_status": "idle", "cwd": "/r/c"},
-        {"pane_id": "w9:p1", "workspace_id": "w9", "tab_id": "w9:t1", "agent_status": "idle", "cwd": "/r/x"},
+        {"pane_id": "wZ:pC", "workspace_id": "wZ", "tab_id": "wZ:t5"},
+        {"pane_id": "w21:p3", "workspace_id": "w21", "tab_id": "w21:t2", "name": "conv-pages"},
+        {"pane_id": "w1Y:p3", "workspace_id": "w1Y", "tab_id": "w1Y:t2"},
+        {"pane_id": "w2A:p3", "workspace_id": "w2A", "tab_id": "w2A:t2"},
     ],
 }
 
 
-def test_panel_names_join_workspace_and_tab_labels():
-    assert herdr.panel_names(SNAPSHOT) == {
-        "w3:p18": "s/dotfiles · edit",
-        "w2D:pD": "s/coordinator · coord:platform-conversion",
-        "w9:p1": "",
+def test_space_names_add_worktree_to_its_repo_space():
+    assert herdr.space_names(SNAPSHOT) == {
+        "wZ:pC": "cc/pages",
+        "w21:p3": "cc/pages · backups",
+        "w1Y:p3": "draw · features",
+        "w2A:p3": "cc/platform",
     }
 
 
-def test_panel_name_resolves_pane_or_agent_name(monkeypatch):
+def test_space_name_resolves_pane_or_agent_name(monkeypatch):
     monkeypatch.setattr(herdr, "snapshot", lambda: SNAPSHOT)
-    assert herdr.panel_name("w3:p18") == "s/dotfiles · edit"
-    assert herdr.panel_name("coord-platform-conversion") == "s/coordinator · coord:platform-conversion"
-    assert herdr.panel_name("nobody") is None
+    assert herdr.space_name("wZ:pC") == "cc/pages"
+    assert herdr.space_name("conv-pages") == "cc/pages · backups"
+    assert herdr.space_name("nobody") is None
 
 
-def test_watch_lines_carry_panel_name():
-    assert watch.describe(None, "demo-api", "w3:p18", "gone", "s/dotfiles · edit") == 'agent=demo-api panel="s/dotfiles · edit" status=gone'
-    assert watch.describe(None, "demo-api", "w3:p18", "gone") == "agent=demo-api status=gone"
+def test_watch_lines_carry_space_name():
+    assert watch.describe(None, "demo-api", "w21:p3", "gone", "cc/pages · backups") == 'agent=demo-api space="cc/pages · backups" status=gone'
+    assert watch.describe(None, "demo-api", "w21:p3", "gone") == "agent=demo-api status=gone"
 
 
 def test_overwatch_pane_prefers_recorded_role(tmp_path):

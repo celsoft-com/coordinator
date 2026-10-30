@@ -71,7 +71,7 @@ def cmd_efforts(args):
         rows.append({
             "slug": slug, "archetype": effort.settings.get("archetype"),
             "coordinator": live["agent_status"] if live else "stopped",
-            "panel": herdr.panel_name(live["pane_id"]) if live else None,
+            "space": herdr.space_name(live["pane_id"]) if live else None,
         })
     out(rows)
 
@@ -80,11 +80,11 @@ def cmd_status(args):
     effort = Effort.current(args.effort)
     snap = herdr.snapshot()
     live = {a["pane_id"]: a for a in snap["agents"]}
-    panels = herdr.panel_names(snap)
+    spaces = herdr.space_names(snap)
     rows = []
     for name, e in effort.roster.items():
         agent = live.get(e.get("pane_id"), {})
-        rows.append({"name": name, "status": agent.get("agent_status", "gone"), "panel": panels.get(e.get("pane_id")), **e})
+        rows.append({"name": name, "status": agent.get("agent_status", "gone"), "space": spaces.get(e.get("pane_id")), **e})
     out({"settings": effort.settings, "roster": rows, "confidence": effort.confidence()})
 
 
@@ -99,9 +99,9 @@ def cmd_discover(args):
     claimed = claimed_panes()
     home = str(Path.home())
     snap = herdr.snapshot()
-    panels = herdr.panel_names(snap)
+    spaces = herdr.space_names(snap)
     out([
-        f"{a['pane_id']} {a['agent_status']} \"{panels[a['pane_id']]}\" {a['cwd'].replace(home, '~')} | {a.get('terminal_title_stripped', '')}"
+        f"{a['pane_id']} {a['agent_status']} \"{spaces[a['pane_id']]}\" {a['cwd'].replace(home, '~')} | {a.get('terminal_title_stripped', '')}"
         for a in snap["agents"]
         if a["pane_id"] not in claimed
     ])
@@ -117,7 +117,7 @@ def cmd_attach(args):
     if args.name and len(args.targets) > 1:
         raise SystemExit("--name only works with a single target")
     snap = herdr.snapshot()
-    live, panels = snap["agents"], herdr.panel_names(snap)
+    live, spaces = snap["agents"], herdr.space_names(snap)
     reports = []
     for target in args.targets:
         agent = next((a for a in live if target in (a["pane_id"], a.get("name"))), None)
@@ -129,12 +129,11 @@ def cmd_attach(args):
         name, n = base, 2
         while name in effort.roster:
             name, n = agent_name(base, str(n)), n + 1
-        known_as = panels.get(agent["pane_id"])
         herdr.rename_agent(agent["pane_id"], name)
         pane_id, origin = herdr.isolate(agent["pane_id"], name)
         origin["name"] = agent.get("name")
-        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, known_as=known_as, origin=origin)
-        report = {**agents.checkin(name), "known_as": known_as, "panel": herdr.panel_name(pane_id)}
+        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, origin=origin)
+        report = {**agents.checkin(name), "space": spaces.get(agent["pane_id"])}
         effort.log("checkin", **report)
         reports.append(report)
     out(reports)
@@ -227,7 +226,7 @@ def cmd_brief(args):
 
 
 def cmd_checkin(args):
-    result = {**agents.checkin(args.agent), "panel": herdr.panel_name(args.agent)}
+    result = {**agents.checkin(args.agent), "space": herdr.space_name(args.agent)}
     Effort.current(args.effort).log("checkin", **result)
     out(result)
 
@@ -294,7 +293,7 @@ def cmd_release(args):
         else:
             herdr.call("agent", "rename", pane_id, "--clear")
         effort.discharge(args.agent)
-        return out(f"released {args.agent}; its pane is back in its original tab as {herdr.panel_name(pane_id)!r}")
+        return out(f"released {args.agent}; its pane is back in its original tab")
     effort.discharge(args.agent)
     out(f"released {args.agent} from the roster; its pane is untouched")
 

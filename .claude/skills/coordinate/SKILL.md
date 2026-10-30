@@ -73,8 +73,8 @@ The watcher prints one line per event and has already done the mechanical part:
 ## Talking with Sean
 
 1. **Short.** Phone-sized bullets, one point each, no preamble.
-2. **Choosing sessions.** Whenever Sean must pick which existing sessions belong to the effort or which to act on, ask with AskUserQuestion, one option per session labeled by its machines-panel name, multiSelect when several may apply; never as a prose question.
-3. **Session names.** Sean knows sessions only by their Herdr machines-panel name (`workspace · tab`), so use it whenever you ask or tell him about one: the quoted name in `discover`, or `panel` in `status`, `checkin`, `attach`, and watcher lines. After `attach` renames a tab, give the old name too (`known_as`) until he has seen the new one.
+2. **Choosing sessions.** Whenever Sean must pick which existing sessions belong to the effort or which to act on, ask with AskUserQuestion, one option per session labeled by its space name (add its title from `discover` when two share a space), multiSelect when several may apply; never as a prose question.
+3. **Session names.** Sean knows sessions by their Herdr space name: the workspace, plus the worktree in a linked worktree (`cc/pages · backups`), or just the workspace on a main checkout (`cc/platform`). Use it whenever you ask or tell him about a session: the quoted name in `discover`, or `space` in `status`, `checkin`, `attach`, and watcher lines.
 4. **Summaries.** On request, one line per agent, then open `pending` items.
 5. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
 

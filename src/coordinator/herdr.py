@@ -26,19 +26,27 @@ def snapshot() -> dict:
     return call("api", "snapshot")["snapshot"]
 
 
-def panel_names(snap: dict) -> dict[str, str]:
-    workspaces = {w["workspace_id"]: w.get("label") for w in snap["workspaces"]}
-    tabs = {t["tab_id"]: t.get("label") for t in snap["tabs"]}
-    return {
-        a["pane_id"]: " · ".join(filter(None, [workspaces.get(a["workspace_id"]), tabs.get(a["tab_id"])]))
-        for a in snap["agents"]
+def space_names(snap: dict) -> dict[str, str]:
+    mains = {
+        w["worktree"]["repo_key"]: w.get("label")
+        for w in snap["workspaces"]
+        if w.get("worktree") and not w["worktree"]["is_linked_worktree"]
     }
+    names = {}
+    for w in snap["workspaces"]:
+        tree = w.get("worktree") or {}
+        if tree.get("is_linked_worktree"):
+            space = mains.get(tree["repo_key"]) or tree.get("repo_name")
+            names[w["workspace_id"]] = " · ".join(filter(None, [space, w.get("label")]))
+        else:
+            names[w["workspace_id"]] = w.get("label") or ""
+    return {a["pane_id"]: names.get(a["workspace_id"], "") for a in snap["agents"]}
 
 
-def panel_name(target: str) -> str | None:
+def space_name(target: str) -> str | None:
     snap = snapshot()
     pane = next((a["pane_id"] for a in snap["agents"] if target in (a["pane_id"], a.get("name"))), None)
-    return panel_names(snap).get(pane)
+    return space_names(snap).get(pane)
 
 
 def agent_by_pane(pane_id: str) -> dict | None:
