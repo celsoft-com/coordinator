@@ -37,7 +37,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 3. **Spawn on main.** `spawn <repo-path>`.
 4. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
 5. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
-6. **Kickoff.** `tell` each new or attached agent its slice of the orders: goal, its part, teammates and what they own, to use its own repo's skills, and the decisions rule from Agent decisions.
+6. **Kickoff.** `tell` each new or attached agent its slice of the orders: goal, its part, teammates and what they own, to use its own repo's skills, the decisions rule from Agent decisions, and the waiting rule from Waiting.
 7. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
 
 ## Events
@@ -60,6 +60,15 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 3. **Decide.** Handle it as a decision (below). When it reaches Sean, ask with AskUserQuestion, context first (see Escalating to Sean), with the agent's options.
 4. **Answer.** `choose <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way. `tell` never answers a dialog: while an agent shows one, `tell` holds the message and the watcher delivers it once the agent is back at its prompt (`pending` in its output).
 5. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
+
+## Waiting
+
+Waiting is your job, never an agent's: an agent must not leave its own session running in the background.
+
+1. **Rule for agents.** Tell every agent: "Do not start background waits, pollers, watchers, Monitors, or background shells, for anything (releases, CI, deploys). When you need to wait, say exactly what you are waiting for and stop; the coordinator watches it and tells you when it is ready."
+2. **Do the wait.** Watch it yourself, such as an until-loop under the Monitor tool on the release, CI run, or deploy, and `tell` the agent when it is ready.
+3. **Adopted sessions.** In the kickoff for an attached agent, also tell it: "Stop every background shell, poller, watcher, or Monitor you started, then list each one and what it was waiting for." Take over each wait it reports.
+4. **Caught one.** If a check-in, `brief`, or `said` shows an agent started background work, tell it to stop that work and report what it was waiting for, then repeat the rule.
 
 ## Decisions
 
