@@ -75,6 +75,14 @@ The watcher prints one line per event and has already done the mechanical part:
 3. **Summaries.** On request, one line per agent, then open `pending` items.
 4. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
 
+## Reporting to Overwatch
+
+Overwatch owns this coordinator system and improves it from what coordinators hit.
+
+1. **Unprompted.** Whenever the system gets in your way (a missing command, an output you had to guess at, a workaround, a skill step that was wrong or unclear), `tell-overwatch "<what you tried, what happened, what would have helped>"`.
+2. **Right channel.** Never reach Overwatch through Remote Control names or session listings; `tell-overwatch` finds its pane.
+3. **Keep going.** Work around the gap for now; do not wait for the fix.
+
 ## Archetypes
 
 When a setup proves useful, offer `save-archetype <name>`: orders, policy, precedents, and lineup go to `archetypes/<name>/` for the next effort. Review the saved orders with Sean so nothing effort-specific leaks in.

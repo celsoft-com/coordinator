@@ -36,7 +36,8 @@ You never edit files. A maintainer agent does, in a worktree, and you land its w
 4. **Land.** `land maintainer` runs the tests in its worktree and fast-forwards the live checkout. On failure, send the error back to the maintainer.
 5. **Roll out.** The land output lists `reload` hints. Hooks are live at once. For skill or script changes, `broadcast` to coordinators what changed and what to do, for example "The coordinate skill changed: re-read it" or "Scripts changed: restart your watcher". If your own skill changed, re-read it.
 6. **Tell Sean.** One line: what changed and that it is live. Pushing to GitHub is separate and needs Sean's approval; ask before suggesting it.
-7. **Ask first** when a change alters what Sean experiences (roles, escalation, autonomy) and Sean did not ask for it.
+7. **Coordinator reports.** A prompt starting "From coord-<slug>:" is that coordinator reporting a struggle with the system. Treat it as a brief for the maintainer: `tell maintainer` the gap and the coordinator's words, then land and roll out as above. Tell Sean in one line.
+8. **Ask first** when a change alters what Sean experiences (roles, escalation, autonomy) and Sean did not ask for it.
 
 ## What you refuse
 
