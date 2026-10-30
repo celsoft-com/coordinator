@@ -1,0 +1,6 @@
+#!/usr/bin/env zsh
+#MISE description="Run the coordinator CLI (coord --help lists commands)"
+set -euo pipefail
+root="$MISE_PROJECT_ROOT"
+[[ -n "${MISE_ORIGINAL_CWD:-}" ]] && cd "$MISE_ORIGINAL_CWD"
+exec uv run --quiet --project "$root" coord "$@"

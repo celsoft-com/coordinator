@@ -1,0 +1,71 @@
+import json
+import subprocess
+
+
+class HerdrError(RuntimeError):
+    pass
+
+
+def run(*args: str) -> str:
+    proc = subprocess.run(["herdr", *args], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise HerdrError(proc.stderr.strip() or proc.stdout.strip())
+    return proc.stdout
+
+
+def call(*args: str) -> dict:
+    out = run(*args).strip()
+    return json.loads(out).get("result", {}) if out else {}
+
+
+def agents() -> list[dict]:
+    return call("agent", "list")["agents"]
+
+
+def agent_by_pane(pane_id: str) -> dict | None:
+    return next((a for a in agents() if a["pane_id"] == pane_id), None)
+
+
+def first_pane(workspace_id: str) -> str:
+    return call("pane", "list", "--workspace", workspace_id)["panes"][0]["pane_id"]
+
+
+def create_workspace(cwd: str, label: str, env: dict[str, str] | None = None) -> tuple[str, str]:
+    args = ["workspace", "create", "--cwd", cwd, "--label", label, "--no-focus"]
+    for k, v in (env or {}).items():
+        args += ["--env", f"{k}={v}"]
+    result = call(*args)
+    return result["workspace"]["workspace_id"], result["root_pane"]["pane_id"]
+
+
+def open_worktree(source: str, path: str, label: str) -> tuple[str, str]:
+    result = call("worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus")
+    workspace_id = result["workspace"]["workspace_id"]
+    return workspace_id, first_pane(workspace_id)
+
+
+def split(pane_id: str, cwd: str) -> str:
+    return call("pane", "split", pane_id, "--direction", "down", "--cwd", cwd, "--no-focus")["pane"]["pane_id"]
+
+
+def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str]) -> dict:
+    args = ["agent", "start", name, "--kind", kind, "--pane", pane_id, "--timeout", "60000"]
+    if agent_args:
+        args += ["--", *agent_args]
+    return call(*args)
+
+
+def rename_agent(target: str, name: str) -> None:
+    call("agent", "rename", target, name)
+
+
+def prompt(target: str, text: str) -> dict:
+    return call("agent", "prompt", target, text)
+
+
+def read(target: str, lines: int) -> str:
+    return run("agent", "read", target, "--source", "recent-unwrapped", "--lines", str(lines))
+
+
+def send_keys(target: str, keys: list[str]) -> None:
+    call("agent", "send-keys", target, *keys)

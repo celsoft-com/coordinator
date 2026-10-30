@@ -1,0 +1,4 @@
+#!/usr/bin/env zsh
+#MISE description="Run the test suite"
+set -euo pipefail
+exec uv run --quiet --project "$MISE_PROJECT_ROOT" pytest "$@"

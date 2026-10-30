@@ -1,0 +1,131 @@
+import json
+import os
+import re
+import shutil
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EFFORTS = ROOT / "tmp" / "efforts"
+ARCHETYPES = ROOT / "archetypes"
+CARRIED = ["orders.md", "policy.md", "precedents.jsonl"]
+
+DEFAULTS = {"gate_model": "typesafe/jev-router", "threshold": 0.85}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def agent_name(*parts: str) -> str:
+    name = re.sub(r"[^a-z0-9_-]+", "-", "-".join(parts).lower()).strip("-")
+    if not name[:1].isalpha():
+        name = "a" + name
+    return name[:32].rstrip("-")
+
+
+class Effort:
+    def __init__(self, slug: str):
+        self.slug = slug
+        self.dir = EFFORTS / slug
+
+    @classmethod
+    def current(cls, slug: str | None = None) -> "Effort":
+        slug = slug or os.environ.get("COORD_EFFORT")
+        if not slug:
+            raise SystemExit("no effort: pass --effort or set COORD_EFFORT")
+        effort = cls(slug)
+        if not effort.dir.is_dir():
+            raise SystemExit(f"no effort named {slug} in {EFFORTS}")
+        return effort
+
+    @classmethod
+    def create(cls, slug: str, archetype: str) -> "Effort":
+        effort = cls(slug)
+        if effort.dir.exists():
+            raise SystemExit(f"effort {slug} already exists")
+        source = ARCHETYPES / archetype
+        if not source.is_dir():
+            raise SystemExit(f"no archetype named {archetype} in {ARCHETYPES}")
+        effort.dir.mkdir(parents=True)
+        for name in CARRIED:
+            if (source / name).exists():
+                shutil.copy(source / name, effort.dir / name)
+        lineup = source / "lineup.json"
+        effort.write_json("lineup.json", json.loads(lineup.read_text()) if lineup.exists() else [])
+        effort.write_json("roster.json", {})
+        effort.write_json("effort.json", {"slug": slug, "archetype": archetype, "created": now(), **DEFAULTS})
+        effort.log("created", archetype=archetype)
+        return effort
+
+    @staticmethod
+    def all() -> list[str]:
+        return sorted(p.name for p in EFFORTS.iterdir() if p.is_dir()) if EFFORTS.is_dir() else []
+
+    def read_json(self, name: str):
+        return json.loads((self.dir / name).read_text())
+
+    def write_json(self, name: str, data) -> None:
+        (self.dir / name).write_text(json.dumps(data, indent=2) + "\n")
+
+    @property
+    def settings(self) -> dict:
+        return self.read_json("effort.json")
+
+    def update_settings(self, **changes) -> None:
+        self.write_json("effort.json", {**self.settings, **changes})
+
+    @property
+    def roster(self) -> dict[str, dict]:
+        return self.read_json("roster.json")
+
+    def enlist(self, name: str, **entry) -> None:
+        roster = self.roster
+        roster[name] = {**roster.get(name, {}), **entry, "joined": now()}
+        self.write_json("roster.json", roster)
+        self.log("enlisted", agent=name, **entry)
+
+    def discharge(self, name: str) -> None:
+        roster = self.roster
+        roster.pop(name, None)
+        self.write_json("roster.json", roster)
+        self.log("discharged", agent=name)
+
+    def log(self, event: str, **data) -> None:
+        with (self.dir / "journal.jsonl").open("a") as f:
+            f.write(json.dumps({"at": now(), "event": event, **data}) + "\n")
+
+    def journal(self, limit: int) -> list[dict]:
+        path = self.dir / "journal.jsonl"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [json.loads(line) for line in lines[-limit:]]
+
+    def precedents(self) -> list[dict]:
+        path = self.dir / "precedents.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def add_precedent(self, category: str, request: str, draft: str, answer: str, agreed: bool) -> None:
+        entry = {"at": now(), "category": category, "request": request, "draft": draft, "answer": answer, "agreed": agreed}
+        with (self.dir / "precedents.jsonl").open("a") as f:
+            f.write(json.dumps(entry) + "\n")
+        self.log("precedent", category=category, agreed=agreed)
+
+    def confidence(self) -> dict[str, dict]:
+        total, agreed = Counter(), Counter()
+        for p in self.precedents():
+            total[p["category"]] += 1
+            agreed[p["category"]] += p["agreed"]
+        return {c: {"seen": total[c], "agreed": agreed[c], "rate": round(agreed[c] / total[c], 2)} for c in total}
+
+    def save_archetype(self, name: str) -> Path:
+        target = ARCHETYPES / name
+        target.mkdir(parents=True, exist_ok=True)
+        for file in CARRIED:
+            if (self.dir / file).exists():
+                shutil.copy(self.dir / file, target / file)
+        keep = ("repo", "mode", "role", "kind", "brief")
+        lineup = [{"name": n, **{k: v for k, v in e.items() if k in keep}} for n, e in self.roster.items()]
+        (target / "lineup.json").write_text(json.dumps(lineup, indent=2) + "\n")
+        self.log("archetype_saved", archetype=name)
+        return target

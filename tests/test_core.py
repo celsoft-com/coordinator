@@ -1,0 +1,57 @@
+import json
+
+import pytest
+
+from coordinator import effort as effort_mod
+from coordinator.effort import Effort, agent_name
+from coordinator.watch import transitions
+
+
+@pytest.fixture
+def dirs(tmp_path, monkeypatch):
+    archetypes = tmp_path / "archetypes"
+    (archetypes / "default").mkdir(parents=True)
+    (archetypes / "default" / "orders.md").write_text("orders")
+    (archetypes / "default" / "policy.md").write_text("policy")
+    monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
+    monkeypatch.setattr(effort_mod, "ARCHETYPES", archetypes)
+    return tmp_path
+
+
+def test_agent_name_is_herdr_safe():
+    assert agent_name("Big Effort", "My.Repo", "security") == "big-effort-my-repo-security"
+    assert agent_name("9lives") == "a9lives"
+    assert len(agent_name("x" * 50)) == 32
+
+
+def test_transitions_report_attention_only():
+    assert transitions({}, {"a": "working"}) == []
+    assert transitions({"a": "working"}, {"a": "blocked"}) == ["agent=a status=blocked was=working"]
+    assert transitions({"a": "idle"}, {"a": "done"}) == []
+    assert transitions({"a": "idle"}, {"a": "blocked"}) == ["agent=a status=blocked was=idle"]
+    assert transitions({"a": "idle"}, {}) == ["agent=a status=gone was=idle"]
+
+
+def test_create_copies_archetype(dirs):
+    e = Effort.create("demo", "default")
+    assert (e.dir / "orders.md").read_text() == "orders"
+    assert e.roster == {}
+    assert e.settings["threshold"] == 0.85
+    with pytest.raises(SystemExit):
+        Effort.create("demo", "default")
+
+
+def test_confidence_and_archetype_round_trip(dirs):
+    e = Effort.create("demo", "default")
+    e.enlist("demo-api", pane_id="w1:p1", repo="/r/api", mode="main", role="dev", kind="claude")
+    e.add_precedent("naming", "q", "d", "d", True)
+    e.add_precedent("naming", "q", "d", "other", False)
+    assert e.confidence() == {"naming": {"seen": 2, "agreed": 1, "rate": 0.5}}
+
+    e.save_archetype("api-team")
+    lineup = json.loads((dirs / "archetypes" / "api-team" / "lineup.json").read_text())
+    assert lineup == [{"name": "demo-api", "repo": "/r/api", "mode": "main", "role": "dev", "kind": "claude"}]
+
+    fresh = Effort.create("next", "api-team")
+    assert fresh.confidence()["naming"]["seen"] == 2
+    assert fresh.read_json("lineup.json") == lineup
