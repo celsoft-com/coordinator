@@ -83,3 +83,19 @@ def test_reload_hints():
         "hooks already live",
     ]
     assert reload_hints(["roles/security.md"]) == []
+
+
+def test_release_puts_attached_tab_back(dirs, monkeypatch):
+    import argparse
+    from coordinator import cli, herdr
+    e = Effort.create("demo", "default")
+    origin = {"tab_id": "w2B:t2", "label": "cc/pages", "moved": False, "name": None}
+    e.enlist("demo-pages", pane_id="w2B:p3", mode="attached", origin=origin)
+    calls = []
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda p: {"pane_id": p})
+    monkeypatch.setattr(herdr, "restore", lambda p, o: calls.append(("restore", p, o)) or p)
+    monkeypatch.setattr(herdr, "call", lambda *a: calls.append(a) or {})
+    monkeypatch.setattr(herdr, "panel_name", lambda p: "platform-conversion · cc/pages")
+    cli.cmd_release(argparse.Namespace(effort="demo", agent="demo-pages"))
+    assert calls == [("restore", "w2B:p3", origin), ("agent", "rename", "w2B:p3", "--clear")]
+    assert e.roster == {}

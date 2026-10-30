@@ -32,11 +32,12 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 ## Building the team
 
 1. **Attach.** `attach <pane-or-name>... [--role R]` adopts running agents without restarting them: each moves into its own tab in its workspace (or keeps a tab it already has alone), is renamed, and checks in. Read those before telling them anything.
-2. **Spawn on main.** `spawn <repo-path>`.
-3. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
-4. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
-5. **Kickoff.** `tell` each new agent its slice of the orders: goal, its part, teammates and what they own, and to use its own repo's skills.
-6. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
+2. **Only what Sean named.** Never attach a session until Sean has named it as part of this effort; attaching moves and renames his tabs. `release` puts an attached tab back where it was with its old name.
+3. **Spawn on main.** `spawn <repo-path>`.
+4. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
+5. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
+6. **Kickoff.** `tell` each new agent its slice of the orders: goal, its part, teammates and what they own, and to use its own repo's skills.
+7. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
 
 ## Events
 

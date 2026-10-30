@@ -98,13 +98,27 @@ def visible(target: str) -> str:
     return run("agent", "read", target, "--source", "visible")
 
 
-def isolate(pane_id: str, label: str) -> str:
+def isolate(pane_id: str, label: str) -> tuple[str, dict]:
     pane = call("pane", "get", pane_id)["pane"]
-    if call("tab", "get", pane["tab_id"])["tab"]["pane_count"] == 1:
+    tab = call("tab", "get", pane["tab_id"])["tab"]
+    origin = {"tab_id": tab["tab_id"], "label": tab.get("label"), "moved": tab["pane_count"] != 1}
+    if not origin["moved"]:
         call("tab", "rename", pane["tab_id"], label[:60])
-        return pane_id
+        return pane_id, origin
     moved = call("pane", "move", pane_id, "--new-tab", "--workspace", pane["workspace_id"], "--label", label[:60], "--no-focus")
-    return moved["move_result"]["pane"]["pane_id"]
+    return moved["move_result"]["pane"]["pane_id"], origin
+
+
+def restore(pane_id: str, origin: dict) -> str:
+    if origin["moved"]:
+        try:
+            moved = call("pane", "move", pane_id, "--tab", origin["tab_id"], "--split", "down", "--no-focus")
+            return moved["move_result"]["pane"]["pane_id"]
+        except HerdrError:
+            pass
+    if origin.get("label"):
+        call("tab", "rename", call("pane", "get", pane_id)["pane"]["tab_id"], origin["label"])
+    return pane_id
 
 
 def label_tab(pane_id: str, label: str) -> bool:

@@ -54,3 +54,47 @@ def test_overwatch_pane_prefers_recorded_role(tmp_path):
     assert system.overwatch_pane(snap, tmp_path) == "p1"
     snap["tabs"][0]["label"] = "overwatch-maint"
     assert system.overwatch_pane(snap, tmp_path / "missing") is None
+
+
+def fake_herdr(monkeypatch, pane_count, fail_move_back=False):
+    calls = []
+
+    def call(*args):
+        calls.append(args)
+        if args[:2] == ("pane", "get"):
+            return {"pane": {"pane_id": args[2], "tab_id": "w2B:t2", "workspace_id": "w2B"}}
+        if args[:2] == ("tab", "get"):
+            return {"tab": {"tab_id": "w2B:t2", "label": "cc/pages", "pane_count": pane_count}}
+        if args[:2] == ("pane", "move"):
+            if "--tab" in args and fail_move_back:
+                raise herdr.HerdrError("tab not found")
+            return {"move_result": {"pane": {"pane_id": "w2B:p9"}}}
+        return {}
+
+    monkeypatch.setattr(herdr, "call", call)
+    return calls
+
+
+def test_isolate_alone_renames_and_restore_renames_back(monkeypatch):
+    calls = fake_herdr(monkeypatch, pane_count=1)
+    pane, origin = herdr.isolate("w2B:p3", "conv-pages")
+    assert (pane, origin) == ("w2B:p3", {"tab_id": "w2B:t2", "label": "cc/pages", "moved": False})
+    calls.clear()
+    assert herdr.restore(pane, origin) == "w2B:p3"
+    assert ("tab", "rename", "w2B:t2", "cc/pages") in calls
+    assert not any(c[:2] == ("pane", "move") for c in calls)
+
+
+def test_isolate_shared_moves_and_restore_moves_back(monkeypatch):
+    calls = fake_herdr(monkeypatch, pane_count=2)
+    pane, origin = herdr.isolate("w2B:p3", "conv-pages")
+    assert (pane, origin["moved"]) == ("w2B:p9", True)
+    calls.clear()
+    assert herdr.restore(pane, origin) == "w2B:p9"
+    assert calls == [("pane", "move", "w2B:p9", "--tab", "w2B:t2", "--split", "down", "--no-focus")]
+
+
+def test_restore_renames_when_original_tab_is_gone(monkeypatch):
+    calls = fake_herdr(monkeypatch, pane_count=2, fail_move_back=True)
+    herdr.restore("w2B:p9", {"tab_id": "w2B:t2", "label": "cc/pages", "moved": True})
+    assert ("tab", "rename", "w2B:t2", "cc/pages") in calls

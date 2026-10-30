@@ -130,8 +130,9 @@ def cmd_attach(args):
             name, n = agent_name(base, str(n)), n + 1
         known_as = panels.get(agent["pane_id"])
         herdr.rename_agent(agent["pane_id"], name)
-        pane_id = herdr.isolate(agent["pane_id"], name)
-        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, known_as=known_as)
+        pane_id, origin = herdr.isolate(agent["pane_id"], name)
+        origin["name"] = agent.get("name")
+        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, known_as=known_as, origin=origin)
         report = {**agents.checkin(name), "known_as": known_as, "panel": herdr.panel_name(pane_id)}
         effort.log("checkin", **report)
         reports.append(report)
@@ -270,7 +271,18 @@ def cmd_keys(args):
 
 
 def cmd_release(args):
-    Effort.current(args.effort).discharge(args.agent)
+    effort = Effort.current(args.effort)
+    entry = effort.roster.get(args.agent, {})
+    origin = entry.get("origin")
+    if origin and herdr.agent_by_pane(entry["pane_id"]):
+        pane_id = herdr.restore(entry["pane_id"], origin)
+        if origin.get("name"):
+            herdr.rename_agent(pane_id, origin["name"])
+        else:
+            herdr.call("agent", "rename", pane_id, "--clear")
+        effort.discharge(args.agent)
+        return out(f"released {args.agent}; its pane is back in its original tab as {herdr.panel_name(pane_id)!r}")
+    effort.discharge(args.agent)
     out(f"released {args.agent} from the roster; its pane is untouched")
 
 
