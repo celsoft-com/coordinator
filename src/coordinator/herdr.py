@@ -79,6 +79,14 @@ def visible(target: str) -> str:
     return run("agent", "read", target, "--source", "visible")
 
 
+def label_tab(pane_id: str, label: str) -> bool:
+    tab_id = call("pane", "get", pane_id)["pane"]["tab_id"]
+    if call("tab", "get", tab_id)["tab"]["pane_count"] != 1:
+        return False
+    call("tab", "rename", tab_id, label[:60])
+    return True
+
+
 def send_text(pane_id: str, text: str) -> None:
     call("pane", "send-text", pane_id, text)
 

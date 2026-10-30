@@ -24,8 +24,10 @@ if [[ "${HERDR_ENV:-}" != 1 || -z "${HERDR_PANE_ID:-}" ]]; then
   exit 0
 fi
 
-# Sean is never at this terminal, so type /remote-control into our own pane once the prompt is ready.
 [[ "$input" =~ '"source": *"(startup|resume)"' ]] || exit 0
+[[ -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" overwatch &>/dev/null
+
+# Sean is never at this terminal, so type /remote-control into our own pane once the prompt is ready.
 pane=$HERDR_PANE_ID
 (
   for i in {1..60}; do

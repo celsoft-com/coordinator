@@ -31,7 +31,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 You never edit files. A maintainer agent does, in a worktree, and you land its work.
 
 1. **Maintainer.** `maintainer` starts it (worktree, brief sent) if it is not running.
-2. **Brief it.** `tell maintainer` the change: what Sean asked or what gap you saw, the files it likely touches, and how to verify. Drive it like a coordinator drives an agent: events from your watcher, `brief`, `tell`, `choose`.
+2. **Brief it.** `label maintainer "<change in 3-5 words>"`, then `tell maintainer` the change: what Sean asked or what gap you saw, the files it likely touches, and how to verify. Drive it like a coordinator drives an agent: events from your watcher, `brief`, `tell`, `choose`.
 3. **Review.** When it reports "ready to land", `brief maintainer` and check the change does what was asked and nothing more.
 4. **Land.** `land maintainer` runs the tests in its worktree and fast-forwards the live checkout. On failure, send the error back to the maintainer.
 5. **Roll out.** The land output lists `reload` hints. Hooks are live at once. For skill or script changes, `broadcast` to coordinators what changed and what to do, for example "The coordinate skill changed: re-read it" or "Scripts changed: restart your watcher". If your own skill changed, re-read it.

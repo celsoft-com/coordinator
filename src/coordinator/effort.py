@@ -95,6 +95,11 @@ class Effort:
         self.write_json("roster.json", roster)
         self.log("enlisted", agent=name, **entry)
 
+    def update_member(self, name: str, **changes) -> None:
+        roster = self.roster
+        roster[name].update(changes)
+        self.write_json("roster.json", roster)
+
     def discharge(self, name: str) -> None:
         roster = self.roster
         if roster.pop(name, None) is None:

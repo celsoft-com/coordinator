@@ -120,6 +120,7 @@ def cmd_attach(args):
         while name in effort.roster:
             name, n = agent_name(base, str(n)), n + 1
         herdr.rename_agent(agent["pane_id"], name)
+        herdr.label_tab(agent["pane_id"], name)
         effort.enlist(name, pane_id=agent["pane_id"], repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief)
         report = agents.checkin(name)
         effort.log("checkin", **report)
@@ -157,9 +158,22 @@ def cmd_spawn(args):
         herdr.call("agent", "wait", pane_id, "--timeout", "60000")
         herdr.rename_agent(pane_id, name)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
+    herdr.label_tab(pane_id, name)
     if args.brief:
         herdr.prompt(name, (ROOT / args.brief).read_text())
     out({"spawned": name, "pane": pane_id, "cwd": cwd, "briefed": bool(args.brief)})
+
+
+def cmd_label(args):
+    effort = Effort.current(args.effort)
+    text = " ".join(args.text)
+    if args.agent == "self":
+        pane, prefix = os.environ["HERDR_PANE_ID"], f"coord:{effort.slug}" if os.environ.get("COORD_EFFORT") else "overwatch"
+    else:
+        pane, prefix = effort.roster[args.agent]["pane_id"], args.agent
+        effort.update_member(args.agent, focus=text)
+    label = f"{prefix} · {text}" if text else prefix
+    out({"label": label, "renamed": herdr.label_tab(pane, label)})
 
 
 def cmd_maintainer(args):
@@ -386,6 +400,10 @@ def main():
 
     s = add("land", cmd_land, "Overwatch: test a maintainer's worktree and fast-forward the live checkout to it")
     s.add_argument("agent")
+
+    s = add("label", cmd_label, "set a herdr tab to '<name> · <focus>' for an agent, or 'self' for your own tab")
+    s.add_argument("agent", help="roster agent name, or self")
+    s.add_argument("text", nargs="*", help="3-5 words; empty resets to the bare name")
 
     add("maintainer", cmd_maintainer, "Overwatch: ensure the maintainer agent is running in its worktree, briefed")
 
