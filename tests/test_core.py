@@ -286,3 +286,35 @@ def test_overwatch_reemits_stuck_coordinator(dirs, monkeypatch, capsys):
     clock["now"] = 400
     watch.overwatch_step(own, before, {}, set(), set())
     assert capsys.readouterr().out.strip() == 'effort=conv coordinator=blocked need=unknown said="Waiting on you" stuck=6'
+
+
+def test_overwatch_waits_on_sean_instead_of_stuck(dirs, monkeypatch, capsys):
+    from coordinator import agents, watch
+
+    own = Effort("overwatch", dirs / "ow")
+    own.dir.mkdir()
+    own.write_json("roster.json", {})
+    Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
+    Effort.create("ops", "default").update_settings(coordinator_pane="w2:p2")
+    clock = {"now": 0.0}
+    screens = {
+        "w2:p1": {"agent": "w2:p1", "need": "question", "question": "Open the PR?", "options": ["1. Yes", "2. No"]},
+        "w2:p2": {"agent": "w2:p2", "need": "permission", "title": "Bash command"},
+    }
+    monkeypatch.setattr(watch.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(watch, "coordinator_snapshot", lambda: ({"conv": "blocked", "ops": "blocked"}, {}))
+    monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
+    monkeypatch.setattr(agents, "brief", lambda pane, limit, context: screens[pane])
+
+    before = watch.overwatch_step(own, {}, {}, set(), set())[0]
+    capsys.readouterr()
+    printed = []
+    for minute in range(1, 70):
+        clock["now"] = minute * 60
+        watch.overwatch_step(own, before, {}, set(), set())
+        printed += capsys.readouterr().out.splitlines()
+    assert [line for line in printed if "effort=conv" in line] == [
+        'effort=conv coordinator=blocked waiting=sean minutes=30 need=question q="Open the PR?" options="1. Yes | 2. No"'
+    ]
+    assert [line.rsplit("stuck=", 1)[1] for line in printed if "effort=ops" in line] == ["3", "6", "12", "24", "48"]
+    assert all("need=permission" in line for line in printed if "effort=ops" in line)
