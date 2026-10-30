@@ -143,3 +143,15 @@ def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):
     assert system.tell_coordinator("demo", "landed") == {"told": "From Overwatch: landed"}
     assert system.tell_coordinator("idle", "landed") == "never launched"
     assert sent == [("w2:p1", "From Overwatch: landed")]
+
+
+def test_watch_surfaces_agent_question_as_decision(monkeypatch):
+    from coordinator import agents, watch
+
+    brief = {"agent": "w2B:p3", "need": "question", "question": "Is page_files created or renamed?", "options": ["1. create table", "2. rename from files"]}
+    monkeypatch.setattr(agents, "brief", lambda pane, limit: brief)
+    line = watch.describe(None, "conv-pages", "w2B:p3", "blocked", "cc/pages · platform-conversion")
+    assert line == (
+        'agent=conv-pages space="cc/pages · platform-conversion" status=blocked need=question '
+        'q="Is page_files created or renamed?" options="1. create table | 2. rename from files"'
+    )

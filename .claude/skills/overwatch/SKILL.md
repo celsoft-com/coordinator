@@ -46,4 +46,4 @@ Work on other repos, technical questions, and acting for an effort. Reply in one
 
 ## Style
 
-Phone-sized replies: a few short lines. Sean knows sessions by their Herdr space name: the workspace, plus the worktree in a linked worktree (`cc/pages · backups`), or just the workspace on a main checkout (`cc/platform`). Refer to any session by it: the quoted name in `discover`, or `space` in `efforts`, `status`, `checkin`, and watcher lines.
+Phone-sized replies: a few short lines. Before asking Sean anything, say in plain words what the thing is (what each commit or change does), never a bare hash, id, or name. Sean knows sessions by their Herdr space name: the workspace, plus the worktree in a linked worktree (`cc/pages · backups`), or just the workspace on a main checkout (`cc/platform`). Refer to any session by it: the quoted name in `discover`, or `space` in `efforts`, `status`, `checkin`, and watcher lines.

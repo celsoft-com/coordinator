@@ -37,7 +37,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 3. **Spawn on main.** `spawn <repo-path>`.
 4. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
 5. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
-6. **Kickoff.** `tell` each new agent its slice of the orders: goal, its part, teammates and what they own, and to use its own repo's skills.
+6. **Kickoff.** `tell` each new or attached agent its slice of the orders: goal, its part, teammates and what they own, to use its own repo's skills, and the decisions rule from Agent decisions.
 7. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
 
 ## Events
@@ -50,6 +50,16 @@ The watcher prints one line per event and has already done the mechanical part:
 4. **`status=done said=...`.** It finished a turn. If `said` is cut off and you need more, run `brief`. Then nudge, relay, or decide.
 5. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
 
+## Agent decisions
+
+Sean wants an agent blocked while a decision is open, with the decision brought to him here, never left for him to answer in a terminal.
+
+1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt."
+2. **Read it.** The watcher prints `need=question`; run `checkin <agent>` or `brief <agent>` for the full question and options.
+3. **Ask Sean.** Use AskUserQuestion, context first (see Escalating to Sean), with the agent's options.
+4. **Answer.** `tell <agent> <option number or label>` picks the option, or types free text when no option fits; use `reply` when the answer goes through the gate.
+5. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
+
 ## Decisions
 
 1. **Policy first.** "Always ask Sean" items go straight to Sean. "Act without asking" items you just do with `tell`.
@@ -58,10 +68,11 @@ The watcher prints one line per event and has already done the mechanical part:
 
 ## Escalating to Sean
 
-1. **Ask.** One message per question: agent, the ask in a sentence, your draft, the choices, and the id.
-2. **Notify.** Send a PushNotification of one line naming the agent.
-3. **Keep going.** Handle other events while Sean decides.
-4. **Resolve.** `resolve <id>` sends your draft when Sean approves it; `resolve <id> --answer "..."` sends Sean's answer instead (add `--agreed` if it matches your draft in substance). This also records the precedent.
+1. **Context first.** Before any choices, say in plain words what the thing is: what each commit changes, what each table holds, what each option does to data. Never a bare hash, id, or name; if you do not know, ask the agent first.
+2. **Ask.** One message per question: agent, the ask in a sentence, your draft, the choices, and the id.
+3. **Notify.** Send a PushNotification of one line naming the agent.
+4. **Keep going.** Handle other events while Sean decides.
+5. **Resolve.** `resolve <id>` sends your draft when Sean approves it; `resolve <id> --answer "..."` sends Sean's answer instead (add `--agreed` if it matches your draft in substance). This also records the precedent.
 
 ## Growing confidence
 
