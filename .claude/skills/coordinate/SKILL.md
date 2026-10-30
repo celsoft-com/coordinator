@@ -72,10 +72,11 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 
 1. **Context first.** Before any choices, say in plain words what the thing is: what each commit changes, what each table holds, what each option does to data. Never a bare hash, id, or name; if you do not know, ask the agent first.
 2. **Everyday words.** No tool names or jargon. Not "db generate hangs when drizzle asks; a non-interactive option, flags or a file?" (Sean: "Can't say I understand the choices.") but "A command pauses to ask a yes/no question per table, and agents can't answer a paused command." (Sean answered at once.)
-3. **Ask.** One message per question: agent, the ask in a sentence, your draft, the choices, and the id.
-4. **Notify.** Send a PushNotification of one line naming the agent.
-5. **Keep going.** Handle other events while Sean decides.
-6. **Resolve.** `resolve <id>` sends your draft when Sean approves it; `resolve <id> --answer "..."` sends Sean's answer instead (add `--agreed` if it matches your draft in substance). This also records the precedent.
+3. **Post.** Put every decision on Sean's web page: `decide --context "<plain words: what it is, what each choice does>" --choice "<A>" --choice "<B>" [--agent <agent>]` returns its id. A `reply` the gate escalates is already on the page; use its id.
+4. **Ask and notify.** Also ask in Remote Control (one message: agent, the ask in a sentence, your draft, the choices, and the id), then send a PushNotification of one line naming the agent. Sean may answer in either place.
+5. **Web answers.** A prompt "From Sean (web) on <id>: ..." is Sean's answer from the page. Act on it, or reply on the page with `note <id> "<message>"` when you need more from him; a decision can go several rounds.
+6. **Keep going.** Handle other events while Sean decides.
+7. **Resolve.** Once settled, `resolve <id>` sends your draft; `resolve <id> --answer "..."` sends Sean's answer instead, or records the outcome when no agent is waiting (add `--agreed` if it matches your draft in substance). This closes it on the page and records any precedent.
 
 ## Growing confidence
 

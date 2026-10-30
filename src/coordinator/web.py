@@ -1,0 +1,309 @@
+import hashlib
+import hmac
+import json
+import secrets
+import subprocess
+import threading
+import time
+from html import escape
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+
+from coordinator import herdr, system
+from coordinator.effort import ROOT, Effort
+from coordinator.watch import fmt
+
+WEB = ROOT / "tmp" / "web"
+PORT = 8787
+SERVE_PORT = 8443
+CODE_MINUTES = 10
+CODE_TRIES = 5
+SESSION_DAYS = 30
+COOKIE = "coord_session"
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+MAX_BODY = 16384
+LOCK = threading.Lock()
+
+
+def _hash(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _read(name: str, default):
+    path = WEB / name
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def _write(name: str, data) -> None:
+    WEB.mkdir(parents=True, exist_ok=True)
+    path = WEB / name
+    path.write_text(json.dumps(data))
+    path.chmod(0o600)
+
+
+def new_pairing_code() -> str:
+    code = "".join(secrets.choice(ALPHABET) for _ in range(8))
+    with LOCK:
+        _write("pairing.json", {"hash": _hash(code), "expires": time.time() + CODE_MINUTES * 60, "tries": 0})
+    return code
+
+
+def redeem(code: str) -> str | None:
+    with LOCK:
+        pairing = _read("pairing.json", None)
+        if not pairing or time.time() > pairing["expires"]:
+            return None
+        if not hmac.compare_digest(pairing["hash"], _hash(code.strip().upper())):
+            pairing["tries"] += 1
+            if pairing["tries"] >= CODE_TRIES:
+                (WEB / "pairing.json").unlink()
+            else:
+                _write("pairing.json", pairing)
+            return None
+        (WEB / "pairing.json").unlink()
+        token = secrets.token_urlsafe(32)
+        sessions = {h: s for h, s in _read("sessions.json", {}).items() if s["expires"] > time.time()}
+        sessions[_hash(token)] = {"expires": time.time() + SESSION_DAYS * 86400}
+        _write("sessions.json", sessions)
+        return token
+
+
+def session_valid(token: str | None) -> bool:
+    session = _read("sessions.json", {}).get(_hash(token)) if token else None
+    return bool(session) and session["expires"] > time.time()
+
+
+def revoke_sessions() -> None:
+    with LOCK:
+        _write("sessions.json", {})
+
+
+def _secret() -> str:
+    with LOCK:
+        if not (WEB / "secret").exists():
+            _write("secret", secrets.token_hex(32))
+    return (WEB / "secret").read_text()
+
+
+def csrf_token(token: str) -> str:
+    return hmac.new(_secret().encode(), token.encode(), "sha256").hexdigest()
+
+
+def tailscale_name() -> str | None:
+    try:
+        proc = subprocess.run(["tailscale", "status", "--self", "--json"], capture_output=True, text=True, timeout=10)
+        return json.loads(proc.stdout)["Self"]["DNSName"].rstrip(".") or None
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return None
+
+
+def public_url(port: int) -> str:
+    name = tailscale_name()
+    return f"https://{name}:{SERVE_PORT}/" if name else f"http://127.0.0.1:{port}/"
+
+
+def overview() -> list[dict]:
+    try:
+        snap = herdr.snapshot()
+    except herdr.HerdrError:
+        snap = {"agents": [], "workspaces": [], "tabs": []}
+    live = {a["pane_id"]: a["agent_status"] for a in snap["agents"]}
+    spaces = herdr.space_names(snap)
+    efforts = []
+    for slug in Effort.all():
+        effort = Effort(slug)
+        said = {j["agent"]: j["said"] for j in effort.journal(300) if j.get("event") == "checkin" and j.get("said")}
+        agents = [
+            {"name": name, "space": spaces.get(e.get("pane_id"), ""), "status": live.get(e.get("pane_id"), "gone"), "doing": e.get("focus") or said.get(name, "")}
+            for name, e in effort.roster.items()
+        ]
+        efforts.append({
+            "slug": slug,
+            "coordinator": live.get(effort.settings.get("coordinator_pane"), "stopped"),
+            "agents": agents,
+            "pending": effort.pending,
+            "resolved": effort.resolved(3),
+        })
+    return efforts
+
+
+STYLE = """
+:root{--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--dim:#6b6b66;--line:#deded8;--accent:#2f5bd3;--sean:#e9efff}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--ink:#ecece8;--dim:#9a9a94;--line:#333;--accent:#7f9cff;--sean:#24304f}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:12px 16px 48px}
+h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 14px}
+.dim{color:var(--dim);font-size:14px}.row{margin:6px 0}.who{font-weight:600}
+.decision{border-color:var(--accent)}.ctx{white-space:pre-wrap;margin:6px 0 10px}
+.msg{padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;background:var(--bg)}.msg.sean{background:var(--sean)}
+form{margin:6px 0}button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--card);color:var(--accent);margin:4px 6px 4px 0}
+button.primary{background:var(--accent);color:#fff}
+textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+"""
+
+RELOAD = """
+setInterval(function(){var t=document.querySelectorAll('textarea');for(var i=0;i<t.length;i++){if(t[i].value||t[i]===document.activeElement)return}location.reload()},10000);
+"""
+
+
+def page(title: str, body: str, script: str = "") -> str:
+    tail = f"<script>{script}</script>" if script else ""
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body><main>{body}</main>{tail}</body></html>"
+    )
+
+
+def pair_page(error: str = "") -> str:
+    note = f'<p class="dim">{escape(error)}</p>' if error else ""
+    return page("Pair", (
+        '<h1>Pair this phone</h1><div class="card"><p>Enter the code Overwatch sent you.</p>'
+        f'{note}<form method="post" action="/pair"><input name="code" autocomplete="one-time-code" autocapitalize="characters" required>'
+        '<button class="primary">Pair</button></form></div>'
+    ))
+
+
+def _context(item: dict) -> str:
+    if item.get("context"):
+        return item["context"]
+    return f"{item.get('agent')} asks: {item.get('request')}\nDraft reply: {item.get('draft')}\nWhy it came to you: {item.get('reason', '')}"
+
+
+def _decision(slug: str, pid: str, item: dict, csrf: str) -> str:
+    hidden = f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="effort" value="{escape(slug)}"><input type="hidden" name="id" value="{escape(pid)}">'
+    choices = item.get("choices") or (["Send the draft"] if item.get("draft") else [])
+    buttons = "".join(f'<form method="post" action="/answer">{hidden}<button name="text" value="{escape(c)}">{escape(c)}</button></form>' for c in choices)
+    thread = "".join(f'<div class="msg {escape(m["from"])}"><span class="who">{"You" if m["from"] == "sean" else "Coordinator"}:</span> {escape(m["text"])}</div>' for m in item.get("thread", []))
+    return (
+        f'<div class="card decision" id="{escape(slug)}-{escape(pid)}"><div class="dim">{escape(pid)}'
+        f'{" · for " + escape(item["agent"]) if item.get("agent") else ""}</div><div class="ctx">{escape(_context(item))}</div>{thread}{buttons}'
+        f'<form method="post" action="/answer">{hidden}<textarea name="text" rows="2" placeholder="Or write a reply"></textarea>'
+        '<button class="primary">Send</button></form></div>'
+    )
+
+
+def render(efforts: list[dict], csrf: str) -> str:
+    waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items()]
+    parts = ["<h1>Coordinators</h1>"]
+    if waiting:
+        parts.append(f"<h2>Waiting on you ({len(waiting)})</h2>")
+        parts += [_decision(slug, pid, item, csrf) for slug, pid, item in waiting]
+    for e in efforts:
+        rows = "".join(
+            f'<div class="row"><span class="who">{escape(a["space"] or a["name"])}</span> <span class="dim">{escape(a["status"])}</span>'
+            f'<div class="dim">{escape(a["doing"][:240])}</div></div>'
+            for a in e["agents"]
+        ) or '<div class="dim">No agents yet.</div>'
+        done = "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
+        parts.append(
+            f'<div class="card"><h2>{escape(e["slug"])}</h2><div class="dim">Coordinator: {escape(e["coordinator"])}'
+            f' · {len(e["pending"])} waiting on you</div>{rows}{done}</div>'
+        )
+    if not efforts:
+        parts.append('<div class="card dim">No efforts yet.</div>')
+    return page("Coordinators", "".join(parts), RELOAD)
+
+
+def answer(slug: str, pid: str, text: str) -> dict | str:
+    effort = Effort(slug)
+    effort.add_to_thread(pid, "sean", text)
+    return system.to_coordinator(slug, f"From Sean (web) on {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "coord"
+    sys_version = ""
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def _send(self, code: int, body: str = "", headers: tuple = ()) -> None:
+        data = body.encode()
+        self.send_response(code)
+        for key, value in [
+            ("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
+            ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
+            ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"),
+            *headers,
+        ]:
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _token(self) -> str | None:
+        morsel = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        return morsel.value if morsel else None
+
+    def _form(self) -> dict | None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            return None
+        return {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()}
+
+    def _host_ok(self) -> bool:
+        return self.headers.get("Host", "") in self.server.hosts
+
+    def do_GET(self) -> None:
+        if not self._host_ok():
+            return self._send(400, "bad host")
+        path = self.path.split("?")[0]
+        if path == "/pair":
+            return self._send(200, pair_page())
+        token = self._token()
+        if not session_valid(token):
+            return self._send(303, "", (("Location", "/pair"),))
+        if path == "/":
+            return self._send(200, render(overview(), csrf_token(token)))
+        self._send(404, "not found")
+
+    def do_POST(self) -> None:
+        if not self._host_ok():
+            return self._send(400, "bad host")
+        origin = self.headers.get("Origin")
+        if origin and origin.split("://", 1)[-1] not in self.server.hosts:
+            return self._send(403, "bad origin")
+        form = self._form()
+        if form is None:
+            return self._send(413, "too large")
+        path = self.path.split("?")[0]
+        if path == "/pair":
+            token = redeem(form.get("code", ""))
+            if not token:
+                print(fmt(web="pair-failed"), flush=True)
+                return self._send(403, pair_page("That code did not work. Ask for a new one."))
+            print(fmt(web="paired"), flush=True)
+            cookie = f"{COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={SESSION_DAYS * 86400}"
+            return self._send(303, "", (("Location", "/"), ("Set-Cookie", cookie)))
+        token = self._token()
+        if not session_valid(token):
+            return self._send(401, "pair this phone again")
+        if not hmac.compare_digest(form.get("csrf", ""), csrf_token(token)):
+            return self._send(403, "bad form token")
+        if path != "/answer":
+            return self._send(404, "not found")
+        slug, pid, text = form.get("effort", ""), form.get("id", ""), form.get("text", "").strip()
+        if slug not in Effort.all() or pid not in Effort(slug).pending or not text:
+            return self._send(400, "unknown decision or empty reply")
+        delivered = answer(slug, pid, text)
+        print(fmt(effort=slug, id=pid, sean=text, delivered="yes" if isinstance(delivered, dict) else delivered), flush=True)
+        self._send(303, "", (("Location", f"/#{slug}-{pid}"),))
+
+
+def make_server(port: int, name: str | None) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    bound = server.server_address[1]
+    server.hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}", *([name, f"{name}:{SERVE_PORT}"] if name else [])}
+    return server
+
+
+def serve(port: int) -> None:
+    name = tailscale_name()
+    if name:
+        proc = subprocess.run(["tailscale", "serve", "--bg", f"--https={SERVE_PORT}", f"http://127.0.0.1:{port}"], capture_output=True, text=True)
+        if proc.returncode != 0:
+            print(fmt(web="tailscale-serve-failed", error=(proc.stderr or proc.stdout).strip()[:200]), flush=True)
+    server = make_server(port, name)
+    print(fmt(web="serving", url=public_url(port)), flush=True)
+    server.serve_forever()

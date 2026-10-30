@@ -1,0 +1,142 @@
+import argparse
+import http.client
+import re
+import threading
+import time
+from urllib.parse import urlencode
+
+import pytest
+
+from coordinator import cli, effort as effort_mod, herdr, system, web
+from coordinator.effort import Effort
+
+HOST = "mac.example.ts.net:8443"
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    (tmp_path / "archetypes" / "default").mkdir(parents=True)
+    monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
+    monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
+    monkeypatch.setattr(web, "WEB", tmp_path / "web")
+    monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "workspaces": [], "tabs": []})
+    delivered = []
+    monkeypatch.setattr(system, "to_coordinator", lambda slug, text: delivered.append((slug, text)) or {"told": text})
+    server = web.make_server(0, "mac.example.ts.net")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.server_address[1], delivered
+    server.shutdown()
+
+
+def request(port, method, path, body=None, cookie=None, host=HOST, origin=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port)
+    headers = {"Host": host}
+    if cookie:
+        headers["Cookie"] = cookie
+    if origin:
+        headers["Origin"] = origin
+    if body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        body = urlencode(body)
+    conn.request(method, path, body=body, headers=headers)
+    resp = conn.getresponse()
+    return resp.status, dict(resp.getheaders()), resp.read().decode()
+
+
+def pair(port):
+    status, headers, _ = request(port, "POST", "/pair", {"code": web.new_pairing_code()})
+    assert status == 303
+    return headers["Set-Cookie"].split(";")[0]
+
+
+def test_code_is_single_use_and_burns_after_tries(site):
+    code = web.new_pairing_code()
+    token = web.redeem(code.lower())
+    assert token and web.session_valid(token)
+    assert web.redeem(code) is None
+    code = web.new_pairing_code()
+    for _ in range(web.CODE_TRIES):
+        assert web.redeem("WRONG000") is None
+    assert web.redeem(code) is None
+
+
+def test_code_and_session_expire(site, monkeypatch):
+    code = web.new_pairing_code()
+    real = time.time
+    monkeypatch.setattr(web.time, "time", lambda: real() + web.CODE_MINUTES * 60 + 1)
+    assert web.redeem(code) is None
+    monkeypatch.setattr(web.time, "time", real)
+    token = web.redeem(web.new_pairing_code())
+    monkeypatch.setattr(web.time, "time", lambda: real() + web.SESSION_DAYS * 86400 + 1)
+    assert not web.session_valid(token)
+    monkeypatch.setattr(web.time, "time", real)
+    web.revoke_sessions()
+    assert not web.session_valid(token)
+
+
+def test_server_rejects_without_cookie_or_wrong_host(site):
+    port, _ = site
+    assert request(port, "GET", "/")[0:2][0] == 303
+    assert request(port, "GET", "/", cookie="coord_session=forged")[0] == 303
+    assert request(port, "GET", "/pair", host="evil.example:8443")[0] == 400
+    assert request(port, "POST", "/pair", {"code": "x"}, origin="https://evil.example")[0] == 403
+    assert request(port, "POST", "/pair", {"code": "WRONG000"})[0] == 403
+
+
+def test_pairing_sets_hardened_cookie(site):
+    port, _ = site
+    status, headers, _ = request(port, "POST", "/pair", {"code": web.new_pairing_code()})
+    cookie = headers["Set-Cookie"]
+    assert status == 303 and headers["Location"] == "/"
+    for flag in ("HttpOnly", "Secure", "SameSite=Strict", f"Max-Age={30 * 86400}"):
+        assert flag in cookie
+    status, _, body = request(port, "GET", "/", cookie=cookie.split(";")[0])
+    assert status == 200 and "No efforts yet." in body
+
+
+def test_decision_round_trip(site):
+    port, delivered = site
+    Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
+    cli.cmd_decide(argparse.Namespace(effort="conv", context="A command pauses to ask a yes/no question per table.", choice=["Create new tables", "Wait"], agent="conv-pages"))
+    cookie = pair(port)
+    _, _, body = request(port, "GET", "/", cookie=cookie)
+    assert "Waiting on you (1)" in body and "Create new tables" in body
+    csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
+
+    form = {"effort": "conv", "id": "q1", "text": "Create new tables"}
+    assert request(port, "POST", "/answer", form, cookie=cookie)[0] == 403
+    assert request(port, "POST", "/answer", {**form, "csrf": csrf})[0] == 401
+    assert request(port, "POST", "/answer", {**form, "csrf": csrf}, cookie=cookie)[0] == 303
+    assert delivered[0][0] == "conv" and delivered[0][1].startswith("From Sean (web) on q1: Create new tables")
+
+    cli.cmd_note(argparse.Namespace(effort="conv", id="q1", text=["All", "three", "tables?"]))
+    _, _, body = request(port, "GET", "/", cookie=cookie)
+    assert "All three tables?" in body and "Create new tables" in body
+    request(port, "POST", "/answer", {**form, "text": "Yes, all three", "csrf": csrf}, cookie=cookie)
+    assert [m["from"] for m in Effort("conv").pending["q1"]["thread"]] == ["sean", "coordinator", "sean"]
+
+    sent = []
+    from coordinator import agents
+    agents_deliver = agents.deliver
+    agents.deliver = lambda target, text: sent.append((target, text)) or {"told": text}
+    try:
+        cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Create all three tables", agreed=False))
+    finally:
+        agents.deliver = agents_deliver
+    assert sent == [("conv-pages", "Create all three tables")]
+    assert Effort("conv").pending == {}
+    _, _, body = request(port, "GET", "/", cookie=cookie)
+    assert "Settled q1: Create all three tables" in body
+
+
+def test_answers_need_known_decision_and_escape_html(site):
+    port, delivered = site
+    Effort.create("conv", "default")
+    Effort("conv").add_pending(context="<script>alert(1)</script>", choices=[], thread=[])
+    cookie = pair(port)
+    _, _, body = request(port, "GET", "/", cookie=cookie)
+    assert "<script>alert(1)</script>" not in body and "&lt;script&gt;" in body
+    csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
+    assert request(port, "POST", "/answer", {"effort": "conv", "id": "q9", "text": "x", "csrf": csrf}, cookie=cookie)[0] == 400
+    assert request(port, "POST", "/answer", {"effort": "../x", "id": "q1", "text": "x", "csrf": csrf}, cookie=cookie)[0] == 400
+    assert delivered == []

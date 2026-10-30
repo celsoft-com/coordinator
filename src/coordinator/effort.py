@@ -146,13 +146,29 @@ class Effort:
         self.log("escalated", id=pid, **item)
         return pid
 
-    def pop_pending(self, pid: str) -> dict:
+    def add_to_thread(self, pid: str, sender: str, text: str) -> dict:
+        pending = self.pending
+        if pid not in pending:
+            raise SystemExit(f"no pending question {pid}")
+        pending[pid].setdefault("thread", []).append({"at": now(), "from": sender, "text": text})
+        self.write_json("pending.json", pending)
+        self.log("thread", id=pid, sender=sender, text=text)
+        return pending[pid]
+
+    def pop_pending(self, pid: str, outcome: str | None = None) -> dict:
         pending = self.pending
         if pid not in pending:
             raise SystemExit(f"no pending question {pid}")
         item = pending.pop(pid)
         self.write_json("pending.json", pending)
+        with (self.dir / "resolved.jsonl").open("a") as f:
+            f.write(json.dumps({"id": pid, **item, "resolved": now(), "outcome": outcome}) + "\n")
         return item
+
+    def resolved(self, limit: int) -> list[dict]:
+        path = self.dir / "resolved.jsonl"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [json.loads(line) for line in lines[-limit:]]
 
     def confidence(self) -> dict[str, dict]:
         total, agreed = Counter(), Counter()

@@ -81,14 +81,18 @@ def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | No
     return next((a["pane_id"] for a in snap["agents"] if a["tab_id"] in tabs), None)
 
 
-def tell_coordinator(slug: str, text: str) -> dict | str:
+def to_coordinator(slug: str, text: str) -> dict | str:
     pane = Effort(slug).settings.get("coordinator_pane")
     if not pane:
         return "never launched"
     try:
-        return agents.deliver(pane, f"From Overwatch: {text}")
+        return agents.deliver(pane, text)
     except (agents.AgentError, herdr.HerdrError) as e:
         return f"not delivered: {e}"
+
+
+def tell_coordinator(slug: str, text: str) -> dict | str:
+    return to_coordinator(slug, f"From Overwatch: {text}")
 
 
 def broadcast(text: str) -> dict[str, dict | str]:

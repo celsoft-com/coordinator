@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, system, watch
+from coordinator import agents, gate, herdr, system, watch, web
 from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name
 
 WORKTREE_ADD = Path(
@@ -322,12 +322,40 @@ def cmd_pending(args):
 
 def cmd_resolve(args):
     effort = Effort.current(args.effort)
-    item = effort.pop_pending(args.id)
-    answer = args.answer or item["draft"]
+    item = effort.pending.get(args.id)
+    if not item:
+        raise SystemExit(f"no pending question {args.id}")
+    answer = args.answer or item.get("draft")
+    if not answer:
+        raise SystemExit(f"{args.id} has no draft; pass --answer")
+    sent = agents.deliver(item["agent"], answer) if item.get("agent") else None
+    effort.pop_pending(args.id, outcome=answer)
+    if "category" not in item:
+        return out({"resolved": args.id, "sent": sent})
     agreed = args.answer is None or args.agreed
-    sent = agents.deliver(item["agent"], answer)
     effort.add_precedent(item["category"], item["request"], item["draft"], answer, agreed)
     out({"sent": sent, "agreed": agreed, "confidence": effort.confidence()[item["category"]]})
+
+
+def cmd_decide(args):
+    effort = Effort.current(args.effort)
+    pid = effort.add_pending(agent=args.agent, context=args.context, choices=args.choice or [], thread=[])
+    out({"posted": pid})
+
+
+def cmd_note(args):
+    effort = Effort.current(args.effort)
+    effort.add_to_thread(args.id, "coordinator", " ".join(args.text))
+    out({"noted": args.id})
+
+
+def cmd_web(args):
+    if args.action == "pair":
+        return out({"code": web.new_pairing_code(), "url": web.public_url(args.port) + "pair", "expires_minutes": web.CODE_MINUTES})
+    if args.action == "revoke":
+        web.revoke_sessions()
+        return out("every paired phone is signed out")
+    web.serve(args.port)
 
 
 def cmd_log(args):
@@ -424,10 +452,23 @@ def main():
 
     add("pending", cmd_pending, "questions waiting on Sean")
 
-    s = add("resolve", cmd_resolve, "deliver Sean's answer to a pending question and record the precedent")
+    s = add("resolve", cmd_resolve, "close a pending question: deliver the answer to its agent if any, record the precedent if gated")
     s.add_argument("id")
-    s.add_argument("--answer", help="Sean's answer; omit when Sean approved the draft as is")
+    s.add_argument("--answer", help="Sean's answer or the outcome; omit when Sean approved the draft as is")
     s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
+
+    s = add("decide", cmd_decide, "post a decision for Sean to the web page and pending; returns its id")
+    s.add_argument("--context", required=True, help="plain words: what this is, and what each choice does")
+    s.add_argument("--choice", action="append", help="repeat once per choice")
+    s.add_argument("--agent", help="the agent the answer is for, if any")
+
+    s = add("note", cmd_note, "reply to Sean on a pending decision's web thread")
+    s.add_argument("id")
+    s.add_argument("text", nargs="+")
+
+    s = add("web", cmd_web, "Overwatch: serve Sean's web page over Tailscale; 'pair' prints a one-time code; 'revoke' signs out every phone")
+    s.add_argument("action", nargs="?", choices=["serve", "pair", "revoke"], default="serve")
+    s.add_argument("--port", type=int, default=web.PORT)
 
     s = add("read", cmd_read, "raw recent output of an agent; last resort when brief is not enough")
     s.add_argument("agent")
