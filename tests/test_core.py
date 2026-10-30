@@ -61,6 +61,19 @@ def test_confidence_and_archetype_round_trip(dirs):
     assert fresh.read_json("lineup.json") == lineup
 
 
+def test_discharge_ignores_unknown_agent(dirs):
+    e = Effort.create("demo", "default")
+    e.enlist("demo-api", pane_id="w1:p1")
+    before = e.journal(100)
+    roster_mtime = (e.dir / "roster.json").stat().st_mtime_ns
+    e.discharge("nobody")
+    assert e.journal(100) == before
+    assert (e.dir / "roster.json").stat().st_mtime_ns == roster_mtime
+    e.discharge("demo-api")
+    assert e.roster == {}
+    assert e.journal(1)[0]["event"] == "discharged"
+
+
 def test_reload_hints():
     from coordinator.system import reload_hints
 

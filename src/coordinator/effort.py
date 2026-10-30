@@ -97,7 +97,8 @@ class Effort:
 
     def discharge(self, name: str) -> None:
         roster = self.roster
-        roster.pop(name, None)
+        if roster.pop(name, None) is None:
+            return
         self.write_json("roster.json", roster)
         self.log("discharged", agent=name)
 
