@@ -157,7 +157,7 @@ def test_watch_surfaces_agent_question_as_decision(monkeypatch):
     )
 
 
-def test_gate_clears_obvious_and_keeps_threshold(dirs, monkeypatch):
+def test_gate_needs_auto_and_threshold(dirs, monkeypatch):
     from coordinator import gate, llm
 
     e = Effort.create("demo", "default")
@@ -170,7 +170,7 @@ def test_gate_clears_obvious_and_keeps_threshold(dirs, monkeypatch):
     monkeypatch.setattr(llm, "available", lambda: True)
     monkeypatch.setattr(llm, "complete", complete)
     seen["confidence"] = 0.95
-    assert gate.decide(e, "a", "create or rename? agent recommends create", "create table", None)["auto"]
-    assert "non-obvious" in seen["system"] and "Always escalate money" in seen["system"]
+    assert gate.decide(e, "a", "q", "d", None)["auto"]
+    assert "scope, product direction, architecture" in seen["system"]
     seen["confidence"] = 0.6
     assert not gate.decide(e, "a", "q", "d", None)["auto"]
