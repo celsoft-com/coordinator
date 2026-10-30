@@ -1,0 +1,8 @@
+#!/usr/bin/env zsh
+#MISE description="Gate a drafted reply to an agent through Jev: send it, or file it for Sean"
+set -euo pipefail
+root="$MISE_PROJECT_ROOT"
+source "$root/.env.secrets"
+export OPENROUTER_API_KEY
+[[ -n "${MISE_ORIGINAL_CWD:-}" ]] && cd "$MISE_ORIGINAL_CWD"
+exec uv run --quiet --project "$root" coord reply "$@"

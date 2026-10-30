@@ -1,0 +1,65 @@
+import re
+
+OPTION = re.compile(r"^\s*(❯)?\s*(?:(\d+)\.\s+)?(\S.*?)\s*(✔)?\s*$")
+RULE = re.compile(r"^[─╌]{10,}")
+UNSAFE = ("always", "don't ask", "switch to", "and allow")
+
+
+def lines(text: str) -> list[str]:
+    return [line.rstrip() for line in text.splitlines() if line.strip()]
+
+
+def _options(rows: list[str], numbered: bool) -> list[dict]:
+    opts = []
+    for i, row in enumerate(rows):
+        m = OPTION.match(row)
+        if not m or (numbered and not m[2]):
+            continue
+        opts.append({"n": int(m[2]) if m[2] else len(opts) + 1, "label": m[3], "cursor": bool(m[1]), "row": i})
+    return opts
+
+
+def dialog(text: str) -> dict | None:
+    rows = lines(text)
+    joined = "\n".join(rows)
+    if "trust this folder" in joined:
+        opts = [o for o in _options(rows, numbered=False) if o["label"] in ("No, exit", "Yes, I trust this folder")]
+        return {"kind": "trust", "title": "trust folder", "options": opts}
+    if "Do you want to" in joined:
+        start = max((i for i, r in enumerate(rows) if r.startswith("─")), default=-1)
+        body = rows[start + 1:]
+        ask = next(i for i, r in enumerate(body) if "Do you want to" in r)
+        detail = [r.strip() for r in body[1:ask] if not RULE.match(r.strip()) and not r.strip().startswith("Tip:")]
+        return {"kind": "permission", "title": body[0].strip(), "detail": detail, "options": _options(body[ask + 1:], numbered=True)}
+    if "Enter to select" in joined:
+        opts = _options(rows, numbered=True)
+        if not opts:
+            return None
+        first = opts[0]["row"]
+        question = next((rows[i].strip() for i in range(first - 1, -1, -1) if not rows[i].strip().startswith("☐")), "")
+        return {"kind": "question", "question": question, "options": [o for o in opts if o["label"] != "Chat about this"]}
+    return None
+
+
+def approve_target(d: dict) -> dict:
+    if d["kind"] == "trust":
+        return next(o for o in d["options"] if o["label"].startswith("Yes"))
+    return next(o for o in d["options"] if o["label"].startswith("Yes") and not any(u in o["label"] for u in UNSAFE))
+
+
+def keys_to(d: dict, target: dict) -> list[str]:
+    cursor = next((o for o in d["options"] if o["cursor"]), d["options"][0])
+    idx = {o["n"]: i for i, o in enumerate(d["options"])}
+    steps = idx[target["n"]] - idx[cursor["n"]]
+    return ["down"] * steps + ["up"] * -steps + ["enter"]
+
+
+def last_message(text: str, limit: int) -> str:
+    rows = lines(text)
+    prompts = [i for i, r in enumerate(rows) if r.startswith("❯ ") and r[2:].strip()]
+    start = prompts[-1] + 1 if prompts else 0
+    start = next((i for i in range(start, len(rows)) if rows[i].startswith(("⏺", "  ⎿", "  Ran", "  Read"))), start)
+    end = next((i for i in range(start, len(rows)) if rows[i].startswith("─")), len(rows))
+    body = [r for r in rows[start:end] if not r.startswith("✻") and len(r) - len(r.lstrip()) < 40]
+    msg = "\n".join(body).strip()
+    return msg if len(msg) <= limit else "…" + msg[-limit:]

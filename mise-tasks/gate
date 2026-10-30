@@ -1,7 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Ask Jev whether a coordinator draft may go out without Sean"
-set -euo pipefail
-root="$MISE_PROJECT_ROOT"
-source "$root/.env.secrets"
-export OPENROUTER_API_KEY
-exec uv run --quiet --project "$root" coord gate "$@"

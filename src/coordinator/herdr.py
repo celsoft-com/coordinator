@@ -38,6 +38,14 @@ def create_workspace(cwd: str, label: str, env: dict[str, str] | None = None) ->
     return result["workspace"]["workspace_id"], result["root_pane"]["pane_id"]
 
 
+def create_tab(workspace_id: str, cwd: str, label: str, env: dict[str, str]) -> tuple[str, str]:
+    args = ["tab", "create", "--workspace", workspace_id, "--cwd", cwd, "--label", label, "--no-focus"]
+    for k, v in env.items():
+        args += ["--env", f"{k}={v}"]
+    result = call(*args)
+    return result["tab"]["tab_id"], result["root_pane"]["pane_id"]
+
+
 def open_worktree(source: str, path: str, label: str) -> tuple[str, str]:
     result = call("worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus")
     workspace_id = result["workspace"]["workspace_id"]
@@ -65,6 +73,14 @@ def prompt(target: str, text: str) -> dict:
 
 def read(target: str, lines: int) -> str:
     return run("agent", "read", target, "--source", "recent-unwrapped", "--lines", str(lines))
+
+
+def visible(target: str) -> str:
+    return run("agent", "read", target, "--source", "visible")
+
+
+def send_text(pane_id: str, text: str) -> None:
+    call("pane", "send-text", pane_id, text)
 
 
 def send_keys(target: str, keys: list[str]) -> None:

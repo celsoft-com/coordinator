@@ -4,19 +4,21 @@ import os
 import subprocess
 from pathlib import Path
 
-from coordinator import gate, herdr, watch
+from coordinator import agents, gate, herdr, watch
 from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name
 
 WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", "~/.claude/skills/seanodell-git-workflow/mise-tasks/worktree-add")
 ).expanduser()
 
-BOOT = """You are the coordinator for effort "{slug}". Load the `coordinate` skill now and follow it.
-Your effort's files are in tmp/efforts/{slug}/. COORD_EFFORT={slug} is set in your environment."""
-
-
 def out(data) -> None:
-    print(json.dumps(data, indent=2) if not isinstance(data, str) else data)
+    print(json.dumps(data, indent=2, ensure_ascii=False) if not isinstance(data, str) else data)
+
+
+def live_coordinator(effort: Effort) -> dict | None:
+    name = agent_name("coord", effort.slug)
+    pane = effort.settings.get("coordinator_pane")
+    return next((a for a in herdr.agents() if a.get("name") == name or (pane and a["pane_id"] == pane)), None)
 
 
 def cmd_new(args):
@@ -29,30 +31,34 @@ def cmd_new(args):
 def cmd_launch(args):
     effort = Effort.current(args.slug)
     name = agent_name("coord", effort.slug)
-    live = next((a for a in herdr.agents() if a.get("name") == name), None)
-    if live:
+    if live := live_coordinator(effort):
         return out(f"{name} already running in {live['pane_id']}")
-    workspace_id, pane_id = herdr.create_workspace(str(ROOT), f"coord:{effort.slug}", {"COORD_EFFORT": effort.slug})
+    if "HERDR_WORKSPACE_ID" not in os.environ:
+        raise SystemExit("launch from a session running inside Herdr")
+    tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", {"COORD_EFFORT": effort.slug})
     claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto"]
     if session := effort.settings.get("session_id"):
         claude_args += ["--resume", session]
-    else:
-        claude_args += ["--append-system-prompt", BOOT.format(slug=effort.slug)]
     herdr.start_agent(name, pane_id, "claude", claude_args)
     agent = herdr.agent_by_pane(pane_id) or {}
     effort.update_settings(
         coordinator_pane=pane_id,
-        workspace_id=workspace_id,
+        tab_id=tab_id,
         session_id=agent.get("agent_session", {}).get("value") or session,
     )
-    if not session:
-        herdr.prompt(name, "Start up.")
-    effort.log("launched", pane_id=pane_id, resumed=bool(session))
+    opening = args.brief or ("You were restarted; pick up where the journal leaves off." if session else "Start up.")
+    herdr.prompt(name, opening)
+    effort.log("launched", pane_id=pane_id, resumed=bool(session), brief=args.brief)
     out(f"{name} running in {pane_id}; open it from the Claude app under Remote Control as {name}")
 
 
 def cmd_efforts(args):
-    out(Effort.all())
+    rows = []
+    for slug in Effort.all():
+        effort = Effort(slug)
+        live = live_coordinator(effort)
+        rows.append({"slug": slug, "archetype": effort.settings.get("archetype"), "coordinator": live["agent_status"] if live else "stopped"})
+    out(rows)
 
 
 def cmd_status(args):
@@ -90,7 +96,9 @@ def cmd_attach(args):
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     herdr.rename_agent(agent["pane_id"], name)
     effort.enlist(name, pane_id=agent["pane_id"], repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief)
-    out(f"attached {agent['pane_id']} as {name}")
+    report = agents.checkin(name)
+    effort.log("checkin", **report)
+    out(report)
 
 
 def cmd_spawn(args):
@@ -114,7 +122,14 @@ def cmd_spawn(args):
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the roster; pass --name")
-    herdr.start_agent(name, pane_id, args.kind, effort.settings.get("agent_args", ["--permission-mode", "auto"]))
+    try:
+        herdr.start_agent(name, pane_id, args.kind, effort.settings.get("agent_args", ["--permission-mode", "auto"]))
+    except herdr.HerdrError as e:
+        if "agent_not_ready" not in str(e):
+            raise
+        agents.approve(pane_id)
+        herdr.call("agent", "wait", pane_id, "--timeout", "60000")
+        herdr.rename_agent(pane_id, name)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
     out(f"spawned {name} in {pane_id} at {cwd}")
 
@@ -122,9 +137,34 @@ def cmd_spawn(args):
 def cmd_tell(args):
     effort = Effort.current(args.effort)
     text = " ".join(args.text)
-    herdr.prompt(args.agent, text)
-    effort.log("told", agent=args.agent, text=text)
-    out(f"sent to {args.agent}")
+    result = agents.deliver(args.agent, text)
+    effort.log("told", agent=args.agent, **result)
+    out(result)
+
+
+def cmd_brief(args):
+    out(agents.brief(args.agent, args.limit))
+
+
+def cmd_checkin(args):
+    result = agents.checkin(args.agent)
+    if os.environ.get("COORD_EFFORT"):
+        Effort.current(args.effort).log("checkin", **result)
+    out(result)
+
+
+def cmd_approve(args):
+    effort = Effort.current(args.effort)
+    result = agents.approve(args.agent)
+    effort.log("approved", agent=args.agent, **result)
+    out(result)
+
+
+def cmd_choose(args):
+    effort = Effort.current(args.effort)
+    result = agents.choose(args.agent, args.option)
+    effort.log("chose", agent=args.agent, **result)
+    out(result)
 
 
 def cmd_read(args):
@@ -146,15 +186,32 @@ def cmd_watch(args):
     watch.run(Effort.current(args.effort), args.interval)
 
 
-def cmd_gate(args):
-    effort = Effort.current(args.effort)
-    out(gate.decide(effort, args.agent, args.request, args.draft, args.category))
+def cmd_overwatch(args):
+    watch.run_overwatch(args.interval)
 
 
-def cmd_precedent(args):
+def cmd_reply(args):
     effort = Effort.current(args.effort)
-    effort.add_precedent(args.category, args.request, args.draft, args.answer, args.agreed)
-    out(effort.confidence().get(args.category))
+    verdict = gate.decide(effort, args.agent, args.request, args.draft, args.category)
+    if verdict["auto"]:
+        out({"sent": agents.deliver(args.agent, args.draft), "gate": verdict})
+        return
+    pid = effort.add_pending(agent=args.agent, request=args.request, draft=args.draft, category=verdict["category"], reason=verdict["reason"])
+    out({"escalate": pid, "gate": verdict})
+
+
+def cmd_pending(args):
+    out(Effort.current(args.effort).pending)
+
+
+def cmd_resolve(args):
+    effort = Effort.current(args.effort)
+    item = effort.pop_pending(args.id)
+    answer = args.answer or item["draft"]
+    agreed = args.answer is None or args.agreed
+    sent = agents.deliver(item["agent"], answer)
+    effort.add_precedent(item["category"], item["request"], item["draft"], answer, agreed)
+    out({"sent": sent, "agreed": agreed, "confidence": effort.confidence()[item["category"]]})
 
 
 def cmd_log(args):
@@ -195,11 +252,13 @@ def main():
     s.add_argument("slug")
     s.add_argument("--archetype", default="default")
     s.add_argument("--no-launch", action="store_true")
+    s.add_argument("--brief", help="Sean's opening words, sent as the coordinator's first prompt")
 
     s = add("launch", cmd_launch, "start or resume an effort's coordinator session")
     s.add_argument("slug")
+    s.add_argument("--brief", help="first prompt for the coordinator")
 
-    add("efforts", cmd_efforts, "list efforts")
+    add("efforts", cmd_efforts, "list efforts and whether each coordinator is running")
     add("status", cmd_status, "roster with live states and confidence")
     add("discover", cmd_discover, "live herdr agents not on the roster")
 
@@ -219,38 +278,53 @@ def main():
     s.add_argument("--kind", default="claude")
     s.add_argument("--brief")
 
-    s = add("tell", cmd_tell, "send a prompt to an agent")
+    s = add("brief", cmd_brief, "compact state of an agent: its open dialog, or its last message")
+    s.add_argument("agent")
+    s.add_argument("--limit", type=int, default=agents.SAID_LIMIT)
+
+    s = add("checkin", cmd_checkin, "ask an agent for a short status report and return it")
+    s.add_argument("agent")
+
+    s = add("tell", cmd_tell, "send a message to an agent (answers its open question dialog if any)")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
 
-    s = add("read", cmd_read, "read an agent's recent output")
+    s = add("approve", cmd_approve, "approve an agent's open permission or folder-trust dialog")
+    s.add_argument("agent")
+
+    s = add("choose", cmd_choose, "pick an option (number or label) in an agent's question dialog, or type free text")
+    s.add_argument("agent")
+    s.add_argument("option")
+
+    s = add("reply", cmd_reply, "gate a drafted reply through Jev: send it, or file it for Sean (run via `mise run reply`)")
+    s.add_argument("--agent", required=True)
+    s.add_argument("--request", required=True)
+    s.add_argument("--draft", required=True)
+    s.add_argument("--category")
+
+    add("pending", cmd_pending, "questions waiting on Sean")
+
+    s = add("resolve", cmd_resolve, "deliver Sean's answer to a pending question and record the precedent")
+    s.add_argument("id")
+    s.add_argument("--answer", help="Sean's answer; omit when Sean approved the draft as is")
+    s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
+
+    s = add("read", cmd_read, "raw recent output of an agent; last resort when brief is not enough")
     s.add_argument("agent")
     s.add_argument("--lines", type=int, default=80)
 
-    s = add("keys", cmd_keys, "send keys to an agent's UI, e.g. a permission dialog")
+    s = add("keys", cmd_keys, "raw keys to an agent's UI; last resort when approve/choose do not fit")
     s.add_argument("agent")
     s.add_argument("keys", nargs="+")
 
     s = add("release", cmd_release, "take an agent off the roster")
     s.add_argument("agent")
 
-    s = add("watch", cmd_watch, "print a line whenever a roster agent needs attention")
+    s = add("watch", cmd_watch, "coordinator: one line per roster agent event; auto-approves permission prompts")
     s.add_argument("--interval", type=float, default=3)
 
-    s = add("gate", cmd_gate, "ask Jev whether a draft reply may go out without Sean")
-    s.add_argument("--agent", required=True)
-    s.add_argument("--request", required=True)
-    s.add_argument("--draft", required=True)
-    s.add_argument("--category")
-
-    s = add("precedent", cmd_precedent, "record how Sean answered an escalation")
-    s.add_argument("--category", required=True)
-    s.add_argument("--request", required=True)
-    s.add_argument("--draft", required=True)
-    s.add_argument("--answer", required=True)
-    g = s.add_mutually_exclusive_group(required=True)
-    g.add_argument("--agreed", dest="agreed", action="store_true")
-    g.add_argument("--overridden", dest="agreed", action="store_false")
+    s = add("overwatch", cmd_overwatch, "Overwatch: one line per coordinator event across all efforts")
+    s.add_argument("--interval", type=float, default=5)
 
     s = add("log", cmd_log, "append a note to the journal")
     s.add_argument("event")
@@ -268,4 +342,7 @@ def main():
     s.add_argument("name")
 
     args = p.parse_args()
-    args.fn(args)
+    try:
+        args.fn(args)
+    except (agents.AgentError, herdr.HerdrError) as e:
+        raise SystemExit(f"error: {e}")

@@ -1,0 +1,37 @@
+#!/usr/bin/env zsh
+# SessionStart: decide whether this session is Overwatch, a coordinator, or a dev session on this repo.
+input=$(cat)
+[[ "${COORD_ROLE:-}" == dev ]] && exit 0
+
+# guard.py reads this to decide which rules apply; sessions without a file are left alone.
+[[ "$input" =~ '"session_id": *"([^"]+)"' ]] && session=$match[1] || session=none
+mkdir -p "$CLAUDE_PROJECT_DIR/tmp/hooks"
+role_file="$CLAUDE_PROJECT_DIR/tmp/hooks/$session.role"
+
+if [[ -n "${COORD_EFFORT:-}" ]]; then
+  print coordinator > "$role_file"
+  print "You are the coordinator for effort \"$COORD_EFFORT\". Load the \`coordinate\` skill now and follow it."
+  exit 0
+fi
+
+print overwatch > "$role_file"
+print "You are Overwatch. Load the \`overwatch\` skill now and follow it."
+
+if [[ "${HERDR_ENV:-}" != 1 || -z "${HERDR_PANE_ID:-}" ]]; then
+  print "Not running inside Herdr, so Remote Control was not enabled and coordinators cannot be started. Tell Sean."
+  exit 0
+fi
+
+# Sean is never at this terminal, so type /remote-control into our own pane once the prompt is ready.
+[[ "$input" =~ '"source": *"(startup|resume)"' ]] || exit 0
+pane=$HERDR_PANE_ID
+(
+  for i in {1..60}; do
+    if [[ $(herdr agent get "$pane" 2>/dev/null) =~ '"agent_status":"(idle|done)"' ]]; then
+      herdr agent prompt "$pane" "/remote-control overwatch"
+      exit 0
+    fi
+    sleep 1
+  done
+) &>/dev/null &!
+exit 0

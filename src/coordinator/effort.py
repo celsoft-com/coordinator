@@ -111,6 +111,27 @@ class Effort:
             f.write(json.dumps(entry) + "\n")
         self.log("precedent", category=category, agreed=agreed)
 
+    @property
+    def pending(self) -> dict[str, dict]:
+        path = self.dir / "pending.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def add_pending(self, **item) -> str:
+        pending = self.pending
+        pid = f"q{max((int(k[1:]) for k in pending), default=0) + 1}"
+        pending[pid] = {"at": now(), **item}
+        self.write_json("pending.json", pending)
+        self.log("escalated", id=pid, **item)
+        return pid
+
+    def pop_pending(self, pid: str) -> dict:
+        pending = self.pending
+        if pid not in pending:
+            raise SystemExit(f"no pending question {pid}")
+        item = pending.pop(pid)
+        self.write_json("pending.json", pending)
+        return item
+
     def confidence(self) -> dict[str, dict]:
         total, agreed = Counter(), Counter()
         for p in self.precedents():

@@ -4,7 +4,7 @@ import pytest
 
 from coordinator import effort as effort_mod
 from coordinator.effort import Effort, agent_name
-from coordinator.watch import transitions
+from coordinator.watch import fmt, transitions
 
 
 @pytest.fixture
@@ -26,10 +26,14 @@ def test_agent_name_is_herdr_safe():
 
 def test_transitions_report_attention_only():
     assert transitions({}, {"a": "working"}) == []
-    assert transitions({"a": "working"}, {"a": "blocked"}) == ["agent=a status=blocked was=working"]
+    assert transitions({"a": "working"}, {"a": "blocked"}) == [("a", "blocked", "working")]
     assert transitions({"a": "idle"}, {"a": "done"}) == []
-    assert transitions({"a": "idle"}, {"a": "blocked"}) == ["agent=a status=blocked was=idle"]
-    assert transitions({"a": "idle"}, {}) == ["agent=a status=gone was=idle"]
+    assert transitions({"a": "idle"}, {"a": "blocked"}) == [("a", "blocked", "idle")]
+    assert transitions({"a": "idle"}, {}) == [("a", "gone", "idle")]
+
+
+def test_fmt_quotes_only_when_needed():
+    assert fmt(agent="a", said="two words", status="done") == 'agent=a said="two words" status=done'
 
 
 def test_create_copies_archetype(dirs):
