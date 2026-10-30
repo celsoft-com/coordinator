@@ -120,8 +120,8 @@ def cmd_attach(args):
         while name in effort.roster:
             name, n = agent_name(base, str(n)), n + 1
         herdr.rename_agent(agent["pane_id"], name)
-        herdr.label_tab(agent["pane_id"], name)
-        effort.enlist(name, pane_id=agent["pane_id"], repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief)
+        pane_id = herdr.isolate(agent["pane_id"], name)
+        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief)
         report = agents.checkin(name)
         effort.log("checkin", **report)
         reports.append(report)

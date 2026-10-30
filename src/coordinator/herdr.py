@@ -79,6 +79,15 @@ def visible(target: str) -> str:
     return run("agent", "read", target, "--source", "visible")
 
 
+def isolate(pane_id: str, label: str) -> str:
+    pane = call("pane", "get", pane_id)["pane"]
+    if call("tab", "get", pane["tab_id"])["tab"]["pane_count"] == 1:
+        call("tab", "rename", pane["tab_id"], label[:60])
+        return pane_id
+    moved = call("pane", "move", pane_id, "--new-tab", "--workspace", pane["workspace_id"], "--label", label[:60], "--no-focus")
+    return moved["move_result"]["pane"]["pane_id"]
+
+
 def label_tab(pane_id: str, label: str) -> bool:
     tab_id = call("pane", "get", pane_id)["pane"]["tab_id"]
     if call("tab", "get", tab_id)["tab"]["pane_count"] != 1:
