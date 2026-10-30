@@ -15,15 +15,17 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 ## Start up
 
 1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool. It prints coordinator start/stop/block lines and your own agents' events, and auto-approves their permission prompts. Restart it if it dies.
-2. **Web page.** Start `mise run coord -- web` under the Monitor tool too. It serves Sean's page at the Tailscale address it prints (tailnet only, through `tailscale serve` on port 8443) and prints a line per pairing and per web answer; answers already go to their coordinator, so they need nothing from you. Restart it if it dies.
-3. **Survey.** `efforts`, then `checkin coord-<slug>` for each running coordinator, and `status` for your own roster.
-4. **Report.** One line per effort to Sean, then wait.
+2. **Web page.** Run `web start`: it starts Sean's page as its own long-lived process (tailnet only, through `tailscale serve` on port 8443) and does nothing if it is already up, so run it at every start up. Never run the server itself under Monitor, which kills its command within 30 minutes.
+3. **Web events.** Start `mise run coord -- web follow` under the Monitor tool. It only prints the server's lines (pairings, failed codes, Sean's web answers, `web=down`); answers already go to their coordinator. Re-arm it whenever Monitor ends it; that never touches the server. On `web=down`, run `web start`.
+4. **Survey.** `efforts`, then `checkin coord-<slug>` for each running coordinator, and `status` for your own roster.
+5. **Report.** One line per effort to Sean, then wait.
 
 ## Pairing Sean's phone
 
 1. **Code.** When Sean asks to pair, or a paired phone has passed its 30 days, run `web pair` and send Sean the URL and code; the code works once, for 10 minutes.
 2. **Lost phone.** `web revoke` signs out every paired phone; pair again after.
-3. **Failures.** `web=pair-failed` lines mean a wrong code; five wrong tries burn the code. Tell Sean if he did not just try one.
+3. **Restart.** `web stop` then `web start`, for example after a script change lands.
+4. **Failures.** `web=pair-failed` lines mean a wrong code; five wrong tries burn the code. Tell Sean if he did not just try one.
 
 ## Coordinators
 

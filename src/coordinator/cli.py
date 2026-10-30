@@ -355,7 +355,11 @@ def cmd_web(args):
     if args.action == "revoke":
         web.revoke_sessions()
         return out("every paired phone is signed out")
-    web.serve(args.port)
+    if args.action == "serve":
+        return web.serve(args.port, args.local)
+    if args.action == "follow":
+        return web.follow()
+    out(web.start(args.port, args.local) if args.action == "start" else web.stop(args.port))
 
 
 def cmd_log(args):
@@ -466,9 +470,10 @@ def main():
     s.add_argument("id")
     s.add_argument("text", nargs="+")
 
-    s = add("web", cmd_web, "Overwatch: serve Sean's web page over Tailscale; 'pair' prints a one-time code; 'revoke' signs out every phone")
-    s.add_argument("action", nargs="?", choices=["serve", "pair", "revoke"], default="serve")
+    s = add("web", cmd_web, "Overwatch: Sean's web page. start (idempotent, detached), stop, follow (event lines for Monitor), pair, revoke; serve runs it in the foreground")
+    s.add_argument("action", nargs="?", choices=["start", "stop", "follow", "pair", "revoke", "serve"], default="start")
     s.add_argument("--port", type=int, default=web.PORT)
+    s.add_argument("--local", action="store_true", help="localhost only, leave the tailscale serve rule alone (testing)")
 
     s = add("read", cmd_read, "raw recent output of an agent; last resort when brief is not enough")
     s.add_argument("agent")

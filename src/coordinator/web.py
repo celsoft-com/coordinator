@@ -1,8 +1,12 @@
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import signal
+import socket
 import subprocess
+import sys
 import threading
 import time
 from html import escape
@@ -291,6 +295,103 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, "", (("Location", f"/#{slug}-{pid}"),))
 
 
+def listening(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def alive(pid: int) -> bool:
+    try:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
+    except ChildProcessError:
+        pass
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def running() -> dict | None:
+    state = _read("server.json", None)
+    return state if state and alive(state["pid"]) and listening(state["port"]) else None
+
+
+def server_command(port: int, local: bool = False) -> list[str]:
+    return [sys.executable, "-u", "-c", "from coordinator.cli import main; main()", "web", "serve", "--port", str(port), *(["--local"] if local else [])]
+
+
+def start(port: int, local: bool = False) -> dict:
+    if state := running():
+        return {"web": "already running", **state, "url": url(state["port"], state.get("local", False))}
+    if listening(port):
+        raise SystemExit(f"port {port} is held by another process (an older foreground `coord web`?); stop it first")
+    WEB.mkdir(parents=True, exist_ok=True)
+    with (WEB / "events.log").open("a") as log:
+        # A new session keeps the server alive when the shell or Monitor that started it is killed.
+        proc = subprocess.Popen(server_command(port, local), cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    _write("server.json", {"pid": proc.pid, "port": port, "local": local})
+    for _ in range(40):
+        if proc.poll() is not None:
+            break
+        if listening(port):
+            return {"web": "started", "pid": proc.pid, "port": port, "url": url(port, local)}
+        time.sleep(0.25)
+    raise SystemExit(f"web server did not start; see {WEB / 'events.log'}")
+
+
+def url(port: int, local: bool) -> str:
+    return f"http://127.0.0.1:{port}/" if local else public_url(port)
+
+
+def holder(port: int) -> int | None:
+    proc = subprocess.run(["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True)
+    pids = [int(p) for p in proc.stdout.split()]
+    if not pids:
+        return None
+    command = subprocess.run(["ps", "-o", "command=", "-p", str(pids[0])], capture_output=True, text=True).stdout
+    return pids[0] if "coord" in command and " web" in command else None
+
+
+def stop(port: int = PORT) -> dict:
+    state = _read("server.json", None)
+    pid = state["pid"] if state and alive(state["pid"]) else holder(port)
+    if not pid:
+        return {"web": "not running"}
+    os.kill(pid, signal.SIGTERM)
+    return {"web": "stopped", "pid": pid}
+
+
+def tail(path, offset: int) -> tuple[list[str], int]:
+    if not path.exists():
+        return [], 0
+    size = path.stat().st_size
+    if size < offset:
+        offset = 0
+    with path.open() as f:
+        f.seek(offset)
+        chunk = f.read()
+    complete = chunk[: chunk.rfind("\n") + 1]
+    return complete.splitlines(), offset + len(complete.encode())
+
+
+def follow(interval: float = 1) -> None:
+    path = WEB / "events.log"
+    offset = path.stat().st_size if path.exists() else 0
+    while True:
+        lines, offset = tail(path, offset)
+        for line in lines:
+            print(line, flush=True)
+        if not running():
+            print(fmt(web="down", hint="run web start"), flush=True)
+            while not running():
+                time.sleep(interval * 5)
+            print(fmt(web="up"), flush=True)
+        time.sleep(interval)
+
+
 def make_server(port: int, name: str | None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     bound = server.server_address[1]
@@ -298,8 +399,8 @@ def make_server(port: int, name: str | None) -> ThreadingHTTPServer:
     return server
 
 
-def serve(port: int) -> None:
-    name = tailscale_name()
+def serve(port: int, local: bool = False) -> None:
+    name = None if local else tailscale_name()
     if name:
         proc = subprocess.run(["tailscale", "serve", "--bg", f"--https={SERVE_PORT}", f"http://127.0.0.1:{port}"], capture_output=True, text=True)
         if proc.returncode != 0:

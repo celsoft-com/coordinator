@@ -140,3 +140,57 @@ def test_answers_need_known_decision_and_escape_html(site):
     assert request(port, "POST", "/answer", {"effort": "conv", "id": "q9", "text": "x", "csrf": csrf}, cookie=cookie)[0] == 400
     assert request(port, "POST", "/answer", {"effort": "../x", "id": "q1", "text": "x", "csrf": csrf}, cookie=cookie)[0] == 400
     assert delivered == []
+
+
+def free_port():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_start_is_detached_idempotent_and_stoppable(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setattr(web, "WEB", tmp_path / "web")
+    monkeypatch.setattr(web, "public_url", lambda port: f"http://127.0.0.1:{port}/")
+    stub = "import http.server,sys; print('web=serving', flush=True); http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
+    monkeypatch.setattr(web, "server_command", lambda port, local: [sys.executable, "-u", "-c", stub, str(port)])
+    port = free_port()
+    first = web.start(port)
+    try:
+        assert first["web"] == "started" and web.listening(port)
+        again = web.start(port)
+        assert again["web"] == "already running" and again["pid"] == first["pid"]
+        assert __import__("os").getsid(first["pid"]) == first["pid"]
+    finally:
+        assert web.stop(port)["web"] == "stopped"
+    for _ in range(40):
+        if not web.listening(port):
+            break
+        time.sleep(0.1)
+    assert web.running() is None and web.stop(port) == {"web": "not running"}
+
+    import socket
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", port))
+        other.listen()
+        with pytest.raises(SystemExit, match="held by another process"):
+            web.start(port)
+        assert web.stop(port) == {"web": "not running"}
+    assert "web=serving" in (tmp_path / "web" / "events.log").read_text()
+
+
+def test_tail_returns_only_complete_new_lines(tmp_path):
+    log = tmp_path / "events.log"
+    assert web.tail(log, 0) == ([], 0)
+    log.write_text("web=serving\neffort=conv id=q1 sea")
+    lines, offset = web.tail(log, 0)
+    assert lines == ["web=serving"]
+    with log.open("a") as f:
+        f.write("n=yes\n")
+    lines, offset = web.tail(log, offset)
+    assert lines == ["effort=conv id=q1 sean=yes"]
+    log.write_text("web=paired\n")
+    assert web.tail(log, offset)[0] == ["web=paired"]
