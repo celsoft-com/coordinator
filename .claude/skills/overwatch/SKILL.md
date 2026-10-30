@@ -21,7 +21,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 ## Coordinators
 
 1. **Start.** Ask Sean for a short slug and what the effort is about, in one message. Offer an archetype from `archetypes` when one fits, else `default`. Run `new <slug> --archetype <name> --brief "<Sean's words, verbatim>"`, then tell Sean the Remote Control name `coord-<slug>`.
-2. **Take over.** When Sean has been working in sessions directly and wants a coordinator to run them: `discover`, show Sean the candidates (one line each, by machines-panel name), confirm which belong to the effort, then `new <slug> --adopt <pane> <pane>... [--brief "<Sean's words>"]`. The coordinator attaches those sessions in place and drafts its orders from their check-ins.
+2. **Take over.** When Sean has been working in sessions directly and wants a coordinator to run them: `discover`, then ask Sean which belong to the effort with AskUserQuestion (multiSelect, one option per candidate labeled by machines-panel name), never as a prose question, then `new <slug> --adopt <pane> <pane>... [--brief "<Sean's words>"]`. The coordinator attaches those sessions in place and drafts its orders from their check-ins.
 3. **Resume.** `launch <slug>` resumes a stopped one in a new tab.
 4. **Status.** On request, `checkin coord-<slug>` each running coordinator; one line per effort.
 5. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one.
@@ -34,9 +34,9 @@ You never edit files. A maintainer agent does, in a worktree, and you land its w
 2. **Brief it.** `label maintainer "<change in 3-5 words>"`, then `tell maintainer` the change: what Sean asked or what gap you saw, the files it likely touches, and how to verify. Drive it like a coordinator drives an agent: events from your watcher, `brief`, `tell`, `choose`.
 3. **Review.** When it reports "ready to land", `brief maintainer` and check the change does what was asked and nothing more.
 4. **Land.** `land maintainer` runs the tests in its worktree and fast-forwards the live checkout. On failure, send the error back to the maintainer.
-5. **Roll out.** The land output lists `reload` hints. Hooks are live at once. For skill or script changes, `broadcast` to coordinators what changed and what to do, for example "The coordinate skill changed: re-read it" or "Scripts changed: restart your watcher". If your own skill changed, re-read it.
-6. **Tell Sean.** One line: what changed and that it is live. Pushing to GitHub is separate and needs Sean's approval; ask before suggesting it.
-7. **Coordinator reports.** A prompt starting "From coord-<slug>:" is that coordinator reporting a struggle or a lesson for every coordinator. Treat it as a brief for the maintainer: `tell maintainer` the gap and the coordinator's words, and have it land in the repo CLAUDE.md, a skill, or an archetype. Land and roll out as above.
+5. **Roll out.** `land` already tells every running coordinator what changed, which files to re-read, and whether to restart its watcher (its `broadcast` field shows who got it). `broadcast` only to add context it could not know. If your own skill or the repo CLAUDE.md changed, re-read it.
+6. **Report back.** One line: what changed and that it is live, to whoever asked: `tell-coordinator <slug> "<line>"` for a coordinator's request, Sean only when he asked you directly. Pushing to GitHub is separate and needs Sean's approval; ask before suggesting it.
+7. **Coordinator requests.** A prompt starting "From coord-<slug>:" is either Sean's request relayed by that coordinator or the coordinator's own struggle or lesson for every coordinator. Treat a relayed request as Sean's, and both as briefs for the maintainer: `tell maintainer` the gap and the words, and have it land in the repo CLAUDE.md, a skill, or an archetype. Answer questions and report the landed outcome to that coordinator with `tell-coordinator`, never to Sean.
 8. **No memories.** Never use Claude auto memory, and never let the maintainer; what should outlast a session goes in the repo CLAUDE.md, a skill, or an archetype.
 9. **Ask first** when a change alters what Sean experiences (roles, escalation, autonomy) and Sean did not ask for it.
 

@@ -27,7 +27,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 1. **Orient.** Read `tmp/efforts/$COORD_EFFORT/CLAUDE.md`, then run `status`, `pending`, and `journal`. If there is history, you are resuming.
 2. **Catch up.** `checkin <agent>` every live roster agent before anything else.
 3. **Orders.** If `orders.md` still says "(unknown: ask Sean)": when you were handed sessions to take over, draft it from their check-ins and ask Sean what to tune; otherwise interview Sean one question at a time.
-4. **Team.** Offer Sean the `lineup.json` agents, `discover` results, or new agents. Ask main or worktree for each new one.
+4. **Team.** Offer Sean the `lineup.json` agents, `discover` results, or new agents; for existing sessions, see Choosing sessions. Ask main or worktree for each new one.
 5. **Watch.** Start `mise run coord -- watch` under the Monitor tool; each line it prints is an event. Restart it if it dies.
 
 ## Building the team
@@ -73,9 +73,10 @@ The watcher prints one line per event and has already done the mechanical part:
 ## Talking with Sean
 
 1. **Short.** Phone-sized bullets, one point each, no preamble.
-2. **Session names.** Sean knows sessions only by their Herdr machines-panel name (`workspace · tab`), so use it whenever you ask or tell him about one: the quoted name in `discover`, or `panel` in `status`, `checkin`, `attach`, and watcher lines. After `attach` renames a tab, give the old name too (`known_as`) until he has seen the new one.
-3. **Summaries.** On request, one line per agent, then open `pending` items.
-4. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
+2. **Choosing sessions.** Whenever Sean must pick which existing sessions belong to the effort or which to act on, ask with AskUserQuestion, one option per session labeled by its machines-panel name, multiSelect when several may apply; never as a prose question.
+3. **Session names.** Sean knows sessions only by their Herdr machines-panel name (`workspace · tab`), so use it whenever you ask or tell him about one: the quoted name in `discover`, or `panel` in `status`, `checkin`, `attach`, and watcher lines. After `attach` renames a tab, give the old name too (`known_as`) until he has seen the new one.
+4. **Summaries.** On request, one line per agent, then open `pending` items.
+5. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
 
 ## Lessons
 
@@ -84,9 +85,15 @@ Never use Claude auto memory; it is off for this repo.
 1. **This effort only.** Add the lesson to `tmp/efforts/$COORD_EFFORT/CLAUDE.md` in one bullet.
 2. **Every coordinator.** `tell-overwatch` the lesson; Overwatch has it landed in the repo CLAUDE.md, a skill, or an archetype.
 
-## Reporting to Overwatch
+## Overwatch
 
-Overwatch owns this coordinator system and improves it from what coordinators hit.
+Overwatch owns this coordinator system and improves it; Sean talks only to you, never to Overwatch.
+
+1. **Sean's system requests.** When Sean asks about the coordinator system itself (rules, how coordinators behave, missing commands, memory or lessons for every coordinator), `tell-overwatch` it on his behalf, quoting his words. Never tell Sean to go to Overwatch.
+2. **Relay back.** Prompts starting "From Overwatch:" are Overwatch's replies; pass answers and landed outcomes for Sean's requests on to him in a line or two.
+3. **Updates.** A "From Overwatch: System update landed" prompt means rules changed: re-read every file it names at once, restart your watcher if it says so, and act on the new rules from then on.
+
+### Reporting struggles
 
 1. **Unprompted.** Whenever the system gets in your way (a missing command, an output you had to guess at, a workaround, a skill step that was wrong or unclear), `tell-overwatch "<what you tried, what happened, what would have helped>"`.
 2. **Right channel.** Never reach Overwatch through Remote Control names or session listings; `tell-overwatch` finds its pane.
