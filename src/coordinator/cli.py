@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, system, watch, web
+from coordinator import agents, gate, herdr, issues, system, watch, web
 from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline
 
 WORKTREE_ADD = Path(
@@ -360,6 +360,26 @@ def cmd_note(args):
     out({"noted": args.id})
 
 
+def cmd_issue_log(args):
+    effort = Effort.current(args.effort)
+    member = effort.roster.get(args.agent, {}) if args.agent else {}
+    repo = args.repo or member.get("repo")
+    if not repo:
+        raise SystemExit("pass --repo, or --agent for an agent on the roster")
+    branch = args.branch or (member.get("cwd") and subprocess.run(["git", "-C", member["cwd"], "branch", "--show-current"], capture_output=True, text=True).stdout.strip())
+    issue = issues.log(repo, args.title, args.details, effort=effort.slug, agent=args.agent, branch=branch, pr=args.pr)
+    effort.log("issue", id=issue["id"], title=args.title)
+    out(issue)
+
+
+def cmd_issue_list(args):
+    out([i for i in issues.issues(args.repo) if not args.open or i["status"] == "open"])
+
+
+def cmd_issue_close(args):
+    out(issues.close(args.id, args.note))
+
+
 def cmd_web(args):
     if args.action == "pair":
         return out({"code": web.new_pairing_code(), "url": web.public_url(args.port) + "pair", "expires_minutes": web.CODE_MINUTES})
@@ -479,6 +499,25 @@ def main():
     s.add_argument("--change", help="for a PR, merge, or push: what the change contains and where it goes")
     s.add_argument("--context", required=True, help="plain words: what this is, and what each choice does")
     s.add_argument("--choice", action="append", help="repeat once per choice")
+
+    s = add("issue", None, "follow-ups: side findings about a repo, unrelated to the effort's goal, kept for later; never filed on GitHub")
+    isub = s.add_subparsers(required=True)
+    i = isub.add_parser("log", help="record a follow-up: a side finding unrelated to the effort's goal; anything blocking or part of the effort is fixed now, never logged")
+    i.set_defaults(fn=cmd_issue_log)
+    i.add_argument("--repo", help="the repo it is about; defaults to the agent's repo")
+    i.add_argument("--title", required=True, help="plain words: what was found")
+    i.add_argument("--details", required=True, help="plain words: what was seen, where, and how to reproduce it")
+    i.add_argument("--agent", help="the agent that found it")
+    i.add_argument("--branch", help="defaults to the agent's current branch")
+    i.add_argument("--pr", help="the PR it showed up on, if any")
+    i = isub.add_parser("list", help="follow-ups, oldest first")
+    i.set_defaults(fn=cmd_issue_list)
+    i.add_argument("--repo")
+    i.add_argument("--open", action="store_true", help="only open follow-ups")
+    i = isub.add_parser("close", help="close a follow-up once it is understood or fixed")
+    i.set_defaults(fn=cmd_issue_close)
+    i.add_argument("id")
+    i.add_argument("--note", required=True, help="what was found or done")
 
     s = add("note", cmd_note, "reply to Sean on a pending decision's web thread")
     s.add_argument("id")

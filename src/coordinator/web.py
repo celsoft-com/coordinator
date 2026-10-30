@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import herdr, system
+from coordinator import herdr, issues, system
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
@@ -207,7 +207,22 @@ def render(efforts: list[dict], csrf: str) -> str:
         )
     if not efforts:
         parts.append('<div class="card dim">No efforts yet.</div>')
+    parts.append(_issues([i for i in issues.issues() if i["status"] == "open"]))
     return page("Coordinators", "".join(parts), RELOAD)
+
+
+def _issues(found: list[dict]) -> str:
+    if not found:
+        return ""
+    cards = []
+    for repo in sorted({i["repo"] for i in found}):
+        rows = "".join(
+            f'<div class="row"><span class="who">{escape(i["title"])}</span><div class="ctx">{escape(i["details"])}</div>'
+            f'<div class="dim">{escape(" · ".join(filter(None, [i["id"], i["at"][:10], i.get("effort"), i.get("agent"), i.get("branch"), i.get("pr") and "PR " + i["pr"]])))}</div></div>'
+            for i in found if i["repo"] == repo
+        )
+        cards.append(f'<div class="card"><h2>{escape(repo)}</h2>{rows}</div>')
+    return f"<h1>Follow-ups ({len(found)} open)</h1>" + "".join(cards)
 
 
 def answer(slug: str, pid: str, text: str) -> dict | str:

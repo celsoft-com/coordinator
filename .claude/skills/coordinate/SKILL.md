@@ -115,6 +115,16 @@ Never use Claude auto memory; it is off for this repo.
 2. **Not the repo.** Effort guidance is yours to keep, never an entry in a target repo's CLAUDE.md, docs, or memory. When you relay it to an agent, say: "This is effort guidance from Sean: follow it for this effort, and do not add it to the repo's CLAUDE.md, docs, or memory."
 3. **Every coordinator.** `tell-overwatch` the lesson; Overwatch has it landed in the repo CLAUDE.md, a skill, or an archetype.
 
+## Follow-ups
+
+Side findings about a repo that have nothing to do with this effort's goal are kept as follow-ups, so the work stays unblocked; for example, preview tests where five screens go over their database lookup budget on one PR but not another, or a rate limit that never answers 429, while the effort is about something else.
+
+1. **Effort work is never a follow-up.** Anything that blocks the effort or belongs to its goal is fixed now as part of the work, never logged and deferred.
+2. **Log it.** When an agent reports a side finding, run `issue log --agent <agent> --title "<plain words: what was found>" --details "<what was seen, where, how to reproduce>" [--pr N]`; the repo and branch come from the agent, or pass `--repo`.
+3. **Tell the agent and keep going.** Tell it the finding is logged as a follow-up and to carry on with its task; do not escalate it to Sean.
+4. **Never GitHub.** Follow-ups stay in the coordinator; never file them on GitHub or any tracker.
+5. **Review.** `issue list --open [--repo R]` shows them; Sean sees open ones on his web page; `issue close <id> --note "<what was found or done>"` once one is settled.
+
 ## Overwatch
 
 Overwatch owns this coordinator system and improves it; Sean talks only to you, never to Overwatch.
