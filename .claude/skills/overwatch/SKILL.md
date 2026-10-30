@@ -21,9 +21,10 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 ## Coordinators
 
 1. **Start.** Ask Sean for a short slug and what the effort is about, in one message. Offer an archetype from `archetypes` when one fits, else `default`. Run `new <slug> --archetype <name> --brief "<Sean's words, verbatim>"`, then tell Sean the Remote Control name `coord-<slug>`.
-2. **Resume.** `launch <slug>` resumes a stopped one in a new tab.
-3. **Status.** On request, `checkin coord-<slug>` each running coordinator; one line per effort.
-4. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one.
+2. **Take over.** When Sean has been working in sessions directly and wants a coordinator to run them: `discover`, show Sean the candidates (one line each), confirm which belong to the effort, then `new <slug> --adopt <pane> <pane>... [--brief "<Sean's words>"]`. The coordinator attaches those sessions in place and drafts its orders from their check-ins.
+3. **Resume.** `launch <slug>` resumes a stopped one in a new tab.
+4. **Status.** On request, `checkin coord-<slug>` each running coordinator; one line per effort.
+5. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one.
 
 ## Changing the system
 

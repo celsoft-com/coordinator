@@ -21,8 +21,18 @@ def live_coordinator(effort: Effort) -> dict | None:
     return next((a for a in herdr.agents() if a.get("name") == name or (pane and a["pane_id"] == pane)), None)
 
 
+ADOPT = (
+    "Take over these existing sessions Sean started: {targets}. Do not create panes or agents for them. Run `attach {targets}`; it checks in with each. "
+    "Draft orders.md from what they report (goal, each agent's part, done-when, open decisions), "
+    "then show Sean the draft in a few bullets and ask what to tune."
+)
+
+
 def cmd_new(args):
     effort = Effort.create(args.slug, args.archetype)
+    if args.adopt:
+        effort.update_settings(adopt=args.adopt)
+        args.brief = "\n\n".join(filter(None, [args.brief, ADOPT.format(targets=" ".join(args.adopt))]))
     out(f"created {effort.dir}")
     if not args.no_launch:
         cmd_launch(args)
@@ -71,34 +81,50 @@ def cmd_status(args):
     out({"settings": effort.settings, "roster": rows, "confidence": effort.confidence()})
 
 
+def claimed_panes() -> set[str]:
+    efforts = [Effort(slug) for slug in Effort.all()] + [Effort.overwatch()]
+    panes = {e.settings.get("coordinator_pane") for e in efforts}
+    panes |= {a.get("pane_id") for e in efforts for a in e.roster.values()}
+    return panes | {os.environ.get("HERDR_PANE_ID")}
+
+
 def cmd_discover(args):
-    effort = Effort.current(args.effort)
-    mine = {e.get("pane_id") for e in effort.roster.values()} | {effort.settings.get("coordinator_pane")}
+    claimed = claimed_panes()
+    home = str(Path.home())
     out([
-        {k: a.get(k) for k in ("name", "pane_id", "agent", "agent_status", "cwd", "terminal_title_stripped")}
+        f"{a['pane_id']} {a['agent_status']} {a['cwd'].replace(home, '~')} | {a.get('terminal_title_stripped', '')}"
         for a in herdr.agents()
-        if a["pane_id"] not in mine
+        if a["pane_id"] not in claimed
     ])
 
 
 def git_root(path: str) -> str:
-    return subprocess.run(
-        ["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
-    ).stdout.strip()
+    proc = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else path
 
 
 def cmd_attach(args):
     effort = Effort.current(args.effort)
-    agent = next((a for a in herdr.agents() if args.target in (a["pane_id"], a.get("name"))), None)
-    if not agent:
-        raise SystemExit(f"no live agent {args.target}")
-    repo = git_root(agent["cwd"])
-    name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
-    herdr.rename_agent(agent["pane_id"], name)
-    effort.enlist(name, pane_id=agent["pane_id"], repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief)
-    report = agents.checkin(name)
-    effort.log("checkin", **report)
-    out(report)
+    if args.name and len(args.targets) > 1:
+        raise SystemExit("--name only works with a single target")
+    live = herdr.agents()
+    reports = []
+    for target in args.targets:
+        agent = next((a for a in live if target in (a["pane_id"], a.get("name"))), None)
+        if not agent:
+            reports.append({"agent": target, "error": "no live agent"})
+            continue
+        repo = git_root(agent["cwd"])
+        base = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
+        name, n = base, 2
+        while name in effort.roster:
+            name, n = agent_name(base, str(n)), n + 1
+        herdr.rename_agent(agent["pane_id"], name)
+        effort.enlist(name, pane_id=agent["pane_id"], repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief)
+        report = agents.checkin(name)
+        effort.log("checkin", **report)
+        reports.append(report)
+    out(reports)
 
 
 def cmd_spawn(args):
@@ -284,6 +310,7 @@ def main():
     s.add_argument("--archetype", default="default")
     s.add_argument("--no-launch", action="store_true")
     s.add_argument("--brief", help="Sean's opening words, sent as the coordinator's first prompt")
+    s.add_argument("--adopt", nargs="+", metavar="PANE", help="existing sessions the coordinator takes over (from discover)")
 
     s = add("launch", cmd_launch, "start or resume an effort's coordinator session")
     s.add_argument("slug")
@@ -291,10 +318,10 @@ def main():
 
     add("efforts", cmd_efforts, "list efforts and whether each coordinator is running")
     add("status", cmd_status, "roster with live states and confidence")
-    add("discover", cmd_discover, "live herdr agents not on the roster")
+    add("discover", cmd_discover, "live agents no effort or Overwatch has claimed, one line each")
 
-    s = add("attach", cmd_attach, "put an existing herdr agent on the roster")
-    s.add_argument("target", help="pane id or agent name")
+    s = add("attach", cmd_attach, "put existing herdr agents on the roster and check in with each")
+    s.add_argument("targets", nargs="+", help="pane ids or agent names")
     s.add_argument("--role", default="dev")
     s.add_argument("--name")
     s.add_argument("--brief", help="path to a role brief, e.g. roles/security.md")

@@ -25,13 +25,13 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 
 1. **Orient.** Run `status`, `pending`, and `journal`. If there is history, you are resuming.
 2. **Catch up.** `checkin <agent>` every live roster agent before anything else.
-3. **Orders.** If `orders.md` still says "(unknown: ask Sean)", interview Sean one question at a time and write the answers in.
+3. **Orders.** If `orders.md` still says "(unknown: ask Sean)": when you were handed sessions to take over, draft it from their check-ins and ask Sean what to tune; otherwise interview Sean one question at a time.
 4. **Team.** Offer Sean the `lineup.json` agents, `discover` results, or new agents. Ask main or worktree for each new one.
 5. **Watch.** Start `mise run coord -- watch` under the Monitor tool; each line it prints is an event. Restart it if it dies.
 
 ## Building the team
 
-1. **Attach.** `attach <pane-or-name> [--role R]` adopts a running agent, renames it, and returns its check-in. Read that before telling it anything.
+1. **Attach.** `attach <pane-or-name>... [--role R]` adopts running agents in place (no new panes), renames them, and returns each check-in. Read those before telling them anything.
 2. **Spawn on main.** `spawn <repo-path>`.
 3. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
 4. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
