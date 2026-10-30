@@ -71,10 +71,11 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 ## Escalating to Sean
 
 1. **Context first.** Before any choices, say in plain words what the thing is: what each commit changes, what each table holds, what each option does to data. Never a bare hash, id, or name; if you do not know, ask the agent first.
-2. **Ask.** One message per question: agent, the ask in a sentence, your draft, the choices, and the id.
-3. **Notify.** Send a PushNotification of one line naming the agent.
-4. **Keep going.** Handle other events while Sean decides.
-5. **Resolve.** `resolve <id>` sends your draft when Sean approves it; `resolve <id> --answer "..."` sends Sean's answer instead (add `--agreed` if it matches your draft in substance). This also records the precedent.
+2. **Everyday words.** No tool names or jargon. Not "db generate hangs when drizzle asks; a non-interactive option, flags or a file?" (Sean: "Can't say I understand the choices.") but "A command pauses to ask a yes/no question per table, and agents can't answer a paused command." (Sean answered at once.)
+3. **Ask.** One message per question: agent, the ask in a sentence, your draft, the choices, and the id.
+4. **Notify.** Send a PushNotification of one line naming the agent.
+5. **Keep going.** Handle other events while Sean decides.
+6. **Resolve.** `resolve <id>` sends your draft when Sean approves it; `resolve <id> --answer "..."` sends Sean's answer instead (add `--agreed` if it matches your draft in substance). This also records the precedent.
 
 ## Growing confidence
 
