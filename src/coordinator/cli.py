@@ -45,8 +45,9 @@ def cmd_launch(args):
         return out(f"{name} already running in {live['pane_id']}")
     if "HERDR_WORKSPACE_ID" not in os.environ:
         raise SystemExit("launch from a session running inside Herdr")
-    tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", {"COORD_EFFORT": effort.slug})
-    claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto"]
+    env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+    tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", env)
+    claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent)]
     if session := effort.settings.get("session_id"):
         claude_args += ["--resume", session]
     herdr.start_agent(name, pane_id, "claude", claude_args)

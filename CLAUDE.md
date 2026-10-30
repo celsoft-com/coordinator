@@ -22,9 +22,11 @@ Coordinator: one Claude session per effort, driven from the Claude phone app thr
 - **Permission prompts:** Sean's standing order is that coordinators approve every tool permission prompt; spawned agents start in `--permission-mode auto` (effort setting `agent_args`).
 - **Worktrees:** created by the `seanodell-git-workflow` skill's `worktree-add` task (override with `COORD_WORKTREE_ADD`), then opened with `herdr worktree open` so Herdr links them to their repo.
 - **Python:** stdlib only at runtime; pytest for tests.
+- **No auto memory:** `autoMemoryEnabled` is off in [.claude/settings.json](.claude/settings.json). Lessons for every session land in this file, a skill, or an archetype through the maintainer; a lesson for one effort goes in that effort's `tmp/efforts/<slug>/CLAUDE.md`, which `coord launch` loads with `--add-dir`.
 
 ## Code conventions
 
+- **Planning:** don't use the `seanodell-plan` skill or plan mode here; discuss the design briefly, settle open decisions with AskUserQuestion, then build and commit as you go.
 - **Design:** design and change code following the `codebase-design` skill. If it is not
   available, install it with `npx -y skills add mattpocock/skills --skill codebase-design -g -y`.
 - **Commits:** commit each finished change as you go, without asking; push only after

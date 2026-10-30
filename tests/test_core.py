@@ -39,6 +39,7 @@ def test_fmt_quotes_only_when_needed():
 def test_create_copies_archetype(dirs):
     e = Effort.create("demo", "default")
     assert (e.dir / "orders.md").read_text() == "orders"
+    assert "only to this effort" in (e.dir / "CLAUDE.md").read_text()
     assert e.roster == {}
     assert e.settings["threshold"] == 0.85
     with pytest.raises(SystemExit):

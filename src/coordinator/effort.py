@@ -64,9 +64,16 @@ class Effort:
         lineup = source / "lineup.json"
         effort.write_json("lineup.json", json.loads(lineup.read_text()) if lineup.exists() else [])
         effort.write_json("roster.json", {})
+        effort.lessons_file()
         effort.write_json("effort.json", {"slug": slug, "archetype": archetype, "created": now(), **DEFAULTS})
         effort.log("created", archetype=archetype)
         return effort
+
+    def lessons_file(self) -> Path:
+        path = self.dir / "CLAUDE.md"
+        if not path.exists():
+            path.write_text(f"# Effort {self.slug}\n\nLessons that apply only to this effort. Lessons for every coordinator go to Overwatch.\n")
+        return path
 
     @staticmethod
     def all() -> list[str]:

@@ -13,17 +13,18 @@ Every command is `mise run coord -- <command>`. Never call `herdr` directly; the
 
 Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `archetypes/`, and `roles/`.
 
-1. **`orders.md`.** What this effort is for. You own it; keep it current.
-2. **`policy.md`.** What you may do without Sean. Change it only when Sean agrees.
-3. **`roster.json`.** Your agents; managed by `attach`, `spawn`, `release`.
-4. **`pending.json`.** Questions waiting on Sean; managed by `reply` and `resolve`.
-5. **`precedents.jsonl`.** How Sean answered each escalation: your track record.
-6. **`journal.jsonl`.** Everything that happened; `journal` shows the tail.
-7. **`lineup.json`.** Agents the archetype suggests starting.
+1. **`CLAUDE.md`.** Lessons for this effort only; Claude Code loads it at launch.
+2. **`orders.md`.** What this effort is for. You own it; keep it current.
+3. **`policy.md`.** What you may do without Sean. Change it only when Sean agrees.
+4. **`roster.json`.** Your agents; managed by `attach`, `spawn`, `release`.
+5. **`pending.json`.** Questions waiting on Sean; managed by `reply` and `resolve`.
+6. **`precedents.jsonl`.** How Sean answered each escalation: your track record.
+7. **`journal.jsonl`.** Everything that happened; `journal` shows the tail.
+8. **`lineup.json`.** Agents the archetype suggests starting.
 
 ## Start up
 
-1. **Orient.** Run `status`, `pending`, and `journal`. If there is history, you are resuming.
+1. **Orient.** Read `tmp/efforts/$COORD_EFFORT/CLAUDE.md`, then run `status`, `pending`, and `journal`. If there is history, you are resuming.
 2. **Catch up.** `checkin <agent>` every live roster agent before anything else.
 3. **Orders.** If `orders.md` still says "(unknown: ask Sean)": when you were handed sessions to take over, draft it from their check-ins and ask Sean what to tune; otherwise interview Sean one question at a time.
 4. **Team.** Offer Sean the `lineup.json` agents, `discover` results, or new agents. Ask main or worktree for each new one.
@@ -75,6 +76,13 @@ The watcher prints one line per event and has already done the mechanical part:
 2. **Session names.** Sean knows sessions only by their Herdr machines-panel name (`workspace · tab`), so use it whenever you ask or tell him about one: the quoted name in `discover`, or `panel` in `status`, `checkin`, `attach`, and watcher lines. After `attach` renames a tab, give the old name too (`known_as`) until he has seen the new one.
 3. **Summaries.** On request, one line per agent, then open `pending` items.
 4. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
+
+## Lessons
+
+Never use Claude auto memory; it is off for this repo.
+
+1. **This effort only.** Add the lesson to `tmp/efforts/$COORD_EFFORT/CLAUDE.md` in one bullet.
+2. **Every coordinator.** `tell-overwatch` the lesson; Overwatch has it landed in the repo CLAUDE.md, a skill, or an archetype.
 
 ## Reporting to Overwatch
 
