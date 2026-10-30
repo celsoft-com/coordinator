@@ -41,6 +41,8 @@ def context(effort: Effort, category: str | None) -> str:
 
 
 def decide(effort: Effort, agent: str, request: str, draft: str, category: str | None) -> dict:
+    if not llm.available():
+        return {"decision": "escalate", "confidence": 0, "category": category or "uncategorized", "reason": "no OpenRouter key: Jev gate offline", "auto": False}
     settings = effort.settings
     user = "\n\n".join([
         context(effort, category),
