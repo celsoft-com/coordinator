@@ -209,6 +209,17 @@ def cmd_tell(args):
     out(result)
 
 
+def cmd_tell_overwatch(args):
+    effort = Effort.current(args.effort)
+    pane = system.overwatch_pane(herdr.snapshot())
+    if not pane:
+        raise SystemExit("no live Overwatch session found")
+    text = " ".join(args.text)
+    result = agents.deliver(pane, f"From coord-{effort.slug}: {text}")
+    effort.log("told-overwatch", text=text, pane=pane)
+    out({**result, "overwatch": pane})
+
+
 def cmd_brief(args):
     out(agents.brief(args.agent, args.limit))
 
@@ -369,6 +380,9 @@ def main():
 
     s = add("tell", cmd_tell, "send a message to an agent (answers its open question dialog if any)")
     s.add_argument("agent")
+    s.add_argument("text", nargs="+")
+
+    s = add("tell-overwatch", cmd_tell_overwatch, "coordinator: send a message to the Overwatch session")
     s.add_argument("text", nargs="+")
 
     s = add("approve", cmd_approve, "approve an agent's open permission or folder-trust dialog")

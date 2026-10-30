@@ -49,6 +49,16 @@ def land(worktree: str) -> dict:
     return {"landed": branch, "into": main, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed, "reload": reload_hints(changed)}
 
 
+def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | None:
+    roles = sorted(hooks.glob("*.role"), key=lambda p: p.stat().st_mtime, reverse=True) if hooks.is_dir() else []
+    sessions = [p.stem for p in roles if p.read_text().strip() == "overwatch"]
+    by_session = {a.get("agent_session", {}).get("value"): a["pane_id"] for a in snap["agents"]}
+    if pane := next((by_session[s] for s in sessions if s in by_session), None):
+        return pane
+    tabs = {t["tab_id"] for t in snap["tabs"] if t.get("label", "").split(" · ")[0] == "overwatch"}
+    return next((a["pane_id"] for a in snap["agents"] if a["tab_id"] in tabs), None)
+
+
 def broadcast(text: str) -> dict[str, dict | str]:
     results = {}
     for slug in Effort.all():

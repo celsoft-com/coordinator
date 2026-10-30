@@ -1,4 +1,4 @@
-from coordinator import herdr, watch
+from coordinator import herdr, system, watch
 
 SNAPSHOT = {
     "workspaces": [
@@ -36,3 +36,21 @@ def test_panel_name_resolves_pane_or_agent_name(monkeypatch):
 def test_watch_lines_carry_panel_name():
     assert watch.describe(None, "demo-api", "w3:p18", "gone", "s/dotfiles · edit") == 'agent=demo-api panel="s/dotfiles · edit" status=gone'
     assert watch.describe(None, "demo-api", "w3:p18", "gone") == "agent=demo-api status=gone"
+
+
+def test_overwatch_pane_prefers_recorded_role(tmp_path):
+    (tmp_path / "old.role").write_text("overwatch\n")
+    (tmp_path / "coord.role").write_text("coordinator\n")
+    snap = {
+        "tabs": [{"tab_id": "t1", "label": "overwatch · coordinators"}, {"tab_id": "t2", "label": "edit"}],
+        "agents": [
+            {"pane_id": "p1", "tab_id": "t1", "agent_session": {"value": "stale"}},
+            {"pane_id": "p2", "tab_id": "t2", "agent_session": {"value": "old"}},
+            {"pane_id": "p3", "tab_id": "t2", "agent_session": {"value": "coord"}},
+        ],
+    }
+    assert system.overwatch_pane(snap, tmp_path) == "p2"
+    (tmp_path / "old.role").unlink()
+    assert system.overwatch_pane(snap, tmp_path) == "p1"
+    snap["tabs"][0]["label"] = "overwatch-maint"
+    assert system.overwatch_pane(snap, tmp_path / "missing") is None
