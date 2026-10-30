@@ -5,11 +5,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OVERWATCH_COMMANDS = {"new", "launch", "efforts", "archetypes", "checkin", "brief", "overwatch"}
 REMIND_EVERY = 10
 REMINDERS = {
-    "overwatch": "Overwatch: only start, resume, list, and check in on coordinators; refuse all else; replies in a few short lines.",
-    "coordinator": "Coordinator: drive agents only through `mise run coord`/`mise run reply`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
+    "overwatch": "Overwatch: run coordinators and evolve this system through the maintainer agent only; land, then broadcast; replies in a few short lines.",
+    "coordinator": "Coordinator: drive agents only through `mise run coord`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
 }
 
 
@@ -28,9 +27,8 @@ def guard(event: dict, who: str) -> None:
     if tool == "Bash":
         cmd = args.get("command", "").strip()
         if who == "overwatch":
-            m = re.match(r"mise run coord -- (\S+)", cmd)
-            if not m or m[1] not in OVERWATCH_COMMANDS or re.search(r"[;&|`\n<>]|\$\(", cmd):
-                deny(f"Overwatch may only run `mise run coord -- <{'|'.join(sorted(OVERWATCH_COMMANDS))}>`.")
+            if not re.match(r"mise run coord -- ", cmd) or re.search(r"[;&|`\n<>]|\$\(", cmd):
+                deny("Overwatch only runs `mise run coord -- ...`; changes to this system go through the maintainer agent.")
         elif re.search(r"(^|[;&|(]\s*)herdr\s", cmd):
             deny("Coordinators drive agents through `mise run coord -- ...`, not raw herdr. Use brief/tell/approve/choose; read/keys are the last resort.")
     elif tool in ("Edit", "Write", "NotebookEdit"):

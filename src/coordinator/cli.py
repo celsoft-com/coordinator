@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, watch
+from coordinator import agents, gate, herdr, system, watch
 from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name
 
 WORKTREE_ADD = Path(
@@ -12,7 +12,7 @@ WORKTREE_ADD = Path(
 ).expanduser()
 
 def out(data) -> None:
-    print(json.dumps(data, indent=2, ensure_ascii=False) if not isinstance(data, str) else data)
+    print(json.dumps(data, ensure_ascii=False, separators=(",", ":")) if not isinstance(data, str) else data)
 
 
 def live_coordinator(effort: Effort) -> dict | None:
@@ -131,7 +131,24 @@ def cmd_spawn(args):
         herdr.call("agent", "wait", pane_id, "--timeout", "60000")
         herdr.rename_agent(pane_id, name)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
-    out(f"spawned {name} in {pane_id} at {cwd}")
+    if args.brief:
+        herdr.prompt(name, (ROOT / args.brief).read_text())
+    out({"spawned": name, "pane": pane_id, "cwd": cwd, "briefed": bool(args.brief)})
+
+
+def cmd_maintainer(args):
+    effort = Effort.current(args.effort)
+    if "maintainer" in effort.roster and herdr.agent_by_pane(effort.roster["maintainer"]["pane_id"]):
+        return out({"maintainer": "running"})
+    if "maintainer" in effort.roster:
+        effort.discharge("maintainer")
+    branch = "overwatch-maint"
+    if not system.git(ROOT, "branch", "--list", branch):
+        system.git(ROOT, "branch", branch, "HEAD")
+    cmd_spawn(argparse.Namespace(
+        effort=args.effort, repo=str(ROOT), worktree=branch, base=None, role="maintainer",
+        for_agent=None, name="maintainer", kind="claude", brief="roles/maintainer.md",
+    ))
 
 
 def cmd_tell(args):
@@ -148,8 +165,22 @@ def cmd_brief(args):
 
 def cmd_checkin(args):
     result = agents.checkin(args.agent)
-    if os.environ.get("COORD_EFFORT"):
-        Effort.current(args.effort).log("checkin", **result)
+    Effort.current(args.effort).log("checkin", **result)
+    out(result)
+
+
+def cmd_land(args):
+    effort = Effort.current(args.effort)
+    result = system.land(effort.roster[args.agent]["cwd"])
+    effort.log("landed", agent=args.agent, **result)
+    out(result)
+
+
+def cmd_broadcast(args):
+    effort = Effort.current(args.effort)
+    text = " ".join(args.text)
+    result = system.broadcast(text)
+    effort.log("broadcast", text=text, result=result)
     out(result)
 
 
@@ -296,7 +327,7 @@ def main():
     s.add_argument("agent")
     s.add_argument("option")
 
-    s = add("reply", cmd_reply, "gate a drafted reply through Jev: send it, or file it for Sean (run via `mise run reply`)")
+    s = add("reply", cmd_reply, "gate a drafted reply through Jev: send it, or file it for Sean")
     s.add_argument("--agent", required=True)
     s.add_argument("--request", required=True)
     s.add_argument("--draft", required=True)
@@ -323,8 +354,16 @@ def main():
     s = add("watch", cmd_watch, "coordinator: one line per roster agent event; auto-approves permission prompts")
     s.add_argument("--interval", type=float, default=3)
 
-    s = add("overwatch", cmd_overwatch, "Overwatch: one line per coordinator event across all efforts")
-    s.add_argument("--interval", type=float, default=5)
+    s = add("overwatch", cmd_overwatch, "Overwatch: one line per coordinator event, plus its own roster's events")
+    s.add_argument("--interval", type=float, default=3)
+
+    s = add("land", cmd_land, "Overwatch: test a maintainer's worktree and fast-forward the live checkout to it")
+    s.add_argument("agent")
+
+    add("maintainer", cmd_maintainer, "Overwatch: ensure the maintainer agent is running in its worktree, briefed")
+
+    s = add("broadcast", cmd_broadcast, "Overwatch: send a message to every running coordinator")
+    s.add_argument("text", nargs="+")
 
     s = add("log", cmd_log, "append a note to the journal")
     s.add_argument("event")
@@ -344,5 +383,5 @@ def main():
     args = p.parse_args()
     try:
         args.fn(args)
-    except (agents.AgentError, herdr.HerdrError) as e:
+    except (agents.AgentError, herdr.HerdrError, system.LandError) as e:
         raise SystemExit(f"error: {e}")

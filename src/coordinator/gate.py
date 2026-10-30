@@ -1,10 +1,7 @@
 import json
-import os
-import urllib.request
 
+from coordinator import llm
 from coordinator.effort import Effort
-
-URL = "https://openrouter.ai/api/v1/chat/completions"
 
 SYSTEM = """You are the decision gate for a coordinator that leads several coding agents on behalf of a human, Sean.
 An agent asked something. The coordinator drafted a reply. Decide whether the coordinator may send the draft on its own ("auto") or must escalate to Sean ("escalate").
@@ -38,7 +35,7 @@ def context(effort: Effort, category: str | None) -> str:
     return "\n\n".join([
         "# Marching orders\n" + text("orders.md"),
         "# Policy\n" + text("policy.md"),
-        "# Agreement with Sean by category\n" + json.dumps(effort.confidence(), indent=2),
+        "# Agreement with Sean by category\n" + json.dumps(effort.confidence()),
         "# Recent precedents\n" + "\n".join(json.dumps(p) for p in precedents[-20:]),
     ])
 
@@ -52,20 +49,8 @@ def decide(effort: Effort, agent: str, request: str, draft: str, category: str |
         f"# Agent request\n{request}",
         f"# Coordinator draft\n{draft}",
     ])
-    body = {
-        "model": settings["gate_model"],
-        "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-        "response_format": {"type": "json_schema", "json_schema": {"name": "gate", "strict": True, "schema": SCHEMA}},
-    }
-    req = urllib.request.Request(
-        URL,
-        data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}", "Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        reply = json.load(resp)
-    verdict = json.loads(reply["choices"][0]["message"]["content"])
-    verdict["served_by"] = reply.get("model")
+    reply = llm.complete(settings["gate_model"], SYSTEM, user, SCHEMA)
+    verdict = json.loads(reply["content"])
     verdict["auto"] = verdict["decision"] == "auto" and verdict["confidence"] >= settings["threshold"]
-    effort.log("gate", agent=agent, request=request, draft=draft, **verdict)
+    effort.log("gate", agent=agent, request=request, draft=draft, served_by=reply["model"], **verdict)
     return verdict

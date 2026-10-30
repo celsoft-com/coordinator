@@ -59,3 +59,14 @@ def test_confidence_and_archetype_round_trip(dirs):
     fresh = Effort.create("next", "api-team")
     assert fresh.confidence()["naming"]["seen"] == 2
     assert fresh.read_json("lineup.json") == lineup
+
+
+def test_reload_hints():
+    from coordinator.system import reload_hints
+
+    assert reload_hints([".claude/skills/coordinate/SKILL.md", "src/coordinator/cli.py", ".claude/hooks/role"]) == [
+        "re-read skills: coordinate",
+        "restart watchers (scripts changed)",
+        "hooks already live",
+    ]
+    assert reload_hints(["roles/security.md"]) == []

@@ -2,6 +2,8 @@
 # SessionStart: decide whether this session is Overwatch, a coordinator, or a dev session on this repo.
 input=$(cat)
 [[ "${COORD_ROLE:-}" == dev ]] && exit 0
+# A linked worktree is where the maintainer agent changes this system; it is never Overwatch.
+[[ $(git -C "$CLAUDE_PROJECT_DIR" rev-parse --git-dir) != $(git -C "$CLAUDE_PROJECT_DIR" rev-parse --git-common-dir) ]] && exit 0
 
 # guard.py reads this to decide which rules apply; sessions without a file are left alone.
 [[ "$input" =~ '"session_id": *"([^"]+)"' ]] && session=$match[1] || session=none

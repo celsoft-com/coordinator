@@ -50,20 +50,24 @@ def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str]]:
     return {n: live[p] for n, p in panes.items() if p in live}, panes
 
 
+def roster_step(effort: Effort, before: dict[str, str]) -> dict[str, str]:
+    after, panes = roster_snapshot(effort)
+    for name, status, _ in transitions(before, after):
+        line = describe(effort, name, panes.get(name, name), status)
+        print(line, flush=True)
+        effort.log("watch", line=line)
+    return after
+
+
 def run(effort: Effort, interval: float) -> None:
     before: dict[str, str] = {}
     while True:
         try:
-            after, panes = roster_snapshot(effort)
-            for name, status, _ in transitions(before, after):
-                line = describe(effort, name, panes.get(name, name), status)
-                print(line, flush=True)
-                effort.log("watch", line=line)
+            before = roster_step(effort, before)
         except (herdr.HerdrError, agents.AgentError) as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
             continue
-        before = after
         time.sleep(interval)
 
 
@@ -77,11 +81,14 @@ def coordinator_snapshot() -> dict[str, str]:
 
 
 def run_overwatch(interval: float) -> None:
+    own = Effort.overwatch()
     before: dict[str, str] = {}
+    roster_before: dict[str, str] = {}
     while True:
         try:
             after = coordinator_snapshot()
-        except herdr.HerdrError as e:
+            roster_before = roster_step(own, roster_before)
+        except (herdr.HerdrError, agents.AgentError) as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
             continue

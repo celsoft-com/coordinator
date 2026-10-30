@@ -6,8 +6,9 @@ Coordinator: one Claude session per effort, driven from the Claude phone app thr
 
 - **Session driven:** Sean runs `claude` here once, inside Herdr, and from then on uses only the Claude app; nothing may wait on input at the terminal.
 - **Roles:** the SessionStart hook [.claude/hooks/role](.claude/hooks/role) makes a session Overwatch (no `COORD_EFFORT`) or a coordinator (`COORD_EFFORT` set), records the role in `tmp/hooks/<session>.role`, and for Overwatch types `/remote-control overwatch` into its own Herdr pane.
-- **Dev sessions:** start Claude here with `COORD_ROLE=dev` to work on this repo; unregistered sessions are never guarded.
-- **Overwatch:** follows [.claude/skills/overwatch/SKILL.md](.claude/skills/overwatch/SKILL.md); only starts, resumes, lists, and checks in on coordinators.
+- **Overwatch:** follows [.claude/skills/overwatch/SKILL.md](.claude/skills/overwatch/SKILL.md); runs coordinators and owns changes to this system. Sean never develops here directly.
+- **Maintainer:** an agent Overwatch spawns in a linked worktree (brief: [roles/maintainer.md](roles/maintainer.md)); it makes every change to this repo. Sessions in a linked worktree are never given a role, so they are unguarded dev sessions; `COORD_ROLE=dev` does the same at the main checkout.
+- **Landing:** `coord land maintainer` runs the tests in the worktree and fast-forwards the live main checkout ([system.py](src/coordinator/system.py)); `coord broadcast` tells running coordinators what to reload. Hooks and settings apply at once; skills need a re-read and scripts a watcher restart.
 - **Coordinators:** `coord new <slug>` creates `tmp/efforts/<slug>/` and opens a tab in Overwatch's workspace running `claude --remote-control coord-<slug>`; they follow [.claude/skills/coordinate/SKILL.md](.claude/skills/coordinate/SKILL.md).
 - **Guard:** [.claude/hooks/guard.py](.claude/hooks/guard.py) denies off-role tool calls (PreToolUse) and adds a one-line role reminder every 10th prompt (UserPromptSubmit); it costs tokens only when it fires.
 - **Scripts over typing:** agent interaction is scripted so sessions read compact JSON and never hand-type keys: `brief`, `checkin`, `tell`, `approve`, `choose`, `reply`, `resolve`. Screen parsing lives in [screen.py](src/coordinator/screen.py), tested against captured Claude dialogs; agent actions in [agents.py](src/coordinator/agents.py).
@@ -15,7 +16,7 @@ Coordinator: one Claude session per effort, driven from the Claude phone app thr
 - **Effort state:** `tmp/` (gitignored), per coordinator: orders, policy, roster, pending, journal, precedents.
 - **Archetypes:** `archetypes/<name>/` (committed) seed new efforts with orders, policy, precedents, and an agent lineup.
 - **Reviewer briefs:** `roles/*.md`, sent to reviewer agents spawned beside a dev agent.
-- **Decision gate:** [gate.py](src/coordinator/gate.py) asks Jev (`typesafe/jev-router` on OpenRouter) whether a drafted reply may go out without Sean; `mise run reply` is the only task that sources `.env.secrets`.
+- **Decision gate:** [gate.py](src/coordinator/gate.py) asks Jev (`typesafe/jev-router` on OpenRouter) whether a drafted reply may go out without Sean; the `coord` task sources the OpenRouter key from the secrets file. Jev also condenses long agent messages for `brief` and the watchers ([llm.py](src/coordinator/llm.py)), falling back to truncation without a key.
 - **Watchers:** `coord watch` (coordinator) prints one line per agent event and auto-approves permission and folder-trust prompts; `coord overwatch` prints coordinator start/stop/block lines. Both run under the Monitor tool.
 - **Herdr reads:** a blocked agent can only be read with `--source visible`; scrollback reads fail until it is idle.
 - **Permission prompts:** Sean's standing order is that coordinators approve every tool permission prompt; spawned agents start in `--permission-mode auto` (effort setting `agent_args`).

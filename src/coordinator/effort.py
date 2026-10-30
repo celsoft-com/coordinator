@@ -26,15 +26,24 @@ def agent_name(*parts: str) -> str:
 
 
 class Effort:
-    def __init__(self, slug: str):
+    def __init__(self, slug: str, dir: Path | None = None):
         self.slug = slug
-        self.dir = EFFORTS / slug
+        self.dir = dir or EFFORTS / slug
+
+    @classmethod
+    def overwatch(cls) -> "Effort":
+        effort = cls("overwatch", ROOT / "tmp" / "overwatch")
+        if not effort.dir.is_dir():
+            effort.dir.mkdir(parents=True)
+            effort.write_json("roster.json", {})
+            effort.write_json("effort.json", {"slug": "overwatch", "created": now(), **DEFAULTS})
+        return effort
 
     @classmethod
     def current(cls, slug: str | None = None) -> "Effort":
         slug = slug or os.environ.get("COORD_EFFORT")
         if not slug:
-            raise SystemExit("no effort: pass --effort or set COORD_EFFORT")
+            return cls.overwatch()
         effort = cls(slug)
         if not effort.dir.is_dir():
             raise SystemExit(f"no effort named {slug} in {EFFORTS}")

@@ -1,8 +1,8 @@
 import time
 
-from coordinator import herdr, screen
+from coordinator import herdr, llm, screen
 
-SAID_LIMIT = 1500
+SAID_LIMIT = 800
 
 CHECKIN = (
     "Status check. Reply in at most 6 short bullets and nothing else: "
@@ -30,7 +30,7 @@ def brief(target: str, limit: int = SAID_LIMIT) -> dict:
             return {"agent": target, "need": "question", "question": d["question"], "options": [f"{o['n']}. {o['label']}" for o in d["options"]]}
         return {"agent": target, "need": d["kind"], "title": d["title"], "detail": d.get("detail", [])}
     text = herdr.visible(target) if state in ("blocked", "working") else herdr.read(target, 200)
-    return {"agent": target, "status": state, "said": screen.last_message(text, limit)}
+    return {"agent": target, "status": state, "said": llm.condense(screen.last_message(text, 20000), limit)}
 
 
 def _press(target: str, d: dict, option: dict) -> None:
