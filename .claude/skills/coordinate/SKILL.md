@@ -45,11 +45,13 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 The watcher prints one line per event and has already done the mechanical part:
 
 1. **`approved=...`.** It approved a permission or folder-trust prompt (Sean's standing order). Nothing to do unless the command looks outward-facing; then tell Sean.
-2. **`need=question`.** The agent asked a multiple-choice question; the line has the question and options. Handle it as a decision (below); `choose <agent> <option number or label>` answers it.
-3. **`need=unknown`.** Blocked on something unparsed. Run `brief`, then `read` if needed.
-4. **`status=done said=...`.** It finished a turn. If `said` is cut off and you need more, run `brief`. Then nudge, relay, or decide.
-5. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
-6. **`carried=yes`.** After a watcher restart, the watcher prints only real changes; an agent still blocked from before is repeated once with `carried=yes`. Handle it if it is not already in hand.
+2. **`need=question`.** The agent asked a multiple-choice question; the line has the question and options, plus `part="1 of 2"` and `questions=` when one dialog holds several. Handle it as a decision (below); `choose <agent> <option number or label>` answers it.
+3. **`need=review`.** A multi-question dialog is on its review screen: `answers=` shows what was picked. If they match what was decided, `choose <agent> "Submit answers"`; otherwise `choose <agent> Cancel` and ask again.
+4. **`need=unknown`.** Blocked on something unparsed. Run `brief`, then `read` if needed.
+5. **`status=done said=...`.** It finished a turn. If `said` is cut off and you need more, run `brief`. Then nudge, relay, or decide.
+6. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
+7. **`carried=yes`.** After a watcher restart, the watcher prints only real changes; an agent still blocked from before is repeated once with `carried=yes`. Handle it if it is not already in hand.
+8. **`stuck=MINUTES`.** An agent has been blocked that long; the line repeats at growing intervals with what its screen shows. It always needs action: answer it, or find out why your answer did not take.
 
 ## Agent decisions
 
@@ -58,8 +60,9 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt."
 2. **Read it.** The watcher prints `need=question`; run `checkin <agent>` or `brief <agent>` for the full question and options.
 3. **Decide.** Handle it as a decision (below). When it reaches Sean, ask with AskUserQuestion, standing alone and context first (see Escalating to Sean), with the agent's options.
-4. **Answer.** `choose <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way. `tell` never answers a dialog: while an agent shows one, `tell` holds the message and the watcher delivers it once the agent is back at its prompt (`pending` in its output).
-5. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
+4. **Answer.** `choose <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way. A dialog with several questions takes one `choose` per question, then `choose <agent> "Submit answers"` on its review screen.
+5. **Confirm it moved.** `choose`, `approve`, `reply`, and `resolve` return `after`: a `status` means the agent left the dialog and is working again; `next` is the next question or review screen, so answer it; `stuck: true` means it did not move, so `brief` it and fix that before anything else. `tell` never answers a dialog: while an agent shows one, `tell` holds the message and the watcher delivers it once the agent is back at its prompt (`pending` in its output).
+6. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
 
 ## Waiting
 

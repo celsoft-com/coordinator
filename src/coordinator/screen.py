@@ -2,6 +2,7 @@ import re
 
 OPTION = re.compile(r"^\s*(❯)?\s*(?:(\d+)\.\s+)?(\S.*?)\s*(✔)?\s*$")
 RULE = re.compile(r"^[─╌]{10,}")
+TAB = re.compile(r"([☐☒])\s+(.+?)(?=\s{2,}|$)")
 UNSAFE = ("always", "don't ask", "switch to", "and allow")
 
 
@@ -19,9 +20,29 @@ def _options(rows: list[str], numbered: bool) -> list[dict]:
     return opts
 
 
+def _tabs(rows: list[str]) -> dict:
+    row = next((r for r in rows if r.lstrip().startswith("←") and r.rstrip().endswith("→")), None)
+    tabs = TAB.findall(row[:row.rindex("→")]) if row else []
+    if not tabs:
+        return {}
+    names = [name for _, name in tabs]
+    answered = [name for mark, name in tabs if mark == "☒"]
+    return {"questions": names, "answered": answered, "current": next((n for n in names if n not in answered), None)}
+
+
 def dialog(text: str) -> dict | None:
     rows = lines(text)
     joined = "\n".join(rows)
+    if "Review your answers" in joined and "Submit answers" in joined:
+        start = next(i for i, r in enumerate(rows) if "Review your answers" in r)
+        answers = []
+        for row in rows[start + 1:]:
+            if row.lstrip().startswith("●"):
+                answers.append({"question": row.lstrip()[1:].strip(), "answer": ""})
+            elif row.lstrip().startswith("→") and answers:
+                answers[-1]["answer"] = row.lstrip()[1:].strip()
+        ask = next((i for i in range(start, len(rows)) if "Ready to submit" in rows[i]), start)
+        return {"kind": "review", "title": "Review your answers", "answers": answers, "options": _options(rows[ask + 1:], numbered=True), **_tabs(rows)}
     if "trust this folder" in joined:
         opts = [o for o in _options(rows, numbered=False) if o["label"] in ("No, exit", "Yes, I trust this folder")]
         return {"kind": "trust", "title": "trust folder", "options": opts}
@@ -37,13 +58,13 @@ def dialog(text: str) -> dict | None:
             return None
         first = opts[0]["row"]
         question = next((rows[i].strip() for i in range(first - 1, -1, -1) if not rows[i].strip().startswith("☐")), "")
-        return {"kind": "question", "question": question, "options": [o for o in opts if o["label"] != "Chat about this"]}
+        return {"kind": "question", "question": question, "options": [o for o in opts if o["label"] != "Chat about this"], **_tabs(rows)}
     return None
 
 
 def above_dialog(text: str) -> tuple[str, bool]:
     rows = lines(text)
-    mark = next((i for i, r in enumerate(rows) if "☐" in r or "Do you want to" in r), None)
+    mark = next((i for i, r in enumerate(rows) if "☐" in r or "☒" in r or "Do you want to" in r), None)
     if mark is None:
         return "", True
     top = max((i for i in range(mark) if rows[i].startswith("─")), default=0)
@@ -65,6 +86,11 @@ def typed(d: dict, text: str) -> bool:
     return " ".join(text.split()).startswith(cursor["label"][:20])
 
 
+def same(a: dict | None, b: dict | None) -> bool:
+    key = lambda d: d and (d["kind"], d.get("question") or d.get("title"), tuple(d.get("answered", [])))
+    return key(a) == key(b)
+
+
 def keys_to(d: dict, target: dict) -> list[str]:
     cursor = next((o for o in d["options"] if o["cursor"]), d["options"][0])
     idx = {o["n"]: i for i, o in enumerate(d["options"])}
@@ -76,7 +102,7 @@ def last_message(text: str, limit: int) -> str:
     rows = lines(text)
     prompts = [i for i, r in enumerate(rows) if r.startswith("❯ ") and r[2:].strip()]
     start = prompts[-1] + 1 if prompts else 0
-    start = next((i for i in range(start, len(rows)) if rows[i].startswith(("⏺", "  ⎿", "  Ran", "  Read"))), start)
+    start = next((i for i in range(start, len(rows)) if rows[i].startswith(("⏺", "  ⎿", "  Ran", "  Read"))), start if not prompts else len(rows))
     end = next((i for i in range(start, len(rows)) if rows[i].startswith("─")), len(rows))
     body = [r for r in rows[start:end] if not r.startswith("✻") and len(r) - len(r.lstrip()) < 40]
     msg = "\n".join(body).strip()

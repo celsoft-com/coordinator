@@ -11,10 +11,10 @@ def test_choose_free_text_presses_enter_until_submitted(monkeypatch):
     keys = []
     monkeypatch.setattr(agents.time, "sleep", lambda s: None)
     monkeypatch.setattr(agents, "current_dialog", lambda t: (s := next(screens)) and dialog(s))
-    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w1:p1"}})
+    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w1:p1", "agent_status": "working"}})
     monkeypatch.setattr(herdr, "send_text", lambda pane, text: keys.append(("text", text)))
     monkeypatch.setattr(herdr, "send_keys", lambda target, k: keys.append(tuple(k)))
-    assert agents.choose("demo", "Green please") == {"typed": "Green please"}
+    assert agents.choose("demo", "Green please") == {"typed": "Green please", "after": {"status": "working"}}
     assert keys == [("down", "down"), ("text", "Green please"), ("enter",), ("enter",)]
 
 
@@ -73,3 +73,78 @@ def test_send_checks_screen_even_when_status_is_not_blocked(monkeypatch, tmp_pat
     state["screen"] = DONE
     assert agents.send("coord-conv", "again", hold=0) == {"told": "again"}
     assert [t for _, t in typed] == ["hello", "again"]
+
+
+def scripted_pane(monkeypatch, screen, on_keys):
+    from coordinator import llm
+
+    state = {"screen": screen, "status": "blocked", "seq": 1, "keys": []}
+    monkeypatch.setattr(agents.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm, "condense", lambda text, limit: text)
+    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w2D:pD", "agent_status": state["status"], "state_change_seq": state["seq"], "cwd": "/x"}})
+    monkeypatch.setattr(herdr, "visible", lambda target: state["screen"])
+    monkeypatch.setattr(herdr, "read", lambda target, n: state["screen"])
+
+    def keys(target, k):
+        state["keys"].append(tuple(k))
+        on_keys(state)
+
+    monkeypatch.setattr(herdr, "send_keys", keys)
+    return state
+
+
+def test_multi_question_brief_choose_each_then_submit(monkeypatch):
+    from test_screen import DONE, MULTI_FIRST, MULTI_SECOND, REVIEW
+
+    flow = iter([MULTI_SECOND, REVIEW, None])
+
+    def advance(state):
+        nxt = next(flow)
+        state["screen"], state["status"] = (nxt, "blocked") if nxt else (DONE, "working")
+
+    state = scripted_pane(monkeypatch, MULTI_FIRST, advance)
+    b = agents.brief("cc-platform")
+    assert (b["need"], b["part"], b["questions"]) == ("question", "1 of 2", ["Push", "Servers"])
+
+    first = agents.choose("cc-platform", "Yes, push it")
+    assert first["chose"] == "Yes, push it"
+    assert (first["after"]["next"]["part"], first["after"]["next"]["question"]) == ("2 of 2", "Stop the two leftover dev servers on ports 3000 and 3001?")
+
+    second = agents.choose("cc-platform", "2")
+    review = second["after"]["next"]
+    assert (review["need"], review["part"], review["options"]) == ("review", "all 2 answered", ["1. Submit answers", "2. Cancel"])
+    assert review["answers"][1] == "Stop the two leftover dev servers on ports 3000 and 3001? → Leave them running"
+
+    with __import__("pytest").raises(agents.AgentError, match="Submit answers"):
+        agents.choose("cc-platform", "Yes")
+    assert agents.choose("cc-platform", "Submit answers") == {"chose": "Submit answers", "after": {"status": "working"}}
+    assert state["keys"] == [("enter",), ("down", "enter"), ("enter",)]
+
+
+def test_choose_flags_an_agent_that_stays_on_the_dialog(monkeypatch):
+    from test_screen import REVIEW
+
+    scripted_pane(monkeypatch, REVIEW, lambda state: None)
+    after = agents.choose("cc-platform", "1")["after"]
+    assert after["stuck"] is True and after["status"] == "blocked"
+    assert after["screen"]["need"] == "review"
+
+
+def test_deliver_at_prompt_checks_the_agent_started_working(monkeypatch, tmp_path):
+    from test_screen import DONE
+
+    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
+    state = scripted_pane(monkeypatch, DONE, lambda state: None)
+    state["status"] = "done"
+    prompted = []
+
+    def prompt(pane, text):
+        prompted.append(text)
+        state["status"], state["seq"] = "working", state["seq"] + 1
+
+    monkeypatch.setattr(herdr, "prompt", prompt)
+    assert agents.deliver("cc-platform", "Go ahead") == {"told": "Go ahead", "after": {"status": "working"}}
+    monkeypatch.setattr(herdr, "prompt", lambda pane, text: None)
+    state["status"] = "done"
+    after = agents.deliver("cc-platform", "Again")["after"]
+    assert after["stuck"] is True and after["status"] == "done"

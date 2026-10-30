@@ -7,6 +7,7 @@ from coordinator.effort import Effort
 READY = {"idle", "done"}
 ATTENTION = READY | {"blocked"}
 SAID = 300
+STUCK_AFTER = 180
 
 
 def transitions(before: dict[str, str], after: dict[str, str]) -> list[tuple[str, str, str | None]]:
@@ -24,6 +25,32 @@ def fmt(**fields) -> str:
     return " ".join(f"{k}={json.dumps(v, ensure_ascii=False) if isinstance(v, (str, list)) and (' ' in str(v) or not v) else v}" for k, v in fields.items())
 
 
+def blocked_fields(b: dict) -> dict:
+    part = {"part": b["part"], "questions": " | ".join(b["questions"])} if b.get("part") else {}
+    if b.get("need") == "question":
+        return {"need": "question", **part, "q": b["question"], "options": " | ".join(b["options"])}
+    if b.get("need") == "review":
+        return {"need": "review", **part, "answers": " | ".join(b["answers"]), "options": " | ".join(b["options"])}
+    if b.get("need"):
+        return {"need": b["need"], "title": b.get("title", "")}
+    return {"need": "unknown", "said": " ".join(b.get("said", "").split())[:SAID]}
+
+
+def stuck_due(track: dict, states: dict[str, str], at: float) -> tuple[dict, list[tuple[str, int]]]:
+    # Re-emit anything still blocked after STUCK_AFTER, then at doubling intervals, so a missed dialog cannot sit unnoticed.
+    track = {n: t for n, t in track.items() if states.get(n) == "blocked"}
+    due = []
+    for name, state in states.items():
+        if state != "blocked":
+            continue
+        t = track.setdefault(name, {"since": at, "sent": 0})
+        if at >= t["since"] + STUCK_AFTER * 2 ** t["sent"]:
+            while at >= t["since"] + STUCK_AFTER * 2 ** t["sent"]:
+                t["sent"] += 1
+            due.append((name, int((at - t["since"]) // 60)))
+    return track, due
+
+
 def describe(effort: Effort, name: str, pane: str, status: str, space: str | None = None) -> str:
     who = {"agent": name, **({"space": space} if space else {})}
     if status == "gone":
@@ -34,14 +61,12 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
         try:
             result = agents.approve(pane)
             effort.log("approved", agent=name, **result)
-            return fmt(**who, approved=" | ".join([result["approved"], *result["detail"]])[:200])
+            stuck = {"stuck": "yes"} if result["after"].get("stuck") else {}
+            return fmt(**who, approved=" | ".join([result["approved"], *result["detail"]])[:200], **stuck)
         except agents.AgentError as e:
             return fmt(**who, status="blocked", need=need, error=str(e))
-    if need == "question":
-        opts = " | ".join(b["options"])
-        return fmt(**who, status="blocked", need="question", q=b["question"], options=opts)
-    if status == "blocked":
-        return fmt(**who, status="blocked", need="unknown")
+    if status == "blocked" or need:
+        return fmt(**who, status="blocked", **blocked_fields(b))
     return fmt(**who, status=status, said=" ".join(b["said"].split())[:SAID])
 
 
@@ -69,12 +94,16 @@ def roster_step(effort: Effort, before: dict[str, str], carried: set[str] = froz
             print(fmt(delivered=pane, text=text[:120]), flush=True)
     after, panes, spaces = roster_snapshot(effort)
     events = transitions(before, after) + [(n, "blocked", "blocked") for n in sorted(carried) if after.get(n) == "blocked"]
+    track, due = stuck_due(seen(effort, "stuck"), after, time.time())
+    minutes = dict(due)
+    events += [(n, "blocked", None) for n in minutes if n not in {e[0] for e in events}]
     for name, status, prev in events:
         pane = panes.get(name, name)
-        line = describe(effort, name, pane, status, spaces.get(pane)) + (" carried=yes" if prev == status else "")
+        line = describe(effort, name, pane, status, spaces.get(pane)) + (" carried=yes" if prev == status else "") + (f" stuck={minutes[name]}" if name in minutes else "")
         print(line, flush=True)
         effort.log("watch", line=line)
     remember(effort, "agents", after)
+    remember(effort, "stuck", track)
     return after
 
 
@@ -96,6 +125,21 @@ def run(effort: Effort, interval: float) -> None:
             time.sleep(interval * 5)
             continue
         time.sleep(interval)
+
+
+def coordinator_stuck_lines(own: Effort, states: dict[str, str], spaces: dict[str, str]) -> list[str]:
+    track, due = stuck_due(seen(own, "coordinators_stuck"), states, time.time())
+    remember(own, "coordinators_stuck", track)
+    lines = []
+    for slug, minutes in due:
+        pane = Effort(slug).settings.get("coordinator_pane")
+        try:
+            fields = blocked_fields(agents.brief(pane, SAID, context=False))
+        except (herdr.HerdrError, agents.AgentError):
+            fields = {"need": "unknown"}
+        space = {"space": spaces[slug]} if slug in spaces else {}
+        lines.append(fmt(effort=slug, **space, coordinator="blocked", **fields, stuck=minutes))
+    return lines
 
 
 def coordinator_snapshot() -> tuple[dict[str, str], dict[str, str]]:
@@ -124,7 +168,7 @@ def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dic
 def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], carried: set[str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
     after, spaces = coordinator_snapshot()
     roster_after = roster_step(own, roster_before, roster_carried)
-    for line in coordinator_lines(before, after, spaces, carried):
+    for line in coordinator_lines(before, after, spaces, carried) + coordinator_stuck_lines(own, after, spaces):
         print(line, flush=True)
     remember(own, "coordinators", after)
     return after, roster_after

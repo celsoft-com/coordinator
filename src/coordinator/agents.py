@@ -63,38 +63,61 @@ def brief(target: str, limit: int = SAID_LIMIT, context: bool = True) -> dict:
     state = status(target)
     if state == "blocked" and (d := screen.dialog(text := herdr.visible(target))):
         said = {"said": s} if context and (s := said_above(target, text, limit)) else {}
+        options = [f"{o['n']}. {o['label']}" for o in d["options"]]
         if d["kind"] == "question":
-            return {"agent": target, "need": "question", **said, "question": d["question"], "options": [f"{o['n']}. {o['label']}" for o in d["options"]]}
+            return {"agent": target, "need": "question", **said, **part(d), "question": d["question"], "options": options}
+        if d["kind"] == "review":
+            return {"agent": target, "need": "review", **part(d), "answers": [f"{a['question']} → {a['answer']}" for a in d["answers"]], "options": options}
         return {"agent": target, "need": d["kind"], **said, "title": d["title"], "detail": d.get("detail", [])}
     text = herdr.visible(target) if state in ("blocked", "working") else herdr.read(target, 200)
     return {"agent": target, "status": state, "said": llm.condense(screen.last_message(text, 20000), limit)}
 
 
-def _press(target: str, d: dict, option: dict) -> None:
-    herdr.send_keys(target, screen.keys_to(d, option))
-    for _ in range(20):
+def part(d: dict) -> dict:
+    if not d.get("questions"):
+        return {}
+    n = len(d["questions"])
+    step = f"{d['questions'].index(d['current']) + 1} of {n}" if d.get("current") else f"all {n} answered"
+    return {"part": step, "questions": d["questions"]}
+
+
+def settle(target: str, before: dict | None, seconds: float = 10, seq: int | None = None) -> dict:
+    # Herdr can report blocked for a moment after a dialog closes, so wait for a real change before judging.
+    for _ in range(int(seconds * 2)):
         time.sleep(0.5)
-        if current_dialog(target) != d:
-            return
-    raise AgentError(f"{target} still shows the same dialog after selecting {option['label']!r}")
+        agent = herdr.call("agent", "get", target)["agent"]
+        if agent["agent_status"] != "blocked":
+            if seq is None or agent.get("state_change_seq") != seq:
+                return {"status": agent["agent_status"]}
+            continue
+        now = screen.dialog(herdr.visible(target))
+        if now and not screen.same(now, before):
+            return {"status": "blocked", "next": brief(target, context=False)}
+    return {"status": status(target), "stuck": True, "screen": brief(target, context=False)}
+
+
+def _press(target: str, d: dict, option: dict) -> dict:
+    herdr.send_keys(target, screen.keys_to(d, option))
+    return settle(target, d)
 
 
 def approve(target: str) -> dict:
     d = current_dialog(target)
     if not d or d["kind"] not in ("permission", "trust"):
         raise AgentError(f"{target} is not showing a permission or trust dialog")
-    _press(target, d, screen.approve_target(d))
-    return {"approved": d["title"], "detail": d.get("detail", [])}
+    after = _press(target, d, screen.approve_target(d))
+    return {"approved": d["title"], "detail": d.get("detail", []), "after": after}
 
 
 def choose(target: str, option: str) -> dict:
     d = current_dialog(target)
-    if not d or d["kind"] != "question":
+    if not d or d["kind"] not in ("question", "review"):
         raise AgentError(f"{target} is not showing a question")
     match = next((o for o in d["options"] if str(o["n"]) == option or o["label"].lower() == option.lower()), None)
     if match:
-        _press(target, d, match)
-        return {"chose": match["label"]}
+        return {"chose": match["label"], "after": _press(target, d, match)}
+    if d["kind"] == "review":
+        raise AgentError(f"{target} is on the review screen; choose 'Submit answers' or 'Cancel'")
     free = next((o for o in d["options"] if o["label"].startswith("Type something")), None)
     if not free:
         raise AgentError(f"{target}: no option {option!r} and no free-text option")
@@ -104,8 +127,8 @@ def choose(target: str, option: str) -> dict:
     for attempt in range(40):
         time.sleep(0.5)
         now = current_dialog(target)
-        if not now or now.get("question") != d["question"]:
-            return {"typed": option}
+        if not screen.same(now, d):
+            return {"typed": option, "after": settle(target, d)}
         if attempt % 4 == 0 and screen.typed(now, option):
             herdr.send_keys(target, ["enter"])
     raise AgentError(f"{target} still shows the question after typing {option!r}")
@@ -177,5 +200,7 @@ def deliver(target: str, text: str) -> dict:
     if d and d["kind"] == "question":
         return choose(target, text)
     if d:
-        raise AgentError(f"{target} is blocked on a {d['kind']} dialog; approve it first")
-    return send(target, text)
+        raise AgentError(f"{target} is blocked on a {d['kind']} dialog; answer it with approve or choose first")
+    seq = herdr.call("agent", "get", target)["agent"].get("state_change_seq")
+    result = send(target, text)
+    return {**result, "after": settle(target, None, seq=seq)} if "told" in result else result

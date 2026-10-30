@@ -225,3 +225,64 @@ def test_overwatch_restart_skips_seen_coordinator_states(dirs, monkeypatch, caps
     states["conv"] = "stopped"
     watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set(), set())
     assert capsys.readouterr().out.splitlines() == ['effort=conv space=s/coordinator coordinator=stopped was=running']
+
+
+def test_stuck_due_reemits_at_growing_intervals():
+    from coordinator import watch
+
+    track, due = watch.stuck_due({}, {"a": "blocked", "b": "working"}, 0)
+    assert due == [] and list(track) == ["a"]
+    emitted = []
+    for minute in range(1, 40):
+        track, due = watch.stuck_due(track, {"a": "blocked"}, minute * 60)
+        emitted += [m for _, m in due]
+    assert emitted == [3, 6, 12, 24]
+    track, due = watch.stuck_due(track, {"a": "working"}, 2400)
+    assert track == {} and due == []
+    track, due = watch.stuck_due({"a": {"since": 0, "sent": 0}}, {"a": "blocked"}, 3600)
+    assert due == [("a", 60)] and watch.stuck_due(track, {"a": "blocked"}, 3660)[1] == []
+
+
+def test_watch_reemits_stuck_agent_with_its_screen(dirs, monkeypatch, capsys):
+    from coordinator import agents, watch
+
+    e = Effort.create("demo", "default")
+    e.enlist("conv-platform", pane_id="p1")
+    clock = {"now": 1000.0}
+    review = {"agent": "p1", "need": "review", "part": "all 2 answered", "questions": ["Push", "Servers"], "answers": ["Push it? → Yes"], "options": ["1. Submit answers", "2. Cancel"]}
+    monkeypatch.setattr(watch.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(agents, "flush_all", lambda: {})
+    monkeypatch.setattr(agents, "brief", lambda pane, limit, context: review)
+    monkeypatch.setattr(watch, "roster_snapshot", lambda effort: ({"conv-platform": "blocked"}, {"conv-platform": "p1"}, {"p1": "cc/platform"}))
+
+    before = watch.roster_step(e, {"conv-platform": "blocked"})
+    assert capsys.readouterr().out == ""
+    clock["now"] += 200
+    before = watch.roster_step(e, before)
+    assert capsys.readouterr().out.strip() == (
+        'agent=conv-platform space=cc/platform status=blocked need=review part="all 2 answered" questions="Push | Servers" '
+        'answers="Push it? → Yes" options="1. Submit answers | 2. Cancel" stuck=3'
+    )
+    clock["now"] += 60
+    watch.roster_step(e, before)
+    assert capsys.readouterr().out == ""
+
+
+def test_overwatch_reemits_stuck_coordinator(dirs, monkeypatch, capsys):
+    from coordinator import agents, watch
+
+    own = Effort("overwatch", dirs / "ow")
+    own.dir.mkdir()
+    own.write_json("roster.json", {})
+    Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
+    clock = {"now": 0.0}
+    monkeypatch.setattr(watch.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(watch, "coordinator_snapshot", lambda: ({"conv": "blocked"}, {}))
+    monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
+    monkeypatch.setattr(agents, "brief", lambda pane, limit, context: {"agent": pane, "status": "blocked", "said": "Waiting on   you"})
+
+    before = watch.overwatch_step(own, {}, {}, set(), set())[0]
+    capsys.readouterr()
+    clock["now"] = 400
+    watch.overwatch_step(own, before, {}, set(), set())
+    assert capsys.readouterr().out.strip() == 'effort=conv coordinator=blocked need=unknown said="Waiting on you" stuck=6'

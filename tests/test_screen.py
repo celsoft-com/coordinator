@@ -1,4 +1,4 @@
-from coordinator.screen import approve_target, dialog, keys_to, last_message, typed, above_dialog
+from coordinator.screen import approve_target, dialog, keys_to, last_message, same, typed, above_dialog
 
 PERMISSION = """\
 ❯ Run the bash command: echo hi > /tmp/x.txt
@@ -161,3 +161,77 @@ def test_above_dialog_flags_scrolled_off_message():
     said, complete = above_dialog(cut)
     assert not complete
     assert above_dialog(PERMISSION)[0].startswith("⏺ Writing test file")
+
+
+MULTI_FIRST = """\
+❯ Use the AskUserQuestion tool once with exactly two questions in the same call. Question 1, header Push: Push the fix-redirect branch to origin now? Options: Yes, push it;
+  No, wait. Question 2, header Servers: Stop the two leftover dev servers on ports 3000 and 3001? Options: Stop both; Leave them running. Single select each. After I answer,
+  reply with only my answers.
+────────────────────────────────────────────
+←  ☐ Push  ☐ Servers  ✔ Submit  →
+Push the fix-redirect branch to origin now?
+❯ 1. Yes, push it
+     Push fix-redirect to origin.
+  2. No, wait
+     Leave the branch unpushed for now.
+  3. Type something.
+────────────────────────────────────────────
+  4. Chat about this
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+"""
+
+MULTI_SECOND = """\
+❯ Use the AskUserQuestion tool once with exactly two questions in the same call. Question 1, header Push: Push the fix-redirect branch to origin now? Options: Yes, push it;
+  No, wait. Question 2, header Servers: Stop the two leftover dev servers on ports 3000 and 3001? Options: Stop both; Leave them running. Single select each. After I answer,
+  reply with only my answers.
+────────────────────────────────────────────
+←  ☒ Push  ☐ Servers  ✔ Submit  →
+Stop the two leftover dev servers on ports 3000 and 3001?
+❯ 1. Stop both
+     Kill the dev servers on ports 3000 and 3001.
+  2. Leave them running
+     Keep both dev servers running.
+  3. Type something.
+────────────────────────────────────────────
+  4. Chat about this
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+"""
+
+REVIEW = """\
+❯ Use the AskUserQuestion tool once with exactly two questions in the same call. Question 1, header Push: Push the fix-redirect branch to origin now? Options: Yes, push it;
+  No, wait. Question 2, header Servers: Stop the two leftover dev servers on ports 3000 and 3001? Options: Stop both; Leave them running. Single select each. After I answer,
+  reply with only my answers.
+────────────────────────────────────────────
+←  ☒ Push  ☒ Servers  ✔ Submit  →
+Review your answers
+ ● Push the fix-redirect branch to origin now?
+   → Yes, push it
+ ● Stop the two leftover dev servers on ports 3000 and 3001?
+   → Leave them running
+Ready to submit your answers?
+❯ 1. Submit answers
+  2. Cancel
+"""
+
+
+def test_multi_question_dialog_names_every_question_and_the_current_one():
+    first, second = dialog(MULTI_FIRST), dialog(MULTI_SECOND)
+    assert first["question"] == "Push the fix-redirect branch to origin now?"
+    assert (first["questions"], first["answered"], first["current"]) == (["Push", "Servers"], [], "Push")
+    assert [o["label"] for o in second["options"]] == ["Stop both", "Leave them running", "Type something."]
+    assert (second["answered"], second["current"]) == (["Push"], "Servers")
+    assert not same(first, second)
+    assert above_dialog(MULTI_FIRST) == ("", True)
+    assert dialog(QUESTION).get("questions") is None
+
+
+def test_review_screen_is_its_own_dialog():
+    d = dialog(REVIEW)
+    assert d["kind"] == "review"
+    assert d["answers"] == [
+        {"question": "Push the fix-redirect branch to origin now?", "answer": "Yes, push it"},
+        {"question": "Stop the two leftover dev servers on ports 3000 and 3001?", "answer": "Leave them running"},
+    ]
+    assert [o["label"] for o in d["options"]] == ["Submit answers", "Cancel"]
+    assert keys_to(d, d["options"][0]) == ["enter"]
+    assert d["current"] is None

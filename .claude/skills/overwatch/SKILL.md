@@ -34,6 +34,8 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 3. **Resume.** `launch <slug>` resumes a stopped one in a new tab.
 4. **Status.** On request, `checkin coord-<slug>` each running coordinator; one line per effort.
 5. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one. After a watcher restart only real changes print; a coordinator still blocked from before repeats once with `carried=yes`.
+6. **Stuck.** A `stuck=MINUTES` line, for a coordinator or your maintainer, means it has sat blocked that long; it repeats at growing intervals with what its screen shows. Always act: answer its dialog with `choose`, or find out why your earlier answer did not take.
+7. **Confirm it moved.** After every `choose` or `approve` that answers a coordinator or the maintainer, read `after` in the output: a `status` means it is working again, `next` is another question or a review screen to answer (one `choose` per question, then `choose <agent> "Submit answers"`), and `stuck: true` means it did not move.
 
 ## Changing the system
 
