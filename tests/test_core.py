@@ -174,3 +174,54 @@ def test_gate_needs_auto_and_threshold(dirs, monkeypatch):
     assert "scope, product direction, architecture" in seen["system"]
     seen["confidence"] = 0.6
     assert not gate.decide(e, "a", "q", "d", None)["auto"]
+
+
+def test_watch_restart_emits_only_changes_and_carries_blocked(dirs, monkeypatch, capsys):
+    from coordinator import agents, watch
+
+    e = Effort.create("demo", "default")
+    for name in ("a", "b", "c"):
+        e.enlist(name, pane_id=f"p-{name}")
+    live = {"a": "blocked", "b": "done", "c": "working"}
+    monkeypatch.setattr(agents, "flush_all", lambda: {})
+    monkeypatch.setattr(watch, "roster_snapshot", lambda effort: (dict(live), {n: f"p-{n}" for n in live}, {}))
+    monkeypatch.setattr(watch, "describe", lambda effort, name, pane, status, space=None: f"agent={name} status={status}")
+
+    watch.roster_step(e, *watch.resume(e))
+    assert capsys.readouterr().out.splitlines() == ["agent=a status=blocked", "agent=b status=done"]
+
+    before, carried = watch.resume(e)
+    assert carried == {"a"}
+    before = watch.roster_step(e, before, carried)
+    assert capsys.readouterr().out.splitlines() == ["agent=a status=blocked carried=yes"]
+    before = watch.roster_step(e, before)
+    assert capsys.readouterr().out == ""
+
+    live["c"] = "done"
+    e.discharge("b")
+    del live["b"]
+    watch.roster_step(e, *watch.resume(e))
+    assert capsys.readouterr().out.splitlines() == ["agent=c status=done", "agent=a status=blocked carried=yes"]
+
+
+def test_overwatch_restart_skips_seen_coordinator_states(dirs, monkeypatch, capsys):
+    from coordinator import watch
+
+    own = Effort("overwatch", dirs / "ow")
+    own.dir.mkdir()
+    own.write_json("roster.json", {})
+    states = {"conv": "running", "ops": "blocked"}
+    monkeypatch.setattr(watch, "coordinator_snapshot", lambda: (dict(states), {"conv": "s/coordinator"}))
+    monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
+
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set(), set())
+    assert capsys.readouterr().out.splitlines() == [
+        'effort=conv space=s/coordinator coordinator=running was=new',
+        "effort=ops coordinator=blocked was=new",
+    ]
+    before = watch.seen(own, "coordinators")
+    watch.overwatch_step(own, before, {}, {s for s, v in before.items() if v == "blocked"}, set())
+    assert capsys.readouterr().out.splitlines() == ["effort=ops coordinator=blocked was=blocked carried=yes"]
+    states["conv"] = "stopped"
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set(), set())
+    assert capsys.readouterr().out.splitlines() == ['effort=conv space=s/coordinator coordinator=stopped was=running']

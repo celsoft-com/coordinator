@@ -33,7 +33,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 2. **Take over.** When Sean has been working in sessions directly and wants a coordinator to run them: `discover`, then ask Sean which belong to the effort with AskUserQuestion (multiSelect, one option per candidate labeled by space name), never as a prose question, then `new <slug> --adopt <pane> <pane>... [--brief "<Sean's words>"]`. The coordinator attaches those sessions in place and drafts its orders from their check-ins.
 3. **Resume.** `launch <slug>` resumes a stopped one in a new tab.
 4. **Status.** On request, `checkin coord-<slug>` each running coordinator; one line per effort.
-5. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one.
+5. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one. After a watcher restart only real changes print; a coordinator still blocked from before repeats once with `carried=yes`.
 
 ## Changing the system
 

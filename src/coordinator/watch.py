@@ -52,24 +52,45 @@ def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dic
     return {n: live[p] for n, p in panes.items() if p in live}, panes, herdr.space_names(snap)
 
 
-def roster_step(effort: Effort, before: dict[str, str]) -> dict[str, str]:
+def seen(effort: Effort, key: str) -> dict[str, str]:
+    path = effort.dir / "watch.json"
+    return json.loads(path.read_text()).get(key, {}) if path.exists() else {}
+
+
+def remember(effort: Effort, key: str, states: dict[str, str]) -> None:
+    path = effort.dir / "watch.json"
+    data = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps({**data, key: states}, indent=2) + "\n")
+
+
+def roster_step(effort: Effort, before: dict[str, str], carried: set[str] = frozenset()) -> dict[str, str]:
     for pane, texts in agents.flush_all().items():
         for text in texts:
             print(fmt(delivered=pane, text=text[:120]), flush=True)
     after, panes, spaces = roster_snapshot(effort)
-    for name, status, _ in transitions(before, after):
+    events = transitions(before, after) + [(n, "blocked", "blocked") for n in sorted(carried) if after.get(n) == "blocked"]
+    for name, status, prev in events:
         pane = panes.get(name, name)
-        line = describe(effort, name, pane, status, spaces.get(pane))
+        line = describe(effort, name, pane, status, spaces.get(pane)) + (" carried=yes" if prev == status else "")
         print(line, flush=True)
         effort.log("watch", line=line)
+    remember(effort, "agents", after)
     return after
 
 
+def resume(effort: Effort) -> tuple[dict[str, str], set[str]]:
+    roster = effort.roster
+    before = {n: s for n, s in seen(effort, "agents").items() if n in roster}
+    return before, {n for n, s in before.items() if s == "blocked"}
+
+
 def run(effort: Effort, interval: float) -> None:
-    before: dict[str, str] = {}
+    # Start from what the last watcher emitted, so a restart prints only real changes plus anything still blocked.
+    before, carried = resume(effort)
     while True:
         try:
-            before = roster_step(effort, before)
+            before = roster_step(effort, before, carried)
+            carried = set()
         except (herdr.HerdrError, agents.AgentError) as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
@@ -90,21 +111,36 @@ def coordinator_snapshot() -> tuple[dict[str, str], dict[str, str]]:
     return states, spaces
 
 
+def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dict[str, str], carried: set[str]) -> list[str]:
+    lines = []
+    for slug, state in after.items():
+        again = slug in carried and state == "blocked" == before.get(slug)
+        if state != before.get(slug) or again:
+            space = {"space": spaces[slug]} if slug in spaces else {}
+            lines.append(fmt(effort=slug, **space, coordinator=state, was=before.get(slug, "new"), **({"carried": "yes"} if again else {})))
+    return lines
+
+
+def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], carried: set[str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
+    after, spaces = coordinator_snapshot()
+    roster_after = roster_step(own, roster_before, roster_carried)
+    for line in coordinator_lines(before, after, spaces, carried):
+        print(line, flush=True)
+    remember(own, "coordinators", after)
+    return after, roster_after
+
+
 def run_overwatch(interval: float) -> None:
     own = Effort.overwatch()
-    before: dict[str, str] = {}
-    roster_before: dict[str, str] = {}
+    before = seen(own, "coordinators")
+    carried = {slug for slug, s in before.items() if s == "blocked"}
+    roster_before, roster_carried = resume(own)
     while True:
         try:
-            after, spaces = coordinator_snapshot()
-            roster_before = roster_step(own, roster_before)
+            before, roster_before = overwatch_step(own, before, roster_before, carried, roster_carried)
+            carried, roster_carried = set(), set()
         except (herdr.HerdrError, agents.AgentError) as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
             continue
-        for slug, state in after.items():
-            if state != before.get(slug):
-                space = {"space": spaces[slug]} if slug in spaces else {}
-                print(fmt(effort=slug, **space, coordinator=state, was=before.get(slug, "new")), flush=True)
-        before = after
         time.sleep(interval)
