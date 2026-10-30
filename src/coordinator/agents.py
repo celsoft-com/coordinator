@@ -1,6 +1,11 @@
+import json
+import re
 import time
+from pathlib import Path
 
 from coordinator import herdr, llm, screen
+
+PROJECTS = Path.home() / ".claude" / "projects"
 
 SAID_LIMIT = 800
 
@@ -23,12 +28,39 @@ def current_dialog(target: str) -> dict | None:
     return screen.dialog(herdr.visible(target)) if status(target) == "blocked" else None
 
 
-def brief(target: str, limit: int = SAID_LIMIT) -> dict:
+def transcript_said(cwd: str, session: str) -> str | None:
+    path = PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", cwd) / f"{session}.jsonl"
+    if not path.exists():
+        return None
+    texts: list[str] = []
+    for line in path.read_text().splitlines():
+        entry = json.loads(line)
+        content = entry.get("message", {}).get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+        said = [b["text"] for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
+        if entry.get("type") == "user" and said:
+            texts = []
+        elif entry.get("type") == "assistant":
+            texts += said
+    return "\n".join(texts) or None
+
+
+def said_above(target: str, text: str, limit: int) -> str:
+    said, complete = screen.above_dialog(text)
+    if not complete:
+        agent = herdr.call("agent", "get", target)["agent"]
+        session = agent.get("agent_session", {}).get("value")
+        said = (session and transcript_said(agent["cwd"], session)) or said
+    return llm.condense(said, limit) if said else ""
+
+
+def brief(target: str, limit: int = SAID_LIMIT, context: bool = True) -> dict:
     state = status(target)
-    if state == "blocked" and (d := screen.dialog(herdr.visible(target))):
+    if state == "blocked" and (d := screen.dialog(text := herdr.visible(target))):
+        said = {"said": s} if context and (s := said_above(target, text, limit)) else {}
         if d["kind"] == "question":
-            return {"agent": target, "need": "question", "question": d["question"], "options": [f"{o['n']}. {o['label']}" for o in d["options"]]}
-        return {"agent": target, "need": d["kind"], "title": d["title"], "detail": d.get("detail", [])}
+            return {"agent": target, "need": "question", **said, "question": d["question"], "options": [f"{o['n']}. {o['label']}" for o in d["options"]]}
+        return {"agent": target, "need": d["kind"], **said, "title": d["title"], "detail": d.get("detail", [])}
     text = herdr.visible(target) if state in ("blocked", "working") else herdr.read(target, 200)
     return {"agent": target, "status": state, "said": llm.condense(screen.last_message(text, 20000), limit)}
 

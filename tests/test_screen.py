@@ -1,4 +1,4 @@
-from coordinator.screen import approve_target, dialog, keys_to, last_message, typed
+from coordinator.screen import approve_target, dialog, keys_to, last_message, typed, above_dialog
 
 PERMISSION = """\
 ❯ Run the bash command: echo hi > /tmp/x.txt
@@ -69,6 +69,30 @@ Which color for the logo?
 Enter to select · ↑/↓ to navigate · ctrl+g to edit in Nvim · Esc to cancel
 """
 
+EXPLAINED = """\
+❯ First write a short explanation for me in 4 bullets about the tradeoffs between a red and a blue logo. Then, in the
+  same turn, ask me with AskUserQuestion which color to use, options Red and Blue.
+
+⏺ - Red: signals energy, urgency and appetite, so it grabs attention fast.
+  - Red risk: it can read as danger or error, and it tires the eye in large areas.
+  - Blue: signals trust, calm and competence, which is why tech and finance favor it.
+  - Blue risk: it is the most common logo color, so it is harder to stand out.
+────────────────────────────────────────────
+ ☐ Logo color
+
+Which color for the logo?
+
+❯ 1. Red
+     Energetic and attention-grabbing, can read as alarm
+  2. Blue
+     Trustworthy and calm, common so less distinctive
+  3. Type something.
+────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
+"""
+
 DONE = """\
 ❯ Run the bash command: echo hi and keep going with a long prompt that
 wraps onto a second line.
@@ -122,3 +146,18 @@ def test_typed_free_text_shows_in_dialog():
     assert typed(d, "Green please")
     assert not typed(d, "Purple")
     assert not typed(dialog(QUESTION), "Green please")
+
+
+def test_above_dialog_returns_agent_message():
+    said, complete = above_dialog(EXPLAINED)
+    assert complete
+    assert said.startswith("⏺ - Red: signals energy")
+    assert said.endswith("harder to stand out.")
+    assert dialog(EXPLAINED)["question"] == "Which color for the logo?"
+
+
+def test_above_dialog_flags_scrolled_off_message():
+    cut = EXPLAINED[EXPLAINED.index("  - Blue risk"):]
+    said, complete = above_dialog(cut)
+    assert not complete
+    assert above_dialog(PERMISSION)[0].startswith("⏺ Writing test file")

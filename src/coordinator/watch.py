@@ -28,7 +28,7 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
     who = {"agent": name, **({"space": space} if space else {})}
     if status == "gone":
         return fmt(**who, status="gone")
-    b = agents.brief(pane, SAID)
+    b = agents.brief(pane, SAID, context=False)
     need = b.get("need")
     if need in ("permission", "trust") and effort.settings.get("auto_approve", True):
         try:

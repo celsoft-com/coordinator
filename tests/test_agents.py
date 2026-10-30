@@ -16,3 +16,21 @@ def test_choose_free_text_presses_enter_until_submitted(monkeypatch):
     monkeypatch.setattr(herdr, "send_keys", lambda target, k: keys.append(tuple(k)))
     assert agents.choose("demo", "Green please") == {"typed": "Green please"}
     assert keys == [("down", "down"), ("text", "Green please"), ("enter",), ("enter",)]
+
+
+def test_transcript_said_takes_text_after_last_prompt(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(agents, "PROJECTS", tmp_path)
+    (tmp_path / "-r-pages").mkdir()
+    entries = [
+        {"type": "user", "message": {"content": "old prompt"}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "old answer"}]}},
+        {"type": "user", "message": {"content": "explain then ask"}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "- Red: bold"}]}},
+        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "- Blue: calm"}, {"type": "tool_use", "name": "AskUserQuestion"}]}},
+    ]
+    (tmp_path / "-r-pages" / "s1.jsonl").write_text("\n".join(json.dumps(e) for e in entries))
+    assert agents.transcript_said("/r/pages", "s1") == "- Red: bold\n- Blue: calm"
+    assert agents.transcript_said("/r/pages", "nope") is None

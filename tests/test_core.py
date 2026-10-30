@@ -149,7 +149,7 @@ def test_watch_surfaces_agent_question_as_decision(monkeypatch):
     from coordinator import agents, watch
 
     brief = {"agent": "w2B:p3", "need": "question", "question": "Is page_files created or renamed?", "options": ["1. create table", "2. rename from files"]}
-    monkeypatch.setattr(agents, "brief", lambda pane, limit: brief)
+    monkeypatch.setattr(agents, "brief", lambda pane, limit, context: brief)
     line = watch.describe(None, "conv-pages", "w2B:p3", "blocked", "cc/pages · platform-conversion")
     assert line == (
         'agent=conv-pages space="cc/pages · platform-conversion" status=blocked need=question '

@@ -41,6 +41,17 @@ def dialog(text: str) -> dict | None:
     return None
 
 
+def above_dialog(text: str) -> tuple[str, bool]:
+    rows = lines(text)
+    mark = next((i for i, r in enumerate(rows) if "☐" in r or "Do you want to" in r), None)
+    if mark is None:
+        return "", True
+    top = max((i for i in range(mark) if rows[i].startswith("─")), default=0)
+    above = rows[:top]
+    complete = any(r.startswith("❯ ") and r[2:].strip() for r in above)
+    return last_message("\n".join(above), 20000), complete
+
+
 def approve_target(d: dict) -> dict:
     if d["kind"] == "trust":
         return next(o for o in d["options"] if o["label"].startswith("Yes"))
