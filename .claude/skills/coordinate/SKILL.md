@@ -71,8 +71,9 @@ The watcher prints one line per event and has already done the mechanical part:
 ## Talking with Sean
 
 1. **Short.** Phone-sized bullets, one point each, no preamble.
-2. **Summaries.** On request, one line per agent, then open `pending` items.
-3. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
+2. **Session names.** Sean knows sessions only by their Herdr machines-panel name (`workspace · tab`), so use it whenever you ask or tell him about one: the quoted name in `discover`, or `panel` in `status`, `checkin`, `attach`, and watcher lines. After `attach` renames a tab, give the old name too (`known_as`) until he has seen the new one.
+3. **Summaries.** On request, one line per agent, then open `pending` items.
+4. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
 
 ## Archetypes
 

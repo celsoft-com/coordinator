@@ -22,6 +22,25 @@ def agents() -> list[dict]:
     return call("agent", "list")["agents"]
 
 
+def snapshot() -> dict:
+    return call("api", "snapshot")["snapshot"]
+
+
+def panel_names(snap: dict) -> dict[str, str]:
+    workspaces = {w["workspace_id"]: w.get("label") for w in snap["workspaces"]}
+    tabs = {t["tab_id"]: t.get("label") for t in snap["tabs"]}
+    return {
+        a["pane_id"]: " · ".join(filter(None, [workspaces.get(a["workspace_id"]), tabs.get(a["tab_id"])]))
+        for a in snap["agents"]
+    }
+
+
+def panel_name(target: str) -> str | None:
+    snap = snapshot()
+    pane = next((a["pane_id"] for a in snap["agents"] if target in (a["pane_id"], a.get("name"))), None)
+    return panel_names(snap).get(pane)
+
+
 def agent_by_pane(pane_id: str) -> dict | None:
     return next((a for a in agents() if a["pane_id"] == pane_id), None)
 
