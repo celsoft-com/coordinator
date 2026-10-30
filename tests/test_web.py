@@ -11,6 +11,7 @@ from coordinator import cli, effort as effort_mod, herdr, system, web
 from coordinator.effort import Effort
 
 HOST = "mac.example.ts.net:8443"
+ORIGIN = "https://mac.example.ts.net:8443"
 
 
 @pytest.fixture
@@ -28,13 +29,14 @@ def site(tmp_path, monkeypatch):
     server.shutdown()
 
 
-def request(port, method, path, body=None, cookie=None, host=HOST, origin=None):
+def request(port, method, path, body=None, cookie=None, host=HOST, origin=ORIGIN, extra=None):
     conn = http.client.HTTPConnection("127.0.0.1", port)
     headers = {"Host": host}
     if cookie:
         headers["Cookie"] = cookie
-    if origin:
+    if origin and method == "POST":
         headers["Origin"] = origin
+    headers.update(extra or {})
     if body is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
         body = urlencode(body)
@@ -194,3 +196,16 @@ def test_tail_returns_only_complete_new_lines(tmp_path):
     assert lines == ["effort=conv id=q1 sean=yes"]
     log.write_text("web=paired\n")
     assert web.tail(log, offset)[0] == ["web=paired"]
+
+
+def test_origin_must_match_the_tailnet_url_exactly(site):
+    port, _ = site
+    forwarded = {"X-Forwarded-For": "100.101.102.103", "X-Forwarded-Proto": "https", "Tailscale-User-Login": "sean@example.com"}
+    code = web.new_pairing_code()
+    for bad in ("null", "", "https://mac.example.ts.net", "http://mac.example.ts.net:8443", "https://mac.example.ts.net:8443.evil.example", "https://evil.example"):
+        assert request(port, "POST", "/pair", {"code": code}, origin=bad, extra=forwarded)[0] == 403, bad
+    status, headers, _ = request(port, "POST", "/pair", {"code": code}, origin="https://mac.example.ts.net:8443", extra=forwarded)
+    assert status == 303 and "coord_session=" in headers["Set-Cookie"]
+    assert headers["Referrer-Policy"] == "same-origin"
+    for host in ("mac.example.ts.net", "127.0.0.1:" + str(port)):
+        assert request(port, "GET", "/pair", host=host)[0] == 200

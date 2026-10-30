@@ -228,7 +228,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         for key, value in [
             ("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
-            ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin"), ("X-Content-Type-Options", "nosniff"),
             ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"),
             *headers,
         ]:
@@ -251,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if not self._host_ok():
+            print(fmt(web="rejected", reason="host", host=self.headers.get("Host", "")), flush=True)
             return self._send(400, "bad host")
         path = self.path.split("?")[0]
         if path == "/pair":
@@ -264,9 +265,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if not self._host_ok():
+            print(fmt(web="rejected", reason="host", host=self.headers.get("Host", "")), flush=True)
             return self._send(400, "bad host")
-        origin = self.headers.get("Origin")
-        if origin and origin.split("://", 1)[-1] not in self.server.hosts:
+        # Browsers send Origin on every form post; "null" (or none) is never the page Sean opened.
+        origin = self.headers.get("Origin", "")
+        if origin not in self.server.origins:
+            print(fmt(web="rejected", reason="origin", origin=origin, host=self.headers.get("Host", "")), flush=True)
             return self._send(403, "bad origin")
         form = self._form()
         if form is None:
@@ -396,6 +400,7 @@ def make_server(port: int, name: str | None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     bound = server.server_address[1]
     server.hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}", *([name, f"{name}:{SERVE_PORT}"] if name else [])}
+    server.origins = {f"http://127.0.0.1:{bound}", f"http://localhost:{bound}", *([f"https://{name}:{SERVE_PORT}"] if name else [])}
     return server
 
 
