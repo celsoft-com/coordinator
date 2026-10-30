@@ -47,6 +47,13 @@ def approve_target(d: dict) -> dict:
     return next(o for o in d["options"] if o["label"].startswith("Yes") and not any(u in o["label"] for u in UNSAFE))
 
 
+def typed(d: dict, text: str) -> bool:
+    cursor = next((o for o in d["options"] if o["cursor"]), None)
+    if not cursor or cursor["label"].startswith("Type something"):
+        return False
+    return " ".join(text.split()).startswith(cursor["label"][:20])
+
+
 def keys_to(d: dict, target: dict) -> list[str]:
     cursor = next((o for o in d["options"] if o["cursor"]), d["options"][0])
     idx = {o["n"]: i for i, o in enumerate(d["options"])}

@@ -1,4 +1,4 @@
-from coordinator.screen import approve_target, dialog, keys_to, last_message
+from coordinator.screen import approve_target, dialog, keys_to, last_message, typed
 
 PERMISSION = """\
 ❯ Run the bash command: echo hi > /tmp/x.txt
@@ -50,6 +50,25 @@ Do you prefer red or blue?
 Enter to select · ↑/↓ to navigate · Esc to cancel
 """
 
+TYPED = """\
+❯ Use the AskUserQuestion tool once to ask me: which color for the logo? Options: Red, Blue. Single select. After I
+  answer, reply with only the word I chose.
+────────────────────────────────────────────
+ ☐ Logo color
+
+Which color for the logo?
+
+  1. Red
+     Red logo
+  2. Blue
+     Blue logo
+❯ 3. Green please
+────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in Nvim · Esc to cancel
+"""
+
 DONE = """\
 ❯ Run the bash command: echo hi and keep going with a long prompt that
 wraps onto a second line.
@@ -93,3 +112,13 @@ def test_no_dialog_and_last_message():
     assert dialog(DONE) is None
     assert last_message(DONE, 500) == "Ran 1 shell command\n⏺ The command ran and wrote hi.\n  Second line of the reply."
     assert last_message(DONE, 10).startswith("…")
+
+
+def test_typed_free_text_shows_in_dialog():
+    d = dialog(TYPED)
+    assert d["kind"] == "question"
+    assert d["question"] == "Which color for the logo?"
+    assert [o["label"] for o in d["options"]] == ["Red", "Blue", "Green please"]
+    assert typed(d, "Green please")
+    assert not typed(d, "Purple")
+    assert not typed(dialog(QUESTION), "Green please")

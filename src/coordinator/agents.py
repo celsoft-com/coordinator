@@ -63,8 +63,15 @@ def choose(target: str, option: str) -> dict:
         raise AgentError(f"{target}: no option {option!r} and no free-text option")
     herdr.send_keys(target, screen.keys_to(d, free)[:-1])
     herdr.send_text(herdr.call("agent", "get", target)["agent"]["pane_id"], option)
-    herdr.send_keys(target, ["enter"])
-    return {"typed": option}
+    # An Enter sent before the dialog shows the typed text is swallowed, so press it once the text is in, and again if it was lost.
+    for attempt in range(40):
+        time.sleep(0.5)
+        now = current_dialog(target)
+        if not now or now.get("question") != d["question"]:
+            return {"typed": option}
+        if attempt % 4 == 0 and screen.typed(now, option):
+            herdr.send_keys(target, ["enter"])
+    raise AgentError(f"{target} still shows the question after typing {option!r}")
 
 
 def checkin(target: str, timeout_ms: int = 300000) -> dict:
