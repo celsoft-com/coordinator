@@ -139,7 +139,7 @@ def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):
     Effort.create("demo", "default").update_settings(coordinator_pane="w2:p1")
     Effort.create("idle", "default")
     sent = []
-    monkeypatch.setattr(agents, "deliver", lambda pane, text: sent.append((pane, text)) or {"told": text})
+    monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
     assert system.tell_coordinator("demo", "landed") == {"told": "From Overwatch: landed"}
     assert system.tell_coordinator("idle", "landed") == "never launched"
     assert sent == [("w2:p1", "From Overwatch: landed")]

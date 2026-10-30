@@ -45,7 +45,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 The watcher prints one line per event and has already done the mechanical part:
 
 1. **`approved=...`.** It approved a permission or folder-trust prompt (Sean's standing order). Nothing to do unless the command looks outward-facing; then tell Sean.
-2. **`need=question`.** The agent asked a multiple-choice question; the line has the question and options. Handle it as a decision (below); `tell <agent> <option number or label>` answers it.
+2. **`need=question`.** The agent asked a multiple-choice question; the line has the question and options. Handle it as a decision (below); `choose <agent> <option number or label>` answers it.
 3. **`need=unknown`.** Blocked on something unparsed. Run `brief`, then `read` if needed.
 4. **`status=done said=...`.** It finished a turn. If `said` is cut off and you need more, run `brief`. Then nudge, relay, or decide.
 5. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
@@ -57,7 +57,7 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt."
 2. **Read it.** The watcher prints `need=question`; run `checkin <agent>` or `brief <agent>` for the full question and options.
 3. **Decide.** Handle it as a decision (below). When it reaches Sean, ask with AskUserQuestion, context first (see Escalating to Sean), with the agent's options.
-4. **Answer.** `tell <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way.
+4. **Answer.** `choose <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way. `tell` never answers a dialog: while an agent shows one, `tell` holds the message and the watcher delivers it once the agent is back at its prompt (`pending` in its output).
 5. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
 
 ## Decisions

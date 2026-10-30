@@ -34,3 +34,42 @@ def test_transcript_said_takes_text_after_last_prompt(tmp_path, monkeypatch):
     (tmp_path / "-r-pages" / "s1.jsonl").write_text("\n".join(json.dumps(e) for e in entries))
     assert agents.transcript_said("/r/pages", "s1") == "- Red: bold\n- Blue: calm"
     assert agents.transcript_said("/r/pages", "nope") is None
+
+
+def fake_pane(monkeypatch, tmp_path, screens):
+    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
+    monkeypatch.setattr(agents.time, "sleep", lambda s: None)
+    typed = []
+    state = {"screen": screens[0]}
+    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w2D:pD", "agent_status": "blocked" if dialog(state["screen"]) else "idle"}})
+    monkeypatch.setattr(herdr, "visible", lambda pane: state["screen"])
+    monkeypatch.setattr(herdr, "prompt", lambda pane, text: typed.append((pane, text)))
+    return state, typed
+
+
+def test_send_holds_message_while_question_is_open(monkeypatch, tmp_path):
+    from test_screen import DONE, EXPLAINED
+
+    state, typed = fake_pane(monkeypatch, tmp_path, [EXPLAINED])
+    result = agents.send("coord-conv", "From Overwatch: System update landed.", hold=0)
+    assert result["pending"] == 1 and "queued" in result
+    assert typed == []
+    agents.send("coord-conv", "From Sean (web) on q1: yes", hold=0)
+    assert agents.flush_all() == {} and typed == []
+
+    state["screen"] = DONE
+    assert agents.flush_all() == {"w2D:pD": ["From Overwatch: System update landed.", "From Sean (web) on q1: yes"]}
+    assert typed == [("w2D:pD", "From Overwatch: System update landed."), ("w2D:pD", "From Sean (web) on q1: yes")]
+    assert agents.flush_all() == {}
+
+
+def test_send_checks_screen_even_when_status_is_not_blocked(monkeypatch, tmp_path):
+    from test_screen import DONE, EXPLAINED
+
+    state, typed = fake_pane(monkeypatch, tmp_path, [DONE])
+    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w2D:pD", "agent_status": "working"}})
+    state["screen"] = EXPLAINED
+    assert agents.send("coord-conv", "hello", hold=0)["pending"] == 1
+    state["screen"] = DONE
+    assert agents.send("coord-conv", "again", hold=0) == {"told": "again"}
+    assert [t for _, t in typed] == ["hello", "again"]

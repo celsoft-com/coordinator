@@ -205,7 +205,7 @@ def cmd_maintainer(args):
 def cmd_tell(args):
     effort = Effort.current(args.effort)
     text = " ".join(args.text)
-    result = agents.deliver(args.agent, text)
+    result = agents.send(args.agent, text)
     effort.log("told", agent=args.agent, **result)
     out(result)
 
@@ -216,7 +216,7 @@ def cmd_tell_overwatch(args):
     if not pane:
         raise SystemExit("no live Overwatch session found")
     text = " ".join(args.text)
-    result = agents.deliver(pane, f"From coord-{effort.slug}: {text}")
+    result = agents.send(pane, f"From coord-{effort.slug}: {text}")
     effort.log("told-overwatch", text=text, pane=pane)
     out({**result, "overwatch": pane})
 
@@ -434,7 +434,7 @@ def main():
     s = add("checkin", cmd_checkin, "ask an agent for a short status report and return it")
     s.add_argument("agent")
 
-    s = add("tell", cmd_tell, "send a message to an agent (answers its open question dialog if any)")
+    s = add("tell", cmd_tell, "send a message to an agent; held while it shows a dialog (answer those with choose)")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
 

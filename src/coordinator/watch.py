@@ -53,6 +53,9 @@ def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dic
 
 
 def roster_step(effort: Effort, before: dict[str, str]) -> dict[str, str]:
+    for pane, texts in agents.flush_all().items():
+        for text in texts:
+            print(fmt(delivered=pane, text=text[:120]), flush=True)
     after, panes, spaces = roster_snapshot(effort)
     for name, status, _ in transitions(before, after):
         pane = panes.get(name, name)

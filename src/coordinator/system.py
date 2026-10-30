@@ -86,7 +86,7 @@ def to_coordinator(slug: str, text: str) -> dict | str:
     if not pane:
         return "never launched"
     try:
-        return agents.deliver(pane, text)
+        return agents.send(pane, text)
     except (agents.AgentError, herdr.HerdrError) as e:
         return f"not delivered: {e}"
 
