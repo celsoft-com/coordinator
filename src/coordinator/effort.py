@@ -25,6 +25,11 @@ def agent_name(*parts: str) -> str:
     return name[:32].rstrip("-")
 
 
+def headline(item: dict) -> str:
+    who = " · ".join(filter(None, [item.get("repo"), item.get("agent")]))
+    return f"{who}: {item['about']}" if item.get("about") else who
+
+
 class Effort:
     def __init__(self, slug: str, dir: Path | None = None):
         self.slug = slug

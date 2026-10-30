@@ -57,7 +57,7 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 
 1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt."
 2. **Read it.** The watcher prints `need=question`; run `checkin <agent>` or `brief <agent>` for the full question and options.
-3. **Decide.** Handle it as a decision (below). When it reaches Sean, ask with AskUserQuestion, context first (see Escalating to Sean), with the agent's options.
+3. **Decide.** Handle it as a decision (below). When it reaches Sean, ask with AskUserQuestion, standing alone and context first (see Escalating to Sean), with the agent's options.
 4. **Answer.** `choose <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way. `tell` never answers a dialog: while an agent shows one, `tell` holds the message and the watcher delivers it once the agent is back at its prompt (`pending` in its output).
 5. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
 
@@ -80,13 +80,14 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 
 ## Escalating to Sean
 
-1. **Context first.** Before any choices, say in plain words what the thing is: what each commit changes, what each table holds, what each option does to data. Never a bare hash, id, or name; if you do not know, ask the agent first.
-2. **Everyday words.** No tool names or jargon. Not "db generate hangs when drizzle asks; a non-interactive option, flags or a file?" (Sean: "Can't say I understand the choices.") but "A command pauses to ask a yes/no question per table, and agents can't answer a paused command." (Sean answered at once.)
-3. **Post.** Put every decision on Sean's web page: `decide --context "<plain words: what it is, what each choice does>" --choice "<A>" --choice "<B>" [--agent <agent>]` returns its id. A `reply` the gate escalates is already on the page; use its id.
-4. **Ask and notify.** Also ask in Remote Control (one message: agent, the ask in a sentence, your draft, the choices, and the id), then send a PushNotification of one line naming the agent. Sean may answer in either place.
-5. **Web answers.** A prompt "From Sean (web) on <id>: ..." is Sean's answer from the page. Act on it, or reply on the page with `note <id> "<message>"` when you need more from him; a decision can go several rounds.
-6. **Keep going.** Handle other events while Sean decides.
-7. **Resolve.** Once settled, `resolve <id>` sends your draft; `resolve <id> --answer "..."` sends Sean's answer instead, or records the outcome when no agent is waiting (add `--agreed` if it matches your draft in substance). This closes it on the page and records any precedent.
+1. **Stand alone.** Every question, in AskUserQuestion, Remote Control, a push, or the web page, names the repo, the agent, and what the agent is working on; for a PR, merge, or push it also says what the change contains and where it goes (branch into what). Sean cannot tell from the background which agent a question is about. Not "q1, cc/platform: it fixed the second problem pages hit." but "platform repo, agent conv-platform, fixing the login redirect pages hit: open a PR from fix-redirect into main with that one fix?"
+2. **Context first.** Before any choices, say in plain words what the thing is: what each commit changes, what each table holds, what each option does to data. Never a bare hash, id, or name; if you do not know, ask the agent first.
+3. **Everyday words.** No tool names or jargon. Not "db generate hangs when drizzle asks; a non-interactive option, flags or a file?" (Sean: "Can't say I understand the choices.") but "A command pauses to ask a yes/no question per table, and agents can't answer a paused command." (Sean answered at once.)
+4. **Post.** Put every decision on Sean's web page: `decide --agent <agent> --about "<what it is working on>" --context "<plain words: what it is, what each choice does>" --choice "<A>" --choice "<B>" [--repo R] [--change "<what the change contains and where it goes>"]` returns its id and a headline (repo · agent: what it is working on) to open your question with. `--repo` defaults to the agent's repo; `--change` is required when the question mentions a PR, merge, or push. The answer goes to that agent on `resolve`. A `reply` the gate escalates is already on the page; use its id.
+5. **Ask and notify.** Also ask in Remote Control (one message: the headline, the ask in a sentence, your draft, the choices, and the id), then send a PushNotification of one line naming the agent. Sean may answer in either place.
+6. **Web answers.** A prompt "From Sean (web) on <id>: ..." is Sean's answer from the page. Act on it, or reply on the page with `note <id> "<message>"` when you need more from him; a decision can go several rounds.
+7. **Keep going.** Handle other events while Sean decides.
+8. **Resolve.** Once settled, `resolve <id>` sends your draft; `resolve <id> --answer "..."` sends Sean's answer instead, or records the outcome when no agent is waiting (add `--agreed` if it matches your draft in substance). This closes it on the page and records any precedent.
 
 ## Growing confidence
 

@@ -99,10 +99,11 @@ def test_pairing_sets_hardened_cookie(site):
 def test_decision_round_trip(site):
     port, delivered = site
     Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
-    cli.cmd_decide(argparse.Namespace(effort="conv", context="A command pauses to ask a yes/no question per table.", choice=["Create new tables", "Wait"], agent="conv-pages"))
+    cli.cmd_decide(decision(context="A command pauses to ask a yes/no question per table.", choice=["Create new tables", "Wait"]))
     cookie = pair(port)
     _, _, body = request(port, "GET", "/", cookie=cookie)
     assert "Waiting on you (1)" in body and "Create new tables" in body
+    assert "q1 · pages · conv-pages: moving the pages tables to the new database" in body
     csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
 
     form = {"effort": "conv", "id": "q1", "text": "Create new tables"}
@@ -129,6 +130,25 @@ def test_decision_round_trip(site):
     assert Effort("conv").pending == {}
     _, _, body = request(port, "GET", "/", cookie=cookie)
     assert "Settled q1: Create all three tables" in body
+
+
+def decision(**fields):
+    base = dict(effort="conv", agent="conv-pages", repo="pages", about="moving the pages tables to the new database", change=None, choice=None)
+    return argparse.Namespace(**{**base, **fields})
+
+
+def test_decide_names_repo_agent_and_the_change(site, capsys):
+    Effort.create("conv", "default").enlist("conv-platform", repo="/r/cc/platform")
+    with pytest.raises(SystemExit, match="pass --repo"):
+        cli.cmd_decide(decision(agent="stranger", repo=None, context="Pick one."))
+    with pytest.raises(SystemExit, match="pass --change"):
+        cli.cmd_decide(decision(agent="conv-platform", repo=None, context="Open a PR for it?", choice=["Yes", "No"]))
+    capsys.readouterr()
+    cli.cmd_decide(decision(agent="conv-platform", repo=None, about="fixing the second problem pages hit", context="Open a PR for it?", change="one fix to the login redirect, from branch fix-redirect into main", choice=["Yes", "No"]))
+    assert '"headline":"platform · conv-platform: fixing the second problem pages hit"' in capsys.readouterr().out
+    item = Effort("conv").pending["q1"]
+    assert (item["repo"], item["change"]) == ("platform", "one fix to the login redirect, from branch fix-redirect into main")
+    assert web._context(item).endswith("The change: one fix to the login redirect, from branch fix-redirect into main")
 
 
 def test_answers_need_known_decision_and_escape_html(site):

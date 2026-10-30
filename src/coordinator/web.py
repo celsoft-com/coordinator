@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 from coordinator import herdr, system
-from coordinator.effort import ROOT, Effort
+from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
 WEB = ROOT / "tmp" / "web"
@@ -171,7 +171,7 @@ def pair_page(error: str = "") -> str:
 
 def _context(item: dict) -> str:
     if item.get("context"):
-        return item["context"]
+        return item["context"] + (f"\nThe change: {item['change']}" if item.get("change") else "")
     return f"{item.get('agent')} asks: {item.get('request')}\nDraft reply: {item.get('draft')}\nWhy it came to you: {item.get('reason', '')}"
 
 
@@ -182,7 +182,7 @@ def _decision(slug: str, pid: str, item: dict, csrf: str) -> str:
     thread = "".join(f'<div class="msg {escape(m["from"])}"><span class="who">{"You" if m["from"] == "sean" else "Coordinator"}:</span> {escape(m["text"])}</div>' for m in item.get("thread", []))
     return (
         f'<div class="card decision" id="{escape(slug)}-{escape(pid)}"><div class="dim">{escape(pid)}'
-        f'{" · for " + escape(item["agent"]) if item.get("agent") else ""}</div><div class="ctx">{escape(_context(item))}</div>{thread}{buttons}'
+        f'{" · " + escape(headline(item)) if headline(item) else ""}</div><div class="ctx">{escape(_context(item))}</div>{thread}{buttons}'
         f'<form method="post" action="/answer">{hidden}<textarea name="text" rows="2" placeholder="Or write a reply"></textarea>'
         '<button class="primary">Send</button></form></div>'
     )

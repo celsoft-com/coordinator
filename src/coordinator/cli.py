@@ -1,11 +1,12 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
 from coordinator import agents, gate, herdr, system, watch, web
-from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name
+from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline
 
 WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", "~/.claude/skills/seanodell-git-workflow/mise-tasks/worktree-add")
@@ -312,7 +313,8 @@ def cmd_reply(args):
     if verdict["auto"]:
         out({"sent": agents.deliver(args.agent, args.draft), "gate": verdict})
         return
-    pid = effort.add_pending(agent=args.agent, request=args.request, draft=args.draft, category=verdict["category"], reason=verdict["reason"])
+    member = effort.roster.get(args.agent, {})
+    pid = effort.add_pending(agent=args.agent, repo=Path(member.get("repo", "")).name, about=member.get("focus", ""), request=args.request, draft=args.draft, category=verdict["category"], reason=verdict["reason"])
     out({"escalate": pid, "gate": verdict})
 
 
@@ -337,10 +339,19 @@ def cmd_resolve(args):
     out({"sent": sent, "agreed": agreed, "confidence": effort.confidence()[item["category"]]})
 
 
+OUTWARD = re.compile(r"\b(PRs?|pull requests?|merge[sd]?|merging|push(es|ed|ing)?)\b", re.IGNORECASE)
+
+
 def cmd_decide(args):
     effort = Effort.current(args.effort)
-    pid = effort.add_pending(agent=args.agent, context=args.context, choices=args.choice or [], thread=[])
-    out({"posted": pid})
+    repo = args.repo or Path(effort.roster.get(args.agent, {}).get("repo", "")).name
+    if not repo:
+        raise SystemExit(f"{args.agent} is not on the roster; pass --repo")
+    if not args.change and OUTWARD.search(" ".join([args.context, *(args.choice or [])])):
+        raise SystemExit("this is about a PR, merge, or push; pass --change with what the change contains and where it goes")
+    item = {"agent": args.agent, "repo": repo, "about": args.about, "change": args.change, "context": args.context}
+    pid = effort.add_pending(**{k: v for k, v in item.items() if v}, choices=args.choice or [], thread=[])
+    out({"posted": pid, "headline": headline(effort.pending[pid])})
 
 
 def cmd_note(args):
@@ -462,9 +473,12 @@ def main():
     s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
 
     s = add("decide", cmd_decide, "post a decision for Sean to the web page and pending; returns its id")
+    s.add_argument("--agent", required=True, help="the agent this is about; it gets the answer")
+    s.add_argument("--repo", help="the repo it is in; defaults to the agent's roster repo")
+    s.add_argument("--about", required=True, help="plain words: what the agent is working on")
+    s.add_argument("--change", help="for a PR, merge, or push: what the change contains and where it goes")
     s.add_argument("--context", required=True, help="plain words: what this is, and what each choice does")
     s.add_argument("--choice", action="append", help="repeat once per choice")
-    s.add_argument("--agent", help="the agent the answer is for, if any")
 
     s = add("note", cmd_note, "reply to Sean on a pending decision's web thread")
     s.add_argument("id")
