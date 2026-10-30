@@ -235,8 +235,20 @@ def cmd_checkin(args):
 def cmd_land(args):
     effort = Effort.current(args.effort)
     result = system.land(effort.roster[args.agent]["cwd"])
+    if message := system.rollout(result["changed"], result["commits"]):
+        result["broadcast"] = system.broadcast(message)
     effort.log("landed", agent=args.agent, **result)
     out(result)
+
+
+def cmd_tell_coordinator(args):
+    effort = Effort.current(args.effort)
+    if args.slug not in Effort.all():
+        raise SystemExit(f"no effort named {args.slug}")
+    text = " ".join(args.text)
+    result = system.tell_coordinator(args.slug, text)
+    effort.log("told-coordinator", slug=args.slug, text=text, result=result)
+    out({"coordinator": args.slug, "result": result})
 
 
 def cmd_broadcast(args):
@@ -435,7 +447,7 @@ def main():
     s = add("overwatch", cmd_overwatch, "Overwatch: one line per coordinator event, plus its own roster's events")
     s.add_argument("--interval", type=float, default=3)
 
-    s = add("land", cmd_land, "Overwatch: test a maintainer's worktree and fast-forward the live checkout to it")
+    s = add("land", cmd_land, "Overwatch: test a maintainer's worktree, fast-forward the live checkout, and tell coordinators what changed")
     s.add_argument("agent")
 
     s = add("label", cmd_label, "set a herdr tab to '<name> · <focus>' for an agent, or 'self' for your own tab")
@@ -444,7 +456,11 @@ def main():
 
     add("maintainer", cmd_maintainer, "Overwatch: ensure the maintainer agent is running in its worktree, briefed")
 
-    s = add("broadcast", cmd_broadcast, "Overwatch: send a message to every running coordinator")
+    s = add("tell-coordinator", cmd_tell_coordinator, "Overwatch: send a message to one coordinator")
+    s.add_argument("slug")
+    s.add_argument("text", nargs="+")
+
+    s = add("broadcast", cmd_broadcast, "Overwatch: send a message to every running coordinator (land does this for changes)")
     s.add_argument("text", nargs="+")
 
     s = add("log", cmd_log, "append a note to the journal")

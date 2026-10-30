@@ -100,3 +100,47 @@ def test_release_puts_attached_tab_back(dirs, monkeypatch):
     cli.cmd_release(argparse.Namespace(effort="demo", agent="demo-pages"))
     assert calls == [("restore", "w2B:p3", origin), ("agent", "rename", "w2B:p3", "--clear")]
     assert e.roster == {}
+
+
+def test_rollout_names_changes_and_what_to_reload():
+    from coordinator.system import rollout
+
+    msg = rollout(
+        [".claude/skills/coordinate/references/x.md", "src/coordinator/cli.py", "CLAUDE.md", ".claude/settings.json", "archetypes/a/policy.md"],
+        ["abc1234 feat: one", "def5678 fix: two"],
+    )
+    assert msg.startswith("System update landed: feat: one; fix: two. Changed: skills, scripts, hooks, CLAUDE.md, archetypes.")
+    assert "Re-read now: .claude/skills/coordinate/SKILL.md, CLAUDE.md." in msg
+    assert "Restart your watcher now" in msg
+    assert rollout(["tests/test_core.py", "roles/security.md"], ["abc fix"]) is None
+
+
+def test_land_broadcasts_changes(dirs, monkeypatch):
+    import argparse
+    from coordinator import cli, system
+
+    landed = {"landed": "overwatch-maint", "commits": ["abc feat: x"], "changed": ["src/coordinator/cli.py"]}
+    sent = []
+    monkeypatch.setattr(system, "land", lambda cwd: dict(landed))
+    monkeypatch.setattr(system, "broadcast", lambda text: sent.append(text) or {"demo": {"told": text}})
+    e = Effort.create("demo", "default")
+    e.enlist("maintainer", pane_id="w1:p1", cwd="/wt")
+    cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
+    assert len(sent) == 1 and "Restart your watcher now" in sent[0]
+    assert e.journal(1)[0]["broadcast"] == {"demo": {"told": sent[0]}}
+
+    landed["changed"] = ["tests/test_core.py"]
+    cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
+    assert len(sent) == 1
+
+
+def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):
+    from coordinator import agents, system
+
+    Effort.create("demo", "default").update_settings(coordinator_pane="w2:p1")
+    Effort.create("idle", "default")
+    sent = []
+    monkeypatch.setattr(agents, "deliver", lambda pane, text: sent.append((pane, text)) or {"told": text})
+    assert system.tell_coordinator("demo", "landed") == {"told": "From Overwatch: landed"}
+    assert system.tell_coordinator("idle", "landed") == "never launched"
+    assert sent == [("w2:p1", "From Overwatch: landed")]

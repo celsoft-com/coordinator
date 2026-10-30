@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REMIND_EVERY = 10
 REMINDERS = {
-    "overwatch": "Overwatch: run coordinators and evolve this system through the maintainer agent only; land, then broadcast; replies in a few short lines.",
+    "overwatch": "Overwatch: run coordinators and evolve this system through the maintainer agent only; land (it tells coordinators what changed); replies in a few short lines.",
     "coordinator": "Coordinator: drive agents only through `mise run coord`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
 }
 
