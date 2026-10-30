@@ -155,3 +155,22 @@ def test_watch_surfaces_agent_question_as_decision(monkeypatch):
         'agent=conv-pages space="cc/pages · platform-conversion" status=blocked need=question '
         'q="Is page_files created or renamed?" options="1. create table | 2. rename from files"'
     )
+
+
+def test_gate_clears_obvious_and_keeps_threshold(dirs, monkeypatch):
+    from coordinator import gate, llm
+
+    e = Effort.create("demo", "default")
+    seen = {}
+
+    def complete(model, system, user, schema):
+        seen["system"] = system
+        return {"model": model, "content": json.dumps({"decision": "auto", "confidence": seen["confidence"], "category": "db-migration", "reason": "r"})}
+
+    monkeypatch.setattr(llm, "available", lambda: True)
+    monkeypatch.setattr(llm, "complete", complete)
+    seen["confidence"] = 0.95
+    assert gate.decide(e, "a", "create or rename? agent recommends create", "create table", None)["auto"]
+    assert "non-obvious" in seen["system"] and "Always escalate money" in seen["system"]
+    seen["confidence"] = 0.6
+    assert not gate.decide(e, "a", "q", "d", None)["auto"]

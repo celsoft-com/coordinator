@@ -56,15 +56,19 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 
 1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt."
 2. **Read it.** The watcher prints `need=question`; run `checkin <agent>` or `brief <agent>` for the full question and options.
-3. **Ask Sean.** Use AskUserQuestion, context first (see Escalating to Sean), with the agent's options.
-4. **Answer.** `tell <agent> <option number or label>` picks the option, or types free text when no option fits; use `reply` when the answer goes through the gate.
+3. **Decide.** Handle it as a decision (below): an obvious answer, usually the agent's recommendation, goes through `reply`; only a non-obvious one reaches Sean, by AskUserQuestion with context first (see Escalating to Sean) and the agent's options.
+4. **Answer.** `tell <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way.
 5. **Prose instead.** If an agent ends its turn with a decision in prose (`status=done`), handle it the same way and answer with `tell`, then repeat the rule to it.
 
 ## Decisions
 
+Sean wants only non-obvious decisions: "Why is this a question for me? I only need to know when there is a non obvious answer."
+
 1. **Policy first.** "Always ask Sean" items go straight to Sean. "Act without asking" items you just do with `tell`.
-2. **Everything else.** Draft the reply, then `reply --agent A --request "<their ask>" --draft "<your reply>" [--category C]`. It sends the draft when Jev clears it, or files it and returns `escalate: <id>`.
-3. **Categories.** Reuse an existing category whenever one fits; `status` lists them.
+2. **Obvious.** When one answer is clearly right on the facts (usually the agent's recommendation, the others would break something, lose data, or contradict the orders), do not ask Sean: draft that answer and `reply`, putting the options and the agent's recommendation with its reason in `--request` so the gate can see why it is obvious.
+3. **Not obvious.** When reasonable people could choose differently, or it touches money, credentials, anything outside the machine, or data that cannot be recovered, it goes to Sean even if you have a view: `reply` files it, or escalate directly.
+4. **The gate.** `reply --agent A --request "<their ask>" --draft "<your reply>" [--category C]` sends the draft when Jev clears it, or files it and returns `escalate: <id>`.
+5. **Categories.** Reuse an existing category whenever one fits; `status` lists them.
 
 ## Escalating to Sean
 
@@ -93,8 +97,9 @@ Sean wants an agent blocked while a decision is open, with the decision brought 
 
 Never use Claude auto memory; it is off for this repo.
 
-1. **This effort only.** Add the lesson to `tmp/efforts/$COORD_EFFORT/CLAUDE.md` in one bullet.
-2. **Every coordinator.** `tell-overwatch` the lesson; Overwatch has it landed in the repo CLAUDE.md, a skill, or an archetype.
+1. **This effort only.** Add the lesson to `tmp/efforts/$COORD_EFFORT/CLAUDE.md` in one bullet; guidance Sean gives for this effort goes there or in `orders.md`.
+2. **Not the repo.** Effort guidance is yours to keep, never an entry in a target repo's CLAUDE.md, docs, or memory. When you relay it to an agent, say: "This is effort guidance from Sean: follow it for this effort, and do not add it to the repo's CLAUDE.md, docs, or memory."
+3. **Every coordinator.** `tell-overwatch` the lesson; Overwatch has it landed in the repo CLAUDE.md, a skill, or an archetype.
 
 ## Overwatch
 
