@@ -49,6 +49,10 @@ def _unbar(row: str) -> str:
     return stripped[1:] if stripped.startswith("│") else row
 
 
+def plain(label: str) -> str:
+    return re.sub(r"\s*\(Recommended\)\s*$", "", label).strip().lower()
+
+
 def dialog(text: str) -> dict | None:
     rows = [_unbar(r) for r in lines(text)]
     joined = "\n".join(rows)

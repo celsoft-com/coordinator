@@ -188,7 +188,7 @@ def choose(target: str, option: str) -> dict:
     d = current_dialog(target)
     if not d or d["kind"] not in ("question", "review"):
         raise AgentError(f"{target} is not showing a question")
-    match = next((o for o in d["options"] if str(o["n"]) == option or o["label"].lower() == option.lower()), None)
+    match = next((o for o in d["options"] if str(o["n"]) == option or screen.plain(o["label"]) == screen.plain(option)), None)
     if match:
         return {"chose": match["label"], "after": _press(target, d, match)}
     if d["kind"] == "review":

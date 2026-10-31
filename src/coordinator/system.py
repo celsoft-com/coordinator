@@ -1,7 +1,7 @@
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, herdr
+from coordinator import agents, decisions, herdr
 from coordinator.effort import ROOT, Effort
 
 
@@ -93,6 +93,27 @@ def to_coordinator(slug: str, text: str) -> dict | str:
         return agents.send(pane, text)
     except (agents.AgentError, herdr.HerdrError) as e:
         return f"not delivered: {e}"
+
+
+def answer_decision(slug: str, pid: str, text: str) -> dict | str:
+    # A coordinator that also asked in its chat sits in that dialog until it is answered, so answer it there rather than queue text behind it.
+    effort = Effort(slug)
+    pane = effort.settings.get("coordinator_pane")
+    try:
+        d = pane and agents.current_dialog(pane)
+        if d and d["kind"] == "question" and decisions.matching(effort.pending, d["question"], [o["label"] for o in d["options"]]) == pid:
+            return agents.choose(pane, text)
+    except (agents.AgentError, herdr.HerdrError) as e:
+        return f"not delivered: {e}"
+    return to_coordinator(slug, f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
+
+
+def received(result: dict | str) -> str:
+    if isinstance(result, str):
+        return result
+    if "queued" in result:
+        return "queued"
+    return "stuck" if result.get("after", {}).get("stuck") else "yes"
 
 
 def tell_coordinator(slug: str, text: str) -> dict | str:

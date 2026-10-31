@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import herdr, issues, quality, system
+from coordinator import decisions, herdr, issues, quality, system
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
@@ -232,7 +232,7 @@ def _report(report: dict | None) -> str:
 
 
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
-    waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items()]
+    waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
     decided = [("waiting", f"<h2>Waiting on you ({len(waiting)})</h2>")] if waiting else []
     decided += [(f"d-{slug}-{pid}", _decision(slug, pid, item, csrf)) for slug, pid, item in waiting]
     cards = []
@@ -242,10 +242,11 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
             f'<div class="dim">{escape(a["doing"][:240])}</div></div>'
             for a in e["agents"]
         ) or '<div class="dim">No agents yet.</div>'
-        done = "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
+        acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · coordinator acting</div>' for pid, text in decisions.answered(e["pending"]).items())
+        done = acting + "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
         cards.append((f"e-{e['slug']}", (
             f'<div class="card"><h2>{escape(e["slug"])}</h2>{_report(e.get("report"))}<div class="dim">Coordinator: {escape(e["coordinator"])}'
-            f' · {len(e["pending"])} waiting on you</div>{rows}{done}</div>'
+            f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>{rows}{done}</div>'
         )))
     if not efforts:
         cards.append(("no-efforts", '<div class="card dim">No efforts yet.</div>'))
@@ -288,9 +289,8 @@ def _issues(found: list[dict]) -> list[tuple[str, str]]:
 
 
 def answer(slug: str, pid: str, text: str) -> dict | str:
-    effort = Effort(slug)
-    effort.add_to_thread(pid, "sean", text)
-    return system.to_coordinator(slug, f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
+    Effort(slug).add_to_thread(pid, "sean", text)
+    return system.answer_decision(slug, pid, text)
 
 
 PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
@@ -412,7 +412,7 @@ class Handler(BaseHTTPRequestHandler):
         if slug not in Effort.all() or pid not in Effort(slug).pending or not text:
             return self._send(400, "unknown decision or empty reply")
         delivered = answer(slug, pid, text)
-        print(fmt(effort=slug, id=pid, sean=text, delivered="yes" if isinstance(delivered, dict) else delivered), flush=True)
+        print(fmt(effort=slug, id=pid, sean=text, delivered=system.received(delivered)), flush=True)
         self._send(303, "", (("Location", f"/#{slug}-{pid}"),))
 
 

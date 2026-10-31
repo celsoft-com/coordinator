@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from coordinator import cli, effort as effort_mod, herdr, system, web
+from coordinator import agents, cli, effort as effort_mod, herdr, system, web
 from coordinator.effort import Effort
 
 HOST = "mac.example.ts.net:8443"
@@ -24,6 +24,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "workspaces": [], "tabs": []})
     delivered = []
     monkeypatch.setattr(system, "to_coordinator", lambda slug, text: delivered.append((slug, text)) or {"told": text})
+    monkeypatch.setattr(agents, "current_dialog", lambda pane: None)
     server = web.make_server(0, "mac.example.ts.net")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server.server_address[1], delivered
@@ -120,7 +121,6 @@ def test_decision_round_trip(site):
     assert [m["from"] for m in Effort("conv").pending["q1"]["thread"]] == ["sean", "coordinator", "sean"]
 
     sent = []
-    from coordinator import agents
     agents_deliver = agents.deliver
     agents.deliver = lambda target, text: sent.append((target, text)) or {"told": text}
     try:
@@ -279,3 +279,14 @@ def test_report_keeps_history_carries_results_and_shows_first_on_the_page(site, 
     card = body[body.index('id="b-e-conv"'):]
     assert card.index("Done") < card.index('href="https://pages.example.com"') < card.index("Tables moved") < card.index("Coordinator:")
     assert "&lt;b&gt;all&lt;/b&gt;" in card and "updated " in card and "javascript:" not in body
+
+
+def test_answered_decisions_leave_waiting_and_show_as_acting(site):
+    port, _ = site
+    Effort.create("conv", "default")
+    Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push and open PR", "Wait"], thread=[])
+    cookie = pair(port)
+    assert "Waiting on you (1)" in request(port, "GET", "/", cookie=cookie)[2]
+    Effort("conv").add_to_thread("q1", "sean", "Push and open PR")
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    assert "Waiting on you" not in body and "Answered q1: Push and open PR · coordinator acting" in body and "0 waiting on you" in body
