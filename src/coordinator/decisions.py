@@ -4,6 +4,8 @@ from coordinator import agents, herdr
 from coordinator.effort import Effort
 from coordinator.screen import plain
 
+NOT_ANSWERED = "[User did not answer"
+
 
 def matching(pending: dict[str, dict], question: str, labels: list[str]) -> str | None:
     named = [pid for pid in re.findall(r"\bq\d+\b", question) if pid in pending]
@@ -19,15 +21,27 @@ def answered(pending: dict[str, dict]) -> dict[str, str]:
     return {pid: item["thread"][-1]["text"] for pid, item in pending.items() if item.get("thread") and item["thread"][-1]["from"] == "sean"}
 
 
-def record_chat_answers(effort: Effort, response: dict) -> list[str]:
-    recorded = []
+def _decision(effort: Effort, q: dict) -> str | None:
+    return matching(effort.pending, q["question"], [o["label"] for o in q.get("options", [])])
+
+
+def read_chat_answers(effort: Effort, event: dict) -> tuple[list[str], list[str]]:
+    response = event.get("tool_response")
+    # A denied question comes back as an error string, not answers; like the message-instead placeholder, it means Sean wants to talk first.
+    if not isinstance(response, dict):
+        return [], [pid for q in (event.get("tool_input") or {}).get("questions", []) if (pid := _decision(effort, q))]
+    recorded, discuss = [], []
     for q in response.get("questions", []):
         text = response.get("answers", {}).get(q["question"])
-        pid = text and matching(effort.pending, q["question"], [o["label"] for o in q.get("options", [])])
-        if pid and answered(effort.pending).get(pid) != text:
+        pid = text and _decision(effort, q)
+        if not pid:
+            continue
+        if text.startswith(NOT_ANSWERED):
+            discuss.append(pid)
+        elif answered(effort.pending).get(pid) != text:
             effort.add_to_thread(pid, "sean", text)
             recorded.append(pid)
-    return recorded
+    return recorded, discuss
 
 
 def next_step(effort: Effort, pid: str, text: str) -> str:
@@ -49,11 +63,12 @@ def next_step(effort: Effort, pid: str, text: str) -> str:
 
 
 def post_tool(effort: Effort, event: dict) -> dict | None:
-    recorded = record_chat_answers(effort, event.get("tool_response") or {})
-    if not recorded:
+    recorded, discuss = read_chat_answers(effort, event)
+    lines = [next_step(effort, pid, effort.pending[pid]["thread"][-1]["text"]) for pid in recorded]
+    lines += [f"Sean wants to discuss {pid} first: read his message and respond to it. Do not resolve {pid}; it stays open until the discussion settles." for pid in discuss]
+    if not lines:
         return None
-    text = " ".join(next_step(effort, pid, effort.pending[pid]["thread"][-1]["text"]) for pid in recorded)
-    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}
+    return {"hookSpecificOutput": {"hookEventName": event.get("hook_event_name", "PostToolUse"), "additionalContext": " ".join(lines)}}
 
 
 def unresolved(effort: Effort) -> str | None:

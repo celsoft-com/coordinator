@@ -67,7 +67,7 @@ def handle(role: str, slug: str | None, event: dict) -> dict | None:
         mark(session, "sean")
     elif name == "PostToolUse" and tool == "PushNotification":
         mark(session, "pushed")
-    elif name == "PostToolUse" and tool == "AskUserQuestion":
+    elif name in ("PostToolUse", "PostToolUseFailure") and tool == "AskUserQuestion":
         return decisions.post_tool(Effort(slug), event)
     elif name == "PreToolUse" and tool == "AskUserQuestion":
         return before_question(session)

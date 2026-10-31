@@ -42,6 +42,17 @@
         ]
       }
     ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" ] || \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" -m coordinator.hook"
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

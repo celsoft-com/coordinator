@@ -141,3 +141,16 @@ def test_every_invocation_is_logged_with_the_state_it_read(env, monkeypatch, cap
         ("Stop", None, ["q1"], "block"),
     ]
     assert lines[1]["stop_hook_active"] is False and lines[1]["session"] == "s1" and "resolve <id>" in lines[1]["says"]
+
+
+@pytest.mark.parametrize("payload, event", [("post-ask-user-question-message-instead.json", "PostToolUse"), ("post-ask-user-question-denied.json", "PostToolUse"), ("post-ask-user-question-denied.json", "PostToolUseFailure")])
+def test_a_message_instead_or_a_denial_means_discuss_not_an_answer(env, monkeypatch, capsys, payload, event):
+    heartbeat.beat("watch-conv")
+    Effort("conv").add_pending(agent="conv-platform", repo="platform", about="push", context="Push it?", choices=["Push, open PR", "Don't push"], thread=[])
+    data = json.loads((Path(__file__).parent / "data" / payload).read_text()) | {"hook_event_name": event}
+    data = json.loads(json.dumps(data).replace("q7 platform repo", "q2 platform repo"))
+    context = run(monkeypatch, capsys, "coordinator", data)["hookSpecificOutput"]
+    assert context["hookEventName"] == event
+    assert context["additionalContext"] == "Sean wants to discuss q2 first: read his message and respond to it. Do not resolve q2; it stays open until the discussion settles."
+    assert Effort("conv").pending["q2"]["thread"] == []
+    assert run(monkeypatch, capsys, "coordinator", stop()) is None
