@@ -10,7 +10,7 @@ This skill exists to prove the skills in the coordinator repo's `harness/skills`
 When invoked, confirm to the user that:
 
 1. The skills are installed and loading.
-2. They come from `harness/skills` in the coordinator repo (`~/Development/repos/seanodell/coordinator`).
+2. They come from `harness/skills` in the coordinator repo's main checkout.
 3. They are available in every project on the machine, not just this repo.
 
 Then greet the user with a short, friendly hello.

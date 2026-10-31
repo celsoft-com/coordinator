@@ -65,7 +65,7 @@ active account: use the `github` skill's `gh-org` wrapper, which selects that ac
 this one command and leaves the active account alone:
 
 ```
-gh-org run <org> -- gh ssh-key add ~/.ssh/id_ed25519_github_<org>.pub \
+<github-skill>/scripts/gh-org run <org> -- gh ssh-key add ~/.ssh/id_ed25519_github_<org>.pub \
   --title "github-<org>@$(hostname -s)" \
   --type authentication
 ```
@@ -93,7 +93,7 @@ Finally, pin the org → account mapping so later `gh` work skips the probe and 
 pick a different account than the key belongs to:
 
 ```
-gh-org map <org> <account-that-was-used>
+<github-skill>/scripts/gh-org map <org> <account-that-was-used>
 ```
 
 ## Step 3: Add the SSH host alias

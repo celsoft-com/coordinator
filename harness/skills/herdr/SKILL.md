@@ -132,5 +132,6 @@ priority (the `com.seanodell.claude-reaper` LaunchAgent), never under an agent's
   `claude --resume <id>` line is on screen.
 - **Config** in `harness/jobs/reaper/config.json` in the coordinator repo (`CLAUDE_REAPER_CONFIG`): `idle_minutes`, `poll_seconds`,
   `protect_dirs`. Every action is logged to `~/.local/state/claude-reaper/log`.
-- **Check it** with `harness/jobs/reaper/claude-reaper --once --dry-run`, which logs what it would keep
+- **Check it** by running `harness/jobs/reaper/claude-reaper --once --dry-run` from the
+  coordinator repo's main checkout, which logs what it would keep
   and reap without touching anything.

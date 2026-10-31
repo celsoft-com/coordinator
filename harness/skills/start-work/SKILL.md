@@ -27,7 +27,7 @@ If the user hasn't provided enough to identify the work, ask.
 Use available tools to retrieve the title and description:
 
 - **Jira** (`[A-Z]+-\d+` key format): `mcp__claude_ai_Atlassian__getJiraIssue`
-- **GitHub issue** (number or URL): parse `owner/repo` from the URL (or ask if only a bare number was given), then run it through the `github` skill's org-aware wrapper: `gh-org run <owner> -- gh issue view <number> --repo <owner>/<repo> --json title,body`
+- **GitHub issue** (number or URL): parse `owner/repo` from the URL (or ask if only a bare number was given), then run it through the `github` skill's org-aware wrapper: `<github-skill>/scripts/gh-org run <owner> -- gh issue view <number> --repo <owner>/<repo> --json title,body`
 - **Other / free text:** use the user's input directly as the title; no fetch needed
 
 If a fetch fails or the source can't be resolved, ask the user for the title.

@@ -26,7 +26,7 @@ Never leave a known-wrong skill in place. Fix it in the same session it's discov
 Two kinds, and the difference decides what you must do after editing:
 
 - **Project-local:** `.claude/skills/<name>/SKILL.md` in the repo being worked on. Loads from the working copy.
-- **Shared:** `harness/skills/<name>/SKILL.md` in the coordinator repo (`~/Development/repos/seanodell/coordinator`). Each one is a `symlink` item in that repo's `install.toml`, so `~/.claude/skills/<name>` links to its directory in the coordinator's **main checkout**, not to a worktree or branch.
+- **Shared:** `harness/skills/<name>/SKILL.md` in the coordinator repo. Each one is a `symlink` item in that repo's `install.toml`, so `~/.claude/skills/<name>` links to its directory in the coordinator's **main checkout**, not to a worktree or branch.
 
 Editing a shared skill changes nothing until the change lands on the coordinator's main checkout. See [After every change](#after-every-change): that step is mandatory.
 
@@ -67,12 +67,9 @@ description: Owns every decision: the entry point, the approval flow    # BROKEN
 description: "Owns every decision: the entry point, the approval flow"  # correct
 ```
 
-Verify before committing, from the coordinator repo: the count must match the number of skill
-directories in `harness/skills`, with no `Skipped` warnings. `--list` only reads; it installs nothing:
-
-```
-npx -y skills add "$PWD/harness" --list
-```
+Verify before committing: `mise run test` in the coordinator repo checks every
+`harness/skills/*/SKILL.md` strictly (frontmatter present, `name` equal to its directory, and
+no plain value a strict YAML reader would reject).
 
 ### Optional frontmatter
 
