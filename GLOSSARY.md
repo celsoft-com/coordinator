@@ -89,12 +89,12 @@ _Code_: `tmp/efforts/<slug>/CLAUDE.md`; `lessons_file`
 ## Plans
 
 **Plan**:
-A Planner's design for one change: problem, goals, design, Plan Pieces, open questions, risks, and Plan Lessons, kept as data.
+A brief PRD for one change, kept as data: the problem, how Sean wants it to work, the approach, current limitations that may need to change, key details and constraints, open questions, Plan Pieces, and Plan Lessons. It sets what and why, not how; Coordinators and the Maintainer work out the implementation.
 _Code_: `tmp/plans/<slug>/plan.json`; `plans.py`; the Web Page's Plans section
 _Avoid_: spec, design doc
 
 **Plan Piece**:
-One part of a Plan that one agent can finish: `system` for the Maintainer, or `repo` for a Coordinator as Orders.
+One part of a Plan, stated as what it delivers rather than how: `system` for the Maintainer, or `repo` for a Coordinator as Orders.
 _Code_: `pieces[]` in `plan.json`; `coord plan route`
 _Avoid_: task, ticket
 

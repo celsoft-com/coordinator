@@ -16,10 +16,11 @@ ROOT = Path(__file__).parent.parent
 def full_plan(slug="reaper"):
     plan = plans.read(slug)
     plan.update(
-        problem="Idle Sessions hold memory.", design="A background Reaper polls Herdr.", goals=["Free memory"], risks=["Reaping a busy Session"],
+        problem="Idle Sessions hold memory.", behavior="Idle Sessions exit on their own and come back when needed.",
+        approach="A background Reaper polls Herdr.", limitations=["Herdr restores panes without their env"], details=["Never reap a busy Session"],
         pieces=[
-            {"id": "p1", "title": "Resume reaped agents", "kind": "system", "detail": "tell resumes a reaped agent."},
-            {"id": "p2", "title": "Reaper script", "kind": "repo", "repo": "common-skills", "detail": "Poll Herdr and exit idle Sessions."},
+            {"id": "p1", "title": "Resume reaped agents", "kind": "system", "delivers": "tell resumes a reaped agent."},
+            {"id": "p2", "title": "Reaper script", "kind": "repo", "repo": "common-skills", "delivers": "Idle Sessions exit after an hour."},
         ],
     )
     plans.write(slug, plan)
@@ -70,7 +71,7 @@ def run(capsys, action, **fields):
 def test_plan_data_is_validated_and_handoff_needs_a_complete_plan(world):
     plan = plans.create("reaper", "Idle Session reaper")
     assert plans.problems(plan) == [] and "at least one piece" in plans.ready(plan)[0]
-    plan["pieces"] = [{"id": "p1", "kind": "repo", "title": "x", "detail": "y"}, {"id": "p1", "kind": "other"}]
+    plan["pieces"] = [{"id": "p1", "kind": "repo", "title": "x", "delivers": "y"}, {"id": "p1", "kind": "other"}]
     found = plans.problems(plan)
     assert any("unique" in f for f in found) and any("names its target repo" in f for f in found) and any("system or repo" in f for f in found)
     with pytest.raises(plans.PlanError, match="already exists"):
@@ -133,6 +134,7 @@ def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(w
     run(capsys, "route", slug="reaper", piece="p1", to="maintainer")
     target, text = world["sent"][-1]
     assert target == "maintainer" and "Resume reaped agents" in text and "Idle Sessions hold memory." in text
+    assert "What it delivers" in text and "work out the implementation yourself" in text and "Herdr restores panes without their env" in text
     assert plans.read("reaper")["status"] == "executing"
     existing = Effort.create("ops", "default")
     told = []
@@ -151,7 +153,8 @@ def test_web_page_renders_plans_from_their_data(world):
     full_plan()
     blocks = dict(web._plans())
     html = blocks["p-reaper"]
-    assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "Reaping a busy Session" in html
+    assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "Never reap a busy Session" in html
+    assert "How Sean wants it to work" in html and "Current limitations" in html and "Herdr restores panes without their env" in html
     plan = plans.read("reaper")
     plan["pieces"] = "broken"
     plans.write("reaper", plan)
@@ -253,3 +256,17 @@ def test_coordinators_get_their_effort_card_link(world, capsys, monkeypatch):
     assert json.loads(capsys.readouterr().out)["link"].endswith("#b-e-conv")
     monkeypatch.setattr(web, "tailscale_name", lambda: None)
     assert web.plan_link("reaper") == "http://127.0.0.1:8787/#b-p-reaper"
+
+
+def test_a_plan_in_the_old_shape_reads_as_a_brief_prd(world):
+    plans.create("old", "t")
+    path = plans.folder("old") / "plan.json"
+    old = json.loads(path.read_text())
+    for key in ("behavior", "approach", "details", "limitations"):
+        old.pop(key)
+    old.update(goals=["Free memory"], design="Poll Herdr.", risks=["Reaping a busy Session"],
+               pieces=[{"id": "p1", "title": "x", "kind": "system", "detail": "y"}])
+    path.write_text(json.dumps(old))
+    plan = plans.read("old")
+    assert (plan["behavior"], plan["approach"], plan["details"], plan["limitations"]) == ("- Free memory", "Poll Herdr.", ["Risk: Reaping a busy Session"], [])
+    assert plan["pieces"][0]["delivers"] == "y" and plans.problems(plan) == []

@@ -7,7 +7,8 @@ from coordinator.effort import ROOT, agent_name, now
 PLANS = ROOT / "tmp" / "plans"
 STATUSES = ("draft", "handed-off", "executing", "done")
 KINDS = ("system", "repo")
-LISTS = ("goals", "pieces", "questions", "risks", "lessons")
+TEXTS = ("title", "problem", "behavior", "approach")
+LISTS = ("limitations", "details", "pieces", "questions", "lessons")
 TO_OW = "PLAN>OW: "
 FROM_OW = "OW>PLAN: "
 
@@ -34,7 +35,7 @@ def create(slug: str, title: str) -> dict:
     if (folder(slug) / "plan.json").exists():
         raise PlanError(f"Plan {slug} already exists; `coord plan resume {slug}` reopens it")
     folder(slug).mkdir(parents=True)
-    plan = {"slug": slug, "title": title, "status": "draft", "created": now(), "problem": "", "design": "", **{k: [] for k in LISTS}}
+    plan = {"slug": slug, "title": title, "status": "draft", "created": now(), "problem": "", "behavior": "", "approach": "", **{k: [] for k in LISTS}}
     write(slug, plan)
     return plan
 
@@ -43,7 +44,24 @@ def read(slug: str) -> dict:
     path = folder(slug) / "plan.json"
     if not path.exists():
         raise PlanError(f"no Plan named {slug}")
-    return json.loads(path.read_text())
+    return upgrade(json.loads(path.read_text()))
+
+
+def upgrade(plan: dict) -> dict:
+    # Plans written before a Plan became a brief PRD used goals, design, risks, and piece detail; read them in the new shape.
+    if "design" in plan and "approach" not in plan:
+        plan["approach"] = plan.pop("design")
+    if "goals" in plan and "behavior" not in plan:
+        goals = plan.pop("goals")
+        plan["behavior"] = "\n".join(f"- {g}" for g in goals) if isinstance(goals, list) else goals
+    if "risks" in plan and "details" not in plan:
+        risks = plan.pop("risks")
+        plan["details"] = [f"Risk: {r}" for r in risks] if isinstance(risks, list) else risks
+    plan.setdefault("limitations", [])
+    for p in plan.get("pieces", []) if isinstance(plan.get("pieces"), list) else []:
+        if isinstance(p, dict) and "detail" in p and "delivers" not in p:
+            p["delivers"] = p.pop("detail")
+    return plan
 
 
 def write(slug: str, plan: dict) -> None:
@@ -68,7 +86,7 @@ def problems(plan: dict) -> list[str]:
     found = []
     if plan.get("status") not in STATUSES:
         found.append(f"status must be one of {', '.join(STATUSES)}")
-    for key in ("title", "problem", "design"):
+    for key in TEXTS:
         if not isinstance(plan.get(key), str):
             found.append(f"{key} must be text")
     for key in LISTS:
@@ -76,8 +94,8 @@ def problems(plan: dict) -> list[str]:
             found.append(f"{key} must be a list")
     if found:
         return found
-    if not all(isinstance(g, str) for g in plan["goals"] + plan["risks"]):
-        found.append("goals and risks are lists of text")
+    if not all(isinstance(d, str) for d in plan["details"] + plan["limitations"]):
+        found.append("limitations and details are lists of text")
     ids = [p.get("id") for p in plan["pieces"] if isinstance(p, dict)]
     if len(ids) != len(plan["pieces"]) or len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
         found.append("every piece is an object with a unique text id")
@@ -88,8 +106,8 @@ def problems(plan: dict) -> list[str]:
             found.append(f"piece {p.get('id')}: kind must be system or repo")
         if p.get("kind") == "repo" and not p.get("repo"):
             found.append(f"piece {p.get('id')}: a repo piece names its target repo")
-        if not p.get("title") or not p.get("detail"):
-            found.append(f"piece {p.get('id')}: needs a title and detail")
+        if not p.get("title") or not p.get("delivers"):
+            found.append(f"piece {p.get('id')}: needs a title and what it delivers")
     for q in plan["questions"]:
         if not isinstance(q, dict) or not q.get("id") or not q.get("text"):
             found.append("every question is an object with an id and text")
@@ -100,8 +118,8 @@ def ready(plan: dict) -> list[str]:
     found = problems(plan)
     if found:
         return found
-    if not plan["problem"] or not plan["design"] or not plan["goals"] or not plan["pieces"]:
-        found.append("a Plan ready for handoff has a problem, goals, a design, and at least one piece")
+    if not plan["problem"] or not plan["behavior"] or not plan["approach"] or not plan["pieces"]:
+        found.append("a Plan ready for handoff has a problem, how Sean wants it to work, an approach, and at least one piece")
     open_qs = [q["id"] for q in plan["questions"] if not q.get("answer")]
     if open_qs:
         found.append(f"open questions must be answered first: {', '.join(open_qs)}")
@@ -155,13 +173,17 @@ def piece(slug: str, pid: str) -> dict:
 
 def orders(slug: str, pid: str) -> str:
     plan, p = read(slug), piece(slug, pid)
-    risks = "".join(f"\n- {r}" for r in plan["risks"])
+    details = "".join(f"\n- {d}" for d in plan["details"])
+    limits = "".join(f"\n- {x}" for x in plan["limitations"])
     return (
         f"# {p['title']}\n\nFrom Plan {slug} ({plan['title']}), piece {pid}"
         + (f", in repo {p['repo']}" if p.get("repo") else "")
-        + f".\n\n{p['detail']}\n\n## Why\n{plan['problem']}\n\n## Design\n{plan['design']}"
-        + (f"\n\n## Risks{risks}" if risks else "")
-        + f"\n\nThe full Plan is tmp/plans/{slug}/plan.json in the coordinator repo."
+        + f".\n\n## What it delivers\n{p['delivers']}\n\n## Why\n{plan['problem']}\n\n## How Sean wants it to work\n{plan['behavior']}"
+        + f"\n\n## Approach\n{plan['approach']}"
+        + (f"\n\n## Current limitations that may need to change{limits}" if limits else "")
+        + (f"\n\n## Key details and constraints{details}" if details else "")
+        + "\n\nThe Plan sets what and why, not how: work out the implementation yourself, within the approach and constraints above."
+        + f"\nThe full Plan is tmp/plans/{slug}/plan.json in the coordinator repo."
     )
 
 

@@ -294,18 +294,22 @@ def _plan(plan: dict) -> str:
 
     def piece(p: dict) -> str:
         where = f'{p["kind"]}' + (f' · {p["repo"]}' if p.get("repo") else "") + (f' · routed to {p["routed_to"]}' if p.get("routed_to") else "")
-        return f'<span class="who">{escape(p["id"])}: {escape(p["title"])}</span> <span class="dim">{escape(where)}</span><div class="ctx">{escape(p["detail"])}</div>'
+        return f'<span class="who">{escape(p["id"])}: {escape(p["title"])}</span> <span class="dim">{escape(where)}</span><div class="ctx">{escape(p["delivers"])}</div>'
 
     def question(q: dict) -> str:
         return f'{escape(q["id"])}: {escape(q["text"])}' + (f'<div class="dim">{escape(q["answer"])}</div>' if q.get("answer") else ' <span class="dim">open</span>')
 
+    def text(value: str) -> str:
+        return f'<div class="ctx">{escape(value)}</div>' if value else ""
+
     parts = [
-        ("Problem", f'<div class="ctx">{escape(plan["problem"])}</div>' if plan["problem"] else ""),
-        ("Goals", items(plan["goals"], escape)),
-        ("Design", f'<div class="ctx">{escape(plan["design"])}</div>' if plan["design"] else ""),
+        ("Problem", text(plan["problem"])),
+        ("How Sean wants it to work", text(plan["behavior"])),
+        ("Approach", text(plan["approach"])),
+        ("Current limitations", items(plan["limitations"], escape)),
+        ("Key details and constraints", items(plan["details"], escape)),
         ("Pieces", items(plan["pieces"], piece)),
         ("Questions", items(plan["questions"], question)),
-        ("Risks", items(plan["risks"], escape)),
         ("Lessons", items(plan["lessons"], lambda lesson: escape(lesson["text"]))),
     ]
     body = "".join(f"<h3>{name}</h3>{html}" for name, html in parts if html)
