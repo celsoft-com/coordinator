@@ -26,8 +26,12 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
     return tmp_path
 
 
-def sample(pressure="critical", swap_mb=0.0):
-    return {"at": "2026-10-31T06:30:00+00:00", "machine": {"pressure": pressure, "swap_used_mb": swap_mb}, "agents": [
+MAC = {"memory_mb": 8192, "cores": 8, "disk_total_mb": 200 * 1024, "disk_free_mb": 100 * 1024, "free_percent": 60, "load": [2.0, 2.0, 2.0]}
+DRY = {"hard.dry_run": True}
+
+
+def sample(pressure="critical", swap_mb=0.0, **machine):
+    return {"at": "2026-10-31T06:30:00+00:00", "machine": {**MAC, "pressure": pressure, "swap_used_mb": swap_mb, **machine}, "agents": [
         agent("overwatcher", "overwatch", 3000),
         agent("maintainer", "maintainer", 400, effort="overwatch"),
         agent("recent-coord", "coordinator", 300, effort="recent", session="s-recent-coord"),
@@ -42,13 +46,30 @@ def sample(pressure="critical", swap_mb=0.0):
     ]}
 
 
-def test_levels_follow_pressure_or_swap_whichever_comes_first(mac):
+def test_levels_follow_pressure_or_any_limit_resolved_against_this_macs_resources(mac):
     rules = limits.load()
-    assert limits.level({"pressure": "normal", "swap_used_mb": 0}, rules) == ("ok", [])
-    assert limits.level({"pressure": "warn", "swap_used_mb": 0}, rules)[0] == "soft"
-    assert limits.level({"pressure": "normal", "swap_used_mb": 6 * 1024}, rules) == ("hard", ["swap in use is 6.0 GB (limit 6 GB)"])
-    assert limits.level({"pressure": "normal", "swap_used_mb": 100}, limits.load({"hard.swap_gb": 0}))[0] == "hard"
-    assert rules["hard"]["dry_run"] is True
+    m = lambda **kw: {**MAC, "pressure": "normal", "swap_used_mb": 0, **kw}
+    assert limits.level(m(), rules) == ("ok", [])
+    assert limits.level(m(pressure="warn"), rules)[0] == "soft"
+    assert limits.level(m(free_percent=15), rules) == ("soft", ["available memory is 1.2 GB (limit 1.2 GB)"])
+    assert limits.level(m(swap_used_mb=6 * 1024), rules) == ("hard", ["swap in use is 6.0 GB (limit 6.0 GB)"])
+    assert limits.level(m(free_percent=4), rules)[0] == "hard"
+    assert limits.level(m(disk_free_mb=19 * 1024), rules) == ("soft", ["free disk is 19.0 GB (limit 20.0 GB)"])
+    assert rules["hard"]["dry_run"] is False
+
+
+def test_a_limit_is_a_percentage_a_fixed_amount_or_both_and_the_stricter_wins(mac):
+    def resolved(section, metric, **rule):
+        return limits.thresholds(limits.load({f"{section}.{metric}": rule}), MAC)[section][metric]
+
+    assert resolved("soft", "available", pct=15) == 1.2
+    assert resolved("soft", "available", gb=1) == 1.0
+    assert resolved("soft", "available", pct=10, gb=1) == 1.0
+    assert resolved("soft", "available", pct=20, gb=1) == 1.6
+    assert resolved("hard", "swap", pct=75, gb=4) == 4.0
+    assert resolved("soft", "load", pct=100) == 8.0
+    assert resolved("soft", "load", pct=100, load=6) == 6.0
+    assert limits.level({**MAC, "pressure": "normal", "load": [7.0]}, limits.load({"soft.load": {"pct": 75}})) == ("soft", ["load is 7.0 (limit 6.0)"])
 
 
 def test_the_hard_limit_order_is_culprit_children_leads_maintainer_overwatcher_last(mac):
@@ -65,12 +86,12 @@ def test_the_hard_limit_order_is_culprit_children_leads_maintainer_overwatcher_l
 
 def test_a_dry_run_writes_one_incident_per_episode_and_exits_nothing(mac, monkeypatch):
     monkeypatch.setattr(limits, "exit_agent", lambda a: pytest.fail("a dry run must not exit anything"))
-    first = limits.enforce(sample())
+    first = limits.enforce(sample(), limits.load(DRY))
     assert first["dry_run"] and first["would_exit"][0].startswith("due-api (dev in due) using 2.0 GB")
-    limits.enforce(sample())
+    limits.enforce(sample(), limits.load(DRY))
     incidents = list((mac / "throttle" / "incidents").glob("*.md"))
     assert len(incidents) == 1 and "Dry run: nothing was exited" in incidents[0].read_text() and "1. due-api" in incidents[0].read_text()
-    assert limits.enforce(sample("normal"))["level"] == "ok" and not (mac / "throttle" / "episode.json").exists()
+    assert limits.enforce(sample("normal"), limits.load(DRY))["level"] == "ok" and not (mac / "throttle" / "episode.json").exists()
     assert "Back under the Hard Limit" in incidents[0].read_text()
 
 
@@ -81,7 +102,7 @@ def test_acting_exits_one_agent_per_sample_tells_its_parent_and_holds_its_effort
     monkeypatch.setattr(limits, "tell_overwatcher", lambda text: ow.append(text))
     restarted = []
     monkeypatch.setattr(limits, "restart_overwatcher", lambda pane, path: restarted.append(pane))
-    rules = limits.load({"hard.dry_run": False})
+    rules = limits.load()
     result = limits.enforce(sample(), rules)
     assert exited == ["due-api"] and result["told"] == "coordinator due" and told[0][0] == "due" and "Incident report" in told[0][1]
     assert Effort("due").settings["hold"]["reason"].startswith("the Throttle exited agents")
@@ -113,20 +134,21 @@ def test_soft_and_hard_events_reach_the_overwatcher_once_and_starts_are_refused(
     calls = []
     monkeypatch.setattr(herdr, "call", lambda *a: calls.append(a) or {})
     assert herdr.start_agent("x", "p1", "claude", []) == {} and len(calls) == 1
-    limits.enforce(sample("normal"))
+    dry = limits.load(DRY)
+    limits.enforce(sample("normal"), dry)
     assert watch.throttle_lines(own) == []
     for _ in range(3):
-        limits.enforce(sample("warn"))
+        limits.enforce(sample("warn"), dry)
     soft = watch.throttle_lines(own)
     assert len(soft) == 1 and soft[0].startswith("throttle=soft") and "pause lower-priority work" in soft[0]
     with pytest.raises(herdr.StartRefused, match="soft memory limit"):
         herdr.start_agent("x", "p1", "claude", [])
     assert herdr.start_agent("overwatch", "p1", "claude", [], force=True) == {}
-    limits.enforce(sample())
-    limits.enforce(sample())
+    limits.enforce(sample(), dry)
+    limits.enforce(sample(), dry)
     hard = watch.throttle_lines(own)
     assert len(hard) == 1 and hard[0].startswith("throttle=hard") and "Dry run: it would exit due-api" in hard[0]
-    limits.enforce(sample("normal"))
+    limits.enforce(sample("normal"), dry)
     after = watch.throttle_lines(own)
     assert [line.split()[0] for line in after] == ["throttle=ok", "throttle=incident"] and watch.throttle_lines(own) == []
     assert herdr.start_agent("x", "p1", "claude", []) == {}

@@ -12,3 +12,5 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "heartbeats")
     monkeypatch.setattr(status, "STATUS", tmp_path / "status")
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
+    # The Hard Limit is live in throttle.toml, so a test that reaches a real exit fails instead of signalling a process.
+    monkeypatch.setattr(limits, "exit_agent", lambda agent: pytest.fail(f"a test tried to exit {agent.get('name')} for real"))

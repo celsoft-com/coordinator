@@ -786,13 +786,16 @@ def cmd_throttle(args):
         return out({**limits.current(), "most_important_first": limits.ranked(entry["agents"])})
     if args.action == "limits":
         # A dry evaluation of the current sample: never acts, never opens an episode, so it is safe with any override.
-        overrides = {k: json.loads(v) if v[:1] in "0123456789-tf" else v for k, _, v in (o.partition("=") for o in args.set or [])}
+        overrides = {k: json.loads(v) if v[:1] in "0123456789-tf{" else v for k, _, v in (o.partition("=") for o in args.set or [])}
         rules = limits.load(overrides)
         entry = throttle.sample()
         name, why = limits.level(entry["machine"], rules)
         return out({"level": name, "why": why, "dry_run": rules["hard"]["dry_run"], "hard_limit_order": [limits.describe(a) for a in limits.order(entry)]})
     result = {"start": throttle.start, "stop": throttle.stop, "status": throttle.status}[args.action]()
-    out({**result, "limit": limits.current()} if args.action == "status" else result)
+    if args.action == "status":
+        rules = limits.load()
+        result = {**result, "limit": limits.current(), "dry_run": rules["hard"]["dry_run"], "thresholds": limits.thresholds(rules, (throttle.latest() or {}).get("machine"))}
+    out(result)
 
 
 def cmd_link(args):
@@ -1005,7 +1008,7 @@ def main():
 
     s = add("throttle", cmd_throttle, "the Throttle's History of machine and per-agent resource use: start, stop, status, timeline, sample, record")
     s.add_argument("action", choices=["start", "stop", "status", "timeline", "sample", "record", "limits", "priorities"])
-    s.add_argument("--set", action="append", metavar="SECTION.KEY=VALUE", help="for limits: try a limit without changing throttle.toml, e.g. hard.swap_gb=0")
+    s.add_argument("--set", action="append", metavar="SECTION.KEY=VALUE", help="for limits: try a limit without changing throttle.toml, e.g. hard.swap={\"pct\":0}")
     s.add_argument("--day", help="YYYY-MM-DD in local time; default today")
     s.add_argument("--since", help="HH:MM local time")
     s.add_argument("--every", type=int, default=5, help="minutes per timeline line")

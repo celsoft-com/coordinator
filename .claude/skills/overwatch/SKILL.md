@@ -60,8 +60,8 @@ A Planning Agent (the Planner) designs one thing with Sean directly; you open it
 
 The Throttle guards the Mac's memory in code; your part is judgment at the Soft Limit and restarting work after the Hard Limit. Its events reach you once each, as `throttle=...` lines from `coord overwatch`.
 
-1. **`throttle=soft`.** No agent can start until memory recovers; every start is refused in code. Run `throttle priorities` (most important work first) and pause from the bottom up: `--effort <slug> hold "Soft Limit: <why>"` on each lower-priority Effort and `tell-coordinator <slug>` to stop starting work and let its agents finish their turn. Ask Sean only for a priority call (which work matters more) or a tuning call (a limit in throttle.toml).
-2. **`throttle=hard`.** The Throttle is exiting agents itself (or, while `hard.dry_run` is true, reporting what it would exit). Do not fight it, and start nothing.
+1. **`throttle=soft`.** No agent can start until memory recovers; every start is refused in code. Run `throttle priorities` (most important work first) and pause from the bottom up: `--effort <slug> hold "Soft Limit: <why>"` on each lower-priority Effort and `tell-coordinator <slug>` to stop starting work and let its agents finish their turn. Ask Sean only for a priority call (which work matters more) or a tuning call (a limit in throttle.toml, each a percentage of the Mac's resources, a fixed amount, or both; `throttle status` shows the resolved values).
+2. **`throttle=hard`.** The Throttle is exiting agents itself, one per 15 seconds, until memory is back under the Hard Limit. Do not fight it, and start nothing.
 3. **`throttle=exited`.** One agent was exited, its Session kept; its Coordinator was told directly if it had one.
 4. **`throttle=incident`.** Read the report it names before restarting anything. Restart work in priority order and differently, so the cause does not repeat: for example tell a Coordinator to run tests with fewer workers.
 5. **`throttle=ok`.** Memory is back under the limits: clear the Soft Limit Holds (`hold --clear`) in priority order and tell those Coordinators to carry on.

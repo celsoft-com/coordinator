@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -45,6 +46,11 @@ def parse_vm_stat(text: str) -> dict:
     return out
 
 
+def totals() -> dict:
+    disk = shutil.disk_usage(Path.home())
+    return {"memory_mb": int(run("sysctl", "-n", "hw.memsize").strip() or 0) // 2**20, "cores": os.cpu_count() or 1, "disk_total_mb": disk.total // 2**20}
+
+
 def machine() -> dict:
     level = run("sysctl", "-n", "kern.memorystatus_vm_pressure_level").strip()
     loads = run("sysctl", "-n", "vm.loadavg").strip("{} \n").split()
@@ -53,9 +59,17 @@ def machine() -> dict:
         "free_percent": int(run("sysctl", "-n", "kern.memorystatus_level").strip() or 0),
         "memory_mb": int(run("sysctl", "-n", "hw.memsize").strip() or 0) // 2**20,
         "load": [float(x) for x in loads[:3]],
+        "cores": os.cpu_count() or 1,
+        **disk(),
         **parse_swap(run("sysctl", "vm.swapusage")),
         **parse_vm_stat(run("vm_stat")),
     }
+
+
+def disk() -> dict:
+    # The volume that holds Sean's files and swap's growth, not the read-only system volume.
+    usage = shutil.disk_usage(Path.home())
+    return {"disk_total_mb": usage.total // 2**20, "disk_free_mb": usage.free // 2**20}
 
 
 def parse_ps(text: str) -> dict[int, dict]:

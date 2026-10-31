@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import activity, decisions, heartbeat, herdr, issues, launch, plans, quality, status, system, throttle
+from coordinator import activity, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
@@ -180,6 +180,7 @@ def health() -> dict:
         "overwatcher": {"blocked": "blocked", None: "stopped"}.get(status, "running"),
         "watchers": (sum(heartbeat.alive(n) for n in expected), len(expected)),
         **({"memory_used": 100 - m["free_percent"], "swap_gb": m.get("swap_used_mb", 0) / 1024, "load": m["load"][0], "pressure": m["pressure"]} if m else {}),
+        "limits": limits.thresholds(limits.load(), m), "level": limits.current()["level"],
     }
 
 
@@ -355,6 +356,15 @@ def view_id(e: dict) -> str:
     return f"{'m' if e.get('kind') == 'maintenance' else 'e'}-{e['slug']}"
 
 
+def limit_line(t: dict) -> str:
+    parts = [f"{t['pressure']} pressure"]
+    parts += [f"{t['available']:.1f} GB free"] if "available" in t else []
+    parts += [f"{t['swap']:.1f} GB swap"] if "swap" in t else []
+    parts += [f"{t['disk_free']:.0f} GB disk"] if "disk_free" in t else []
+    parts += [f"load {t['load']:.1f}"] if "load" in t else []
+    return ", ".join(parts)
+
+
 def _health(h: dict) -> str:
     rows = [
         f'<div class="hrow"><span><span class="dot {"s-ok" if h["overwatcher"] == "running" else "s-warn"}"></span> Overwatcher</span><span>{escape(h["overwatcher"])}</span></div>',
@@ -366,6 +376,7 @@ def _health(h: dict) -> str:
             f'<div class="bar"><i class="{"s-warn" if h["pressure"] != "normal" else "s-ok"}" style="width:{h["memory_used"]}%"></i></div>',
             f'<div class="hrow"><span>Swap</span><b>{h["swap_gb"]:.1f} GB</b></div>',
             f'<div class="hrow"><span>Load</span><b>{h["load"]:.1f}</b></div>',
+            *(f'<div class="dim">{name.title()} at {escape(limit_line(h["limits"][name]))}</div>' for name in ("soft", "hard") if "limits" in h),
         ]
     else:
         rows.append('<div class="dim">No Throttle History yet.</div>')

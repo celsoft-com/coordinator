@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import subprocess
 import time
 import tomllib
 from datetime import datetime, timezone
@@ -25,14 +26,72 @@ def load(overrides: dict | None = None) -> dict:
     return limits
 
 
+# Each limit: its resource total and current value from a sample, which way crossing it goes, and how it reads.
+METRICS = {
+    "available": {"total": "memory_mb", "now": lambda m: m["memory_mb"] * m.get("free_percent", 100) / 100, "floor": True, "label": "available memory", "unit": "gb"},
+    "swap": {"total": "memory_mb", "now": lambda m: m.get("swap_used_mb", 0), "floor": False, "label": "swap in use", "unit": "gb"},
+    "disk_free": {"total": "disk_total_mb", "now": lambda m: m.get("disk_free_mb"), "floor": True, "label": "free disk", "unit": "gb"},
+    "load": {"total": "cores", "now": lambda m: (m.get("load") or [0])[0], "floor": False, "label": "load", "unit": "load"},
+}
+
+
+def resources(machine: dict | None = None) -> dict:
+    found = {k: (machine or {}).get(k) for k in ("memory_mb", "disk_total_mb", "cores")}
+    if not all(found.values()):
+        found.update({k: v for k, v in throttle_machine_totals().items() if not found.get(k)})
+    return found
+
+
+def throttle_machine_totals() -> dict:
+    from coordinator import throttle
+
+    return throttle.totals()
+
+
+def resolve(rule: dict, metric: str, total: float) -> float | None:
+    # A percentage of the resource, a fixed amount, or both; with both, the stricter wins (higher floor, lower ceiling).
+    spec = METRICS[metric]
+    scale = 1024 if spec["unit"] == "gb" else 1
+    found = [v for v in (rule.get("pct") is not None and total * rule["pct"] / 100, rule.get("gb") is not None and rule["gb"] * scale,
+                         rule.get("load") is not None and rule["load"]) if v is not False]
+    if not found:
+        return None
+    return max(found) if spec["floor"] else min(found)
+
+
+def thresholds(limits: dict, machine: dict | None = None) -> dict:
+    totals = resources(machine)
+    out = {"resources": totals}
+    for name in ("soft", "hard"):
+        out[name] = {"pressure": limits[name]["pressure"]}
+        for metric, spec in METRICS.items():
+            if isinstance(limits[name].get(metric), dict) and totals.get(spec["total"]):
+                value = resolve(limits[name][metric], metric, totals[spec["total"]])
+                if value is not None:
+                    out[name][metric] = round(value / 1024, 2) if spec["unit"] == "gb" else round(value, 2)
+    return out
+
+
+def show(metric: str, value: float) -> str:
+    return f"{value / 1024:.1f} GB" if METRICS[metric]["unit"] == "gb" else f"{value:.1f}"
+
+
 def level(machine: dict, limits: dict) -> tuple[str, list[str]]:
-    pressure, swap_gb = SEVERITY.get(machine.get("pressure"), 0), machine.get("swap_used_mb", 0) / 1024
+    totals = resources(machine)
+    m = {**machine, **totals}
+    pressure = SEVERITY.get(machine.get("pressure"), 0)
     for name in ("hard", "soft"):
         rule, why = limits[name], []
         if pressure >= SEVERITY[rule["pressure"]]:
             why.append(f"memory pressure is {machine['pressure']} (limit {rule['pressure']})")
-        if swap_gb >= rule["swap_gb"]:
-            why.append(f"swap in use is {swap_gb:.1f} GB (limit {rule['swap_gb']:g} GB)")
+        for metric, spec in METRICS.items():
+            if not isinstance(rule.get(metric), dict) or not totals.get(spec["total"]):
+                continue
+            limit, now_value = resolve(rule[metric], metric, totals[spec["total"]]), spec["now"](m)
+            if limit is None or now_value is None:
+                continue
+            if (now_value <= limit) if spec["floor"] else (now_value >= limit):
+                why.append(f"{spec['label']} is {show(metric, now_value)} (limit {show(metric, limit)})")
         if why:
             return name, why
     return "ok", []

@@ -198,10 +198,10 @@ _Avoid_: monitor, governor
 
 **Hard Limit**:
 The memory level at which the Throttle exits agents on its own, one per sample, culprit first and the Overwatcher last, until memory is back under it.
-_Code_: `[hard]` in `throttle.toml`; `limits.enforce`, `limits.order`; dry run until Sean approves the limits
+_Code_: `[hard]` in `throttle.toml`; `limits.enforce`, `limits.order`; live, with `hard.dry_run` to make it report only
 
 **Soft Limit**:
-The earlier memory level at which no new agent starts and the Overwatcher pauses lower-priority work.
+The earlier level, by memory, swap, disk, or load, at which no new agent starts and the Overwatcher pauses lower-priority work. Like the Hard Limit, each of its limits is a percentage of the Mac's own resources, a fixed amount, or both (the stricter wins).
 _Code_: `[soft]` in `throttle.toml`
 
 **Incident Report**:
