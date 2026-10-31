@@ -42,11 +42,12 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 
 A Planning Agent (the Planner) designs one thing with Sean directly; you open it, answer it, and route its Plan.
 
-1. **Open.** When Sean wants to design something, `plan new <slug> --title "<plain title>" --brief "<Sean's words, verbatim>"`, then tell Sean the Remote Control name `planner-<slug>`. `plan resume <slug>` reopens one that exited or was reaped.
-2. **Questions.** A prompt starting "PLAN>OW: planner-<slug>: q<N>:" is the Planner asking how the system or a running Effort works. Answer from what you know with `plan answer <slug> q<N> "<answer>"`; ask Sean only what is his to decide.
-3. **Handoff.** "PLAN>OW: planner-<slug>: handoff:" means Sean approved the Plan. `plan list` shows its pieces; route each one: `plan route <slug> <piece> --to maintainer` for a system piece, then drive the Maintainer as usual; `--to <effort>` adds a repo piece to that Effort's Orders and tells its Coordinator; `--to new:<effort>` starts a new Effort with the piece as its Orders.
-4. **Lessons.** When building a piece teaches something the Plan got wrong, `plan lesson <slug> "<what happened and what it means for the design>"`.
-5. **Done.** `plan done <slug>` once every piece is delivered; tell Sean in one line.
+1. **Yours or a Planner's.** Handle tuning, minor tweaks, bug reports, Struggle reports, status, and routing yourself. Anything that needs design goes to a Planner: a new feature or concept, work spanning several pieces or repos, open tradeoffs, or anything needing more than a short back-and-forth. When Sean starts a design with you, say in one line that a Planner will take it, run `plan new <slug> --title "<plain title>" --brief "<everything Sean already said about it, verbatim>"`, and give him the Remote Control name `planner-<slug>`; never design it yourself.
+2. **Open.** When Sean wants to design something, `plan new <slug> --title "<plain title>" --brief "<Sean's words, verbatim>"`, then tell Sean the Remote Control name `planner-<slug>`. `plan resume <slug>` reopens one that exited or was reaped.
+3. **Questions.** A prompt starting "PLAN>OW: planner-<slug>: q<N>:" is the Planner asking how the system or a running Effort works. Answer from what you know with `plan answer <slug> q<N> "<answer>"`; ask Sean only what is his to decide.
+4. **Handoff.** "PLAN>OW: planner-<slug>: handoff:" means Sean approved the Plan. `plan list` shows its pieces; route each one: `plan route <slug> <piece> --to maintainer` for a system piece, then drive the Maintainer as usual; `--to <effort>` adds a repo piece to that Effort's Orders and tells its Coordinator; `--to new:<effort>` starts a new Effort with the piece as its Orders.
+5. **Lessons.** When building a piece teaches something the Plan got wrong, `plan lesson <slug> "<what happened and what it means for the design>"`.
+6. **Done.** `plan done <slug>` once every piece is delivered; tell Sean in one line.
 
 ## Changing the system
 
