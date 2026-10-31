@@ -17,6 +17,8 @@ def write_transcript(root, cwd, session, started, compactions):
     folder.mkdir(parents=True, exist_ok=True)
     entries = [{"type": "user", "timestamp": started, "message": {"content": "hi"}}]
     entries += [{"type": "system", "subtype": "compact_boundary", "timestamp": started}] * compactions
+    entries += [{"type": "assistant", "timestamp": started, "message": {"model": "claude-opus-5-5", "content": []}},
+                {"type": "assistant", "timestamp": started, "message": {"model": "<synthetic>", "content": []}}]
     (folder / f"{session}.jsonl").write_text("\n".join(json.dumps(e) for e in entries) + "\n")
 
 
@@ -29,11 +31,11 @@ def test_session_stats_count_compactions_and_age(tmp_path, monkeypatch):
     agent = {"cwd": "/r/pages", "agent_session": {"value": "s1"}}
     write_transcript(tmp_path, "/r/pages", "s1", ago(hours=5, minutes=3), 1)
     stats = agents.session_stats(agent)
-    assert (stats["age"], stats["compactions"], "rotate_due" in stats) == ("5h3m", 1, False)
+    assert (stats["age"], stats["compactions"], stats["model"], "rotate_due" in stats) == ("5h3m", 1, "claude-opus-5-5", False)
     write_transcript(tmp_path, "/r/pages", "s1", ago(hours=5), 2)
     assert agents.session_stats(agent)["rotate_due"] == "yes"
     write_transcript(tmp_path, "/r/pages", "s1", ago(days=4, hours=3), 0)
-    assert agents.session_stats(agent) | {"started": None} == {"started": None, "age": "4d3h", "compactions": 0, "rotate_due": "yes"}
+    assert agents.session_stats(agent) | {"started": None} == {"started": None, "age": "4d3h", "compactions": 0, "model": "claude-opus-5-5", "rotate_due": "yes"}
     assert agents.session_stats({"cwd": "/r/pages", "agent_session": {"value": "nope"}}) == {}
 
 
@@ -91,6 +93,7 @@ def test_rotate_hands_off_and_restarts_in_place(pane, capsys):
     settings = state["args"][state["args"].index("--settings") + 1]
     hook = json.loads(Path(settings).read_text())["hooks"]["SessionStart"][0]
     assert hook["matcher"] == "compact" and "coordinator.recall" in hook["hooks"][0]["command"]
+    assert state["args"][-2:] == ["--model", "opus"]
 
 
 def test_rotate_refuses_busy_agent_or_undescribed_unsaved_work(pane):

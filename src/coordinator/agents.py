@@ -66,18 +66,22 @@ def session_stats(agent: dict) -> dict:
     path = session and agent.get("cwd") and transcript(agent["cwd"], session)
     if not path or not path.exists():
         return {}
-    started, compactions = None, 0
+    started, compactions, model = None, 0, None
     with path.open() as f:
         for line in f:
             if started is None and '"timestamp"' in line:
                 started = json.loads(line).get("timestamp")
+            if '"model"' in line:
+                message = json.loads(line).get("message")
+                m = message.get("model") if isinstance(message, dict) else None
+                model = m if m and not m.startswith("<") else model
             if "compact_boundary" in line and json.loads(line).get("subtype") == "compact_boundary":
                 compactions += 1
     if not started:
         return {}
     seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(started.replace("Z", "+00:00"))).total_seconds()
     due = compactions >= ROTATE_COMPACTIONS or seconds > ROTATE_SECONDS
-    return {"started": started, "age": age(seconds), "compactions": compactions, **({"rotate_due": "yes"} if due else {})}
+    return {"started": started, "age": age(seconds), "compactions": compactions, **({"model": model} if model else {}), **({"rotate_due": "yes"} if due else {})}
 
 
 def unsaved(cwd: str) -> list[str]:

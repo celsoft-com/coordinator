@@ -48,7 +48,7 @@ def cmd_launch(args):
         raise SystemExit("launch from a session running inside Herdr")
     env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
     tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", env)
-    claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent)]
+    claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--model", MODEL, "--add-dir", str(effort.lessons_file().parent)]
     if session := effort.settings.get("session_id"):
         claude_args += ["--resume", session]
     herdr.start_agent(name, pane_id, "claude", claude_args)
@@ -108,6 +108,23 @@ def cmd_discover(args):
     ])
 
 
+MODEL = "opus"
+
+
+def main_checkout(path: str) -> str:
+    proc = subprocess.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
+    return str(Path(proc.stdout.strip()).parent) if proc.returncode == 0 else path
+
+
+def open_checkout(cwd: str, label: str) -> tuple[str, str]:
+    # Open a checkout where Herdr shows it under its repo: a tab in its existing workspace, else a linked worktree workspace.
+    if workspace := herdr.checkout_workspace(herdr.snapshot(), cwd):
+        return herdr.create_tab(workspace, cwd, label, {})
+    if (main := main_checkout(cwd)) != cwd:
+        return herdr.open_worktree(main, cwd, label)
+    return herdr.create_workspace(cwd, label)
+
+
 def git_root(path: str) -> str:
     proc = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     return proc.stdout.strip() if proc.returncode == 0 else path
@@ -147,8 +164,11 @@ def follow_up(repo: str) -> dict:
 
 def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str) -> None:
     try:
+        base = effort.settings.get("agent_args", ["--permission-mode", "auto"])
         extra = ["--settings", str(recall.settings_file(effort, name))] if kind == "claude" else []
-        herdr.start_agent(name, pane_id, kind, [*effort.settings.get("agent_args", ["--permission-mode", "auto"]), *extra])
+        if kind == "claude" and "--model" not in base:
+            extra += ["--model", MODEL]
+        herdr.start_agent(name, pane_id, kind, [*base, *extra])
     except herdr.HerdrError as e:
         if "agent_not_ready" not in str(e):
             raise
@@ -212,7 +232,7 @@ def cmd_spawn(args):
             mode = f"worktree:{args.worktree}"
         else:
             cwd, mode = repo, "main"
-            _, pane_id = herdr.create_workspace(repo, label)
+            _, pane_id = open_checkout(repo, label)
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the roster; pass --name")
@@ -332,6 +352,43 @@ def cmd_keys(args):
     effort = Effort.current(args.effort)
     herdr.send_keys(args.agent, args.keys)
     effort.log("keys", agent=args.agent, keys=args.keys)
+
+
+def cmd_rehome(args):
+    effort = Effort.current(args.effort)
+    member = effort.roster.get(args.agent)
+    if not member:
+        raise SystemExit(f"{args.agent} is not on the roster")
+    snap = herdr.snapshot()
+    home = herdr.checkout_workspace(snap, member["cwd"])
+    if not home:
+        raise SystemExit(f"no Herdr workspace holds {member['cwd']}; nothing to move into")
+    current = next((a["workspace_id"] for a in snap["agents"] if a["pane_id"] == member["pane_id"]), None)
+    if current == home:
+        return out({"rehomed": args.agent, "pane": member["pane_id"], "moved": False})
+    result = herdr.call("pane", "move", member["pane_id"], "--new-tab", "--workspace", home, "--no-focus")["move_result"]
+    pane = result["pane"]["pane_id"]
+    effort.update_member(args.agent, pane_id=pane)
+    focus = member.get("focus")
+    herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
+    effort.log("rehomed", agent=args.agent, old_pane=member["pane_id"], pane_id=pane)
+    out({"rehomed": args.agent, "pane": pane, "space": herdr.space_name(pane), "closed_workspace": result.get("closed_workspace_id")})
+
+
+def cmd_close_pane(args):
+    effort = Effort.current(args.effort)
+    name = next((n for n, e in effort.roster.items() if args.target in (n, e.get("pane_id"))), None)
+    pane = effort.roster[name]["pane_id"] if name else args.target
+    released = {j.get("pane_id") for j in effort.journal(100000) if j.get("event") == "discharged"}
+    if not name and pane not in released:
+        raise SystemExit(f"{args.target} is not on this effort's roster and was never released from it")
+    if not herdr.bare_shell(pane):
+        raise SystemExit(f"{pane} is still running something other than a bare shell (Claude, or a command); not closing it")
+    herdr.call("pane", "close", pane)
+    if name:
+        effort.discharge(name)
+    effort.log("pane_closed", pane_id=pane, agent=name)
+    out({"closed": pane, "discharged": name})
 
 
 def cmd_release(args):
@@ -512,6 +569,12 @@ def main():
     s = add("brief", cmd_brief, "compact state of an agent: its open dialog, or its last message")
     s.add_argument("agent")
     s.add_argument("--limit", type=int, default=agents.SAID_LIMIT)
+
+    s = add("rehome", cmd_rehome, "move an agent's pane into the Herdr workspace that holds its checkout, as a new tab; it keeps running")
+    s.add_argument("agent")
+
+    s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the roster or released from it; refuses while anything runs in it")
+    s.add_argument("target", help="roster name or pane id")
 
     s = add("rotate", cmd_rotate, "replace an idle agent's long-running session with a fresh one, briefed from a handoff note")
     s.add_argument("agent")

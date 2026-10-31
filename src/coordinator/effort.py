@@ -114,10 +114,11 @@ class Effort:
 
     def discharge(self, name: str) -> None:
         roster = self.roster
-        if roster.pop(name, None) is None:
+        entry = roster.pop(name, None)
+        if entry is None:
             return
         self.write_json("roster.json", roster)
-        self.log("discharged", agent=name)
+        self.log("discharged", agent=name, pane_id=entry.get("pane_id"))
 
     def log(self, event: str, **data) -> None:
         with (self.dir / "journal.jsonl").open("a") as f:

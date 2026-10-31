@@ -79,6 +79,22 @@ def open_worktree(source: str, path: str, label: str) -> tuple[str, str]:
     return workspace_id, first_pane(workspace_id)
 
 
+SHELLS = {"zsh", "bash", "fish", "sh"}
+
+
+def checkout_workspace(snap: dict, cwd: str) -> str | None:
+    return next((w["workspace_id"] for w in snap["workspaces"] if (w.get("worktree") or {}).get("checkout_path") == cwd), None)
+
+
+def bare_shell(pane_id: str) -> bool:
+    procs = call("pane", "process-info", "--pane", pane_id)["process_info"]["foreground_processes"]
+    return bool(procs) and all(p["name"] in SHELLS for p in procs) and not agent_by_pane(pane_id)
+
+
+def move_to_workspace(pane_id: str, workspace_id: str) -> str:
+    return call("pane", "move", pane_id, "--new-tab", "--workspace", workspace_id, "--no-focus")["move_result"]["pane"]["pane_id"]
+
+
 def split(pane_id: str, cwd: str) -> str:
     return call("pane", "split", pane_id, "--direction", "down", "--cwd", cwd, "--no-focus")["pane"]["pane_id"]
 
