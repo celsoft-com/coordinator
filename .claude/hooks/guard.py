@@ -13,6 +13,12 @@ REMINDERS = {
 }
 # A Planner researches across Sean's repos but changes nothing, so its shell is limited to commands that only read.
 READ_ONLY = re.compile(r"^(ls|cat|head|tail|wc|grep|rg|find|tree|file|stat|git\s+(-C\s+\S+\s+)?(log|show|diff|status|blame|branch|ls-files|rev-parse|grep))\b")
+# A Planner may author mockups beside its Plan, but never touch the files the system keeps there.
+PLAN_FILES = {".md", ".json", ".html", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
+SYSTEM_FILES = {"session.json", "log.jsonl"}
+ARTIFACT_ACTIONS = {"publish", "read", "quickstart"}
+DESIGN_SKILLS = {"artifact-design", "artifact-diagramming", "artifact-capabilities", "dataviz", "anatomy", "seanodell-artifacts",
+                 "codebase-design", "domain-modeling"}
 WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
 
 
@@ -40,8 +46,15 @@ def guard_planner(event: dict) -> None:
     elif tool in ("Edit", "Write", "NotebookEdit"):
         path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
         folder = ROOT / "tmp" / "plans" / plan_slug(event)
-        if not plan_slug(event) or path.parent != folder or not (path.name == "plan.json" or path.suffix == ".md"):
-            deny(f"A Planner writes only its Plan: {folder}/plan.json, plus notes as .md files beside it.")
+        inside = plan_slug(event) and path.is_relative_to(folder)
+        if not inside or path.name in SYSTEM_FILES or path.suffix.lower() not in PLAN_FILES:
+            deny(f"A Planner writes only in {folder}: plan.json, notes, and mockups ({', '.join(sorted(PLAN_FILES))}); session.json and log.jsonl belong to the system.")
+    elif tool == "Artifact":
+        if args.get("action", "publish") not in ARTIFACT_ACTIONS:
+            deny(f"A Planner uses artifacts only to {', '.join(sorted(ARTIFACT_ACTIONS))} its designs.")
+    elif tool == "Skill":
+        if args.get("skill", "").split(":")[-1] not in DESIGN_SKILLS:
+            deny(f"A Planner's skills are the design ones: {', '.join(sorted(DESIGN_SKILLS))}.")
 
 
 def deny(reason: str) -> None:

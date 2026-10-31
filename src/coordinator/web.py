@@ -308,6 +308,7 @@ def _plan(plan: dict) -> str:
         ("Approach", text(plan["approach"])),
         ("Current limitations", items(plan["limitations"], escape)),
         ("Key details and constraints", items(plan["details"], escape)),
+        ("Designs", items(plan["designs"], lambda d: f'<a href="{escape(d["url"])}" target="_blank" rel="noopener">{escape(d["title"])}</a>')),
         ("Pieces", items(plan["pieces"], piece)),
         ("Questions", items(plan["questions"], question)),
         ("Lessons", items(plan["lessons"], lambda lesson: escape(lesson["text"]))),

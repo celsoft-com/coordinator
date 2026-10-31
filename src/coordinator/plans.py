@@ -8,7 +8,7 @@ PLANS = ROOT / "tmp" / "plans"
 STATUSES = ("draft", "handed-off", "executing", "done")
 KINDS = ("system", "repo")
 TEXTS = ("title", "problem", "behavior", "approach")
-LISTS = ("limitations", "details", "pieces", "questions", "lessons")
+LISTS = ("limitations", "details", "designs", "pieces", "questions", "lessons")
 TO_OW = "PLAN>OW: "
 FROM_OW = "OW>PLAN: "
 
@@ -58,6 +58,7 @@ def upgrade(plan: dict) -> dict:
         risks = plan.pop("risks")
         plan["details"] = [f"Risk: {r}" for r in risks] if isinstance(risks, list) else risks
     plan.setdefault("limitations", [])
+    plan.setdefault("designs", [])
     for p in plan.get("pieces", []) if isinstance(plan.get("pieces"), list) else []:
         if isinstance(p, dict) and "detail" in p and "delivers" not in p:
             p["delivers"] = p.pop("detail")
@@ -108,6 +109,9 @@ def problems(plan: dict) -> list[str]:
             found.append(f"piece {p.get('id')}: a repo piece names its target repo")
         if not p.get("title") or not p.get("delivers"):
             found.append(f"piece {p.get('id')}: needs a title and what it delivers")
+    for d in plan["designs"]:
+        if not isinstance(d, dict) or not d.get("title") or not re.match(r"https://", str(d.get("url", ""))):
+            found.append("every design is an object with a title and an https url")
     for q in plan["questions"]:
         if not isinstance(q, dict) or not q.get("id") or not q.get("text"):
             found.append("every question is an object with an id and text")
@@ -182,6 +186,7 @@ def orders(slug: str, pid: str) -> str:
         + f"\n\n## Approach\n{plan['approach']}"
         + (f"\n\n## Current limitations that may need to change{limits}" if limits else "")
         + (f"\n\n## Key details and constraints{details}" if details else "")
+        + ("\n\n## Designs" + "".join(f"\n- {d['title']}: {d['url']}" for d in plan["designs"]) if plan["designs"] else "")
         + "\n\nThe Plan sets what and why, not how: work out the implementation yourself, within the approach and constraints above."
         + f"\nThe full Plan is tmp/plans/{slug}/plan.json in the coordinator repo."
     )

@@ -18,6 +18,7 @@ def full_plan(slug="reaper"):
     plan.update(
         problem="Idle Sessions hold memory.", behavior="Idle Sessions exit on their own and come back when needed.",
         approach="A background Reaper polls Herdr.", limitations=["Herdr restores panes without their env"], details=["Never reap a busy Session"],
+        designs=[{"title": "Reaper status mockup", "url": "https://claude.ai/artifact/abc"}],
         pieces=[
             {"id": "p1", "title": "Resume reaped agents", "kind": "system", "delivers": "tell resumes a reaped agent."},
             {"id": "p2", "title": "Reaper script", "kind": "repo", "repo": "common-skills", "delivers": "Idle Sessions exit after an hour."},
@@ -135,6 +136,7 @@ def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(w
     target, text = world["sent"][-1]
     assert target == "maintainer" and "Resume reaped agents" in text and "Idle Sessions hold memory." in text
     assert "What it delivers" in text and "work out the implementation yourself" in text and "Herdr restores panes without their env" in text
+    assert "Reaper status mockup: https://claude.ai/artifact/abc" in text
     assert plans.read("reaper")["status"] == "executing"
     existing = Effort.create("ops", "default")
     told = []
@@ -155,6 +157,7 @@ def test_web_page_renders_plans_from_their_data(world):
     html = blocks["p-reaper"]
     assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "Never reap a busy Session" in html
     assert "How Sean wants it to work" in html and "Current limitations" in html and "Herdr restores panes without their env" in html
+    assert '<a href="https://claude.ai/artifact/abc" target="_blank" rel="noopener">Reaper status mockup</a>' in html
     plan = plans.read("reaper")
     plan["pieces"] = "broken"
     plans.write("reaper", plan)
@@ -184,7 +187,16 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
     plan_dir = tmp_path / "tmp" / "plans" / "reaper"
     assert verdict(guard, capsys, "Write", file_path=str(plan_dir / "plan.json")) == "allow"
     assert verdict(guard, capsys, "Edit", file_path=str(plan_dir / "notes.md")) == "allow"
-    assert verdict(guard, capsys, "Write", file_path=str(plan_dir / "session.json")) == "deny"
+    for name in ("mockups/home.html", "mockups/site.css", "app.js", "data.json", "logo.svg", "shot.png"):
+        assert verdict(guard, capsys, "Write", file_path=str(plan_dir / name)) == "allow", name
+    for name in ("session.json", "log.jsonl", "run.sh", "../other/x.html"):
+        assert verdict(guard, capsys, "Write", file_path=str(plan_dir / name)) == "deny", name
+    for action in ("publish", "read", "quickstart"):
+        assert verdict(guard, capsys, "Artifact", action=action, file_path=str(plan_dir / "mockups/home.html")) == "allow"
+    assert verdict(guard, capsys, "Artifact", file_path=str(plan_dir / "a.html")) == "allow"
+    assert verdict(guard, capsys, "Artifact", action="delete", url="https://claude.ai/artifact/x") == "deny"
+    assert verdict(guard, capsys, "Skill", skill="artifact-design") == "allow"
+    assert verdict(guard, capsys, "Skill", skill="seanodell-git-workflow") == "deny"
     assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "tmp" / "plans" / "other" / "plan.json")) == "deny"
     assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / "src" / "x.py")) == "deny"
     for cmd in ("mise run coord -- plan check reaper", "git -C ~/Development/repos/x log --oneline -5", "rg herdr src", "ls tmp/plans"):
@@ -269,4 +281,6 @@ def test_a_plan_in_the_old_shape_reads_as_a_brief_prd(world):
     path.write_text(json.dumps(old))
     plan = plans.read("old")
     assert (plan["behavior"], plan["approach"], plan["details"], plan["limitations"]) == ("- Free memory", "Poll Herdr.", ["Risk: Reaping a busy Session"], [])
-    assert plan["pieces"][0]["delivers"] == "y" and plans.problems(plan) == []
+    assert plan["pieces"][0]["delivers"] == "y" and plan["designs"] == [] and plans.problems(plan) == []
+    plan["designs"] = [{"title": "x", "url": "javascript:alert(1)"}]
+    assert any("https url" in p for p in plans.problems(plan))
