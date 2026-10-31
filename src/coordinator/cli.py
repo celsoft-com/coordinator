@@ -781,6 +781,9 @@ def cmd_throttle(args):
         return out("\n".join(lines) if lines else f"no History for {day}")
     if args.action == "sample":
         return out(throttle.sample())
+    if args.action == "priorities":
+        entry = throttle.latest() or throttle.sample()
+        return out({**limits.current(), "most_important_first": limits.ranked(entry["agents"])})
     if args.action == "limits":
         # A dry evaluation of the current sample: never acts, never opens an episode, so it is safe with any override.
         overrides = {k: json.loads(v) if v[:1] in "0123456789-tf" else v for k, _, v in (o.partition("=") for o in args.set or [])}
@@ -788,7 +791,8 @@ def cmd_throttle(args):
         entry = throttle.sample()
         name, why = limits.level(entry["machine"], rules)
         return out({"level": name, "why": why, "dry_run": rules["hard"]["dry_run"], "hard_limit_order": [limits.describe(a) for a in limits.order(entry)]})
-    out({"start": throttle.start, "stop": throttle.stop, "status": throttle.status}[args.action]())
+    result = {"start": throttle.start, "stop": throttle.stop, "status": throttle.status}[args.action]()
+    out({**result, "limit": limits.current()} if args.action == "status" else result)
 
 
 def cmd_link(args):
@@ -1000,7 +1004,7 @@ def main():
     s.add_argument("target", help="Roster name or pane id")
 
     s = add("throttle", cmd_throttle, "the Throttle's History of machine and per-agent resource use: start, stop, status, timeline, sample, record")
-    s.add_argument("action", choices=["start", "stop", "status", "timeline", "sample", "record", "limits"])
+    s.add_argument("action", choices=["start", "stop", "status", "timeline", "sample", "record", "limits", "priorities"])
     s.add_argument("--set", action="append", metavar="SECTION.KEY=VALUE", help="for limits: try a limit without changing throttle.toml, e.g. hard.swap_gb=0")
     s.add_argument("--day", help="YYYY-MM-DD in local time; default today")
     s.add_argument("--since", help="HH:MM local time")

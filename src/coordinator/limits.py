@@ -58,6 +58,11 @@ def work_of(agent: dict) -> tuple[str, str] | None:
     return None
 
 
+def ranked(sample_agents: list[dict]) -> list[dict]:
+    keys = priorities([a for a in sample_agents if tier(a) is not None])
+    return [{"kind": kind, "slug": slug, "deadline": key[0] == 1} for (kind, slug), key in sorted(keys.items(), key=lambda kv: kv[1], reverse=True)]
+
+
 def priorities(sample_agents: list[dict]) -> dict[tuple[str, str], tuple]:
     # The work Sean talked to most recently matters most, unless he set a deadline on something; a higher key is kept longer.
     seen: dict[tuple[str, str], float] = {}
@@ -156,17 +161,46 @@ def tell_parent(agent: dict, text: str) -> str:
     return "overwatcher"
 
 
+def event(kind: str, text: str, **data) -> None:
+    # Every level change and action reaches the Overwatcher once, as a line its Watcher prints from this file.
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "events.jsonl").open("a") as f:
+        f.write(json.dumps({"at": now(), "event": kind, "text": text, **data}) + "\n")
+
+
 def tell_overwatcher(text: str) -> None:
-    try:
-        if pane := system.overwatch_pane(herdr.snapshot()):
-            agents.send(pane, f"THROTTLE>OW: {text}", hold=0)
-    except (herdr.HerdrError, agents.AgentError):
-        pass
+    event("exited", text)
+
+
+def current() -> dict:
+    # The level the last sample found; a stale one (the Throttle stopped) refuses nothing.
+    path = STATE / "level.json"
+    if not path.exists():
+        return {"level": "ok", "why": []}
+    data = json.loads(path.read_text())
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(data["at"])).total_seconds()
+    return data if age <= 120 else {"level": "ok", "why": [], "stale": True}
+
+
+def track(entry: dict, name: str, why: list[str], victims: list[dict], dry_run: bool) -> None:
+    STATE.mkdir(parents=True, exist_ok=True)
+    path = STATE / "level.json"
+    prev = json.loads(path.read_text()).get("level", "ok") if path.exists() else "ok"
+    path.write_text(json.dumps({"level": name, "why": why, "at": now()}) + "\n")
+    if name == prev:
+        return
+    if name == "soft":
+        event("soft", f"Soft Limit reached: {', '.join(why)}. New agents are refused until memory recovers; pause lower-priority work.", why=why)
+    elif name == "hard":
+        head = ", ".join(describe(v) for v in victims[:3]) or "no agent of this system"
+        event("hard", f"Hard Limit reached: {', '.join(why)}. " + (f"Dry run: it would exit {head}, and nothing was exited." if dry_run else f"Exiting agents, starting with {head}."), why=why, dry_run=dry_run)
+    else:
+        event("ok", f"Memory is back under the limits (was {prev}); agents may start again.", was=prev)
 
 
 def restart_overwatcher(pane: str, incident: Path) -> None:
     # Fresh, not resumed: a resumed Overwatcher would carry the context that led here.
-    herdr.start_agent("overwatch", pane, "claude", launch.claude_args("overwatch"))
+    herdr.start_agent("overwatch", pane, "claude", launch.claude_args("overwatch"), force=True)
     herdr.prompt("overwatch", f"THROTTLE>OW: you were exited at the Hard Limit and restarted fresh. Read {incident.with_suffix('.md')} before anything else, then restart the work in priority order without repeating the cause.")
 
 
@@ -176,14 +210,15 @@ def enforce(entry: dict, limits: dict | None = None) -> dict:
         return {"level": "unknown"}
     limits = limits or load()
     name, why = level(entry["machine"], limits)
+    track(entry, name, why, order(entry) if name == "hard" else [], limits["hard"].get("dry_run", True))
     ep = episode()
     if name != "hard":
         if ep:
             ep["ended"] = entry["at"]
             path = write_incident(ep)
             save_episode(None)
+            event("incident", f"Incident report: {path.with_suffix('.md')}", report=str(path.with_suffix(".md")))
             if not ep.get("dry_run"):
-                tell_overwatcher(f"Back under the Hard Limit. Incident report: {path.with_suffix('.md')}")
                 if ep.get("overwatcher_pane"):
                     restart_overwatcher(ep["overwatcher_pane"], path)
         return {"level": name, "why": why}

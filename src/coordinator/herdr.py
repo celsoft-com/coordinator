@@ -99,7 +99,17 @@ def split(pane_id: str, cwd: str) -> str:
     return call("pane", "split", pane_id, "--direction", "down", "--cwd", cwd, "--no-focus")["pane"]["pane_id"]
 
 
-def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str]) -> dict:
+class StartRefused(HerdrError):
+    pass
+
+
+def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force: bool = False) -> dict:
+    # Every agent start comes through here, so this is where the Throttle's Soft Limit refuses new ones.
+    from coordinator import limits
+
+    level = limits.current()
+    if not force and level["level"] != "ok":
+        raise StartRefused(f"the {level['level']} memory limit is reached ({', '.join(level['why'])}); no agent starts until memory recovers")
     args = ["agent", "start", name, "--kind", kind, "--pane", pane_id, "--timeout", "60000"]
     if agent_args:
         args += ["--", *agent_args]

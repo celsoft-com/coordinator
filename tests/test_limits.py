@@ -90,7 +90,8 @@ def test_acting_exits_one_agent_per_sample_tells_its_parent_and_holds_its_effort
     limits.enforce({**sample(), "agents": [agent("overwatcher", "overwatch", 3000)]}, rules)
     assert exited[-1] == "overwatcher"
     limits.enforce(sample("normal"), rules)
-    assert restarted == ["p-overwatcher"] and "Back under the Hard Limit" in ow[-1]
+    events = [json.loads(line) for line in (mac / "throttle" / "events.jsonl").read_text().splitlines()]
+    assert restarted == ["p-overwatcher"] and events[-1]["event"] == "incident" and "Back under the Hard Limit" in (mac / "throttle" / "incidents").joinpath(events[-1]["report"].rsplit("/", 1)[1]).read_text()
 
 
 def test_a_planners_sessions_are_marked_when_sean_writes(tmp_path, monkeypatch):
@@ -101,3 +102,40 @@ def test_a_planners_sessions_are_marked_when_sean_writes(tmp_path, monkeypatch):
     assert "sean" in hook.attention("s1")
     hook.handle("planner", None, {"hook_event_name": "UserPromptSubmit", "prompt": "OW>PLAN: q1: yes", "session_id": "s2"})
     assert "sean" not in hook.attention("s2")
+
+
+def test_soft_and_hard_events_reach_the_overwatcher_once_and_starts_are_refused(mac, monkeypatch):
+    from coordinator import watch
+
+    own = Effort("overwatch", mac / "ow")
+    own.dir.mkdir()
+    assert watch.throttle_lines(own) == []
+    calls = []
+    monkeypatch.setattr(herdr, "call", lambda *a: calls.append(a) or {})
+    assert herdr.start_agent("x", "p1", "claude", []) == {} and len(calls) == 1
+    limits.enforce(sample("normal"))
+    assert watch.throttle_lines(own) == []
+    for _ in range(3):
+        limits.enforce(sample("warn"))
+    soft = watch.throttle_lines(own)
+    assert len(soft) == 1 and soft[0].startswith("throttle=soft") and "pause lower-priority work" in soft[0]
+    with pytest.raises(herdr.StartRefused, match="soft memory limit"):
+        herdr.start_agent("x", "p1", "claude", [])
+    assert herdr.start_agent("overwatch", "p1", "claude", [], force=True) == {}
+    limits.enforce(sample())
+    limits.enforce(sample())
+    hard = watch.throttle_lines(own)
+    assert len(hard) == 1 and hard[0].startswith("throttle=hard") and "Dry run: it would exit due-api" in hard[0]
+    limits.enforce(sample("normal"))
+    after = watch.throttle_lines(own)
+    assert [line.split()[0] for line in after] == ["throttle=ok", "throttle=incident"] and watch.throttle_lines(own) == []
+    assert herdr.start_agent("x", "p1", "claude", []) == {}
+
+
+def test_priorities_rank_work_most_important_first(mac):
+    assert limits.ranked(sample()["agents"]) == [
+        {"kind": "effort", "slug": "due", "deadline": True},
+        {"kind": "effort", "slug": "recent", "deadline": False},
+        {"kind": "plan", "slug": "idea", "deadline": False},
+        {"kind": "effort", "slug": "old", "deadline": False},
+    ]

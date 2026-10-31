@@ -1,6 +1,6 @@
 import pytest
 
-from coordinator import effort as effort_mod, heartbeat, status, throttle
+from coordinator import effort as effort_mod, heartbeat, limits, status, throttle
 
 
 @pytest.fixture(autouse=True)
@@ -11,3 +11,4 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
     monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "heartbeats")
     monkeypatch.setattr(status, "STATUS", tmp_path / "status")
+    monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")

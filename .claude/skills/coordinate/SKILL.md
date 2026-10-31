@@ -82,6 +82,11 @@ The Watcher prints one line per event and has already done the mechanical part:
 7. **`carried=yes`.** After a Watcher restart, the Watcher prints only real changes; an agent still blocked from before is repeated once with `carried=yes`. Handle it if it is not already in hand.
 8. **`stuck=MINUTES`.** An agent has been blocked that long; the line repeats at growing intervals with what its screen shows. It always needs action: answer it, or find out why your answer did not take.
 
+## The Throttle
+
+1. **An agent was exited.** A message that the Throttle exited one of your agents means memory reached the Hard Limit; its Session is kept and your Effort has a Hold. Read the incident report it names, and resume the agent (`tell` does it) only once the Overwatcher clears the Hold, telling it to do the work differently so the cause does not repeat, for example tests with fewer workers.
+2. **Starts refused.** An error that the memory limit is reached means no agent can start until memory recovers: wait for the Overwatcher rather than retrying.
+
 ## Agent Decisions
 
 Sean wants an agent blocked while a Decision is open, with the Decision brought to him here, never left for him to answer in a terminal.
