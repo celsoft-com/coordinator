@@ -152,6 +152,8 @@ Waiting is your job, never an agent's: an agent must not leave its own Session r
 
 ## Status Report
 
+Whenever you point Sean at something on the Web Page, give him the link to your Effort's card in chat: `link` prints it, and `report set` returns it as `link`.
+
 The latest report is the Effort's overall status at the top of its card on Sean's Web Page: results first as links, then the summary and when it was updated.
 
 1. **Run it.** `report set --state working|blocked|done --summary "<one paragraph in plain engineering terms>" [--link "<label>" <url>]... [--fact "<label>" "<value>"]... [--drop "<label>"]`.

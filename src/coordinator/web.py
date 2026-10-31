@@ -107,6 +107,14 @@ def public_url(port: int) -> str:
     return f"https://{name}:{SERVE_PORT}/" if name else f"http://127.0.0.1:{port}/"
 
 
+def plan_link(slug: str) -> str:
+    return f"{public_url(PORT)}#b-p-{slug}"
+
+
+def effort_link(slug: str) -> str:
+    return f"{public_url(PORT)}#b-e-{slug}"
+
+
 def overview() -> list[dict]:
     try:
         snap = herdr.snapshot()

@@ -128,6 +128,10 @@ def tell_overwatcher(text: str) -> dict:
     return agents.send(pane, text)
 
 
+def plan_link(slug: str) -> dict:
+    return {"link": web.plan_link(slug)}
+
+
 def cmd_plan(args):
     try:
         return PLAN_ACTIONS[args.action](args)
@@ -145,27 +149,27 @@ def plan_new(args):
     ]))
     herdr.prompt(plans.name(args.slug), opening)
     plans.log(args.slug, "opened", pane=pane)
-    out({"plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug)})
+    out({**plan_link(args.slug), "plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug)})
 
 
 def plan_resume(args):
     plans.read(args.slug)
     if live := planner_live(args.slug):
-        return out({"plan": args.slug, "running": live["pane_id"]})
+        return out({**plan_link(args.slug), "plan": args.slug, "running": live["pane_id"]})
     session = plans.session(args.slug).get("session_id")
     pane = start_planner(args.slug, resume=session)
     herdr.prompt(plans.name(args.slug), f"You were reopened. Re-read roles/planner.md and tmp/plans/{args.slug}/plan.json, including any new answers and lessons, then tell Sean where the Plan stands.")
     plans.log(args.slug, "resumed", pane=pane)
-    out({"plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug), "resumed": bool(session)})
+    out({**plan_link(args.slug), "plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug), "resumed": bool(session)})
 
 
 def plan_check(args):
     plan = plans.read(args.slug)
-    out({"plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.ready(plan)})
+    out({**plan_link(args.slug), "plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.ready(plan)})
 
 
 def plan_list(args):
-    out([{"plan": s, "title": (p := plans.read(s))["title"], "status": p["status"], "running": bool(planner_live(s)),
+    out([{"plan": s, "link": web.plan_link(s), "title": (p := plans.read(s))["title"], "status": p["status"], "running": bool(planner_live(s)),
           "open_questions": [q["id"] for q in p["questions"] if not q.get("answer")],
           "pieces": {x["id"]: x.get("routed_to") or x["kind"] for x in p["pieces"]}} for s in plans.all_slugs()])
 
@@ -173,29 +177,29 @@ def plan_list(args):
 def plan_ask(args):
     qid = plans.ask(args.slug, args.text)
     result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: {qid}: {args.text}\nAnswer with `plan answer {args.slug} {qid} <answer>`.")
-    out({"asked": qid, **result})
+    out({**plan_link(args.slug), "asked": qid, **result})
 
 
 def plan_answer(args):
     plans.answer(args.slug, args.qid, args.text)
-    out({"answered": args.qid, **tell_planner(args.slug, f"{args.qid}: {args.text}")})
+    out({**plan_link(args.slug), "answered": args.qid, **tell_planner(args.slug, f"{args.qid}: {args.text}")})
 
 
 def plan_lesson(args):
     plans.add_lesson(args.slug, args.text)
     told = tell_planner(args.slug, f"Lesson from execution: {args.text}\nIt is recorded in the Plan; revise the Plan if it changes the design.") if planner_live(args.slug) else None
-    out({"lesson": "recorded", **({"told": told} if told else {"note": "the Planner sees it when resumed"})})
+    out({**plan_link(args.slug), "lesson": "recorded", **({"told": told} if told else {"note": "the Planner sees it when resumed"})})
 
 
 def plan_guidance(args):
     plans.log(args.slug, "guidance", text=args.text)
     result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: guidance for every Planner, Sean's words: {args.text}")
-    out({"sent": "guidance", **result})
+    out({**plan_link(args.slug), "sent": "guidance", **result})
 
 
 def plan_tell(args):
     plans.log(args.slug, "told", text=args.text)
-    out(tell_planner(args.slug, args.text))
+    out({**plan_link(args.slug), **tell_planner(args.slug, args.text)})
 
 
 def plan_handoff(args):
@@ -204,7 +208,7 @@ def plan_handoff(args):
     pane = plans.session(args.slug).get("pane_id")
     if pane:
         agents.queue(pane, "/exit")
-    out({"handed_off": args.slug, **counts, "overwatcher": result, "exit": "queued for when this turn ends" if pane else "no pane"})
+    out({**plan_link(args.slug), "handed_off": args.slug, **counts, "overwatcher": result, "exit": "queued for when this turn ends" if pane else "no pane"})
 
 
 def plan_route(args):
@@ -232,7 +236,7 @@ def plan_route(args):
         orders.write_text((orders.read_text() if orders.exists() else "") + f"\n\n{text}\n")
         result = system.tell_coordinator(to, f"New Orders from Plan {args.slug}, piece {args.piece}, are appended to orders.md; re-read it and plan the work.")
     plans.routed(args.slug, args.piece, to)
-    out({"routed": args.piece, "to": to, "result": result})
+    out({**plan_link(args.slug), "routed": args.piece, "to": to, "result": result})
 
 
 def plan_done(args):
@@ -240,7 +244,7 @@ def plan_done(args):
     plan["status"] = "done"
     plans.write(args.slug, plan)
     plans.log(args.slug, "done")
-    out({"plan": args.slug, "status": "done"})
+    out({**plan_link(args.slug), "plan": args.slug, "status": "done"})
 
 
 PLAN_ACTIONS = {
@@ -259,6 +263,7 @@ def cmd_efforts(args):
             "coordinator": live["agent_status"] if live else "stopped",
             **({"stopped_by_request": effort.settings["stopped"]} if effort.settings.get("stopped") else {}),
             **effort.progress(),
+            "link": web.effort_link(slug),
             "space": herdr.space_name(live["pane_id"]) if live else None,
         })
     out(rows)
@@ -754,7 +759,12 @@ def cmd_note(args):
 def cmd_report_set(args):
     effort = Effort.current(args.effort)
     results = [{"label": label, "url": url} for label, url in args.link or []] + [{"label": label, "value": value} for label, value in args.fact or []]
-    out(effort.report(args.state, args.summary, results, args.drop or []))
+    out({**effort.report(args.state, args.summary, results, args.drop or []), "link": web.effort_link(effort.slug)})
+
+
+def cmd_link(args):
+    effort = Effort.current(args.effort)
+    out({"link": web.plan_link(args.plan) if args.plan else web.effort_link(effort.slug)})
 
 
 def cmd_report_show(args):
@@ -959,6 +969,8 @@ def main():
     s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the Roster or released from it; refuses while anything runs in it")
     s.add_argument("target", help="Roster name or pane id")
 
+    s = add("link", cmd_link, "the Web Page link to this Effort's card, or with --plan to a Plan; share it whenever pointing Sean at the page")
+    s.add_argument("--plan")
     s = add("hold", cmd_hold, "hold an Effort for a named reason to wait (missing protection, an open design, Sean's pause); --clear resumes it")
     s.add_argument("reason", nargs="?")
     s.add_argument("--clear", action="store_true")

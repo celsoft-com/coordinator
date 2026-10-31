@@ -29,6 +29,7 @@ def full_plan(slug="reaper"):
 @pytest.fixture
 def world(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    monkeypatch.setattr(web, "tailscale_name", lambda: "mini.tail1.ts.net")
     own = Effort.create("ow", "default")
     monkeypatch.setattr(Effort, "overwatch", classmethod(lambda cls: own))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
@@ -225,3 +226,30 @@ def test_land_tells_running_planners_what_to_reread(world, capsys, monkeypatch):
     assert list(result["planners"]) == ["reaper"]
     target, text = world["sent"][-1]
     assert target == "w1:p9" and text.startswith("OW>PLAN: System update landed: docs: risks first.") and "Re-read now: roles/planner.md." in text and "Guard" in text
+
+
+def test_every_plan_command_prints_the_plans_web_page_link_and_the_anchor_exists(world, capsys, monkeypatch):
+    link = "https://mini.tail1.ts.net:8443/#b-p-reaper"
+    assert run(capsys, "new", slug="reaper", title="Idle Session reaper", brief=None)["link"] == link
+    for action, fields in (("check", {}), ("ask", {"text": "q?"}), ("answer", {"qid": "q1", "text": "a"}), ("lesson", {"text": "l"}),
+                           ("guidance", {"text": "g"}), ("tell", {"text": "t"})):
+        assert run(capsys, action, slug="reaper", **fields)["link"] == link, action
+    assert run(capsys, "list")[0]["link"] == link
+    full_plan()
+    assert run(capsys, "handoff", slug="reaper")["link"] == link
+    monkeypatch.setattr(cli, "revive", lambda effort, name: None)
+    assert run(capsys, "route", slug="reaper", piece="p1", to="maintainer")["link"] == link
+    assert run(capsys, "done", slug="reaper")["link"] == link
+    efforts = [{"slug": "conv", "agents": [], "pending": {}, "resolved": [], "coordinator": "idle"}]
+    page = web.render(efforts, "csrf")
+    assert 'id="b-p-reaper"' in page and 'id="b-e-conv"' in page
+
+
+def test_coordinators_get_their_effort_card_link(world, capsys, monkeypatch):
+    Effort.create("conv", "default")
+    cli.cmd_link(argparse.Namespace(effort="conv", plan=None))
+    assert json.loads(capsys.readouterr().out)["link"] == "https://mini.tail1.ts.net:8443/#b-e-conv"
+    cli.cmd_report_set(argparse.Namespace(effort="conv", state="working", summary="s", link=None, fact=None, drop=None))
+    assert json.loads(capsys.readouterr().out)["link"].endswith("#b-e-conv")
+    monkeypatch.setattr(web, "tailscale_name", lambda: None)
+    assert web.plan_link("reaper") == "http://127.0.0.1:8787/#b-p-reaper"
