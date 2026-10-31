@@ -82,7 +82,7 @@ def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | No
 
 
 # Sean reads the coordinator's chat in the app, so anything typed into it that is not for him says so first.
-FROM_OVERWATCH = "For the coordinator, not Sean (from Overwatch): "
+FROM_OVERWATCH = "OW>COORD: "
 
 
 def to_coordinator(slug: str, text: str) -> dict | str:

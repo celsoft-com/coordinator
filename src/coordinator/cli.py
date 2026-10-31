@@ -285,7 +285,7 @@ def cmd_tell_overwatch(args):
     if not pane:
         raise SystemExit("no live Overwatch session found")
     text = " ".join(args.text)
-    result = agents.send(pane, f"From coord-{effort.slug}: {text}")
+    result = agents.send(pane, f"COORD>OW: coord-{effort.slug}: {text}")
     effort.log("told-overwatch", text=text, pane=pane)
     out({**result, "overwatch": pane})
 

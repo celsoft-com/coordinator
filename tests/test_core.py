@@ -140,12 +140,12 @@ def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):
     Effort.create("idle", "default")
     sent = []
     monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
-    assert system.tell_coordinator("demo", "landed") == {"told": "For the coordinator, not Sean (from Overwatch): landed"}
+    assert system.tell_coordinator("demo", "landed") == {"told": "OW>COORD: landed"}
     assert system.tell_coordinator("idle", "landed") == "never launched"
-    assert sent == [("w2:p1", "For the coordinator, not Sean (from Overwatch): landed")]
+    assert sent == [("w2:p1", "OW>COORD: landed")]
     sent.clear()
-    assert system.broadcast("System update landed: x.")["demo"]["told"].startswith("For the coordinator, not Sean (from Overwatch): System update landed")
-    assert sent == [("w2:p1", "For the coordinator, not Sean (from Overwatch): System update landed: x.")]
+    assert system.broadcast("System update landed: x.")["demo"]["told"].startswith("OW>COORD: System update landed")
+    assert sent == [("w2:p1", "OW>COORD: System update landed: x.")]
 
 
 def test_watch_surfaces_agent_question_as_decision(monkeypatch):
@@ -326,3 +326,17 @@ def test_overwatch_waits_on_sean_instead_of_stuck(dirs, monkeypatch, capsys):
     ]
     assert [line.rsplit("stuck=", 1)[1] for line in printed if "effort=ops" in line] == ["3", "6", "12", "24", "48"]
     assert all("need=permission" in line for line in printed if "effort=ops" in line)
+
+
+def test_tell_overwatch_opens_with_coord_to_ow(dirs, monkeypatch, capsys):
+    import argparse
+
+    from coordinator import agents, cli, herdr, system
+
+    Effort.create("demo", "default")
+    sent = []
+    monkeypatch.setattr(herdr, "snapshot", lambda: {})
+    monkeypatch.setattr(system, "overwatch_pane", lambda snap: "w1:p1")
+    monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
+    cli.cmd_tell_overwatch(argparse.Namespace(effort="demo", text=["choose", "lost", "a", "free-text", "answer"]))
+    assert sent == [("w1:p1", "COORD>OW: coord-demo: choose lost a free-text answer")]
