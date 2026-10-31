@@ -118,26 +118,57 @@ def problems(plan: dict) -> list[str]:
     return found
 
 
-# Sean: "the plan is way too verbose." A soft cap per section, warned about but never blocking.
-CAP_ITEMS = 5
-CAP_LINE = 160
+# Sean: "the plan is way too verbose." A hard cap, refused when a Planner saves plan.json and at handoff; Plans saved before it still load and show.
+CAP_BULLETS = 5
+CAP_WORDS = 20
+SECTIONS = ("problem", "behavior", "approach", "limitations", "details")
+MARKER = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+")
+SENTENCE_END = re.compile(r"[.!?][\"')\]]*\s+(?=[A-Z0-9\"'(])")
 
 
-def warnings(plan: dict) -> list[str]:
+def bullets(plan: dict, key: str) -> list[str]:
+    value = plan.get(key)
+    lines = value.splitlines() if isinstance(value, str) else [str(v) for v in value] if isinstance(value, list) else []
+    return [MARKER.sub("", line).strip() for line in lines if line.strip()]
+
+
+def bullet_cuts(where: str, text: str) -> list[str]:
     found = []
-    for key in ("problem", "behavior", "approach"):
-        lines = [line for line in str(plan.get(key, "")).splitlines() if line.strip()]
-        if len(lines) > CAP_ITEMS:
-            found.append(f"{key} has {len(lines)} lines; keep it to {CAP_ITEMS} short bullets")
-        if any(len(line) > CAP_LINE * 2 for line in lines):
-            found.append(f"{key} has a line over {CAP_LINE * 2} characters; one sentence per bullet")
-    for key in ("limitations", "details"):
-        if len(plan.get(key) or []) > CAP_ITEMS:
-            found.append(f"{key} has {len(plan[key])} items; keep it to {CAP_ITEMS}")
-    for p in plan.get("pieces") or []:
-        if isinstance(p, dict) and (len(str(p.get("delivers", ""))) > CAP_LINE or "\n" in str(p.get("delivers", ""))):
-            found.append(f"piece {p.get('id')}: delivers should be one line, under {CAP_LINE} characters")
+    if SENTENCE_END.search(text):
+        found.append(f"{where} is more than one sentence, split it or cut to one")
+    if (words := len(text.split())) > CAP_WORDS:
+        found.append(f"{where} has {words} words, cut {words - CAP_WORDS} to fit {CAP_WORDS}")
     return found
+
+
+def too_long(plan: dict) -> list[str]:
+    found = []
+    for key in SECTIONS:
+        items = bullets(plan, key)
+        if len(items) > CAP_BULLETS:
+            found.append(f"{key} has {len(items)} bullets, cut {len(items) - CAP_BULLETS} to fit {CAP_BULLETS}")
+        for n, text in enumerate(items, 1):
+            found += bullet_cuts(f"{key} bullet {n} (\"{' '.join(text.split()[:5])} ...\")", text)
+    for p in plan.get("pieces") or []:
+        if not isinstance(p, dict):
+            continue
+        delivers = str(p.get("delivers", ""))
+        if "\n" in delivers.strip():
+            found.append(f"piece {p.get('id')}: delivers is more than one line, make it one")
+        found += bullet_cuts(f"piece {p.get('id')} delivers", " ".join(delivers.split()))
+    return found
+
+
+def save_refusal(text: str) -> str:
+    """Why a Planner may not save this plan.json text, or "" when it may."""
+    try:
+        plan = upgrade(json.loads(text))
+    except (ValueError, AttributeError, TypeError) as e:
+        return f"plan.json must be a valid JSON object ({e}); nothing was saved."
+    if found := too_long(plan):
+        return (f"Plan over the hard cap ({CAP_BULLETS} bullets per section, one sentence of at most {CAP_WORDS} words each, "
+                "one line per piece); nothing was saved. Cut: " + "; ".join(found))
+    return ""
 
 
 def ready(plan: dict) -> list[str]:
@@ -149,7 +180,7 @@ def ready(plan: dict) -> list[str]:
     open_qs = [q["id"] for q in plan["questions"] if not q.get("answer")]
     if open_qs:
         found.append(f"open questions must be answered first: {', '.join(open_qs)}")
-    return found
+    return found + [f"too long: {c}" for c in too_long(plan)]
 
 
 def ask(slug: str, text: str) -> str:

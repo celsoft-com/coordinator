@@ -186,7 +186,7 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
     guard = load_guard(monkeypatch, tmp_path)
     monkeypatch.setenv("COORD_PLAN", "reaper")
     plan_dir = tmp_path / "tmp" / "plans" / "reaper"
-    assert verdict(guard, capsys, "Write", file_path=str(plan_dir / "plan.json")) == "allow"
+    assert verdict(guard, capsys, "Write", file_path=str(plan_dir / "plan.json"), content='{"title": "t"}') == "allow"
     assert verdict(guard, capsys, "Edit", file_path=str(plan_dir / "notes.md")) == "allow"
     for name in ("mockups/home.html", "mockups/site.css", "app.js", "data.json", "logo.svg", "shot.png"):
         assert verdict(guard, capsys, "Write", file_path=str(plan_dir / name)) == "allow", name
@@ -288,17 +288,74 @@ def test_a_plan_in_the_old_shape_reads_as_a_brief_prd(world):
     assert any("https url" in p for p in plans.problems(plan))
 
 
-def test_plans_over_the_length_cap_get_a_soft_warning(world, capsys):
+def test_plans_over_the_hard_cap_cannot_be_handed_off(world, capsys):
     plans.create("long", "t")
     plan = plans.read("long")
-    plan.update(problem="\n".join(f"- point {i}" for i in range(7)), behavior="- short", approach="x" * 400, details=[f"d{i}" for i in range(6)],
-                pieces=[{"id": "p1", "title": "t", "kind": "system", "delivers": "y" * 200}])
+    plan.update(problem="\n".join(f"- Point {i}." for i in range(7)), behavior="- Short.", approach=" ".join(["word"] * 25),
+                details=["One thing. Another thing."], pieces=[{"id": "p1", "title": "t", "kind": "system", "delivers": "y\nz"}])
     plans.write("long", plan)
-    found = plans.warnings(plans.read("long"))
-    assert any("problem has 7 lines" in w for w in found) and any("approach has a line over" in w for w in found)
-    assert any("details has 6 items" in w for w in found) and any("piece p1: delivers should be one line" in w for w in found)
+    found = plans.too_long(plans.read("long"))
+    assert "problem has 7 bullets, cut 2 to fit 5" in found
+    assert 'approach bullet 1 ("word word word word word ...") has 25 words, cut 5 to fit 20' in found
+    assert any(c.startswith("details bullet 1") and "more than one sentence" in c for c in found)
+    assert "piece p1: delivers is more than one line, make it one" in found
     assert run(capsys, "check", slug="long")["too_long"] == found and plans.problems(plans.read("long")) == []
-    assert "Too long: problem has 7 lines" in web._plan(plans.read("long"))
+    assert "Too long: problem has 7 bullets" in web._plan(plans.read("long"))
+    with pytest.raises(plans.PlanError, match="too long: problem has 7 bullets"):
+        plans.handoff("long")
     plans.create("reaper", "t")
     full_plan()
-    assert plans.warnings(plans.read("reaper")) == []
+    assert plans.too_long(plans.read("reaper")) == []
+
+
+def test_bullets_are_split_and_counted_like_sean_reads_them():
+    plan = {"behavior": "1. Agents report e.g. state.\n2) Ends at v1.2 cleanly.\n\n* Third.", "limitations": ["- One.", "Two"]}
+    assert plans.bullets(plan, "behavior") == ["Agents report e.g. state.", "Ends at v1.2 cleanly.", "Third."]
+    assert plans.bullets(plan, "limitations") == ["One.", "Two"] and plans.too_long(plan) == []
+    assert plans.bullets({"details": 3}, "details") == []
+
+
+# The newest Plan Sean found way too verbose (message-bus), cut to its over-cap parts; it passed the old soft cap.
+VERBOSE = {
+    "problem": "Agents message by typing into each other's panes and system state is spread across many files, so agents and the Web Page drift out of sync.",
+    "behavior": "The bus is the one authority on the whole system's state, including who runs where: every agent reports to it, it forwards each change to the right agent automatically, and the system can shut down and come back with agents resuming work.",
+    "approach": "1. The web server holds the bus state in memory, locked on every update, written to a file on every change, and read at startup.",
+    "details": ["Each agent's identity (its ID, Session id, Herdr pane, role, and Effort) is recorded once and never changes, and its MCP connection carries an ID given at launch."],
+    "pieces": [{"id": "p1", "title": "t", "kind": "system", "delivers": "All system state lives in the bus, saved on every change and reloaded at startup."}],
+}
+
+
+def reason(guard, capsys, tool, **tool_input):
+    try:
+        guard.guard({"session_id": "s1", "tool_name": tool, "tool_input": tool_input}, "planner")
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
+
+
+def test_the_guard_refuses_a_planner_save_over_the_cap(tmp_path, monkeypatch, capsys):
+    guard = load_guard(monkeypatch, tmp_path)
+    monkeypatch.setenv("COORD_PLAN", "reaper")
+    path = tmp_path / "tmp" / "plans" / "reaper" / "plan.json"
+    path.parent.mkdir(parents=True)
+    why = reason(guard, capsys, "Write", file_path=str(path), content=json.dumps(VERBOSE))
+    assert why.startswith("Plan over the hard cap") and "nothing was saved" in why and why.count("words, cut") == 4
+    assert 'behavior bullet 1 ("The bus is the one ...") has 42 words, cut 22 to fit 20' in why
+    assert "valid JSON" in reason(guard, capsys, "Write", file_path=str(path), content="{not json")
+    short = {**VERBOSE, "problem": "Agents and the Web Page drift out of sync.", "behavior": "- One bus holds all state.\n- Agents resume after a restart.",
+             "approach": "The web server holds the bus.", "details": ["Agent identity never changes."]}
+    assert reason(guard, capsys, "Write", file_path=str(path), content=json.dumps(short)) == ""
+    path.write_text(json.dumps(short, indent=2))
+    assert reason(guard, capsys, "Edit", file_path=str(path), old_string="The web server holds the bus.", new_string="It holds the bus.") == ""
+    assert "approach bullet 1" in reason(guard, capsys, "Edit", file_path=str(path), old_string="The web server holds the bus.", new_string="It holds it. It saves it.")
+    assert "has 30 words" in reason(guard, capsys, "Edit", file_path=str(path), old_string="Agent identity never changes.", new_string="x " * 30)
+    assert reason(guard, capsys, "Edit", file_path=str(path), old_string="not in the file", new_string="x " * 30) == ""
+
+
+def test_a_saved_plan_over_the_cap_still_loads_and_shows(world):
+    plans.create("old", "t")
+    plans.write("old", {**plans.read("old"), **VERBOSE})
+    plan = plans.read("old")
+    assert plan["behavior"] == VERBOSE["behavior"] and plans.problems(plan) == []
+    assert "Too long: behavior bullet 1" in web._plan(plan)

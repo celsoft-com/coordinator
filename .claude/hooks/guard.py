@@ -58,12 +58,31 @@ def guard_planner(event: dict) -> None:
         inside = plan_slug(event) and path.is_relative_to(folder)
         if not inside or path.name in SYSTEM_FILES or path.suffix.lower() not in PLAN_FILES:
             deny(f"A Planner writes only in {folder}: plan.json, notes, and mockups ({', '.join(sorted(PLAN_FILES))}); session.json and log.jsonl belong to the system.")
+        if path == folder / "plan.json" and tool != "NotebookEdit" and (why := plan_refusal(path, tool, args)):
+            deny(why)
     elif tool == "Artifact":
         if args.get("action", "publish") not in ARTIFACT_ACTIONS:
             deny(f"A Planner uses artifacts only to {', '.join(sorted(ARTIFACT_ACTIONS))} its designs.")
     elif tool == "Skill":
         if args.get("skill", "").split(":")[-1] not in DESIGN_SKILLS:
             deny(f"A Planner's skills are the design ones: {', '.join(sorted(DESIGN_SKILLS))}.")
+
+
+def plan_refusal(path: Path, tool: str, args: dict) -> str:
+    # The length cap is enforced on the text the save would leave, so a Plan over it is never written.
+    if tool == "Write":
+        text = args.get("content", "")
+    else:
+        old, current = args.get("old_string", ""), path.read_text() if path.exists() else ""
+        if not old or old not in current:
+            return ""
+        text = current.replace(old, args.get("new_string", ""), -1 if args.get("replace_all") else 1)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    try:
+        from coordinator import plans
+    except ImportError as e:
+        return f"The Plan length cap cannot be checked ({e}); python3 on PATH must be 3.11 or newer."
+    return plans.save_refusal(text)
 
 
 def guard_harness(event: dict) -> None:
