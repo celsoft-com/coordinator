@@ -135,7 +135,7 @@ def overview() -> list[dict]:
 STYLE = """
 :root{--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--dim:#6b6b66;--line:#deded8;--accent:#2f5bd3;--sean:#e9efff}
 @media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--ink:#ecece8;--dim:#9a9a94;--line:#333;--accent:#7f9cff;--sean:#24304f}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;overflow-anchor:none}
 main{max-width:640px;margin:0 auto;padding:12px 16px 48px}
 h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 14px}
@@ -147,16 +147,37 @@ button.primary{background:var(--accent);color:#fff}
 textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 """
 
-RELOAD = """
-setInterval(function(){var t=document.querySelectorAll('textarea');for(var i=0;i<t.length;i++){if(t[i].value||t[i]===document.activeElement)return}location.reload()},10000);
+# Polls /state and patches only changed blocks in place: never a reload, never touching a block Sean is typing in or focused on,
+# and holding the first visible block still so content changing above it does not move the page.
+UPDATE = """
+(function(){
+var version=document.body.dataset.version;
+function busy(el){var a=document.activeElement;if(a&&a!==document.body&&el.contains(a))return true;
+var t=el.querySelectorAll('textarea,input');for(var i=0;i<t.length;i++){if(t[i].value)return true}return false}
+function anchor(){var bs=document.querySelectorAll('.block');for(var i=0;i<bs.length;i++){var r=bs[i].getBoundingClientRect();if(r.bottom>0)return{el:bs[i],top:r.top}}return null}
+function apply(d){var held=false,a=anchor();
+d.sections.forEach(function(s){var sec=document.getElementById('s-'+s.id);if(!sec)return;var want={};
+s.blocks.forEach(function(b){want['b-'+b.id]=1});
+Array.prototype.slice.call(sec.children).forEach(function(c){if(!want[c.id]){if(busy(c))held=true;else sec.removeChild(c)}});
+var prev=null;s.blocks.forEach(function(b){var el=document.getElementById('b-'+b.id);
+if(!el){el=document.createElement('div');el.id='b-'+b.id;el.className='block';el.dataset.hash='';}
+var next=prev?prev.nextSibling:sec.firstChild;if(el!==next){if(el.parentNode&&busy(el))held=true;else sec.insertBefore(el,next)}
+if(el.dataset.hash!==b.hash){if(busy(el))held=true;else{el.innerHTML=b.html;el.dataset.hash=b.hash}}prev=el})});
+if(a&&a.el.isConnected){var dy=a.el.getBoundingClientRect().top-a.top;if(dy)window.scrollBy(0,dy)}
+if(!held)version=d.version}
+function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null})
+.then(function(d){if(d&&d.version!==version)apply(d)}).catch(function(){})}
+setInterval(poll,10000);document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
+})();
 """
 
 
-def page(title: str, body: str, script: str = "") -> str:
+def page(title: str, body: str, script: str = "", version: str = "") -> str:
     tail = f"<script>{script}</script>" if script else ""
+    data = f' data-version="{version}"' if version else ""
     return (
         f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body><main>{body}</main>{tail}</body></html>"
+        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body{data}><main>{body}</main>{tail}</body></html>"
     )
 
 
@@ -188,12 +209,11 @@ def _decision(slug: str, pid: str, item: dict, csrf: str) -> str:
     )
 
 
-def render(efforts: list[dict], csrf: str) -> str:
+def sections(efforts: list[dict], csrf: str) -> list[dict]:
     waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items()]
-    parts = ["<h1>Coordinators</h1>"]
-    if waiting:
-        parts.append(f"<h2>Waiting on you ({len(waiting)})</h2>")
-        parts += [_decision(slug, pid, item, csrf) for slug, pid, item in waiting]
+    decided = [("waiting", f"<h2>Waiting on you ({len(waiting)})</h2>")] if waiting else []
+    decided += [(f"d-{slug}-{pid}", _decision(slug, pid, item, csrf)) for slug, pid, item in waiting]
+    cards = []
     for e in efforts:
         rows = "".join(
             f'<div class="row"><span class="who">{escape(a["space"] or a["name"])}</span> <span class="dim">{escape(a["status"])}</span>'
@@ -201,29 +221,48 @@ def render(efforts: list[dict], csrf: str) -> str:
             for a in e["agents"]
         ) or '<div class="dim">No agents yet.</div>'
         done = "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
-        parts.append(
+        cards.append((f"e-{e['slug']}", (
             f'<div class="card"><h2>{escape(e["slug"])}</h2><div class="dim">Coordinator: {escape(e["coordinator"])}'
             f' · {len(e["pending"])} waiting on you</div>{rows}{done}</div>'
-        )
+        )))
     if not efforts:
-        parts.append('<div class="card dim">No efforts yet.</div>')
-    parts.append(_quality_section())
-    parts.append(_issues([i for i in issues.issues() if i["status"] == "open"]))
-    return page("Coordinators", "".join(parts), RELOAD)
+        cards.append(("no-efforts", '<div class="card dim">No efforts yet.</div>'))
+    quality_html = _quality_section()
+    issue_blocks = _issues([i for i in issues.issues() if i["status"] == "open"])
+    found = [("decisions", decided), ("efforts", cards), ("quality", [("quality", quality_html)] if quality_html else []), ("issues", issue_blocks)]
+    return [{"id": sid, "blocks": [{"id": bid, "html": html, "hash": digest(html)} for bid, html in blocks]} for sid, blocks in found]
 
 
-def _issues(found: list[dict]) -> str:
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def state(efforts: list[dict], csrf: str) -> dict:
+    found = sections(efforts, csrf)
+    return {"version": digest(json.dumps(found, sort_keys=True)), "sections": found}
+
+
+def render(efforts: list[dict], csrf: str) -> str:
+    data = state(efforts, csrf)
+    body = "<h1>Coordinators</h1>" + "".join(
+        f'<section id="s-{escape(s["id"])}">' + "".join(f'<div class="block" id="b-{escape(b["id"])}" data-hash="{b["hash"]}">{b["html"]}</div>' for b in s["blocks"]) + "</section>"
+        for s in data["sections"]
+    )
+    return page("Coordinators", body, UPDATE, data["version"])
+
+
+def _issues(found: list[dict]) -> list[tuple[str, str]]:
     if not found:
-        return ""
-    cards = []
+        return []
+    cards = [("issues-head", f"<h1>Follow-ups ({len(found)} open)</h1>")]
     for repo in sorted({i["repo"] for i in found}):
         rows = "".join(
             f'<div class="row"><span class="who">{escape(i["title"])}</span><div class="ctx">{escape(i["details"])}</div>'
             f'<div class="dim">{escape(" · ".join(filter(None, [i["id"], i["at"][:10], i.get("effort"), i.get("agent"), i.get("branch"), i.get("pr") and "PR " + i["pr"]])))}</div></div>'
             for i in found if i["repo"] == repo
         )
-        cards.append(f'<div class="card"><h2>{escape(repo)}</h2>{rows}</div>')
-    return f"<h1>Follow-ups ({len(found)} open)</h1>" + "".join(cards)
+        cards.append((f"i-{repo}", f'<div class="card"><h2>{escape(repo)}</h2>{rows}</div>'))
+    return cards
 
 
 def answer(slug: str, pid: str, text: str) -> dict | str:
@@ -232,7 +271,7 @@ def answer(slug: str, pid: str, text: str) -> dict | str:
     return system.to_coordinator(slug, f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
 
 
-PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"
 # The architecture report is HTML a reviewer agent wrote: sandboxed to an opaque origin, so its scripts can never act as Sean on this site.
 REPORT_CSP = (
     "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; "
@@ -270,11 +309,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:
         pass
 
-    def _send(self, code: int, body: str = "", headers: tuple = (), csp: str = PAGE_CSP) -> None:
+    def _send(self, code: int, body: str = "", headers: tuple = (), csp: str = PAGE_CSP, ctype: str = "text/html; charset=utf-8") -> None:
         data = body.encode()
         self.send_response(code)
         for key, value in [
-            ("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
+            ("Content-Type", ctype), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
             ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin"), ("X-Content-Type-Options", "nosniff"),
             ("Content-Security-Policy", csp),
             *headers,
@@ -308,6 +347,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, "", (("Location", "/pair"),))
         if path == "/":
             return self._send(200, render(overview(), csrf_token(token)))
+        if path == "/state":
+            return self._send(200, json.dumps(state(overview(), csrf_token(token))), ctype="application/json")
         parts = path.strip("/").split("/")
         if parts[0] == "quality" and len(parts) in (3, 4) and (found := quality.report(parts[1], parts[2])):
             review, html = found

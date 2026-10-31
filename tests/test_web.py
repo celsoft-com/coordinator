@@ -1,4 +1,5 @@
 import argparse
+import json
 import http.client
 import re
 import threading
@@ -229,3 +230,25 @@ def test_origin_must_match_the_tailnet_url_exactly(site):
     assert headers["Referrer-Policy"] == "same-origin"
     for host in ("mac.example.ts.net", "127.0.0.1:" + str(port)):
         assert request(port, "GET", "/pair", host=host)[0] == 200
+
+
+def test_state_is_stable_and_changes_only_what_changed(site):
+    port, _ = site
+    Effort.create("conv", "default")
+    cookie = pair(port)
+    status, headers, first = request(port, "GET", "/state", cookie=cookie)
+    assert status == 200 and headers["Content-Type"] == "application/json"
+    assert "connect-src 'self'" in headers["Content-Security-Policy"]
+    assert request(port, "GET", "/state", cookie=cookie)[2] == first
+    before = json.loads(first)
+    _, _, page_html = request(port, "GET", "/", cookie=cookie)
+    assert f'data-version="{before["version"]}"' in page_html and "location.reload" not in page_html
+    assert [s["id"] for s in before["sections"]] == ["decisions", "efforts", "quality", "issues"]
+
+    Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Pick one.", choices=["A"], thread=[])
+    after = json.loads(request(port, "GET", "/state", cookie=cookie)[2])
+    assert after["version"] != before["version"]
+    blocks = lambda d, sid: {b["id"]: b["hash"] for s in d["sections"] if s["id"] == sid for b in s["blocks"]}
+    assert set(blocks(after, "decisions")) == {"waiting", "d-conv-q1"} and blocks(before, "decisions") == {}
+    assert set(blocks(after, "efforts")) == {"e-conv"}
+    assert request(port, "GET", "/state")[0] == 303
