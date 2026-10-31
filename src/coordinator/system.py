@@ -81,6 +81,10 @@ def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | No
     return next((a["pane_id"] for a in snap["agents"] if a["tab_id"] in tabs), None)
 
 
+# Sean reads the coordinator's chat in the app, so anything typed into it that is not for him says so first.
+FROM_OVERWATCH = "For the coordinator, not Sean (from Overwatch): "
+
+
 def to_coordinator(slug: str, text: str) -> dict | str:
     pane = Effort(slug).settings.get("coordinator_pane")
     if not pane:
@@ -92,7 +96,7 @@ def to_coordinator(slug: str, text: str) -> dict | str:
 
 
 def tell_coordinator(slug: str, text: str) -> dict | str:
-    return to_coordinator(slug, f"From Overwatch: {text}")
+    return to_coordinator(slug, FROM_OVERWATCH + text)
 
 
 def broadcast(text: str) -> dict[str, dict | str]:

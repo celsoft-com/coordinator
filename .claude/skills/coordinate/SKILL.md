@@ -107,7 +107,7 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 7. **One short dialog.** Each AskUserQuestion carries one question, kept short; put the context in your chat text just before it. Multi-question or long dialogs have come back "Denied by user" at once, likely because Sean never saw them over Remote Control.
 8. **Denied without an answer.** If an AskUserQuestion comes back denied and Sean did not answer it, never retry the dialog: post the same question with `decide` and ask it once in chat text instead.
 9. **Ask and notify.** Also ask in Remote Control (one message: the headline, the ask in a sentence, your draft, the choices, and the id), then send a PushNotification of one line naming the agent. Sean may answer in either place.
-10. **Web answers.** A prompt "From Sean (web) on <id>: ..." is Sean's answer from the page. Act on it, or reply on the page with `note <id> "<message>"` when you need more from him; a decision can go several rounds.
+10. **Web answers.** A prompt "For the coordinator, not Sean (Sean's web answer on <id>): ..." is Sean's answer from the page. Act on it, or reply on the page with `note <id> "<message>"` when you need more from him; a decision can go several rounds.
 11. **Keep going.** Handle other events while Sean decides.
 12. **Resolve.** Once settled, `resolve <id>` sends your draft; `resolve <id> --answer "..."` sends Sean's answer instead, or records the outcome when no agent is waiting (add `--agreed` if it matches your draft in substance). This closes it on the page and records any precedent.
 
@@ -149,8 +149,9 @@ Side findings about a repo that have nothing to do with this effort's goal are k
 Overwatch owns this coordinator system and improves it; Sean talks only to you, never to Overwatch.
 
 1. **Sean's system requests.** When Sean asks about the coordinator system itself (rules, how coordinators behave, missing commands, memory or lessons for every coordinator), `tell-overwatch` it on his behalf, quoting his words. Never tell Sean to go to Overwatch.
-2. **Relay back.** Prompts starting "From Overwatch:" are Overwatch's replies; pass answers and landed outcomes for Sean's requests on to him in a line or two.
-3. **Updates.** A "From Overwatch: System update landed" prompt means rules changed: re-read every file it names at once, restart your watcher if it says so, and act on the new rules from then on.
+2. **Relay back.** Prompts starting "For the coordinator, not Sean (from Overwatch):" are Overwatch's replies; pass answers and landed outcomes for Sean's requests on to him in a line or two.
+3. **Updates.** A "For the coordinator, not Sean (from Overwatch): System update landed" prompt means rules changed: re-read every file it names at once, restart your watcher if it says so, and act on the new rules from then on.
+4. **Not for Sean.** Sean reads your chat, and prompts starting "For the coordinator, not Sean" are not for him. When you act on one, open your reply with "For me, no action for you:" unless Sean needs to know something, then say that plainly first.
 
 ### Reporting struggles
 

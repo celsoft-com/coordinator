@@ -110,7 +110,7 @@ def test_decision_round_trip(site):
     assert request(port, "POST", "/answer", form, cookie=cookie)[0] == 403
     assert request(port, "POST", "/answer", {**form, "csrf": csrf})[0] == 401
     assert request(port, "POST", "/answer", {**form, "csrf": csrf}, cookie=cookie)[0] == 303
-    assert delivered[0][0] == "conv" and delivered[0][1].startswith("From Sean (web) on q1: Create new tables")
+    assert delivered[0][0] == "conv" and delivered[0][1].startswith("For the coordinator, not Sean (Sean's web answer on q1): Create new tables")
 
     cli.cmd_note(argparse.Namespace(effort="conv", id="q1", text=["All", "three", "tables?"]))
     _, _, body = request(port, "GET", "/", cookie=cookie)

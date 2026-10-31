@@ -140,9 +140,12 @@ def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):
     Effort.create("idle", "default")
     sent = []
     monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
-    assert system.tell_coordinator("demo", "landed") == {"told": "From Overwatch: landed"}
+    assert system.tell_coordinator("demo", "landed") == {"told": "For the coordinator, not Sean (from Overwatch): landed"}
     assert system.tell_coordinator("idle", "landed") == "never launched"
-    assert sent == [("w2:p1", "From Overwatch: landed")]
+    assert sent == [("w2:p1", "For the coordinator, not Sean (from Overwatch): landed")]
+    sent.clear()
+    assert system.broadcast("System update landed: x.")["demo"]["told"].startswith("For the coordinator, not Sean (from Overwatch): System update landed")
+    assert sent == [("w2:p1", "For the coordinator, not Sean (from Overwatch): System update landed: x.")]
 
 
 def test_watch_surfaces_agent_question_as_decision(monkeypatch):

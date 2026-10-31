@@ -228,7 +228,7 @@ def _issues(found: list[dict]) -> str:
 def answer(slug: str, pid: str, text: str) -> dict | str:
     effort = Effort(slug)
     effort.add_to_thread(pid, "sean", text)
-    return system.to_coordinator(slug, f"From Sean (web) on {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
+    return system.to_coordinator(slug, f"For the coordinator, not Sean (Sean's web answer on {pid}): {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
 
 
 class Handler(BaseHTTPRequestHandler):

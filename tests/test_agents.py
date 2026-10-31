@@ -51,15 +51,15 @@ def test_send_holds_message_while_question_is_open(monkeypatch, tmp_path):
     from test_screen import DONE, EXPLAINED
 
     state, typed = fake_pane(monkeypatch, tmp_path, [EXPLAINED])
-    result = agents.send("coord-conv", "From Overwatch: System update landed.", hold=0)
+    result = agents.send("coord-conv", "For the coordinator, not Sean (from Overwatch): System update landed.", hold=0)
     assert result["pending"] == 1 and "queued" in result
     assert typed == []
-    agents.send("coord-conv", "From Sean (web) on q1: yes", hold=0)
+    agents.send("coord-conv", "For the coordinator, not Sean (Sean's web answer on q1): yes", hold=0)
     assert agents.flush_all() == {} and typed == []
 
     state["screen"] = DONE
-    assert agents.flush_all() == {"w2D:pD": ["From Overwatch: System update landed.", "From Sean (web) on q1: yes"]}
-    assert typed == [("w2D:pD", "From Overwatch: System update landed."), ("w2D:pD", "From Sean (web) on q1: yes")]
+    assert agents.flush_all() == {"w2D:pD": ["For the coordinator, not Sean (from Overwatch): System update landed.", "For the coordinator, not Sean (Sean's web answer on q1): yes"]}
+    assert typed == [("w2D:pD", "For the coordinator, not Sean (from Overwatch): System update landed."), ("w2D:pD", "For the coordinator, not Sean (Sean's web answer on q1): yes")]
     assert agents.flush_all() == {}
 
 
