@@ -204,3 +204,29 @@ def test_seans_answer_tells_the_agent_to_resolve_on_the_main_checkouts_page(page
     monkeypatch.setattr(agents, "send", lambda pane, text: sent.append(text) or {"sent": True})
     web.answer(HARNESS_TOKEN, "q1", "Adopt")
     assert f"`mise -C {ROOT} run coord -- --harness resolve q1`" in sent[0] and f"`mise -C {ROOT} run coord -- --harness note q1" in sent[0]
+
+
+def test_concurrent_requests_all_get_the_harness_page(tmp_path, monkeypatch):
+    # The Web Page's /state requests run on threads; the first ones to reach a new Harness page must not race each other.
+    import threading
+    from coordinator import effort as effort_mod
+    for attempt in range(30):
+        monkeypatch.setattr(effort_mod, "HARNESS", tmp_path / f"try{attempt}" / "harness")
+        start, errors, seen = threading.Barrier(8), [], []
+
+        def call():
+            start.wait()
+            try:
+                page = Effort.harness()
+                seen.append((page.roster, page.settings["kind"]))
+            except Exception as e:  # noqa: BLE001
+                errors.append(repr(e))
+
+        threads = [threading.Thread(target=call) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == [] and seen == [({}, "harness")] * 8
+        assert [p.name for p in (tmp_path / f"try{attempt}").iterdir()] == ["harness"], "no draft left behind"
+        assert [j["event"] for j in Effort.harness().journal(10)] == ["created"]

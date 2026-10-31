@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -59,10 +60,19 @@ class Effort:
     def harness(cls) -> "Effort":
         effort = cls("harness", HARNESS)
         if not effort.dir.is_dir():
-            effort.dir.mkdir(parents=True)
-            effort.write_json("roster.json", {})
-            effort.write_json("effort.json", {"slug": "harness", "kind": "harness", "created": now(), **DEFAULTS})
-            effort.log("created", kind="harness")
+            # Every /state request reaches here, often at once: the page is built aside and renamed into place in one step,
+            # so a concurrent caller sees either the whole page or none, and the loser of the race just uses the winner's.
+            effort.dir.parent.mkdir(parents=True, exist_ok=True)
+            draft = cls("harness", Path(tempfile.mkdtemp(prefix=".harness-", dir=effort.dir.parent)))
+            draft.write_json("roster.json", {})
+            draft.write_json("effort.json", {"slug": "harness", "kind": "harness", "created": now(), **DEFAULTS})
+            draft.log("created", kind="harness")
+            try:
+                draft.dir.rename(effort.dir)
+            except OSError:
+                shutil.rmtree(draft.dir, ignore_errors=True)
+                if not effort.dir.is_dir():
+                    raise
         return effort
 
     @classmethod
