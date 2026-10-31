@@ -17,6 +17,11 @@ def role(event: dict) -> str:
     return path.read_text().strip() if path.exists() else "dev"
 
 
+def effort_slug(event: dict) -> str:
+    path = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.effort"
+    return os.environ.get("COORD_EFFORT") or (path.read_text().strip() if path.exists() else "")
+
+
 def deny(reason: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
     sys.exit(0)
@@ -35,7 +40,7 @@ def guard(event: dict, who: str) -> None:
         if who == "overwatch":
             deny("Overwatch does not edit files.")
         path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
-        allowed = [ROOT / "tmp" / "efforts" / os.environ["COORD_EFFORT"], ROOT / "archetypes", ROOT / "roles"]
+        allowed = [ROOT / "tmp" / "efforts" / effort_slug(event), ROOT / "archetypes", ROOT / "roles"]
         if not any(path.is_relative_to(a) for a in allowed):
             deny("Coordinators only edit their effort files, archetypes/, and roles/. Repo work belongs to the agents.")
 

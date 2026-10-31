@@ -96,7 +96,8 @@ def main() -> None:
     event = json.load(sys.stdin)
     path = HOOKS / f"{event.get('session_id', 'none')}.role"
     role = path.read_text().strip() if path.exists() else "dev"
-    slug = os.environ.get("COORD_EFFORT")
+    saved = HOOKS / f"{event.get('session_id', 'none')}.effort"
+    slug = os.environ.get("COORD_EFFORT") or (saved.read_text().strip() if saved.exists() else None)
     if role == "coordinator" and not slug or role not in ("coordinator", "overwatch"):
         return
     result = handle(role, slug, event)

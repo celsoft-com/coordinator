@@ -175,3 +175,39 @@ def test_a_message_instead_or_a_denial_means_discuss_not_an_answer(env, monkeypa
     assert context["additionalContext"] == "Sean wants to discuss q2 first: read his message and respond to it. Do not resolve q2; it stays open until the discussion settles."
     assert Effort("conv").pending["q2"]["thread"] == []
     assert run(monkeypatch, capsys, "coordinator", stop()) is None
+
+
+def run_role_hook(tmp_path, session, env_extra=None):
+    import os
+    import shutil
+    import subprocess
+    project = tmp_path / "project"
+    (project / ".claude" / "hooks").mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(__file__).parent.parent / ".claude" / "hooks" / "role", project / ".claude" / "hooks" / "role")
+    subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COORD_", "HERDR_"))}
+    env |= {"CLAUDE_PROJECT_DIR": str(project), "CLAUDE_ENV_FILE": str(tmp_path / "env")} | (env_extra or {})
+    out = subprocess.run([str(project / ".claude" / "hooks" / "role")], input=json.dumps({"session_id": session, "source": "resume"}),
+                         capture_output=True, text=True, env=env, check=True).stdout
+    return project, out
+
+
+def test_a_coordinator_restored_without_its_env_is_still_a_coordinator(tmp_path):
+    efforts = tmp_path / "project" / "tmp" / "efforts" / "conv"
+    efforts.mkdir(parents=True)
+    (efforts / "effort.json").write_text(json.dumps({"slug": "conv", "session_id": "s-coord"}, indent=2))
+    project, out = run_role_hook(tmp_path, "s-coord")
+    hooks = project / "tmp" / "hooks"
+    assert (hooks / "s-coord.role").read_text().strip() == "coordinator" and (hooks / "s-coord.effort").read_text().strip() == "conv"
+    assert "Coordinator for Effort \"conv\"" in out and "export COORD_EFFORT=conv" in (tmp_path / "env").read_text()
+    _, out = run_role_hook(tmp_path, "s-other")
+    assert (hooks / "s-other.role").read_text().strip() == "overwatch" and not (hooks / "s-other.effort").exists()
+
+
+def test_hooks_read_the_effort_saved_by_the_role_hook(env, monkeypatch, capsys):
+    (hook.HOOKS / "s1.effort").write_text("conv\n")
+    (hook.HOOKS / "s1.role").write_text("coordinator\n")
+    monkeypatch.delenv("COORD_EFFORT", raising=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({**stop(), "session_id": "s1"})))
+    hook.main()
+    assert "mise run coord -- watch" in json.loads(capsys.readouterr().out)["reason"]

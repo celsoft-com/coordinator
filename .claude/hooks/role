@@ -10,14 +10,38 @@ input=$(cat)
 mkdir -p "$CLAUDE_PROJECT_DIR/tmp/hooks"
 role_file="$CLAUDE_PROJECT_DIR/tmp/hooks/$session.role"
 
+# Herdr restores panes after a reboot as a bare `claude --resume <id>`, without the env and flags
+# `coord launch` gave it, so a Coordinator is also recognised by the session id its Effort recorded.
+restored=
+if [[ -z "${COORD_EFFORT:-}" && $session != none ]]; then
+  found=$(grep -l "\"session_id\": \"$session\"" "$CLAUDE_PROJECT_DIR"/tmp/efforts/*/effort.json 2>/dev/null | head -1)
+  [[ -n $found ]] && COORD_EFFORT=${found:h:t} restored=1
+fi
+
 if [[ -n "${COORD_EFFORT:-}" ]]; then
   print coordinator > "$role_file"
-  print "You are the coordinator for effort \"$COORD_EFFORT\". Load the \`coordinate\` skill now and follow it."
+  # hook.py and guard.py read the Effort from here when the env lost it; Bash commands get it from CLAUDE_ENV_FILE.
+  print "$COORD_EFFORT" > "${role_file:r}.effort"
+  [[ -n "${CLAUDE_ENV_FILE:-}" ]] && print "export COORD_EFFORT=$COORD_EFFORT" >> "$CLAUDE_ENV_FILE"
+  print "You are the Coordinator for Effort \"$COORD_EFFORT\". Load the \`coordinate\` skill now and follow it."
+  if [[ -n $restored && "${HERDR_ENV:-}" == 1 && -n "${HERDR_PANE_ID:-}" ]]; then
+    [[ -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" "coord:$COORD_EFFORT" &>/dev/null
+    pane=$HERDR_PANE_ID name="coord-$COORD_EFFORT"
+    (
+      for i in {1..60}; do
+        if [[ $(herdr agent get "$pane" 2>/dev/null) =~ '"agent_status":"(idle|done)"' ]]; then
+          herdr agent prompt "$pane" "/remote-control $name"
+          exit 0
+        fi
+        sleep 1
+      done
+    ) &>/dev/null &!
+  fi
   exit 0
 fi
 
 print overwatch > "$role_file"
-print "You are Overwatch. Load the \`overwatch\` skill now and follow it."
+print "You are the Overwatcher. Load the \`overwatch\` skill now and follow it."
 
 if [[ "${HERDR_ENV:-}" != 1 || -z "${HERDR_PANE_ID:-}" ]]; then
   print "Not running inside Herdr, so Remote Control was not enabled and coordinators cannot be started. Tell Sean."
