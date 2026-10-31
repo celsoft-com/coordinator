@@ -68,7 +68,16 @@ def land(worktree: str) -> dict:
         raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
     git(ROOT, "merge", "--ff-only", "-q", branch)
     changed = git(ROOT, "diff", "--name-only", f"{before}..HEAD").splitlines()
-    return {"landed": branch, "into": main, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed, "reload": reload_hints(changed)}
+    return {"landed": branch, "into": main, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed,
+            "reload": reload_hints(changed), **push(ROOT, main)}
+
+
+def push(root: Path, branch: str) -> dict:
+    # Sean's standing order for this repo: every landing goes straight to GitHub, so the record is never behind.
+    proc = subprocess.run(["git", "-C", str(root), "push", "-q", "origin", branch], capture_output=True, text=True)
+    if proc.returncode != 0:
+        return {"push_failed": (proc.stderr or proc.stdout).strip()[-300:]}
+    return {"pushed": git(root, "rev-parse", "--short", f"origin/{branch}")}
 
 
 def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | None:

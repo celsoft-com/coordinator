@@ -174,3 +174,7 @@ def test_coordinate_skill_gives_agents_the_same_terms_as_the_code():
     from pathlib import Path
     skill = (Path(__file__).parent.parent / ".claude" / "skills" / "coordinate" / "SKILL.md").read_text()
     assert agents.TERMS in skill and agents.TERMS in agents.AGENT_RULES
+
+
+def test_repo_agents_are_told_to_ask_before_every_push():
+    assert "Ask Sean before every push" in agents.AGENT_RULES

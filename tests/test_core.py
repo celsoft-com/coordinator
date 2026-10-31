@@ -340,3 +340,20 @@ def test_tell_overwatch_opens_with_coord_to_ow(dirs, monkeypatch, capsys):
     monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
     cli.cmd_tell_overwatch(argparse.Namespace(effort="demo", text=["choose", "lost", "a", "free-text", "answer"]))
     assert sent == [("w1:p1", "COORD>OW: coord-demo: choose lost a free-text answer")]
+
+
+def test_push_sends_main_to_github_and_reports_the_head_or_the_failure(tmp_path):
+    import subprocess
+    from coordinator import system
+
+    def run(*args, cwd=tmp_path):
+        subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+
+    run("git", "init", "-q", "--bare", "remote.git")
+    run("git", "init", "-q", "-b", "main", "live")
+    live = tmp_path / "live"
+    run("git", "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one", cwd=live)
+    assert "push_failed" in system.push(live, "main")
+    run("git", "remote", "add", "origin", str(tmp_path / "remote.git"), cwd=live)
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=live, capture_output=True, text=True).stdout.strip()
+    assert system.push(live, "main") == {"pushed": head}
