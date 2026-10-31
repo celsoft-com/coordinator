@@ -2,6 +2,10 @@
 
 Coordinator: one Claude session per effort, driven from the Claude phone app through Remote Control, that leads repo agents running in Herdr. It answers routine agent prompts itself, escalates to Sean when unsure, and earns autonomy from Sean's answers.
 
+The Glossary below defines every tracked concept; write each one in Title Case, exactly as defined.
+
+@GLOSSARY.md
+
 ## How it fits together
 
 - **Session driven:** Sean runs `claude` here once, inside Herdr, and from then on uses only the Claude app; nothing may wait on input at the terminal.
