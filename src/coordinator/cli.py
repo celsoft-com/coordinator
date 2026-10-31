@@ -221,7 +221,12 @@ def plan_route(args):
             raise SystemExit(f"piece {args.piece} is a repo piece; route it to a Coordinator")
         effort = Effort.overwatch()
         revive(effort, "maintainer")
-        result = agents.send("maintainer", f"Build this piece of Plan {args.slug}, then report ready to land.\n\n{text}")
+        work = Effort.maintenance(args.slug)
+        work.log("routed", plan=args.slug, piece=args.piece, title=piece["title"])
+        result = agents.send("maintainer", (
+            f"Build this piece of Plan {args.slug}, then report ready to land. It belongs to Maintenance Effort {args.slug}: keep its Status Report "
+            f"and Hold current with `mise run coord -- --maintenance {args.slug} report set ...` and `... hold ...`, as roles/maintainer.md says.\n\n{text}"
+        ))
     elif piece["kind"] != "repo":
         raise SystemExit(f"piece {args.piece} is a system piece; route it to the maintainer")
     elif to.startswith("new:"):
@@ -901,6 +906,7 @@ def cmd_save_archetype(args):
 def main():
     p = argparse.ArgumentParser(prog="coord")
     p.add_argument("--effort", help="Effort slug; defaults to COORD_EFFORT")
+    p.add_argument("--maintenance", metavar="SLUG", help="act on a Maintenance Effort (the Maintainer's system work) instead, for report, hold, decide, note, resolve, journal")
     sub = p.add_subparsers(required=True)
 
     def add(name, fn, help):
@@ -1141,6 +1147,8 @@ def main():
     s.add_argument("name")
 
     args = p.parse_args()
+    if getattr(args, "maintenance", None):
+        args.effort = f"maintenance:{args.maintenance}"
     try:
         args.fn(args)
     except (agents.AgentError, herdr.HerdrError, system.LandError) as e:

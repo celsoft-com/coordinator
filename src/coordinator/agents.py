@@ -65,6 +65,30 @@ def transcript(cwd: str, session: str) -> Path:
     return PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", cwd) / f"{session}.jsonl"
 
 
+_STARTED: dict[str, str | None] = {}
+
+
+def session_started(cwd: str | None, session: str | None) -> str | None:
+    # Only the first lines are read, and each answer is kept, so the Web Page can ask on every poll.
+    if not cwd or not session:
+        return None
+    path = transcript(cwd, session)
+    key = str(path)
+    if key not in _STARTED and path.exists():
+        with path.open() as f:
+            for _, line in zip(range(50), f):
+                if '"timestamp"' in line:
+                    _STARTED[key] = json.loads(line).get("timestamp")
+                    break
+    return _STARTED.get(key)
+
+
+def age_since(started: str | None) -> str | None:
+    if not started:
+        return None
+    return age((datetime.now(timezone.utc) - datetime.fromisoformat(started.replace("Z", "+00:00"))).total_seconds())
+
+
 def age(seconds: float) -> str:
     days, rest = divmod(int(seconds), 86400)
     return f"{days}d{rest // 3600}h" if days else f"{rest // 3600}h{rest % 3600 // 60}m"

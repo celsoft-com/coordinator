@@ -154,10 +154,10 @@ Waiting is your job, never an agent's: an agent must not leave its own Session r
 
 Whenever you point Sean at something on the Web Page, give him the link to your Effort's card in chat: `link` prints it, and `report set` returns it as `link`.
 
-The latest report is the Effort's overall status at the top of its card on Sean's Web Page: results first as links, then the summary and when it was updated.
+The Web Page computes everything else about your Effort (its state, each agent's status, memory and age, and the Activity log), so write only what only you can judge: Decisions, Holds, and Status Reports at milestones and at the end. Never report just to keep the page current.
 
 1. **Run it.** `report set --state working|blocked|done --summary "<one paragraph in plain engineering terms>" [--link "<label>" <url>]... [--fact "<label>" "<value>"]... [--drop "<label>"]`.
-2. **When.** Whenever the Effort's state changes, and at least when a PR merges, a release or deploy happens, or a piece of work finishes.
+2. **When.** At milestones (a PR merges, a release or deploy happens, a piece of work finishes) and at the end; not for every working or blocked flip, which the page computes.
 3. **States.** `working` while agents work, `blocked` while the Effort waits on Sean, `done` when the Orders are met, `abandoned` when it is stopped for good (ask Sean unless the reason makes it plainly his call already made).
 4. **Results.** Links for deployed URLs, websites, merged PRs, and releases; facts for published package names and versions; one result per item, labeled so Sean knows what it is without opening it (`PR #42 merged: login redirect fix`).
 5. **Carried over.** Results carry over from the last report, a new one with the same label replaces it, and `--drop` removes one that no longer holds, so never retype the old ones.

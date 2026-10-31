@@ -8,6 +8,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EFFORTS = ROOT / "tmp" / "efforts"
+# A Maintenance Effort is system work the Maintainer builds, one per system Plan; it keeps the same state as an Effort.
+MAINTENANCE = ROOT / "tmp" / "maintenance"
+MAINTENANCE_PREFIX = "maintenance:"
+OVERWATCH = ROOT / "tmp" / "overwatch"
 ARCHETYPES = ROOT / "archetypes"
 CARRIED = ["orders.md", "policy.md", "precedents.jsonl"]
 
@@ -41,7 +45,7 @@ class Effort:
 
     @classmethod
     def overwatch(cls) -> "Effort":
-        effort = cls("overwatch", ROOT / "tmp" / "overwatch")
+        effort = cls("overwatch", OVERWATCH)
         if not effort.dir.is_dir():
             effort.dir.mkdir(parents=True)
             effort.write_json("roster.json", {})
@@ -49,10 +53,32 @@ class Effort:
         return effort
 
     @classmethod
+    def maintenance(cls, slug: str) -> "Effort":
+        effort = cls(slug, MAINTENANCE / slug)
+        if not effort.dir.is_dir():
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
+                raise SystemExit(f"Maintenance Effort {slug!r} must be lowercase letters, digits, and dashes")
+            effort.dir.mkdir(parents=True)
+            effort.write_json("roster.json", {})
+            effort.write_json("effort.json", {"slug": slug, "kind": "maintenance", "created": now(), **DEFAULTS})
+            effort.log("created", kind="maintenance")
+        return effort
+
+    @staticmethod
+    def maintenance_all() -> list[str]:
+        return sorted(p.name for p in MAINTENANCE.iterdir() if p.is_dir()) if MAINTENANCE.is_dir() else []
+
+    @property
+    def is_maintenance(self) -> bool:
+        return self.settings.get("kind") == "maintenance"
+
+    @classmethod
     def current(cls, slug: str | None = None) -> "Effort":
         slug = slug or os.environ.get("COORD_EFFORT")
         if not slug:
             return cls.overwatch()
+        if slug.startswith(MAINTENANCE_PREFIX):
+            return cls.maintenance(slug[len(MAINTENANCE_PREFIX):])
         effort = cls(slug)
         if not effort.dir.is_dir():
             raise SystemExit(f"no Effort named {slug} in {EFFORTS}")

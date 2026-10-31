@@ -250,6 +250,26 @@ def samples(day: str) -> list[dict]:
     return found
 
 
+def latest(max_age_s: int = 120) -> dict | None:
+    # The newest sample, read from the end of today's file so the Web Page never parses a whole day.
+    path = day_file(now())
+    if not path.exists():
+        return None
+    with path.open("rb") as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 65536))
+        tail = f.read().decode(errors="replace").splitlines()
+    for line in reversed(tail):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if "machine" in entry:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(entry["at"])).total_seconds()
+            return entry if age <= max_age_s else None
+    return None
+
+
 def status() -> dict:
     pid = running()
     days = sorted(p.stem for p in HISTORY.glob("*.jsonl")) if HISTORY.is_dir() else []

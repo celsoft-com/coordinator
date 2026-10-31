@@ -14,7 +14,7 @@ _Code_: role `overwatch` in `tmp/hooks/<session>.role`; `Effort.overwatch()`; sk
 _Avoid_: Overwatch session, supervisor
 
 **Maintainer Agent** (short: Maintainer):
-The Repo Agent that makes every change to this repo, working in the `overwatch-maint` worktree for the Overwatch Agent.
+A permanent kind of Coordinator Agent with one role: it makes every change to this repo, in the `overwatch-maint` worktree, for the Overwatch Agent, and keeps each Maintenance Effort current.
 _Code_: roster name `maintainer`, role `maintainer`; `coord maintainer`; brief `roles/maintainer.md`
 _Avoid_: maint agent, dev session
 
@@ -49,6 +49,11 @@ _Avoid_: quality reviewer
 One goal Sean has handed to a Coordinator Agent, with all of its state.
 _Code_: `Effort`; `tmp/efforts/<slug>/`; `coord new`
 _Avoid_: project, job
+
+**Maintenance Effort**:
+System work the Maintainer builds, one per system Plan (for example throttle or web-page); it keeps the same state as an Effort and has its own page in the Web Page's Maintenance section.
+_Code_: `tmp/maintenance/<slug>/`; `Effort.maintenance`; `coord --maintenance <slug> report|hold|decide|note|resolve|journal`; opened by `plan route --to maintainer`
+_Avoid_: system Effort, maintenance task
 
 **Archetype**:
 A committed template that seeds a new Effort's Orders, Policy, Precedents, and Lineup.
@@ -129,7 +134,7 @@ _Code_: `tmp/issues/<repo>.jsonl`; `coord issue`; `issues.py`
 _Avoid_: issue, side finding
 
 **Status Report**:
-A Coordinator Agent's latest account of its Effort: state (working, blocked, done, or abandoned), results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left.
+A Coordinator Agent's (or the Maintainer's) account of an Effort at a milestone: state, results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left. The Web Page computes the live state; reports are for milestones and the end.
 _Code_: `reports.jsonl`; `coord report`
 _Avoid_: report, status update
 
