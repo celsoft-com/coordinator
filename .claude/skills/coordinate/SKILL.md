@@ -110,7 +110,7 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 
 ## Escalating to Sean
 
-**Act on every answer in the same turn.** The moment an AskUserQuestion answer or a WEB>COORD answer comes back, act on it before ending the turn: `tell` or `choose` for the agent, then `resolve <id>`. An agent waiting on an answer you left unresolved sits blocked until stuck lines wake you; a Stop hook blocks ending a turn while a decision holds Sean's answer unresolved and says what to run.
+**Act on every answer in the same turn.** The moment an AskUserQuestion answer or a WEB>COORD answer comes back, act on it before ending the turn: `tell` or `choose` for the agent, then `resolve <id>`. An agent waiting on an answer you left unresolved sits blocked until stuck lines wake you. A hook records each chat answer on its decision the moment AskUserQuestion returns and tells you the exact `resolve` to run; a Stop hook then blocks ending the turn until you `resolve` it, or `note` it when you need more from Sean.
 
 1. **Stand alone.** Every question, in AskUserQuestion, Remote Control, a push, or the web page, names the repo, the agent, and what the agent is working on; for a PR, merge, or push it also says what the change contains and where it goes (branch into what). Sean cannot tell from the background which agent a question is about. Not "q1, cc/platform: it fixed the second problem pages hit." but "platform repo, agent conv-platform, fixing the login redirect pages hit: open a PR from fix-redirect into main with that one fix?"
 2. **Context first.** Before any choices, say in plain words what the thing is: what each commit changes, what each table holds, what each option does to data. Never a bare hash, id, or name; if you do not know, ask the agent first.
@@ -123,7 +123,7 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 9. **Ask and notify.** Also ask in Remote Control (one message: the headline, the ask in a sentence, your draft, the choices, and the id), then send a PushNotification of one line naming the agent. Sean may answer in either place.
 10. **Web answers.** When you are showing the AskUserQuestion for that decision, Sean's web answer is entered into it for you, as if he answered in chat. Otherwise a prompt "WEB>COORD: <id>: ..." is Sean's answer from the page. Act on it, or reply on the page with `note <id> "<message>"` when you need more from him; a decision can go several rounds.
 11. **Keep going.** Handle other events while Sean decides.
-12. **Resolve.** Once settled, `resolve <id>` sends your draft; `resolve <id> --answer "..."` sends Sean's answer instead, or records the outcome when no agent is waiting (add `--agreed` if it matches your draft in substance). This closes it on the page and records any precedent. An answer in chat is recorded on the decision for you, and the page shows it as answered until you resolve it.
+12. **Resolve.** Once settled, `resolve <id>` sends your draft; `resolve <id> --answer "..."` sends Sean's answer instead, or records the outcome when no agent is waiting (add `--agreed` if it matches your draft in substance). This closes it on the page and records any precedent. An answer in chat is recorded on the decision for you, and the page shows it as answered until you resolve it. Decision ids never repeat within an effort.
 
 ## Growing confidence
 

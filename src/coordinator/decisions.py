@@ -2,8 +2,8 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
 
+from coordinator import agents, herdr
 from coordinator.effort import ROOT, Effort
 from coordinator.screen import plain
 
@@ -22,42 +22,52 @@ def answered(pending: dict[str, dict]) -> dict[str, str]:
     return {pid: item["thread"][-1]["text"] for pid, item in pending.items() if item.get("thread") and item["thread"][-1]["from"] == "sean"}
 
 
-def turn_answers(transcript: Path) -> list[tuple[str, list[str], str]]:
-    entries = [json.loads(line) for line in transcript.read_text().splitlines()] if transcript.exists() else []
-    prompts = [i for i, e in enumerate(entries) if e.get("type") == "user" and isinstance(e.get("message", {}).get("content"), str)]
-    found = []
-    for e in entries[prompts[-1] if prompts else 0:]:
-        result = e.get("toolUseResult")
-        if isinstance(result, dict) and isinstance(result.get("answers"), dict):
-            for q in result.get("questions", []):
-                if q["question"] in result["answers"]:
-                    found.append((q["question"], [o["label"] for o in q.get("options", [])], result["answers"][q["question"]]))
-    return found
-
-
-def record_chat_answers(effort: Effort, transcript: Path) -> list[str]:
+def record_chat_answers(effort: Effort, response: dict) -> list[str]:
     recorded = []
-    for question, labels, text in turn_answers(transcript):
-        pending = effort.pending
-        pid = matching(pending, question, labels)
-        if not pid or answered(pending).get(pid) == text:
-            continue
-        effort.add_to_thread(pid, "sean", text)
-        recorded.append(pid)
+    for q in response.get("questions", []):
+        text = response.get("answers", {}).get(q["question"])
+        pid = text and matching(effort.pending, q["question"], [o["label"] for o in q.get("options", [])])
+        if pid and answered(effort.pending).get(pid) != text:
+            effort.add_to_thread(pid, "sean", text)
+            recorded.append(pid)
     return recorded
 
 
+def next_step(effort: Effort, pid: str, text: str) -> str:
+    agent = effort.pending[pid].get("agent")
+    if not agent:
+        return f'Sean answered {pid} in chat: "{text}". Act on it now, in this turn, then run `mise run coord -- resolve {pid} --answer "<the outcome>"`.'
+    try:
+        d = agents.current_dialog(agent)
+    except (agents.AgentError, herdr.HerdrError):
+        d = None
+    run = f'Sean answered {pid} in chat: "{text}". Run now, in this turn, before anything else: '
+    if not d or d["kind"] != "question":
+        return run + f'`mise run coord -- resolve {pid} --answer "<Sean\'s answer, worded for {agent}>"`; it tells {agent}.'
+    match = next((o["label"] for o in d["options"] if plain(o["label"]) == plain(text)), None)
+    if match:
+        return run + f'`mise run coord -- resolve {pid} --answer "{match}"`; it picks that option in {agent}\'s question.'
+    options = "; ".join(f'{o["n"]}. {o["label"]}' for o in d["options"])
+    return run + f'`mise run coord -- resolve {pid} --answer "<the option that means Sean\'s answer>"`; {agent} is asking "{d["question"]}" with options {options}.'
+
+
+def post_tool(effort: Effort, event: dict) -> dict | None:
+    recorded = record_chat_answers(effort, event.get("tool_response") or {})
+    if not recorded:
+        return None
+    text = " ".join(next_step(effort, pid, effort.pending[pid]["thread"][-1]["text"]) for pid in recorded)
+    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}
+
+
 def stop(effort: Effort, event: dict) -> dict | None:
-    record_chat_answers(effort, Path(event.get("transcript_path", "")))
     waiting = answered(effort.pending)
-    # One reminder per stop: a second block in a row would trap a coordinator that has a real reason to wait.
-    if not waiting or event.get("stop_hook_active"):
+    if not waiting:
         return None
     lines = [f'{pid}: Sean answered "{text}".' for pid, text in waiting.items()]
     return {"decision": "block", "reason": (
         "Before ending the turn, act on Sean's answers: " + " ".join(lines)
-        + " For each, tell or choose for the agent, then run `mise run coord -- resolve <id> --answer \"<Sean's answer>\"`;"
-        " or `mise run coord -- note <id> \"<message>\"` if you need more from him."
+        + " For each, run `mise run coord -- resolve <id> --answer \"<answer for the agent>\"`, which delivers it to the agent;"
+        " or `mise run coord -- note <id> \"<message>\"` if you need more from Sean first."
     )}
 
 
@@ -67,7 +77,8 @@ def main() -> None:
     slug = os.environ.get("COORD_EFFORT")
     if not slug or not role.exists() or role.read_text().strip() != "coordinator":
         return
-    if result := stop(Effort(slug), event):
+    hook = post_tool if event.get("hook_event_name") == "PostToolUse" else stop
+    if result := hook(Effort(slug), event):
         print(json.dumps(result))
 
 

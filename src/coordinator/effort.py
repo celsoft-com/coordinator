@@ -147,7 +147,9 @@ class Effort:
 
     def add_pending(self, **item) -> str:
         pending = self.pending
-        pid = f"q{max((int(k[1:]) for k in pending), default=0) + 1}"
+        # Ids never repeat within an effort, since chat questions name their decision by id.
+        used = [*pending, *(r["id"] for r in self.resolved(10**6))]
+        pid = f"q{max((int(k[1:]) for k in used), default=0) + 1}"
         pending[pid] = {"at": now(), **item}
         self.write_json("pending.json", pending)
         self.log("escalated", id=pid, **item)
