@@ -245,6 +245,11 @@ Fast-forwarding the live main checkout to the Maintainer Agent's tested branch, 
 _Code_: `coord land`; `system.land`, `system.rollout`
 _Avoid_: deploy, merge
 
+**Tool Contract**:
+The committed list of tools and secrets the Overwatch Agent needs; while any is missing it may not work, and the Guard refuses its every tool call until a recheck finds them all. Nothing is installed for it.
+_Code_: `tools.toml` (`[[tool]]`, `[[secret]]`); `contract.py`; `guard.py contract`; `coord contract`
+_Avoid_: prerequisites, dependency check
+
 **Install Manifest**:
 The one file saying where every item this repo owns goes and how (its method and any reload), applied on every Landing; what it placed is recorded so drift is reported and dropped items are uninstalled.
 _Code_: `install.toml`; `install.py`; `coord install`; `tmp/install/record.json`

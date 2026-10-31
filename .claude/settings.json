@@ -13,6 +13,15 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py contract"
+          }
+        ]
+      },
+      {
         "matcher": "Bash|Edit|Write|NotebookEdit|Artifact|Skill",
         "hooks": [
           {

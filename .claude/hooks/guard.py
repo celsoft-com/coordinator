@@ -82,6 +82,32 @@ def guard(event: dict, who: str) -> None:
             deny("Coordinators only edit their effort files, archetypes/, and roles/. Repo work belongs to the agents.")
 
 
+def contract_rules():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    try:
+        from coordinator import contract as tools
+    except ImportError as e:
+        # Failing open would let the Overwatcher work unchecked, so a Guard that cannot read the contract refuses instead.
+        deny(f"The Tool Contract cannot be checked ({e}); python3 on PATH must be 3.11 or newer. Nothing works until it is.")
+    return tools
+
+
+def contract(event: dict, who: str) -> None:
+    # PreToolUse: the Tool Contract binds only the Overwatcher, which may not work while anything in tools.toml is missing.
+    if who == "overwatch" and (why := contract_rules().gate(ROOT, contract_state(event))):
+        deny(why)
+
+
+def contract_start(event: dict, who: str) -> None:
+    # SessionStart (from the role hook): always recheck, and tell the Overwatcher what is missing.
+    if who == "overwatch" and (why := contract_rules().check(ROOT, contract_state(event))):
+        print(why)
+
+
+def contract_state(event: dict) -> Path:
+    return ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.contract.json"
+
+
 def remind(event: dict, who: str) -> None:
     state = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.count"
     state.parent.mkdir(parents=True, exist_ok=True)
@@ -95,4 +121,4 @@ if __name__ == "__main__":
     event = json.load(sys.stdin)
     who = role(event)
     if who != "dev":
-        {"pretool": guard, "remind": remind}[sys.argv[1]](event, who)
+        {"pretool": guard, "remind": remind, "contract": contract, "contract-start": contract_start}[sys.argv[1]](event, who)

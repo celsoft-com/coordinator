@@ -1,0 +1,37 @@
+# The Tool Contract: everything the Overwatcher needs before it may work. When its Session starts or
+# resumes, each entry is checked; while any is missing the Guard refuses every tool call it makes,
+# rechecking on each attempt, so it resumes on its own once they are in place. Nothing is ever installed.
+# An entry added here is enforced the same way with no code change.
+#
+# [[tool]]    name, and check: a shell command run from this repo's root that exits 0 when the tool works.
+# [[secret]]  name, and file: the secrets file (relative to this repo's root) that must hold a non-empty
+#             NAME=value line. Only that test is made; the value is never read out or printed.
+
+[[tool]]
+name = "mise"
+check = "mise --version"
+
+[[tool]]
+name = "herdr"
+check = "herdr --version"
+
+[[tool]]
+name = "claude"
+check = "claude --version"
+
+[[tool]]
+name = "git"
+check = "git --version"
+
+[[tool]]
+name = "gh"
+check = "gh --version"
+
+[[tool]]
+name = "tailscale"
+check = "tailscale version"
+
+[[secret]]
+name = "OPENROUTER_API_KEY"
+file = ".env.secrets"
+note = "Sourced by mise-tasks/coord for Jev (the Decision Gate and summaries); declared in secrets.tmpl."

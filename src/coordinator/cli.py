@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, contract, gate, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -633,6 +633,14 @@ def cmd_land(args):
     out(result)
 
 
+def cmd_contract(args):
+    # The same check the Guard makes for the Overwatcher, by hand; a secret is reported set or missing, never shown.
+    gaps = contract.missing(ROOT)
+    out({"met": not gaps, "missing": [{"kind": r["kind"], "name": r["name"], **({"check": r["check"]} if r["kind"] == "tool" else {"file": str(ROOT / r["file"])})} for r in gaps]})
+    if gaps:
+        raise SystemExit(1)
+
+
 def cmd_install(args):
     # In-place items run from wherever the install points them, so only the main checkout may install for real.
     if not args.check and system.git(ROOT, "rev-parse", "--git-dir") != system.git(ROOT, "rev-parse", "--git-common-dir"):
@@ -1206,6 +1214,8 @@ def main():
 
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
+
+    add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool and secret the Overwatcher needs; exits 1 if any is missing")
 
     s = add("install", cmd_install, "Overwatcher: apply install.toml from the main checkout (land runs it); --check only reports")
     s.add_argument("--check", action="store_true", help="report what would change and any drift; write nothing")
