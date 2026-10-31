@@ -214,17 +214,22 @@ def test_overwatch_restart_skips_seen_coordinator_states(dirs, monkeypatch, caps
     monkeypatch.setattr(watch, "coordinator_snapshot", lambda: (dict(states), {"conv": "s/coordinator"}))
     monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
 
-    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set(), set())
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set())
     assert capsys.readouterr().out.splitlines() == [
         'effort=conv space=s/coordinator coordinator=running was=new',
         "effort=ops coordinator=blocked was=new",
     ]
-    before = watch.seen(own, "coordinators")
-    watch.overwatch_step(own, before, {}, {s for s, v in before.items() if v == "blocked"}, set())
-    assert capsys.readouterr().out.splitlines() == ["effort=ops coordinator=blocked was=blocked carried=yes"]
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set())
+    assert capsys.readouterr().out == ""
+    states.update(conv="blocked", ops="running")
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set())
+    assert capsys.readouterr().out == ""
     states["conv"] = "stopped"
-    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set(), set())
-    assert capsys.readouterr().out.splitlines() == ['effort=conv space=s/coordinator coordinator=stopped was=running']
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set())
+    assert capsys.readouterr().out.splitlines() == ['effort=conv space=s/coordinator coordinator=stopped was=blocked']
+    states["conv"] = "running"
+    watch.overwatch_step(own, watch.seen(own, "coordinators"), {}, set())
+    assert capsys.readouterr().out.splitlines() == ['effort=conv space=s/coordinator coordinator=running was=stopped']
 
 
 def test_stuck_due_reemits_at_growing_intervals():
@@ -281,10 +286,10 @@ def test_overwatch_reemits_stuck_coordinator(dirs, monkeypatch, capsys):
     monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
     monkeypatch.setattr(agents, "brief", lambda pane, limit, context: {"agent": pane, "status": "blocked", "said": "Waiting on   you"})
 
-    before = watch.overwatch_step(own, {}, {}, set(), set())[0]
+    before = watch.overwatch_step(own, {}, {}, set())[0]
     capsys.readouterr()
     clock["now"] = 400
-    watch.overwatch_step(own, before, {}, set(), set())
+    watch.overwatch_step(own, before, {}, set())
     assert capsys.readouterr().out.strip() == 'effort=conv coordinator=blocked need=unknown said="Waiting on you" stuck=6'
 
 
@@ -306,12 +311,12 @@ def test_overwatch_waits_on_sean_instead_of_stuck(dirs, monkeypatch, capsys):
     monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
     monkeypatch.setattr(agents, "brief", lambda pane, limit, context: screens[pane])
 
-    before = watch.overwatch_step(own, {}, {}, set(), set())[0]
+    before = watch.overwatch_step(own, {}, {}, set())[0]
     capsys.readouterr()
     printed = []
     for minute in range(1, 70):
         clock["now"] = minute * 60
-        watch.overwatch_step(own, before, {}, set(), set())
+        watch.overwatch_step(own, before, {}, set())
         printed += capsys.readouterr().out.splitlines()
     assert [line for line in printed if "effort=conv" in line] == [
         'effort=conv coordinator=blocked waiting=sean minutes=30 need=question q="Open the PR?" options="1. Yes | 2. No"'

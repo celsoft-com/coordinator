@@ -14,7 +14,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 
 ## Start up
 
-1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool. It prints coordinator start/stop/block lines and your own agents' events, and auto-approves their permission prompts. Restart it if it dies.
+1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool. It prints coordinator start, stop, stuck, and waiting=sean lines and your own agents' events, and auto-approves their permission prompts. Restart it if it dies.
 2. **Web page.** Run `web start`: it starts Sean's page as its own long-lived process (tailnet only, through `tailscale serve` on port 8443) and does nothing if it is already up, so run it at every start up. Never run the server itself under Monitor, which kills its command within 30 minutes.
 3. **Web events.** Start `mise run coord -- web follow` under the Monitor tool. It only prints the server's lines (pairings, failed codes, Sean's web answers, `web=down`); answers already go to their coordinator. Re-arm it whenever Monitor ends it; that never touches the server. On `web=down`, run `web start`.
 4. **Survey.** `efforts`, then `checkin coord-<slug>` for each running coordinator, and `status` for your own roster.
@@ -33,7 +33,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 2. **Take over.** When Sean has been working in sessions directly and wants a coordinator to run them: `discover`, then ask Sean which belong to the effort with AskUserQuestion (multiSelect, one option per candidate labeled by space name), never as a prose question, then `new <slug> --adopt <pane> <pane>... [--brief "<Sean's words>"]`. The coordinator attaches those sessions in place and drafts its orders from their check-ins.
 3. **Resume.** `launch <slug>` resumes a stopped one in a new tab.
 4. **Status.** On request, `checkin coord-<slug>` each running coordinator; one line per effort.
-5. **Events.** On `coordinator=stopped` or `blocked`, tell Sean in one line with a PushNotification; offer `launch` for a stopped one. After a watcher restart only real changes print; a coordinator still blocked from before repeats once with `carried=yes`.
+5. **Events.** Coordinator lines print only when one starts (`coordinator=running` or `blocked` with `was=new` or `was=stopped`) or stops (`coordinator=stopped`); blocked and running flip whenever Sean answers a coordinator, so they never print. On `coordinator=stopped`, tell Sean in one line with a PushNotification and offer `launch`. Your maintainer's events print as before.
 6. **Stuck.** A `stuck=MINUTES` line, for a coordinator or your maintainer, means it has sat blocked that long; it repeats at growing intervals with what its screen shows. Always act: answer its dialog with `choose`, or find out why your earlier answer did not take. A coordinator blocked on its own question to Sean is waiting, not stuck: it gets no `stuck` lines, only one `waiting=sean minutes=30` line with the question, which you pass to Sean in a line if he has not answered.
 7. **Confirm it moved.** After every `choose` or `approve` that answers a coordinator or the maintainer, read `after` in the output: a `status` means it is working again, `next` is another question or a review screen to answer (one `choose` per question, then `choose <agent> "Submit answers"`), and `stuck: true` means it did not move.
 

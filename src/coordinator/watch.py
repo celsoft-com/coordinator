@@ -167,20 +167,21 @@ def coordinator_snapshot() -> tuple[dict[str, str], dict[str, str]]:
     return states, spaces
 
 
-def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dict[str, str], carried: set[str]) -> list[str]:
+def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dict[str, str]) -> list[str]:
+    # Running and blocked flip whenever Sean answers a coordinator's question, so only starts and stops print; stuck lines cover the rest.
     lines = []
     for slug, state in after.items():
-        again = slug in carried and state == "blocked" == before.get(slug)
-        if state != before.get(slug) or again:
+        prev = before.get(slug, "new")
+        if prev == "new" or (state != prev and "stopped" in (state, prev)):
             space = {"space": spaces[slug]} if slug in spaces else {}
-            lines.append(fmt(effort=slug, **space, coordinator=state, was=before.get(slug, "new"), **({"carried": "yes"} if again else {})))
+            lines.append(fmt(effort=slug, **space, coordinator=state, was=prev))
     return lines
 
 
-def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], carried: set[str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
+def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
     after, spaces = coordinator_snapshot()
     roster_after = roster_step(own, roster_before, roster_carried)
-    for line in coordinator_lines(before, after, spaces, carried) + coordinator_stuck_lines(own, after, spaces):
+    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces):
         print(line, flush=True)
     remember(own, "coordinators", after)
     return after, roster_after
@@ -189,12 +190,11 @@ def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str,
 def run_overwatch(interval: float) -> None:
     own = Effort.overwatch()
     before = seen(own, "coordinators")
-    carried = {slug for slug, s in before.items() if s == "blocked"}
     roster_before, roster_carried = resume(own)
     while True:
         try:
-            before, roster_before = overwatch_step(own, before, roster_before, carried, roster_carried)
-            carried, roster_carried = set(), set()
+            before, roster_before = overwatch_step(own, before, roster_before, roster_carried)
+            roster_carried = set()
         except (herdr.HerdrError, agents.AgentError) as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
