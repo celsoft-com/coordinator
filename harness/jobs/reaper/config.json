@@ -1,0 +1,7 @@
+{
+  "idle_minutes": 60,
+  "poll_seconds": 60,
+  "protect_dirs": [
+    "~/Development/repos/seanodell/coordinator/tmp/keep"
+  ]
+}

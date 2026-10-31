@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Exit Claude sessions in Herdr panes that have sat idle at the prompt too long.
+
+Usage: claude-reaper [--once] [--dry-run]
+
+A reaped pane is left at its shell with the `claude --resume <id>` line on screen.
+Config, all optional, in $CLAUDE_REAPER_CONFIG (the coordinator repo's harness/jobs/reaper/config.json):
+  idle_minutes   default 60
+  poll_seconds   default 60
+  protect_dirs   directories of <session-id>.role files; those sessions are never reaped
+State, lock, and log live in ~/.local/state/claude-reaper/.
+"""
+
+import fcntl
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("CLAUDE_REAPER_CONFIG", f"{HOME}/.config/claude-reaper/config.json")
+STATE_DIR = os.environ.get("CLAUDE_REAPER_STATE", f"{HOME}/.local/state/claude-reaper")
+PROTECT_ENV = ("COORD_EFFORT=", "COORD_ROLE=")
+BACKGROUND = re.compile(r"\b\d+\s+(background\s+tasks?|shells?|monitors?|bash)\b", re.I)
+AT_PROMPT = ("idle", "done")
+
+
+def log(message):
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
+    with open(f"{STATE_DIR}/log", "a") as f:
+        f.write(f"{stamp} {message}\n")
+
+
+def herdr(*args):
+    proc = subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=30)
+    if proc.returncode:
+        raise RuntimeError(f"herdr {' '.join(args)}: {proc.stderr.strip()}")
+    return json.loads(proc.stdout)["result"] if proc.stdout.strip().startswith("{") else proc.stdout
+
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def transcript_mtime(session):
+    paths = glob.glob(f"{HOME}/.claude/projects/*/{session}.jsonl")
+    return max((os.path.getmtime(p) for p in paths), default=None)
+
+
+def claude_pid(pane):
+    info = herdr("pane", "process-info", "--pane", pane)["process_info"]
+    procs = [p for p in info.get("foreground_processes", []) if p.get("argv0") == "claude" or "claude" in p.get("cmdline", "").split()[:1]]
+    return procs[0]["pid"] if procs else None
+
+
+def env_protected(pid):
+    out = subprocess.run(["ps", "eww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return any(f" {key}" in out for key in PROTECT_ENV)
+
+
+def has_children(pid):
+    return bool(subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.strip())
+
+
+def footer(screen):
+    lines = screen.rstrip().splitlines()
+    rules = [i for i, line in enumerate(lines) if line.lstrip().startswith("─")]
+    return "\n".join(lines[rules[-1] + 1:]) if rules else screen
+
+
+def at_shell(pane):
+    info = herdr("pane", "process-info", "--pane", pane)["process_info"]
+    return info.get("shell_pid") is not None and info.get("shell_pid") == info.get("foreground_process_group_id")
+
+
+def why_kept(agent, session, protect_dirs):
+    if agent["agent_status"] not in AT_PROMPT:
+        return agent["agent_status"]
+    if any(os.path.exists(f"{d}/{session}.role") for d in protect_dirs):
+        return "role"
+    pid = claude_pid(agent["pane_id"])
+    if pid is None:
+        return "no-claude-process"
+    if env_protected(pid):
+        return "coord-env"
+    if has_children(pid):
+        return "child-processes"
+    if BACKGROUND.search(footer(herdr("agent", "read", agent["pane_id"], "--source", "visible"))):
+        return "background-tasks"
+    return None
+
+
+def reap(agent, session, dry_run):
+    pane = agent["pane_id"]
+    if dry_run:
+        log(f"would reap {pane} {session}")
+        return
+    herdr("agent", "prompt", pane, "/exit")
+    deadline = time.monotonic() + 30
+    while not at_shell(pane):
+        if time.monotonic() > deadline:
+            log(f"reap {pane} {session}: claude did not exit within 30s")
+            return
+        time.sleep(1)
+    screen = herdr("pane", "read", pane, "--source", "recent", "--lines", "20")
+    if f"--resume {session}" not in screen:
+        herdr("pane", "run", pane, f"echo 'Resume this session with: claude --resume {session}'")
+    log(f"reaped {pane} {session} cwd={agent.get('cwd')}")
+
+
+def poll(config, state, dry_run):
+    now = time.time()
+    idle_after = config.get("idle_minutes", 60) * 60
+    protect_dirs = [os.path.expanduser(d) for d in config.get("protect_dirs", [])]
+    seen = {}
+    for agent in herdr("agent", "list")["agents"]:
+        session = (agent.get("agent_session") or {}).get("value")
+        if agent.get("agent") != "claude" or not session:
+            continue
+        pane = agent["pane_id"]
+        key = f"{pane} {session}"
+        prev = state.get(key)
+        if agent["agent_status"] not in AT_PROMPT:
+            since = now
+        elif prev is None:
+            since = 0
+        else:
+            since = prev["since"] if prev["seq"] == agent.get("state_change_seq") else now
+        seen[key] = {"seq": agent.get("state_change_seq"), "since": since}
+        last = max(since, transcript_mtime(session) or 0)
+        if now - last < idle_after:
+            continue
+        try:
+            reason = why_kept(agent, session, protect_dirs)
+            if reason:
+                if dry_run:
+                    log(f"keep {key}: {reason}")
+                continue
+            fresh = herdr("agent", "get", pane)["agent"]
+            if fresh.get("state_change_seq") != agent.get("state_change_seq"):
+                continue
+            reap(agent, session, dry_run)
+        except (RuntimeError, subprocess.SubprocessError) as e:
+            log(f"skip {key}: {e}")
+    return seen
+
+
+def main():
+    once, dry_run = "--once" in sys.argv, "--dry-run" in sys.argv
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lock = open(f"{STATE_DIR}/pid", "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"claude-reaper already running (pid {open(f'{STATE_DIR}/pid').read().strip()})")
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"{os.getpid()}\n")
+    lock.flush()
+    os.nice(10)
+    log(f"started pid {os.getpid()}{' dry-run' if dry_run else ''}")
+    state_path = f"{STATE_DIR}/state.json"
+    while True:
+        config = load(CONFIG, {})
+        try:
+            state = poll(config, load(state_path, {}), dry_run)
+            with open(state_path, "w") as f:
+                json.dump(state, f)
+        except (RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as e:
+            log(f"poll failed: {e}")
+        if once:
+            return
+        time.sleep(config.get("poll_seconds", 60))
+
+
+if __name__ == "__main__":
+    main()
