@@ -53,7 +53,7 @@ The Glossary below defines every tracked concept; write each one in Title Case, 
 - **Design:** design and change code following the `codebase-design` skill, installed from
   the coordinator repo's `harness/skills`.
 - **Commits:** commit each finished change as you go, without asking.
-- **Pushing, standing order from Sean:** "no need to prompt for either, it's our record, just commit and push as you go." This overrides the `git-workflow` skill's ask-before-push rule for this system's own work only: `coord land` pushes main to GitHub right after it fast-forwards and reports the pushed head (`system.push`); the Maintainer and any other system Agent commit and push system work in common-skills and dotfiles as soon as it is done, without asking (fast-forward main and push there, or the `chezmoi` sync for dotfiles). Repo, Review, and Quality Agents working on Sean's other projects still ask before every push.
+- **Pushing, standing order from Sean:** "no need to prompt for either, it's our record, just commit and push as you go." This overrides the `git-workflow` skill's ask-before-push rule for this system's own work only: `coord land` pushes main to GitHub right after it fast-forwards and reports the pushed head (`system.push`); the Maintainer and any other system Agent commit and push system work in common-skills and dotfiles as soon as it is done, without asking (fast-forward main and push there). Repo, Review, and Quality Agents working on Sean's other projects still ask before every push.
 - **Tools:** pin every tool version in this project's `mise.toml` and run tools through
   mise, following the `mise-usage` skill. Install nothing globally (`brew`,
   `npm -g`, `pip --user`, `uv tool`, `go install`) unless mise cannot provide the tool, and

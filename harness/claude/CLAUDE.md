@@ -32,15 +32,6 @@ The user is Sean O'Dell, software engineer, working primarily in Python and Type
 - Never skip hooks, never amend published commits, never force-push main.
 - Stage specific files, not `git add -A` or `git add .`.
 
-## Dotfiles (chezmoi)
-
-- **Trigger:** "sync chezmoi" / "update chezmoi" means: read the **`chezmoi`**
-  skill and follow it. It owns the whole workflow: `chezmoi-sync` as the single entry
-  point, the staged-diff and approval flow, the `PULL_NEEDED`/`PUSH_NEEDED`/`APPLY_NEEDED`
-  signals, adopting new files, and worktrees.
-- **Do not restate those rules here.** They are in a skill precisely so every repo can see
-  them; a copy in this file would drift.
-
 ## Secrets
 
 - Follow the secrets skill before touching any secret, credential, or .env file.
@@ -55,4 +46,4 @@ The user is Sean O'Dell, software engineer, working primarily in Python and Type
 
 - Bias toward acting without clarifying questions. Make a reasonable call and proceed; the user will redirect if needed.
 - Only pause when the decision is genuinely the user's to make (destructive action, external visibility, ambiguous scope).
-- **Use the AskUserQuestion tool for approval gates, not chat prose.** Any time the ask is "approve this exact thing (commit message, plan, choice) before I proceed," it must render as an actual prompt (AskUserQuestion), not a sentence ending in a question mark. This applies everywhere, not just chezmoi.
+- **Use the AskUserQuestion tool for approval gates, not chat prose.** Any time the ask is "approve this exact thing (commit message, plan, choice) before I proceed," it must render as an actual prompt (AskUserQuestion), not a sentence ending in a question mark. This applies everywhere.

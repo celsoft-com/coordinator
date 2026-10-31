@@ -67,5 +67,4 @@ Run this skill's `scripts/doctor`. It is read-only and prints one fact per line:
 
 This skill never appends to `~/.zshrc`. It installs the `10-homebrew` fragment via
 `shell-config`, which numbers it before `30-mise` so tool activation sees brew on
-`PATH`. Read that skill for the contract; the `ADOPT:` line it prints is handled by
-`chezmoi`.
+`PATH`. Read that skill for the contract; the `ADOPT:` line it prints is informational.

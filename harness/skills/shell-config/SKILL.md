@@ -94,12 +94,10 @@ The one obligation is to **announce** it. `install` prints:
 ADOPT: /Users/you/.config/zsh/rc.d/10-homebrew.zsh
 ```
 
-An `ADOPT:` line means a file was created or changed at a contract path. If the user has a
-dotfile manager, hand those paths to the **`chezmoi`** skill, which owns every
-chezmoi decision and offers to bring them under management. If they have no manager, the
-line is informational and nothing further happens.
+An `ADOPT:` line means a file was created or changed at a contract path. It is
+informational: nothing further happens.
 
-Do not add manager detection to a writer skill. That knowledge lives in exactly one place.
+Do not add dotfile-manager detection to a writer skill.
 
 ## Why not just edit ~/.zshrc
 

@@ -315,11 +315,12 @@ def test_dropping_the_global_claude_md_removes_it(repo):
     assert not install.expand(GLOBAL_MD).exists()
 
 
-def test_the_global_claude_md_points_at_the_repo_and_the_installed_skills():
+def test_the_global_claude_md_points_at_the_repo_and_the_installed_skills_and_not_chezmoi():
     text = (ROOT / "harness/claude/CLAUDE.md").read_text()
     assert "@RTK.md" not in text and "toolkit:" not in text and "chezmoi edit" not in text and "~/.claude/STYLE.md" not in text
     assert "`{{repo}}/harness/claude/STYLE.md`" in text and "`{{repo}}/harness/claude/CLAUDE.md`" in text
-    assert "**`chezmoi`**" in text and "the secrets skill" in text
+    assert "the secrets skill" in text
+    assert "## Dotfiles (chezmoi)" not in text and "not just chezmoi" not in text
 
 
 def test_nothing_installed_from_harness_claude_uses_a_dash():
@@ -436,3 +437,10 @@ def test_a_skill_replacing_its_own_destination_keeps_its_link(repo):
     assert Path(os.readlink(old)) == repo.root / "harness/skills/grilling"
     second = install.run(root=repo.root)
     assert "retired" not in second and old.is_symlink()
+
+
+def test_the_chezmoi_skill_is_gone_and_nothing_hands_it_work():
+    assert not (ROOT / "harness/skills/chezmoi").exists()
+    assert all(item["name"] != "skill-chezmoi" for item in install.manifest(ROOT))
+    for name in ("shell-config", "homebrew"):
+        assert "`chezmoi`" not in (ROOT / "harness/skills" / name / "SKILL.md").read_text()

@@ -108,13 +108,6 @@ destination = "~/.claude/skills/atlassian-mcp"
 replaces = ["~/.claude/skills/seanodell-atlassian-mcp", "~/.agents/skills/seanodell-atlassian-mcp", "~/.agents/.skill-lock.json#skills.seanodell-atlassian-mcp"]
 
 [[item]]
-name = "skill-chezmoi"
-method = "symlink"
-source = "harness/skills/chezmoi"
-destination = "~/.claude/skills/chezmoi"
-replaces = ["~/.claude/skills/seanodell-chezmoi", "~/.agents/skills/seanodell-chezmoi", "~/.agents/.skill-lock.json#skills.seanodell-chezmoi"]
-
-[[item]]
 name = "skill-code-quality"
 method = "symlink"
 source = "harness/skills/code-quality"
