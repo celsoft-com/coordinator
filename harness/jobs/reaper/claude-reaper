@@ -4,10 +4,11 @@
 Usage: claude-reaper [--once] [--dry-run]
 
 A reaped pane is left at its shell with the `claude --resume <id>` line on screen.
-Config, all optional, in $CLAUDE_REAPER_CONFIG (the coordinator repo's harness/jobs/reaper/config.json):
+Config, all optional, in $CLAUDE_REAPER_CONFIG, else config.json beside this script:
   idle_minutes   default 60
   poll_seconds   default 60
-  protect_dirs   directories of <session-id>.role files; those sessions are never reaped
+  protect_dirs   directories of <session-id>.role files; those sessions are never reaped.
+                 A relative one is relative to the config file's directory.
 State, lock, and log live in ~/.local/state/claude-reaper/.
 """
 
@@ -21,7 +22,7 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
-CONFIG = os.environ.get("CLAUDE_REAPER_CONFIG", f"{HOME}/.config/claude-reaper/config.json")
+CONFIG = os.environ.get("CLAUDE_REAPER_CONFIG", os.path.join(os.path.dirname(os.path.realpath(__file__)), "config.json"))
 STATE_DIR = os.environ.get("CLAUDE_REAPER_STATE", f"{HOME}/.local/state/claude-reaper")
 PROTECT_ENV = ("COORD_EFFORT=", "COORD_ROLE=")
 BACKGROUND = re.compile(r"\b\d+\s+(background\s+tasks?|shells?|monitors?|bash)\b", re.I)
@@ -80,6 +81,11 @@ def at_shell(pane):
     return info.get("shell_pid") is not None and info.get("shell_pid") == info.get("foreground_process_group_id")
 
 
+def protected(config):
+    base = os.path.dirname(os.path.abspath(CONFIG))
+    return [os.path.normpath(os.path.join(base, os.path.expanduser(d))) for d in config.get("protect_dirs", [])]
+
+
 def why_kept(agent, session, protect_dirs):
     if agent["agent_status"] not in AT_PROMPT:
         return agent["agent_status"]
@@ -118,7 +124,7 @@ def reap(agent, session, dry_run):
 def poll(config, state, dry_run):
     now = time.time()
     idle_after = config.get("idle_minutes", 60) * 60
-    protect_dirs = [os.path.expanduser(d) for d in config.get("protect_dirs", [])]
+    protect_dirs = protected(config)
     seen = {}
     for agent in herdr("agent", "list")["agents"]:
         session = (agent.get("agent_session") or {}).get("value")

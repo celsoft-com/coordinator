@@ -114,10 +114,22 @@ def test_a_failed_launchctl_load_is_reported_not_raised(repo, monkeypatch):
     assert result["errors"] == [f"{n}: launchctl bootstrap: Input/output error" for n in ("reaper", "throttle")]
 
 
-def test_the_reaper_protects_this_repos_keep_dir():
-    import json
-    config = json.loads((ROOT / "harness/jobs/reaper/config.json").read_text())
-    assert config["protect_dirs"] == ["~/Development/repos/seanodell/coordinator/tmp/keep"]
+def load_reaper(monkeypatch):
+    import importlib.machinery
+    import importlib.util
+    monkeypatch.delenv("CLAUDE_REAPER_CONFIG", raising=False)
+    loader = importlib.machinery.SourceFileLoader("claude_reaper", str(ROOT / "harness/jobs/reaper/claude-reaper"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("claude_reaper", loader))
+    loader.exec_module(module)
+    return module
+
+
+def test_the_reaper_reads_its_config_beside_it_and_protects_this_repos_keep_dir(monkeypatch):
+    reaper = load_reaper(monkeypatch)
+    assert Path(reaper.CONFIG) == ROOT / "harness/jobs/reaper/config.json"
+    config = json.loads(Path(reaper.CONFIG).read_text())
+    assert reaper.protected(config) == [str(ROOT / "tmp/keep")]
+    assert reaper.protected({"protect_dirs": ["/abs/keep"]}) == ["/abs/keep"]
 
 
 def test_land_installs_in_a_fresh_process_from_the_main_checkout(monkeypatch, tmp_path):
