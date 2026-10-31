@@ -71,6 +71,34 @@ def post_tool(effort: Effort, event: dict) -> dict | None:
     return {"hookSpecificOutput": {"hookEventName": event.get("hook_event_name", "PostToolUse"), "additionalContext": " ".join(lines)}}
 
 
+def pre_tool(effort: Effort, event: dict) -> dict | None:
+    """Every question a Coordinator asks Sean in chat becomes a Decision, so it shows in Waiting on you and can be answered from the page."""
+    tool_input = dict(event.get("tool_input") or {})
+    questions, changed = [], False
+    for q in tool_input.get("questions", []):
+        labels = [o.get("label", "") for o in q.get("options", [])]
+        if re.search(r"\bq\d+\b", q.get("question", "")) and not matching(effort.pending, q.get("question", ""), []):
+            # It names a Decision by id already (the usual way); leave the question as the Coordinator wrote it.
+            questions.append(q)
+            continue
+        pid = matching(effort.pending, q.get("question", ""), labels)
+        if pid:
+            item = effort.pending[pid]
+            if item.get("asked_in_chat") and (item.get("context") != q["question"] or item.get("choices") != labels):
+                pending = effort.pending
+                pending[pid] = {**item, "context": q["question"], "choices": labels}
+                effort.write_json("pending.json", pending)
+        else:
+            pid = effort.add_pending(about=" ".join(q.get("question", "").split())[:80], context=q.get("question", ""), choices=labels, thread=[], asked_in_chat=True)
+        if not re.search(rf"\b{pid}\b", q.get("question", "")):
+            # The id goes into the question itself, so the answer that comes back is matched to this Decision.
+            q, changed = {**q, "question": f"{pid} · {q['question']}"}, True
+        questions.append(q)
+    if not changed:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": {**tool_input, "questions": questions}}}
+
+
 def unresolved(effort: Effort) -> str | None:
     waiting = answered(effort.pending)
     if not waiting:

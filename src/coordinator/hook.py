@@ -63,7 +63,7 @@ def before_question(session: str) -> dict | None:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": (
         "Sean is not here and was not notified, so this question would hold you and the agent until he happens to look. "
-        "Send a PushNotification of one line naming the agent and the Decision id first, then ask again."
+        "Send a PushNotification of one line naming the agent and the question first, then ask again; the question becomes a Decision on the Web Page when you ask."
     )}}
 
 
@@ -85,7 +85,7 @@ def handle(role: str, slug: str | None, event: dict) -> dict | None:
     elif name in ("PostToolUse", "PostToolUseFailure") and tool == "AskUserQuestion":
         return decisions.post_tool(Effort(slug), event)
     elif name == "PreToolUse" and tool == "AskUserQuestion":
-        return before_question(session)
+        return before_question(session) or decisions.pre_tool(Effort(slug), event)
     return None
 
 

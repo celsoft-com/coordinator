@@ -97,3 +97,26 @@ def test_web_answer_answers_the_coordinators_matching_dialog(conv, monkeypatch):
     assert system.received({"chose": "x", "after": {"status": "blocked", "stuck": True}}) == "stuck"
     assert system.received({"queued": "x", "pending": 1}) == "queued"
     assert system.received("never launched") == "never launched"
+
+
+def test_a_question_asked_only_in_chat_becomes_a_decision_and_waits_on_sean(conv):
+    from coordinator import decisions, web
+
+    effort = conv
+
+    event = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [
+        {"question": "When is this Effort done?", "header": "Done", "multiSelect": False,
+         "options": [{"label": "When pages ships", "description": "x"}, {"label": "Now", "description": "y"}]}]}}
+    result = decisions.pre_tool(effort, event)
+    (pid,) = [p for p, item in effort.pending.items() if item.get("asked_in_chat")]
+    asked = result["hookSpecificOutput"]["updatedInput"]["questions"][0]
+    assert result["hookSpecificOutput"]["permissionDecision"] == "allow" and asked["question"] == f"{pid} · When is this Effort done?"
+    assert effort.pending[pid]["choices"] == ["When pages ships", "Now"] and asked["options"] == event["tool_input"]["questions"][0]["options"]
+    assert decisions.pre_tool(effort, {**event, "tool_input": {"questions": [asked]}}) is None and len(effort.pending) == len([*effort.pending])
+    e = {"slug": effort.slug, "kind": "effort", "pending": effort.pending, "agents": [], "resolved": [], "activity": [], "coordinator": "blocked",
+         "report": {"state": "working", "at": "2026-10-31T17:00:00+00:00", "summary": "s", "results": []}}
+    assert '<span class="pill s-warn">Blocked: Waiting on Sean</span>' in web._effort_view(e, "csrf")
+    answer = {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [asked]},
+              "tool_response": {"questions": [asked], "answers": {asked["question"]: "When pages ships"}}}
+    context = decisions.post_tool(effort, answer)["hookSpecificOutput"]["additionalContext"]
+    assert f"resolve {pid}" in context and decisions.answered(effort.pending)[pid] == "When pages ships"

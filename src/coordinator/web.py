@@ -354,6 +354,9 @@ REPORTED = {"done": "Complete", "abandoned": "Abandoned", "blocked": "Waiting on
 
 
 def reported(e: dict) -> str | None:
+    # An open Decision is the lead's own ask of Sean, so it is a report too, and the most current one.
+    if any(pid not in decisions.answered(e["pending"]) for pid in e.get("pending", {})):
+        return "Waiting on Sean"
     if e.get("hold"):
         return "Holding"
     report = e.get("report")
