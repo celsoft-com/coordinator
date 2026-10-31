@@ -172,7 +172,7 @@ _Avoid_: restart, refresh
 
 **Reaper**:
 The background process that exits any Session idle an hour at its prompt, leaving the pane at a shell.
-_Code_: `claude-reaper` in common-skills' `seanodell-herdr` skill; state `reaped`
+_Code_: `harness/jobs/reaper/claude-reaper`, item `reaper` in `install.toml`; state `reaped`
 _Avoid_: idle killer
 
 **Reaped Agent**:
@@ -241,9 +241,14 @@ Sean's signal that work is on hold, which silences reminders to start Watchers.
 _Code_: `tmp/paused`; `coord pause`, `coord resume`
 
 **Landing**:
-Fast-forwarding the live main checkout to the Maintainer Agent's tested branch and telling every Coordinator Agent what changed.
+Fast-forwarding the live main checkout to the Maintainer Agent's tested branch, running the Install Manifest, and telling every Coordinator Agent what changed.
 _Code_: `coord land`; `system.land`, `system.rollout`
 _Avoid_: deploy, merge
+
+**Install Manifest**:
+The one file saying where every item this repo owns goes and how (its method and any reload), applied on every Landing; what it placed is recorded so drift is reported and dropped items are uninstalled.
+_Code_: `install.toml`; `install.py`; `coord install`; `tmp/install/record.json`
+_Avoid_: deploy config, setup script
 
 **Web Page**:
 Sean's phone page, served on the tailnet, showing every Effort's Status Report, Decisions, and Follow-Ups.
