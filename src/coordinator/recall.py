@@ -1,0 +1,48 @@
+import json
+import sys
+from pathlib import Path
+
+from coordinator.effort import ROOT, Effort
+
+REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision; compaction dropped what you read of them earlier."
+
+
+def context(effort: Effort, name: str) -> str:
+    member = effort.roster.get(name, {})
+    parts = [f"Coordinator reminder after compaction: you are {name} in the {effort.slug} effort.", REREAD]
+    if member.get("focus"):
+        parts.append(f"Current task: {member['focus']}")
+    if member.get("handoff") and Path(member["handoff"]).exists():
+        parts.append("# Handoff note from your previous session\n" + Path(member["handoff"]).read_text().strip())
+    if member.get("brief"):
+        parts.append("# Your role\n" + (ROOT / member["brief"]).read_text().strip())
+    orders = effort.dir / "orders.md"
+    if orders.exists():
+        parts.append("# Effort orders\n" + orders.read_text().strip())
+    return "\n\n".join(parts)
+
+
+def settings_file(effort: Effort, name: str) -> Path:
+    python = ROOT / ".venv" / "bin" / "python"
+    command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.slug)} {json.dumps(str(effort.dir))} {json.dumps(name)}"
+    path = effort.dir / "agents" / f"{name}.settings.json"
+    path.parent.mkdir(exist_ok=True)
+    hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
+    path.write_text(json.dumps({"hooks": {"SessionStart": [hook]}}, indent=2) + "\n")
+    return path
+
+
+def agents_md_unimported(repo: str) -> bool:
+    root = Path(repo)
+    claude = root / "CLAUDE.md"
+    return (root / "AGENTS.md").exists() and claude.exists() and "@AGENTS.md" not in claude.read_text()
+
+
+def main() -> None:
+    slug, folder, name = sys.argv[1:4]
+    text = context(Effort(slug, Path(folder)), name)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
+
+
+if __name__ == "__main__":
+    main()

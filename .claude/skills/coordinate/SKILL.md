@@ -38,8 +38,19 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 4. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
 5. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
 6. **Kickoff.** `tell` each new or attached agent its slice of the orders: goal, its part, teammates and what they own, to use its own repo's skills, the decisions rule from Agent decisions, and the waiting rule from Waiting.
-7. **Docs.** When briefing an agent on documentation, never dictate what the docs should say; tell it to check the docs against the code and make them correct. Not a list of the exact points the caching docs should state, but "Check the caching docs against the code and make them correct." Sean's words: "Don't tell it what to document. Tell it to check code and make sure docs are right."
-8. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
+7. **AGENTS.md import.** Claude Code never loads a repo's AGENTS.md when it has a CLAUDE.md that does not import it with `@AGENTS.md`. When `spawn` or `attach` returns `follow_up`, log it for that repo with `issue log --agent <agent> --title "CLAUDE.md does not import AGENTS.md" --details "<repo>: agents never load AGENTS.md, so its settled rules are invisible"`; never change the repo yourself.
+8. **Docs.** When briefing an agent on documentation, never dictate what the docs should say; tell it to check the docs against the code and make them correct. Not a list of the exact points the caching docs should state, but "Check the caching docs against the code and make them correct." Sean's words: "Don't tell it what to document. Tell it to check code and make sure docs are right."
+9. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
+
+## Rotating sessions
+
+Long sessions compact, and after compaction an agent keeps a summary, the root CLAUDE.md, and only its last few files; what it read earlier, such as AGENTS.md, is gone, and settled questions come back.
+
+1. **Age.** `status` and `checkin` show each agent's `age`, `compactions`, and `rotate_due=yes` once it has compacted twice or run more than a day.
+2. **When.** Rotate at a task boundary (a PR merged, a task done) once `rotate_due=yes`, and at once when an agent shows lost context, such as re-asking something settled. Never rotate mid-task otherwise.
+3. **How.** `rotate <agent>` needs the agent idle with no unsaved work: it asks for a handoff note (saved under `handoffs/`), ends the session, starts a fresh one in the same pane with the same name and label, and briefs it with its role, the agent rules, the orders, and the note. Unsaved work refuses; have the agent commit, or pass `--force` only when its handoff note names every unsaved file.
+4. **After.** Check in with the rotated agent and confirm its three-bullet summary matches the handoff.
+5. **Compaction reminder.** Agents you `spawn` or `rotate` start with a hook that, after every compaction, re-injects this effort's orders, the agent's current task (its label, handoff note, and role), and a line to re-read AGENTS.md and CLAUDE.md before any design decision. Attached agents get it at their first `rotate`. Keep each agent's `label` current, since that is the task the reminder carries.
 
 ## Events
 

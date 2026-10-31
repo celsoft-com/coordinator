@@ -5,8 +5,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, issues, screen, system, watch, web
-from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline
+from coordinator import agents, gate, herdr, issues, recall, screen, system, watch, web
+from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline, now
 
 WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", "~/.claude/skills/seanodell-git-workflow/mise-tasks/worktree-add")
@@ -85,7 +85,7 @@ def cmd_status(args):
     rows = []
     for name, e in effort.roster.items():
         agent = live.get(e.get("pane_id"), {})
-        rows.append({"name": name, "status": agent.get("agent_status", "gone"), "space": spaces.get(e.get("pane_id")), **e})
+        rows.append({"name": name, "status": agent.get("agent_status", "gone"), "space": spaces.get(e.get("pane_id")), **e, **(agents.session_stats(agent) if agent else {})})
     out({"settings": effort.settings, "roster": rows, "confidence": effort.confidence()})
 
 
@@ -134,10 +134,65 @@ def cmd_attach(args):
         pane_id, origin = herdr.isolate(agent["pane_id"], name)
         origin["name"] = agent.get("name")
         effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, origin=origin)
-        report = {**agents.checkin(name), "space": spaces.get(agent["pane_id"])}
+        recall.settings_file(effort, name)
+        report = {**agents.checkin(name), "space": spaces.get(agent["pane_id"]), **follow_up(repo)}
         effort.log("checkin", **report)
         reports.append(report)
     out(reports)
+
+
+def follow_up(repo: str) -> dict:
+    return {"follow_up": "CLAUDE.md does not import AGENTS.md, so the agent never loads AGENTS.md; log it with issue log"} if recall.agents_md_unimported(repo) else {}
+
+
+def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str) -> None:
+    try:
+        extra = ["--settings", str(recall.settings_file(effort, name))] if kind == "claude" else []
+        herdr.start_agent(name, pane_id, kind, [*effort.settings.get("agent_args", ["--permission-mode", "auto"]), *extra])
+    except herdr.HerdrError as e:
+        if "agent_not_ready" not in str(e):
+            raise
+        agents.approve(pane_id)
+        herdr.call("agent", "wait", pane_id, "--timeout", "60000")
+        herdr.rename_agent(pane_id, name)
+
+
+def cmd_rotate(args):
+    effort = Effort.current(args.effort)
+    member = effort.roster.get(args.agent)
+    if not member:
+        raise SystemExit(f"{args.agent} is not on the roster")
+    pane, cwd = member["pane_id"], member["cwd"]
+    old = herdr.call("agent", "get", pane)["agent"]
+    if old["agent_status"] not in ("idle", "done"):
+        raise SystemExit(f"{args.agent} is {old['agent_status']}; rotate only an idle agent at a task boundary")
+    dirty = agents.unsaved(cwd)
+    if dirty and not args.force:
+        raise SystemExit(f"{args.agent} has unsaved work ({', '.join(dirty)}); have it commit, or pass --force once its handoff note lists every file")
+    note = agents.handoff(pane)
+    if missing := [f for f in dirty if f not in note]:
+        raise SystemExit(f"the handoff note does not mention unsaved {', '.join(missing)}; not rotating")
+    stamp = now().replace(":", "").replace("+0000", "Z")
+    path = effort.dir / "handoffs" / f"{args.agent}-{stamp}.md"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(note + "\n")
+    agents.end(args.agent, pane)
+    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"))
+    focus = member.get("focus")
+    herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
+    role = (ROOT / member["brief"]).read_text() + "\n\n" if member.get("brief") else ""
+    herdr.prompt(args.agent, (
+        f"You are {args.agent}, continuing an effort in {cwd} after a session rotation; your old session's context was cleared on purpose.\n\n"
+        f"{role}{agents.AGENT_RULES}\n\n# Effort orders\n{(effort.dir / 'orders.md').read_text()}\n\n"
+        "Settled answers live in your repo's AGENTS.md, CLAUDE.md, and docs, and in the orders above; read them before asking anything.\n\n"
+        f"# Handoff note from your previous session\n{note}\n\n"
+        "Check git status and your branch, then reply with three bullets on where you are and your next step, and continue."
+    ))
+    new = herdr.call("agent", "get", pane)["agent"]
+    session = lambda a: a.get("agent_session", {}).get("value")
+    effort.update_member(args.agent, session=session(new), rotated=now(), handoff=str(path))
+    effort.log("rotated", agent=args.agent, old_session=session(old), new_session=session(new), handoff=str(path))
+    out({"rotated": args.agent, "old_session": session(old), "new_session": session(new), "handoff": str(path)})
 
 
 def cmd_spawn(args):
@@ -161,19 +216,12 @@ def cmd_spawn(args):
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the roster; pass --name")
-    try:
-        herdr.start_agent(name, pane_id, args.kind, effort.settings.get("agent_args", ["--permission-mode", "auto"]))
-    except herdr.HerdrError as e:
-        if "agent_not_ready" not in str(e):
-            raise
-        agents.approve(pane_id)
-        herdr.call("agent", "wait", pane_id, "--timeout", "60000")
-        herdr.rename_agent(pane_id, name)
+    start_in_pane(effort, name, pane_id, args.kind)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
     herdr.label_tab(pane_id, name)
     if args.brief:
         herdr.prompt(name, (ROOT / args.brief).read_text())
-    out({"spawned": name, "pane": pane_id, "cwd": cwd, "briefed": bool(args.brief)})
+    out({"spawned": name, "pane": pane_id, "cwd": cwd, "briefed": bool(args.brief), **follow_up(repo)})
 
 
 def cmd_label(args):
@@ -227,7 +275,8 @@ def cmd_brief(args):
 
 
 def cmd_checkin(args):
-    result = {**agents.checkin(args.agent), "space": herdr.space_name(args.agent)}
+    stats = agents.session_stats(herdr.call("agent", "get", args.agent)["agent"])
+    result = {**agents.checkin(args.agent), "space": herdr.space_name(args.agent), **stats}
     Effort.current(args.effort).log("checkin", **result)
     out(result)
 
@@ -463,6 +512,10 @@ def main():
     s = add("brief", cmd_brief, "compact state of an agent: its open dialog, or its last message")
     s.add_argument("agent")
     s.add_argument("--limit", type=int, default=agents.SAID_LIMIT)
+
+    s = add("rotate", cmd_rotate, "replace an idle agent's long-running session with a fresh one, briefed from a handoff note")
+    s.add_argument("agent")
+    s.add_argument("--force", action="store_true", help="allow unsaved work, only if the handoff note lists every file")
 
     s = add("checkin", cmd_checkin, "ask an agent for a short status report and return it")
     s.add_argument("agent")

@@ -1,8 +1,10 @@
 import fcntl
 import json
 import re
+import subprocess
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from coordinator import herdr, llm, screen
@@ -21,6 +23,23 @@ CHECKIN = (
 )
 
 
+ROTATE_COMPACTIONS = 2
+ROTATE_SECONDS = 86400
+
+HANDOFF = (
+    "Session handoff: this session is about to be replaced by a fresh one with a clean context. Do not start new work. "
+    "Reply with only these headings, one or two short lines each: Task, State, Branch, PR, Next step, "
+    "Decisions made (each with where it is recorded), Unsaved work (every uncommitted or untracked file and why, or none)."
+)
+
+AGENT_RULES = (
+    "Rules from your coordinator: when you need a decision, ask it with AskUserQuestion, one decision per question, each option saying what it does; "
+    "never guess and never leave an interactive prompt for Sean in a terminal. Before asking a design question, check your repo's AGENTS.md, CLAUDE.md, and docs, "
+    "and the effort orders below, for a settled answer, and follow it when there is one. Do not start background waits, pollers, watchers, Monitors, or background shells; "
+    "when you need to wait on something, say what and stop."
+)
+
+
 class AgentError(RuntimeError):
     pass
 
@@ -33,8 +52,60 @@ def current_dialog(target: str) -> dict | None:
     return screen.dialog(herdr.visible(target)) if status(target) == "blocked" else None
 
 
+def transcript(cwd: str, session: str) -> Path:
+    return PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", cwd) / f"{session}.jsonl"
+
+
+def age(seconds: float) -> str:
+    days, rest = divmod(int(seconds), 86400)
+    return f"{days}d{rest // 3600}h" if days else f"{rest // 3600}h{rest % 3600 // 60}m"
+
+
+def session_stats(agent: dict) -> dict:
+    session = agent.get("agent_session", {}).get("value")
+    path = session and agent.get("cwd") and transcript(agent["cwd"], session)
+    if not path or not path.exists():
+        return {}
+    started, compactions = None, 0
+    with path.open() as f:
+        for line in f:
+            if started is None and '"timestamp"' in line:
+                started = json.loads(line).get("timestamp")
+            if "compact_boundary" in line and json.loads(line).get("subtype") == "compact_boundary":
+                compactions += 1
+    if not started:
+        return {}
+    seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(started.replace("Z", "+00:00"))).total_seconds()
+    due = compactions >= ROTATE_COMPACTIONS or seconds > ROTATE_SECONDS
+    return {"started": started, "age": age(seconds), "compactions": compactions, **({"rotate_due": "yes"} if due else {})}
+
+
+def unsaved(cwd: str) -> list[str]:
+    proc = subprocess.run(["git", "-C", cwd, "status", "--porcelain"], capture_output=True, text=True)
+    return [line[3:].strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
+def handoff(target: str, timeout_ms: int = 300000) -> str:
+    herdr.call("agent", "prompt", target, HANDOFF, "--wait", "--timeout", str(timeout_ms))
+    agent = herdr.call("agent", "get", target)["agent"]
+    if agent["agent_status"] == "blocked":
+        raise AgentError(f"{target} is showing a dialog instead of a handoff note; answer it first")
+    session = agent.get("agent_session", {}).get("value")
+    note = session and transcript_said(agent["cwd"], session)
+    return note or screen.last_message(herdr.read(target, 200), 20000)
+
+
+def end(target: str, pane: str, seconds: float = 60) -> None:
+    herdr.prompt(target, "/exit")
+    for _ in range(int(seconds * 2)):
+        time.sleep(0.5)
+        if not herdr.agent_by_pane(pane):
+            return
+    raise AgentError(f"{target} did not exit within {seconds:.0f}s")
+
+
 def transcript_said(cwd: str, session: str) -> str | None:
-    path = PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", cwd) / f"{session}.jsonl"
+    path = transcript(cwd, session)
     if not path.exists():
         return None
     texts: list[str] = []
