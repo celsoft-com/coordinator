@@ -12,6 +12,9 @@ EFFORTS = ROOT / "tmp" / "efforts"
 MAINTENANCE = ROOT / "tmp" / "maintenance"
 MAINTENANCE_PREFIX = "maintenance:"
 OVERWATCH = ROOT / "tmp" / "overwatch"
+# The one Harness page: every Harness Agent task the Overwatcher starts keeps its state here. Its token never collides with an Effort slug.
+HARNESS = ROOT / "tmp" / "harness"
+HARNESS_TOKEN = "harness:"
 ARCHETYPES = ROOT / "archetypes"
 CARRIED = ["orders.md", "policy.md", "precedents.jsonl"]
 
@@ -53,6 +56,16 @@ class Effort:
         return effort
 
     @classmethod
+    def harness(cls) -> "Effort":
+        effort = cls("harness", HARNESS)
+        if not effort.dir.is_dir():
+            effort.dir.mkdir(parents=True)
+            effort.write_json("roster.json", {})
+            effort.write_json("effort.json", {"slug": "harness", "kind": "harness", "created": now(), **DEFAULTS})
+            effort.log("created", kind="harness")
+        return effort
+
+    @classmethod
     def maintenance(cls, slug: str) -> "Effort":
         effort = cls(slug, MAINTENANCE / slug)
         if not effort.dir.is_dir():
@@ -77,6 +90,8 @@ class Effort:
         slug = slug or os.environ.get("COORD_EFFORT")
         if not slug:
             return cls.overwatch()
+        if slug == HARNESS_TOKEN:
+            return cls.harness()
         if slug.startswith(MAINTENANCE_PREFIX):
             return cls.maintenance(slug[len(MAINTENANCE_PREFIX):])
         effort = cls(slug)

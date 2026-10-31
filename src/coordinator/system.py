@@ -165,6 +165,17 @@ def answer_decision(slug: str, pid: str, text: str) -> dict | str:
     return to_coordinator(slug, f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
 
 
+def answer_harness(pid: str, text: str) -> dict | str:
+    # Sean's answer goes straight to the Harness Agent that asked, not through the Overwatcher.
+    running = [m for m in Effort.harness().roster.values() if herdr.agent_by_pane(m.get("pane_id"))]
+    if not running:
+        return "no Harness Agent running; it will see the answer on the Harness page when one starts"
+    try:
+        return agents.send(running[0]["pane_id"], f"WEB>HARNESS: {pid}: {text}\nAct on it and `mise run coord -- --harness resolve {pid}`, or reply on the page with `... --harness note {pid} <message>`.")
+    except (agents.AgentError, herdr.HerdrError) as e:
+        return f"not delivered: {e}"
+
+
 def received(result: dict | str) -> str:
     if isinstance(result, str):
         return result

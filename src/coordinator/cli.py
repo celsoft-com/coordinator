@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from coordinator import agents, contract, gate, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
-from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
+from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
 WORKTREE_ADD = Path(
@@ -1009,6 +1009,7 @@ def cmd_save_archetype(args):
 def main():
     p = argparse.ArgumentParser(prog="coord")
     p.add_argument("--effort", help="Effort slug; defaults to COORD_EFFORT")
+    p.add_argument("--harness", action="store_true", help="act on the Harness page (the Harness Agent's work) instead, for report, hold, decide, note, resolve, journal, land")
     p.add_argument("--maintenance", metavar="SLUG", help="act on a Maintenance Effort (the Maintainer's system work) instead, for report, hold, decide, note, resolve, journal")
     sub = p.add_subparsers(required=True)
 
@@ -1261,6 +1262,8 @@ def main():
     args = p.parse_args()
     if getattr(args, "maintenance", None):
         args.effort = f"maintenance:{args.maintenance}"
+    if getattr(args, "harness", False):
+        args.effort = HARNESS_TOKEN
     try:
         args.fn(args)
     except (agents.AgentError, herdr.HerdrError, system.LandError, install.InstallError) as e:

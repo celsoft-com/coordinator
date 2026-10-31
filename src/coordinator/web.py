@@ -17,7 +17,7 @@ from urllib.parse import parse_qs
 
 from coordinator import activity, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
-from coordinator.effort import ROOT, Effort, headline
+from coordinator.effort import HARNESS_TOKEN, ROOT, Effort, headline
 from coordinator.watch import fmt
 
 WEB = ROOT / "tmp" / "web"
@@ -154,19 +154,22 @@ def overview() -> list[dict]:
     latest = throttle.latest() or {}
     sample = {a["pane"]: a for a in latest.get("agents", []) if a.get("pane")}
     found = []
-    for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all())):
+    # The Harness page is permanent: it is there before any Harness Agent has run.
+    for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all()), ("harness", ["harness"])):
         for slug in slugs:
-            effort = Effort(slug) if kind == "effort" else Effort.maintenance(slug)
+            effort = Effort(slug) if kind == "effort" else Effort.harness() if kind == "harness" else Effort.maintenance(slug)
             said = {j["agent"]: j["said"] for j in effort.journal(300) if j.get("event") == "checkin" and j.get("said")}
             maintainer = Effort.overwatch().roster.get("maintainer", {})
             # A Maintenance Effort shows its own Maintenance Agents, and the shared Maintainer only while its label names this one.
-            roster = effort.roster if kind == "effort" else {**({"maintainer": maintainer} if slug == current_work(maintainer) else {}), **effort.roster}
+            roster = effort.roster if kind != "maintenance" else {**({"maintainer": maintainer} if slug == current_work(maintainer) else {}), **effort.roster}
             members = [_agent(name, {**m, "space": spaces.get(m.get("pane_id"), ""), "said": said.get(name, "")}, live, sample) for name, m in roster.items() if m]
-            lead_pane = effort.settings.get("coordinator_pane") if kind == "effort" else maintainer.get("pane_id")
+            # The Harness page has no lead of its own: its chip is the running Harness Agent's Herdr state.
+            lead_pane = (effort.settings.get("coordinator_pane") if kind == "effort" else maintainer.get("pane_id") if kind == "maintenance"
+                         else next((m.get("pane_id") for m in roster.values() if m.get("pane_id") in live), None))
             lead = live.get(lead_pane)
             found.append({
-                "slug": slug, "kind": kind,
-                "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind == "effort" or slug == current_work(maintainer) else None,
+                "slug": slug, "kind": kind, "form": HARNESS_TOKEN if kind == "harness" else slug,
+                "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind != "maintenance" or slug == current_work(maintainer) else None,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
                 "hold": (effort.settings.get("hold") or {}).get("reason"),
@@ -273,10 +276,10 @@ if(a&&a.el.isConnected){var dy=a.el.getBoundingClientRect().top-a.top;if(dy)wind
 if(!held)version=d.version;select()}
 function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null})
 .then(function(d){if(d&&d.version!==version)apply(d)}).catch(function(){})}
-// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-m-<maintenance>, #b-p-<plan>, #waiting, #follow-ups, #quality.
+// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-m-<maintenance>, #b-h-harness, #b-p-<plan>, #waiting, #follow-ups, #quality.
 var app=document.getElementById('app'),menu=document.getElementById('menu');
 function view(){var h=location.hash.slice(1);
-if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',block:h};
+if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0||h.indexOf('b-h-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',block:h};
 if({waiting:1,quality:1}[h])return{sec:h};if(h==='follow-ups')return{sec:'issues'};
 var w=document.querySelector('#s-waiting .block'),e=document.querySelector('#s-efforts>.block');
 return w?{sec:'waiting'}:e?{sec:'efforts',block:e.id}:{sec:'plans'}}
@@ -320,11 +323,11 @@ def _context(item: dict) -> str:
     return f"{item.get('agent')} asks: {item.get('request')}\nDraft reply: {item.get('draft')}\nWhy it came to you: {item.get('reason', '')}"
 
 
-def _decision(slug: str, pid: str, item: dict, csrf: str, anchor: bool = True) -> str:
+def _decision(slug: str, pid: str, item: dict, csrf: str, anchor: bool = True, lead: str = "Coordinator") -> str:
     hidden = f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="effort" value="{escape(slug)}"><input type="hidden" name="id" value="{escape(pid)}">'
     choices = item.get("choices") or (["Send the draft"] if item.get("draft") else [])
     buttons = "".join(f'<form method="post" action="/answer">{hidden}<button name="text" value="{escape(c)}">{escape(c)}</button></form>' for c in choices)
-    thread = "".join(f'<div class="msg {escape(m["from"])}"><span class="who">{"You" if m["from"] == "sean" else "Coordinator"}:</span> {escape(m["text"])}</div>' for m in item.get("thread", []))
+    thread = "".join(f'<div class="msg {escape(m["from"])}"><span class="who">{"You" if m["from"] == "sean" else lead}:</span> {escape(m["text"])}</div>' for m in item.get("thread", []))
     return (
         f'<div class="card decision"{f" id={chr(34)}{escape(slug)}-{escape(pid)}{chr(34)}" if anchor else ""}><div class="dim">{escape(pid)}'
         f'{" · " + escape(headline(item)) if headline(item) else ""}</div><div class="ctx">{escape(_context(item))}</div>{thread}{buttons}'
@@ -385,7 +388,7 @@ def chip(state: str | None, note: str | None = None) -> str:
 
 
 def lead_name(e: dict) -> str:
-    return "Maintainer" if e.get("kind") == "maintenance" else "Coordinator"
+    return {"maintenance": "Maintainer", "harness": "Harness Agent"}.get(e.get("kind"), "Coordinator")
 
 
 def updates(e: dict) -> list[str]:
@@ -399,7 +402,7 @@ def updates(e: dict) -> list[str]:
 
 
 def view_id(e: dict) -> str:
-    return f"{'m' if e.get('kind') == 'maintenance' else 'e'}-{e['slug']}"
+    return f"{ {'maintenance': 'm', 'harness': 'h'}.get(e.get('kind'), 'e')}-{e['slug']}"
 
 
 def limit_line(t: dict) -> str:
@@ -447,6 +450,7 @@ def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: 
     return (
         _item("#waiting", "Waiting on you", "" if waiting else "nothing open", count=waiting)
         + f'<div class="label">Efforts</div>{rows("effort", "No Efforts yet.")}<div class="label">Maintenance</div>{rows("maintenance", "No system work yet.")}'
+        + f'<div class="label">Harness</div>{rows("harness", "")}'
         + ('<div class="label">In design</div>' + "".join(_item(f"#b-p-{p['slug']}", p["title"], f"Plan {p['slug']}", "s-idle") for p in designing) if designing else "")
         + '<div class="label">More</div>'
         + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
@@ -456,20 +460,21 @@ def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: 
 
 def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> str:
     maintenance = e.get("kind") == "maintenance"
+    harness = e.get("kind") == "harness"
     launch_state = e.get("coordinator_launch") or {}
     facts = e.get("coordinator_facts") or {}
-    meta = "Maintenance Effort: system work by the Maintainer" if maintenance else " · ".join(filter(None, [
+    meta = "Maintenance Effort: system work by the Maintainer" if maintenance else "Skills and config, changed or audited by the Harness Agent the Overwatcher starts" if harness else " · ".join(filter(None, [
         launch_state.get("model"), launch_state.get("model") and f"Remote Control {launch_state.get('remote_control')}",
         facts.get("memory"), facts.get("age") and f"{facts['age']} old",
     ]))
     open_items = [(pid, item) for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
-    asks = "".join(_decision(e["slug"], pid, item, csrf, anchor=False) for pid, item in open_items)
+    asks = "".join(_decision(e.get("form", e["slug"]), pid, item, csrf, anchor=False, lead=lead_name(e)) for pid, item in open_items)
     agents = "".join(
         f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"], a.get("reported"))}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
         f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div></div>'
         for a in e["agents"]
     )
-    acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · {"Maintainer" if maintenance else "Coordinator"} acting</div>' for pid, text in decisions.answered(e["pending"]).items())
+    acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · {lead_name(e)} acting</div>' for pid, text in decisions.answered(e["pending"]).items())
     log = "".join(f'<span class="t">{escape(t)}</span><span>{escape(text)}</span>' for t, text in e.get("activity") or [])
     return (
         f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="dim">{lead_name(e)}</span>{chip(e["coordinator"], reported(e))}<div class="meta">{escape(meta)}</div>'
@@ -484,7 +489,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
 
 
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
-    waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
+    waiting = [(e.get("form", e["slug"]), pid, item) for e in efforts for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
     decided = [("waiting-head", f'<div class="head"><h1>Waiting on you</h1><span class="pill">{len(waiting)}</span></div>' + ("" if waiting else '<div class="card dim">Nothing is waiting on you.</div>'))]
     decided += [(f"d-{slug}-{pid}", _decision(slug, pid, item, csrf)) for slug, pid, item in waiting]
     quality_html = _quality_section()
@@ -592,8 +597,17 @@ def _issues(found: list[dict]) -> list[tuple[str, str]]:
     return cards
 
 
+def page_effort(slug: str) -> Effort | None:
+    # Which Effort a posted answer belongs to: an Effort by slug, or the Harness page by its token.
+    if slug == HARNESS_TOKEN:
+        return Effort.harness()
+    return Effort(slug) if slug in Effort.all() else None
+
+
 def answer(slug: str, pid: str, text: str) -> dict | str:
-    Effort(slug).add_to_thread(pid, "sean", text)
+    Effort.current(slug).add_to_thread(pid, "sean", text)
+    if slug == HARNESS_TOKEN:
+        return system.answer_harness(pid, text)
     return system.answer_decision(slug, pid, text)
 
 
@@ -713,11 +727,12 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/answer":
             return self._send(404, "not found")
         slug, pid, text = form.get("effort", ""), form.get("id", ""), form.get("text", "").strip()
-        if slug not in Effort.all() or pid not in Effort(slug).pending or not text:
+        effort = page_effort(slug)
+        if not effort or pid not in effort.pending or not text:
             return self._send(400, "unknown Decision or empty reply")
         delivered = answer(slug, pid, text)
         print(fmt(effort=slug, id=pid, sean=text, delivered=system.received(delivered)), flush=True)
-        self._send(303, "", (("Location", f"/#b-e-{slug}"),))
+        self._send(303, "", (("Location", "/#b-h-harness" if slug == HARNESS_TOKEN else f"/#b-e-{slug}"),))
 
 
 def listening(port: int) -> bool:
