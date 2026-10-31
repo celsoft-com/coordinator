@@ -188,7 +188,8 @@ def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dic
         prev = before.get(slug, "new")
         if prev == "new" or (state != prev and "stopped" in (state, prev)):
             space = {"space": spaces[slug]} if slug in spaces else {}
-            lines.append(fmt(effort=slug, **space, coordinator=state, was=prev))
+            requested = {"requested": "yes"} if state == "stopped" and Effort(slug).dir.is_dir() and Effort(slug).settings.get("stopped") else {}
+            lines.append(fmt(effort=slug, **space, coordinator=state, was=prev, **requested))
     return lines
 
 

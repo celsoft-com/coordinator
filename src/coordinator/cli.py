@@ -58,11 +58,30 @@ def cmd_launch(args):
         coordinator_pane=pane_id,
         tab_id=tab_id,
         session_id=agent.get("agent_session", {}).get("value") or session,
+        stopped=None,
     )
     opening = args.brief or ("You were restarted; pick up where the Journal leaves off." if session else "Start up.")
     herdr.prompt(name, opening)
     effort.log("launched", pane_id=pane_id, resumed=bool(session), brief=args.brief)
     out(f"{name} running in {pane_id}; open it from the Claude app under Remote Control as {name}")
+
+
+def cmd_stop(args):
+    effort = Effort.current(args.slug)
+    # Marked first, so nothing reads the exit as a crash: the Overwatcher's Watcher reports it as requested, and messages are refused until launch.
+    effort.update_settings(stopped=now())
+    live = live_coordinator(effort)
+    if not live:
+        effort.log("stopped", running=False)
+        return out({"stopped": effort.slug, "was": "not running", "launch": f"coord launch {effort.slug}"})
+    pane = live["pane_id"]
+    if not agents.at_prompt(pane):
+        result = agents.send(pane, "/exit", hold=0)
+        effort.log("stopped", running=True, held=True)
+        return out({"held": effort.slug, "pane": pane, "reason": "it is showing a Dialog; the Overwatcher's Watcher types /exit once it is back at its prompt", **result})
+    agents.end(pane, pane)
+    effort.log("stopped", running=True, pane=pane)
+    out({"stopped": effort.slug, "pane": pane, "launch": f"coord launch {effort.slug}"})
 
 
 def cmd_efforts(args):
@@ -73,6 +92,7 @@ def cmd_efforts(args):
         rows.append({
             "slug": slug, "archetype": effort.settings.get("archetype"),
             "coordinator": live["agent_status"] if live else "stopped",
+            **({"stopped_by_request": effort.settings["stopped"]} if effort.settings.get("stopped") else {}),
             "space": herdr.space_name(live["pane_id"]) if live else None,
         })
     out(rows)
@@ -683,6 +703,8 @@ def main():
     s.add_argument("--brief", help="Sean's opening words, sent as the Coordinator's first prompt")
     s.add_argument("--adopt", nargs="+", metavar="PANE", help="existing Sessions the Coordinator takes over (from discover)")
 
+    s = add("stop", cmd_stop, "Overwatcher: exit an Effort's Coordinator cleanly (held while it shows a Dialog); its Effort stays for launch")
+    s.add_argument("slug")
     s = add("launch", cmd_launch, "start or resume an Effort's Coordinator")
     s.add_argument("slug")
     s.add_argument("--brief", help="first prompt for the Coordinator")

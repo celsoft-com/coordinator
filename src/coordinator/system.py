@@ -86,9 +86,12 @@ FROM_OVERWATCH = "OW>COORD: "
 
 
 def to_coordinator(slug: str, text: str) -> dict | str:
-    pane = Effort(slug).settings.get("coordinator_pane")
+    settings = Effort(slug).settings
+    pane = settings.get("coordinator_pane")
     if not pane:
         return "never launched"
+    if settings.get("stopped"):
+        return f"stopped on request; not delivered until `coord launch {slug}`"
     try:
         return agents.send(pane, text)
     except (agents.AgentError, herdr.HerdrError) as e:
@@ -99,6 +102,8 @@ def answer_decision(slug: str, pid: str, text: str) -> dict | str:
     # A coordinator that also asked in its chat sits in that dialog until it is answered, so answer it there rather than queue text behind it.
     effort = Effort(slug)
     pane = effort.settings.get("coordinator_pane")
+    if effort.settings.get("stopped"):
+        return to_coordinator(slug, "")
     try:
         d = pane and agents.current_dialog(pane)
         if d and d["kind"] == "question" and decisions.matching(effort.pending, d["question"], [o["label"] for o in d["options"]]) == pid:
