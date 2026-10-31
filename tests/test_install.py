@@ -36,21 +36,21 @@ def test_first_install_places_the_reaper_and_loads_it_from_the_repo(repo):
     old.parent.mkdir(parents=True)
     old.write_text("{}")
     result = install.run(root=repo.root)
-    assert result["installed"] == ["reaper-script", "reaper-config", "reaper"]
-    assert result["reloaded"] == ["reaper"]
+    assert result["installed"] == ["reaper-script", "reaper-config", "reaper", "throttle"]
+    assert result["reloaded"] == ["reaper", "throttle"]
     assert result["retired"] == [str(old)] and not old.exists()
     plist = plistlib.loads(placed().read_bytes())
     assert plist["ProgramArguments"][1] == f"{repo.root}/harness/jobs/reaper/claude-reaper"
     assert plist["EnvironmentVariables"]["CLAUDE_REAPER_CONFIG"] == f"{repo.root}/harness/jobs/reaper/config.json"
     assert Path(plist["StandardErrorPath"]).parent.is_dir()
-    assert ("bootstrap", repo.calls[-1][1], str(placed())) == repo.calls[-1]
+    assert any(c[0] == "bootstrap" and c[2] == str(placed()) for c in repo.calls)
     assert install.load_record()["reaper"]["hash"] == install.digest(placed().read_bytes())
 
 
 def test_a_second_install_with_nothing_changed_does_nothing(repo):
     install.run(root=repo.root)
     repo.calls.clear()
-    assert install.run(root=repo.root) == {"check": False, "unchanged": ["reaper-script", "reaper-config", "reaper"]}
+    assert install.run(root=repo.root) == {"check": False, "unchanged": ["reaper-script", "reaper-config", "reaper", "throttle"]}
     assert repo.calls == []
 
 
@@ -82,7 +82,7 @@ def test_a_hand_edited_plist_is_drift_and_put_back(repo):
 def test_an_item_dropped_from_the_manifest_is_uninstalled(repo):
     install.run(root=repo.root)
     manifest = repo.root / "install.toml"
-    manifest.write_text(manifest.read_text().split('[[item]]\nname = "reaper"\n')[0].replace('reload = "reaper"\n', ""))
+    manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "reaper"' not in b).replace('reload = "reaper"\n', ""))
     repo.calls.clear()
     result = install.run(root=repo.root)
     assert result["removed"] == ["reaper"]
@@ -93,7 +93,7 @@ def test_an_item_dropped_from_the_manifest_is_uninstalled(repo):
 
 def test_check_reports_without_touching_anything(repo):
     result = install.run(check=True, root=repo.root)
-    assert result["installed"] == ["reaper-script", "reaper-config", "reaper"]
+    assert result["installed"] == ["reaper-script", "reaper-config", "reaper", "throttle"]
     assert not placed().exists() and not install.RECORD.exists() and repo.calls == []
 
 
@@ -107,7 +107,7 @@ def test_a_bad_manifest_is_refused(repo):
 def test_a_failed_launchctl_load_is_reported_not_raised(repo, monkeypatch):
     monkeypatch.setattr(install, "launchctl", lambda *a: subprocess.CompletedProcess(a, 5 if a[0] == "bootstrap" else 0, "", "Input/output error"))
     result = install.run(root=repo.root)
-    assert result["errors"] == ["reaper: launchctl bootstrap: Input/output error"]
+    assert result["errors"] == [f"{n}: launchctl bootstrap: Input/output error" for n in ("reaper", "throttle")]
 
 
 def test_the_reaper_protects_this_repos_keep_dir():
@@ -133,3 +133,21 @@ def test_a_failed_install_process_is_reported_not_raised(monkeypatch, tmp_path):
     from coordinator import system
     monkeypatch.setattr(system.subprocess, "run", lambda cmd, cwd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error: unknown method 'copy'"))
     assert system.run_install(tmp_path) == {"errors": ["coord install exited 1: error: unknown method 'copy'"]}
+
+
+def test_the_throttle_plist_renders_as_the_dotfiles_one_did(monkeypatch):
+    home = Path("/Users/seanodell")
+    repo = home / "Development/repos/seanodell/coordinator"
+    monkeypatch.setattr(install, "HOME", home)
+    old = (ROOT / "harness/from-dotfiles/home/private_Library/LaunchAgents/com.seanodell.coordinator-throttle.plist.tmpl").read_text()
+    new = (ROOT / "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl").read_text()
+    assert install.render(new, repo) == old.replace("{{ .chezmoi.homeDir }}", str(home))
+
+
+def test_the_throttle_runs_from_the_repo_it_was_installed_from(repo):
+    install.run(root=repo.root)
+    plist = plistlib.loads(install.expand("~/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist").read_bytes())
+    assert plist["ProgramArguments"][0] == f"{repo.root}/.venv/bin/python"
+    assert plist["WorkingDirectory"] == str(repo.root)
+    assert Path(plist["StandardErrorPath"]) == repo.root / "tmp/throttle/stderr.log"
+    assert Path(plist["StandardErrorPath"]).parent.is_dir()

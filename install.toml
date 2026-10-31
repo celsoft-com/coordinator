@@ -31,3 +31,10 @@ name = "reaper"
 method = "launchagent"
 source = "harness/jobs/reaper/com.seanodell.claude-reaper.plist.tmpl"
 destination = "~/Library/LaunchAgents/com.seanodell.claude-reaper.plist"
+
+[[item]]
+name = "throttle"
+method = "launchagent"
+source = "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl"
+destination = "~/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist"
+note = "Runs coordinator.throttle from the main checkout's .venv; replaces the dotfiles copy at the same path."

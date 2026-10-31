@@ -198,7 +198,7 @@ _Code_: `launch.check`; `tmp/hooks/<session>.launch.json`, `tmp/hooks/launch.log
 
 **Throttle**:
 The background process that protects the Mac from overuse: it records History and, once its limits are approved, acts at the Soft and Hard Limits.
-_Code_: `throttle.py`; `coord throttle`
+_Code_: `throttle.py`; `coord throttle`; item `throttle` in `install.toml`
 _Avoid_: monitor, governor
 
 **Hard Limit**:
