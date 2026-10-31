@@ -9,7 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from coordinator import herdr
+from coordinator import herdr, limits
 from coordinator.effort import EFFORTS, ROOT, now
 
 STATE = ROOT / "tmp" / "throttle"
@@ -96,7 +96,11 @@ def roles() -> dict[str, dict]:
     # Who each Session is, from the role files the role hook writes and every Effort's Roster.
     by_pane, by_session = {}, {}
     for path in HOOKS.glob("*.role") if HOOKS.is_dir() else []:
-        by_session[path.stem] = {"role": path.read_text().strip()}
+        found = {"role": path.read_text().strip()}
+        for key, suffix in (("effort", ".effort"), ("plan", ".plan")):
+            if (extra := path.with_suffix(suffix)).exists():
+                found[key] = extra.read_text().strip()
+        by_session[path.stem] = found
     for roster in EFFORTS.glob("*/roster.json") if EFFORTS.is_dir() else []:
         for name, member in json.loads(roster.read_text()).items():
             if member.get("pane_id"):
@@ -133,6 +137,7 @@ def agents(procs: dict[int, dict]) -> list[dict]:
             "pid": pid, "pane": pane, "session": session, "name": agent.get("name") or member.get("name"), "status": agent.get("agent_status"),
             **{k: v for k, v in member.items() if k != "name"},
             "rss_mb": round(sum(p["rss_kb"] for p in procs_in) / 1024, 1), "cpu": round(sum(p["cpu"] for p in procs_in), 1), "procs": len(procs_in),
+            "children": [{"comm": Path(p["comm"]).name, "rss_mb": round(p["rss_kb"] / 1024, 1)} for p in sorted(procs_in[1:], key=lambda p: -p["rss_kb"])[:3]],
         })
     return sorted(found, key=lambda a: -a["rss_mb"])
 
@@ -190,6 +195,10 @@ def record(interval: float = INTERVAL_SECONDS) -> None:
             entry = {"at": now(), "error": str(e)}
         append(entry)
         prune(entry["at"])
+        try:
+            limits.enforce(entry)
+        except (OSError, ValueError, KeyError, herdr.HerdrError) as e:
+            append({"at": now(), "error": f"limits: {e}"})
         time.sleep(interval)
 
 

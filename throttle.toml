@@ -1,0 +1,12 @@
+# Limits for the Throttle (Plan throttle). Sean tunes these from real History: `coord throttle timeline`.
+# A limit is reached when memory pressure reaches its level or swap in use reaches its size, whichever comes first.
+
+[soft]
+pressure = "warn"
+swap_gb = 4.0
+
+[hard]
+pressure = "critical"
+swap_gb = 6.0
+# Until Sean approves the limits, the Hard Limit only writes what it would do; set to false to let it act.
+dry_run = true

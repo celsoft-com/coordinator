@@ -1,0 +1,103 @@
+import json
+
+import pytest
+
+from coordinator import herdr, limits, system
+from coordinator.effort import Effort
+from test_core import dirs  # noqa: F401
+
+
+def agent(name, role, rss, effort=None, plan=None, session=None, pane=None, pid=1):
+    return {"name": name, "role": role, "rss_mb": rss, "effort": effort, "plan": plan, "session": session or f"s-{name}",
+            "pane": pane or f"p-{name}", "pid": pid, "procs": 2, "children": [{"comm": "node", "rss_mb": rss / 2}]}
+
+
+@pytest.fixture
+def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
+    monkeypatch.setattr(limits, "HOOKS", tmp_path / "hooks")
+    monkeypatch.setattr(limits, "EFFORTS", dirs / "efforts")
+    (tmp_path / "hooks").mkdir()
+    for slug, sean_at in (("old", 100), ("recent", 900), ("due", 50)):
+        Effort.create(slug, "default")
+        (tmp_path / "hooks" / f"s-{slug}-coord.attention.json").write_text(json.dumps({"sean": sean_at}))
+    Effort("due").update_settings(deadline="2026-11-02")
+    (tmp_path / "hooks" / "s-planner.attention.json").write_text(json.dumps({"sean": 500}))
+    return tmp_path
+
+
+def sample(pressure="critical", swap_mb=0.0):
+    return {"at": "2026-10-31T06:30:00+00:00", "machine": {"pressure": pressure, "swap_used_mb": swap_mb}, "agents": [
+        agent("overwatcher", "overwatch", 3000),
+        agent("maintainer", "maintainer", 400, effort="overwatch"),
+        agent("recent-coord", "coordinator", 300, effort="recent", session="s-recent-coord"),
+        agent("old-coord", "coordinator", 300, effort="old", session="s-old-coord"),
+        agent("due-coord", "coordinator", 300, effort="due", session="s-due-coord"),
+        agent("planner", "planner", 300, plan="idea", session="s-planner"),
+        agent("recent-api", "dev", 900, effort="recent"),
+        agent("old-api", "dev", 500, effort="old"),
+        agent("due-api", "dev", 2000, effort="due"),
+        agent("old-review", "security", 200, effort="old"),
+        agent("seans-own", "sean", 5000),
+    ]}
+
+
+def test_levels_follow_pressure_or_swap_whichever_comes_first(mac):
+    rules = limits.load()
+    assert limits.level({"pressure": "normal", "swap_used_mb": 0}, rules) == ("ok", [])
+    assert limits.level({"pressure": "warn", "swap_used_mb": 0}, rules)[0] == "soft"
+    assert limits.level({"pressure": "normal", "swap_used_mb": 6 * 1024}, rules) == ("hard", ["swap in use is 6.0 GB (limit 6 GB)"])
+    assert limits.level({"pressure": "normal", "swap_used_mb": 100}, limits.load({"hard.swap_gb": 0}))[0] == "hard"
+    assert rules["hard"]["dry_run"] is True
+
+
+def test_the_hard_limit_order_is_culprit_children_leads_maintainer_overwatcher_last(mac):
+    names = [a["name"] for a in limits.order(sample())]
+    assert names == [
+        "due-api",
+        "old-api", "old-review", "recent-api",
+        "old-coord", "planner", "recent-coord", "due-coord",
+        "maintainer",
+        "overwatcher",
+    ]
+    assert "seans-own" not in names
+
+
+def test_a_dry_run_writes_one_incident_per_episode_and_exits_nothing(mac, monkeypatch):
+    monkeypatch.setattr(limits, "exit_agent", lambda a: pytest.fail("a dry run must not exit anything"))
+    first = limits.enforce(sample())
+    assert first["dry_run"] and first["would_exit"][0].startswith("due-api (dev in due) using 2.0 GB")
+    limits.enforce(sample())
+    incidents = list((mac / "throttle" / "incidents").glob("*.md"))
+    assert len(incidents) == 1 and "Dry run: nothing was exited" in incidents[0].read_text() and "1. due-api" in incidents[0].read_text()
+    assert limits.enforce(sample("normal"))["level"] == "ok" and not (mac / "throttle" / "episode.json").exists()
+    assert "Back under the Hard Limit" in incidents[0].read_text()
+
+
+def test_acting_exits_one_agent_per_sample_tells_its_parent_and_holds_its_effort(mac, monkeypatch):
+    exited, told, ow = [], [], []
+    monkeypatch.setattr(limits, "exit_agent", lambda a: exited.append(a["name"]))
+    monkeypatch.setattr(system, "tell_coordinator", lambda slug, text: told.append((slug, text)))
+    monkeypatch.setattr(limits, "tell_overwatcher", lambda text: ow.append(text))
+    restarted = []
+    monkeypatch.setattr(limits, "restart_overwatcher", lambda pane, path: restarted.append(pane))
+    rules = limits.load({"hard.dry_run": False})
+    result = limits.enforce(sample(), rules)
+    assert exited == ["due-api"] and result["told"] == "coordinator due" and told[0][0] == "due" and "Incident report" in told[0][1]
+    assert Effort("due").settings["hold"]["reason"].startswith("the Throttle exited agents")
+    coord_only = {**sample(), "agents": [agent("old-coord", "coordinator", 300, effort="old", session="s-old-coord"), agent("overwatcher", "overwatch", 3000)]}
+    assert limits.enforce(coord_only, rules)["told"] == "overwatcher" and exited[-1] == "old-coord"
+    limits.enforce({**sample(), "agents": [agent("overwatcher", "overwatch", 3000)]}, rules)
+    assert exited[-1] == "overwatcher"
+    limits.enforce(sample("normal"), rules)
+    assert restarted == ["p-overwatcher"] and "Back under the Hard Limit" in ow[-1]
+
+
+def test_a_planners_sessions_are_marked_when_sean_writes(tmp_path, monkeypatch):
+    from coordinator import hook
+
+    monkeypatch.setattr(hook, "HOOKS", tmp_path)
+    assert hook.handle("planner", None, {"hook_event_name": "UserPromptSubmit", "prompt": "Let's talk", "session_id": "s1"}) is None
+    assert "sean" in hook.attention("s1")
+    hook.handle("planner", None, {"hook_event_name": "UserPromptSubmit", "prompt": "OW>PLAN: q1: yes", "session_id": "s2"})
+    assert "sean" not in hook.attention("s2")

@@ -10,7 +10,7 @@ HOOKS = ROOT / "tmp" / "hooks"
 PAUSED = ROOT / "tmp" / "paused"
 MONITOR = "with the Monitor tool, timeout_ms 1800000"
 # Prompts the system types into a coordinator; anything else is Sean at the keyboard or in the app.
-MACHINE = ("<task-notification>", "OW>COORD:", "WEB>COORD:")
+MACHINE = ("<task-notification>", "OW>COORD:", "WEB>COORD:", "OW>PLAN:")
 SEAN_PRESENT_SECONDS = 300
 PUSH_SECONDS = 120
 
@@ -64,6 +64,11 @@ def before_question(session: str) -> dict | None:
 
 def handle(role: str, slug: str | None, event: dict) -> dict | None:
     name, tool, session = event.get("hook_event_name"), event.get("tool_name"), event.get("session_id", "none")
+    # The Throttle ranks work by when Sean last wrote to it, so a Planner's Sessions are marked as well.
+    if role == "planner":
+        if name == "UserPromptSubmit" and not event.get("prompt", "").lstrip().startswith(MACHINE):
+            mark(session, "sean")
+        return None
     if name == "Stop":
         return stop(role, slug, event)
     if role != "coordinator":
@@ -98,7 +103,7 @@ def main() -> None:
     role = path.read_text().strip() if path.exists() else "dev"
     saved = HOOKS / f"{event.get('session_id', 'none')}.effort"
     slug = os.environ.get("COORD_EFFORT") or (saved.read_text().strip() if saved.exists() else None)
-    if role == "coordinator" and not slug or role not in ("coordinator", "overwatch"):
+    if role == "coordinator" and not slug or role not in ("coordinator", "overwatch", "planner"):
         return
     result = handle(role, slug, event)
     log(role, slug, event, result)

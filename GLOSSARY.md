@@ -196,6 +196,18 @@ The background process that protects the Mac from overuse: it records History an
 _Code_: `throttle.py`; `coord throttle`
 _Avoid_: monitor, governor
 
+**Hard Limit**:
+The memory level at which the Throttle exits agents on its own, one per sample, culprit first and the Overwatcher last, until memory is back under it.
+_Code_: `[hard]` in `throttle.toml`; `limits.enforce`, `limits.order`; dry run until Sean approves the limits
+
+**Soft Limit**:
+The earlier memory level at which no new agent starts and the Overwatcher pauses lower-priority work.
+_Code_: `[soft]` in `throttle.toml`
+
+**Incident Report**:
+The Throttle's account of one spell over the Hard Limit: the cause in plain words, what it exited or would have, and when memory recovered.
+_Code_: `tmp/throttle/incidents/<time>.md`
+
 **History**:
 The Throttle's continuous, crash-safe record of machine and per-agent resource use.
 _Code_: `tmp/throttle/history/<date>.jsonl`; `coord throttle timeline`

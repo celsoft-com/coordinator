@@ -1,0 +1,211 @@
+import json
+import os
+import signal
+import time
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+
+from coordinator import agents, herdr, launch, system
+from coordinator.effort import EFFORTS, ROOT, Effort, now
+
+LIMITS = ROOT / "throttle.toml"
+STATE = ROOT / "tmp" / "throttle"
+HOOKS = ROOT / "tmp" / "hooks"
+SEVERITY = {"normal": 0, "warn": 1, "critical": 2}
+# Children before parents: whoever leads an agent outlives it, so it can steer its work away from the cause.
+TIERS = {"coordinator": 1, "planner": 1, "maintainer": 2, "overwatch": 3}
+
+
+def load(overrides: dict | None = None) -> dict:
+    limits = tomllib.loads(LIMITS.read_text())
+    for key, value in (overrides or {}).items():
+        section, _, name = key.partition(".")
+        limits[section][name] = value
+    return limits
+
+
+def level(machine: dict, limits: dict) -> tuple[str, list[str]]:
+    pressure, swap_gb = SEVERITY.get(machine.get("pressure"), 0), machine.get("swap_used_mb", 0) / 1024
+    for name in ("hard", "soft"):
+        rule, why = limits[name], []
+        if pressure >= SEVERITY[rule["pressure"]]:
+            why.append(f"memory pressure is {machine['pressure']} (limit {rule['pressure']})")
+        if swap_gb >= rule["swap_gb"]:
+            why.append(f"swap in use is {swap_gb:.1f} GB (limit {rule['swap_gb']:g} GB)")
+        if why:
+            return name, why
+    return "ok", []
+
+
+def tier(agent: dict) -> int | None:
+    role = agent.get("role")
+    if role in (None, "sean"):
+        return None
+    return TIERS.get(role, 0)
+
+
+def last_sean(session: str | None) -> float:
+    path = HOOKS / f"{session}.attention.json" if session else None
+    return json.loads(path.read_text()).get("sean", 0) if path and path.exists() else 0
+
+
+def work_of(agent: dict) -> tuple[str, str] | None:
+    if agent.get("plan"):
+        return ("plan", agent["plan"])
+    if agent.get("effort") and agent["effort"] != "overwatch":
+        return ("effort", agent["effort"])
+    return None
+
+
+def priorities(sample_agents: list[dict]) -> dict[tuple[str, str], tuple]:
+    # The work Sean talked to most recently matters most, unless he set a deadline on something; a higher key is kept longer.
+    seen: dict[tuple[str, str], float] = {}
+    for a in sample_agents:
+        if (work := work_of(a)) and a.get("role") in ("coordinator", "planner"):
+            seen[work] = max(seen.get(work, 0), last_sean(a.get("session")))
+    keys = {}
+    for work in {w for a in sample_agents if (w := work_of(a))}:
+        deadline = Effort(work[1]).settings.get("deadline") if work[0] == "effort" and (EFFORTS / work[1]).is_dir() else None
+        due = datetime.fromisoformat(deadline).astimezone().timestamp() if deadline else None
+        keys[work] = (1, -due) if due else (0, seen.get(work, 0))
+    return keys
+
+
+def order(sample: dict) -> list[dict]:
+    """Who the Hard Limit exits, first to last: the culprit, then children, leads, the Maintainer, and the Overwatcher, least important work first."""
+    ours = [a for a in sample.get("agents", []) if tier(a) is not None]
+    if not ours:
+        return []
+    keys = priorities(ours)
+    rank = lambda a: keys.get(work_of(a), (0, 0))
+    candidates = [a for a in ours if tier(a) < TIERS["overwatch"]]
+    culprit = max(candidates, key=lambda a: a["rss_mb"]) if candidates else None
+    rest = sorted((a for a in ours if a is not culprit), key=lambda a: (tier(a), rank(a), -a["rss_mb"]))
+    picked = ([{**culprit, "why": "largest memory use of any agent"}] if culprit else []) + [{**a, "why": "lower priority" if tier(a) < TIERS["overwatch"] else "the Overwatcher goes last"} for a in rest]
+    return picked
+
+
+def describe(a: dict) -> str:
+    who = a.get("name") or a.get("role")
+    where = f" in {a['effort']}" if a.get("effort") and a["effort"] != "overwatch" else f" for Plan {a['plan']}" if a.get("plan") else ""
+    kids = ", ".join(f"{c['comm']} {c['rss_mb']:.0f} MB" for c in a.get("children", [])[:3])
+    return f"{who} ({a.get('role')}{where}) using {a['rss_mb'] / 1024:.1f} GB across {a.get('procs', 1)} processes" + (f", mostly {kids}" if kids else "")
+
+
+# Episode state: one incident per spell over the Hard Limit, so a dry run is written once, not every 15 seconds.
+def episode() -> dict:
+    path = STATE / "episode.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save_episode(data: dict | None) -> None:
+    path = STATE / "episode.json"
+    STATE.mkdir(parents=True, exist_ok=True)
+    if data is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def incident_path(started: str) -> Path:
+    return STATE / "incidents" / f"{started.replace(':', '')}.json"
+
+
+def write_incident(ep: dict) -> Path:
+    path = incident_path(ep["started"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(ep, indent=2) + "\n")
+    lines = [f"# Throttle incident {ep['started']}", "", f"Cause: {ep['cause']}", f"Machine: {', '.join(ep['why'])}.", ""]
+    if ep.get("dry_run"):
+        lines += ["Dry run: nothing was exited. The Hard Limit would have exited, in this order:", *[f"{i}. {d}" for i, d in enumerate(ep["plan"], 1)]]
+    else:
+        lines += ["Exited, in order (Sessions kept, so each can be resumed):", *[f"- {x['at']}: {x['agent']}" for x in ep.get("exited", [])]]
+    if ep.get("ended"):
+        lines += ["", f"Back under the Hard Limit at {ep['ended']}."]
+    path.with_suffix(".md").write_text("\n".join(lines) + "\n")
+    return path
+
+
+def exit_agent(agent: dict) -> None:
+    pane, pid = agent.get("pane"), agent.get("pid")
+    if pane:
+        try:
+            herdr.send_keys(pane, ["escape"])
+            herdr.call("agent", "prompt", pane, "/exit")
+        except herdr.HerdrError:
+            pass
+    for _ in range(20):
+        time.sleep(0.5)
+        try:
+            os.kill(pid, 0)
+        except (ProcessLookupError, TypeError):
+            return
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except (ProcessLookupError, TypeError):
+        pass
+
+
+def tell_parent(agent: dict, text: str) -> str:
+    # A Repo, Review, or Quality Agent's parent is its Coordinator; everyone else answers to the Overwatcher.
+    if tier(agent) == 0 and agent.get("effort") and agent["effort"] != "overwatch":
+        system.tell_coordinator(agent["effort"], text)
+        return f"coordinator {agent['effort']}"
+    tell_overwatcher(text)
+    return "overwatcher"
+
+
+def tell_overwatcher(text: str) -> None:
+    try:
+        if pane := system.overwatch_pane(herdr.snapshot()):
+            agents.send(pane, f"THROTTLE>OW: {text}", hold=0)
+    except (herdr.HerdrError, agents.AgentError):
+        pass
+
+
+def restart_overwatcher(pane: str, incident: Path) -> None:
+    # Fresh, not resumed: a resumed Overwatcher would carry the context that led here.
+    herdr.start_agent("overwatch", pane, "claude", launch.claude_args("overwatch"))
+    herdr.prompt("overwatch", f"THROTTLE>OW: you were exited at the Hard Limit and restarted fresh. Read {incident.with_suffix('.md')} before anything else, then restart the work in priority order without repeating the cause.")
+
+
+def enforce(entry: dict, limits: dict | None = None) -> dict:
+    """Run once per sample: open, act on, or close a Hard Limit episode."""
+    if "machine" not in entry:
+        return {"level": "unknown"}
+    limits = limits or load()
+    name, why = level(entry["machine"], limits)
+    ep = episode()
+    if name != "hard":
+        if ep:
+            ep["ended"] = entry["at"]
+            path = write_incident(ep)
+            save_episode(None)
+            if not ep.get("dry_run"):
+                tell_overwatcher(f"Back under the Hard Limit. Incident report: {path.with_suffix('.md')}")
+                if ep.get("overwatcher_pane"):
+                    restart_overwatcher(ep["overwatcher_pane"], path)
+        return {"level": name, "why": why}
+    victims = order(entry)
+    dry_run = limits["hard"].get("dry_run", True)
+    if not ep:
+        cause = describe(victims[0]) if victims else "no agent of this system is running; the pressure is from Sean's own work"
+        ep = {"started": entry["at"], "dry_run": dry_run, "why": why, "cause": cause, "plan": [describe(v) for v in victims], "exited": []}
+        save_episode(ep)
+        write_incident(ep)
+    if dry_run or not victims:
+        return {"level": name, "why": why, "dry_run": dry_run, "would_exit": [describe(v) for v in victims]}
+    victim = victims[0]
+    exit_agent(victim)
+    ep["exited"].append({"at": now(), "agent": describe(victim), "pane": victim.get("pane"), "session": victim.get("session")})
+    if victim.get("role") == "overwatch":
+        ep["overwatcher_pane"] = victim.get("pane")
+    save_episode(ep)
+    path = write_incident(ep)
+    if victim.get("effort") and victim["effort"] != "overwatch" and (EFFORTS / victim["effort"]).is_dir():
+        effort = Effort(victim["effort"])
+        effort.update_settings(hold={"reason": f"the Throttle exited agents at the Hard Limit; see {path.with_suffix('.md')}", "at": now()})
+        effort.log("hold", reason="Throttle exited agents at the Hard Limit")
+    told = tell_parent(victim, f"The Throttle exited {describe(victim)} because {', '.join(why)}. Its Session is kept; resume it only once the cause is avoided. Incident report: {path.with_suffix('.md')}")
+    return {"level": name, "why": why, "exited": describe(victim), "told": told}
