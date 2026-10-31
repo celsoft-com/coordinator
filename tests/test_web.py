@@ -252,3 +252,30 @@ def test_state_is_stable_and_changes_only_what_changed(site):
     assert set(blocks(after, "decisions")) == {"waiting", "d-conv-q1"} and blocks(before, "decisions") == {}
     assert set(blocks(after, "efforts")) == {"e-conv"}
     assert request(port, "GET", "/state")[0] == 303
+
+
+def report(**fields):
+    base = dict(effort="conv", state="working", summary="Moving the pages tables.", link=None, fact=None, drop=None)
+    return argparse.Namespace(**{**base, **fields})
+
+
+def test_report_keeps_history_carries_results_and_shows_first_on_the_page(site, capsys):
+    port, _ = site
+    Effort.create("conv", "default")
+    cli.cmd_report_set(report(link=[["PR #12 merged", "https://github.com/o/pages/pull/12"]], fact=[["Package", "pages-db 1.4.0"]]))
+    with pytest.raises(SystemExit, match="http or https"):
+        cli.cmd_report_set(report(link=[["Bad", "javascript:alert(1)"]]))
+    cli.cmd_report_set(report(state="done", summary="Tables moved; <b>all</b> pages read the new database.",
+                              link=[["Site", "https://pages.example.com"], ["PR #12 merged", "https://github.com/o/pages/pull/13"]], drop=["Package"]))
+    history = Effort("conv").reports(10)
+    assert [r["state"] for r in history] == ["working", "done"]
+    assert history[-1]["results"] == [{"label": "Site", "url": "https://pages.example.com"}, {"label": "PR #12 merged", "url": "https://github.com/o/pages/pull/13"}]
+    capsys.readouterr()
+    cli.cmd_report_show(argparse.Namespace(effort="conv", history=1))
+    assert json.loads(capsys.readouterr().out)["state"] == "done"
+
+    cookie = pair(port)
+    _, _, body = request(port, "GET", "/", cookie=cookie)
+    card = body[body.index('id="b-e-conv"'):]
+    assert card.index("Done") < card.index('href="https://pages.example.com"') < card.index("Tables moved") < card.index("Coordinator:")
+    assert "&lt;b&gt;all&lt;/b&gt;" in card and "updated " in card and "javascript:" not in body

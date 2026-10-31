@@ -12,6 +12,7 @@ ARCHETYPES = ROOT / "archetypes"
 CARRIED = ["orders.md", "policy.md", "precedents.jsonl"]
 
 DEFAULTS = {"gate_model": "typesafe/jev-router", "threshold": 0.85}
+REPORT_STATES = ("working", "blocked", "done")
 
 
 def now() -> str:
@@ -175,6 +176,27 @@ class Effort:
         path = self.dir / "resolved.jsonl"
         lines = path.read_text().splitlines() if path.exists() else []
         return [json.loads(line) for line in lines[-limit:]]
+
+    def reports(self, limit: int) -> list[dict]:
+        path = self.dir / "reports.jsonl"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [json.loads(line) for line in lines[-limit:]]
+
+    def report(self, state: str, summary: str, results: list[dict], drop: list[str]) -> dict:
+        if state not in REPORT_STATES:
+            raise SystemExit(f"state must be one of {', '.join(REPORT_STATES)}")
+        for r in results:
+            if r.get("url") and not re.match(r"https?://", r["url"]):
+                raise SystemExit(f"link {r['label']} must be an http or https URL")
+        # Results carry over from the last report, so each report holds every result so far; a new one with the same label replaces it.
+        last = self.reports(1)
+        new = {r["label"] for r in results}
+        kept = [r for r in (last[0]["results"] if last else []) if r["label"] not in new and r["label"] not in drop]
+        entry = {"at": now(), "state": state, "summary": summary, "results": kept + results}
+        with (self.dir / "reports.jsonl").open("a") as f:
+            f.write(json.dumps(entry) + "\n")
+        self.log("report", state=state)
+        return entry
 
     def confidence(self) -> dict[str, dict]:
         total, agreed = Counter(), Counter()

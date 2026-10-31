@@ -21,6 +21,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 6. **`precedents.jsonl`.** How Sean answered each escalation: your track record.
 7. **`journal.jsonl`.** Everything that happened; `journal` shows the tail.
 8. **`lineup.json`.** Agents the archetype suggests starting.
+9. **`reports.jsonl`.** Every status report; managed by `report set`.
 
 ## Start up
 
@@ -136,6 +137,18 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 3. **Session names.** Sean knows sessions by their Herdr space name: the workspace, plus the worktree in a linked worktree (`cc/pages · backups`), or just the workspace on a main checkout (`cc/platform`). Use it whenever you ask or tell him about a session: the quoted name in `discover`, or `space` in `status`, `checkin`, `attach`, and watcher lines.
 4. **Summaries.** On request, one line per agent, then open `pending` items.
 5. **No surprises.** Say when you spawn, attach, release, or see something outward-facing approved.
+
+## Status report
+
+The latest report is the effort's overall status at the top of its card on Sean's web page: results first as links, then the summary and when it was updated.
+
+1. **Run it.** `report set --state working|blocked|done --summary "<one paragraph in plain engineering terms>" [--link "<label>" <url>]... [--fact "<label>" "<value>"]... [--drop "<label>"]`.
+2. **When.** Whenever the effort's state changes, and at least when a PR merges, a release or deploy happens, or a piece of work finishes.
+3. **States.** `working` while agents work, `blocked` while the effort waits on Sean, `done` when the orders are met.
+4. **Results.** Links for deployed URLs, websites, merged PRs, and releases; facts for published package names and versions; one result per item, labeled so Sean knows what it is without opening it (`PR #42 merged: login redirect fix`).
+5. **Carried over.** Results carry over from the last report, a new one with the same label replaces it, and `--drop` removes one that no longer holds, so never retype the old ones.
+6. **Done.** The final report has `--state done`, a summary of what the effort delivered, and every result Sean would find useful; check `report show` lists them all.
+7. **History.** Every report is kept; `report show --history N` shows the last N.
 
 ## Lessons
 

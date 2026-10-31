@@ -128,6 +128,7 @@ def overview() -> list[dict]:
             "agents": agents,
             "pending": effort.pending,
             "resolved": effort.resolved(3),
+            "report": next(iter(effort.reports(1)), None),
         })
     return efforts
 
@@ -144,6 +145,8 @@ h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
 .msg{padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;background:var(--bg)}.msg.sean{background:var(--sean)}
 form{margin:6px 0}button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--card);color:var(--accent);margin:4px 6px 4px 0}
 button.primary{background:var(--accent);color:#fff}
+.status{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0 0 12px}.status.done{border-color:#2e9d5b}.status.blocked{border-color:#d9822b}
+.results{margin:6px 0;padding-left:20px}.results li{margin:4px 0;overflow-wrap:anywhere}a{color:var(--accent)}
 textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 """
 
@@ -209,6 +212,25 @@ def _decision(slug: str, pid: str, item: dict, csrf: str) -> str:
     )
 
 
+STATE_NAMES = {"working": "Working", "blocked": "Blocked on Sean", "done": "Done"}
+
+
+def _report(report: dict | None) -> str:
+    if not report:
+        return ""
+    results = "".join(
+        f'<li><a href="{escape(r["url"])}" rel="noopener noreferrer">{escape(r["label"])}</a></li>' if r.get("url")
+        else f'<li><span class="who">{escape(r["label"])}:</span> {escape(r["value"])}</li>'
+        for r in report["results"]
+    )
+    results = f'<ul class="results">{results}</ul>' if results else ""
+    return (
+        f'<div class="status {escape(report["state"])}"><span class="who">{escape(STATE_NAMES.get(report["state"], report["state"]))}</span>'
+        f' <span class="dim">updated {escape(report["at"][:16].replace("T", " "))} UTC</span>'
+        f'{results}<div class="ctx">{escape(report["summary"])}</div></div>'
+    )
+
+
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
     waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items()]
     decided = [("waiting", f"<h2>Waiting on you ({len(waiting)})</h2>")] if waiting else []
@@ -222,7 +244,7 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
         ) or '<div class="dim">No agents yet.</div>'
         done = "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
         cards.append((f"e-{e['slug']}", (
-            f'<div class="card"><h2>{escape(e["slug"])}</h2><div class="dim">Coordinator: {escape(e["coordinator"])}'
+            f'<div class="card"><h2>{escape(e["slug"])}</h2>{_report(e.get("report"))}<div class="dim">Coordinator: {escape(e["coordinator"])}'
             f' · {len(e["pending"])} waiting on you</div>{rows}{done}</div>'
         )))
     if not efforts:

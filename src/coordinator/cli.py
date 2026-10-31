@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from coordinator import agents, gate, herdr, issues, quality, recall, screen, system, watch, web
-from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline, now
+from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", "~/.claude/skills/seanodell-git-workflow/mise-tasks/worktree-add")
@@ -468,6 +468,17 @@ def cmd_note(args):
     out({"noted": args.id})
 
 
+def cmd_report_set(args):
+    effort = Effort.current(args.effort)
+    results = [{"label": label, "url": url} for label, url in args.link or []] + [{"label": label, "value": value} for label, value in args.fact or []]
+    out(effort.report(args.state, args.summary, results, args.drop or []))
+
+
+def cmd_report_show(args):
+    reports = Effort.current(args.effort).reports(args.history)
+    out(reports if args.history > 1 else (reports[0] if reports else {}))
+
+
 def cmd_issue_log(args):
     effort = Effort.current(args.effort)
     member = effort.roster.get(args.agent, {}) if args.agent else {}
@@ -706,6 +717,19 @@ def main():
     i.set_defaults(fn=cmd_issue_close)
     i.add_argument("id")
     i.add_argument("--note", required=True, help="what was found or done")
+
+    s = add("report", None, "the effort's overall status on Sean's web page: state, summary, and results; every report is kept")
+    rsub = s.add_subparsers(required=True)
+    r = rsub.add_parser("set", help="record the effort's status; results carry over from the last report unless replaced or dropped")
+    r.set_defaults(fn=cmd_report_set)
+    r.add_argument("--state", required=True, choices=REPORT_STATES, help="working, blocked (on Sean), or done")
+    r.add_argument("--summary", required=True, help="one paragraph in plain engineering terms: where the effort stands")
+    r.add_argument("--link", nargs=2, action="append", metavar=("LABEL", "URL"), help="a result with a link: deployed URL, merged PR, release; repeat per result")
+    r.add_argument("--fact", nargs=2, action="append", metavar=("LABEL", "VALUE"), help="a result without a link, such as a published package and version; repeat per result")
+    r.add_argument("--drop", action="append", metavar="LABEL", help="remove a carried-over result that no longer holds")
+    r = rsub.add_parser("show", help="the latest report, or the last N with --history N")
+    r.set_defaults(fn=cmd_report_show)
+    r.add_argument("--history", type=int, default=1)
 
     s = add("note", cmd_note, "reply to Sean on a pending decision's web thread")
     s.add_argument("id")
