@@ -296,7 +296,7 @@ def test_overwatch_reemits_stuck_coordinator(dirs, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == 'effort=conv coordinator=blocked need=unknown said="Waiting on you" stuck=6'
 
 
-def test_overwatch_waits_on_sean_instead_of_stuck(dirs, monkeypatch, capsys):
+def test_overwatch_leaves_a_coordinator_asking_sean_alone(dirs, monkeypatch, capsys):
     from coordinator import agents, watch
 
     own = Effort("overwatch", dirs / "ow")
@@ -321,9 +321,7 @@ def test_overwatch_waits_on_sean_instead_of_stuck(dirs, monkeypatch, capsys):
         clock["now"] = minute * 60
         watch.overwatch_step(own, before, {}, set())
         printed += capsys.readouterr().out.splitlines()
-    assert [line for line in printed if "effort=conv" in line] == [
-        'effort=conv coordinator=blocked waiting=sean minutes=30 need=question q="Open the PR?" options="1. Yes | 2. No"'
-    ]
+    assert [line for line in printed if "effort=conv" in line] == []
     assert [line.rsplit("stuck=", 1)[1] for line in printed if "effort=ops" in line] == ["3", "6", "12", "24", "48"]
     assert all("need=permission" in line for line in printed if "effort=ops" in line)
 

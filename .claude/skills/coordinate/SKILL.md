@@ -190,7 +190,7 @@ Side findings about a repo that have nothing to do with this Effort's goal are k
 
 ## Overwatcher
 
-The Overwatcher owns this coordinator system and improves it; Sean talks only to you, never to the Overwatcher.
+The Overwatcher owns this coordinator system and improves it. Sean works with you directly: "I no longer want coordinators to go through you to get to me. I will always work directly with them." Every question, update, and notification for Sean goes to him from you, never through the Overwatcher. Use `tell-overwatch` only for system-level things: gaps, struggles, lessons, and requests to change the system.
 
 1. **Sean's system requests.** When Sean asks about the coordinator system itself (rules, how Coordinators behave, missing commands, memory or lessons for every Coordinator), `tell-overwatch` it on his behalf, quoting his words. Never tell Sean to go to the Overwatcher.
 2. **Relay back.** Prompts starting "OW>COORD:" are the Overwatcher's replies; pass answers and landed outcomes for Sean's requests on to him in a line or two.

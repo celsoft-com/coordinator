@@ -8,7 +8,6 @@ READY = {"idle", "done"}
 ATTENTION = READY | {"blocked"}
 SAID = 300
 STUCK_AFTER = 180
-WAITING_ON_SEAN = 1800
 
 
 def transitions(before: dict[str, str], after: dict[str, str]) -> list[tuple[str, str, str | None]]:
@@ -143,27 +142,19 @@ def run(effort: Effort, interval: float) -> None:
 
 
 def coordinator_stuck_lines(own: Effort, states: dict[str, str], spaces: dict[str, str]) -> list[str]:
-    # A coordinator blocked on its own question is waiting for Sean, not stuck: say so once, at WAITING_ON_SEAN.
+    # A coordinator blocked on its own question is with Sean, who works with Coordinators directly, so only other Dialogs are stuck.
     at = time.time()
     track, due = stuck_due(seen(own, "coordinators_stuck"), states, at)
-    due = dict(due)
     lines = []
-    for slug, t in track.items():
-        minutes = int((at - t["since"]) // 60)
-        sean_due = not t.get("told_sean") and at >= t["since"] + WAITING_ON_SEAN
-        if slug not in due and not sean_due:
-            continue
+    for slug, minutes in due:
         try:
             fields = blocked_fields(agents.brief(Effort(slug).settings.get("coordinator_pane"), SAID, context=False))
         except (herdr.HerdrError, agents.AgentError):
             fields = {"need": "unknown"}
-        space = {"space": spaces[slug]} if slug in spaces else {}
         if fields["need"] in ("question", "review"):
-            if sean_due:
-                t["told_sean"] = True
-                lines.append(fmt(effort=slug, **space, coordinator="blocked", waiting="sean", minutes=minutes, **fields))
-        elif slug in due:
-            lines.append(fmt(effort=slug, **space, coordinator="blocked", **fields, stuck=minutes))
+            continue
+        space = {"space": spaces[slug]} if slug in spaces else {}
+        lines.append(fmt(effort=slug, **space, coordinator="blocked", **fields, stuck=minutes))
     remember(own, "coordinators_stuck", track)
     return lines
 
