@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import activity, decisions, heartbeat, herdr, issues, launch, plans, quality, system, throttle
+from coordinator import activity, decisions, heartbeat, herdr, issues, launch, plans, quality, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
@@ -124,7 +124,7 @@ def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
     used = sample.get(pane)
     return {
         "name": name, "space": member.get("space", ""), "status": agent["agent_status"] if agent else ("reaped" if member.get("session") else "gone"),
-        "doing": member.get("focus") or member.get("said", ""), **launch.state(session),
+        "doing": status.line(session) or member.get("focus") or member.get("said", ""), **launch.state(session),
         **({"memory": f"{used['rss_mb'] / 1024:.1f} GB" if used["rss_mb"] >= 1024 else f"{used['rss_mb']:.0f} MB"} if used else {}),
         **({"age": a} if (a := agents_mod.age_since(agents_mod.session_started(cwd, session))) else {}),
     }
@@ -161,6 +161,7 @@ def overview() -> list[dict]:
                 "resolved": effort.resolved(3),
                 "report": next(iter(effort.reports(1)), None),
                 "activity": activity.lines(effort.journal(300), effort.resolved(20)),
+                "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
             })
     return found
 
@@ -212,7 +213,7 @@ aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--
 .mobilebar{display:none}
 .app main{max-width:860px;margin:0;padding:24px 28px 48px}
 .app main>section{display:none}.app main>section.on{display:block}
-#s-efforts>.block{display:none}#s-efforts>.block.on{display:block}
+#s-efforts>.block,#s-plans>.block{display:none}#s-efforts>.block.on,#s-plans>.block.on{display:block}
 .head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 16px}.head h1{margin:0;font-size:24px}
 .pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--sel);color:var(--accent)}
 .pill.blocked{background:var(--warn-bg);color:var(--warn)}.pill.done{background:var(--ok-bg);color:var(--ok)}.pill.hold,.pill.abandoned{background:var(--line);color:var(--dim)}
@@ -254,24 +255,24 @@ if(a&&a.el.isConnected){var dy=a.el.getBoundingClientRect().top-a.top;if(dy)wind
 if(!held)version=d.version;select()}
 function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null})
 .then(function(d){if(d&&d.version!==version)apply(d)}).catch(function(){})}
-// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-p-<plan>, #waiting, #plans, #follow-ups, #quality.
+// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-m-<maintenance>, #b-p-<plan>, #waiting, #follow-ups, #quality.
 var app=document.getElementById('app'),menu=document.getElementById('menu');
 function view(){var h=location.hash.slice(1);
-if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',scroll:h};
-if({waiting:1,plans:1,quality:1}[h])return{sec:h};if(h==='follow-ups')return{sec:'issues'};
+if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',block:h};
+if({waiting:1,quality:1}[h])return{sec:h};if(h==='follow-ups')return{sec:'issues'};
 var w=document.querySelector('#s-waiting .block'),e=document.querySelector('#s-efforts>.block');
 return w?{sec:'waiting'}:e?{sec:'efforts',block:e.id}:{sec:'plans'}}
 function select(){if(!app)return;var v=view(),key=v.block?'#'+v.block:'#'+(v.sec==='issues'?'follow-ups':v.sec);
 document.querySelectorAll('main>section').forEach(function(s){s.classList.toggle('on',s.id==='s-'+v.sec)});
-document.querySelectorAll('#s-efforts>.block').forEach(function(b){b.classList.toggle('on',b.id===v.block)});
-var title='';document.querySelectorAll('aside .item').forEach(function(a){var on=a.getAttribute('href')===key||(v.scroll&&a.getAttribute('href')==='#plans');
+document.querySelectorAll('#s-efforts>.block,#s-plans>.block').forEach(function(b){b.classList.toggle('on',b.id===v.block)});
+var title='';document.querySelectorAll('aside .item').forEach(function(a){var on=a.getAttribute('href')===key;
 a.setAttribute('aria-current',on?'true':'false');if(on)title=a.dataset.title});
 var t=document.getElementById('mtitle');if(t)t.textContent=title||''}
-window.addEventListener('hashchange',function(){select();var v=view();if(v.scroll){var el=document.getElementById(v.scroll);if(el)el.scrollIntoView()}else scrollTo(0,0);
+window.addEventListener('hashchange',function(){select();scrollTo(0,0);
 if(app)app.classList.remove('open');if(menu)menu.setAttribute('aria-expanded','false')});
 document.addEventListener('click',function(ev){if(!app)return;if(ev.target.closest('#menu')){var o=app.classList.toggle('open');menu.setAttribute('aria-expanded',String(o));return}
 if(app.classList.contains('open')&&!ev.target.closest('aside'))app.classList.remove('open')});
-select();var first=view();if(first.scroll){var el=document.getElementById(first.scroll);if(el)el.scrollIntoView()}
+select();
 setInterval(poll,10000);document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
 })();
 """
@@ -379,7 +380,7 @@ def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -
     )
 
 
-def _nav(efforts: list[dict], waiting: int, plan_count: int, issue_count: int, quality_count: int) -> str:
+def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: int, quality_count: int) -> str:
     def rows(kind: str, empty: str) -> str:
         return "".join(
             _item(f"#b-{view_id(e)}", e["slug"], STATE_LABELS[effort_state(e)] + (f" · {len(e['agents'])} agents" if e["agents"] and kind == "effort" else ""), DOTS[effort_state(e)])
@@ -389,13 +390,14 @@ def _nav(efforts: list[dict], waiting: int, plan_count: int, issue_count: int, q
     return (
         _item("#waiting", "Waiting on you", "" if waiting else "nothing open", count=waiting)
         + f'<div class="label">Efforts</div>{rows("effort", "No Efforts yet.")}<div class="label">Maintenance</div>{rows("maintenance", "No system work yet.")}'
+        + ('<div class="label">In design</div>' + "".join(_item(f"#b-p-{p['slug']}", p["title"], f"Plan {p['slug']}", "s-idle") for p in designing) if designing else "")
         + '<div class="label">More</div>'
-        + _item("#plans", "Plans", f"{plan_count} Plans") + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
+        + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
         + _item("#quality", "Quality Reviews", f"{quality_count} repos")
     )
 
 
-def _effort_view(e: dict, csrf: str) -> str:
+def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> str:
     state = effort_state(e)
     maintenance = e.get("kind") == "maintenance"
     launch_state = e.get("coordinator_launch") or {}
@@ -416,6 +418,7 @@ def _effort_view(e: dict, csrf: str) -> str:
     log = "".join(f'<span class="t">{escape(t)}</span><span>{escape(text)}</span>' for t, text in e.get("activity") or [])
     return (
         f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="pill {state}">{STATE_LABELS[state]}</span><div class="meta">{escape(meta)}</div></div>'
+        + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
         + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}</div>' if e.get("hold") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<h3 class="dim">Waiting on you ({len(open_items)})</h3>{asks}' if open_items else "")
@@ -428,16 +431,19 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
     waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
     decided = [("waiting-head", f'<div class="head"><h1>Waiting on you</h1><span class="pill">{len(waiting)}</span></div>' + ("" if waiting else '<div class="card dim">Nothing is waiting on you.</div>'))]
     decided += [(f"d-{slug}-{pid}", _decision(slug, pid, item, csrf)) for slug, pid, item in waiting]
-    views = [(view_id(e), _effort_view(e, csrf)) for e in efforts]
     quality_html = _quality_section()
     open_issues = [i for i in issues.issues() if i["status"] == "open"]
-    plan_blocks = _plans()
-    nav = _nav(efforts, len(waiting), max(len(plan_blocks) - 1, 0), len(open_issues), len(quality.reports()))
+    all_plans = plan_data()
+    plan_blocks = [(f"p-{slug}", _plan(plan) if plan else f'<div class="card"><h2>{escape(slug)}</h2><div class="dim">Plan data is being edited.</div></div>') for slug, plan in all_plans]
+    designing = [plan for _, plan in all_plans if plan and not plans.targets(plan)]
+    nav = _nav(efforts, len(waiting), designing, len(open_issues), len(quality.reports()))
+    titles = {slug: (plan or {}).get("title", slug) for slug, plan in all_plans}
+    views = [(view_id(e), _effort_view(e, csrf, titles)) for e in efforts]
     found = [
         ("nav", [("nav", nav), ("health", _health(health()))]),
         ("waiting", decided),
         ("efforts", views),
-        ("plans", plan_blocks or [("plans-head", '<div class="head"><h1>Plans</h1></div><div class="card dim">No Plans yet.</div>')]),
+        ("plans", plan_blocks),
         ("quality", [("quality", quality_html or '<div class="head"><h1>Quality Reviews</h1></div><div class="card dim">No Quality Reviews yet.</div>')]),
         ("issues", _issues(open_issues) or [("issues-head", '<div class="head"><h1>Follow-Ups</h1></div><div class="card dim">No open Follow-Ups.</div>')]),
     ]
@@ -495,19 +501,24 @@ def _plan(plan: dict) -> str:
         ("Lessons", items(plan["lessons"], lambda lesson: escape(lesson["text"]))),
     ]
     body = "".join(f"<h3>{name}</h3>{html}" for name, html in parts if html)
-    return f'<div class="card"><h2>{escape(plan["title"])}</h2><div class="dim">Plan {escape(plan["slug"])} · {escape(plan["status"])}</div>{body}</div>'
+    went = " · ".join(f'<a href="#b-{"m" if kind == "maintenance" else "e"}-{escape(slug)}">{escape(slug)}</a>' for kind, slug in plans.targets(plan))
+    return (
+        f'<div class="head"><h1>{escape(plan["title"])}</h1><span class="pill">{escape(plan["status"])}</span><div class="meta">Plan {escape(plan["slug"])}</div></div>'
+        + (f'<div class="card"><h3 class="dim">Being built in</h3>{went}</div>' if went else '<div class="card dim">In design: not routed to any Effort yet.</div>')
+        + f'<div class="card">{body}</div>'
+    )
 
 
-def _plans() -> list[tuple[str, str]]:
+def plan_data() -> list[tuple[str, dict | None]]:
     found = []
     for slug in plans.all_slugs():
         try:
             plan = plans.read(slug)
         except ValueError:
-            continue
-        # The Planner writes plan.json by hand, so render only what validates rather than break the page.
-        found.append((f"p-{slug}", _plan(plan) if not plans.problems(plan) else f'<div class="card"><h2>{escape(slug)}</h2><div class="dim">Plan data is being edited.</div></div>'))
-    return [("plans-head", f"<h1>Plans ({len(found)})</h1>"), *found] if found else []
+            plan = None
+        # The Planner writes plan.json by hand, so only a Plan that validates is rendered rather than break the page.
+        found.append((slug, plan if plan and not plans.problems(plan) else None))
+    return found
 
 
 def _issues(found: list[dict]) -> list[tuple[str, str]]:
@@ -766,5 +777,7 @@ def serve(port: int, local: bool = False) -> None:
         if proc.returncode != 0:
             print(fmt(web="tailscale-serve-failed", error=(proc.stderr or proc.stdout).strip()[:200]), flush=True)
     server = make_server(port, name)
+    # Agent status lines are written in the background, so a page poll only ever reads them.
+    threading.Thread(target=status.loop, daemon=True).start()
     print(fmt(web="serving", url=public_url(port)), flush=True)
     server.serve_forever()

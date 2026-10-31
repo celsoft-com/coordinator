@@ -303,7 +303,7 @@ def test_design_a_has_a_sidebar_and_one_view_per_link(site):
     cookie = pair(port)
     body = request(port, "GET", "/", cookie=cookie)[2]
     side = body[body.index('<aside'):body.index('</aside>')]
-    assert side.index('href="#waiting"') < side.index('href="#b-e-conv"') < side.index('href="#plans"') < side.index('href="#follow-ups"') < side.index('href="#quality"')
+    assert side.index('href="#waiting"') < side.index('href="#b-e-conv"') < side.index('href="#follow-ups"') < side.index('href="#quality"') and 'href="#plans"' not in side
     assert 'class="dot s-hold"' in side and 'class="dot s-warn"' in side and 'id="menu"' in body
     ops = body[body.index('id="b-e-ops"'):]
     assert "Blocked on you" in ops and "Ship it?" in ops and 'name="text" value="Ship"' in ops

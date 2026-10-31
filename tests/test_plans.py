@@ -153,15 +153,16 @@ def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(w
 def test_web_page_renders_plans_from_their_data(world):
     plans.create("reaper", "Idle Session reaper")
     full_plan()
-    blocks = dict(web._plans())
-    html = blocks["p-reaper"]
+    html = web._plan(dict(web.plan_data())["reaper"])
     assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "Never reap a busy Session" in html
     assert "How Sean wants it to work" in html and "Current limitations" in html and "Herdr restores panes without their env" in html
     assert '<a href="https://claude.ai/artifact/abc" target="_blank" rel="noopener">Reaper status mockup</a>' in html
     plan = plans.read("reaper")
     plan["pieces"] = "broken"
     plans.write("reaper", plan)
-    assert "being edited" in dict(web._plans())["p-reaper"]
+    assert dict(web.plan_data())["reaper"] is None
+    page = web.render([], "csrf")
+    assert "being edited" in page[page.index('id="b-p-reaper"'):]
 
 
 def load_guard(monkeypatch, root):

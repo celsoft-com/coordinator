@@ -192,6 +192,19 @@ def orders(slug: str, pid: str) -> str:
     )
 
 
+def target(slug: str, to: str) -> tuple[str, str]:
+    # Where a routed piece went, as (kind, slug): the Plan's Maintenance Effort, or an Effort.
+    return ("maintenance", slug) if to == "maintainer" else ("effort", to.removeprefix("new:"))
+
+
+def targets(plan: dict) -> list[tuple[str, str]]:
+    found = []
+    for p in plan["pieces"]:
+        if p.get("routed_to") and (t := target(plan["slug"], p["routed_to"])) not in found:
+            found.append(t)
+    return found
+
+
 def routed(slug: str, pid: str, to: str) -> None:
     plan = read(slug)
     for p in plan["pieces"]:

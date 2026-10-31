@@ -100,3 +100,34 @@ def test_routing_a_system_piece_opens_its_maintenance_effort(dirs, tmp_path, mon
     cli.cmd_plan(argparse.Namespace(action="route", slug="throttle", piece="p1", to="maintainer"))
     assert "Effort.maintenance" not in sent[0] and "--maintenance throttle report set" in sent[0]
     assert Effort.maintenance_all() == ["throttle"] and Effort.maintenance("throttle").journal(1)[0]["event"] == "routed"
+
+
+def test_efforts_and_plans_link_both_ways_and_unrouted_plans_show_in_design(dirs, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    monkeypatch.setattr(web, "tailscale_name", lambda: None)
+    monkeypatch.setattr(herdr, "snapshot", lambda: snap())
+    monkeypatch.setattr(herdr, "space_names", lambda s: {})
+    monkeypatch.setattr(system, "overwatch_pane", lambda s: None)
+    monkeypatch.setattr(cli, "revive", lambda effort, name: None)
+    monkeypatch.setattr(agents, "send", lambda target, text, hold=0: {"told": text})
+    monkeypatch.setattr(system, "tell_coordinator", lambda slug, text: {"told": text})
+    for slug, title in (("throttle", "Protect the Mac"), ("idea", "A new idea")):
+        plans.create(slug, title)
+    plan = plans.read("throttle")
+    plan.update(problem="p", behavior="b", approach="a", pieces=[
+        {"id": "p1", "title": "History", "kind": "system", "delivers": "x"},
+        {"id": "p2", "title": "Agent", "kind": "repo", "repo": "dotfiles", "delivers": "y"}])
+    plans.write("throttle", plan)
+    plans.handoff("throttle")
+    Effort.create("ops", "default")
+    for piece, to in (("p1", "maintainer"), ("p2", "ops")):
+        cli.cmd_plan(argparse.Namespace(action="route", slug="throttle", piece=piece, to=to))
+    assert Effort("ops").settings["plans"] == ["throttle"] and Effort.maintenance("throttle").settings["plans"] == ["throttle"]
+    page = web.render(web.overview(), "csrf")
+    side = page[page.index("<aside"):page.index("</aside>")]
+    assert "In design" in side and 'href="#b-p-idea"' in side and 'href="#b-p-throttle"' not in side
+    ops = page[page.index('id="b-e-ops"'):]
+    assert ops.index("From Plan") < ops.index('<a href="#b-p-throttle">Protect the Mac</a>')
+    built = page[page.index('id="b-p-throttle"'):]
+    assert built.index("Being built in") < built.index('href="#b-m-throttle"') < built.index('href="#b-e-ops"')
+    assert "In design: not routed" in page[page.index('id="b-p-idea"'):]

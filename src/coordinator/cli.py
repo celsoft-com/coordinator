@@ -242,6 +242,10 @@ def plan_route(args):
         orders.write_text((orders.read_text() if orders.exists() else "") + f"\n\n{text}\n")
         result = system.tell_coordinator(to, f"New Orders from Plan {args.slug}, piece {args.piece}, are appended to orders.md; re-read it and plan the work.")
     plans.routed(args.slug, args.piece, to)
+    kind, slug = plans.target(args.slug, to)
+    linked = Effort.maintenance(slug) if kind == "maintenance" else Effort(slug)
+    if args.slug not in linked.settings.get("plans", []):
+        linked.update_settings(plans=[*linked.settings.get("plans", []), args.slug])
     out({**plan_link(args.slug), "routed": args.piece, "to": to, "result": result})
 
 
