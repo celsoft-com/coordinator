@@ -96,6 +96,12 @@ destination = "~/.local/bin/secrets-pull"
 replaces = ["~/.local/bin/secrets-pull"]
 note = "The 1password skill's secrets-pull on PATH; replaces the old self-healing shim copy."
 
+[[item]]
+name = "harness-exceptions"
+method = "in-place"
+source = "harness/exceptions.toml"
+note = "Committed exceptions read by coord harness check: skills and plugins the audit and reset leaves alone."
+
 # Skills, adopted from common-skills without the seanodell- prefix.
 
 [[item]]

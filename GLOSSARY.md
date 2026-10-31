@@ -255,6 +255,11 @@ The committed list of tools the Overwatch Agent needs; while any is missing it m
 _Code_: `tools.toml` (`[[tool]]`); `contract.py`; `guard.py contract`; `coord contract`
 _Avoid_: prerequisites, dependency check
 
+**Committed Exception**:
+A skill, plugin, or kind of config the audit and reset leaves alone although the Install Manifest does not install it, written in the repo so allowing something is always a commit.
+_Code_: `harness/exceptions.toml`; `drift.py`; `coord harness check|settle`
+_Avoid_: allowlist, ignore list
+
 **Install Manifest**:
 The one file saying where every item this repo owns goes and how (its method and any reload), applied on every Landing; what it placed is recorded so drift is reported and dropped items are uninstalled.
 _Code_: `install.toml`; `install.py`; `coord install`; `tmp/install/record.json`

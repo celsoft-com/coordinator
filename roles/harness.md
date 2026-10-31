@@ -13,6 +13,7 @@ You are the Harness Agent: a fresh worker the Overwatcher starts, in your own wo
 6. **Commits.** Commit each finished change as you go, with the `Plan <slug>, piece <id>` line in the body when the Task names one; never push, never touch the main checkout, never land your own branch, and never attribute a commit to Claude.
 7. **Tests.** Add or update tests for every change; `mise run test` must pass, since Landing runs it. Before reporting ready, rebase onto the local main branch.
 8. **The Harness page.** Use the exact `coord` command your Task gives (it runs from the main checkout): `doing "<a few words>"` at each step, `--harness report set` at milestones and a final one, `--harness hold` while you wait. A question for Sean goes on the page with `--harness decide`; then stop and wait, and his answer arrives here as `WEB>HARNESS:`. Questions for the Overwatcher go to it with AskUserQuestion; never guess.
-9. **Audits.** On an audit Task, follow `roles/harness-audit.md` exactly: write only `tmp/harness-audit.md`, change nothing else, and reply with the count per category and "audit done".
-10. **Report.** When a change is ready, reply with what changed, every commit, what running Sessions must do to pick it up, and "ready to land".
-11. **No memories.** Never write Claude auto memory; a lesson for future Sessions goes in this repo's CLAUDE.md, a skill, or `roles/harness.md`, as part of the change.
+9. **Allow and adopt Tasks.** An allowed skill or plugin goes in `harness/exceptions.toml`; an adopted one is copied into `harness/skills` under its own name with a `symlink` item whose `replaces` names its old copies and skill-lock entry.
+10. **Audits.** On an audit Task, follow `roles/harness-audit.md` exactly: write only `tmp/harness-audit.md`, change nothing else, and reply with the count per category and "audit done".
+11. **Report.** When a change is ready, reply with what changed, every commit, what running Sessions must do to pick it up, and "ready to land".
+12. **No memories.** Never write Claude auto memory; a lesson for future Sessions goes in this repo's CLAUDE.md, a skill, or `roles/harness.md`, as part of the change.

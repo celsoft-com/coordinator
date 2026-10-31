@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, contract, gate, harness, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, contract, drift, gate, harness, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -526,6 +526,35 @@ def cmd_harness_start(args):
 
 def cmd_harness_audit(args):
     start_harness(harness.audit_slug(), harness.audit_task())
+
+
+def main_checkout_only(what: str) -> None:
+    if system.git(ROOT, "rev-parse", "--git-dir") != system.git(ROOT, "rev-parse", "--git-common-dir"):
+        raise SystemExit(f"this is a linked worktree; {what} from the main checkout")
+
+
+def cmd_harness_check(args):
+    # Run only when asked (Sean): reset drift from the manifest, and post every unknown skill or plugin as a Decision.
+    main_checkout_only("run the audit and reset")
+    out(drift.check())
+
+
+def cmd_harness_settle(args):
+    # Sean's answers to those Decisions: Remove happens now; Adopt and Allow change the repo, so they become one Harness Agent Task.
+    main_checkout_only("act on the audit's Decisions")
+    result = drift.settle()
+    page = Effort.harness()
+    if result["task"]:
+        if busy := live_harness():
+            result["waiting"] = f"{', '.join(busy)} is running; settle again once it lands"
+        else:
+            slug = harness.slug_for("drift " + datetime.now().strftime("%m%d %H%M"))
+            start_harness(slug, "Act on Sean's answers from the audit and reset:\n" + result["task"])
+            for pid in result["handoff"]:
+                page.pop_pending(pid, f"handed to harness-{slug}")
+            page.log("drift-handoff", agent=f"harness-{slug}", ids=result["handoff"])
+            result["started"] = f"harness-{slug}"
+    out({k: v for k, v in result.items() if k != "task"})
 
 
 def cmd_harness_close(args):
@@ -1212,6 +1241,10 @@ def main():
     h.add_argument("task", nargs="+", help="what to add or change")
     h = hsub.add_parser("audit", help="start a Harness Agent on a full audit report of harness/ and install.toml, by roles/harness-audit.md")
     h.set_defaults(fn=cmd_harness_audit)
+    h = hsub.add_parser("check", help="audit and reset, only when asked: put back drift from the manifest and post every unknown skill or plugin as a Decision on the Harness page")
+    h.set_defaults(fn=cmd_harness_check)
+    h = hsub.add_parser("settle", help="act on Sean's answers to those Decisions: Remove now; Adopt and Allow go to one Harness Agent Task")
+    h.set_defaults(fn=cmd_harness_settle)
     h = hsub.add_parser("close", help="close a Harness Agent whose work is not landed, such as an audit; its findings are kept on the Harness page")
     h.set_defaults(fn=cmd_harness_close)
     h.add_argument("agent")

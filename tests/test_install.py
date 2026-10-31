@@ -21,6 +21,7 @@ def repo(tmp_path, monkeypatch):
     for part in ("jobs", "claude", "skills"):
         shutil.copytree(ROOT / "harness" / part, root / "harness" / part)
     shutil.copy(ROOT / "install.toml", root / "install.toml")
+    shutil.copy(ROOT / "harness" / "exceptions.toml", root / "harness" / "exceptions.toml")
     calls = []
 
     def launchctl(*args):
