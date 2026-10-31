@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# worktree.created event hook: builds the standard layout in whatever workspace
+# Herdr just opened for a new worktree checkout.
+#
+# Only Herdr's own creation routes fire this - the space right-click menu,
+# <prefix>shift+g, `herdr worktree create`, the worktree.create API. Opening an
+# existing checkout emits worktree.opened instead, so nothing here runs for it.
+#
+# Event hooks run on the herdr server through `bash -lc`, so they need the PATH
+# fix for the same reason every popup entrypoint does: uv and herdr are both
+# outside path_helper's rebuilt PATH.
+set -euo pipefail
+
+# shellcheck source=home/dot_local/bin/herdr-popup-path
+source "$HOME/.local/bin/herdr-popup-path"
+
+# HERDR_PLUGIN_EVENT_JSON is an envelope, `{"event": "...", "data": {...}}`,
+# not the bare EventData the api schema documents - the payload the schema
+# describes is under `.data`. And the workspace's id field is `workspace_id`,
+# not `id`. Both wrong at once made the hook exit 0 in 60ms, which reads
+# exactly like a hook that never fired; hence the loud failure below.
+event=${HERDR_PLUGIN_EVENT_JSON:-null}
+payload=$(jq -c '.data // .' <<<"$event")
+workspace=$(jq -r '.workspace.workspace_id // empty' <<<"$payload")
+path=$(jq -r '.worktree.path // empty' <<<"$payload")
+if [ -z "$workspace" ] || [ -z "$path" ]; then
+  printf 'no workspace/path in event: %s\n' "$event" >&2
+  exit 1
+fi
+
+exec "$HOME/.local/bin/herdr-space" --workspace "$workspace" --cwd "$path"

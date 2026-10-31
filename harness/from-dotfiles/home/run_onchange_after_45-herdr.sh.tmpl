@@ -1,0 +1,38 @@
+#!/bin/sh
+set -e
+
+{{ template "sh-prelude" . }}
+
+# herdr version: {{ if lookPath "herdr" }}{{ output "herdr" "--version" }}{{ else }}absent{{ end }}
+
+if ! command -v herdr >/dev/null 2>&1; then
+  echo "herdr not found - skipping integration install."
+  exit 0
+fi
+
+# Buffered, not piped: grep -q exits early and herdr panics on the broken pipe.
+integration_status="$(herdr integration status)"
+
+if printf '%s\n' "$integration_status" | grep -q '^claude: current'; then
+  echo "herdr claude integration already current."
+else
+  herdr integration install claude
+fi
+
+# popups plugin hash: {{ include "dot_config/herdr/popups/herdr-plugin.toml" | sha256sum }}
+# Linking is idempotent; it re-reads the manifest, so this also picks up edits.
+popups_dir="$HOME/.config/herdr/popups"
+if [ -f "$popups_dir/herdr-plugin.toml" ]; then
+  if herdr plugin link "$popups_dir" >/dev/null 2>&1; then
+    echo "Linked the herdr-popups plugin."
+  else
+    echo "Could not link the herdr-popups plugin; popup keybindings will not open."
+  fi
+fi
+
+# config hash: {{ include "dot_config/herdr/config.toml" | sha256sum }}
+if herdr server reload-config >/dev/null 2>&1; then
+  echo "Reloaded herdr server config."
+else
+  echo "No running herdr server - config reload skipped."
+fi

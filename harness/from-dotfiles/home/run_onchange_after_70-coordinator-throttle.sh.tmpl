@@ -1,0 +1,21 @@
+{{ if eq .chezmoi.os "darwin" -}}
+#!/bin/sh
+set -e
+
+# Loads the coordinator Throttle LaunchAgent, which records resource History and guards the Mac
+# from overuse by agents. Agents only run inside Herdr, which only runs while Sean is logged in,
+# so it runs with his user session; launchd restarts it if it dies, and its pid lock stops a
+# second copy (one started by hand waits for the lock and takes over).
+#
+# plist-hash: {{ include "private_Library/LaunchAgents/com.seanodell.coordinator-throttle.plist.tmpl" | sha256sum }}
+
+mkdir -p "$HOME/Development/repos/seanodell/coordinator/tmp/throttle"
+plist="$HOME/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist"
+[ -f "$plist" ] || exit 0
+# A desktop login has a gui domain; a headless Mac reached only over SSH has just the user domain.
+domain="gui/$(id -u)"
+launchctl print "$domain" >/dev/null 2>&1 || domain="user/$(id -u)"
+launchctl bootout "$domain/com.seanodell.coordinator-throttle" 2>/dev/null || true
+launchctl bootstrap "$domain" "$plist"
+echo "Loaded the coordinator Throttle LaunchAgent in $domain."
+{{ end -}}

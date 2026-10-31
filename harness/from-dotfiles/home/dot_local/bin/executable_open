@@ -1,0 +1,51 @@
+#!/bin/sh
+# Shadows /usr/bin/open so a URL opened inside a remote herdr pane reaches the
+# machine you are sitting at instead of the one herdr's server runs on.
+#
+# gh-dash, lazygit and gh all shell out to `open <url>` (cli/browser resolves
+# `open` through PATH), which on a remote Mac launches a browser nobody is
+# looking at. Herdr has no client-side URL open - notification.show and
+# client.window_title.set are the only API calls that reach the attached client
+# - but it does forward OSC 52, so the URL can at least land on the local
+# clipboard. Same bridge the pbcopy shim uses; nothing here needs a tunnel, a
+# port, or an ssh config change.
+real=/usr/bin/open
+
+# Anything but a single http(s) URL is the real open's job: `open .`,
+# `open -a Foo`, file paths, everything.
+[ "$#" -eq 1 ] || exec "$real" "$@"
+case "$1" in
+  http://* | https://*) ;;
+  *) exec "$real" "$@" ;;
+esac
+
+# Only bridge when the person is at some other machine, which nothing here can
+# work out: session.snapshot carries no client info, and the server does not
+# inherit SSH_CONNECTION from the ssh session `herdr --remote` starts it under
+# (measured - it is empty in a pane on the mini). So each machine you attach TO
+# declares itself with a marker file. A machine without one keeps the real open,
+# which is why the marker is the opt-in rather than the opt-out.
+#
+# The marker is machine-local and must stay unmanaged: chezmoi would put it on
+# the laptop too, and then local `open` would copy instead of opening.
+#
+# It is a file and not an env var because a popup's `bash -lc` reads bash login
+# files, never the zsh fragments, so an export would not reach gh-dash at all.
+marker=${XDG_CONFIG_HOME:-$HOME/.config}/herdr/open-bridge
+case "${HERDR_OPEN_BRIDGE:-}" in
+  1) ;;
+  0) exec "$real" "$@" ;;
+  *) { [ -n "$HERDR_ENV" ] && [ -f "$marker" ]; } || exec "$real" "$@" ;;
+esac
+
+# -w /dev/tty is not enough: the node is writable even where the process has no
+# controlling terminal, and the open then fails. Try the open instead.
+(: >/dev/tty) 2>/dev/null || exec "$real" "$@"
+
+payload=$(printf '%s' "$1" | base64 | tr -d '\n')
+printf '\033]52;c;%s\a' "$payload" >/dev/tty
+
+# No toast of our own: notification.show reports {"shown":false,"reason":
+# "disabled"} because [ui.toast] delivery defaults to "off". Herdr's own
+# [ui.toast.clipboard] is enabled by default and already flashes on the OSC 52
+# write, which is the feedback that matters inside a full-screen TUI.

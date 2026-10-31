@@ -1,0 +1,25 @@
+#!/bin/sh
+# Shadows /usr/bin/pbcopy so apps that hardcode it still reach the right machine.
+#
+# Herdr's own copy bridges to the attached client, but an app inside a pane that
+# shells out to pbcopy writes to the host herdr runs on - the wrong clipboard
+# when attached with `herdr --remote`. Herdr does consume OSC 52 emitted by pane
+# apps and forwards it to the client, so emit that too. The host copy still
+# happens so pbpaste on this machine stays in sync.
+real=/usr/bin/pbcopy
+
+# -w /dev/tty is not enough: the node is writable even where the process has no
+# controlling terminal, and the open then fails. Try the open instead.
+[ -n "$HERDR_ENV" ] && (: >/dev/tty) 2>/dev/null || exec "$real" "$@"
+
+tmp=$(mktemp -t pbcopy-osc52) || exec "$real" "$@"
+trap 'rm -f "$tmp"' EXIT INT TERM
+cat >"$tmp"
+
+payload=$(base64 <"$tmp" | tr -d '\n')
+# Terminals commonly reject OSC 52 payloads past ~100k base64 bytes.
+if [ ${#payload} -le 100000 ]; then
+  printf '\033]52;c;%s\a' "$payload" >/dev/tty
+fi
+
+"$real" "$@" <"$tmp"

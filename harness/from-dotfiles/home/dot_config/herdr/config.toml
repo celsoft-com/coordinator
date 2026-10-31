@@ -1,0 +1,80 @@
+onboarding = false
+[[keys.command]]
+key = "prefix+alt+v"
+type = "shell"
+command = 'herdr pane run "$(herdr tab create --label nvim --focus | jq -r .result.root_pane.pane_id)" nvim'
+
+# Nothing starts Claude on its own; this is the one way to open a session.
+[[keys.command]]
+key = "prefix+alt+c"
+type = "shell"
+command = 'herdr pane run "$(herdr tab create --label claude --focus | jq -r .result.root_pane.pane_id)" claude'
+
+# Popups are declared in dot_config/herdr/popups/herdr-plugin.toml, which is
+# where their titles, sizes, and commands live. A `type = "popup"` binding
+# cannot be named, so these open plugin panes instead. Each binding names its
+# entrypoint id by hand - nothing validates it, so a renamed entrypoint here
+# without a matching rename in the manifest dead-keys silently.
+
+[[keys.command]]
+key = "prefix+ctrl+h"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" quick-help'
+
+[[keys.command]]
+key = "prefix+ctrl+g"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" lazygit'
+
+[[keys.command]]
+key = "prefix+ctrl+d"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" lazydocker'
+
+[[keys.command]]
+key = "prefix+ctrl+k"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" k9s'
+
+[[keys.command]]
+key = "prefix+ctrl+p"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" gh-dash-prs'
+
+[[keys.command]]
+key = "prefix+ctrl+i"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" gh-dash-issues'
+
+[[keys.command]]
+key = "prefix+ctrl+m"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" mise-tasks'
+
+[[keys.command]]
+key = "prefix+ctrl+t"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" bottom'
+
+[[keys.command]]
+key = "prefix+ctrl+e"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" yazi'
+
+[[keys.command]]
+key = "prefix+ctrl+s"
+type = "shell"
+command = 'exec "$HOME/.local/bin/herdr-popup" space'
+
+[ui]
+agent_panel_sort = "priority"
+
+# The built-in New worktree action - <prefix>shift+g and the space right-click
+# menu - can only be pointed at a root: the <repo>/<branch-slug> it appends is
+# hard-coded, so it cannot reproduce seanodell-git-workflow's
+# worktrees/<branch>/<org>/<repo>. Sharing the root is as close as it gets, and
+# means a repo name that also leads a branch name would collide with that
+# branch's directory. DEVELOPMENT_ROOT is not readable here, so this hard-codes
+# its default.
+[worktrees]
+directory = "~/Development/worktrees"

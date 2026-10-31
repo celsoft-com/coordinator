@@ -1,0 +1,122 @@
+# Titled popup windows.
+#
+# keys.command popups cannot be named: they are session-modal and have no pane
+# id, so there is nothing to hang a label on. A plugin pane declares its own
+# title and renders it on the popup border.
+#
+# Adding a tool means adding one [[panes]] entry here plus a matching
+# <prefix>ctrl+<letter> binding in config.toml - the entry's `id` is the
+# entrypoint that binding names by hand.
+id = "herdr-popups"
+name = "herdr-popups"
+version = "0.1.0"
+min_herdr_version = "0.8.0"
+platforms = ["macos", "linux"]
+
+# argv is exec'd directly, so each command goes through a login shell to pick
+# up PATH. The working directory comes from the open request, not from here.
+#
+# External-tool popups route through herdr-popup-env, which sources .env and
+# wraps the real command in `mise exec --` when the popup's cwd has a mise
+# config, so lazygit/lazydocker/k9s/etc. see the same project env a normal
+# shell command would. quick-help and mise-tasks are excluded: quick-help is
+# a static viewer, and mise-tasks already runs mise directly. The two gh-dash
+# entries go through herdr-gh-dash, which derives a config pinned to one view
+# and then calls herdr-popup-env itself.
+
+# Invoked by herdr-mise-tasks to focus the pane it typed into, for the same
+# reason: a closing popup restores focus and kills whatever it spawned.
+[[actions]]
+id = "focus"
+title = "Focus pane after popup"
+contexts = ["global"]
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-popup-focus"']
+
+# Every worktree Herdr creates itself gets the standard layout. Only
+# worktree.created reaches here; opening an existing checkout is
+# worktree.opened, which nothing subscribes to.
+[[events]]
+on = "worktree.created"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-worktree-created"']
+
+[[panes]]
+id = "quick-help"
+title = "Quick Help"
+placement = "popup"
+width = "80%"
+height = "80%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-cheatsheet"']
+
+[[panes]]
+id = "mise-tasks"
+title = "Mise Tasks"
+placement = "popup"
+width = "80%"
+height = "80%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-mise-tasks"']
+
+[[panes]]
+id = "lazygit"
+title = "Lazygit"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-popup-env" lazygit']
+
+[[panes]]
+id = "lazydocker"
+title = "Lazydocker"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-popup-env" lazydocker']
+
+[[panes]]
+id = "k9s"
+title = "K9s"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-popup-env" k9s']
+
+[[panes]]
+id = "gh-dash-prs"
+title = "GitHub PRs"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-gh-dash" prs']
+
+[[panes]]
+id = "gh-dash-issues"
+title = "GitHub Issues"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-gh-dash" issues']
+
+[[panes]]
+id = "bottom"
+title = "Bottom"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-popup-env" btm']
+
+[[panes]]
+id = "yazi"
+title = "Yazi"
+placement = "popup"
+width = "90%"
+height = "90%"
+command = ["bash", "-lc", 'exec "$HOME/.local/bin/herdr-popup-env" yazi']
+
+# herdr-space is a uv script, so it cannot source herdr-popup-path itself the
+# way the bash entrypoints do; the login shell does it here instead.
+[[panes]]
+id = "space"
+title = "Space Layout"
+placement = "popup"
+width = "60%"
+height = "60%"
+command = ["bash", "-lc", 'source "$HOME/.local/bin/herdr-popup-path"; exec "$HOME/.local/bin/herdr-space"']

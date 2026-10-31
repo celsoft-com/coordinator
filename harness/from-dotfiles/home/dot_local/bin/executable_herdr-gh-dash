@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Opens `gh dash` straight into one view: `herdr-gh-dash prs|issues`.
+#
+# gh-dash has no launch flag for the starting view - `defaults.view` in the
+# config file is the only control - so this writes a derived copy of the config
+# with that one line rewritten and passes it as --config.
+set -euo pipefail
+
+view=$1
+
+# --config overrides gh-dash's own lookup, so repeat that lookup here or a
+# repo-local .gh-dash.yml would be silently ignored.
+root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+if [[ -n $root && -f $root/.gh-dash.yml ]]; then
+  src=$root/.gh-dash.yml
+elif [[ -n ${GH_DASH_CONFIG:-} ]]; then
+  src=$GH_DASH_CONFIG
+else
+  src=${XDG_CONFIG_HOME:-$HOME/.config}/gh-dash/config.yml
+fi
+
+derived=${XDG_CACHE_HOME:-$HOME/.cache}/herdr/gh-dash-$view.yml
+mkdir -p "${derived%/*}"
+
+# A gh-dash config has exactly one `view:` key, under `defaults`. Adding the key
+# when it is absent risks a duplicate-key parse error, so a config without one
+# just launches wherever gh-dash itself defaults to.
+sed "s|^\([[:space:]]*\)view:[[:space:]]*.*\$|\1view: $view|" "$src" >"$derived"
+
+# smartFilteringAtLaunch only scopes to a repo when gh-dash can detect one, and
+# it detects nothing when the pane opened somewhere outside a checkout. GH_REPO
+# is the highest-priority detection path, so resolve it from the same remotes
+# gh-dash would try, in its order. Outside a repo it stays unset and the
+# sections load unscoped.
+url=
+for remote in upstream github origin; do
+  url=$(git config --get "remote.$remote.url" 2>/dev/null || true)
+  if [[ -n $url ]]; then
+    break
+  fi
+done
+if [[ -n $url ]]; then
+  GH_REPO=$(printf '%s' "${url%.git}" | awk -F'[:/]' '{print $(NF-1) "/" $NF}')
+  export GH_REPO
+fi
+
+exec "$HOME/.local/bin/herdr-popup-env" gh dash --config "$derived"
