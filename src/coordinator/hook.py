@@ -3,10 +3,11 @@ import os
 import sys
 import time
 
-from coordinator import decisions, heartbeat
+from coordinator import decisions, heartbeat, web
 from coordinator.effort import ROOT, Effort, now
 
 HOOKS = ROOT / "tmp" / "hooks"
+PAUSED = ROOT / "tmp" / "paused"
 MONITOR = "with the Monitor tool, timeout_ms 1800000"
 # Prompts the system types into a coordinator; anything else is Sean at the keyboard or in the app.
 MACHINE = ("<task-notification>", "OW>COORD:", "WEB>COORD:")
@@ -15,9 +16,13 @@ PUSH_SECONDS = 120
 
 
 def watchers(role: str, slug: str | None) -> list[tuple[str, str]]:
+    # While Sean has paused work, nothing needs watching, so no session is told to start a watcher.
+    if PAUSED.exists():
+        return []
     if role == "coordinator":
         return [(f"watch-{slug}", "mise run coord -- watch")]
-    return [("overwatch", "mise run coord -- overwatch"), ("web-follow", "mise run coord -- web follow")]
+    follow = [("web-follow", "mise run coord -- web follow")] if web.running() else []
+    return [("overwatch", "mise run coord -- overwatch"), *follow]
 
 
 def stopped_watchers(role: str, slug: str | None) -> str | None:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, effort as effort_mod, heartbeat, hook
+from coordinator import agents, cli, effort as effort_mod, heartbeat, hook
 from coordinator.effort import Effort
 
 PAYLOAD = json.loads((Path(__file__).parent / "data" / "post-ask-user-question.json").read_text())
@@ -19,6 +19,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
     monkeypatch.setattr(hook, "HOOKS", tmp_path / "tmp" / "hooks")
     monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "tmp" / "heartbeats")
+    monkeypatch.setattr(hook, "PAUSED", tmp_path / "tmp" / "paused")
+    monkeypatch.setattr(hook.web, "running", lambda: None)
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
     effort = Effort.create("conv", "default")
     effort.add_pending(agent="conv-platform", repo="platform", about="login fix", context="Push it?", choices=["Push, open PR", "Wait"], thread=[])
@@ -62,6 +64,7 @@ def test_coordinator_without_a_live_watcher_is_told_to_start_it(env, monkeypatch
 
 
 def test_overwatch_is_told_which_of_its_watchers_to_start(env, monkeypatch, capsys):
+    monkeypatch.setattr(hook.web, "running", lambda: {"pid": 1})
     reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
     assert "`mise run coord -- overwatch`" in reason and "`mise run coord -- web follow`" in reason
     heartbeat.beat("overwatch")
@@ -69,6 +72,24 @@ def test_overwatch_is_told_which_of_its_watchers_to_start(env, monkeypatch, caps
     assert "`mise run coord -- overwatch`" not in reason and "`mise run coord -- web follow`" in reason
     heartbeat.beat("web-follow")
     assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
+
+
+def test_web_follow_is_required_only_while_the_web_server_runs(env, monkeypatch, capsys):
+    monkeypatch.setattr(hook.web, "running", lambda: None)
+    reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
+    assert "`mise run coord -- overwatch`" in reason and "web follow" not in reason
+    heartbeat.beat("overwatch")
+    assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
+
+
+def test_pause_silences_watcher_reminders_until_resume(env, monkeypatch, capsys):
+    cli.cmd_pause(None)
+    capsys.readouterr()
+    assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
+    assert run(monkeypatch, capsys, "coordinator", stop(), slug="conv") is None
+    cli.cmd_resume(None)
+    capsys.readouterr()
+    assert "mise run coord -- watch" in run(monkeypatch, capsys, "coordinator", stop(), slug="conv")["reason"]
 
 
 def test_answered_decisions_block_even_after_a_stop_hook_continue(env, monkeypatch, capsys):
