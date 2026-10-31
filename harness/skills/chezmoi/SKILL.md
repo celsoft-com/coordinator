@@ -94,7 +94,8 @@ Afterwards run `status` to stage and review it like any other change.
 **The user decides what is managed. Never adopt silently, and never adopt everything `scan`
 reports.** Plenty of files at those paths should stay unmanaged: version-pinned symlinks,
 binaries installed by another tool, anything embedding a machine-specific absolute path,
-and anything a `common-skills` skill owns.
+and anything the coordinator repo's Install Manifest places (its skills, its keys of
+`~/.claude/settings.json`, `~/.claude/CLAUDE.md`, and its LaunchAgents).
 
 Adoption wraps `chezmoi add` on purpose. It derives the source-name attributes
 (`dot_`, `executable_`, `symlink_`, `private_`) correctly, and hand-writing those paths gets

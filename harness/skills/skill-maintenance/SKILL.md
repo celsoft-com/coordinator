@@ -1,7 +1,7 @@
 ---
 name: skill-maintenance
 description: "How to create and maintain agent skills, both project-local and shared: invoke when a workflow changes, a skill is missing or outdated, or something documented in a skill is found to be wrong."
-verified: 2026-08-02
+verified: 2026-10-31
 ---
 
 # Skill Maintenance
@@ -26,9 +26,9 @@ Never leave a known-wrong skill in place. Fix it in the same session it's discov
 Two kinds, and the difference decides what you must do after editing:
 
 - **Project-local:** `.claude/skills/<name>/SKILL.md` in the repo being worked on. Loads from the working copy.
-- **Shared:** `skills/<name>/SKILL.md` in the `common-skills` repo (`~/Development/repos/seanodell/common-skills`). Loads from the **installed copy**, not the working copy.
+- **Shared:** `harness/skills/<name>/SKILL.md` in the coordinator repo (`~/Development/repos/seanodell/coordinator`). Each one is a `symlink` item in that repo's `install.toml`, so `~/.claude/skills/<name>` links to its directory in the coordinator's **main checkout**, not to a worktree or branch.
 
-Editing a shared skill's file changes nothing until it is reinstalled. See [After every change](#after-every-change): that step is mandatory.
+Editing a shared skill changes nothing until the change lands on the coordinator's main checkout. See [After every change](#after-every-change): that step is mandatory.
 
 ## Skill file format
 
@@ -67,11 +67,11 @@ description: Owns every decision: the entry point, the approval flow    # BROKEN
 description: "Owns every decision: the entry point, the approval flow"  # correct
 ```
 
-Verify before committing: the count must match the number of skill directories, with no
-`Skipped` warnings:
+Verify before committing, from the coordinator repo: the count must match the number of skill
+directories in `harness/skills`, with no `Skipped` warnings. `--list` only reads; it installs nothing:
 
 ```
-npx -y skills add "$PWD" --list
+npx -y skills add "$PWD/harness" --list
 ```
 
 ### Optional frontmatter
@@ -88,23 +88,17 @@ npx -y skills add "$PWD" --list
 
 ## After every change
 
-Any edit to a shared skill (new skill, reworded description, one-word typo fix) is not live until it is reinstalled, and is not durable until it's pushed. Do all three steps, every time, without being asked:
+Any edit to a shared skill (new skill, reworded description, one-word typo fix) is coordinator system work: it is not live until it lands. Do all three steps, every time, without being asked:
 
-1. **Reinstall locally**, from the `common-skills` repo:
-
-   ```
-   mise run skills:install
-   ```
-
-   This installs every skill at user scope **from the working copy:** no commit, no push, no version bump. It is idempotent, so it is safe to run after every edit.
-
-2. **Commit it.** Never end a skill edit with the work sitting uncommitted:
+1. **Commit it.** Never end a skill edit with the work sitting uncommitted:
    - Stage the edited skill files: specific paths only, never `git add .`.
-   - Follow the `git-workflow` skill for the rest: conventional message, committed without asking.
-   - Commit even a one-line fix, and even if the user didn't mention git. Pushing follows that skill's push flow, not this step.
+   - Follow the coordinator repo's `CLAUDE.md` and the `git-workflow` skill for the rest: conventional message, committed without asking.
+   - Commit even a one-line fix, and even if the user didn't mention git.
+
+2. **Land it.** The change reaches `~/.claude/skills` only through a Landing: `coord land` fast-forwards the coordinator's main checkout and runs its Install Manifest, which links any new skill and retires what its `replaces` names. A new skill also needs its own `symlink` item in `install.toml`. Never install a shared skill any other way: no `npx skills add`, and no copy or link made by hand in `~/.claude/skills` or `~/.agents/skills`.
 
 3. **Tell the user to restart Claude Code.** Say it explicitly as the last thing in the response, e.g. *"Restart Claude Code to load the change."* Do not restart it yourself, and do not claim the change is in effect before the restart: the running session still holds the old copy.
 
-Order matters: reinstall as soon as the edits are written, commit next, restart reminder last. Do not batch these to the end of a multi-skill session.
+Order matters: commit as soon as the edits are written, land next, restart reminder last.
 
-Project-local skills in `.claude/skills/` need no reinstall (they load from the working copy at session start), but they still get a commit and a restart reminder.
+Project-local skills in `.claude/skills/` need no Landing (they load from the working copy at session start), but they still get a commit and a restart reminder.

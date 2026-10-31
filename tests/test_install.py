@@ -414,3 +414,10 @@ def test_skill_descriptions_are_strict_yaml():
         line = next(l for l in path.read_text().splitlines() if l.startswith("description: "))
         value = line.removeprefix("description: ")
         assert value[:1] in "\"'" or (": " not in value and " #" not in value), path
+
+
+def test_no_skill_installs_from_common_skills():
+    for path in (ROOT / "harness/skills").rglob("*"):
+        if path.is_file():
+            text = path.read_text()
+            assert "common-skills" not in text and "skills:install" not in text, path
