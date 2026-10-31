@@ -275,3 +275,47 @@ def test_the_old_style_copy_is_retired(repo):
     old.write_text("# Style\n")
     assert str(old) in install.run(root=repo.root)["retired"]
     assert not old.exists()
+
+
+GLOBAL_MD = "~/.claude/CLAUDE.md"
+
+
+def test_the_global_claude_md_is_rendered_and_written_as_a_real_file(repo):
+    dest = install.expand(GLOBAL_MD)
+    dest.parent.mkdir(parents=True)
+    target = dest.parent / "elsewhere.md"
+    target.write_text("old\n")
+    dest.symlink_to(target)
+    install.run(root=repo.root)
+    text = dest.read_text()
+    assert not dest.is_symlink() and target.read_text() == "old\n"
+    assert f"`{repo.root}/harness/claude/STYLE.md`" in text and "{{" not in text
+    assert dest.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_global_claude_md_keeps_its_mode_and_drift_is_put_back(repo):
+    dest = install.expand(GLOBAL_MD)
+    dest.parent.mkdir(parents=True)
+    dest.write_text("old\n")
+    dest.chmod(0o600)
+    install.run(root=repo.root)
+    good = dest.read_text()
+    assert dest.stat().st_mode & 0o777 == 0o600
+    dest.write_text(good + "hand edit\n")
+    result = install.run(root=repo.root)
+    assert result["drift"] == ["claude-global-md"] and dest.read_text() == good
+
+
+def test_dropping_the_global_claude_md_removes_it(repo):
+    install.run(root=repo.root)
+    manifest = repo.root / "install.toml"
+    manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "claude-global-md"' not in b))
+    assert install.run(root=repo.root)["removed"] == ["claude-global-md"]
+    assert not install.expand(GLOBAL_MD).exists()
+
+
+def test_the_global_claude_md_points_at_the_repo_and_the_installed_skills():
+    text = (ROOT / "harness/claude/CLAUDE.md").read_text()
+    assert "@RTK.md" not in text and "toolkit:" not in text and "chezmoi edit" not in text and "~/.claude/STYLE.md" not in text
+    assert "`{{repo}}/harness/claude/STYLE.md`" in text and "`{{repo}}/harness/claude/CLAUDE.md`" in text
+    assert "**`seanodell-chezmoi`**" in text and "the seanodell-secrets skill" in text

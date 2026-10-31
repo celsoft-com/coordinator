@@ -11,7 +11,7 @@ from coordinator.effort import ROOT, now
 
 HOME = Path.home()
 RECORD = ROOT / "tmp" / "install" / "record.json"
-METHODS = ("in-place", "launchagent", "json-keys")
+METHODS = ("in-place", "launchagent", "json-keys", "file")
 TRANSIENT = ("content", "owned", "drop")
 PLACEHOLDER = re.compile(r"{{\s*(\w+)\s*}}")
 
@@ -99,7 +99,9 @@ def plan(item: dict, prev: dict | None, root: Path) -> tuple[dict, str, bool]:
         live = keys_digest({k: current[k] for k in owned if k in current})
         return entry, "changed" if live != entry["hash"] or prev["hash"] != entry["hash"] or entry["drop"] else "unchanged", drifted
     content = render(source.read_text(), root).encode()
-    entry.update(path=str(dest), hash=digest(content), label=plistlib.loads(content)["Label"], content=content)
+    entry.update(path=str(dest), hash=digest(content), content=content)
+    if item["method"] == "launchagent":
+        entry["label"] = plistlib.loads(content)["Label"]
     on_disk = digest(dest.read_bytes()) if dest.is_file() else None
     drifted = prev is not None and on_disk != prev.get("hash")
     if prev is None:
@@ -157,13 +159,17 @@ def place(entry: dict) -> None:
     if entry["method"] == "json-keys":
         return write_keys(dest, entry["owned"], entry["drop"])
     dest.parent.mkdir(parents=True, exist_ok=True)
-    plist = plistlib.loads(entry["content"])
-    # launchd will not create the directories of the log paths it is given, so the job would never start.
-    for key in ("StandardErrorPath", "StandardOutPath"):
-        if key in plist:
-            Path(plist[key]).parent.mkdir(parents=True, exist_ok=True)
+    if entry["method"] == "launchagent":
+        plist = plistlib.loads(entry["content"])
+        # launchd will not create the directories of the log paths it is given, so the job would never start.
+        for key in ("StandardErrorPath", "StandardOutPath"):
+            if key in plist:
+                Path(plist[key]).parent.mkdir(parents=True, exist_ok=True)
+    # A real file replaces whatever was there, a symlink included; a regular file keeps its mode.
+    mode = dest.stat().st_mode & 0o777 if dest.is_file() and not dest.is_symlink() else 0o644
     tmp = dest.with_suffix(dest.suffix + ".tmp")
     tmp.write_bytes(entry["content"])
+    os.chmod(tmp, mode)
     tmp.replace(dest)
 
 
@@ -176,9 +182,10 @@ def uninstall(name: str, entry: dict, result: dict) -> None:
         if path.is_file():
             write_keys(path, {}, entry["keys"])
         return
-    if entry["method"] != "launchagent":
+    if entry["method"] == "in-place":
         return
-    launchctl("bootout", f"{domain()}/{entry['label']}")
+    if entry["method"] == "launchagent":
+        launchctl("bootout", f"{domain()}/{entry['label']}")
     path = Path(entry["path"])
     if path.is_file():
         if digest(path.read_bytes()) != entry.get("hash"):

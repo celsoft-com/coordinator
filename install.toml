@@ -14,6 +14,8 @@
 #   json-keys    the source is a JSON object of owned top-level keys ({{home}} and {{repo}} filled in string values);
 #                write exactly those keys into the destination JSON (created 600 if missing), keep every other key,
 #                and remove a key once the source stops owning it
+#   file         render the source ({{home}}, {{repo}}) and write it to destination as a real file, replacing a
+#                symlink, keeping an existing file's mode, else 644
 
 [[item]]
 name = "reaper-script"
@@ -69,3 +71,10 @@ method = "json-keys"
 source = "harness/claude/settings.json"
 destination = "~/.claude/settings.json"
 note = "Owns hooks, permissions, attribution, enabledPlugins, extraKnownMarketplaces; the herdr-agent-state hook is Herdr's script, kept as is."
+
+[[item]]
+name = "claude-global-md"
+method = "file"
+source = "harness/claude/CLAUDE.md"
+destination = "~/.claude/CLAUDE.md"
+note = "Sean's global Claude instructions; edit them here, never in ~/.claude."

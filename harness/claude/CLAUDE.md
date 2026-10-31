@@ -8,7 +8,7 @@ The user is Sean O'Dell — software engineer, working primarily in Python and T
 
 ## Communication style
 
-- **Where** — the rules live in `~/.claude/STYLE.md`, re-injected by the
+- **Where:** the rules live in `{{repo}}/harness/claude/STYLE.md` in the coordinator repo, re-injected by the
   `style-reminder.sh` hook at session start and every 10th prompt.
 - **Not an `@STYLE.md` import** — that would inline the file here and put a second
   copy in context, which is the duplication the hook exists to avoid.
@@ -34,7 +34,7 @@ The user is Sean O'Dell — software engineer, working primarily in Python and T
 
 ## Dotfiles (chezmoi)
 
-- **Trigger** - "sync chezmoi" / "update chezmoi" means: read the **`toolkit:chezmoi`**
+- **Trigger** - "sync chezmoi" / "update chezmoi" means: read the **`seanodell-chezmoi`**
   skill and follow it. It owns the whole workflow: `chezmoi-sync` as the single entry
   point, the staged-diff and approval flow, the `PULL_NEEDED`/`PUSH_NEEDED`/`APPLY_NEEDED`
   signals, adopting new files, and worktrees.
@@ -43,12 +43,12 @@ The user is Sean O'Dell — software engineer, working primarily in Python and T
 
 ## Secrets
 
-- Follow the toolkit:secrets skill before touching any secret, credential, or .env file.
+- Follow the seanodell-secrets skill before touching any secret, credential, or .env file.
 
 ## Memory
 
 - **Repo CLAUDE.md** — keep the local repo's `CLAUDE.md` updated as the source of truth for anything repo-specific or team-relevant. Update it proactively when something is learned that future sessions should know.
-- **Global CLAUDE.md** — for personal preferences and cross-project behavior, update `~/.claude/CLAUDE.md`. It is managed by chezmoi — edit it with `chezmoi edit ~/.claude/CLAUDE.md`, or edit in place and run `chezmoi re-add`.
+- **Global CLAUDE.md:** for personal preferences and cross-project behavior, update the global CLAUDE.md. It is `{{repo}}/harness/claude/CLAUDE.md` in the coordinator repo, installed to `~/.claude/CLAUDE.md` on Landing; edit it there, never in `~/.claude` and never with chezmoi.
 - **What goes where** — repo CLAUDE.md for project conventions, architecture, team decisions; global for personal style, identity, communication needs.
 
 ## Asking questions
@@ -56,5 +56,3 @@ The user is Sean O'Dell — software engineer, working primarily in Python and T
 - Bias toward acting without clarifying questions. Make a reasonable call and proceed; the user will redirect if needed.
 - Only pause when the decision is genuinely the user's to make (destructive action, external visibility, ambiguous scope).
 - **Use the AskUserQuestion tool for approval gates, not chat prose.** Any time the ask is "approve this exact thing (commit message, plan, choice) before I proceed," it must render as an actual prompt (AskUserQuestion), not a sentence ending in a question mark. This applies everywhere, not just chezmoi.
-
-@RTK.md
