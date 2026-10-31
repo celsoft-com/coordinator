@@ -546,6 +546,7 @@ def _plan(plan: dict) -> str:
     return (
         f'<div class="head"><h1>{escape(plan["title"])}</h1><span class="pill">{escape(plan["status"])}</span><div class="meta">Plan {escape(plan["slug"])}</div></div>'
         + (f'<div class="card"><h3 class="dim">Being built in</h3>{went}</div>' if went else '<div class="card dim">In design: not routed to any Effort yet.</div>')
+        + "".join(f'<div class="dim" style="color:var(--warn)">Too long: {escape(w)}</div>' for w in plans.warnings(plan))
         + f'<div class="card">{body}</div>'
     )
 

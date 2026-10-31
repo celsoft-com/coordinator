@@ -118,6 +118,28 @@ def problems(plan: dict) -> list[str]:
     return found
 
 
+# Sean: "the plan is way too verbose." A soft cap per section, warned about but never blocking.
+CAP_ITEMS = 5
+CAP_LINE = 160
+
+
+def warnings(plan: dict) -> list[str]:
+    found = []
+    for key in ("problem", "behavior", "approach"):
+        lines = [line for line in str(plan.get(key, "")).splitlines() if line.strip()]
+        if len(lines) > CAP_ITEMS:
+            found.append(f"{key} has {len(lines)} lines; keep it to {CAP_ITEMS} short bullets")
+        if any(len(line) > CAP_LINE * 2 for line in lines):
+            found.append(f"{key} has a line over {CAP_LINE * 2} characters; one sentence per bullet")
+    for key in ("limitations", "details"):
+        if len(plan.get(key) or []) > CAP_ITEMS:
+            found.append(f"{key} has {len(plan[key])} items; keep it to {CAP_ITEMS}")
+    for p in plan.get("pieces") or []:
+        if isinstance(p, dict) and (len(str(p.get("delivers", ""))) > CAP_LINE or "\n" in str(p.get("delivers", ""))):
+            found.append(f"piece {p.get('id')}: delivers should be one line, under {CAP_LINE} characters")
+    return found
+
+
 def ready(plan: dict) -> list[str]:
     found = problems(plan)
     if found:

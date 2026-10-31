@@ -286,3 +286,19 @@ def test_a_plan_in_the_old_shape_reads_as_a_brief_prd(world):
     assert plan["pieces"][0]["delivers"] == "y" and plan["designs"] == [] and plans.problems(plan) == []
     plan["designs"] = [{"title": "x", "url": "javascript:alert(1)"}]
     assert any("https url" in p for p in plans.problems(plan))
+
+
+def test_plans_over_the_length_cap_get_a_soft_warning(world, capsys):
+    plans.create("long", "t")
+    plan = plans.read("long")
+    plan.update(problem="\n".join(f"- point {i}" for i in range(7)), behavior="- short", approach="x" * 400, details=[f"d{i}" for i in range(6)],
+                pieces=[{"id": "p1", "title": "t", "kind": "system", "delivers": "y" * 200}])
+    plans.write("long", plan)
+    found = plans.warnings(plans.read("long"))
+    assert any("problem has 7 lines" in w for w in found) and any("approach has a line over" in w for w in found)
+    assert any("details has 6 items" in w for w in found) and any("piece p1: delivers should be one line" in w for w in found)
+    assert run(capsys, "check", slug="long")["too_long"] == found and plans.problems(plans.read("long")) == []
+    assert "Too long: problem has 7 lines" in web._plan(plans.read("long"))
+    plans.create("reaper", "t")
+    full_plan()
+    assert plans.warnings(plans.read("reaper")) == []

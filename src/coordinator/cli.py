@@ -166,7 +166,7 @@ def plan_resume(args):
 
 def plan_check(args):
     plan = plans.read(args.slug)
-    out({**plan_link(args.slug), "plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.ready(plan)})
+    out({**plan_link(args.slug), "plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.ready(plan), "too_long": plans.warnings(plan)})
 
 
 def plan_list(args):
