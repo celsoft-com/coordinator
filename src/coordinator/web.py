@@ -145,8 +145,8 @@ def overview() -> list[dict]:
 
 
 STYLE = """
-:root{--bg:#f6f6f4;--card:#fff;--ink:#1d1d1b;--dim:#6b6b66;--line:#deded8;--accent:#2f5bd3;--sean:#e9efff}
-@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--ink:#ecece8;--dim:#9a9a94;--line:#333;--accent:#7f9cff;--sean:#24304f}}
+:root{--bg:#f4f5f3;--side:#eaece8;--card:#fff;--ink:#1b1d1a;--dim:#5f625c;--line:#d9dcd5;--accent:#2f5bd3;--sel:#dfe6fb;--sean:#e9efff;--ok:#1f7a45;--ok-bg:#e1f2e7;--warn:#a1520c;--warn-bg:#fbeedd}
+@media (prefers-color-scheme:dark){:root{--bg:#131512;--side:#1a1c19;--card:#20231f;--ink:#e9ebe6;--dim:#a2a69e;--line:#30332e;--accent:#86a0ff;--sel:#26304d;--sean:#24304f;--ok:#7fd3a0;--ok-bg:#1c3426;--warn:#f0b070;--warn-bg:#3a2a18}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;overflow-anchor:none}
 main{max-width:640px;margin:0 auto;padding:12px 16px 48px}
 h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
@@ -159,6 +159,37 @@ button.primary{background:var(--accent);color:#fff}
 .status{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0 0 12px}.status.done{border-color:#2e9d5b}.status.blocked{border-color:#d9822b}.status.abandoned{border-color:#888}
 .results{margin:6px 0;padding-left:20px}.results li{margin:4px 0;overflow-wrap:anywhere}a{color:var(--accent)}
 textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.app{display:flex;min-height:100vh}
+aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 14px;position:sticky;top:0;height:100vh;box-sizing:border-box;overflow-y:auto}
+.brand{font-weight:700;font-size:17px;padding:0 6px 12px}
+.label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding:14px 6px 4px}
+.item{color:var(--ink);text-decoration:none;border-radius:8px;display:flex;align-items:center;gap:10px;padding:8px;min-height:44px;box-sizing:border-box}
+.item:hover{background:var(--card)}.item[aria-current="true"]{background:var(--sel);font-weight:600}
+.item .grow{flex:1;min-width:0;display:flex;flex-direction:column}
+.item .sub{font-size:12px;color:var(--dim);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.count{font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--accent);color:#fff}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
+.s-ok{background:var(--ok)}.s-warn{background:var(--warn)}.s-hold{background:var(--dim)}.s-idle{background:var(--line)}
+.mainwrap{flex:1;min-width:0}
+.mobilebar{display:none}
+.app main{max-width:860px;margin:0;padding:24px 28px 48px}
+.app main>section{display:none}.app main>section.on{display:block}
+#s-efforts>.block{display:none}#s-efforts>.block.on{display:block}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 16px}.head h1{margin:0;font-size:24px}
+.pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--sel);color:var(--accent)}
+.pill.blocked{background:var(--warn-bg);color:var(--warn)}.pill.done{background:var(--ok-bg);color:var(--ok)}.pill.hold,.pill.abandoned{background:var(--line);color:var(--dim)}
+.meta{color:var(--dim);font-size:13px;width:100%}
+.panel h3{margin:0 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:0 0 14px}
+.agent{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.agent .top{display:flex;align-items:center;gap:8px}.agent .nm{font-weight:600;flex:1;overflow-wrap:anywhere}
+.facts{font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
+@media (max-width:760px){
+aside{position:fixed;left:0;top:0;bottom:0;z-index:20;transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 40px rgba(0,0,0,.25)}
+.app.open aside{transform:none}
+.mobilebar{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:10;background:var(--side);border-bottom:1px solid var(--line);padding:6px 16px 6px 8px}
+.mobilebar button{background:none;border:0;margin:0;font-weight:600;min-height:44px}
+.app main{padding:16px 16px 40px}}
 """
 
 # Polls /state and patches only changed blocks in place: never a reload, never touching a block Sean is typing in or focused on,
@@ -178,20 +209,38 @@ if(!el){el=document.createElement('div');el.id='b-'+b.id;el.className='block';el
 var next=prev?prev.nextSibling:sec.firstChild;if(el!==next){if(el.parentNode&&busy(el))held=true;else sec.insertBefore(el,next)}
 if(el.dataset.hash!==b.hash){if(busy(el))held=true;else{el.innerHTML=b.html;el.dataset.hash=b.hash}}prev=el})});
 if(a&&a.el.isConnected){var dy=a.el.getBoundingClientRect().top-a.top;if(dy)window.scrollBy(0,dy)}
-if(!held)version=d.version}
+if(!held)version=d.version;select()}
 function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null})
 .then(function(d){if(d&&d.version!==version)apply(d)}).catch(function(){})}
+// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-p-<plan>, #waiting, #plans, #follow-ups, #quality.
+var app=document.getElementById('app'),menu=document.getElementById('menu');
+function view(){var h=location.hash.slice(1);
+if(h.indexOf('b-e-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',scroll:h};
+if({waiting:1,plans:1,quality:1}[h])return{sec:h};if(h==='follow-ups')return{sec:'issues'};
+var w=document.querySelector('#s-waiting .block'),e=document.querySelector('#s-efforts>.block');
+return w?{sec:'waiting'}:e?{sec:'efforts',block:e.id}:{sec:'plans'}}
+function select(){if(!app)return;var v=view(),key=v.block?'#'+v.block:'#'+(v.sec==='issues'?'follow-ups':v.sec);
+document.querySelectorAll('main>section').forEach(function(s){s.classList.toggle('on',s.id==='s-'+v.sec)});
+document.querySelectorAll('#s-efforts>.block').forEach(function(b){b.classList.toggle('on',b.id===v.block)});
+var title='';document.querySelectorAll('aside .item').forEach(function(a){var on=a.getAttribute('href')===key||(v.scroll&&a.getAttribute('href')==='#plans');
+a.setAttribute('aria-current',on?'true':'false');if(on)title=a.dataset.title});
+var t=document.getElementById('mtitle');if(t)t.textContent=title||''}
+window.addEventListener('hashchange',function(){select();var v=view();if(v.scroll){var el=document.getElementById(v.scroll);if(el)el.scrollIntoView()}else scrollTo(0,0);
+if(app)app.classList.remove('open');if(menu)menu.setAttribute('aria-expanded','false')});
+document.addEventListener('click',function(ev){if(!app)return;if(ev.target.closest('#menu')){var o=app.classList.toggle('open');menu.setAttribute('aria-expanded',String(o));return}
+if(app.classList.contains('open')&&!ev.target.closest('aside'))app.classList.remove('open')});
+select();var first=view();if(first.scroll){var el=document.getElementById(first.scroll);if(el)el.scrollIntoView()}
 setInterval(poll,10000);document.addEventListener('visibilitychange',function(){if(!document.hidden)poll()});
 })();
 """
 
 
-def page(title: str, body: str, script: str = "", version: str = "") -> str:
+def page(title: str, body: str, script: str = "", version: str = "", wrap: bool = True) -> str:
     tail = f"<script>{script}</script>" if script else ""
     data = f' data-version="{version}"' if version else ""
     return (
         f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body{data}><main>{body}</main>{tail}</body></html>"
+        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body{data}>{f'<main>{body}</main>' if wrap else body}{tail}</body></html>"
     )
 
 
@@ -210,13 +259,13 @@ def _context(item: dict) -> str:
     return f"{item.get('agent')} asks: {item.get('request')}\nDraft reply: {item.get('draft')}\nWhy it came to you: {item.get('reason', '')}"
 
 
-def _decision(slug: str, pid: str, item: dict, csrf: str) -> str:
+def _decision(slug: str, pid: str, item: dict, csrf: str, anchor: bool = True) -> str:
     hidden = f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="effort" value="{escape(slug)}"><input type="hidden" name="id" value="{escape(pid)}">'
     choices = item.get("choices") or (["Send the draft"] if item.get("draft") else [])
     buttons = "".join(f'<form method="post" action="/answer">{hidden}<button name="text" value="{escape(c)}">{escape(c)}</button></form>' for c in choices)
     thread = "".join(f'<div class="msg {escape(m["from"])}"><span class="who">{"You" if m["from"] == "sean" else "Coordinator"}:</span> {escape(m["text"])}</div>' for m in item.get("thread", []))
     return (
-        f'<div class="card decision" id="{escape(slug)}-{escape(pid)}"><div class="dim">{escape(pid)}'
+        f'<div class="card decision"{f" id={chr(34)}{escape(slug)}-{escape(pid)}{chr(34)}" if anchor else ""}><div class="dim">{escape(pid)}'
         f'{" · " + escape(headline(item)) if headline(item) else ""}</div><div class="ctx">{escape(_context(item))}</div>{thread}{buttons}'
         f'<form method="post" action="/answer">{hidden}<textarea name="text" rows="2" placeholder="Or write a reply"></textarea>'
         '<button class="primary">Send</button></form></div>'
@@ -242,31 +291,84 @@ def _report(report: dict | None) -> str:
     )
 
 
+def effort_state(e: dict) -> str:
+    report = (e.get("report") or {}).get("state")
+    if report in ("done", "abandoned"):
+        return report
+    if e.get("hold"):
+        return "hold"
+    if any(pid not in decisions.answered(e["pending"]) for pid in e["pending"]):
+        return "blocked"
+    return report or "idle"
+
+
+STATE_LABELS = {"working": "Working", "blocked": "Blocked on you", "done": "Done", "abandoned": "Abandoned", "hold": "Holding", "idle": "Idle"}
+DOTS = {"working": "s-ok", "done": "s-ok", "blocked": "s-warn", "hold": "s-hold", "abandoned": "s-hold", "idle": "s-idle"}
+AGENT_DOTS = {"working": "s-ok", "blocked": "s-warn", "done": "s-ok", "idle": "s-idle"}
+
+
+def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -> str:
+    return (
+        f'<a class="item" href="{escape(href)}" data-title="{escape(title)}">{f"<span class={chr(34)}dot {dot}{chr(34)}></span>" if dot else ""}'
+        f'<span class="grow">{escape(title)}{f"<span class={chr(34)}sub{chr(34)}>{escape(sub)}</span>" if sub else ""}</span>'
+        f'{f"<span class={chr(34)}count{chr(34)}>{count}</span>" if count else ""}</a>'
+    )
+
+
+def _nav(efforts: list[dict], waiting: int, plan_count: int, issue_count: int, quality_count: int) -> str:
+    rows = "".join(
+        _item(f"#b-e-{e['slug']}", e["slug"], STATE_LABELS[effort_state(e)] + (f" · {len(e['agents'])} agents" if e["agents"] else ""), DOTS[effort_state(e)])
+        for e in efforts
+    ) or '<div class="dim" style="padding:0 6px">No Efforts yet.</div>'
+    return (
+        _item("#waiting", "Waiting on you", "" if waiting else "nothing open", count=waiting)
+        + f'<div class="label">Efforts</div>{rows}<div class="label">More</div>'
+        + _item("#plans", "Plans", f"{plan_count} Plans") + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
+        + _item("#quality", "Quality Reviews", f"{quality_count} repos")
+    )
+
+
+def _effort_view(e: dict, csrf: str) -> str:
+    state = effort_state(e)
+    launch_state = e.get("coordinator_launch") or {}
+    meta = " · ".join(filter(None, [f"Coordinator {e['coordinator']}", launch_state.get("model"), launch_state.get("model") and f"Remote Control {launch_state.get('remote_control')}"]))
+    open_items = [(pid, item) for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
+    asks = "".join(_decision(e["slug"], pid, item, csrf, anchor=False) for pid, item in open_items)
+    agents = "".join(
+        f'<div class="agent"><div class="top"><span class="dot {AGENT_DOTS.get(a["status"], "s-idle")}"></span><span class="nm">{escape(a["name"])}</span>'
+        f'<span class="dim">{escape(a["status"])}</span></div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
+        f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("model") and "Remote Control " + str(a.get("remote_control"))])))}</div></div>'
+        for a in e["agents"]
+    )
+    acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · Coordinator acting</div>' for pid, text in decisions.answered(e["pending"]).items())
+    settled = "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
+    return (
+        f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="pill {state}">{STATE_LABELS[state]}</span><div class="meta">{escape(meta)}</div></div>'
+        + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}</div>' if e.get("hold") else "")
+        + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
+        + (f'<h3 class="dim">Waiting on you ({len(open_items)})</h3>{asks}' if open_items else "")
+        + f'<h3 class="dim">Agents ({len(e["agents"])})</h3>' + (f'<div class="agents">{agents}</div>' if agents else '<div class="card dim">No agents yet.</div>')
+        + (f'<div class="card panel"><h3>Activity</h3>{acting}{settled}</div>' if acting or settled else "")
+    )
+
+
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
     waiting = [(e["slug"], pid, item) for e in efforts for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
-    decided = [("waiting", f"<h2>Waiting on you ({len(waiting)})</h2>")] if waiting else []
+    decided = [("waiting-head", f'<div class="head"><h1>Waiting on you</h1><span class="pill">{len(waiting)}</span></div>' + ("" if waiting else '<div class="card dim">Nothing is waiting on you.</div>'))]
     decided += [(f"d-{slug}-{pid}", _decision(slug, pid, item, csrf)) for slug, pid, item in waiting]
-    cards = []
-    for e in efforts:
-        rows = "".join(
-            f'<div class="row"><span class="who">{escape(a["space"] or a["name"])}</span> <span class="dim">{escape(a["status"])}'
-            + (f' · {escape(a["model"])} · Remote Control {escape(a["remote_control"])}' if a.get("model") else "") + '</span>'
-            f'<div class="dim">{escape(a["doing"][:240])}</div></div>'
-            for a in e["agents"]
-        ) or '<div class="dim">No agents yet.</div>'
-        acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · Coordinator acting</div>' for pid, text in decisions.answered(e["pending"]).items())
-        done = acting + "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
-        cards.append((f"e-{e['slug']}", (
-            f'<div class="card"><h2>{escape(e["slug"])}</h2>{_report(e.get("report"))}<div class="dim">Coordinator: {escape(e["coordinator"])}'
-            + (f' · {escape(e["coordinator_launch"]["model"])} · Remote Control {escape(e["coordinator_launch"]["remote_control"])}' if e.get("coordinator_launch", {}).get("model") else "")
-            + f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>'
-            + (f'<div class="dim">Holding: {escape(e["hold"])}</div>' if e.get("hold") else "") + f'{rows}{done}</div>'
-        )))
-    if not efforts:
-        cards.append(("no-efforts", '<div class="card dim">No Efforts yet.</div>'))
+    views = [(f"e-{e['slug']}", _effort_view(e, csrf)) for e in efforts]
     quality_html = _quality_section()
-    issue_blocks = _issues([i for i in issues.issues() if i["status"] == "open"])
-    found = [("decisions", decided), ("efforts", cards), ("plans", _plans()), ("quality", [("quality", quality_html)] if quality_html else []), ("issues", issue_blocks)]
+    open_issues = [i for i in issues.issues() if i["status"] == "open"]
+    plan_blocks = _plans()
+    nav = _nav(efforts, len(waiting), max(len(plan_blocks) - 1, 0), len(open_issues), len(quality.reports()))
+    found = [
+        ("nav", [("nav", nav)]),
+        ("waiting", decided),
+        ("efforts", views),
+        ("plans", plan_blocks or [("plans-head", '<div class="head"><h1>Plans</h1></div><div class="card dim">No Plans yet.</div>')]),
+        ("quality", [("quality", quality_html or '<div class="head"><h1>Quality Reviews</h1></div><div class="card dim">No Quality Reviews yet.</div>')]),
+        ("issues", _issues(open_issues) or [("issues-head", '<div class="head"><h1>Follow-Ups</h1></div><div class="card dim">No open Follow-Ups.</div>')]),
+    ]
     return [{"id": sid, "blocks": [{"id": bid, "html": html, "hash": digest(html)} for bid, html in blocks]} for sid, blocks in found]
 
 
@@ -281,11 +383,18 @@ def state(efforts: list[dict], csrf: str) -> dict:
 
 def render(efforts: list[dict], csrf: str) -> str:
     data = state(efforts, csrf)
-    body = "<h1>Coordinators</h1>" + "".join(
-        f'<section id="s-{escape(s["id"])}">' + "".join(f'<div class="block" id="b-{escape(b["id"])}" data-hash="{b["hash"]}">{b["html"]}</div>' for b in s["blocks"]) + "</section>"
-        for s in data["sections"]
+
+    def section(s: dict) -> str:
+        blocks = "".join(f'<div class="block" id="b-{escape(b["id"])}" data-hash="{b["hash"]}">{b["html"]}</div>' for b in s["blocks"])
+        return f'<section id="s-{escape(s["id"])}">{blocks}</section>'
+
+    nav, *views = data["sections"]
+    body = (
+        f'<div class="app" id="app"><aside id="side" aria-label="Efforts"><div class="brand">Coordinators</div>{section(nav)}</aside>'
+        '<div class="mainwrap"><div class="mobilebar"><button id="menu" aria-controls="side" aria-expanded="false">&#9776; Efforts</button>'
+        f'<span id="mtitle" style="font-weight:600"></span></div><main>{"".join(section(v) for v in views)}</main></div></div>'
     )
-    return page("Coordinators", body, UPDATE, data["version"])
+    return page("Coordinators", body, UPDATE, data["version"], wrap=False)
 
 
 def _plan(plan: dict) -> str:
@@ -332,7 +441,7 @@ def _plans() -> list[tuple[str, str]]:
 def _issues(found: list[dict]) -> list[tuple[str, str]]:
     if not found:
         return []
-    cards = [("issues-head", f"<h1>Follow-ups ({len(found)} open)</h1>")]
+    cards = [("issues-head", f'<div class="head"><h1>Follow-Ups</h1><span class="pill">{len(found)} open</span></div>')]
     for repo in sorted({i["repo"] for i in found}):
         rows = "".join(
             f'<div class="row"><span class="who">{escape(i["title"])}</span><div class="ctx">{escape(i["details"])}</div>'
@@ -468,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, "unknown Decision or empty reply")
         delivered = answer(slug, pid, text)
         print(fmt(effort=slug, id=pid, sean=text, delivered=system.received(delivered)), flush=True)
-        self._send(303, "", (("Location", f"/#{slug}-{pid}"),))
+        self._send(303, "", (("Location", f"/#b-e-{slug}"),))
 
 
 def listening(port: int) -> bool:

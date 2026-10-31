@@ -243,13 +243,14 @@ def test_state_is_stable_and_changes_only_what_changed(site):
     before = json.loads(first)
     _, _, page_html = request(port, "GET", "/", cookie=cookie)
     assert f'data-version="{before["version"]}"' in page_html and "location.reload" not in page_html
-    assert [s["id"] for s in before["sections"]] == ["decisions", "efforts", "plans", "quality", "issues"]
+    assert [s["id"] for s in before["sections"]] == ["nav", "waiting", "efforts", "plans", "quality", "issues"]
 
     Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Pick one.", choices=["A"], thread=[])
     after = json.loads(request(port, "GET", "/state", cookie=cookie)[2])
     assert after["version"] != before["version"]
     blocks = lambda d, sid: {b["id"]: b["hash"] for s in d["sections"] if s["id"] == sid for b in s["blocks"]}
-    assert set(blocks(after, "decisions")) == {"waiting", "d-conv-q1"} and blocks(before, "decisions") == {}
+    assert set(blocks(after, "waiting")) == {"waiting-head", "d-conv-q1"} and set(blocks(before, "waiting")) == {"waiting-head"}
+    assert blocks(after, "nav") != blocks(before, "nav")
     assert set(blocks(after, "efforts")) == {"e-conv"}
     assert request(port, "GET", "/state")[0] == 303
 
@@ -277,7 +278,7 @@ def test_report_keeps_history_carries_results_and_shows_first_on_the_page(site, 
     cookie = pair(port)
     _, _, body = request(port, "GET", "/", cookie=cookie)
     card = body[body.index('id="b-e-conv"'):]
-    assert card.index("Done") < card.index('href="https://pages.example.com"') < card.index("Tables moved") < card.index("Coordinator:")
+    assert card.index("Coordinator stopped") < card.index("Status Report") < card.index('href="https://pages.example.com"') < card.index("Tables moved")
     assert "&lt;b&gt;all&lt;/b&gt;" in card and "updated " in card and "javascript:" not in body
 
 
@@ -286,7 +287,28 @@ def test_answered_decisions_leave_waiting_and_show_as_acting(site):
     Effort.create("conv", "default")
     Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push and open PR", "Wait"], thread=[])
     cookie = pair(port)
-    assert "Waiting on you (1)" in request(port, "GET", "/", cookie=cookie)[2]
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    assert 'id="b-d-conv-q1"' in body and "Waiting on you (1)" in body and '<span class="count">1</span>' in body
     Effort("conv").add_to_thread("q1", "sean", "Push and open PR")
     body = request(port, "GET", "/", cookie=cookie)[2]
-    assert "Waiting on you" not in body and "Answered q1: Push and open PR · Coordinator acting" in body and "0 waiting on you" in body
+    assert 'id="b-d-conv-q1"' not in body and "Nothing is waiting on you." in body and "Answered q1: Push and open PR · Coordinator acting" in body
+
+
+def test_design_a_has_a_sidebar_and_one_view_per_link(site):
+    port, _ = site
+    Effort.create("conv", "default")
+    Effort.create("ops", "default")
+    Effort("conv").update_settings(hold={"reason": "waiting for the Throttle", "at": "x"})
+    Effort("ops").add_pending(agent="ops-api", repo="api", about="x", context="Ship it?", choices=["Ship"], thread=[])
+    cookie = pair(port)
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    side = body[body.index('<aside'):body.index('</aside>')]
+    assert side.index('href="#waiting"') < side.index('href="#b-e-conv"') < side.index('href="#plans"') < side.index('href="#follow-ups"') < side.index('href="#quality"')
+    assert 'class="dot s-hold"' in side and 'class="dot s-warn"' in side and 'id="menu"' in body
+    ops = body[body.index('id="b-e-ops"'):]
+    assert "Blocked on you" in ops and "Ship it?" in ops and 'name="text" value="Ship"' in ops
+    assert body.count('id="ops-q1"') == 1
+    assert 'location.hash' in body and "location.reload" not in body
+    csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+    status, headers, _ = request(port, "POST", "/answer", {"csrf": csrf, "effort": "ops", "id": "q1", "text": "Ship"}, cookie=cookie)
+    assert status == 303 and headers["Location"] == "/#b-e-ops"
