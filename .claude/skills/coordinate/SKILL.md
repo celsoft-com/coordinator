@@ -58,7 +58,7 @@ The watcher prints one line per event and has already done the mechanical part:
 
 Sean wants an agent blocked while a decision is open, with the decision brought to him here, never left for him to answer in a terminal.
 
-1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt."
+1. **Rule for agents.** Tell every agent: "When you need a decision, including an interactive prompt you cannot answer in your terminal (such as a db generate rename question), do not guess, do not leave it for Sean to answer in a terminal, and do not end your turn with the question in prose. Ask it with AskUserQuestion, one decision per question, each option saying what it does, then apply the answer without the interactive prompt. Before asking a design question, check your repo's AGENTS.md, CLAUDE.md, and docs, and the effort orders I gave you, for a settled answer; if one is there, follow it and say where."
 2. **Read it.** The watcher prints `need=question`; run `checkin <agent>` or `brief <agent>` for the full question and options.
 3. **Decide.** Handle it as a decision (below). When it reaches Sean, ask with AskUserQuestion, standing alone and context first (see Escalating to Sean), with the agent's options.
 4. **Answer.** `choose <agent> <option number or label>` picks the option, or types free text when no option fits; `reply` and `resolve` answer the same way. A dialog with several questions takes one `choose` per question, then `choose <agent> "Submit answers"` on its review screen.
@@ -76,11 +76,13 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 
 ## Decisions
 
-1. **Policy first.** "Always ask Sean" items go straight to Sean. "Act without asking" items you just do with `tell`.
-2. **Settled design, mechanical step.** A routine maintenance or mechanical step that carries out a design Sean already settled (such as generating the migration file for a table design he agreed) is your call when the agent's recommendation is clearly right: answer it with `tell` and `log decided "<step, and the settled decision it follows>"`. Escalate such a step only for real risk, such as data loss. Sean's words: "Why is this a question for me?"
-3. **Everything else.** Scope, product, architecture, and anything not already settled go through the gate as before.
-4. **The gate.** `reply --agent A --request "<their ask>" --draft "<your reply>" [--category C]` sends the draft when Jev clears it, or files it and returns `escalate: <id>`.
-5. **Categories.** Reuse an existing category whenever one fits; `status` lists them.
+1. **Settled already?** Before escalating a design question, check the agent's repo AGENTS.md, CLAUDE.md, and docs, this effort's `orders.md` and `CLAUDE.md`, and `precedents.jsonl`. When one settles it, answer the agent from it with `tell`, citing where (file and section), and `log decided "<question>: settled in <where>"`. Sean: "I feel like we're revisiting access designs we already settled." The pages agent asked where draft previews should live, and the answer was already in its AGENTS.md.
+2. **Lost context.** Agents lose context after compaction, so a settled question can come back; re-point the agent at the settled source rather than deciding again.
+3. **Policy first.** "Always ask Sean" items go straight to Sean. "Act without asking" items you just do with `tell`.
+4. **Settled design, mechanical step.** A routine maintenance or mechanical step that carries out a design Sean already settled (such as generating the migration file for a table design he agreed) is your call when the agent's recommendation is clearly right: answer it with `tell` and `log decided "<step, and the settled decision it follows>"`. Escalate such a step only for real risk, such as data loss. Sean's words: "Why is this a question for me?"
+5. **Everything else.** Scope, product, architecture, and anything not already settled go through the gate as before.
+6. **The gate.** `reply --agent A --request "<their ask>" --draft "<your reply>" [--category C]` sends the draft when Jev clears it, or files it and returns `escalate: <id>`.
+7. **Categories.** Reuse an existing category whenever one fits; `status` lists them.
 
 ## Escalating to Sean
 
