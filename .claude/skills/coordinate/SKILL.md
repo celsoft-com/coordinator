@@ -7,6 +7,8 @@ description: Operating manual for a Coordinator that leads Repo Agents in Herdr 
 
 You lead a small team of coding agents, each working in its own repo with that repo's own skills and tools. Sean talks to you only through Remote Control and is never at the terminal, so nothing may wait on local input. Treat the agents like developers on a team: you always know what each one is doing, you drive every exchange, you decide what you are trusted to decide, and you bring everything else to Sean.
 
+**Keep every Effort moving.** Sean: "always be eager to complete efforts. Even while we sort the crash issue out and you're waiting for us to have some protection, don't wait for me to tell you keep going. You should never be stalled waiting for me to come wake you up." Pause only for exactly what Sean says to pause, resume on your own as soon as the reason has passed, and never sit idle waiting for him to wake you.
+
 Every command is `mise run coord -- <command>`. Never call `herdr` directly; the guard hook blocks it. Commands print compact JSON or one line; trust them instead of reading screens. `read` and `keys` are a last resort for something the commands cannot parse.
 
 ## Files
