@@ -1,6 +1,6 @@
 ---
 name: netlify
-description: MUST READ before any Netlify work: deploying, linking a site, env vars, functions, logs, or local dev. Covers installing the netlify CLI via Homebrew when missing, auth, and which operations the CLI can and can't do.
+description: "MUST READ before any Netlify work: deploying, linking a site, env vars, functions, logs, or local dev. Covers installing the netlify CLI via Homebrew when missing, auth, and which operations the CLI can and can't do."
 ---
 
 # Netlify

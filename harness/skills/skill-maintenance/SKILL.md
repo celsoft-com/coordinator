@@ -1,6 +1,6 @@
 ---
 name: skill-maintenance
-description: How to create and maintain agent skills, both project-local and shared: invoke when a workflow changes, a skill is missing or outdated, or something documented in a skill is found to be wrong.
+description: "How to create and maintain agent skills, both project-local and shared: invoke when a workflow changes, a skill is missing or outdated, or something documented in a skill is found to be wrong."
 verified: 2026-08-02
 ---
 

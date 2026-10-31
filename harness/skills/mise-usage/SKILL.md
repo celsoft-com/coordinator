@@ -1,6 +1,6 @@
 ---
 name: mise-usage
-description: How to use mise in a project: running commands, managing tools, .env and .venv, Python/uv setup, writing tasks, and driving tasks from Claude.
+description: "How to use mise in a project: running commands, managing tools, .env and .venv, Python/uv setup, writing tasks, and driving tasks from Claude."
 verified: 2026-10-16
 ---
 

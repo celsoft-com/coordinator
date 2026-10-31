@@ -1,6 +1,6 @@
 ---
 name: writing-style
-description: Baseline writing style rules for anything Claude writes for a human to read: chat responses, plans, Jira tickets and comments, PR descriptions and comments, docs, anywhere. This is the minimum floor; a more specific skill (a commenting skill, a Jira-content skill, a docs skill) may layer additional rules for its own content type, but never contradict this one. Read this before writing any nontrivial prose, and defer to the more specific skill's rules where one applies.
+description: "Baseline writing style rules for anything Claude writes for a human to read: chat responses, plans, Jira tickets and comments, PR descriptions and comments, docs, anywhere. This is the minimum floor; a more specific skill (a commenting skill, a Jira-content skill, a docs skill) may layer additional rules for its own content type, but never contradict this one. Read this before writing any nontrivial prose, and defer to the more specific skill's rules where one applies."
 verified: 2026-07-26
 ---
 

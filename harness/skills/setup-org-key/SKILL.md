@@ -1,6 +1,6 @@
 ---
 name: setup-org-key
-description: Generate a per-org GitHub SSH key, upload it to the user's GitHub account, add an SSH host alias, and add a git URL rewrite so pushes/clones to that org automatically use the right key. Supports multiple orgs: each gets its own key, alias, and rewrite. Use when the user wants to set up SSH access for a GitHub org, rotate an org key, or add another org key alongside existing ones.
+description: "Generate a per-org GitHub SSH key, upload it to the user's GitHub account, add an SSH host alias, and add a git URL rewrite so pushes/clones to that org automatically use the right key. Supports multiple orgs: each gets its own key, alias, and rewrite. Use when the user wants to set up SSH access for a GitHub org, rotate an org key, or add another org key alongside existing ones."
 ---
 
 # GitHub Per-Org SSH Key Setup

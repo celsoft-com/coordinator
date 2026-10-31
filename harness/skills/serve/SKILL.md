@@ -1,6 +1,6 @@
 ---
 name: serve
-description: Serve local HTML or static assets over HTTP with live reload, on localhost or reachable from another device over the LAN or Tailscale, so a page can be opened in a real browser instead of as a file:// URL. Use when the user asks to serve, preview, or open a local page or static site, or when something you built needs a real HTTP origin (fetch, modules, CORS, service workers). Not for running an app's own dev server: use that project's start command instead.
+description: "Serve local HTML or static assets over HTTP with live reload, on localhost or reachable from another device over the LAN or Tailscale, so a page can be opened in a real browser instead of as a file:// URL. Use when the user asks to serve, preview, or open a local page or static site, or when something you built needs a real HTTP origin (fetch, modules, CORS, service workers). Not for running an app's own dev server: use that project's start command instead."
 verified: 2026-08-24
 ---
 

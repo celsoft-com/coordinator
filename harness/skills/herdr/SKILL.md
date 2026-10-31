@@ -1,6 +1,6 @@
 ---
 name: herdr
-description: Control or configure Herdr, a terminal multiplexer for coding agents: panes, tabs, workspaces, popups, keybindings, and driving another agent. Use when the user mentions Herdr by name, or asks to inspect or control a pane, tab, workspace, or agent. Do not use merely because a task could benefit from a background terminal or parallel work.
+description: "Control or configure Herdr, a terminal multiplexer for coding agents: panes, tabs, workspaces, popups, keybindings, and driving another agent. Use when the user mentions Herdr by name, or asks to inspect or control a pane, tab, workspace, or agent. Do not use merely because a task could benefit from a background terminal or parallel work."
 ---
 
 # Herdr

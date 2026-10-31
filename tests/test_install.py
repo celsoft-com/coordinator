@@ -406,3 +406,11 @@ def test_skills_carry_no_old_names_no_reaper_and_no_dashes():
     assert "\u2014" not in text and "\u2013" not in text and "** - " not in text
     assert not (ROOT / "harness/skills/herdr/scripts").exists()
     assert "harness/jobs/reaper/claude-reaper" in (ROOT / "harness/skills/herdr/SKILL.md").read_text()
+
+
+def test_skill_descriptions_are_strict_yaml():
+    # Claude Code reads frontmatter leniently, but strict readers silently skip a plain scalar holding ": " or " #".
+    for path in (ROOT / "harness/skills").glob("*/SKILL.md"):
+        line = next(l for l in path.read_text().splitlines() if l.startswith("description: "))
+        value = line.removeprefix("description: ")
+        assert value[:1] in "\"'" or (": " not in value and " #" not in value), path

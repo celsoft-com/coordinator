@@ -1,6 +1,6 @@
 ---
 name: atlassian-mcp
-description: Atlassian (Jira + Confluence) MCP connector: the claude.ai connector, how it's enabled, authenticated, and verified.
+description: "Atlassian (Jira + Confluence) MCP connector: the claude.ai connector, how it's enabled, authenticated, and verified."
 ---
 
 # Atlassian MCP Connector (Jira + Confluence)

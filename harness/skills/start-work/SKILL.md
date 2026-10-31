@@ -1,6 +1,6 @@
 ---
 name: start-work
-description: Start work from any source: Jira ticket, GitHub issue, Linear task, email, message, or free text. Either kicks off a planning session or sets up a worktree and opens it in the user's editor.
+description: "Start work from any source: Jira ticket, GitHub issue, Linear task, email, message, or free text. Either kicks off a planning session or sets up a worktree and opens it in the user's editor."
 ---
 
 # Start Work

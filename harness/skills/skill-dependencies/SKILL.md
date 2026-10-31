@@ -1,6 +1,6 @@
 ---
 name: skill-dependencies
-description: How a skill handles a tool it needs: declare it via uv or mise so it is never missing; react to a genuine miss with one install and one retry; stop and ask rather than improvise. Read when a skill's command fails because a tool is not found.
+description: "How a skill handles a tool it needs: declare it via uv or mise so it is never missing; react to a genuine miss with one install and one retry; stop and ask rather than improvise. Read when a skill's command fails because a tool is not found."
 verified: 2026-09-02
 ---
 

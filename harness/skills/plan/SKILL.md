@@ -1,6 +1,6 @@
 ---
 name: plan
-description: The process every Claude planning session must follow: read this before producing any plan
+description: "The process every Claude planning session must follow: read this before producing any plan"
 ---
 
 # Plan

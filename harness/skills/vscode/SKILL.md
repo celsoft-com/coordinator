@@ -1,6 +1,6 @@
 ---
 name: vscode
-description: Open a repo checkout, a start-work worktree, or a PR review worktree in VS Code: writes and opens a .code-workspace file, keeps it out of git, and gives it a stable title-bar color. Use whenever a checkout, worktree, or set of worktrees needs to be opened in VS Code.
+description: "Open a repo checkout, a start-work worktree, or a PR review worktree in VS Code: writes and opens a .code-workspace file, keeps it out of git, and gives it a stable title-bar color. Use whenever a checkout, worktree, or set of worktrees needs to be opened in VS Code."
 verified: 2026-08-11
 ---
 
