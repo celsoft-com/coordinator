@@ -1,4 +1,5 @@
 import hashlib
+import re
 import hmac
 import json
 import os
@@ -137,6 +138,12 @@ def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
     }
 
 
+def current_work(member: dict) -> str | None:
+    # The Maintainer is shared by every Maintenance Effort, so its live state belongs only to the one its label names.
+    focus = (member or {}).get("focus") or ""
+    return next((slug for slug in Effort.maintenance_all() if re.search(rf"(?<![\w-]){re.escape(slug)}(?![\w-])", focus)), None)
+
+
 def overview() -> list[dict]:
     try:
         snap = herdr.snapshot()
@@ -157,7 +164,7 @@ def overview() -> list[dict]:
             lead = live.get(lead_pane)
             found.append({
                 "slug": slug, "kind": kind,
-                "coordinator": lead["agent_status"] if lead else NO_AGENT,
+                "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind == "effort" or slug == current_work(roster["maintainer"]) else None,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
                 "hold": (effort.settings.get("hold") or {}).get("reason"),
@@ -365,10 +372,14 @@ def reported(e: dict) -> str | None:
     return report.get("short") if report["state"] == "working" and report.get("short") else REPORTED.get(report["state"], report["state"])
 
 
-def chip(state: str, note: str | None = None) -> str:
-    # Herdr's half, exactly its state, then the agent's own half; coloured by Herdr's half only.
-    text = state[:1].upper() + state[1:] + (f": {note}" if note else "")
-    return f'<span class="pill {CHIPS.get(state, "s-none")}">{escape(text)}</span>'
+def chip_text(state: str | None, note: str | None) -> str:
+    # Herdr's half, exactly its state, then the agent's own half. A shared lead working elsewhere has no Herdr half here.
+    herdr_half = state[:1].upper() + state[1:] if state else ""
+    return ": ".join(filter(None, [herdr_half, note])) or "No report"
+
+
+def chip(state: str | None, note: str | None = None) -> str:
+    return f'<span class="pill {CHIPS.get(state, "s-none")}">{escape(chip_text(state, note))}</span>'
 
 
 def lead_name(e: dict) -> str:
@@ -427,8 +438,7 @@ def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -
 def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: int, quality_count: int) -> str:
     def rows(kind: str, empty: str) -> str:
         return "".join(
-            _item(f"#b-{view_id(e)}", e["slug"], (e["coordinator"][:1].upper() + e["coordinator"][1:]) + (f": {reported(e)}" if reported(e) else ""),
-                  CHIPS.get(e["coordinator"], "s-none"))
+            _item(f"#b-{view_id(e)}", e["slug"], chip_text(e["coordinator"], reported(e)), CHIPS.get(e["coordinator"], "s-none"))
             for e in efforts if e.get("kind", "effort") == kind
         ) or f'<div class="dim" style="padding:0 6px">{empty}</div>'
 

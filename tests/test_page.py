@@ -82,7 +82,7 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
 
 def test_the_maintainer_keeps_maintenance_efforts_like_a_coordinator(dirs, monkeypatch, capsys):  # noqa: F811
     own = Effort.overwatch()
-    own.enlist("maintainer", pane_id="w0:p9", cwd="/m", role="maintainer", session="s-m")
+    own.enlist("maintainer", pane_id="w0:p9", cwd="/m", role="maintainer", session="s-m", focus="throttle p4")
     monkeypatch.setattr(herdr, "snapshot", lambda: snap(live("w0:p9", "working", "s-m", "/m")))
     monkeypatch.setattr(herdr, "space_names", lambda s: {})
     monkeypatch.setattr(system, "overwatch_pane", lambda s: None)
@@ -155,3 +155,20 @@ def test_same_second_events_keep_their_order():
         {"at": "2026-10-31T17:22:28+00:00", "event": "report", "state": "working"},
     ]
     assert [t for _, t in activity.lines(journal)] == ["Status Report: working", "Hold cleared", "Hold: Paused for the Web Page"]
+
+
+def test_the_shared_maintainers_live_state_shows_only_on_the_maintenance_effort_its_label_names(dirs, monkeypatch):  # noqa: F811
+    own = Effort.overwatch()
+    own.enlist("maintainer", pane_id="w0:p9", cwd="/m", role="maintainer", session="s-m", focus="self-contained p2 tool contract")
+    monkeypatch.setattr(herdr, "snapshot", lambda: snap(live("w0:p9", "working", "s-m", "/m")))
+    monkeypatch.setattr(herdr, "space_names", lambda s: {})
+    for slug, state in (("throttle", "done"), ("self-contained", "working")):
+        Effort.maintenance(slug).report(state, "s", [], [], short="Building p2" if state == "working" else None)
+    found = {e["slug"]: e for e in web.overview()}
+    assert found["self-contained"]["coordinator"] == "working" and found["throttle"]["coordinator"] is None
+    assert web.chip_text(found["throttle"]["coordinator"], web.reported(found["throttle"])) == "Complete"
+    assert web.chip_text(found["self-contained"]["coordinator"], web.reported(found["self-contained"])) == "Working: Building p2"
+    assert '<span class="pill s-none">Complete</span>' in web._effort_view(found["throttle"], "csrf")
+    own.update_member("maintainer", focus="")
+    assert all(e["coordinator"] is None for e in web.overview())
+    assert web.chip_text(None, None) == "No report"
