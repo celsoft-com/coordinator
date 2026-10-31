@@ -47,7 +47,14 @@ name = "claude-style-reminder"
 method = "in-place"
 source = "harness/claude/hooks/style-reminder.sh"
 replaces = ["~/.claude/hooks/style-reminder.sh"]
-note = "SessionStart and every-10th-prompt hook; still reads ~/.claude/STYLE.md."
+note = "SessionStart and every-10th-prompt hook; re-injects harness/claude/STYLE.md, found from its own location."
+
+[[item]]
+name = "claude-style"
+method = "in-place"
+source = "harness/claude/STYLE.md"
+replaces = ["~/.claude/STYLE.md"]
+note = "Sean's communication style rules, read by style-reminder.sh."
 
 [[item]]
 name = "claude-deny-secret-reads"

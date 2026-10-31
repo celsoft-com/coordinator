@@ -8,7 +8,7 @@ and `home/` is the chezmoi source root, so names still carry chezmoi's `dot_`, `
 ## Claude Code
 
 - `home/dot_claude/CLAUDE.md`: became `~/.claude/CLAUDE.md`, the global Claude instructions.
-- `home/dot_claude/STYLE.md`: became `~/.claude/STYLE.md`, the communication style rules.
+- `home/dot_claude/STYLE.md`: became `~/.claude/STYLE.md`, the communication style rules; moved to `harness/claude/STYLE.md`.
 - `home/dot_claude/hooks/executable_deny-secret-reads.sh`: PreToolUse hook refusing Bash commands that read secret files or print credentials; moved to `harness/claude/hooks/deny-secret-reads.sh`.
 - `home/dot_claude/hooks/executable_style-reminder.sh`: SessionStart and every-10th-prompt hook that re-injects STYLE.md; moved to `harness/claude/hooks/style-reminder.sh`.
 - `home/run_onchange_after_55-claude-secret-hook.sh.tmpl`: merged the secret-read hook and `permissions.deny` rules into `~/.claude/settings.json`.

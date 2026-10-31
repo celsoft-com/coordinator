@@ -251,3 +251,27 @@ def test_the_settings_source_is_machine_independent_and_renders_as_before(monkey
     monkeypatch.setattr(install, "HOME", Path("/Users/seanodell"))
     owned = install.render_values(json.loads(text), ROOT)
     assert owned["hooks"]["SessionStart"][0]["hooks"][0]["command"] == "bash '/Users/seanodell/.claude/hooks/herdr-agent-state.sh' session"
+
+
+def run_reminder(script: Path, home: Path, *args: str, stdin: str = "") -> str:
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "TMPDIR": str(home)}
+    return subprocess.run(["sh", str(script), *args], input=stdin, capture_output=True, text=True, env=env, check=True).stdout
+
+
+def test_the_style_reminder_reads_the_style_beside_it_never_home(repo, tmp_path):
+    home = tmp_path / "fakehome"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "STYLE.md").write_text("WRONG\n")
+    script = repo.root / "harness/claude/hooks/style-reminder.sh"
+    (repo.root / "harness/claude/STYLE.md").write_text("RIGHT\n")
+    assert run_reminder(script, home, "session") == "RIGHT\n"
+    turns = [run_reminder(script, home, stdin='{"session_id":"s1"}') for _ in range(10)]
+    assert turns[:9] == [""] * 9 and turns[9] == "RIGHT\n"
+
+
+def test_the_old_style_copy_is_retired(repo):
+    old = install.expand("~/.claude/STYLE.md")
+    old.parent.mkdir(parents=True)
+    old.write_text("# Style\n")
+    assert str(old) in install.run(root=repo.root)["retired"]
+    assert not old.exists()

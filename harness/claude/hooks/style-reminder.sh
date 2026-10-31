@@ -1,5 +1,7 @@
 #!/bin/sh
-# Re-inject ~/.claude/STYLE.md so the style rules survive a long session.
+# Re-inject the STYLE.md beside this hooks directory (harness/claude/STYLE.md in the coordinator
+# repo) so the style rules survive a long session. It is found from this script's own location,
+# never from ~/.claude.
 #
 # **The rules get forgotten two ways.** Compaction summarizes them away, and even
 # uncompacted they sit thousands of tokens behind the turn being answered. Only
@@ -14,7 +16,7 @@ EVERY=10
 
 set -u
 
-style="$HOME/.claude/STYLE.md"
+style="$(cd "$(dirname "$0")/.." && pwd)/STYLE.md"
 input=$(cat 2>/dev/null) || input=''
 
 [ -f "$style" ] || exit 0
