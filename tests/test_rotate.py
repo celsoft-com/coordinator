@@ -88,7 +88,8 @@ def test_rotate_hands_off_and_restarts_in_place(pane, capsys):
     assert "orders" in brief and "Next step: open PR" in brief and "AGENTS.md" in brief and "AskUserQuestion" in brief and "Never use Claude auto memory" in brief
     assert any(c[:3] == ("agent", "prompt", "w2:p3") and c[3] == agents.HANDOFF for c in state["calls"])
     saved = effort.dir / "handoffs"
-    assert [p.read_text() for p in saved.iterdir()][0].startswith("Task: draft previews")
+    assert Path(result["handoff"]).read_text().startswith("Task: draft previews")
+    assert Path(result["handoff"]).with_suffix(".brief.md").read_text() == brief
     assert effort.roster["conv-pages"]["session"] == "new" and effort.journal(1)[0]["event"] == "rotated"
     settings = state["args"][state["args"].index("--settings") + 1]
     loaded = json.loads(Path(settings).read_text())
@@ -96,6 +97,29 @@ def test_rotate_hands_off_and_restarts_in_place(pane, capsys):
     hook = loaded["hooks"]["SessionStart"][0]
     assert hook["matcher"] == "compact" and "coordinator.recall" in hook["hooks"][0]["command"]
     assert state["args"][-2:] == ["--model", "opus"]
+
+
+def test_rotate_works_without_orders(pane, capsys):
+    state, repo, effort = pane
+    (effort.dir / "orders.md").unlink()
+    cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
+    assert "Effort orders" not in state["prompts"][1] and "Next step: open PR" in state["prompts"][1]
+
+
+def test_rotate_that_fails_to_brief_says_where_the_brief_is(pane, monkeypatch):
+    state, repo, effort = pane
+
+    def prompt(target, text):
+        state["prompts"].append(text)
+        if text == "/exit":
+            state["live"] = False
+        else:
+            raise RuntimeError("prompt never appeared")
+
+    monkeypatch.setattr(herdr, "prompt", prompt)
+    with pytest.raises(SystemExit, match=r"not briefed .*\.brief\.md"):
+        cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
+    assert effort.journal(1)[0]["event"] == "rotate-unbriefed"
 
 
 def test_rotate_refuses_busy_agent_or_undescribed_unsaved_work(pane):

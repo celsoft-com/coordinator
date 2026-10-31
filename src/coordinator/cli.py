@@ -196,18 +196,27 @@ def cmd_rotate(args):
     path = effort.dir / "handoffs" / f"{args.agent}-{stamp}.md"
     path.parent.mkdir(exist_ok=True)
     path.write_text(note + "\n")
+    orders = effort.dir / "orders.md"
+    orders = f"# Effort orders\n{orders.read_text()}\n\n" if orders.exists() else ""
+    role = (ROOT / member["brief"]).read_text() + "\n\n" if member.get("brief") else ""
+    brief = (
+        f"You are {args.agent}, continuing an effort in {cwd} after a session rotation; your old session's context was cleared on purpose.\n\n"
+        f"{role}{agents.AGENT_RULES}\n\n{orders}"
+        "Settled answers live in your repo's AGENTS.md, CLAUDE.md, and docs" + (", and in the orders above" if orders else "") + "; read them before asking anything.\n\n"
+        f"# Handoff note from your previous session\n{note}\n\n"
+        "Check git status and your branch, then reply with three bullets on where you are and your next step, and continue."
+    )
+    brief_path = path.with_suffix(".brief.md")
+    brief_path.write_text(brief)
     agents.end(args.agent, pane)
     start_in_pane(effort, args.agent, pane, member.get("kind", "claude"))
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
-    role = (ROOT / member["brief"]).read_text() + "\n\n" if member.get("brief") else ""
-    herdr.prompt(args.agent, (
-        f"You are {args.agent}, continuing an effort in {cwd} after a session rotation; your old session's context was cleared on purpose.\n\n"
-        f"{role}{agents.AGENT_RULES}\n\n# Effort orders\n{(effort.dir / 'orders.md').read_text()}\n\n"
-        "Settled answers live in your repo's AGENTS.md, CLAUDE.md, and docs, and in the orders above; read them before asking anything.\n\n"
-        f"# Handoff note from your previous session\n{note}\n\n"
-        "Check git status and your branch, then reply with three bullets on where you are and your next step, and continue."
-    ))
+    try:
+        herdr.prompt(args.agent, brief)
+    except Exception as e:
+        effort.log("rotate-unbriefed", agent=args.agent, brief=str(brief_path), error=str(e))
+        raise SystemExit(f"{args.agent} restarted but was not briefed ({e}); send it {brief_path} before anything else")
     new = herdr.call("agent", "get", pane)["agent"]
     session = lambda a: a.get("agent_session", {}).get("value")
     effort.update_member(args.agent, session=session(new), rotated=now(), handoff=str(path))
