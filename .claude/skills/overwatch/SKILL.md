@@ -44,6 +44,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 6. **Stalled.** A `stalled=HOURS` line means an Effort that is not done or abandoned, has no named hold, and was not stopped by Sean has had no activity for that long. `tell-coordinator <slug>` to push it toward done or abandoned; the Coordinator asks Sean itself when the choice is his. `efforts` shows each Effort's report state, hold, and how long it has been quiet.
 7. **Stuck.** A `stuck=MINUTES` line, for a Coordinator or your Maintainer, means it has sat blocked that long; it repeats at growing intervals with what its screen shows. Always act: answer its Dialog with `choose`, or find out why your earlier answer did not take. A Coordinator blocked on its own question to Sean is with Sean, not stuck, so it gets no lines at all.
 8. **Confirm it moved.** After every `choose` or `approve` that answers a Coordinator or the Maintainer, read `after` in the output: a `status` means it is working again, `next` is another question or a review screen to answer (one `choose` per question, then `choose <agent> "Submit answers"`), and `stuck: true` means it did not move.
+9. **Stuck Decision.** A Decision its Coordinator cannot close with `resolve` (already settled with Sean, but still waiting on the page) is yours to close: `force-close <slug> q<N> --reason "<why>"` (`maintenance:<slug>` for a Maintenance Effort) closes it without delivering anything and records it in that Effort's Journal. Close only one Sean has settled or told you to drop.
 
 ## Plans
 

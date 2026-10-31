@@ -341,3 +341,28 @@ def test_resolve_records_and_closes_a_decision_no_roster_agent_waits_on(site, mo
     cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Drop", agreed=False))
     assert json.loads(capsys.readouterr().out) == {"resolved": "q1", "sent": None}
     assert Effort("conv").pending == {} and Effort("conv").resolved(1)[0]["outcome"] == "Drop"
+
+
+@pytest.mark.parametrize("slug,agent", [("claude-attribution", "self"), ("harness", "harness")])
+def test_the_overwatcher_force_closes_a_stuck_decision_in_any_effort(site, monkeypatch, capsys, slug, agent):
+    monkeypatch.delenv("COORD_EFFORT", raising=False)
+    effort = Effort.create(slug, "default")
+    effort.add_pending(agent=agent, about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[])
+    effort.add_pending(about="another", context="Still open?", choices=["Yes"], thread=[])
+    monkeypatch.setattr(agents, "deliver", lambda target, text: pytest.fail(f"delivered to {target}"))
+    cli.cmd_force_close(argparse.Namespace(slug=slug, id="q1", reason="Settled in chat; posted with a stand-in agent"))
+    assert json.loads(capsys.readouterr().out)["closed"] == "q1"
+    assert list(Effort(slug).pending) == ["q2"]
+    assert Effort(slug).resolved(1)[0]["outcome"] == "Closed by the Overwatcher: Settled in chat; posted with a stand-in agent"
+    entry = Effort(slug).journal(1)[0]
+    assert (entry["event"], entry["id"], entry["agent"]) == ("force-closed", "q1", agent)
+    with pytest.raises(SystemExit, match="no pending question q1"):
+        cli.cmd_force_close(argparse.Namespace(slug=slug, id="q1", reason="again"))
+
+
+def test_a_coordinator_cannot_force_close(site, monkeypatch):
+    Effort.create("conv", "default").add_pending(about="x", context="y", choices=[], thread=[])
+    monkeypatch.setenv("COORD_EFFORT", "conv")
+    with pytest.raises(SystemExit, match="resolve"):
+        cli.cmd_force_close(argparse.Namespace(slug="conv", id="q1", reason="r"))
+    assert "q1" in Effort("conv").pending

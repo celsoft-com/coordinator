@@ -879,6 +879,18 @@ def cmd_resolve(args):
     out({"sent": sent, "agreed": agreed, "confidence": effort.confidence()[item["category"]]})
 
 
+def cmd_force_close(args):
+    if os.environ.get("COORD_EFFORT"):
+        raise SystemExit("force-close is the Overwatcher's; a Coordinator closes its Decisions with resolve")
+    effort = Effort.current(args.slug)
+    if args.id not in effort.pending:
+        raise SystemExit(f"no pending question {args.id} in {args.slug}")
+    reason = " ".join(args.reason.split())
+    item = effort.pop_pending(args.id, outcome=f"Closed by the Overwatcher: {reason}")
+    effort.log("force-closed", id=args.id, reason=reason, agent=item.get("agent"), about=item.get("about"))
+    out({"closed": args.id, "effort": args.slug, "reason": reason})
+
+
 OUTWARD = re.compile(r"\b(PRs?|pull requests?|merge[sd]?|merging|push(es|ed|ing)?)\b", re.IGNORECASE)
 
 
@@ -1211,6 +1223,11 @@ def main():
     s.add_argument("id")
     s.add_argument("--answer", help="Sean's answer or the outcome; omit when Sean approved the draft as is")
     s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
+
+    s = add("force-close", cmd_force_close, "Overwatcher: close a stuck Decision in any Effort without delivering anything, recorded in its Journal")
+    s.add_argument("slug", help="the Effort, or maintenance:<slug> for a Maintenance Effort")
+    s.add_argument("id", help="the Decision, q<N>")
+    s.add_argument("--reason", required=True, help="why it is closed this way, for the Journal")
 
     s = add("decide", cmd_decide, "post a Decision for Sean to the Web Page and pending; returns its id")
     s.add_argument("--agent", help="the agent this is about; it gets the answer. Omit for a Decision of the Coordinator's own")
