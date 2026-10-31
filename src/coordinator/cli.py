@@ -11,7 +11,7 @@ from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_na
 
 KEEP = ROOT / "tmp" / "keep"
 WORKTREE_ADD = Path(
-    os.environ.get("COORD_WORKTREE_ADD", "~/.claude/skills/seanodell-git-workflow/mise-tasks/worktree-add")
+    os.environ.get("COORD_WORKTREE_ADD", ROOT / "harness" / "skills" / "git-workflow" / "mise-tasks" / "worktree-add")
 ).expanduser()
 
 def out(data) -> None:
@@ -392,7 +392,7 @@ def record_session(effort: Effort, name: str) -> str | None:
     session = ((herdr.agent_by_pane(member["pane_id"]) or {}).get("agent_session") or {}).get("value")
     if session:
         effort.update_member(name, session=session)
-        # The idle reaper (claude-reaper in common-skills) never exits a session with a role file in tmp/keep.
+        # The idle reaper (harness/jobs/reaper/claude-reaper) never exits a session with a role file in tmp/keep.
         if member.get("role") == "maintainer":
             KEEP.mkdir(parents=True, exist_ok=True)
             (KEEP / f"{session}.role").write_text("maintainer\n")

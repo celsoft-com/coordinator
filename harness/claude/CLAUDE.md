@@ -27,14 +27,14 @@ The user is Sean O'Dell, software engineer, working primarily in Python and Type
 
 ## Git
 
-- **Commit as you go.** Commit each logical change as soon as it is finished, without asking; never push without the summary and approval the `seanodell-git-workflow` skill describes.
-- Follow the `seanodell-git-workflow` skill before any git commit or push.
+- **Commit as you go.** Commit each logical change as soon as it is finished, without asking; never push without the summary and approval the `git-workflow` skill describes.
+- Follow the `git-workflow` skill before any git commit or push.
 - Never skip hooks, never amend published commits, never force-push main.
 - Stage specific files, not `git add -A` or `git add .`.
 
 ## Dotfiles (chezmoi)
 
-- **Trigger:** "sync chezmoi" / "update chezmoi" means: read the **`seanodell-chezmoi`**
+- **Trigger:** "sync chezmoi" / "update chezmoi" means: read the **`chezmoi`**
   skill and follow it. It owns the whole workflow: `chezmoi-sync` as the single entry
   point, the staged-diff and approval flow, the `PULL_NEEDED`/`PUSH_NEEDED`/`APPLY_NEEDED`
   signals, adopting new files, and worktrees.
@@ -43,7 +43,7 @@ The user is Sean O'Dell, software engineer, working primarily in Python and Type
 
 ## Secrets
 
-- Follow the seanodell-secrets skill before touching any secret, credential, or .env file.
+- Follow the secrets skill before touching any secret, credential, or .env file.
 
 ## Memory
 

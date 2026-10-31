@@ -198,7 +198,7 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
     for action in ("delete", "pin", "unpin"):
         assert verdict(guard, capsys, "Artifact", action=action, url="https://claude.ai/artifact/x") == "deny", action
     assert verdict(guard, capsys, "Skill", skill="artifact-design") == "allow"
-    assert verdict(guard, capsys, "Skill", skill="seanodell-git-workflow") == "deny"
+    assert verdict(guard, capsys, "Skill", skill="git-workflow") == "deny"
     assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "tmp" / "plans" / "other" / "plan.json")) == "deny"
     assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / "src" / "x.py")) == "deny"
     for cmd in ("mise run coord -- plan check reaper", "git -C ~/Development/repos/x log --oneline -5", "rg herdr src", "ls tmp/plans"):

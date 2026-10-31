@@ -3,6 +3,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -11,7 +12,7 @@ from coordinator.effort import ROOT, now
 
 HOME = Path.home()
 RECORD = ROOT / "tmp" / "install" / "record.json"
-METHODS = ("in-place", "launchagent", "json-keys", "file")
+METHODS = ("in-place", "launchagent", "json-keys", "file", "symlink")
 TRANSIENT = ("content", "owned", "drop")
 PLACEHOLDER = re.compile(r"{{\s*(\w+)\s*}}")
 
@@ -39,11 +40,8 @@ def run(check: bool = False, root: Path = ROOT) -> dict:
             writes.append(item["name"])
             reloads.add(item["name"] if item["method"] == "launchagent" else item.get("reload"))
         for old in item.get("replaces", []):
-            path = expand(old)
-            if path.is_file():
-                result["retired"].append(str(path))
-                if not check:
-                    path.unlink()
+            if gone := retire(old, check):
+                result["retired"].append(gone)
     for name in sorted(set(record) - set(entries)):
         result["removed"].append(name)
         if not check:
@@ -51,7 +49,15 @@ def run(check: bool = False, root: Path = ROOT) -> dict:
     if not check:
         for name in writes:
             if entries[name]["method"] != "in-place":
-                place(entries[name])
+                try:
+                    place(entries[name])
+                except InstallError as e:
+                    result["errors"].append(f"{name}: {e}")
+                    # Not placed, so the record keeps what was there before and the next install tries again.
+                    if name in record:
+                        entries[name] = record[name]
+                    else:
+                        del entries[name]
         for name in sorted(n for n in reloads if n and entries[n]["method"] == "launchagent"):
             try:
                 reload(entries[name])
@@ -68,7 +74,8 @@ def manifest(root: Path) -> list[dict]:
     for item in items:
         if item["method"] not in METHODS:
             raise InstallError(f"{item['name']}: unknown method {item['method']!r}")
-        if not (root / item["source"]).is_file():
+        source = root / item["source"]
+        if not (source.exists() if item["method"] == "symlink" else source.is_file()):
             raise InstallError(f"{item['name']}: source {item['source']} is missing")
         if item["method"] != "in-place" and "destination" not in item:
             raise InstallError(f"{item['name']}: a {item['method']} item needs a destination")
@@ -82,11 +89,18 @@ def manifest(root: Path) -> list[dict]:
 def plan(item: dict, prev: dict | None, root: Path) -> tuple[dict, str, bool]:
     # What this item should look like once installed, whether that is new, changed, or unchanged, and whether its placed file drifted.
     source = root / item["source"]
-    entry = {"method": item["method"], "source": item["source"], "source_hash": digest(source.read_bytes())}
+    entry = {"method": item["method"], "source": item["source"], "source_hash": source_digest(source)}
     if item["method"] == "in-place":
         changed = prev is None or prev.get("source_hash") != entry["source_hash"]
         return entry, "installed" if prev is None else "changed" if changed else "unchanged", False
     dest = expand(item["destination"])
+    if item["method"] == "symlink":
+        entry.update(path=str(dest), target=str(source))
+        if prev is None:
+            return entry, "installed", False
+        on_disk = os.readlink(dest) if dest.is_symlink() else None
+        changed = on_disk != entry["target"] or prev.get("target") != entry["target"] or prev.get("source_hash") != entry["source_hash"]
+        return entry, "changed" if changed else "unchanged", on_disk != prev.get("target")
     if item["method"] == "json-keys":
         owned = render_values(json.loads(source.read_text()), root)
         entry.update(path=str(dest), keys=sorted(owned), hash=keys_digest(owned), owned=owned,
@@ -156,6 +170,14 @@ def write_keys(path: Path, owned: dict, drop: list[str]) -> None:
 
 def place(entry: dict) -> None:
     dest = Path(entry["path"])
+    if entry["method"] == "symlink":
+        if dest.is_symlink():
+            dest.unlink()
+        elif dest.exists():
+            raise InstallError(f"{dest} exists and is not a symlink; move it aside first")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.symlink_to(entry["target"])
+        return
     if entry["method"] == "json-keys":
         return write_keys(dest, entry["owned"], entry["drop"])
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -184,6 +206,15 @@ def uninstall(name: str, entry: dict, result: dict) -> None:
         return
     if entry["method"] == "in-place":
         return
+    if entry["method"] == "symlink":
+        path = Path(entry["path"])
+        if path.is_symlink():
+            if os.readlink(path) != entry["target"]:
+                # Pointed somewhere else since, so it is someone else's link now.
+                result["drift"].append(name)
+                return
+            path.unlink()
+        return
     if entry["method"] == "launchagent":
         launchctl("bootout", f"{domain()}/{entry['label']}")
     path = Path(entry["path"])
@@ -211,8 +242,49 @@ def launchctl(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
 
 
+def retire(spec: str, check: bool) -> str | None:
+    """Remove one old copy named in `replaces`: a file, a symlink, a directory, or `file.json#dotted.key`; say what went."""
+    where, _, key = spec.partition("#")
+    path = expand(where)
+    if key:
+        if not path.is_file():
+            return None
+        data = json.loads(path.read_text())
+        *parents, last = key.split(".")
+        node = data
+        for part in parents:
+            node = node.get(part) if isinstance(node, dict) else None
+        if not isinstance(node, dict) or last not in node:
+            return None
+        if not check:
+            del node[last]
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            os.chmod(tmp, path.stat().st_mode & 0o777)
+            tmp.replace(path)
+        return f"{path}#{key}"
+    if path.is_symlink() or path.is_file():
+        if not check:
+            path.unlink()
+    elif path.is_dir():
+        if not check:
+            shutil.rmtree(path)
+    else:
+        return None
+    return str(path)
+
+
 def expand(path: str) -> Path:
     return HOME / path[2:] if path.startswith("~/") else Path(path)
+
+
+def source_digest(path: Path) -> str:
+    if path.is_file():
+        return digest(path.read_bytes())
+    h = hashlib.sha256()
+    for f in sorted(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        h.update(str(f.relative_to(path)).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
 
 
 def digest(data: bytes) -> str:

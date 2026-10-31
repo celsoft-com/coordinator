@@ -8,7 +8,7 @@ Steps, in order:
 2. Standards. Invoke the code-review skill for its Standards axis only, over the whole codebase (from the repo's first commit). Skip its Spec axis; there is no spec here.
 3. Design vocabulary. Invoke the codebase-design skill and frame each finding in its terms (seams, depth, locality).
 4. Simplification. Apply the simplify skill's lens (reuse, simplification, efficiency) as a reviewer only: list what it would change, and apply nothing.
-5. The bar. Judge the code on: testability; one-way layering with one responsibility per layer; simple, readable code; small functions; comments that explain why, not what, neither too many nor too few. Follow the seanodell-code-quality skill if it is available.
+5. The bar. Judge the code on: testability; one-way layering with one responsibility per layer; simple, readable code; small functions; comments that explain why, not what, neither too many nor too few. Follow the code-quality skill if it is available.
 6. Baseline. Run the repo's full test suite the way its own docs say, and record the command and the result.
 7. Gitignore. Check whether tmp/ is gitignored here (git check-ignore -q tmp/quality-review.json).
 

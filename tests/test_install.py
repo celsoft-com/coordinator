@@ -1,4 +1,5 @@
 import json
+import os
 import plistlib
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ REAPER = "~/Library/LaunchAgents/com.seanodell.claude-reaper.plist"
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
-    for part in ("jobs", "claude"):
+    for part in ("jobs", "claude", "skills"):
         shutil.copytree(ROOT / "harness" / part, root / "harness" / part)
     shutil.copy(ROOT / "install.toml", root / "install.toml")
     calls = []
@@ -318,7 +319,7 @@ def test_the_global_claude_md_points_at_the_repo_and_the_installed_skills():
     text = (ROOT / "harness/claude/CLAUDE.md").read_text()
     assert "@RTK.md" not in text and "toolkit:" not in text and "chezmoi edit" not in text and "~/.claude/STYLE.md" not in text
     assert "`{{repo}}/harness/claude/STYLE.md`" in text and "`{{repo}}/harness/claude/CLAUDE.md`" in text
-    assert "**`seanodell-chezmoi`**" in text and "the seanodell-secrets skill" in text
+    assert "**`chezmoi`**" in text and "the secrets skill" in text
 
 
 def test_nothing_installed_from_harness_claude_uses_a_dash():
@@ -326,3 +327,82 @@ def test_nothing_installed_from_harness_claude_uses_a_dash():
         if path.is_file():
             text = path.read_text()
             assert "—" not in text and "–" not in text and "** - " not in text, path
+
+
+SKILLS = sorted(p.name for p in (ROOT / "harness/skills").iterdir())
+
+
+def test_every_skill_is_linked_from_claude_skills_to_the_repo(repo):
+    install.run(root=repo.root)
+    for name in SKILLS:
+        link = install.expand(f"~/.claude/skills/{name}")
+        assert link.is_symlink() and Path(os.readlink(link)) == repo.root / "harness/skills" / name
+        assert (link / "SKILL.md").read_text().startswith(f"---\nname: {name}\n")
+
+
+def test_old_skill_copies_and_lock_entries_are_retired(repo):
+    agents = install.expand("~/.agents/skills")
+    claude = install.expand("~/.claude/skills")
+    for name in SKILLS:
+        (agents / f"seanodell-{name}").mkdir(parents=True)
+        (agents / f"seanodell-{name}" / "SKILL.md").write_text("old")
+    claude.mkdir(parents=True)
+    (claude / "seanodell-herdr").symlink_to("../../.agents/skills/seanodell-herdr")
+    (agents / "grilling").mkdir()
+    lock = install.expand("~/.agents/.skill-lock.json")
+    entries = {f"seanodell-{n}": {"source": "seanodell/common-skills"} for n in SKILLS}
+    lock.write_text(json.dumps({"version": 3, "skills": {**entries, "grilling": {"source": "mattpocock/skills"}}, "dismissed": {}}))
+    lock.chmod(0o600)
+    result = install.run(root=repo.root)
+    assert f"{lock}#skills.seanodell-git-workflow" in result["retired"]
+    assert sorted(p.name for p in agents.iterdir()) == ["grilling"]
+    assert not (claude / "seanodell-herdr").is_symlink()
+    data = json.loads(lock.read_text())
+    assert data["skills"] == {"grilling": {"source": "mattpocock/skills"}} and data["version"] == 3
+    assert lock.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_real_directory_where_a_skill_link_goes_is_an_error_and_kept(repo):
+    real = install.expand("~/.claude/skills/herdr")
+    real.mkdir(parents=True)
+    (real / "SKILL.md").write_text("mine")
+    result = install.run(root=repo.root)
+    assert any(e.startswith("skill-herdr: ") and "not a symlink" in e for e in result["errors"])
+    assert (real / "SKILL.md").read_text() == "mine"
+    assert "skill-herdr" not in install.load_record()
+    real.joinpath("SKILL.md").unlink()
+    real.rmdir()
+    assert "skill-herdr" in install.run(root=repo.root)["installed"]
+
+
+def test_a_repointed_skill_link_is_drift_and_put_back(repo, tmp_path):
+    install.run(root=repo.root)
+    link = install.expand("~/.claude/skills/plan")
+    link.unlink()
+    link.symlink_to(tmp_path)
+    result = install.run(root=repo.root)
+    assert result["drift"] == ["skill-plan"] and Path(os.readlink(link)) == repo.root / "harness/skills/plan"
+
+
+def test_an_edited_skill_is_reported_changed(repo):
+    install.run(root=repo.root)
+    skill = repo.root / "harness/skills/hello/SKILL.md"
+    skill.write_text(skill.read_text() + "\n")
+    assert install.run(root=repo.root)["changed"] == ["skill-hello"]
+
+
+def test_dropping_a_skill_removes_only_its_link(repo):
+    install.run(root=repo.root)
+    manifest = repo.root / "install.toml"
+    manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "skill-plan"' not in b))
+    assert install.run(root=repo.root)["removed"] == ["skill-plan"]
+    assert not install.expand("~/.claude/skills/plan").exists() and (repo.root / "harness/skills/plan/SKILL.md").exists()
+
+
+def test_skills_carry_no_old_names_no_reaper_and_no_dashes():
+    text = "\n".join(p.read_text() for p in (ROOT / "harness/skills").rglob("*") if p.is_file())
+    import re
+    assert not re.search(r"seanodell-(" + "|".join(SKILLS) + r")(?![A-Za-z0-9_-])", text)
+    assert "\u2014" not in text and "\u2013" not in text and "** - " not in text
+    assert not (ROOT / "harness/skills/herdr/scripts").exists()
+    assert "harness/jobs/reaper/claude-reaper" in (ROOT / "harness/skills/herdr/SKILL.md").read_text()
