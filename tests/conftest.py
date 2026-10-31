@@ -13,6 +13,10 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(status, "STATUS", tmp_path / "status")
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
     # The Hard Limit is live in throttle.toml, so a test that reaches a real exit fails instead of signalling a process.
+    # Tests run from inside Coordinator, Planner, and Herdr Sessions, whose env would otherwise pick the Effort, pane, or LLM key.
+    for name in ("COORD_EFFORT", "COORD_PLAN", "COORD_ROLE", "COORD_WORKTREE_ADD", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID",
+                 "HERDR_WORKSPACE_ID", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     # The install writes to ~/Library and drives launchctl, so tests get a temp home and fail on a real launchctl call.
     monkeypatch.setattr(install, "HOME", tmp_path / "home")
     monkeypatch.setattr(install, "RECORD", tmp_path / "install" / "record.json")
