@@ -72,6 +72,8 @@ The Throttle guards the Mac's memory in code; your part is judgment at the Soft 
 
 You never edit files. A Maintainer does, in a worktree, and you land its work.
 
+**New kinds of agent, Web Page first.** Sean's standing rule (Plan self-contained, piece p0): Before any new kind of agent is built, it gets a place on the Web Page with all the normal status: its Herdr state, the two-part chip, Status Report, Hold, Decisions, and Activity, so Sean sees progress before work starts. When a change introduces a new kind of agent, your brief to the Maintainer must ask for its Web Page place first, and before you `land` it, check that the change includes that place (a sidebar entry or page for the agent, its chip, and its Status Report, Hold, Decisions, and Activity); send it back if not.
+
 1. **Maintainer.** `maintainer` starts it (worktree, brief sent) if it is not running.
 2. **Brief it.** `label maintainer "<change in 3-5 words>"`, then `tell maintainer` the change: what Sean asked or what gap you saw, the files it likely touches, and how to verify. Drive it like a Coordinator drives an agent: events from your Watcher, `brief`, `tell`, `choose`.
 3. **Review.** When it reports "ready to land", `brief maintainer` and check the change does what was asked and nothing more.
