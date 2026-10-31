@@ -191,10 +191,11 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
         assert verdict(guard, capsys, "Write", file_path=str(plan_dir / name)) == "allow", name
     for name in ("session.json", "log.jsonl", "run.sh", "../other/x.html"):
         assert verdict(guard, capsys, "Write", file_path=str(plan_dir / name)) == "deny", name
-    for action in ("publish", "read", "quickstart"):
+    for action in ("publish", "read", "quickstart", "open", "list"):
         assert verdict(guard, capsys, "Artifact", action=action, file_path=str(plan_dir / "mockups/home.html")) == "allow"
     assert verdict(guard, capsys, "Artifact", file_path=str(plan_dir / "a.html")) == "allow"
-    assert verdict(guard, capsys, "Artifact", action="delete", url="https://claude.ai/artifact/x") == "deny"
+    for action in ("delete", "pin", "unpin"):
+        assert verdict(guard, capsys, "Artifact", action=action, url="https://claude.ai/artifact/x") == "deny", action
     assert verdict(guard, capsys, "Skill", skill="artifact-design") == "allow"
     assert verdict(guard, capsys, "Skill", skill="seanodell-git-workflow") == "deny"
     assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "tmp" / "plans" / "other" / "plan.json")) == "deny"

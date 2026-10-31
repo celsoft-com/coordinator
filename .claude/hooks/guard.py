@@ -16,7 +16,7 @@ READ_ONLY = re.compile(r"^(ls|cat|head|tail|wc|grep|rg|find|tree|file|stat|git\s
 # A Planner may author mockups beside its Plan, but never touch the files the system keeps there.
 PLAN_FILES = {".md", ".json", ".html", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
 SYSTEM_FILES = {"session.json", "log.jsonl"}
-ARTIFACT_ACTIONS = {"publish", "read", "quickstart"}
+ARTIFACT_ACTIONS = {"publish", "read", "quickstart", "open", "list"}
 DESIGN_SKILLS = {"artifact-design", "artifact-diagramming", "artifact-capabilities", "dataviz", "anatomy", "seanodell-artifacts",
                  "codebase-design", "domain-modeling"}
 WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
