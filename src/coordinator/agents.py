@@ -36,7 +36,7 @@ AGENT_RULES = (
     "Rules from your coordinator: when you need a decision, ask it with AskUserQuestion, one decision per question, each option saying what it does; "
     "never guess and never leave an interactive prompt for Sean in a terminal. Before asking a design question, check your repo's AGENTS.md, CLAUDE.md, and docs, "
     "and the effort orders below, for a settled answer, and follow it when there is one. Do not start background waits, pollers, watchers, Monitors, or background shells; "
-    "when you need to wait on something, say what and stop."
+    "when you need to wait on something, say what and stop. Never use Claude auto memory; effort guidance stays out of the repo's files, docs, and memory."
 )
 
 

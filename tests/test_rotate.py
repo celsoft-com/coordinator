@@ -85,13 +85,15 @@ def test_rotate_hands_off_and_restarts_in_place(pane, capsys):
     assert state["started"] == ("conv-pages", "w2:p3", "claude") and state["label"] == "conv-pages · draft previews"
     assert state["prompts"][0] == "/exit"
     brief = state["prompts"][1]
-    assert "orders" in brief and "Next step: open PR" in brief and "AGENTS.md" in brief and "AskUserQuestion" in brief
+    assert "orders" in brief and "Next step: open PR" in brief and "AGENTS.md" in brief and "AskUserQuestion" in brief and "Never use Claude auto memory" in brief
     assert any(c[:3] == ("agent", "prompt", "w2:p3") and c[3] == agents.HANDOFF for c in state["calls"])
     saved = effort.dir / "handoffs"
     assert [p.read_text() for p in saved.iterdir()][0].startswith("Task: draft previews")
     assert effort.roster["conv-pages"]["session"] == "new" and effort.journal(1)[0]["event"] == "rotated"
     settings = state["args"][state["args"].index("--settings") + 1]
-    hook = json.loads(Path(settings).read_text())["hooks"]["SessionStart"][0]
+    loaded = json.loads(Path(settings).read_text())
+    assert loaded["autoMemoryEnabled"] is False
+    hook = loaded["hooks"]["SessionStart"][0]
     assert hook["matcher"] == "compact" and "coordinator.recall" in hook["hooks"][0]["command"]
     assert state["args"][-2:] == ["--model", "opus"]
 

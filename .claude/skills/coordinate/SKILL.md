@@ -37,7 +37,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 3. **Spawn on main.** `spawn <repo-path>`; a checkout that already has a Herdr workspace (a repo's main checkout or an existing worktree) gets a new tab there, so Sean sees it under its repo's space.
 4. **Spawn a worktree.** `spawn <repo-path> --worktree <branch> [--base REF]`.
 5. **Reviewer.** `spawn --role security --for <agent> --brief roles/security.md` shares that agent's checkout; the brief is sent for you.
-6. **Kickoff.** `tell` each new or attached agent its slice of the orders: goal, its part, teammates and what they own, to use its own repo's skills, the decisions rule from Agent decisions, and the waiting rule from Waiting.
+6. **Kickoff.** `tell` each new or attached agent its slice of the orders: goal, its part, teammates and what they own, to use its own repo's skills, the decisions rule from Agent decisions, the waiting rule from Waiting, and "Never use Claude auto memory."
 7. **AGENTS.md import.** Claude Code never loads a repo's AGENTS.md when it has a CLAUDE.md that does not import it with `@AGENTS.md`. When `spawn` or `attach` returns `follow_up`, log it for that repo with `issue log --agent <agent> --title "CLAUDE.md does not import AGENTS.md" --details "<repo>: agents never load AGENTS.md, so its settled rules are invisible"`; never change the repo yourself.
 8. **Docs.** When briefing an agent on documentation, never dictate what the docs should say; tell it to check the docs against the code and make them correct. Not a list of the exact points the caching docs should state, but "Check the caching docs against the code and make them correct." Sean's words: "Don't tell it what to document. Tell it to check code and make sure docs are right."
 9. **Clean up.** Always clean up after yourself. `rehome <agent>` moves an agent that landed in the wrong workspace into the one holding its checkout, without interrupting it. `close-pane <agent-or-pane>` closes a leftover bare-shell pane on your roster or one you released, and refuses while Claude or anything else runs in it. Never rotate by hand with `/exit` and `spawn`; `rotate` reuses the same pane.
@@ -131,7 +131,7 @@ Waiting is your job, never an agent's: an agent must not leave its own session r
 Never use Claude auto memory; it is off for this repo.
 
 1. **This effort only.** Add the lesson to `tmp/efforts/$COORD_EFFORT/CLAUDE.md` in one bullet; guidance Sean gives for this effort goes there or in `orders.md`.
-2. **Not the repo.** Effort guidance is yours to keep, never an entry in a target repo's CLAUDE.md, docs, or memory. When you relay it to an agent, say: "This is effort guidance from Sean: follow it for this effort, and do not add it to the repo's CLAUDE.md, docs, or memory."
+2. **Not the repo.** Effort guidance is yours to keep, never an entry in a target repo's CLAUDE.md, docs, or memory. When you relay it to an agent, say: "Effort guidance from Sean: follow it for this effort, and do not save it in the repo's files, docs, or Claude memory." Agents you spawn, attach, or rotate also run with auto memory off, but an attached agent only from its first rotate.
 3. **Every coordinator.** `tell-overwatch` the lesson; Overwatch has it landed in the repo CLAUDE.md, a skill, or an archetype.
 
 ## Follow-ups

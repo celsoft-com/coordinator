@@ -28,7 +28,8 @@ def settings_file(effort: Effort, name: str) -> Path:
     path = effort.dir / "agents" / f"{name}.settings.json"
     path.parent.mkdir(exist_ok=True)
     hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
-    path.write_text(json.dumps({"hooks": {"SessionStart": [hook]}}, indent=2) + "\n")
+    # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
+    path.write_text(json.dumps({"autoMemoryEnabled": False, "hooks": {"SessionStart": [hook]}}, indent=2) + "\n")
     return path
 
 

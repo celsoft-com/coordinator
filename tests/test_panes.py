@@ -118,3 +118,17 @@ def test_launch_and_agents_use_latest_opus(dirs, monkeypatch):  # noqa: F811
     effort.update_settings(agent_args=["--model", "sonnet"])
     cli.start_in_pane(effort, "conv-pages", "w3:p1", "claude")
     assert started[3].count("--model") == 1 and "sonnet" in started[3]
+
+
+def test_attach_writes_settings_with_auto_memory_off(dirs, tmp_path, monkeypatch, capsys):  # noqa: F811
+    from coordinator import recall
+
+    effort = Effort.create("conv", "default")
+    snap = {"agents": [{"pane_id": "w2B:p3", "cwd": str(tmp_path), "agent": "claude", "workspace_id": "w2B"}], "workspaces": [], "tabs": []}
+    monkeypatch.setattr(herdr, "snapshot", lambda: snap)
+    monkeypatch.setattr(herdr, "rename_agent", lambda *a: None)
+    monkeypatch.setattr(herdr, "isolate", lambda pane, name: (pane, {"tab_id": "w2B:t3", "label": "x", "moved": False}))
+    monkeypatch.setattr(agents, "checkin", lambda name: {"agent": name, "status": "idle"})
+    cli.cmd_attach(argparse.Namespace(effort="conv", targets=["w2B:p3"], name="conv-pages", role="dev", brief=None))
+    settings = json.loads(recall.settings_file(effort, "conv-pages").read_text())
+    assert settings["autoMemoryEnabled"] is False and settings["hooks"]["SessionStart"][0]["matcher"] == "compact"
