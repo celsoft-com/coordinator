@@ -152,12 +152,12 @@ def test_a_failed_install_process_is_reported_not_raised(monkeypatch, tmp_path):
 
 
 def test_the_throttle_plist_renders_as_the_dotfiles_one_did(monkeypatch):
+    # tests/data/coordinator-throttle.plist is the plist dotfiles last placed on this Mac, kept here so the record in harness/from-dotfiles is never load-bearing.
     home = Path("/Users/seanodell")
     repo = home / "Development/repos/seanodell/coordinator"
     monkeypatch.setattr(install, "HOME", home)
-    old = (ROOT / "harness/from-dotfiles/home/private_Library/LaunchAgents/com.seanodell.coordinator-throttle.plist.tmpl").read_text()
     new = (ROOT / "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl").read_text()
-    assert install.render(new, repo) == old.replace("{{ .chezmoi.homeDir }}", str(home))
+    assert install.render(new, repo) == (ROOT / "tests/data/coordinator-throttle.plist").read_text()
 
 
 def test_the_throttle_runs_from_the_repo_it_was_installed_from(repo):
