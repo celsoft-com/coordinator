@@ -207,7 +207,8 @@ def health() -> dict:
 STYLE = """
 :root{--bg:#f4f5f3;--side:#eaece8;--card:#fff;--ink:#1b1d1a;--dim:#5f625c;--line:#d9dcd5;--accent:#2f5bd3;--sel:#dfe6fb;--sean:#e9efff;--ok:#1f7a45;--ok-bg:#e1f2e7;--warn:#a1520c;--warn-bg:#fbeedd}
 @media (prefers-color-scheme:dark){:root{--bg:#131512;--side:#1a1c19;--card:#20231f;--ink:#e9ebe6;--dim:#a2a69e;--line:#30332e;--accent:#86a0ff;--sel:#26304d;--sean:#24304f;--ok:#7fd3a0;--ok-bg:#1c3426;--warn:#f0b070;--warn-bg:#3a2a18}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;overflow-anchor:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;overflow-anchor:none;overflow-wrap:anywhere}
+button{max-width:100%;overflow-wrap:anywhere;text-align:left}pre,code{white-space:pre-wrap;overflow-wrap:anywhere}img,svg,video,iframe,table{max-width:100%}
 main{max-width:640px;margin:0 auto;padding:12px 16px 48px}
 h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 14px}
