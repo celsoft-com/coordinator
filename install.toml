@@ -14,9 +14,10 @@
 #   json-keys    the source is a JSON object of owned top-level keys ({{home}} and {{repo}} filled in string values);
 #                write exactly those keys into the destination JSON (created 600 if missing), keep every other key,
 #                and remove a key once the source stops owning it
-#                `merge = ["hooks"]` makes a hooks key shared: the harness owns only its own hook handlers, matched by
-#                command; it adds or fixes them, removes ones it wrote and no longer lists, leaves every other
-#                handler alone, and reports drift only on its own
+#                `merge = [...]` makes a key shared: the harness owns only its own entries in it (in hooks a handler,
+#                matched by command; in any other key, such as enabledPlugins, one name); it adds or fixes them,
+#                removes ones it wrote and no longer lists, leaves every other entry alone, and reports drift only
+#                on its own
 #   file         render the source ({{home}}, {{repo}}) and write it to destination as a real file, replacing a
 #                symlink, keeping an existing file's mode, else 644
 #   symlink      link destination to the source in the main checkout (a file or a directory, such as a skill),
@@ -78,8 +79,8 @@ name = "claude-settings"
 method = "json-keys"
 source = "harness/claude/settings.json"
 destination = "~/.claude/settings.json"
-merge = ["hooks"]
-note = "Owns permissions, attribution, enabledPlugins, extraKnownMarketplaces whole, and only its own hook entries; Herdr's integration installer writes its herdr-agent-state hook."
+merge = ["hooks", "enabledPlugins"]
+note = "Owns permissions, attribution, extraKnownMarketplaces whole, and only its own entries in hooks and enabledPlugins, so an allowed plugin stays enabled; Herdr's integration installer writes its herdr-agent-state hook."
 
 [[item]]
 name = "claude-global-md"

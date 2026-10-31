@@ -107,8 +107,8 @@ def plan(item: dict, prev: dict | None, root: Path) -> tuple[dict, str, bool]:
         source_data = render_values(json.loads(source.read_text()), root)
         merge = set(item.get("merge", []))
         whole = {k: v for k, v in source_data.items() if k not in merge}
-        merged = {k: hook_units(v) for k, v in source_data.items() if k in merge}
-        units = {k: [[e, h["command"]] for e, _, h in us] for k, us in merged.items()}
+        merged = {k: units_of(k, v) for k, v in source_data.items() if k in merge}
+        units = {k: [unit_id(k, u) for u in us] for k, us in merged.items()}
         prev_units = (prev or {}).get("units", {})
         entry.update(path=str(dest), keys=sorted(whole), units=units, hash=keys_digest({"keys": whole, "units": merged}), owned=whole, merged=merged,
                      drop=sorted(set((prev or {}).get("keys", [])) - set(whole) - merge),
@@ -156,6 +156,23 @@ def render_values(value, root: Path):
     return value
 
 
+# A merged key is shared: the harness owns single entries in it. In hooks an entry is a handler, known by its command;
+# in any other merged key (enabledPlugins) it is one name and its value.
+MISSING = {"missing": True}
+
+
+def units_of(key: str, value: dict) -> list:
+    return hook_units(value) if key == "hooks" else sorted([name, v] for name, v in value.items())
+
+
+def unit_id(key: str, unit: list) -> list:
+    return [unit[0], unit[2]["command"]] if key == "hooks" else [unit[0]]
+
+
+def found_entries(key: str, value: dict, ids: list) -> list:
+    return found_units(value, ids) if key == "hooks" else sorted([name, value.get(name, MISSING)] for (name,) in ids)
+
+
 def hook_units(hooks: dict) -> list:
     # One unit per hook handler, as [event, matcher, handler]; the harness owns a handler by its command.
     units = [[event, group.get("matcher"), handler] for event, groups in hooks.items() for group in groups for handler in group.get("hooks", [])]
@@ -175,7 +192,7 @@ def owned_digest(current: dict, entry: dict) -> str:
     if "units" not in entry:  # recorded before merged keys existed: every key was owned whole
         return keys_digest({k: current[k] for k in entry["keys"] if k in current})
     whole = {k: current[k] for k in entry["keys"] if k in current}
-    return keys_digest({"keys": whole, "units": {k: found_units(current.get(k) or {}, ids) for k, ids in entry["units"].items()}})
+    return keys_digest({"keys": whole, "units": {k: found_entries(k, current.get(k) or {}, ids) for k, ids in entry["units"].items()}})
 
 
 def keys_digest(owned: dict) -> str:
@@ -191,8 +208,16 @@ def write_keys(path: Path, owned: dict, drop: list[str], merged: dict | None = N
     data = {k: v for k, v in read_json(path).items() if k not in drop}
     data.update(owned)
     for key in set(merged or {}) | set(strip or {}):
-        # In a merged key only the harness's own handlers move: earlier and current ones come out by command, current ones go back in.
+        # In a merged key only the harness's own entries move: earlier and current ones come out, current ones go back in.
         out = {tuple(u) for u in (strip or {}).get(key, [])}
+        if key != "hooks":
+            entries = {name: v for name, v in (data.get(key) or {}).items() if (name,) not in out}
+            entries.update({name: v for name, v in (merged or {}).get(key, [])})
+            if entries:
+                data[key] = entries
+            else:
+                data.pop(key, None)
+            continue
         hooks = {}
         for event, groups in (data.get(key) or {}).items():
             if not any((event, h.get("command")) in out for g in groups for h in g.get("hooks", [])):
