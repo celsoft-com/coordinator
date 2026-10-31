@@ -7,8 +7,7 @@ import pytest
 from coordinator import contract
 from coordinator.effort import ROOT
 
-SECRETS = ".env.secrets"
-TOOLS = f"""
+TOOLS = """
 [[tool]]
 name = "present"
 check = "true"
@@ -16,10 +15,6 @@ check = "true"
 [[tool]]
 name = "absent"
 check = "false"
-
-[[secret]]
-name = "API_KEY"
-file = "{SECRETS}"
 """
 MET = TOOLS.replace('check = "false"', 'check = "true"')
 
@@ -30,32 +25,23 @@ def root(tmp_path):
     return tmp_path
 
 
-def test_missing_names_failed_checks_and_an_unset_secret(root):
-    assert [r["name"] for r in contract.missing(root)] == ["absent", "API_KEY"]
+def test_missing_names_the_tools_whose_check_fails(root):
+    assert [t["name"] for t in contract.missing(root)] == ["absent"]
 
 
-@pytest.mark.parametrize("text,ok", [
-    ("API_KEY=sk-1\n", True), ("export API_KEY='sk-1'\n", True), ('API_KEY="sk 1"\n', True),
-    ("API_KEY=\n", False), ("API_KEY=''\n", False), ("OTHER_API_KEY=x\n", False), ("# API_KEY=x\n", False),
-    ("API_KEY=x\nAPI_KEY=\n", False),
-])
-def test_a_secret_counts_only_as_a_non_empty_assignment(root, text, ok):
-    (root / SECRETS).write_text(text)
-    assert contract.secret_set(root / SECRETS, "API_KEY") is ok
+def test_the_description_names_each_missing_tool_and_how_to_check_it(root):
+    text = contract.describe(contract.missing(root))
+    assert "tool `absent`" in text and "check with `false`" in text and "`present`" not in text
 
 
-def test_the_description_names_each_gap_and_never_a_secret_value(root):
-    (root / SECRETS).write_text("API_KEY=\nOTHER=sk-secret\n")
-    text = contract.describe(contract.missing(root), root)
-    assert "tool `absent`" in text and "check with `false`" in text and "secret `API_KEY`" in text
-    assert "sk-secret" not in text and "`present`" not in text
+def test_the_committed_contract_lists_the_tools_only():
+    data = (ROOT / "tools.toml").read_text()
+    assert [t["name"] for t in contract.requirements(ROOT)] == ["mise", "herdr", "claude", "git", "gh", "tailscale"]
+    assert "secret" not in data and "OPENROUTER" not in data
 
 
-def test_the_committed_contract_lists_the_tools_and_the_openrouter_key():
-    reqs = contract.requirements(ROOT)
-    assert [r["name"] for r in reqs if r["kind"] == "tool"] == ["mise", "herdr", "claude", "git", "gh", "tailscale"]
-    assert [(r["name"], r["file"]) for r in reqs if r["kind"] == "secret"] == [("OPENROUTER_API_KEY", SECRETS)]
-    assert "OPENROUTER_API_KEY" in (ROOT / "secrets.tmpl").read_text()
+def test_the_committed_contract_is_met_on_this_machine():
+    assert contract.missing(ROOT) == []
 
 
 def load_guard(monkeypatch, root):
@@ -76,22 +62,19 @@ def call(guard, capsys, mode, who, tool="Read"):
 
 def test_the_overwatcher_is_refused_every_tool_until_a_recheck_finds_everything(root, monkeypatch, capsys):
     guard = load_guard(monkeypatch, root)
-    start = call(guard, capsys, "contract_start", "overwatch")
-    assert "tool `absent`" in start and "secret `API_KEY`" in start
+    assert "tool `absent`" in call(guard, capsys, "contract_start", "overwatch")
     for tool in ("Read", "Bash", "Agent", "mcp__x__y"):
         out = json.loads(call(guard, capsys, "contract", "overwatch", tool))["hookSpecificOutput"]
         assert out["permissionDecision"] == "deny" and "tool `absent`" in out["permissionDecisionReason"]
     (root / "tools.toml").write_text(MET)
-    (root / SECRETS).write_text("API_KEY=set\n")
     assert call(guard, capsys, "contract", "overwatch") == ""
     (root / "tools.toml").write_text(TOOLS)
     assert call(guard, capsys, "contract", "overwatch") == "", "once met, calls pass without rechecking until the next start"
     assert "tool `absent`" in call(guard, capsys, "contract_start", "overwatch")
 
 
-def test_a_new_entry_is_enforced_with_no_code_change(root, monkeypatch, capsys):
+def test_a_new_tool_is_enforced_with_no_code_change(root, monkeypatch, capsys):
     guard = load_guard(monkeypatch, root)
-    (root / SECRETS).write_text("API_KEY=set\n")
     (root / "tools.toml").write_text(MET + '\n[[tool]]\nname = "newtool"\ncheck = "command -v no-such-tool-xyz"\n')
     assert "tool `newtool`" in call(guard, capsys, "contract_start", "overwatch")
 

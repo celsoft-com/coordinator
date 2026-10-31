@@ -634,9 +634,9 @@ def cmd_land(args):
 
 
 def cmd_contract(args):
-    # The same check the Guard makes for the Overwatcher, by hand; a secret is reported set or missing, never shown.
+    # The same check the Guard makes for the Overwatcher, by hand.
     gaps = contract.missing(ROOT)
-    out({"met": not gaps, "missing": [{"kind": r["kind"], "name": r["name"], **({"check": r["check"]} if r["kind"] == "tool" else {"file": str(ROOT / r["file"])})} for r in gaps]})
+    out({"met": not gaps, "missing": [{"name": t["name"], "check": t["check"]} for t in gaps]})
     if gaps:
         raise SystemExit(1)
 
@@ -1215,7 +1215,7 @@ def main():
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
 
-    add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool and secret the Overwatcher needs; exits 1 if any is missing")
+    add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool the Overwatcher needs; exits 1 if any is missing")
 
     s = add("install", cmd_install, "Overwatcher: apply install.toml from the main checkout (land runs it); --check only reports")
     s.add_argument("--check", action="store_true", help="report what would change and any drift; write nothing")
