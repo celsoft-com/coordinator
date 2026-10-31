@@ -72,7 +72,7 @@ def post_tool(effort: Effort, event: dict) -> dict | None:
 
 
 def pre_tool(effort: Effort, event: dict) -> dict | None:
-    """Every question a Coordinator asks Sean in chat becomes a Decision, so it shows in Waiting on you and can be answered from the page."""
+    """Every question a Coordinator asks Sean in chat becomes a Decision, so it shows in Your next step and can be answered from the page."""
     tool_input = dict(event.get("tool_input") or {})
     questions, changed = [], False
     for q in tool_input.get("questions", []):
@@ -109,3 +109,38 @@ def unresolved(effort: Effort) -> str | None:
         + " For each, run `mise run coord -- resolve <id> --answer \"<answer for the agent>\"`, which delivers it to the agent;"
         " or `mise run coord -- note <id> \"<message>\"` if you need more from Sean first."
     )
+
+
+def superseded(pending: dict[str, dict]) -> set[str]:
+    """A Decision is superseded when a newer open one in the same Effort, from the same asker, is about the same thing."""
+    newest = {}
+    for pid in sorted(pending, key=lambda p: int(p[1:])):
+        item = pending[pid]
+        if item.get("about"):
+            newest[(item.get("agent"), " ".join(item["about"].lower().split()))] = pid
+    return {pid for pid, item in pending.items() if item.get("about") and newest[(item.get("agent"), " ".join(item["about"].lower().split()))] != pid}
+
+
+def next_steps(efforts: list[dict]) -> list[tuple[dict, str, dict]]:
+    """What truly needs Sean's answer, oldest first: open, not answered, not superseded, and not on a stopped Effort."""
+    found = [
+        (e, pid, item)
+        for e in efforts if not e.get("stopped")
+        for pid, item in e["pending"].items()
+        if pid not in answered(e["pending"]) and pid not in superseded(e["pending"])
+    ]
+    return sorted(found, key=lambda f: (f[2].get("at", ""), int(f[1][1:])))
+
+
+def question(item: dict) -> str:
+    return item.get("question") or item.get("context") or f"{item.get('agent')} asks: {item.get('request')}"
+
+
+def background(item: dict) -> str:
+    # A Decision's own background field comes first once decide records one; until then it is built from what the Decision already carries.
+    if item.get("background"):
+        return item["background"]
+    if item.get("request"):
+        return f"Draft reply: {item.get('draft')}\nWhy it came to you: {item.get('reason', '')}"
+    asker = " in ".join(filter(None, [item.get("agent"), item.get("repo")]))
+    return "\n".join(filter(None, [asker and f"Asked by {asker}.", item.get("change") and f"The change: {item['change']}"]))

@@ -247,13 +247,13 @@ def test_state_is_stable_and_changes_only_what_changed(site):
     before = json.loads(first)
     _, _, page_html = request(port, "GET", "/", cookie=cookie)
     assert f'data-version="{before["version"]}"' in page_html and "location.reload" not in page_html
-    assert [s["id"] for s in before["sections"]] == ["nav", "waiting", "efforts", "plans", "quality", "issues"]
+    assert [s["id"] for s in before["sections"]] == ["nav", "next", "efforts", "plans", "quality", "issues"]
 
     Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Pick one.", choices=["A"], thread=[])
     after = json.loads(request(port, "GET", "/state", cookie=cookie)[2])
     assert after["version"] != before["version"]
     blocks = lambda d, sid: {b["id"]: b["hash"] for s in d["sections"] if s["id"] == sid for b in s["blocks"]}
-    assert set(blocks(after, "waiting")) == {"waiting-head", "d-conv-q1"} and set(blocks(before, "waiting")) == {"waiting-head"}
+    assert set(blocks(after, "next")) == {"next-head", "n-conv-q1"} and set(blocks(before, "next")) == {"next-head"}
     assert blocks(after, "nav") != blocks(before, "nav")
     assert set(blocks(after, "efforts")) == {"e-conv", "h-harness"}
     assert request(port, "GET", "/state")[0] == 303
@@ -292,10 +292,10 @@ def test_answered_decisions_leave_waiting_and_show_as_acting(site):
     Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push and open PR", "Wait"], thread=[])
     cookie = pair(port)
     body = request(port, "GET", "/", cookie=cookie)[2]
-    assert 'id="b-d-conv-q1"' in body and "Waiting on you (1)" in body and '<span class="count">1</span>' in body
+    assert 'id="b-n-conv-q1"' in body and "Waiting on you (1)" in body
     Effort("conv").add_to_thread("q1", "sean", "Push and open PR")
     body = request(port, "GET", "/", cookie=cookie)[2]
-    assert 'id="b-d-conv-q1"' not in body and "Nothing is waiting on you." in body and "Answered q1: Push and open PR · Coordinator acting" in body
+    assert 'id="b-n-conv-q1"' not in body and "Nothing needs you." in body and "Answered q1: Push and open PR · Coordinator acting" in body
 
 
 def test_design_a_has_a_sidebar_and_one_view_per_link(site):
@@ -307,7 +307,7 @@ def test_design_a_has_a_sidebar_and_one_view_per_link(site):
     cookie = pair(port)
     body = request(port, "GET", "/", cookie=cookie)[2]
     side = body[body.index('<aside'):body.index('</aside>')]
-    assert side.index('href="#waiting"') < side.index('href="#b-e-conv"') < side.index('href="#follow-ups"') < side.index('href="#quality"') and 'href="#plans"' not in side
+    assert side.index('href="#b-e-conv"') < side.index('href="#follow-ups"') < side.index('href="#quality"') and 'href="#plans"' not in side
     assert side.count('class="dot s-none"') == 4 and "No agent: Holding" in side and 'id="menu"' in body
     ops = body[body.index('id="b-e-ops"'):]
     assert "Waiting on you (1)" in ops and "Ship it?" in ops and 'name="text" value="Ship"' in ops
@@ -400,3 +400,43 @@ def test_a_closed_decision_leaves_the_live_page_without_a_reload(site, tmp_path)
     effort.pop_pending("q2", outcome="closed")
     assert typing in held(run_poll(tmp_path, after, state(), typed=[typing]))
     assert typing not in held(run_poll(tmp_path, after, state()))
+
+
+def test_your_next_step_lists_only_what_truly_needs_sean_oldest_first_above_every_view(site):
+    port, _ = site
+    cookie = pair(port)
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    assert "Your next step" in body and "Nothing needs you." in body
+
+    conv, ops, gone = Effort.create("conv", "default"), Effort.create("ops", "default"), Effort.create("gone", "default")
+    effort_mod.now, real_now = (lambda: "2026-10-31T10:00:00+00:00"), effort_mod.now
+    try:
+        ops.add_pending(agent="ops-api", repo="api", about="shipping the api", context="Ship it?", change="Deploys api 2.1", choices=["Ship", "Wait"], thread=[])
+        effort_mod.now = lambda: "2026-10-31T11:00:00+00:00"
+        conv.add_pending(agent="conv-pages", repo="pages", about="moving the tables", context="Old ask?", choices=["A"], thread=[])
+        conv.add_pending(agent="conv-pages", repo="pages", about="Moving the  tables", context="Create new tables?", choices=["Create", "Wait"], thread=[])
+        conv.add_pending(agent="conv-pages", repo="pages", about="pushing", context="Push?", choices=["Push"], thread=[])
+        conv.add_to_thread("q3", "sean", "Push")
+        gone.add_pending(agent="gone-x", repo="x", about="anything", context="Still there?", choices=["Yes"], thread=[])
+        gone.update_settings(stopped="2026-10-31T09:00:00+00:00")
+        conv.add_pending(agent=None, repo=None, about="my own ask", context="Which order?", choices=["Mine"], thread=[], background="Two pieces are ready.")
+    finally:
+        effort_mod.now = real_now
+
+    state = json.loads(request(port, "GET", "/state", cookie=cookie)[2])
+    assert state["sections"][1]["id"] == "next"
+    ids = [b["id"] for b in state["sections"][1]["blocks"]]
+    # q1 is superseded by q2 (same asker, same purpose), q3 is answered, and gone is stopped.
+    assert ids == ["next-head", "n-ops-q1", "n-conv-q2", "n-conv-q4"]
+
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    main = body[body.index("<main>"):]
+    assert main.index('id="s-next"') < main.index('id="s-efforts"') < main.index('id="s-plans"')
+    assert "s.id==='s-next'" in body
+    step = main[main.index('id="b-n-ops-q1"'):main.index('id="b-n-conv-q2"')]
+    assert 'href="#b-e-ops">ops</a>' in step and "shipping the api" in step
+    assert "Background:</span> Asked by ops-api in api.\nThe change: Deploys api 2.1" in step and "Question:</span> Ship it?" in step
+    assert 'name="text" value="Ship"' in step and 'name="text" value="Wait"' in step and "<textarea" in step
+    own = main[main.index('id="b-n-conv-q4"'):]
+    assert "Background:</span> Two pieces are ready." in own and "Question:</span> Which order?" in own
+    assert "Nothing needs you." not in body

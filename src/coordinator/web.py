@@ -172,6 +172,7 @@ def overview() -> list[dict]:
                 "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind != "maintenance" or slug == current_work(maintainer) else None,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
+                "stopped": effort.settings.get("stopped"),
                 "hold": (effort.settings.get("hold") or {}).get("reason"),
                 "hold_at": (effort.settings.get("hold") or {}).get("at"),
                 "hold_stale": reporting.stale_hold(effort),
@@ -211,7 +212,7 @@ main{max-width:640px;margin:0 auto;padding:12px 16px 48px}
 h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 14px}
 .dim{color:var(--dim);font-size:14px}.row{margin:6px 0}.who{font-weight:600}
-.decision{border-color:var(--accent)}.ctx{white-space:pre-wrap;margin:6px 0 10px}
+.decision{border-color:var(--accent)}.purpose{font-weight:600;margin:4px 0}#s-next{margin:0 0 22px;padding:0 0 8px;border-bottom:1px solid var(--line)}.ctx{white-space:pre-wrap;margin:6px 0 10px}
 .msg{padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;background:var(--bg)}.msg.sean{background:var(--sean)}
 form{margin:6px 0}button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--card);color:var(--accent);margin:4px 6px 4px 0}
 button.primary{background:var(--accent);color:#fff}
@@ -277,15 +278,16 @@ if(a&&a.el.isConnected){var dy=a.el.getBoundingClientRect().top-a.top;if(dy)wind
 if(!held)version=d.version;select()}
 function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null})
 .then(function(d){if(d&&d.version!==version)apply(d)}).catch(function(){})}
-// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-m-<maintenance>, #b-h-harness, #b-p-<plan>, #waiting, #follow-ups, #quality.
+// One view at a time, chosen by the link's anchor: #b-e-<effort>, #b-m-<maintenance>, #b-h-harness, #b-p-<plan>, #follow-ups, #quality.
+// Your next step (#s-next) is not a view: it shows above whichever view is chosen.
 var app=document.getElementById('app'),menu=document.getElementById('menu');
 function view(){var h=location.hash.slice(1);
 if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0||h.indexOf('b-h-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',block:h};
-if({waiting:1,quality:1}[h])return{sec:h};if(h==='follow-ups')return{sec:'issues'};
-var w=document.querySelector('#s-waiting .block'),e=document.querySelector('#s-efforts>.block');
-return w?{sec:'waiting'}:e?{sec:'efforts',block:e.id}:{sec:'plans'}}
+if(h==='quality')return{sec:h};if(h==='follow-ups')return{sec:'issues'};
+var e=document.querySelector('#s-efforts>.block');
+return e?{sec:'efforts',block:e.id}:{sec:'plans'}}
 function select(){if(!app)return;var v=view(),key=v.block?'#'+v.block:'#'+(v.sec==='issues'?'follow-ups':v.sec);
-document.querySelectorAll('main>section').forEach(function(s){s.classList.toggle('on',s.id==='s-'+v.sec)});
+document.querySelectorAll('main>section').forEach(function(s){s.classList.toggle('on',s.id==='s-'+v.sec||s.id==='s-next')});
 document.querySelectorAll('#s-efforts>.block,#s-plans>.block').forEach(function(b){b.classList.toggle('on',b.id===v.block)});
 var title='';document.querySelectorAll('aside .item').forEach(function(a){var on=a.getAttribute('href')===key;
 a.setAttribute('aria-current',on?'true':'false');if(on)title=a.dataset.title});
@@ -324,17 +326,48 @@ def _context(item: dict) -> str:
     return f"{item.get('agent')} asks: {item.get('request')}\nDraft reply: {item.get('draft')}\nWhy it came to you: {item.get('reason', '')}"
 
 
-def _decision(slug: str, pid: str, item: dict, csrf: str, anchor: bool = True, lead: str = "Coordinator") -> str:
+def _answers(slug: str, pid: str, item: dict, csrf: str, lead: str) -> str:
+    # The thread so far, then the answer buttons and a reply box, so a Decision is answered where it is shown.
     hidden = f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="effort" value="{escape(slug)}"><input type="hidden" name="id" value="{escape(pid)}">'
     choices = item.get("choices") or (["Send the draft"] if item.get("draft") else [])
     buttons = "".join(f'<form method="post" action="/answer">{hidden}<button name="text" value="{escape(c)}">{escape(c)}</button></form>' for c in choices)
     thread = "".join(f'<div class="msg {escape(m["from"])}"><span class="who">{"You" if m["from"] == "sean" else lead}:</span> {escape(m["text"])}</div>' for m in item.get("thread", []))
     return (
-        f'<div class="card decision"{f" id={chr(34)}{escape(slug)}-{escape(pid)}{chr(34)}" if anchor else ""}><div class="dim">{escape(pid)}'
-        f'{" · " + escape(headline(item)) if headline(item) else ""}</div><div class="ctx">{escape(_context(item))}</div>{thread}{buttons}'
-        f'<form method="post" action="/answer">{hidden}<textarea name="text" rows="2" placeholder="Or write a reply"></textarea>'
-        '<button class="primary">Send</button></form></div>'
+        f'{thread}{buttons}<form method="post" action="/answer">{hidden}<textarea name="text" rows="2" placeholder="Or write a reply"></textarea>'
+        '<button class="primary">Send</button></form>'
     )
+
+
+def _decision(slug: str, pid: str, item: dict, csrf: str, lead: str = "Coordinator") -> str:
+    return (
+        f'<div class="card decision"><div class="dim">{escape(pid)}{" · " + escape(headline(item)) if headline(item) else ""}</div>'
+        f'<div class="ctx">{escape(_context(item))}</div>{_answers(slug, pid, item, csrf, lead)}</div>'
+    )
+
+
+def effort_name(e: dict) -> str:
+    return {"maintenance": f"Maintenance: {e['slug']}", "harness": "Harness"}.get(e.get("kind"), e["slug"])
+
+
+def _next_step(e: dict, pid: str, item: dict, csrf: str) -> str:
+    slug = e.get("form", e["slug"])
+    background = decisions.background(item)
+    return (
+        f'<div class="card decision" id="{escape(slug)}-{escape(pid)}"><div class="dim"><a href="#b-{escape(view_id(e))}">{escape(effort_name(e))}</a> · {escape(pid)}'
+        f' · asked {escape(activity.stamp(item["at"])) if item.get("at") else ""}</div>'
+        f'<div class="purpose">{escape(item.get("about") or headline(item))}</div>'
+        + (f'<div class="ctx"><span class="who">Background:</span> {escape(background)}</div>' if background else "")
+        + f'<div class="ctx"><span class="who">Question:</span> {escape(decisions.question(item))}</div>'
+        f'{_answers(slug, pid, item, csrf, lead_name(e))}</div>'
+    )
+
+
+def next_blocks(efforts: list[dict], csrf: str) -> list[tuple[str, str]]:
+    steps = decisions.next_steps(efforts)
+    head = f'<div class="head"><h1>Your next step</h1>{f"<span class={chr(34)}pill{chr(34)}>{len(steps)}</span>" if steps else ""}</div>'
+    return [("next-head", head + ("" if steps else '<div class="card dim">Nothing needs you.</div>'))] + [
+        (f"n-{e.get('form', e['slug'])}-{pid}", _next_step(e, pid, item, csrf)) for e, pid, item in steps
+    ]
 
 
 STATE_NAMES = {"working": "Working", "blocked": "Blocked on Sean", "done": "Done", "abandoned": "Abandoned"}
@@ -441,7 +474,7 @@ def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -
     )
 
 
-def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: int, quality_count: int) -> str:
+def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_count: int) -> str:
     def rows(kind: str, empty: str) -> str:
         return "".join(
             _item(f"#b-{view_id(e)}", e["slug"], chip_text(e["coordinator"], reported(e)), CHIPS.get(e["coordinator"], "s-none"))
@@ -449,8 +482,7 @@ def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: 
         ) or f'<div class="dim" style="padding:0 6px">{empty}</div>'
 
     return (
-        _item("#waiting", "Waiting on you", "" if waiting else "nothing open", count=waiting)
-        + f'<div class="label">Efforts</div>{rows("effort", "No Efforts yet.")}<div class="label">Maintenance</div>{rows("maintenance", "No system work yet.")}'
+        f'<div class="label">Efforts</div>{rows("effort", "No Efforts yet.")}<div class="label">Maintenance</div>{rows("maintenance", "No system work yet.")}'
         + f'<div class="label">Harness</div>{rows("harness", "")}'
         + ('<div class="label">In design</div>' + "".join(_item(f"#b-p-{p['slug']}", p["title"], f"Plan {p['slug']}", "s-idle") for p in designing) if designing else "")
         + '<div class="label">More</div>'
@@ -469,7 +501,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
         facts.get("memory"), facts.get("age") and f"{facts['age']} old",
     ]))
     open_items = [(pid, item) for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
-    asks = "".join(_decision(e.get("form", e["slug"]), pid, item, csrf, anchor=False, lead=lead_name(e)) for pid, item in open_items)
+    asks = "".join(_decision(e.get("form", e["slug"]), pid, item, csrf, lead=lead_name(e)) for pid, item in open_items)
     agents = "".join(
         f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"], a.get("reported"))}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
         f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div></div>'
@@ -490,20 +522,17 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
 
 
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
-    waiting = [(e.get("form", e["slug"]), pid, item) for e in efforts for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
-    decided = [("waiting-head", f'<div class="head"><h1>Waiting on you</h1><span class="pill">{len(waiting)}</span></div>' + ("" if waiting else '<div class="card dim">Nothing is waiting on you.</div>'))]
-    decided += [(f"d-{slug}-{pid}", _decision(slug, pid, item, csrf)) for slug, pid, item in waiting]
     quality_html = _quality_section()
     open_issues = [i for i in issues.issues() if i["status"] == "open"]
     all_plans = plan_data()
     plan_blocks = [(f"p-{slug}", _plan(plan) if plan else f'<div class="card"><h2>{escape(slug)}</h2><div class="dim">Plan data is being edited.</div></div>') for slug, plan in all_plans]
     designing = [plan for _, plan in all_plans if plan and not plans.targets(plan)]
-    nav = _nav(efforts, len(waiting), designing, len(open_issues), len(quality.reports()))
+    nav = _nav(efforts, designing, len(open_issues), len(quality.reports()))
     titles = {slug: (plan or {}).get("title", slug) for slug, plan in all_plans}
     views = [(view_id(e), _effort_view(e, csrf, titles)) for e in efforts]
     found = [
         ("nav", [("nav", nav), ("health", _health(health()))]),
-        ("waiting", decided),
+        ("next", next_blocks(efforts, csrf)),
         ("efforts", views),
         ("plans", plan_blocks),
         ("quality", [("quality", quality_html or '<div class="head"><h1>Quality Reviews</h1></div><div class="card dim">No Quality Reviews yet.</div>')]),

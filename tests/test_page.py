@@ -45,7 +45,7 @@ def test_a_chip_is_herdrs_state_then_the_leads_own_reported_status():
     for fields, colour, text in cases:
         e = {**base, **fields}
         assert f'<span class="pill {colour}">{text}</span>' in web._effort_view(e, "csrf"), text
-        assert f'<span class="sub">{text}</span>' in web._nav([e], 0, [], 0, 0), text
+        assert f'<span class="sub">{text}</span>' in web._nav([e], [], 0, 0), text
     held = web._effort_view({**base, **cases[2][0]}, "csrf")
     assert "Hold by the Coordinator, " in held and ": waiting for the crash protection" in held and "Status Report by the Coordinator, " in held
     assert web.CHIPS["done"] == web.CHIPS["idle"] and "Finished" not in held
