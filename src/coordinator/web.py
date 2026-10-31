@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import activity, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, status, system, throttle
+from coordinator import activity, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
@@ -116,6 +116,13 @@ def effort_link(slug: str) -> str:
     return f"{public_url(PORT)}#b-e-{slug}"
 
 
+def doing(session: str | None, member: dict) -> str:
+    seen = status.view(session)
+    text = seen.get("line") or member.get("focus") or member.get("said", "")
+    # Once the agent stopped, the line was redone from its last turn; the time says how current it is, nothing more.
+    return f"{text} (as of {activity.stamp(seen['stopped_at'])})" if seen.get("stopped_at") and text else text
+
+
 def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
     pane = member.get("pane_id")
     agent = live.get(pane)
@@ -123,8 +130,8 @@ def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
     cwd = (agent or {}).get("cwd") or member.get("cwd")
     used = sample.get(pane)
     return {
-        "name": name, "space": member.get("space", ""), "status": agent["agent_status"] if agent else ("reaped" if member.get("session") else "gone"),
-        "doing": status.line(session) or member.get("focus") or member.get("said", ""), **launch.state(session),
+        "name": name, "space": member.get("space", ""), "status": agent["agent_status"] if agent else NO_AGENT,
+        "doing": doing(session, member), **launch.state(session),
         **({"memory": f"{used['rss_mb'] / 1024:.1f} GB" if used["rss_mb"] >= 1024 else f"{used['rss_mb']:.0f} MB"} if used else {}),
         **({"age": a} if (a := agents_mod.age_since(agents_mod.session_started(cwd, session))) else {}),
     }
@@ -148,14 +155,14 @@ def overview() -> list[dict]:
             members = [_agent(name, {**m, "space": spaces.get(m.get("pane_id"), ""), "said": said.get(name, "")}, live, sample) for name, m in roster.items() if m]
             lead_pane = effort.settings.get("coordinator_pane") if kind == "effort" else roster["maintainer"].get("pane_id")
             lead = live.get(lead_pane)
-            lead_status = (lead["agent_status"] if lead else "stopped") if kind == "effort" else None
             found.append({
                 "slug": slug, "kind": kind,
-                "coordinator": lead_status,
+                "coordinator": lead["agent_status"] if lead else NO_AGENT,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
-                "working": any(a["status"] == "working" for a in members) or (lead or {}).get("agent_status") == "working",
                 "hold": (effort.settings.get("hold") or {}).get("reason"),
+                "hold_at": (effort.settings.get("hold") or {}).get("at"),
+                "hold_stale": reporting.stale_hold(effort),
                 "agents": members,
                 "pending": effort.pending,
                 "resolved": effort.resolved(3),
@@ -177,7 +184,7 @@ def health() -> dict:
     expected = ["overwatch", "web-follow", *(f"watch-{slug}" for slug in Effort.all() if Effort(slug).settings.get("coordinator_pane") in live)]
     m = (throttle.latest() or {}).get("machine")
     return {
-        "overwatcher": {"blocked": "blocked", None: "stopped"}.get(status, "running"),
+        "overwatcher": status or NO_AGENT,
         "watchers": (sum(heartbeat.alive(n) for n in expected), len(expected)),
         **({"memory_used": 100 - m["free_percent"], "swap_gb": m.get("swap_used_mb", 0) / 1024, "load": m["load"][0], "pressure": m["pressure"]} if m else {}),
         "limits": limits.thresholds(limits.load(), m), "level": limits.current()["level"],
@@ -209,7 +216,8 @@ aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--
 .item .sub{font-size:12px;color:var(--dim);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .count{font-size:12px;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--accent);color:#fff}
 .dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
-.s-ok{background:var(--ok)}.s-warn{background:var(--warn)}.s-hold{background:var(--dim)}.s-idle{background:var(--line)}
+.dot.s-work{background:var(--accent)}.dot.s-warn{background:var(--warn)}.dot.s-idle{background:var(--dim)}.dot.s-none{background:var(--line)}
+.pill.s-work{background:var(--sel);color:var(--accent)}.pill.s-warn{background:var(--warn-bg);color:var(--warn)}.pill.s-idle{background:var(--line);color:var(--ink)}.pill.s-none{background:none;border:1px solid var(--line);color:var(--dim)}
 .mainwrap{flex:1;min-width:0}
 .mobilebar{display:none}
 .app main{max-width:860px;margin:0;padding:24px 28px 48px}
@@ -217,7 +225,6 @@ aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--
 #s-efforts>.block,#s-plans>.block{display:none}#s-efforts>.block.on,#s-plans>.block.on{display:block}
 .head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 16px}.head h1{margin:0;font-size:24px}
 .pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--sel);color:var(--accent)}
-.pill.blocked{background:var(--warn-bg);color:var(--warn)}.pill.done{background:var(--ok-bg);color:var(--ok)}.pill.hold,.pill.abandoned{background:var(--line);color:var(--dim)}
 .meta{color:var(--dim);font-size:13px;width:100%}
 .panel h3{margin:0 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:0 0 14px}
@@ -226,6 +233,7 @@ aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--
 .facts{font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
 .health{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:18px;font-size:13px}
 .hrow{display:flex;justify-content:space-between;gap:8px;margin:3px 0}.hrow b{font:500 13px ui-monospace,Menlo,monospace}
+.bar i.s-ok{background:var(--ok)}.bar i.s-warn{background:var(--warn)}
 .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:2px 0 4px}.bar i{display:block;height:100%}
 .log{display:grid;grid-template-columns:64px minmax(0,1fr);gap:6px 12px;font-size:14px}.log .t{font:12px ui-monospace,Menlo,monospace;color:var(--dim);padding-top:2px}
 @media (max-width:760px){
@@ -335,21 +343,43 @@ def _report(report: dict | None) -> str:
     )
 
 
-def effort_state(e: dict) -> str:
-    # Computed from what the system records; only done, abandoned, and a Hold come from the Coordinator.
-    report = (e.get("report") or {}).get("state")
-    if report in ("done", "abandoned"):
-        return report
+# The chip shows only what Herdr reports for the lead's pane, in Herdr's own words. Done in Herdr means a turn ended, not
+# that work is complete, so it is coloured like idle; completion, Holds, and blocking live in agent-written text beside it.
+NO_AGENT = "no agent"
+CHIPS = {"working": "s-work", "blocked": "s-warn", "idle": "s-idle", "done": "s-idle", NO_AGENT: "s-none"}
+
+
+# The words after the colon, from what the lead last reported and nothing else.
+REPORTED = {"done": "Complete", "abandoned": "Abandoned", "blocked": "Waiting on Sean", "working": "In progress"}
+
+
+def reported(e: dict) -> str | None:
     if e.get("hold"):
-        return "hold"
-    if any(pid not in decisions.answered(e["pending"]) for pid in e["pending"]):
-        return "blocked"
-    return "working" if e.get("working") else "idle"
+        return "Holding"
+    report = e.get("report")
+    if not report:
+        return None
+    return report.get("short") if report["state"] == "working" and report.get("short") else REPORTED.get(report["state"], report["state"])
 
 
-STATE_LABELS = {"working": "Working", "blocked": "Blocked on you", "done": "Done", "abandoned": "Abandoned", "hold": "Holding", "idle": "Idle"}
-DOTS = {"working": "s-ok", "done": "s-ok", "blocked": "s-warn", "hold": "s-hold", "abandoned": "s-hold", "idle": "s-idle"}
-AGENT_DOTS = {"working": "s-ok", "blocked": "s-warn", "done": "s-ok", "idle": "s-idle"}
+def chip(state: str, note: str | None = None) -> str:
+    # Herdr's half, exactly its state, then the agent's own half; coloured by Herdr's half only.
+    text = state[:1].upper() + state[1:] + (f": {note}" if note else "")
+    return f'<span class="pill {CHIPS.get(state, "s-none")}">{escape(text)}</span>'
+
+
+def lead_name(e: dict) -> str:
+    return "Maintainer" if e.get("kind") == "maintenance" else "Coordinator"
+
+
+def updates(e: dict) -> list[str]:
+    # What agents wrote, each labeled with who wrote it and when.
+    found = []
+    if e.get("report"):
+        found.append(f"Status Report by the {lead_name(e)}, {activity.stamp(e['report']['at'])}: {e['report']['state']}")
+    if e.get("hold"):
+        found.append(f"Hold by the {lead_name(e)}" + (f", {activity.stamp(e['hold_at'])}" if e.get("hold_at") else "") + f": {e['hold']}")
+    return found
 
 
 def view_id(e: dict) -> str:
@@ -367,7 +397,7 @@ def limit_line(t: dict) -> str:
 
 def _health(h: dict) -> str:
     rows = [
-        f'<div class="hrow"><span><span class="dot {"s-ok" if h["overwatcher"] == "running" else "s-warn"}"></span> Overwatcher</span><span>{escape(h["overwatcher"])}</span></div>',
+        f'<div class="hrow"><span><span class="dot {CHIPS.get(h["overwatcher"], "s-none")}"></span> Overwatcher</span><span>{escape(h["overwatcher"])}</span></div>',
         f'<div class="hrow"><span>Watchers</span><b>{h["watchers"][0]}/{h["watchers"][1]}</b></div>',
     ]
     if "memory_used" in h:
@@ -394,7 +424,8 @@ def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -
 def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: int, quality_count: int) -> str:
     def rows(kind: str, empty: str) -> str:
         return "".join(
-            _item(f"#b-{view_id(e)}", e["slug"], STATE_LABELS[effort_state(e)] + (f" · {len(e['agents'])} agents" if e["agents"] and kind == "effort" else ""), DOTS[effort_state(e)])
+            _item(f"#b-{view_id(e)}", e["slug"], (e["coordinator"][:1].upper() + e["coordinator"][1:]) + (f": {reported(e)}" if reported(e) else ""),
+                  CHIPS.get(e["coordinator"], "s-none"))
             for e in efforts if e.get("kind", "effort") == kind
         ) or f'<div class="dim" style="padding:0 6px">{empty}</div>'
 
@@ -409,28 +440,27 @@ def _nav(efforts: list[dict], waiting: int, designing: list[dict], issue_count: 
 
 
 def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> str:
-    state = effort_state(e)
     maintenance = e.get("kind") == "maintenance"
     launch_state = e.get("coordinator_launch") or {}
     facts = e.get("coordinator_facts") or {}
     meta = "Maintenance Effort: system work by the Maintainer" if maintenance else " · ".join(filter(None, [
-        f"Coordinator {e['coordinator']}", launch_state.get("model"), launch_state.get("model") and f"Remote Control {launch_state.get('remote_control')}",
+        launch_state.get("model"), launch_state.get("model") and f"Remote Control {launch_state.get('remote_control')}",
         facts.get("memory"), facts.get("age") and f"{facts['age']} old",
     ]))
     open_items = [(pid, item) for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
     asks = "".join(_decision(e["slug"], pid, item, csrf, anchor=False) for pid, item in open_items)
     agents = "".join(
-        f'<div class="agent"><div class="top"><span class="dot {AGENT_DOTS.get(a["status"], "s-idle")}"></span><span class="nm">{escape(a["name"])}</span>'
-        f'<span class="dim">{escape(a["status"])}</span></div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
+        f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"])}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
         f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div></div>'
         for a in e["agents"]
     )
     acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · {"Maintainer" if maintenance else "Coordinator"} acting</div>' for pid, text in decisions.answered(e["pending"]).items())
     log = "".join(f'<span class="t">{escape(t)}</span><span>{escape(text)}</span>' for t, text in e.get("activity") or [])
     return (
-        f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="pill {state}">{STATE_LABELS[state]}</span><div class="meta">{escape(meta)}</div></div>'
+        f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="dim">{lead_name(e)}</span>{chip(e["coordinator"], reported(e))}<div class="meta">{escape(meta)}</div>'
+        + "".join(f'<div class="meta">{escape(u)}</div>' for u in updates(e)) + "</div>"
         + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
-        + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}</div>' if e.get("hold") else "")
+        + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}' + (f'<div class="dim" style="color:var(--warn)">Stale: {escape(e["hold_stale"])}</div>' if e.get("hold_stale") else "") + "</div>" if e.get("hold") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<h3 class="dim">Waiting on you ({len(open_items)})</h3>{asks}' if open_items else "")
         + f'<h3 class="dim">Agents ({len(e["agents"])})</h3>' + (f'<div class="agents">{agents}</div>' if agents else '<div class="card dim">No agents yet.</div>')

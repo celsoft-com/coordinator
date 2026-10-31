@@ -223,7 +223,7 @@ class Effort:
         lines = path.read_text().splitlines() if path.exists() else []
         return [json.loads(line) for line in lines[-limit:]]
 
-    def report(self, state: str, summary: str, results: list[dict], drop: list[str]) -> dict:
+    def report(self, state: str, summary: str, results: list[dict], drop: list[str], short: str | None = None) -> dict:
         if state not in REPORT_STATES:
             raise SystemExit(f"state must be one of {', '.join(REPORT_STATES)}")
         for r in results:
@@ -233,7 +233,7 @@ class Effort:
         last = self.reports(1)
         new = {r["label"] for r in results}
         kept = [r for r in (last[0]["results"] if last else []) if r["label"] not in new and r["label"] not in drop]
-        entry = {"at": now(), "state": state, "summary": summary, "results": kept + results}
+        entry = {"at": now(), "state": state, "summary": summary, "results": kept + results, **({"short": short} if short else {})}
         with (self.dir / "reports.jsonl").open("a") as f:
             f.write(json.dumps(entry) + "\n")
         self.log("report", state=state)

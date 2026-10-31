@@ -254,6 +254,9 @@ def plan_done(args):
     plan["status"] = "done"
     plans.write(args.slug, plan)
     plans.log(args.slug, "done")
+    if args.slug in Effort.maintenance_all():
+        # Its Maintenance Effort is finished too; the Maintainer's Stop hook now requires the final Status Report.
+        Effort.maintenance(args.slug).log("plan-done", plan=args.slug)
     out({**plan_link(args.slug), "plan": args.slug, "status": "done"})
 
 
@@ -598,6 +601,14 @@ def cmd_checkin(args):
 def cmd_land(args):
     effort = Effort.current(args.effort)
     result = system.land(effort.roster[args.agent]["cwd"])
+    for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
+        if slug in plans.all_slugs():
+            work = Effort.maintenance(slug)
+            work.log("landed", piece=piece, commit=sha)
+            # Landing its work means it is no longer waiting, so a Hold left behind is cleared rather than left to drift.
+            if work.settings.get("hold"):
+                work.update_settings(hold=None)
+                work.log("hold-cleared", reason=f"piece {piece} landed")
     if message := system.rollout(result["changed"], result["commits"]):
         result["broadcast"] = system.broadcast(message)
     if message := system.planner_rollout(result["changed"], result["commits"]):
@@ -769,7 +780,7 @@ def cmd_note(args):
 def cmd_report_set(args):
     effort = Effort.current(args.effort)
     results = [{"label": label, "url": url} for label, url in args.link or []] + [{"label": label, "value": value} for label, value in args.fact or []]
-    out({**effort.report(args.state, args.summary, results, args.drop or []), "link": web.effort_link(effort.slug)})
+    out({**effort.report(args.state, args.summary, results, args.drop or [], getattr(args, "short", None)), "link": web.effort_link(effort.slug)})
 
 
 def cmd_throttle(args):
@@ -1100,6 +1111,7 @@ def main():
     r.set_defaults(fn=cmd_report_set)
     r.add_argument("--state", required=True, choices=REPORT_STATES, help="working, blocked (on Sean), done, or abandoned (say why and what was left)")
     r.add_argument("--summary", required=True, help="one paragraph in plain engineering terms: where the Effort stands")
+    r.add_argument("--short", help="a few words for the Web Page chip, after the Herdr state: Building p2, Waiting on Sean")
     r.add_argument("--link", nargs=2, action="append", metavar=("LABEL", "URL"), help="a result with a link: deployed URL, merged PR, release; repeat per result")
     r.add_argument("--fact", nargs=2, action="append", metavar=("LABEL", "VALUE"), help="a result without a link, such as a published package and version; repeat per result")
     r.add_argument("--drop", action="append", metavar="LABEL", help="remove a carried-over result that no longer holds")

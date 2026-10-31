@@ -22,6 +22,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(hook, "PAUSED", tmp_path / "tmp" / "paused")
     monkeypatch.setattr(hook.web, "running", lambda: None)
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
+    # The Status Report check has its own tests; here it would only add a reason to every stop.
+    monkeypatch.setattr(hook.reporting, "stale", lambda effort, scope="": None)
     effort = Effort.create("conv", "default")
     effort.add_pending(agent="conv-platform", repo="platform", about="login fix", context="Push it?", choices=["Push, open PR", "Wait"], thread=[])
     return tmp_path

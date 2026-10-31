@@ -59,7 +59,9 @@ def watch_line(line: str) -> str | None:
 def lines(journal: list[dict], resolved: list[dict] = (), limit: int = 15) -> list[tuple[str, str]]:
     settled = [{"at": r.get("resolved", r.get("at", "")), "event": "resolved", "id": r["id"], "outcome": r.get("outcome")} for r in resolved]
     found = []
-    for e in sorted([*journal, *settled], key=lambda e: e.get("at", ""), reverse=True):
+    # Newest first; events logged in the same second keep their Journal order, so the later one still reads as newer.
+    ordered = [e for _, e in sorted(enumerate([*journal, *settled]), key=lambda pair: (pair[1].get("at", ""), pair[0]), reverse=True)]
+    for e in ordered:
         render = LINES.get(e.get("event"))
         try:
             text = render(e) if render else None

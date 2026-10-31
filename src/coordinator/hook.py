@@ -3,7 +3,7 @@ import os
 import sys
 import time
 
-from coordinator import decisions, heartbeat, web
+from coordinator import decisions, heartbeat, reporting, web
 from coordinator.effort import ROOT, Effort, now
 
 HOOKS = ROOT / "tmp" / "hooks"
@@ -34,9 +34,14 @@ def stopped_watchers(role: str, slug: str | None) -> str | None:
 
 def stop(role: str, slug: str | None, event: dict) -> dict | None:
     reasons = [decisions.unresolved(Effort(slug))] if role == "coordinator" else []
-    # A watcher started in this turn has not beaten yet, so remind only once per stop.
+    # A watcher started in this turn has not beaten yet, and a report may need a turn to write, so remind only once per stop.
     if not event.get("stop_hook_active"):
-        reasons.append(stopped_watchers(role, slug))
+        if role != "maintainer":
+            reasons.append(stopped_watchers(role, slug))
+        if role == "coordinator":
+            reasons.append(reporting.stale(Effort(slug)))
+        if role == "maintainer":
+            reasons += reporting.maintainer_reasons()
     reasons = [r for r in reasons if r]
     return {"decision": "block", "reason": "Before ending the turn: " + " ".join(reasons)} if reasons else None
 
@@ -100,10 +105,11 @@ def log(role: str, slug: str | None, event: dict, result: dict | None) -> None:
 def main() -> None:
     event = json.load(sys.stdin)
     path = HOOKS / f"{event.get('session_id', 'none')}.role"
-    role = path.read_text().strip() if path.exists() else "dev"
+    # The Maintainer works in a linked worktree, where the role hook gives no role, so its settings file names it.
+    role = sys.argv[sys.argv.index("--role") + 1] if "--role" in sys.argv else path.read_text().strip() if path.exists() else "dev"
     saved = HOOKS / f"{event.get('session_id', 'none')}.effort"
     slug = os.environ.get("COORD_EFFORT") or (saved.read_text().strip() if saved.exists() else None)
-    if role == "coordinator" and not slug or role not in ("coordinator", "overwatch", "planner"):
+    if role == "coordinator" and not slug or role not in ("coordinator", "overwatch", "planner", "maintainer"):
         return
     result = handle(role, slug, event)
     log(role, slug, event, result)

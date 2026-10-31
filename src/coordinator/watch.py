@@ -209,6 +209,23 @@ def stalled_lines(own: Effort) -> list[str]:
     return lines
 
 
+def stale_hold_lines(own: Effort) -> list[str]:
+    # A Hold left in place after work resumed is reported once per Hold, so the Overwatcher clears or renews it.
+    from coordinator import reporting
+
+    told, lines = seen(own, "stale_holds"), []
+    for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all())):
+        for slug in slugs:
+            effort = Effort(slug) if kind == "effort" else Effort.maintenance(slug)
+            why = reporting.stale_hold(effort)
+            key = f"{kind}:{slug}"
+            if why and told.get(key) != effort.settings["hold"]["at"]:
+                told[key] = effort.settings["hold"]["at"]
+                lines.append(fmt(**{kind: slug}, hold="stale", why=why))
+    remember(own, "stale_holds", told)
+    return lines
+
+
 def throttle_lines(own: Effort) -> list[str]:
     # Each Throttle event once: new lines past the offset this Watcher last read, never a replay of old ones.
     from coordinator import limits
@@ -241,7 +258,7 @@ def throttle_lines(own: Effort) -> list[str]:
 def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
     after, spaces = coordinator_snapshot()
     roster_after = roster_step(own, roster_before, roster_carried)
-    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces) + stalled_lines(own) + throttle_lines(own):
+    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces) + stalled_lines(own) + stale_hold_lines(own) + throttle_lines(own):
         print(line, flush=True)
     remember(own, "coordinators", after)
     return after, roster_after

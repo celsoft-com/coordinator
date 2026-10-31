@@ -134,7 +134,7 @@ _Code_: `tmp/issues/<repo>.jsonl`; `coord issue`; `issues.py`
 _Avoid_: issue, side finding
 
 **Status Report**:
-A Coordinator Agent's (or the Maintainer's) account of an Effort at a milestone: state, results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left. The Web Page computes the live state; reports are for milestones and the end.
+A Coordinator Agent's (or the Maintainer's) account of an Effort at a milestone: state, results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left. The Web Page shows it as labeled text beside the agents' Herdr states, never as a status chip; reports are for milestones and the end, and the Stop hook requires one when the last no longer matches.
 _Code_: `reports.jsonl`; `coord report`
 _Avoid_: report, status update
 

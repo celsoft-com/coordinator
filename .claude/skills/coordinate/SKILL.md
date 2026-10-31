@@ -159,9 +159,9 @@ Waiting is your job, never an agent's: an agent must not leave its own Session r
 
 Whenever you point Sean at something on the Web Page, give him the link to your Effort's card in chat: `link` prints it, and `report set` returns it as `link`.
 
-The Web Page computes everything else about your Effort (its state, each agent's status, memory and age, and the Activity log), so write only what only you can judge: Decisions, Holds, and Status Reports at milestones and at the end. Never report just to keep the page current.
+The Web Page shows each agent's Herdr state as is and computes the rest (each agent's status, memory and age, and the Activity log), so write only what only you can judge: Decisions, Holds, and Status Reports at milestones and at the end. Never report just to keep the page current.
 
-1. **Run it.** `report set --state working|blocked|done --summary "<one paragraph in plain engineering terms>" [--link "<label>" <url>]... [--fact "<label>" "<value>"]... [--drop "<label>"]`.
+1. **Run it.** `report set --state working|blocked|done|abandoned [--short "<a few words for the chip, such as Building p2>"] --summary "<one paragraph in plain engineering terms>" [--link "<label>" <url>]... [--fact "<label>" "<value>"]... [--drop "<label>"]`.
 2. **When.** At milestones (a PR merges, a release or deploy happens, a piece of work finishes) and at the end; not for every working or blocked flip, which the page computes.
 3. **States.** `working` while agents work, `blocked` while the Effort waits on Sean, `done` when the Orders are met, `abandoned` when it is stopped for good (ask Sean unless the reason makes it plainly his call already made).
 4. **Results.** Links for deployed URLs, websites, merged PRs, and releases; facts for published package names and versions; one result per item, labeled so Sean knows what it is without opening it (`PR #42 merged: login redirect fix`).

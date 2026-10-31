@@ -29,13 +29,26 @@ def test_activity_reads_like_sentences_and_drops_bookkeeping():
     assert lines == ["Settled q1: pushed", "Hold: waiting for the Throttle", "Sean answered q1: Push it", "Approved a permission prompt for conv-pages", "conv-pages joined"]
 
 
-def test_effort_state_is_computed_and_only_final_states_and_holds_come_from_the_coordinator():
-    base = {"pending": {}, "report": {"state": "working"}}
-    assert web.effort_state({**base, "working": False}) == "idle"
-    assert web.effort_state({**base, "working": True}) == "working"
-    assert web.effort_state({**base, "pending": {"q1": {"thread": []}}}) == "blocked"
-    assert web.effort_state({**base, "hold": "x", "working": True}) == "hold"
-    assert web.effort_state({**base, "report": {"state": "done"}, "hold": "x"}) == "done"
+def test_a_chip_is_herdrs_state_then_the_leads_own_reported_status():
+    base = {"slug": "conv", "kind": "effort", "pending": {}, "agents": [], "resolved": [], "activity": []}
+    report = lambda state, **kw: {"state": state, "at": "2026-10-31T17:42:48+00:00", "summary": "s", "results": [], **kw}
+    cases = [
+        ({"coordinator": "idle"}, "s-idle", "Idle"),
+        ({"coordinator": "done", "report": report("done")}, "s-idle", "Done: Complete"),
+        ({"coordinator": "idle", "report": report("working"), "hold": "waiting for the crash protection", "hold_at": "2026-10-31T17:00:00+00:00"}, "s-idle", "Idle: Holding"),
+        ({"coordinator": "working", "report": report("working", short="Building p2")}, "s-work", "Working: Building p2"),
+        ({"coordinator": "working", "report": report("working")}, "s-work", "Working: In progress"),
+        ({"coordinator": "blocked", "report": report("blocked")}, "s-warn", "Blocked: Waiting on Sean"),
+        ({"coordinator": "idle", "report": report("abandoned")}, "s-idle", "Idle: Abandoned"),
+        ({"coordinator": web.NO_AGENT}, "s-none", "No agent"),
+    ]
+    for fields, colour, text in cases:
+        e = {**base, **fields}
+        assert f'<span class="pill {colour}">{text}</span>' in web._effort_view(e, "csrf"), text
+        assert f'<span class="sub">{text}</span>' in web._nav([e], 0, [], 0, 0), text
+    held = web._effort_view({**base, **cases[2][0]}, "csrf")
+    assert "Hold by the Coordinator, " in held and ": waiting for the crash protection" in held and "Status Report by the Coordinator, " in held
+    assert web.CHIPS["done"] == web.CHIPS["idle"] and "Finished" not in held
 
 
 def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(dirs, tmp_path, monkeypatch):  # noqa: F811
@@ -56,10 +69,10 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
     throttle.append({"at": throttle.now(), "machine": {"pressure": "warn", "free_percent": 29, "swap_used_mb": 1126.4, "load": [3.2, 2, 1], "memory_mb": 8192, "cores": 8, "disk_total_mb": 204800, "disk_free_mb": 102400},
                      "agents": [{"pane": "w2:p3", "rss_mb": 1536.0}, {"pane": "w1:p2", "rss_mb": 300.0}], "top": []})
     h = web.health()
-    assert {k: v for k, v in h.items() if k not in ("limits", "level")} == {"overwatcher": "running", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
+    assert {k: v for k, v in h.items() if k not in ("limits", "level")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
     assert h["limits"]["soft"] == {"pressure": "warn", "available": 1.2, "swap": 4.0, "disk_free": 20.0}
     (e,) = web.overview()
-    assert e["working"] and web.effort_state(e) == "working" and e["coordinator_facts"] == {"memory": "300 MB"}
+    assert e["coordinator"] == "idle" and e["coordinator_facts"] == {"memory": "300 MB"}
     (card,) = e["agents"]
     assert (card["status"], card["memory"], card["age"], card["space"]) == ("working", "1.5 GB", "3h5m", "cc/pages")
     html = web._effort_view(e, "csrf") + web._health(h)
@@ -81,7 +94,7 @@ def test_the_maintainer_keeps_maintenance_efforts_like_a_coordinator(dirs, monke
     work = Effort.maintenance("throttle")
     assert work.reports(1)[0]["summary"] == "History is recording." and work.settings["hold"]["reason"].startswith("waiting")
     (e,) = web.overview()
-    assert e["kind"] == "maintenance" and [a["name"] for a in e["agents"]] == ["maintainer"] and web.effort_state(e) == "hold"
+    assert e["kind"] == "maintenance" and [a["name"] for a in e["agents"]] == ["maintainer"] and e["coordinator"] == "working" and e["hold"].startswith("waiting")
     page = web.render(web.overview(), "csrf")
     side = page[page.index("<aside"):page.index("</aside>")]
     assert side.index("Efforts") < side.index("Maintenance") < side.index('href="#b-m-throttle"') and 'id="b-m-throttle"' in page
@@ -133,3 +146,12 @@ def test_efforts_and_plans_link_both_ways_and_unrouted_plans_show_in_design(dirs
     built = page[page.index('id="b-p-throttle"'):]
     assert built.index("Being built in") < built.index('href="#b-m-throttle"') < built.index('href="#b-e-ops"')
     assert "In design: not routed" in page[page.index('id="b-p-idea"'):]
+
+
+def test_same_second_events_keep_their_order():
+    journal = [
+        {"at": "2026-10-31T17:18:47+00:00", "event": "hold", "reason": "Paused for the Web Page"},
+        {"at": "2026-10-31T17:22:28+00:00", "event": "hold-cleared"},
+        {"at": "2026-10-31T17:22:28+00:00", "event": "report", "state": "working"},
+    ]
+    assert [t for _, t in activity.lines(journal)] == ["Status Report: working", "Hold cleared", "Hold: Paused for the Web Page"]

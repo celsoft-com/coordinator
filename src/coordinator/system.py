@@ -1,3 +1,4 @@
+import re
 import subprocess
 from pathlib import Path
 
@@ -68,8 +69,20 @@ def land(worktree: str) -> dict:
         raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
     git(ROOT, "merge", "--ff-only", "-q", branch)
     changed = git(ROOT, "diff", "--name-only", f"{before}..HEAD").splitlines()
-    return {"landed": branch, "into": main, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed,
+    return {"landed": branch, "into": main, "from": before, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed,
             "reload": reload_hints(changed), **push(ROOT, main)}
+
+
+PIECE = re.compile(r"Plan ([a-z0-9-]+), piece (p\d+)")
+
+
+def landed_pieces(root: Path, since: str) -> list[tuple[str, str, str]]:
+    # Which Plan pieces a landing delivered, from the "Plan <slug>, piece <id>" line Maintainer commits carry.
+    found = []
+    for entry in git(root, "log", "--format=%h%x00%B%x1e", f"{since}..HEAD").split("\x1e"):
+        sha, _, body = entry.strip().partition("\x00")
+        found += [(slug, piece, sha) for slug, piece in PIECE.findall(body)]
+    return found
 
 
 def push(root: Path, branch: str) -> dict:

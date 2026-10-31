@@ -278,7 +278,7 @@ def test_report_keeps_history_carries_results_and_shows_first_on_the_page(site, 
     cookie = pair(port)
     _, _, body = request(port, "GET", "/", cookie=cookie)
     card = body[body.index('id="b-e-conv"'):]
-    assert card.index("Coordinator stopped") < card.index("Status Report") < card.index('href="https://pages.example.com"') < card.index("Tables moved")
+    assert card.index("No agent: Complete") < card.index("Status Report by the Coordinator") < card.index("Status Report</h3>") < card.index('href="https://pages.example.com"') < card.index("Tables moved")
     assert "&lt;b&gt;all&lt;/b&gt;" in card and "updated " in card and "javascript:" not in body
 
 
@@ -304,9 +304,9 @@ def test_design_a_has_a_sidebar_and_one_view_per_link(site):
     body = request(port, "GET", "/", cookie=cookie)[2]
     side = body[body.index('<aside'):body.index('</aside>')]
     assert side.index('href="#waiting"') < side.index('href="#b-e-conv"') < side.index('href="#follow-ups"') < side.index('href="#quality"') and 'href="#plans"' not in side
-    assert 'class="dot s-hold"' in side and 'class="dot s-warn"' in side and 'id="menu"' in body
+    assert side.count('class="dot s-none"') == 3 and "No agent: Holding" in side and 'id="menu"' in body
     ops = body[body.index('id="b-e-ops"'):]
-    assert "Blocked on you" in ops and "Ship it?" in ops and 'name="text" value="Ship"' in ops
+    assert "Waiting on you (1)" in ops and "Ship it?" in ops and 'name="text" value="Ship"' in ops
     assert body.count('id="ops-q1"') == 1
     assert 'location.hash' in body and "location.reload" not in body
     csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)

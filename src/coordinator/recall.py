@@ -31,7 +31,11 @@ def settings_file(effort: Effort, name: str, role: str) -> Path:
     path.parent.mkdir(exist_ok=True)
     hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
     # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
-    path.write_text(json.dumps({"autoMemoryEnabled": False, "hooks": {"SessionStart": [hook, launch.hook_entry(role, None)]}}, indent=2) + "\n")
+    hooks = {"SessionStart": [hook, launch.hook_entry(role, None)]}
+    if role == "maintainer":
+        # Its Maintenance Efforts' Status Reports are checked whenever it stops, as a Coordinator's are.
+        hooks["Stop"] = [{"hooks": [{"type": "command", "command": f"{json.dumps(str(python))} -m coordinator.hook --role maintainer"}]}]
+    path.write_text(json.dumps({"autoMemoryEnabled": False, "hooks": hooks}, indent=2) + "\n")
     return path
 
 

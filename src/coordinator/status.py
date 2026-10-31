@@ -59,15 +59,30 @@ def fallback(text: str) -> str | None:
     return pick[:100] if pick else None
 
 
-def refresh(cwd: str | None, session: str | None, at: float | None = None) -> bool:
+STOPPED = ("idle", "done")
+
+
+def view(session: str | None) -> dict:
+    path = cache_path(session) if session else None
+    return json.loads(path.read_text()) if path and path.exists() else {}
+
+
+def refresh(cwd: str | None, session: str | None, at: float | None = None, herdr_status: str | None = None) -> bool:
     if not cwd or not session:
         return False
     path = agents.transcript(cwd, session)
     if not path.exists():
         return False
     stat, at = path.stat(), at or time.time()
-    cache = json.loads(cache_path(session).read_text()) if cache_path(session).exists() else {}
-    if (cache.get("mtime"), cache.get("size")) == (stat.st_mtime, stat.st_size) or at - cache.get("checked", 0) < DEBOUNCE_SECONDS:
+    cache = view(session)
+    unchanged = (cache.get("mtime"), cache.get("size")) == (stat.st_mtime, stat.st_size)
+    stopped = herdr_status in STOPPED
+    # The moment an agent stops, its line is redone from its last turn, so a stopped agent never shows a line from mid-work.
+    stopping = stopped and not cache.get("stopped_at")
+    if not stopped and cache.get("stopped_at"):
+        cache = {**cache, "stopped_at": None}
+        cache_path(session).write_text(json.dumps(cache))
+    if not stopping and (unchanged or at - cache.get("checked", 0) < DEBOUNCE_SECONDS):
         return False
     text = recent(path)
     new = None
@@ -78,7 +93,8 @@ def refresh(cwd: str | None, session: str | None, at: float | None = None) -> bo
             new = None
     new = new or fallback(text) or cache.get("line")
     STATUS.mkdir(parents=True, exist_ok=True)
-    cache_path(session).write_text(json.dumps({"line": new, "mtime": stat.st_mtime, "size": stat.st_size, "checked": at, "at": now()}))
+    marker = {"stopped_at": now() if stopping else cache.get("stopped_at")} if stopped else {}
+    cache_path(session).write_text(json.dumps({"line": new, "mtime": stat.st_mtime, "size": stat.st_size, "checked": at, "at": now(), **marker}))
     return True
 
 
@@ -101,7 +117,7 @@ def refresh_all() -> int:
     for m in members():
         agent = live.get(m.get("pane_id")) or {}
         session = (agent.get("agent_session") or {}).get("value") or m.get("session")
-        done += refresh(agent.get("cwd") or m.get("cwd"), session)
+        done += refresh(agent.get("cwd") or m.get("cwd"), session, herdr_status=agent.get("agent_status"))
     return done
 
 
