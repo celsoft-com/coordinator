@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# doctor - can this machine read secrets? Read-only, prints no secrets.
+
+set -uo pipefail
+
+command -v op >/dev/null 2>&1 && echo "OP: $(op --version)" \
+  || { echo "OP: MISSING"; echo "STATE: NO_CLI"; exit 0; }
+
+accounts="$(op account list 2>/dev/null || true)"
+if [ -z "$accounts" ]; then
+  echo "ACCOUNT: none on this machine"
+  echo "STATE: NO_ACCOUNT"
+  exit 0
+fi
+echo "ACCOUNT:"
+printf '%s\n' "$accounts" | sed 's/^/  /'
+
+# A real data call. `op whoami` reports "not signed in" even when reads work.
+if op vault list >/dev/null 2>&1; then
+  echo "SESSION: live"
+  echo "STATE: OK"
+else
+  echo "SESSION: none (expires after 30 min idle)"
+  echo "STATE: NO_SESSION"
+fi

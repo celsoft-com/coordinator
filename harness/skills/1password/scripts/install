@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+#
+# install - install the 1Password CLI (op) and put the secrets-pull shim on PATH.
+# Idempotent; run once per machine at setup.
+#
+# 1password-cli is a CASK, not a core formula, so --cask is explicit rather than relying
+# on brew's auto-detection.
+#
+# The shim is what makes `secrets-pull` usable from inside a repo. It is NOT a copy (a
+# copy drifts when the skill is updated) and NOT a symlink (which breaks when the skill
+# is reinstalled or installed for a different agent). It locates the installed skill at
+# run time, so it is written once and stays correct. This is the user-facing-command
+# exception in plugin-authoring.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+install_shim() {
+  local bin_dir="$HOME/.local/bin" shim
+  shim="$bin_dir/secrets-pull"
+  mkdir -p "$bin_dir"
+  if [ -f "$shim" ] && cmp -s "$here/secrets-pull-shim" "$shim"; then
+    echo "NOCHANGE: $shim"
+  else
+    cat "$here/secrets-pull-shim" > "$shim"
+    chmod 755 "$shim"
+    echo "INSTALLED: $shim"
+  fi
+  case ":$PATH:" in
+    *":$bin_dir:"*) ;;
+    *) echo "NOTE: $bin_dir is not on PATH here; shell-config's 00-path adds it for new shells" ;;
+  esac
+}
+
+if command -v op >/dev/null 2>&1; then
+  echo "NOCHANGE: op $(op --version) at $(command -v op)"
+else
+  command -v brew >/dev/null 2>&1 || {
+    echo "FAIL: Homebrew is not active. Read homebrew, then re-run." >&2
+    exit 1
+  }
+  echo "==> brew install --cask 1password-cli"
+  brew install --cask 1password-cli
+  command -v op >/dev/null 2>&1 || {
+    echo "FAIL: installed, but op is not on PATH in this shell. Open a new shell." >&2
+    exit 1
+  }
+  echo "INSTALLED: op $(op --version)"
+fi
+
+install_shim
+echo "NEXT: scripts/signin"

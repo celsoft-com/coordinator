@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# doctor - report mise install and activation state. Read-only.
+
+set -uo pipefail
+
+echo "OS: $(uname -s)"
+
+if command -v mise >/dev/null 2>&1; then
+  echo "MISE: active $(command -v mise)"
+  echo "VERSION: $(mise --version 2>/dev/null)"
+  echo "STATE: OK"
+elif [ -x "$HOME/.local/bin/mise" ]; then
+  echo "MISE: $HOME/.local/bin/mise"
+  echo "VERSION: $("$HOME/.local/bin/mise" --version 2>/dev/null)"
+  echo "STATE: INACTIVE"
+else
+  echo "MISE: none"
+  echo "STATE: MISSING"
+fi
+
+# Empty MISE_SHELL means the activation hook never ran in this shell.
+echo "MISE_SHELL: ${MISE_SHELL:-<empty, not activated in this shell>}"
+
+frag="$HOME/.config/zsh/rc.d/30-mise.zsh"
+[ -f "$frag" ] && echo "FRAGMENT: $frag" || echo "FRAGMENT: MISSING"

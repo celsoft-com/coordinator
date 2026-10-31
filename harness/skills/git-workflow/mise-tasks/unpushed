@@ -1,0 +1,26 @@
+#!/usr/bin/env zsh
+#MISE description="Print every commit a push would send, oldest first, with full messages"
+
+source "${0:A:h}/_lib.sh"
+
+need_git
+
+default=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
+git fetch --quiet origin 2>/dev/null || warn "Fetch failed; comparing against the last known remote state."
+
+# A linked worktree pushes by fast-forwarding the default branch, so that is the target.
+# A clone pushes its own branch: its upstream if set, else the default branch.
+if [[ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ]]; then
+    base=$default
+else
+    base=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) || base=$default
+fi
+
+if [[ -z "$base" ]]; then
+    error "No upstream and no origin/HEAD to compare against."
+    exit 1
+fi
+
+count=$(git rev-list --count "$base..HEAD")
+info "$count unpushed commit(s) on $(git branch --show-current), compared with $base"
+git log --reverse --format='%h %s%n%n%b' "$base..HEAD"

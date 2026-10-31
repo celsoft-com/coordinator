@@ -1,0 +1,36 @@
+#!/usr/bin/env zsh
+#MISE description="Clone <org>/<repo> into $DEVELOPMENT_ROOT/repos/<org>/<repo> (idempotent)"
+#USAGE arg "<org>" help="GitHub org or user"
+#USAGE arg "<repo>" help="Repository name"
+
+source "${0:A:h}/_lib.sh"
+
+org="${1:?usage: clone <org> <repo>}"
+repo="${2:?usage: clone <org> <repo>}"
+
+need_git
+
+dest=$(repo_path "$org" "$repo")
+
+if [[ -d "$dest/.git" ]]; then
+    success "Already cloned: $dest"
+    path "$dest"
+    exit 0
+fi
+
+if [[ -e "$dest" ]]; then
+    error "$dest exists but is not a git clone."
+    exit 1
+fi
+
+# SSH so the per-org keys and URL rewrites from setup-org-key apply.
+info "Cloning $org/$repo into $dest..."
+mkdir -p "${dest:h}"
+if ! git clone "git@github.com:$org/$repo.git" "$dest"; then
+    error "Clone failed for $org/$repo."
+    dim "  If this is an auth or permission error, run the setup-org-key skill for '$org'."
+    exit 1
+fi
+
+success "Cloned to $dest"
+path "$dest"

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#
+# install - install mise from its official installer. Idempotent, no admin.
+#
+# NOT via Homebrew: brew would build it from source in some prefixes, and mise's own
+# installer drops a prebuilt binary straight into ~/.local/bin. No sudo either way.
+
+set -euo pipefail
+
+if command -v mise >/dev/null 2>&1; then
+  echo "NOCHANGE: mise already active at $(command -v mise) ($(mise --version))"
+  exit 0
+fi
+
+if [ -x "$HOME/.local/bin/mise" ]; then
+  echo "NOCHANGE: mise already installed at $HOME/.local/bin/mise but not active"
+  echo "NEXT: run scripts/configure to write the shell fragment"
+  exit 0
+fi
+
+command -v curl >/dev/null 2>&1 || { echo "FAIL: curl is missing" >&2; exit 1; }
+
+echo "==> Installing mise from https://mise.run"
+curl -fsSL https://mise.run | sh
+
+if [ ! -x "$HOME/.local/bin/mise" ]; then
+  echo "FAIL: installer finished but $HOME/.local/bin/mise is not there" >&2
+  exit 1
+fi
+
+echo "INSTALLED: $HOME/.local/bin/mise ($("$HOME/.local/bin/mise" --version))"
+echo "NEXT: run scripts/configure to write the shell fragment"

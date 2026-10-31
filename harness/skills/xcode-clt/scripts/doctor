@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+#
+# doctor - report Xcode Command Line Tools state. Read-only.
+#
+# Keys on whether the tools actually RESOLVE, not on which package provided them:
+# a full Xcode.app satisfies them just as well as the standalone CLT.
+
+set -uo pipefail
+
+echo "OS: $(uname -s)"
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "STATE: N/A - macOS only"
+  exit 0
+fi
+
+if id -Gn 2>/dev/null | tr ' ' '\n' | grep -qx admin; then
+  echo "ADMIN: yes"
+else
+  echo "ADMIN: no"
+fi
+
+if /usr/bin/xcode-select -p >/dev/null 2>&1; then
+  dev_dir="$(/usr/bin/xcode-select -p)"
+  echo "DEVDIR: $dev_dir"
+  if [ -d "$dev_dir" ] && /usr/bin/xcrun --find clang >/dev/null 2>&1; then
+    echo "STATE: PRESENT"
+    echo "GIT: $(/usr/bin/git --version 2>/dev/null)"
+    echo "CLANG: $(/usr/bin/xcrun --find clang 2>/dev/null)"
+    echo "SDK: $(/usr/bin/xcrun --show-sdk-path 2>/dev/null)"
+  else
+    # The pointer survives deleting the Xcode.app it referenced.
+    echo "STATE: STALE"
+  fi
+else
+  echo "DEVDIR: none"
+  echo "STATE: MISSING"
+fi
+
+# Receipt for the standalone package. Absent under a full Xcode, which is fine.
+if /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables >/dev/null 2>&1; then
+  echo "CLT_PKG: standalone package installed"
+else
+  echo "CLT_PKG: no standalone receipt (a full Xcode also satisfies the tools)"
+fi

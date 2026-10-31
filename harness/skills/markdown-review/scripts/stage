@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#
+# stage - prepare the renderer page and document.json for one markdown file.
+#
+# Usage: stage <markdown-file> <out-dir>
+# Prints the three paths to publish, one per line.
+
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo "usage: stage <markdown-file> <out-dir>" >&2
+  exit 2
+fi
+
+markdown=$1
+out=$2
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+if [ ! -f "$markdown" ]; then
+  echo "NOT_FOUND: $markdown" >&2
+  exit 1
+fi
+
+name=$(basename "$markdown")
+case $name in
+  *\"* | *\\*) echo "BAD_NAME: rename the file without quotes or backslashes" >&2; exit 1 ;;
+  index.html | document.json) echo "BAD_NAME: $name is reserved by the renderer" >&2; exit 1 ;;
+esac
+
+mkdir -p "$out"
+cp "$here/assets/index.html" "$out/index.html"
+printf '{ "file": "%s" }\n' "$name" > "$out/document.json"
+
+echo "PAGE: $out/index.html"
+echo "MANIFEST: $out/document.json"
+echo "MARKDOWN: $name <- $(cd "$(dirname "$markdown")" && pwd)/$name"

@@ -1,0 +1,32 @@
+#!/usr/bin/env zsh
+#MISE description="Scan GitHub Actions workflows for expression-injection and other zizmor findings"
+#MISE tools={zizmor="latest", jq="latest"}
+#USAGE arg "[path]" help="File or directory to scan" default=".github"
+#USAGE flag "--injection-only" help="Report only template-injection sites, as file:line"
+set -euo pipefail
+
+PATH_TO_SCAN="$usage_path"
+
+if [[ "${usage_injection_only:-false}" != "true" ]]; then
+    # zizmor exits non-zero when it finds anything, which is not a failure of the scan itself.
+    zizmor --persona=regular "$PATH_TO_SCAN" || true
+    exit 0
+fi
+
+# zizmor exits non-zero whenever it reports anything, so its status can't flow into the pipeline.
+FINDINGS="$(zizmor --persona=regular --format=json "$PATH_TO_SCAN" 2>/dev/null || true)"
+
+# One finding covers one expression, but carries several locations: the step, the run block, and
+# the expression itself (kind "Primary"). Only the last one is worth reporting. Rows are 0-indexed.
+print -r -- "$FINDINGS" \
+    | jq -r '
+        .[]
+        | select(.ident == "template-injection")
+        | .locations[0].symbolic.key.Local.verbatim_path as $path
+        | ( .locations[]
+            | select(.symbolic.kind == "Primary")
+            | .concrete.location.start_point.row + 1
+          ) as $line
+        | "\($path):\($line)"
+      ' \
+    | sort -u -t: -k1,1 -k2,2n

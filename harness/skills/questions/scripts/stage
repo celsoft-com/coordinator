@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# stage - prepare the questions page for one topic.
+#
+# Usage: stage <out-dir>
+# Copies the renderer and, when missing, writes an empty questions.json to fill in.
+# Prints the two paths to publish, one per line.
+
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "usage: stage <out-dir>" >&2
+  exit 2
+fi
+
+out=$1
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+mkdir -p "$out"
+cp "$here/assets/index.html" "$out/index.html"
+if [ ! -f "$out/questions.json" ]; then
+  printf '{\n  "title": "",\n  "intro": "",\n  "groups": []\n}\n' > "$out/questions.json"
+fi
+
+echo "PAGE: $out/index.html"
+echo "QUESTIONS: $out/questions.json"

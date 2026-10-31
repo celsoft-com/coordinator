@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+#
+# serve - start, list, and stop throwaway local HTTP servers.
+#
+# One python3 process per server, detached, with live reload, an idle timeout,
+# and a request log. State lives in one JSON file per server so `list` and
+# `stop` work from any session.
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SERVER="$HERE/server.py"
+STATE_DIR="$HOME/.cache/claude-serve"
+
+die() { echo "FAIL: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  serve start <file-or-dir> [--allow GLOB]... [--idle MIN]
+                            [--no-reload] [--bind WHERE]
+  serve list
+  serve stop <id|port|all>
+  serve log <id|port> [-n LINES]
+  serve hosts
+
+--allow takes a glob relative to the served root; repeat it for more.
+Without any --allow the whole tree is served, which can leak secrets.
+--bind is local (default), lan, tailscale, or a literal address.
+The port is chosen automatically (first free from 8000 up) and reported in the URL.
+Defaults: live reload on, 30 min idle timeout.
+USAGE
+}
+
+py() { command -v python3 >/dev/null 2>&1 || die "python3 not found"; }
+
+# Print the state file matching an id or port, or nothing.
+find_state() {
+  local want="$1" f
+  for f in "$STATE_DIR"/*.json; do
+    [ -e "$f" ] || continue
+    if [ "$(basename "$f" .json)" = "$want" ]; then echo "$f"; return; fi
+    if [ "$(field "$f" port)" = "$want" ]; then echo "$f"; return; fi
+  done
+}
+
+field() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+try:
+    v = json.load(open(sys.argv[1])).get(sys.argv[2], "")
+    print(", ".join(v) if isinstance(v, list) else v)
+except Exception:
+    print("")
+PY
+}
+
+# Drop state files whose process is gone, and the logs left behind with them.
+reap() {
+  local f pid id
+  for f in "$STATE_DIR"/*.json; do
+    [ -e "$f" ] || continue
+    pid="$(field "$f" pid)"
+    if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then rm -f "$f"; fi
+  done
+  # A log outlives its server so `serve log` still works right after a stop.
+  # Anything older than a day has no reader left.
+  for f in "$STATE_DIR"/*.log; do
+    [ -e "$f" ] || continue
+    id="$(basename "$f" .log)"
+    [ -e "$STATE_DIR/$id.json" ] && continue
+    find "$f" -mtime +1 -delete 2>/dev/null || true
+  done
+}
+
+# --- bind targets -----------------------------------------------------------
+
+default_iface() {
+  route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}'
+}
+
+lan_ip() {
+  local iface
+  iface="$(default_iface)"
+  if [ -n "$iface" ]; then
+    ipconfig getifaddr "$iface" 2>/dev/null && return
+  fi
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '/src/{print $7; exit}'
+}
+
+ts_bin() {
+  command -v tailscale 2>/dev/null && return
+  [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ] \
+    && echo /Applications/Tailscale.app/Contents/MacOS/Tailscale
+}
+
+ts_ip() {
+  local bin
+  bin="$(ts_bin)" || return 0
+  [ -n "$bin" ] || return 0
+  "$bin" ip -4 2>/dev/null | head -1
+}
+
+ts_name() {
+  local bin
+  bin="$(ts_bin)" || return 0
+  [ -n "$bin" ] || return 0
+  "$bin" status --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin).get("Self", {}).get("DNSName", "").rstrip("."))
+except Exception:
+    pass
+' 2>/dev/null
+}
+
+# Resolve a bind choice to "ADDR LABEL". Empty output means unavailable.
+resolve_bind() {
+  local choice="$1" addr label
+  case "$choice" in
+    local|localhost) echo "127.0.0.1 localhost" ;;
+    lan|host)
+      addr="$(lan_ip)"
+      [ -n "$addr" ] && echo "$addr $addr"
+      ;;
+    tailscale|ts)
+      addr="$(ts_ip)"
+      [ -n "$addr" ] || return 0
+      label="$(ts_name)"
+      echo "$addr ${label:-$addr}"
+      ;;
+    *) echo "$choice $choice" ;;
+  esac
+}
+
+cmd_hosts() {
+  local r
+  r="$(resolve_bind local)";     echo "local: $r"
+  r="$(resolve_bind lan)";       echo "lan: ${r:-UNAVAILABLE}"
+  r="$(resolve_bind tailscale)"; echo "tailscale: ${r:-UNAVAILABLE}"
+}
+
+cmd_start() {
+  py
+  local target="" idle=30 bind=local noreload=""
+  local -a allows
+  allows=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --idle) idle="$2"; shift 2 ;;
+      --no-reload) noreload="--no-reload"; shift ;;
+      --bind) bind="$2"; shift 2 ;;
+      --allow) allows+=("--allow" "$2"); shift 2 ;;
+      -h|--help) usage; exit 0 ;;
+      -*) die "unknown flag $1" ;;
+      *) target="$1"; shift ;;
+    esac
+  done
+  [ -n "$target" ] || die "no path given"
+  [ -e "$target" ] || die "no such path: $target"
+
+  local resolved host label
+  resolved="$(resolve_bind "$bind")"
+  [ -n "$resolved" ] || die "bind target '$bind' is unavailable; run: serve hosts"
+  host="${resolved%% *}"
+  label="${resolved##* }"
+
+  local root entry
+  if [ -d "$target" ]; then
+    root="$(cd "$target" && pwd)"
+    entry="/"
+  else
+    root="$(cd "$(dirname "$target")" && pwd)"
+    entry="/$(basename "$target")"
+    [ ${#allows[@]} -eq 0 ] && allows=("--allow" "$(basename "$target")")
+  fi
+
+  mkdir -p "$STATE_DIR"
+  reap
+  local id state log
+  id="$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
+  state="$STATE_DIR/$id.json"
+  log="$STATE_DIR/$id.log"
+  : > "$log"
+
+  nohup python3 "$SERVER" \
+    --root "$root" --state "$state" --log "$log" --entry "$entry" \
+    --idle "$idle" --host "$host" --label "$label" "${allows[@]}" $noreload \
+    >>"$log" 2>&1 &
+  disown 2>/dev/null || true
+
+  local i=0
+  while [ $i -lt 60 ]; do
+    [ -s "$state" ] && break
+    sleep 0.1
+    i=$((i + 1))
+  done
+  [ -s "$state" ] || { echo "--- log ---"; tail -20 "$log"; die "server did not start"; }
+
+  echo "URL: $(field "$state" url)"
+  echo "ID: $id"
+  echo "ROOT: $root"
+  echo "RELOAD: $(field "$state" reload)"
+  echo "BIND: $host"
+  echo "ALLOW: $(field "$state" allow)"
+  echo "MATCHED: $(field "$state" matched) file(s)"
+  if [ ${#allows[@]} -eq 0 ]; then
+    echo "WARNING: no --allow given; the entire tree under ROOT is served."
+  fi
+  echo "IDLE_MINUTES: $idle"
+  echo "LOG: $log"
+}
+
+cmd_list() {
+  mkdir -p "$STATE_DIR"
+  reap
+  local f found=0
+  for f in "$STATE_DIR"/*.json; do
+    [ -e "$f" ] || continue
+    found=1
+    echo "$(basename "$f" .json)  $(field "$f" url)  $(field "$f" root)"
+  done
+  [ "$found" = 1 ] || echo "NONE"
+}
+
+cmd_stop() {
+  [ $# -ge 1 ] || die "stop needs an id, a port, or 'all'"
+  mkdir -p "$STATE_DIR"
+  if [ "$1" = "all" ]; then
+    local f pid stopped=0
+    for f in "$STATE_DIR"/*.json; do
+      [ -e "$f" ] || continue
+      pid="$(field "$f" pid)"
+      [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+      rm -f "$f"
+      stopped=$((stopped + 1))
+    done
+    echo "STOPPED: $stopped"
+    return
+  fi
+  local state pid
+  state="$(find_state "$1")"
+  [ -n "$state" ] || die "no server matching $1"
+  pid="$(field "$state" pid)"
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  rm -f "$state"
+  echo "STOPPED: $1"
+}
+
+cmd_log() {
+  [ $# -ge 1 ] || die "log needs an id or a port"
+  local state lines=40
+  state="$(find_state "$1")"
+  [ -n "$state" ] || die "no server matching $1"
+  shift
+  [ "${1:-}" = "-n" ] && lines="$2"
+  tail -n "$lines" "$(field "$state" log)"
+}
+
+case "${1:-}" in
+  start) shift; cmd_start "$@" ;;
+  list) shift; cmd_list "$@" ;;
+  stop) shift; cmd_stop "$@" ;;
+  log) shift; cmd_log "$@" ;;
+  hosts) shift; cmd_hosts "$@" ;;
+  -h|--help|"") usage ;;
+  *) usage; exit 1 ;;
+esac

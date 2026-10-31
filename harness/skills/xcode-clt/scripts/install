@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+#
+# install - install the Command Line Tools headlessly. Needs admin.
+#
+# The preferred path is the interactive `xcode-select --install` GUI dialog, which
+# handles its own authentication. This script is the automation fallback for when
+# nobody can click it. Same supported Apple package either way.
+
+set -euo pipefail
+
+[ "$(uname -s)" = "Darwin" ] || { echo "FAIL: macOS only (found $(uname -s))" >&2; exit 1; }
+
+if /usr/bin/xcode-select -p >/dev/null 2>&1 && /usr/bin/xcrun --find clang >/dev/null 2>&1; then
+  echo "NOCHANGE: the Command Line Tools are already present"
+  exit 0
+fi
+
+if ! id -Gn 2>/dev/null | tr ' ' '\n' | grep -qx admin; then
+  cat >&2 <<'MSG'
+ESCALATE: this account is not an admin and cannot install the Command Line Tools.
+      Do NOT run `xcode-select --install` here; it will fail or demand a password the
+      user does not have. Send whoever administers this machine (IT / MDM) this request:
+
+        This Mac is missing the Xcode Command Line Tools (`xcode-select -p` reports
+        none). Please push "Command Line Tools for Xcode". They provide git, clang,
+        make and xcrun, and Homebrew needs them both to install and to build formulae.
+
+      Re-run scripts/doctor once they have been pushed.
+MSG
+  exit 2
+fi
+
+# This exact path is required - softwareupdate probes for this literal filename to
+# offer the on-demand CLT package. A different path silently disables the mechanism,
+# so it must NOT be user-scoped.
+SENTINEL=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+# Always remove it, even on error or interrupt, so a killed run never leaves
+# softwareupdate offering the on-demand package forever.
+trap 'sudo rm -f "$SENTINEL"' EXIT
+sudo touch "$SENTINEL"
+
+PROD="$(softwareupdate -l 2>/dev/null \
+  | awk '/Label: *Command Line Tools/ {sub(/^.*Label: */,""); print}' \
+  | tail -n1)"
+
+if [ -z "$PROD" ]; then
+  cat >&2 <<'MSG'
+FAIL: softwareupdate offered no Command Line Tools package. Some macOS versions gate
+      it behind the GUI. Fall back to the interactive path: run
+        xcode-select --install
+      and have the user click Install and accept the license.
+MSG
+  exit 1
+fi
+
+echo "==> Installing: $PROD"
+sudo softwareupdate -i "$PROD" --verbose
+echo "INSTALLED: $PROD"

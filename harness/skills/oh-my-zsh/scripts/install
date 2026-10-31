@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+#
+# install - git-clone Oh My Zsh. Idempotent.
+#
+# Deliberately NOT the official install.sh: left to its defaults that installer
+# REPLACES ~/.zshrc with its own template. Under the shell-config contract
+# ~/.zshrc holds the fragment loader, so a replacement would silently unhook every
+# fragment on the machine. The clone is all install.sh does anyway.
+
+set -euo pipefail
+
+OMZ="${ZSH:-$HOME/.oh-my-zsh}"
+
+if [ -d "$OMZ" ] && git -C "$OMZ" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "NOCHANGE: oh-my-zsh already present at $OMZ"
+  exit 0
+fi
+
+if [ -e "$OMZ" ]; then
+  echo "FAIL: $OMZ exists but is not a git checkout - remove it first (with the user's OK)" >&2
+  exit 1
+fi
+
+command -v git >/dev/null 2>&1 || { echo "FAIL: git is missing - read xcode-clt" >&2; exit 1; }
+
+# The oh-my-zsh.* config keys are what its own updater reads, so `omz update` keeps working.
+git clone --depth=1 \
+  -c core.autocrlf=false -c core.eol=lf \
+  -c oh-my-zsh.remote=origin -c oh-my-zsh.branch=master \
+  https://github.com/ohmyzsh/ohmyzsh.git "$OMZ"
+
+echo "INSTALLED: $OMZ"
+echo "NEXT: run scripts/configure to write the shell fragment"

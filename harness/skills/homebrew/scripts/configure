@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# configure - write the 10-homebrew shell fragment for the DETECTED prefix.
+#
+# The prefix is never hardcoded. Hardcoding it is how a user-local ~/homebrew ends
+# up shadowing a standard install and breaking every shell.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fragment_tool="$here/../../shell-config/scripts/zsh-fragment"
+[ -x "$fragment_tool" ] || { echo "FAIL: cannot find zsh-fragment at $fragment_tool" >&2; exit 1; }
+
+prefix="${1:-}"
+if [ -z "$prefix" ]; then
+  if command -v brew >/dev/null 2>&1; then
+    prefix="$(brew --prefix)"
+  else
+    for p in /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+      [ -x "$p/bin/brew" ] && { prefix="$p"; break; }
+    done
+  fi
+fi
+
+[ -n "$prefix" ] || { echo "FAIL: no Homebrew found - run scripts/install first" >&2; exit 1; }
+[ -x "$prefix/bin/brew" ] || { echo "FAIL: no brew at $prefix/bin/brew" >&2; exit 1; }
+
+printf '%s\n' \
+  '# Managed by the homebrew skill. Do not edit by hand.' \
+  "eval \"\$($prefix/bin/brew shellenv)\"" \
+  | "$fragment_tool" install 10-homebrew

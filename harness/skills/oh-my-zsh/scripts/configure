@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#
+# configure - write the 20-oh-my-zsh shell fragment.
+#
+# 20 puts it after 10-homebrew (so the bundled brew plugin sees brew) and before
+# 30-mise (so activation shims land on top).
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fragment_tool="$here/../../shell-config/scripts/zsh-fragment"
+[ -x "$fragment_tool" ] || { echo "FAIL: cannot find zsh-fragment at $fragment_tool" >&2; exit 1; }
+
+OMZ="${ZSH:-$HOME/.oh-my-zsh}"
+[ -d "$OMZ" ] || { echo "FAIL: no oh-my-zsh at $OMZ - run scripts/install first" >&2; exit 1; }
+
+# $ZSH stays unexpanded so the fragment is portable across machines.
+# Theme and plugins are defaults; the user edits this file freely and a re-run
+# only rewrites it if the content actually differs.
+cat <<'FRAGMENT' | "$fragment_tool" install 20-oh-my-zsh
+# Managed by the oh-my-zsh skill. Theme and plugins are yours to edit.
+export ZSH="$HOME/.oh-my-zsh"
+ZSH_THEME="robbyrussell"
+plugins=(git brew)
+source "$ZSH/oh-my-zsh.sh"
+FRAGMENT

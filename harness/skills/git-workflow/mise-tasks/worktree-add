@@ -1,0 +1,60 @@
+#!/usr/bin/env zsh
+#MISE description="Add a worktree at $DEVELOPMENT_ROOT/worktrees/<branch>/<org>/<repo> (idempotent)"
+#USAGE arg "<src>" help="Path to any checkout of the repo; a linked worktree is fine"
+#USAGE arg "<branch>" help="Branch name; slashes nest as directories"
+#USAGE arg "[base]" help="Branch to create from; defaults to the repo's default branch"
+
+source "${0:A:h}/_lib.sh"
+
+src="${usage_src:?usage: worktree-add <src> <branch> [base]}"
+branch="${usage_branch:?usage: worktree-add <src> <branch> [base]}"
+base="${usage_base:-}"
+
+need_git
+require_checkout "$src"
+
+# The source is the only thing a caller has to know. Where the worktree goes
+# follows from origin's org/repo, so a checkout anywhere on disk still lands its
+# worktrees with the rest of that branch's set.
+src=$(main_checkout "$src")
+slug=$(repo_slug "$src") || exit 1
+dest=$(worktree_path "${slug%/*}" "${slug#*/}" "$branch")
+
+# git worktree add prints "HEAD is now at ..." on stdout, which would otherwise
+# ride along with the path a caller captures. Every one of the three is >&2.
+if [[ -d "$dest" ]]; then
+    success "Worktree already exists: $dest"
+    dim "  On branch: $(branch_of "$dest")"
+    path "$dest"
+    exit 0
+fi
+
+git -C "$src" fetch origin --prune --quiet 2>/dev/null
+
+mkdir -p "${dest:h}"
+
+# The branch existing already settles where it came from, so a base is moot. Say so
+# rather than ignoring it: a caller that passed one believes it is taking effect.
+if git -C "$src" show-ref --verify --quiet "refs/heads/$branch"; then
+    [[ -n "$base" ]] && warn "Ignoring base '$base': local branch '$branch' already exists."
+    info "Checking out existing local branch '$branch'..."
+    git -C "$src" worktree add "$dest" "$branch" >&2
+elif git -C "$src" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+    [[ -n "$base" ]] && warn "Ignoring base '$base': remote branch 'origin/$branch' already exists."
+    info "Tracking existing remote branch 'origin/$branch'..."
+    git -C "$src" worktree add --track -b "$branch" "$dest" "origin/$branch" >&2
+else
+    if [[ -n "$base" ]]; then
+        start=$(resolve_base "$src" "$base") || exit 1
+    else
+        default=$(default_branch "$src") || exit 1
+        start="origin/$default"
+    fi
+    # --no-track: branching off a remote-tracking ref otherwise sets that ref as upstream
+    # (branch.autoSetupMerge), so a later bare `git push` would target the base branch.
+    info "Creating new branch '$branch' from $start..."
+    git -C "$src" worktree add --no-track -b "$branch" "$dest" "$start" >&2
+fi
+
+success "Worktree ready: $dest"
+path "$dest"

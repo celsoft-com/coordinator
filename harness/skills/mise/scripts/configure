@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+#
+# configure - write the 30-mise activation fragment.
+#
+# 30 is after 10-homebrew and 20-oh-my-zsh on purpose: mise's shims must sit on top
+# of whatever those put on PATH, not underneath.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fragment_tool="$here/../../shell-config/scripts/zsh-fragment"
+[ -x "$fragment_tool" ] || { echo "FAIL: cannot find zsh-fragment at $fragment_tool" >&2; exit 1; }
+
+# Resolve the binary, preferring whatever is already active.
+if command -v mise >/dev/null 2>&1; then
+  bin="$(command -v mise)"
+elif [ -x "$HOME/.local/bin/mise" ]; then
+  bin="$HOME/.local/bin/mise"
+else
+  echo "FAIL: no mise found - run scripts/install first" >&2
+  exit 1
+fi
+
+# Keep $HOME symbolic so the fragment is portable across machines and safe to
+# hand to a dotfile manager. An absolute path under a standard prefix is fine as-is.
+case "$bin" in
+  "$HOME"/*) bin_literal="\$HOME${bin#"$HOME"}" ;;
+  *) bin_literal="$bin" ;;
+esac
+
+printf '%s\n' \
+  '# Managed by the mise skill. Do not edit by hand.' \
+  "eval \"\$(\"$bin_literal\" activate zsh)\"" \
+  | "$fragment_tool" install 30-mise

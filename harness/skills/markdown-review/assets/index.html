@@ -1,0 +1,201 @@
+<title>Markdown Review</title>
+<style>
+:root {
+  --bg: #fbfaf8; --fg: #1f1d1a; --muted: #6b665e; --line: #e4e0d8;
+  --code-bg: #f1eee8; --accent: #2f5fbf; --table-head: #f4f1eb;
+  --panel: #f5f3ef; --current: #e8e4dc; --group: #e9eef8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17181a; --fg: #e6e3dd; --muted: #9a958c; --line: #2e3033;
+    --code-bg: #222427; --accent: #8fb1ff; --table-head: #1f2123;
+    --panel: #1c1d20; --current: #2a2c30; --group: #22293a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17181a; --fg: #e6e3dd; --muted: #9a958c; --line: #2e3033;
+  --code-bg: #222427; --accent: #8fb1ff; --table-head: #1f2123;
+  --panel: #1c1d20; --current: #2a2c30; --group: #22293a;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); overflow: hidden;
+  font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.layout { display: grid; grid-template-columns: 280px 1fr; height: 100vh; height: 100dvh; }
+
+nav {
+  overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line);
+  padding: 24px 12px 48px; font-size: 14px; line-height: 1.4;
+}
+nav .doc-title { font-weight: 600; padding: 0 8px 12px; }
+nav a {
+  display: block; color: var(--muted); text-decoration: none;
+  padding: 5px 8px; border-radius: 6px;
+}
+nav a:hover { color: var(--fg); }
+nav a.current { background: var(--current); color: var(--fg); }
+nav a.level-3 { padding-left: 22px; }
+nav a.level-4 { padding-left: 36px; font-size: 13px; }
+
+#content { overflow-y: auto; }
+main { max-width: 780px; margin: 0 auto; padding: 32px 24px 96px; }
+.file { color: var(--muted); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; margin-bottom: 24px; }
+.toggle {
+  display: none; position: fixed; top: 12px; right: 12px; z-index: 3;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 14px;
+}
+
+h1, h2, h3, h4 { line-height: 1.25; margin: 1.8em 0 0.6em; scroll-margin-top: 16px; }
+h1 { font-size: 2em; margin-top: 0; }
+h2 { font-size: 1.45em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.15em; }
+a { color: var(--accent); }
+p, ul, ol, table, pre, blockquote { margin: 0 0 1em; }
+li { margin: 0.25em 0; }
+code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+pre code { background: none; padding: 0; font-size: 0.85em; }
+blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 16px; color: var(--muted); }
+.table-wrap { overflow-x: auto; margin: 0 0 1em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93em; margin: 0; }
+th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+th { background: var(--table-head); }
+td[colspan], th[colspan] { background: var(--group); }
+img { max-width: 100%; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+.mermaid { display: flex; justify-content: center; margin: 0 0 1em; overflow-x: auto; }
+.status { color: var(--muted); }
+
+@media (max-width: 760px) {
+  .layout { grid-template-columns: 1fr; }
+  nav {
+    display: none; position: fixed; inset: 0 0 0 auto; width: min(300px, 85vw); z-index: 2;
+    border-right: 0; border-left: 1px solid var(--line); padding-top: 56px;
+  }
+  body.outline-open nav { display: block; }
+  .toggle { display: block; }
+  main { padding: 56px 16px 96px; }
+}
+</style>
+
+<button class="toggle" id="toggle" type="button">Outline</button>
+<div class="layout">
+  <nav id="outline" aria-label="Outline"></nav>
+  <div id="content">
+    <main>
+      <div class="file" id="file"></div>
+      <article id="doc"><p class="status">Loading…</p></article>
+    </main>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.min.js"></script>
+<script>
+(async () => {
+  const doc = document.getElementById("doc");
+  const outline = document.getElementById("outline");
+  const content = document.getElementById("content");
+
+  document.getElementById("toggle").addEventListener("click", () => document.body.classList.toggle("outline-open"));
+
+  const fail = (message) => {
+    doc.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "status";
+    p.textContent = message;
+    doc.append(p);
+  };
+
+  let file;
+  try {
+    const manifest = await (await fetch("document.json", { cache: "no-cache" })).json();
+    file = manifest.file;
+    if (typeof file !== "string" || !file) throw new Error("document.json has no file");
+  } catch (error) {
+    return fail("Could not read document.json: " + error.message);
+  }
+
+  document.getElementById("file").textContent = file;
+  const response = await fetch(encodeURI(file), { cache: "no-cache" }).catch(() => null);
+  if (!response || !response.ok) return fail("Could not load " + file + ".");
+  const markdown = await response.text();
+
+  doc.innerHTML = DOMPurify.sanitize(marked.parse(markdown, { gfm: true }));
+
+  for (const table of doc.querySelectorAll("table")) {
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    table.replaceWith(wrap);
+    wrap.append(table);
+  }
+
+  const title = doc.querySelector("h1");
+  document.title = title ? title.textContent : file;
+  buildOutline(title ? title.textContent : file);
+
+  const diagrams = [...doc.querySelectorAll("pre > code.language-mermaid")];
+  if (diagrams.length) {
+    for (const code of diagrams) {
+      const div = document.createElement("div");
+      div.className = "mermaid";
+      div.textContent = code.textContent;
+      code.parentElement.replaceWith(div);
+    }
+    const theme = document.documentElement.dataset.theme;
+    const dark = theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "strict" });
+    await mermaid.run({ nodes: doc.querySelectorAll(".mermaid") });
+  }
+
+  function buildOutline(docTitle) {
+    const heading = document.createElement("div");
+    heading.className = "doc-title";
+    heading.textContent = docTitle;
+    outline.append(heading);
+
+    const used = new Set();
+    const entries = [];
+    for (const h of doc.querySelectorAll("h2, h3, h4")) {
+      const base = h.textContent.toLowerCase().trim().replace(/[^\w]+/g, "-").replace(/^-|-$/g, "") || "section";
+      let id = base;
+      for (let n = 2; used.has(id); n++) id = base + "-" + n;
+      used.add(id);
+      h.id = id;
+
+      const link = document.createElement("a");
+      link.href = "#" + id;
+      link.className = "level-" + h.tagName[1];
+      link.textContent = h.textContent;
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        h.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.body.classList.remove("outline-open");
+      });
+      outline.append(link);
+      entries.push({ h, link });
+    }
+
+    let current;
+    const mark = () => {
+      const top = content.getBoundingClientRect().top + 24;
+      let active = entries[0];
+      for (const entry of entries) {
+        if (entry.h.getBoundingClientRect().top <= top) active = entry;
+        else break;
+      }
+      if (!active || active === current) return;
+      current?.link.classList.remove("current");
+      active.link.classList.add("current");
+      active.link.scrollIntoView({ block: "nearest" });
+      current = active;
+    };
+    content.addEventListener("scroll", mark, { passive: true });
+    mark();
+  }
+})();
+</script>

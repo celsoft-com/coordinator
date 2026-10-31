@@ -1,0 +1,8 @@
+#!/usr/bin/env zsh
+#MISE description="List every clone under $DEVELOPMENT_ROOT/repos as org/repo"
+
+source "${0:A:h}/_lib.sh"
+
+for dir in "$DEV_ROOT"/repos/*/*(N/); do
+    [[ -d "$dir/.git" ]] && print "${${dir%/}#$DEV_ROOT/repos/}"
+done

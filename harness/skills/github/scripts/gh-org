@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HOST="github.com"
+
+die() { printf 'gh-org: %s\n' "$*" >&2; exit 1; }
+note() { printf 'gh-org: %s\n' "$*" >&2; }
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+need_gh() { command -v gh >/dev/null 2>&1 || die "gh is not installed: run: brew install gh"; }
+
+accounts() {
+  gh auth status --hostname "$HOST" 2>&1 \
+    | grep -oE 'account [A-Za-z0-9._-]+' \
+    | awk '{print $2}'
+}
+
+token_for() { gh auth token --hostname "$HOST" --user "$1" 2>/dev/null; }
+
+detect_org() {
+  local url owner
+  url=$(git remote get-url origin 2>/dev/null) || return 1
+  owner=$(printf '%s' "$url" | sed -E 's#^[a-z]+://[^/]+/##; s#^[^@]+@[^:]+:##; s#/.*$##')
+  [ -n "$owner" ] || return 1
+  printf '%s\n' "$owner"
+}
+
+resolve() {
+  local org="$1" cached u tok login state match=""
+  cached=$(git config --global --get "gh-org.account.$(lower "$org")" 2>/dev/null || true)
+  if [ -n "$cached" ]; then printf '%s\n' "$cached"; return 0; fi
+
+  while read -r u; do
+    [ -n "$u" ] || continue
+    tok=$(token_for "$u") || continue
+    [ -n "$tok" ] || continue
+    login=$(GH_TOKEN="$tok" gh api user --jq .login 2>/dev/null || true)
+    if [ "$(lower "$login")" = "$(lower "$org")" ]; then match="$u"; break; fi
+    state=$(GH_TOKEN="$tok" gh api "user/memberships/orgs/${org}" --jq .state 2>/dev/null || true)
+    if [ "$state" = "active" ]; then match="$u"; break; fi
+  done < <(accounts)
+
+  [ -n "$match" ] || die "no logged-in gh account has access to '${org}': run: gh auth login"
+  git config --global "gh-org.account.$(lower "$org")" "$match"
+  note "mapped org '${org}' -> account '${match}'"
+  printf '%s\n' "$match"
+}
+
+cmd_identity() {
+  need_gh
+  local org="${1:-}" account name email
+  [ -n "$org" ] || org=$(detect_org) || die "could not detect org from the git remote: pass it explicitly"
+  account=$(resolve "$org")
+  name=$(git config --global --get "gh-org.name.$(lower "$account")" 2>/dev/null || true)
+  email=$(git config --global --get "gh-org.email.$(lower "$account")" 2>/dev/null || true)
+  printf 'ACCOUNT: %s\n' "$account"
+  if [ -z "$name" ] || [ -z "$email" ]; then
+    printf 'IDENTITY: NONE\n'
+    die "no identity cached for account '${account}': run: gh-org set-identity ${account} \"Full Name\" you@example.com"
+  fi
+  printf 'NAME: %s\nEMAIL: %s\n' "$name" "$email"
+}
+
+cmd_set_identity() {
+  local account="${1:-}" name="${2:-}" email="${3:-}"
+  [ -n "$account" ] && [ -n "$name" ] && [ -n "$email" ] \
+    || die 'usage: gh-org set-identity <account> "Full Name" <email>'
+  git config --global "gh-org.name.$(lower "$account")" "$name"
+  git config --global "gh-org.email.$(lower "$account")" "$email"
+  printf 'IDENTITY: %s -> %s <%s>\n' "$account" "$name" "$email"
+}
+
+cmd_apply() {
+  git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository"
+  local out name email
+  out=$(cmd_identity "$@")
+  name=$(printf '%s\n' "$out" | sed -n 's/^NAME: //p')
+  email=$(printf '%s\n' "$out" | sed -n 's/^EMAIL: //p')
+  git config --local user.name "$name"
+  git config --local user.email "$email"
+  printf 'LOCAL IDENTITY: %s <%s>\n' "$name" "$email"
+}
+
+cmd_doctor() {
+  if command -v gh >/dev/null 2>&1; then
+    printf 'GH: OK %s (%s)\n' "$(command -v gh)" "$(gh --version | head -1 | awk '{print $3}')"
+  else
+    printf 'GH: MISSING\n'
+  fi
+  if command -v brew >/dev/null 2>&1; then
+    printf 'BREW: OK %s\n' "$(command -v brew)"
+  else
+    printf 'BREW: MISSING\n'
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    local list
+    list=$(accounts | tr '\n' ' ')
+    [ -n "${list// /}" ] && printf 'ACCOUNTS: %s\n' "$list" || printf 'ACCOUNTS: NONE\n'
+  fi
+  cmd_list
+  cmd_identities
+}
+
+cmd_identities() {
+  local gname gmail line
+  gname=$(git config --global --get user.name 2>/dev/null || true)
+  gmail=$(git config --global --get user.email 2>/dev/null || true)
+  if [ -n "$gname" ] || [ -n "$gmail" ]; then
+    printf 'GLOBAL IDENTITY: SET %s <%s>: remove it (see the git-workflow skill)\n' "$gname" "$gmail"
+  else
+    printf 'GLOBAL IDENTITY: NONE\n'
+  fi
+  if [ "$(git config --global --get user.useConfigOnly 2>/dev/null || true)" = "true" ]; then
+    printf 'USECONFIGONLY: OK\n'
+  else
+    printf 'USECONFIGONLY: OFF: run: git config --global user.useConfigOnly true\n'
+  fi
+  if ! git config --global --get-regexp '^gh-org\.email\.' >/dev/null 2>&1; then
+    printf 'IDENTITIES: NONE\n'; return 0
+  fi
+  git config --global --get-regexp '^gh-org\.email\.' | while read -r line; do
+    local acct; acct=$(printf '%s' "${line%% *}" | sed -E 's#^gh-org\.email\.##')
+    printf 'IDENTITY: %s -> %s <%s>\n' \
+      "$acct" "$(git config --global --get "gh-org.name.${acct}" 2>/dev/null || printf '?')" "${line#* }"
+  done
+}
+
+cmd_list() {
+  local line
+  if ! git config --global --get-regexp '^gh-org\.account\.' >/dev/null 2>&1; then
+    printf 'MAPPINGS: NONE\n'; return 0
+  fi
+  git config --global --get-regexp '^gh-org\.account\.' | while read -r line; do
+    printf 'MAPPING: %s -> %s\n' \
+      "$(printf '%s' "${line%% *}" | sed -E 's#^gh-org\.account\.##')" \
+      "${line#* }"
+  done
+}
+
+cmd_account() {
+  need_gh
+  local org="${1:-}"
+  [ -n "$org" ] || org=$(detect_org) || die "could not detect org from the git remote: pass it explicitly"
+  resolve "$org"
+}
+
+cmd_map() {
+  local org="${1:-}" login="${2:-}"
+  [ -n "$org" ] && [ -n "$login" ] || die "usage: gh-org map <org> <gh-account>"
+  git config --global "gh-org.account.$(lower "$org")" "$login"
+  printf 'MAPPING: %s -> %s\n' "$org" "$login"
+}
+
+cmd_unmap() {
+  local org="${1:-}"
+  [ -n "$org" ] || die "usage: gh-org unmap <org>"
+  git config --global --unset-all "gh-org.account.$(lower "$org")" 2>/dev/null || true
+  printf 'UNMAPPED: %s\n' "$org"
+}
+
+cmd_run() {
+  need_gh
+  local org=""
+  if [ "${1:-}" != "--" ]; then org="${1:-}"; shift || true; fi
+  [ "${1:-}" = "--" ] || die "usage: gh-org run [<org>] -- <command>..."
+  shift
+  [ $# -gt 0 ] || die "no command given"
+  [ -n "$org" ] || org=$(detect_org) || die "could not detect org from the git remote: pass it explicitly"
+
+  local user tok
+  user=$(resolve "$org")
+  tok=$(token_for "$user")
+  [ -n "$tok" ] || die "no token for account '${user}': run: gh auth login"
+  note "running as '${user}' for org '${org}'"
+  export GH_TOKEN="$tok"
+  unset GITHUB_TOKEN
+  exec "$@"
+}
+
+case "${1:-}" in
+  doctor)  shift; cmd_doctor "$@" ;;
+  accounts) shift; need_gh; accounts ;;
+  account) shift; cmd_account "$@" ;;
+  list)    shift; cmd_list ;;
+  identity) shift; cmd_identity "$@" ;;
+  set-identity) shift; cmd_set_identity "$@" ;;
+  apply)   shift; cmd_apply "$@" ;;
+  map)     shift; cmd_map "$@" ;;
+  unmap)   shift; cmd_unmap "$@" ;;
+  run)     shift; cmd_run "$@" ;;
+  *) die "usage: gh-org {doctor|accounts|account [<org>]|list|map <org> <account>|unmap <org>|identity [<org>]|set-identity <account> <name> <email>|apply [<org>]|run [<org>] -- <command>...}" ;;
+esac
