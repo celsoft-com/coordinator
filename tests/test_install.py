@@ -237,9 +237,17 @@ def test_the_old_hook_copies_are_retired(repo):
 def test_the_settings_source_keeps_herdrs_hook_and_uses_the_repo_copies():
     owned = json.loads((ROOT / "harness/claude/settings.json").read_text())
     commands = [h["command"] for groups in owned["hooks"].values() for g in groups for h in g["hooks"]]
-    assert "bash '/Users/seanodell/.claude/hooks/herdr-agent-state.sh' session" in commands
+    assert "bash '{{home}}/.claude/hooks/herdr-agent-state.sh' session" in commands
     assert [c for c in commands if "{{repo}}" in c] == [
         'sh "{{repo}}/harness/claude/hooks/style-reminder.sh" session',
         'sh "{{repo}}/harness/claude/hooks/style-reminder.sh"',
         'sh "{{repo}}/harness/claude/hooks/deny-secret-reads.sh"',
     ]
+
+
+def test_the_settings_source_is_machine_independent_and_renders_as_before(monkeypatch):
+    text = (ROOT / "harness/claude/settings.json").read_text()
+    assert "/Users/" not in text
+    monkeypatch.setattr(install, "HOME", Path("/Users/seanodell"))
+    owned = install.render_values(json.loads(text), ROOT)
+    assert owned["hooks"]["SessionStart"][0]["hooks"][0]["command"] == "bash '/Users/seanodell/.claude/hooks/herdr-agent-state.sh' session"
