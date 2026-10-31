@@ -319,3 +319,10 @@ def test_the_global_claude_md_points_at_the_repo_and_the_installed_skills():
     assert "@RTK.md" not in text and "toolkit:" not in text and "chezmoi edit" not in text and "~/.claude/STYLE.md" not in text
     assert "`{{repo}}/harness/claude/STYLE.md`" in text and "`{{repo}}/harness/claude/CLAUDE.md`" in text
     assert "**`seanodell-chezmoi`**" in text and "the seanodell-secrets skill" in text
+
+
+def test_nothing_installed_from_harness_claude_uses_a_dash():
+    for path in (ROOT / "harness/claude").rglob("*"):
+        if path.is_file():
+            text = path.read_text()
+            assert "—" not in text and "–" not in text and "** - " not in text, path

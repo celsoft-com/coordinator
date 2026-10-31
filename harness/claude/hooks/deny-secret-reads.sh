@@ -11,7 +11,7 @@ set -u
 
 INPUT="$(cat)"
 
-# The command, pulled out without needing jq — python3 is always present on macOS.
+# The command, pulled out without needing jq: python3 is always present on macOS.
 COMMAND="$(printf '%s' "$INPUT" | python3 -c '
 import json, sys
 try:
@@ -41,7 +41,7 @@ print(json.dumps({
 }
 
 # **Any mention of a dotenv path.** Not just `cat`: `grep`, `sed`, `awk`, `xxd`, `od`, `strings`,
-# `base64`, a heredoc, a pipe into anything — enumerating readers is a game that is lost by
+# `base64`, a heredoc, a pipe into anything. Enumerating readers is a game that is lost by
 # default, so the file is what is guarded, whatever is pointed at it. Writing to one is caught
 # too, which is the right trade: a redirect and a read differ by one character.
 case "$COMMAND" in

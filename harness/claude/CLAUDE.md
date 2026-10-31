@@ -4,13 +4,13 @@ These instructions apply across all projects.
 
 ## Identity
 
-The user is Sean O'Dell — software engineer, working primarily in Python and TypeScript.
+The user is Sean O'Dell, software engineer, working primarily in Python and TypeScript.
 
 ## Communication style
 
 - **Where:** the rules live in `{{repo}}/harness/claude/STYLE.md` in the coordinator repo, re-injected by the
   `style-reminder.sh` hook at session start and every 10th prompt.
-- **Not an `@STYLE.md` import** — that would inline the file here and put a second
+- **Not an `@STYLE.md` import:** that would inline the file here and put a second
   copy in context, which is the duplication the hook exists to avoid.
 
 ## Running commands
@@ -34,7 +34,7 @@ The user is Sean O'Dell — software engineer, working primarily in Python and T
 
 ## Dotfiles (chezmoi)
 
-- **Trigger** - "sync chezmoi" / "update chezmoi" means: read the **`seanodell-chezmoi`**
+- **Trigger:** "sync chezmoi" / "update chezmoi" means: read the **`seanodell-chezmoi`**
   skill and follow it. It owns the whole workflow: `chezmoi-sync` as the single entry
   point, the staged-diff and approval flow, the `PULL_NEEDED`/`PUSH_NEEDED`/`APPLY_NEEDED`
   signals, adopting new files, and worktrees.
@@ -47,9 +47,9 @@ The user is Sean O'Dell — software engineer, working primarily in Python and T
 
 ## Memory
 
-- **Repo CLAUDE.md** — keep the local repo's `CLAUDE.md` updated as the source of truth for anything repo-specific or team-relevant. Update it proactively when something is learned that future sessions should know.
+- **Repo CLAUDE.md:** keep the local repo's `CLAUDE.md` updated as the source of truth for anything repo-specific or team-relevant. Update it proactively when something is learned that future sessions should know.
 - **Global CLAUDE.md:** for personal preferences and cross-project behavior, update the global CLAUDE.md. It is `{{repo}}/harness/claude/CLAUDE.md` in the coordinator repo, installed to `~/.claude/CLAUDE.md` on Landing; edit it there, never in `~/.claude` and never with chezmoi.
-- **What goes where** — repo CLAUDE.md for project conventions, architecture, team decisions; global for personal style, identity, communication needs.
+- **What goes where:** repo CLAUDE.md for project conventions, architecture, team decisions; global for personal style, identity, communication needs.
 
 ## Asking questions
 
