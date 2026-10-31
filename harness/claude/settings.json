@@ -6,16 +6,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash '{{home}}/.claude/hooks/herdr-agent-state.sh' session",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "^(startup|resume|clear|compact|fork)$",
-        "hooks": [
-          {
-            "type": "command",
             "command": "sh \"{{repo}}/harness/claude/hooks/style-reminder.sh\" session",
             "timeout": 10
           }

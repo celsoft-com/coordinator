@@ -247,23 +247,94 @@ def test_the_old_hook_copies_are_retired(repo):
     assert [p.name for p in hooks.iterdir()] == ["herdr-agent-state.sh"]
 
 
-def test_the_settings_source_keeps_herdrs_hook_and_uses_the_repo_copies():
-    owned = json.loads((ROOT / "harness/claude/settings.json").read_text())
-    commands = [h["command"] for groups in owned["hooks"].values() for g in groups for h in g["hooks"]]
-    assert "bash '{{home}}/.claude/hooks/herdr-agent-state.sh' session" in commands
-    assert [c for c in commands if "{{repo}}" in c] == [
+def test_the_settings_source_lists_only_the_harness_hooks():
+    text = (ROOT / "harness/claude/settings.json").read_text()
+    assert "/Users/" not in text and "herdr-agent-state" not in text
+    commands = [h["command"] for groups in json.loads(text)["hooks"].values() for g in groups for h in g["hooks"]]
+    assert commands == [
         'sh "{{repo}}/harness/claude/hooks/style-reminder.sh" session',
         'sh "{{repo}}/harness/claude/hooks/style-reminder.sh"',
         'sh "{{repo}}/harness/claude/hooks/deny-secret-reads.sh"',
     ]
 
 
-def test_the_settings_source_is_machine_independent_and_renders_as_before(monkeypatch):
-    text = (ROOT / "harness/claude/settings.json").read_text()
-    assert "/Users/" not in text
-    monkeypatch.setattr(install, "HOME", Path("/Users/seanodell"))
-    owned = install.render_values(json.loads(text), ROOT)
-    assert owned["hooks"]["SessionStart"][0]["hooks"][0]["command"] == "bash '/Users/seanodell/.claude/hooks/herdr-agent-state.sh' session"
+HERDR = {"matcher": "^(startup|resume|clear|compact|fork)$", "hooks": [{"type": "command", "command": "bash '/h/.claude/hooks/herdr-agent-state.sh' session", "timeout": 10}]}
+RTK = {"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook"}]}
+
+
+def harness_commands(data: dict) -> list:
+    return sorted(h["command"] for gs in data["hooks"].values() for g in gs for h in g["hooks"] if "harness/claude/hooks" in h["command"])
+
+
+def test_hooks_are_shared_the_harness_adds_its_own_and_leaves_others(repo):
+    path = install.expand(SETTINGS)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"hooks": {"SessionStart": [HERDR], "PreToolUse": [RTK], "Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+    install.run(root=repo.root)
+    hooks = settings()["hooks"]
+    assert hooks["SessionStart"][0] == HERDR and hooks["PreToolUse"][0] == RTK and hooks["Stop"] == [{"hooks": [{"type": "command", "command": "x"}]}]
+    assert len(harness_commands(settings())) == 3
+    assert "claude-settings" in install.run(root=repo.root)["unchanged"]
+
+
+def test_the_old_whole_key_hooks_become_shared_without_duplicates(repo):
+    # Today's live file: the harness wrote the whole hooks key, Herdr's entry included.
+    path = install.expand(SETTINGS)
+    path.parent.mkdir(parents=True)
+    old = install.render_values(json.loads((repo.root / "harness/claude/settings.json").read_text()), repo.root)
+    old["hooks"]["SessionStart"].insert(0, HERDR)
+    path.write_text(json.dumps(old))
+    install.save_record({"claude-settings": {"method": "json-keys", "source": "harness/claude/settings.json", "source_hash": "old", "path": str(path),
+                                             "keys": sorted(old), "hash": install.keys_digest(old)}})
+    result = install.run(root=repo.root)
+    assert "drift" not in result
+    hooks = settings()["hooks"]
+    assert hooks["SessionStart"][0] == HERDR and len(harness_commands(settings())) == 3
+
+
+def test_an_edited_harness_hook_is_drift_and_put_back_but_others_are_not(repo):
+    install.run(root=repo.root)
+    data = settings()
+    data["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = 99
+    data["hooks"]["PreToolUse"].append(RTK)
+    install.expand(SETTINGS).write_text(json.dumps(data))
+    result = install.run(root=repo.root)
+    assert result["drift"] == ["claude-settings"]
+    pre = settings()["hooks"]["PreToolUse"]
+    assert RTK in pre and all(h.get("timeout") == 10 for g in pre for h in g["hooks"] if "deny-secret-reads" in h["command"])
+
+
+def test_a_new_foreign_hook_is_not_drift(repo):
+    install.run(root=repo.root)
+    data = settings()
+    data["hooks"].setdefault("SessionStart", []).insert(0, HERDR)
+    install.expand(SETTINGS).write_text(json.dumps(data))
+    assert "claude-settings" in install.run(root=repo.root)["unchanged"]
+
+
+def test_a_hook_the_harness_stops_listing_is_removed_and_others_stay(repo):
+    install.run(root=repo.root)
+    data = settings()
+    data["hooks"]["SessionStart"].insert(0, HERDR)
+    install.expand(SETTINGS).write_text(json.dumps(data))
+    source = repo.root / "harness/claude/settings.json"
+    owned = json.loads(source.read_text())
+    del owned["hooks"]["PreToolUse"]
+    source.write_text(json.dumps(owned))
+    assert install.run(root=repo.root)["changed"] == ["claude-settings"]
+    hooks = settings()["hooks"]
+    assert "PreToolUse" not in hooks and hooks["SessionStart"][0] == HERDR and len(harness_commands(settings())) == 2
+
+
+def test_dropping_the_settings_item_leaves_foreign_hooks(repo):
+    path = install.expand(SETTINGS)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"model": "opus", "hooks": {"SessionStart": [HERDR]}}))
+    install.run(root=repo.root)
+    manifest = repo.root / "install.toml"
+    manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "claude-settings"' not in b))
+    install.run(root=repo.root)
+    assert settings() == {"model": "opus", "hooks": {"SessionStart": [HERDR]}}
 
 
 def run_reminder(script: Path, home: Path, *args: str, stdin: str = "") -> str:

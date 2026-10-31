@@ -13,7 +13,7 @@ from coordinator.effort import ROOT, now
 HOME = Path.home()
 RECORD = ROOT / "tmp" / "install" / "record.json"
 METHODS = ("in-place", "launchagent", "json-keys", "file", "symlink")
-TRANSIENT = ("content", "owned", "drop")
+TRANSIENT = ("content", "owned", "drop", "merged", "strip")
 PLACEHOLDER = re.compile(r"{{\s*(\w+)\s*}}")
 
 
@@ -79,6 +79,8 @@ def manifest(root: Path) -> list[dict]:
             raise InstallError(f"{item['name']}: source {item['source']} is missing")
         if item["method"] != "in-place" and "destination" not in item:
             raise InstallError(f"{item['name']}: a {item['method']} item needs a destination")
+        if item.get("merge") and item["method"] != "json-keys":
+            raise InstallError(f"{item['name']}: merge applies only to json-keys")
         if item.get("reload") and item["reload"] not in names:
             raise InstallError(f"{item['name']}: reload names unknown item {item['reload']!r}")
     if len(set(names)) != len(names):
@@ -102,16 +104,23 @@ def plan(item: dict, prev: dict | None, root: Path) -> tuple[dict, str, bool]:
         changed = on_disk != entry["target"] or prev.get("target") != entry["target"] or prev.get("source_hash") != entry["source_hash"]
         return entry, "changed" if changed else "unchanged", on_disk != prev.get("target")
     if item["method"] == "json-keys":
-        owned = render_values(json.loads(source.read_text()), root)
-        entry.update(path=str(dest), keys=sorted(owned), hash=keys_digest(owned), owned=owned,
-                     drop=sorted(set(prev.get("keys", [])) - set(owned)) if prev else [])
+        source_data = render_values(json.loads(source.read_text()), root)
+        merge = set(item.get("merge", []))
+        whole = {k: v for k, v in source_data.items() if k not in merge}
+        merged = {k: hook_units(v) for k, v in source_data.items() if k in merge}
+        units = {k: [[e, h["command"]] for e, _, h in us] for k, us in merged.items()}
+        prev_units = (prev or {}).get("units", {})
+        entry.update(path=str(dest), keys=sorted(whole), units=units, hash=keys_digest({"keys": whole, "units": merged}), owned=whole, merged=merged,
+                     drop=sorted(set((prev or {}).get("keys", [])) - set(whole) - merge),
+                     strip={k: [list(u) for u in {tuple(u) for u in prev_units.get(k, []) + units.get(k, [])}] for k in set(prev_units) | set(units)})
         if prev is None:
             return entry, "installed", False
         current = read_json(dest)
-        # Drift is judged on the keys the last install wrote; whether to write is judged on the keys this one owns.
-        drifted = keys_digest({k: current[k] for k in prev["keys"] if k in current}) != prev["hash"]
-        live = keys_digest({k: current[k] for k in owned if k in current})
-        return entry, "changed" if live != entry["hash"] or prev["hash"] != entry["hash"] or entry["drop"] else "unchanged", drifted
+        # Drift is judged on what the last install wrote; whether to write is judged on what this one owns.
+        drifted = owned_digest(current, prev) != prev["hash"]
+        live = owned_digest(current, entry)
+        gone = any(u not in units.get(k, []) for k, us in prev_units.items() for u in us)
+        return entry, "changed" if live != entry["hash"] or prev["hash"] != entry["hash"] or entry["drop"] or gone else "unchanged", drifted
     content = render(source.read_text(), root).encode()
     entry.update(path=str(dest), hash=digest(content), content=content)
     if item["method"] == "launchagent":
@@ -147,6 +156,28 @@ def render_values(value, root: Path):
     return value
 
 
+def hook_units(hooks: dict) -> list:
+    # One unit per hook handler, as [event, matcher, handler]; the harness owns a handler by its command.
+    units = [[event, group.get("matcher"), handler] for event, groups in hooks.items() for group in groups for handler in group.get("hooks", [])]
+    return sorted(units, key=lambda u: (u[0], u[2].get("command", "")))
+
+
+def found_units(hooks: dict, ids: list) -> list:
+    found = []
+    for event, command in ids:
+        hit = next(([event, g.get("matcher"), h] for g in hooks.get(event, []) for h in g.get("hooks", []) if h.get("command") == command), [event, None, {"command": command, "missing": True}])
+        found.append(hit)
+    return sorted(found, key=lambda u: (u[0], u[2].get("command", "")))
+
+
+def owned_digest(current: dict, entry: dict) -> str:
+    # What of `current` the entry owns: its whole keys, and only its own handlers in a merged key.
+    if "units" not in entry:  # recorded before merged keys existed: every key was owned whole
+        return keys_digest({k: current[k] for k in entry["keys"] if k in current})
+    whole = {k: current[k] for k in entry["keys"] if k in current}
+    return keys_digest({"keys": whole, "units": {k: found_units(current.get(k) or {}, ids) for k, ids in entry["units"].items()}})
+
+
 def keys_digest(owned: dict) -> str:
     return digest(json.dumps(owned, sort_keys=True, separators=(",", ":")).encode())
 
@@ -155,10 +186,27 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
-def write_keys(path: Path, owned: dict, drop: list[str]) -> None:
+def write_keys(path: Path, owned: dict, drop: list[str], merged: dict | None = None, strip: dict | None = None) -> None:
     # Read at write time, so keys Claude Code or Sean changed since the plan are kept; the file holds settings, so it stays 600.
     data = {k: v for k, v in read_json(path).items() if k not in drop}
     data.update(owned)
+    for key in set(merged or {}) | set(strip or {}):
+        # In a merged key only the harness's own handlers move: earlier and current ones come out by command, current ones go back in.
+        out = {tuple(u) for u in (strip or {}).get(key, [])}
+        hooks = {}
+        for event, groups in (data.get(key) or {}).items():
+            if not any((event, h.get("command")) in out for g in groups for h in g.get("hooks", [])):
+                hooks[event] = groups
+                continue
+            kept = [{**g, "hooks": [h for h in g.get("hooks", []) if (event, h.get("command")) not in out]} for g in groups]
+            if kept := [g for g in kept if g["hooks"]]:
+                hooks[event] = kept
+        for event, matcher, handler in (merged or {}).get(key, []):
+            hooks.setdefault(event, []).append({**({"matcher": matcher} if matcher is not None else {}), "hooks": [handler]})
+        if hooks or data.get(key):
+            data[key] = hooks
+        if not hooks:
+            data.pop(key, None)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -179,7 +227,7 @@ def place(entry: dict) -> None:
         dest.symlink_to(entry["target"])
         return
     if entry["method"] == "json-keys":
-        return write_keys(dest, entry["owned"], entry["drop"])
+        return write_keys(dest, entry["owned"], entry["drop"], entry["merged"], entry["strip"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     if entry["method"] == "launchagent":
         plist = plistlib.loads(entry["content"])
@@ -198,11 +246,10 @@ def place(entry: dict) -> None:
 def uninstall(name: str, entry: dict, result: dict) -> None:
     if entry["method"] == "json-keys":
         path = Path(entry["path"])
-        current = read_json(path)
-        if keys_digest({k: current[k] for k in entry["keys"] if k in current}) != entry.get("hash"):
+        if owned_digest(read_json(path), entry) != entry.get("hash"):
             result["drift"].append(name)
         if path.is_file():
-            write_keys(path, {}, entry["keys"])
+            write_keys(path, {}, entry["keys"], strip=entry.get("units", {}))
         return
     if entry["method"] == "in-place":
         return
