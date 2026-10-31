@@ -6,8 +6,9 @@ description: "The code-quality bar and the upstream review skills that enforce i
 # Code quality
 
 The quality bar every change and review is held to, and the skills that check it. The
-review skills come from `mattpocock/skills` and are installed from there, never copied into
-this collection, so they keep their upstream names and update from upstream.
+review skills come from `mattpocock/skills`; copies live beside this one in the coordinator
+repo's `harness/skills` under their upstream names, with their origin in
+`harness/skills/UPSTREAM.md`.
 
 ## The bar
 
@@ -39,9 +40,10 @@ axis only, unless the repo's owner has chosen that setup.
 
 ## Install
 
-When any of these skills is not among this session's available skills, run this skill's
-`scripts/install` once. It installs them at user scope from `mattpocock/skills`, skips any
-already present, and prints `NOCHANGE` when there was nothing to do.
+The coordinator repo's Install Manifest installs these skills on every Landing, each as a
+`symlink` item linking `~/.claude/skills/<name>` to `harness/skills/<name>`. Never install
+them any other way, and never with `npx skills add`.
 
-A newly installed skill does not load until the agent restarts; until then read it from
-`~/.agents/skills/<name>/SKILL.md`, and tell the user to restart.
+When one is not among this session's available skills, read it from
+`harness/skills/<name>/SKILL.md` in the coordinator repo and tell the user to restart Claude
+Code. If it is not there either, say so.

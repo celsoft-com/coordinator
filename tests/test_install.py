@@ -329,7 +329,9 @@ def test_nothing_installed_from_harness_claude_uses_a_dash():
             assert "—" not in text and "–" not in text and "** - " not in text, path
 
 
-SKILLS = sorted(p.name for p in (ROOT / "harness/skills").iterdir())
+SKILLS = sorted(p.name for p in (ROOT / "harness/skills").iterdir() if p.is_dir())
+UPSTREAM = ["code-review", "codebase-design", "domain-modeling", "grilling", "improve-codebase-architecture", "teach"]
+SEANS = [n for n in SKILLS if n not in UPSTREAM]
 
 
 def test_every_skill_is_linked_from_claude_skills_to_the_repo(repo):
@@ -343,22 +345,22 @@ def test_every_skill_is_linked_from_claude_skills_to_the_repo(repo):
 def test_old_skill_copies_and_lock_entries_are_retired(repo):
     agents = install.expand("~/.agents/skills")
     claude = install.expand("~/.claude/skills")
-    for name in SKILLS:
+    for name in SEANS:
         (agents / f"seanodell-{name}").mkdir(parents=True)
         (agents / f"seanodell-{name}" / "SKILL.md").write_text("old")
     claude.mkdir(parents=True)
     (claude / "seanodell-herdr").symlink_to("../../.agents/skills/seanodell-herdr")
-    (agents / "grilling").mkdir()
+    (agents / "gh-axi").mkdir()
     lock = install.expand("~/.agents/.skill-lock.json")
-    entries = {f"seanodell-{n}": {"source": "seanodell/common-skills"} for n in SKILLS}
-    lock.write_text(json.dumps({"version": 3, "skills": {**entries, "grilling": {"source": "mattpocock/skills"}}, "dismissed": {}}))
+    entries = {f"seanodell-{n}": {"source": "seanodell/common-skills"} for n in SEANS}
+    lock.write_text(json.dumps({"version": 3, "skills": {**entries, "gh-axi": {"source": "kunchenguid/gh-axi"}}, "dismissed": {}}))
     lock.chmod(0o600)
     result = install.run(root=repo.root)
     assert f"{lock}#skills.seanodell-git-workflow" in result["retired"]
-    assert sorted(p.name for p in agents.iterdir()) == ["grilling"]
+    assert sorted(p.name for p in agents.iterdir()) == ["gh-axi"]
     assert not (claude / "seanodell-herdr").is_symlink()
     data = json.loads(lock.read_text())
-    assert data["skills"] == {"grilling": {"source": "mattpocock/skills"}} and data["version"] == 3
+    assert data["skills"] == {"gh-axi": {"source": "kunchenguid/gh-axi"}} and data["version"] == 3
     assert lock.stat().st_mode & 0o777 == 0o600
 
 
@@ -401,9 +403,11 @@ def test_dropping_a_skill_removes_only_its_link(repo):
 
 def test_skills_carry_no_old_names_no_reaper_and_no_dashes():
     text = "\n".join(p.read_text() for p in (ROOT / "harness/skills").rglob("*") if p.is_file())
+    # Upstream text keeps its own hyphens (grilling's "**Q1** - **title**" is an output format), so only Sean's skills are held to that.
+    seans = "\n".join(p.read_text() for n in SEANS for p in (ROOT / "harness/skills" / n).rglob("*") if p.is_file())
     import re
-    assert not re.search(r"seanodell-(" + "|".join(SKILLS) + r")(?![A-Za-z0-9_-])", text)
-    assert "\u2014" not in text and "\u2013" not in text and "** - " not in text
+    assert not re.search(r"seanodell-(" + "|".join(SEANS) + r")(?![A-Za-z0-9_-])", text)
+    assert "\u2014" not in text and "\u2013" not in text and "** - " not in seans
     assert not (ROOT / "harness/skills/herdr/scripts").exists()
     assert "harness/jobs/reaper/claude-reaper" in (ROOT / "harness/skills/herdr/SKILL.md").read_text()
 
@@ -421,3 +425,14 @@ def test_no_skill_installs_from_common_skills():
         if path.is_file():
             text = path.read_text()
             assert "common-skills" not in text and "skills:install" not in text, path
+
+
+def test_a_skill_replacing_its_own_destination_keeps_its_link(repo):
+    old = install.expand("~/.claude/skills/grilling")
+    old.parent.mkdir(parents=True)
+    old.symlink_to("../../.agents/skills/grilling")
+    first = install.run(root=repo.root)
+    assert str(old) in first["retired"]
+    assert Path(os.readlink(old)) == repo.root / "harness/skills/grilling"
+    second = install.run(root=repo.root)
+    assert "retired" not in second and old.is_symlink()
