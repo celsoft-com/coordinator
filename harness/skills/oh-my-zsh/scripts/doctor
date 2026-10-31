@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# doctor - report Oh My Zsh state and its prerequisites. Read-only.
+# doctor: report Oh My Zsh state and its prerequisites. Read-only.
 #
 # CLT is probed BEFORE git on purpose. /usr/bin/git is a stub that exists even when
 # the Command Line Tools are absent, and invoking it opens a GUI installer dialog
@@ -28,7 +28,7 @@ command -v zsh >/dev/null 2>&1 && echo "ZSH: $(zsh --version)" || echo "ZSH: MIS
 if [ "$clt_ok" -eq 1 ]; then
   command -v git >/dev/null 2>&1 && echo "GIT: $(git --version)" || echo "GIT: MISSING"
 else
-  echo "GIT: UNKNOWN - not probed, because calling the /usr/bin/git stub without the CLT opens a GUI dialog"
+  echo "GIT: UNKNOWN: not probed, because calling the /usr/bin/git stub without the CLT opens a GUI dialog"
 fi
 
 if [ -d "$OMZ" ] && [ -d "$OMZ/.git" ]; then

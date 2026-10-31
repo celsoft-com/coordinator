@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install - install mise from its official installer. Idempotent, no admin.
+# install: install mise from its official installer. Idempotent, no admin.
 #
 # NOT via Homebrew: brew would build it from source in some prefixes, and mise's own
 # installer drops a prebuilt binary straight into ~/.local/bin. No sudo either way.

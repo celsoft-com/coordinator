@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# configure - write the 10-homebrew shell fragment for the DETECTED prefix.
+# configure: write the 10-homebrew shell fragment for the DETECTED prefix.
 #
 # The prefix is never hardcoded. Hardcoding it is how a user-local ~/homebrew ends
 # up shadowing a standard install and breaking every shell.
@@ -22,7 +22,7 @@ if [ -z "$prefix" ]; then
   fi
 fi
 
-[ -n "$prefix" ] || { echo "FAIL: no Homebrew found - run scripts/install first" >&2; exit 1; }
+[ -n "$prefix" ] || { echo "FAIL: no Homebrew found; run scripts/install first" >&2; exit 1; }
 [ -x "$prefix/bin/brew" ] || { echo "FAIL: no brew at $prefix/bin/brew" >&2; exit 1; }
 
 printf '%s\n' \

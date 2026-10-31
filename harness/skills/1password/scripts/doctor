@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# doctor - can this machine read secrets? Read-only, prints no secrets.
+# doctor: can this machine read secrets? Read-only, prints no secrets.
 
 set -uo pipefail
 

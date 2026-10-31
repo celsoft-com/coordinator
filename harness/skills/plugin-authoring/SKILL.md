@@ -40,7 +40,7 @@ plugin whose `source` is `./`. One layout, both install paths, no conditionals.
 Use this when an org must push skills to everyone automatically **and** some of those people
 want the skills in other agents too.
 
-**What this is not for.** A managed-scope plugin *can* be updated - members pick up a new
+**What this is not for.** A managed-scope plugin *can* be updated: members pick up a new
 version through `/plugin` in Claude Code. Do not reach for this pattern because you believe
 managed delivery is frozen; it is not. (`claude plugin update` does refuse at managed scope,
 erroring *"not installed at scope user"*, which is easy to misread as a hard limit. `/plugin`
@@ -77,7 +77,7 @@ Rules:
 6. **No transition-era cleanup in the plugin.** Migration notes belong in a doc you can edit.
 
 **Changing an executable file in the plugin** makes the admin console flag the marketplace
-with *"Review it before members use it"*. That is advisory - it offers only a read-only
+with *"Review it before members use it"*. That is advisory: it offers only a read-only
 **View files**, there is no approve button, and nothing needs clearing.
 
 If the collection is in a **private** repo, order matters: install the public base layer
@@ -188,7 +188,7 @@ the procedure, and states only what changes. Restating the base procedure *is* f
 ---
 name: <topic>
 description: <Context>-specific <topic> rules. Read AFTER <base>:<skill>, which owns the
-  procedure - this only adds the deltas. <when to load>
+  procedure; this only adds the deltas. <when to load>
 paths:
   - "**/<Org>/**"
 ---

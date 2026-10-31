@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# stage - prepare the questions page for one topic.
+# stage: prepare the questions page for one topic.
 #
 # Usage: stage <out-dir>
 # Copies the renderer and, when missing, writes an empty questions.json to fill in.

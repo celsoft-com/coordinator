@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# configure - write the 30-mise activation fragment.
+# configure: write the 30-mise activation fragment.
 #
 # 30 is after 10-homebrew and 20-oh-my-zsh on purpose: mise's shims must sit on top
 # of whatever those put on PATH, not underneath.
@@ -17,7 +17,7 @@ if command -v mise >/dev/null 2>&1; then
 elif [ -x "$HOME/.local/bin/mise" ]; then
   bin="$HOME/.local/bin/mise"
 else
-  echo "FAIL: no mise found - run scripts/install first" >&2
+  echo "FAIL: no mise found; run scripts/install first" >&2
   exit 1
 fi
 

@@ -6,7 +6,7 @@ verified: 2026-10-31
 
 # Skill Maintenance
 
-> Scope: this skill owns an individual `SKILL.md` - its format, frontmatter, and lifecycle.
+> Scope: this skill owns an individual `SKILL.md`: its format, frontmatter, and lifecycle.
 > For the structure around it (collection layout, naming, bundled scripts, local
 > development, and the Claude Code plugin/marketplace variant), read **`plugin-authoring`**.
 

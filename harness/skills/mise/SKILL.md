@@ -1,6 +1,6 @@
 ---
 name: mise
-description: MUST READ before installing mise, or when a `mise` command fails because it is not found or not activated. Installs mise from its official installer (NOT Homebrew) and activates it through a `shell-config` fragment. Setup only. For using mise in a project - mise.toml, tasks, .venv, driving tasks from Claude - read `mise-usage` instead.
+description: MUST READ before installing mise, or when a `mise` command fails because it is not found or not activated. Installs mise from its official installer (NOT Homebrew) and activates it through a `shell-config` fragment. Setup only. For using mise in a project (mise.toml, tasks, .venv, driving tasks from Claude), read `mise-usage` instead.
 ---
 
 # mise (setup)

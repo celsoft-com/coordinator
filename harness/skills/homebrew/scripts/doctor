@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# doctor - report the real Homebrew state. Read-only, no side effects.
+# doctor: report the real Homebrew state. Read-only, no side effects.
 #
 # Prints one KEY: VALUE line per fact so the caller can branch without parsing prose.
 

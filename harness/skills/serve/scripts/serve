@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# serve - start, list, and stop throwaway local HTTP servers.
+# serve: start, list, and stop throwaway local HTTP servers.
 #
 # One python3 process per server, detached, with live reload, an idle timeout,
 # and a request log. State lives in one JSON file per server so `list` and

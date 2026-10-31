@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install - install Homebrew at the standard prefix via the official installer.
+# install: install Homebrew at the standard prefix via the official installer.
 #
 # The standard prefix is the only supported one: it is where bottles (pre-built
 # binaries) work. A non-default prefix means every CLI formula compiles from source,
@@ -8,7 +8,7 @@
 # every shell. So this installs where Homebrew expects, or it refuses and escalates.
 #
 # Creating the standard prefix needs admin. Without it, this is not a thing to work
-# around - it is a thing to escalate.
+# around: it is a thing to escalate.
 
 set -euo pipefail
 
@@ -32,7 +32,7 @@ done
 if ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
   cat >&2 <<'MSG'
 FAIL: the Xcode Command Line Tools are missing, and Homebrew needs them.
-      Read the xcode-clt skill - it owns the CLT and knows whether to
+      Read the xcode-clt skill: it owns the CLT and knows whether to
       install them or escalate. Re-run this afterwards.
 MSG
   exit 1

@@ -74,7 +74,7 @@ in place from the skill directory.
 ## The one protected-path write
 
 `bootstrap` appends the loader block to `~/.zshrc`. That is a **protected path:** it runs
-code on every shell start - so it goes through the normal approval prompt. Say what the
+code on every shell start, so it goes through the normal approval prompt. Say what the
 block is before running it so the prompt is expected.
 
 It happens **once**. Every later skill writes only to `~/.config/zsh/rc.d/`, which is not

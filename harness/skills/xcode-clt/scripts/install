@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# install - install the Command Line Tools headlessly. Needs admin.
+# install: install the Command Line Tools headlessly. Needs admin.
 #
 # The preferred path is the interactive `xcode-select --install` GUI dialog, which
 # handles its own authentication. This script is the automation fallback for when
@@ -30,7 +30,7 @@ MSG
   exit 2
 fi
 
-# This exact path is required - softwareupdate probes for this literal filename to
+# This exact path is required: softwareupdate probes for this literal filename to
 # offer the on-demand CLT package. A different path silently disables the mechanism,
 # so it must NOT be user-scoped.
 SENTINEL=/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress

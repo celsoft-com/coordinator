@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# doctor - report Xcode Command Line Tools state. Read-only.
+# doctor: report Xcode Command Line Tools state. Read-only.
 #
 # Keys on whether the tools actually RESOLVE, not on which package provided them:
 # a full Xcode.app satisfies them just as well as the standalone CLT.
@@ -9,7 +9,7 @@ set -uo pipefail
 
 echo "OS: $(uname -s)"
 if [ "$(uname -s)" != "Darwin" ]; then
-  echo "STATE: N/A - macOS only"
+  echo "STATE: N/A (macOS only)"
   exit 0
 fi
 

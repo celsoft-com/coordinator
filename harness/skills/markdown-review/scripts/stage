@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# stage - prepare the renderer page and document.json for one markdown file.
+# stage: prepare the renderer page and document.json for one markdown file.
 #
 # Usage: stage <markdown-file> <out-dir>
 # Prints the three paths to publish, one per line.

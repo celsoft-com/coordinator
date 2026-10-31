@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# doctor - report mise install and activation state. Read-only.
+# doctor: report mise install and activation state. Read-only.
 
 set -uo pipefail
 
