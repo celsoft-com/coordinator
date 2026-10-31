@@ -35,7 +35,7 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(throttle, "HOOKS", tmp_path / "hooks")
     monkeypatch.setattr(throttle, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(throttle, "ROOT", tmp_path)
-    monkeypatch.setattr(throttle, "daemon", lambda: False)
+    monkeypatch.setattr(throttle, "launch_agent", lambda: False)
     (tmp_path / "hooks").mkdir()
     (tmp_path / "hooks" / "s-ow.role").write_text("overwatch\n")
     (tmp_path / "efforts" / "conv").mkdir(parents=True)

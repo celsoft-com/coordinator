@@ -176,7 +176,7 @@ def prune(today: str) -> None:
 def record(interval: float = INTERVAL_SECONDS) -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     lock = (STATE / "pid").open("a+")
-    # Wait rather than exit, so the boot LaunchDaemon takes over the moment a hand-started copy stops.
+    # Wait rather than exit, so the LaunchAgent takes over the moment a hand-started copy stops.
     fcntl.flock(lock, fcntl.LOCK_EX)
     lock.seek(0)
     lock.truncate()
@@ -196,8 +196,9 @@ def record(interval: float = INTERVAL_SECONDS) -> None:
 LABEL = "com.seanodell.coordinator-throttle"
 
 
-def daemon() -> bool:
-    return subprocess.run(["launchctl", "print", f"system/{LABEL}"], capture_output=True).returncode == 0
+def launch_agent() -> bool:
+    uid = os.getuid()
+    return any(subprocess.run(["launchctl", "print", f"{domain}/{uid}/{LABEL}"], capture_output=True).returncode == 0 for domain in ("gui", "user"))
 
 
 def running() -> int | None:
@@ -215,9 +216,9 @@ def running() -> int | None:
 
 def start() -> dict:
     if pid := running():
-        return {"throttle": "running", "pid": pid, "daemon": daemon()}
-    if daemon():
-        return {"throttle": "starting", "daemon": True, "note": "the LaunchDaemon restarts it on its own"}
+        return {"throttle": "running", "pid": pid, "launch_agent": launch_agent()}
+    if launch_agent():
+        return {"throttle": "starting", "launch_agent": True, "note": "the LaunchAgent restarts it on its own"}
     STATE.mkdir(parents=True, exist_ok=True)
     log = (STATE / "stderr.log").open("a")
     proc = subprocess.Popen([sys.executable, "-m", "coordinator.throttle", "record"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -234,7 +235,7 @@ def stop() -> dict:
     if not pid:
         return {"throttle": "not running"}
     os.kill(pid, 15)
-    note = {"note": "the LaunchDaemon starts a new one within 30 seconds"} if daemon() else {}
+    note = {"note": "the LaunchAgent starts a new one within 30 seconds"} if launch_agent() else {}
     return {"throttle": "stopped", "pid": pid, **note}
 
 
@@ -254,7 +255,7 @@ def status() -> dict:
     days = sorted(p.stem for p in HISTORY.glob("*.jsonl")) if HISTORY.is_dir() else []
     last = samples(days[-1])[-1:] if days else []
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(last[0]["at"])).total_seconds() if last else None
-    return {"running": bool(pid), "pid": pid, "daemon": daemon(), "days": days, "last_sample": last[0]["at"] if last else None,
+    return {"running": bool(pid), "pid": pid, "launch_agent": launch_agent(), "days": days, "last_sample": last[0]["at"] if last else None,
             **({"last_sample_age_s": int(age)} if age is not None else {})}
 
 
