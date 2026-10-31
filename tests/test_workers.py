@@ -83,7 +83,7 @@ def test_a_worker_in_a_linked_worktree_reaches_its_card_in_the_main_checkout(tmp
     work.dir.mkdir(parents=True)
     work.write_json("roster.json", {})
     work.enlist("sc-p2", pane_id="w9:p1", cwd="/w", role="maintenance")
-    monkeypatch.setattr(cli, "main_checkout", lambda path: str(main))
+    monkeypatch.setattr(cli, "main_tmp", lambda: main / "tmp")
     monkeypatch.setenv("HERDR_PANE_ID", "w9:p1")
     cli.cmd_doing(argparse.Namespace(text="Tests passing, ready"))
     assert json.loads(capsys.readouterr().out)["agent"] == "sc-p2"

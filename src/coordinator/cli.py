@@ -861,13 +861,18 @@ def cmd_throttle(args):
     out(result)
 
 
+def main_tmp() -> Path | None:
+    # The main checkout's tmp/ when this code runs from a linked worktree, else None.
+    main = Path(main_checkout(str(ROOT)))
+    return main / "tmp" if main != ROOT else None
+
+
 def cmd_doing(args):
     # An agent's own short status, the second half of its chip on the Web Page; found by the pane it runs in.
     # coord run in a linked worktree keeps state in that worktree's tmp/, so the Rosters live in the main checkout's.
     pane = os.environ.get("HERDR_PANE_ID")
     candidates = [Effort(slug) for slug in Effort.all()] + [Effort.maintenance(slug) for slug in Effort.maintenance_all()] + [Effort.overwatch()]
-    if (main := Path(main_checkout(str(ROOT)))) != ROOT:
-        tmp = main / "tmp"
+    if tmp := main_tmp():
         candidates += [Effort(d.name, d) for kind in ("efforts", "maintenance") if (tmp / kind).is_dir() for d in sorted((tmp / kind).iterdir()) if d.is_dir()]
         candidates += [Effort("overwatch", tmp / "overwatch")] if (tmp / "overwatch").is_dir() else []
     for effort in candidates:
