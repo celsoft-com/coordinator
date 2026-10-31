@@ -61,8 +61,8 @@ caller's shell and cannot outlive the pull.
    at `homebrew`.
 
 2. **Add the account** with this skill's `scripts/signin`. It prompts for everything and
-   defaults the email and sign-in address from the `gh-org.*` tables `github`
-   populates, so it is usually two Enters:
+   remembers the email and sign-in address in `git config --global op.email` and
+   `op.address`, so a re-run is usually two Enters:
 
    ```bash
    scripts/signin
@@ -91,16 +91,13 @@ scripts/secrets-pull            # first fill
 scripts/secrets-pull --force    # overwrite an existing .env.secrets
 ```
 
-`scripts/install` puts a **`secrets-pull` shim** on `PATH`, so from inside any repo the
+The coordinator repo's Install Manifest links **`secrets-pull`** into `~/.local/bin` (a
+`symlink` item pointing at this skill's `scripts/secrets-pull`), so from inside any repo the
 command is just:
 
 ```bash
 secrets-pull
 ```
-
-The shim locates the installed skill at run time rather than being a copy or a symlink:
-a symlink breaks when the skill is reinstalled or installed for another agent, and a copy
-silently goes stale.
 
 **Do not wrap this in a mise task.** mise gives a task no TTY, even with `raw=true`, so
 `op` cannot prompt for the password and the pull fails on any expired session. Run
@@ -139,8 +136,10 @@ printf '%s' "$token" | scripts/secret-set my-token --vault Employee   # from a p
 scripts/secret-set my-token --vault Employee                          # hidden prompt
 ```
 
-The value arrives on stdin and rides to `op` in a JSON template on **stdin**, never on the
-command line. It **refuses to overwrite** an existing item, because updating one would
+It signs in as you the same way `secrets-pull` does: a live session is reused, otherwise
+`op` prompts once for this call. A piped value leaves no terminal for that prompt, so piping
+needs a live session (`eval $(op signin)` first). The value arrives on stdin and rides to `op` in a JSON
+template on **stdin**, never on the command line. It **refuses to overwrite** an existing item, because updating one would
 force the value onto `op`'s argv; delete it in 1Password first.
 
 Afterwards add the reference to `secrets.tmpl` and commit that, so the repo declares what

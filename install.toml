@@ -84,6 +84,14 @@ source = "harness/claude/CLAUDE.md"
 destination = "~/.claude/CLAUDE.md"
 note = "Sean's global Claude instructions; edit them here, never in ~/.claude."
 
+[[item]]
+name = "bin-secrets-pull"
+method = "symlink"
+source = "harness/skills/1password/scripts/secrets-pull"
+destination = "~/.local/bin/secrets-pull"
+replaces = ["~/.local/bin/secrets-pull"]
+note = "The 1password skill's secrets-pull on PATH; replaces the old self-healing shim copy."
+
 # Skills, adopted from common-skills without the seanodell- prefix.
 
 [[item]]

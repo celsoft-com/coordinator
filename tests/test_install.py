@@ -444,3 +444,21 @@ def test_the_chezmoi_skill_is_gone_and_nothing_hands_it_work():
     assert all(item["name"] != "skill-chezmoi" for item in install.manifest(ROOT))
     for name in ("shell-config", "homebrew"):
         assert "`chezmoi`" not in (ROOT / "harness/skills" / name / "SKILL.md").read_text()
+
+
+def test_secrets_pull_on_path_is_a_link_to_the_skill_and_replaces_the_shim(repo):
+    shim = install.expand("~/.local/bin/secrets-pull")
+    shim.parent.mkdir(parents=True)
+    shim.write_text("#!/usr/bin/env bash\n# old shim\n")
+    result = install.run(root=repo.root)
+    assert str(shim) in result["retired"]
+    assert Path(os.readlink(shim)) == repo.root / "harness/skills/1password/scripts/secrets-pull"
+    assert "retired" not in install.run(root=repo.root)
+
+
+def test_1password_scripts_need_no_shim_service_account_or_org():
+    scripts = ROOT / "harness/skills/1password/scripts"
+    assert not (scripts / "secrets-pull-shim").exists()
+    text = "\n".join(p.read_text() for p in scripts.iterdir())
+    for gone in ("_heal_shim", "install_shim", "OP_SERVICE_ACCOUNT_TOKEN", "token-set", "OP_DEV_VAULT", "widgetco"):
+        assert gone not in text, gone
