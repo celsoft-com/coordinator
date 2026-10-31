@@ -74,6 +74,8 @@ The Throttle guards the Mac's memory in code; your part is judgment at the Soft 
 
 You never edit files. A Maintainer does, in a worktree, and you land its work.
 
+**Skills and config go to the Harness Agent** (Plan self-contained, piece p7): anything under `harness/` or `install.toml` (a skill, a hook, the global CLAUDE.md, a LaunchAgent, a manifest item). `harness start <slug> "<what to add or change>"` starts one in its own worktree (one at a time) with its Task; `harness audit` starts one on a full audit report by `roles/harness-audit.md`. Its work shows on the Harness page (its chip, Status Report, Hold, Decisions, and Activity), and Sean's answers there go straight to it. When it reports "ready to land", check its commits and `--harness land harness-<slug>`, which tests, fast-forwards, installs, and closes it; close an audit with `harness close harness-<slug>`, which keeps its findings on the Harness page. Code under `src/` still goes to the Maintainer.
+
 **New kinds of agent, Web Page first.** Sean's standing rule (Plan self-contained, piece p0): Before any new kind of agent is built, it gets a place on the Web Page with all the normal status: its Herdr state, the two-part chip, Status Report, Hold, Decisions, and Activity, so Sean sees progress before work starts. When a change introduces a new kind of agent, your brief to the Maintainer must ask for its Web Page place first, and before you `land` it, check that the change includes that place (a sidebar entry or page for the agent, its chip, and its Status Report, Hold, Decisions, and Activity); send it back if not.
 
 1. **Maintainer.** `maintainer` starts it (worktree, brief sent) if it is not running.

@@ -10,7 +10,13 @@ REMINDERS = {
     "overwatch": "Overwatch: run coordinators and evolve this system through the maintainer agent only; land (it tells coordinators what changed); replies in a few short lines.",
     "coordinator": "Coordinator: drive agents only through `mise run coord`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
     "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through `plan ask`; hand off only once Sean approves.",
+    "harness": "Harness Agent: edit only harness/, install.toml, and their tests and docs; everything lives in this repo and installs by the manifest; never push or install for real.",
 }
+# The Harness Agent changes skills and config only: these, relative to its checkout, are all it may edit.
+HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/test_reaper.py", "tests/data",
+                 "CLAUDE.md", "GLOSSARY.md", "roles/harness.md", "roles/harness-audit.md", "tmp/harness-audit.md")
+# What would install for real, publish, or reach outside this repo for config.
+HARNESS_BASH = re.compile(r"\bgit\s+push\b|\blaunchctl\b|\bcoord\s+--\s+install\b(?!.*--check)|\bnpx\s+(-y\s+)?skills\b|\bchezmoi\b")
 # A Planner researches across Sean's repos but changes nothing, so its shell is limited to commands that only read.
 READ_ONLY = re.compile(r"^(ls|cat|head|tail|wc|grep|rg|find|tree|file|stat|git\s+(-C\s+\S+\s+)?(log|show|diff|status|blame|branch|ls-files|rev-parse|grep))\b")
 # A Planner may author mockups beside its Plan, but never touch the files the system keeps there.
@@ -23,6 +29,9 @@ WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s
 
 
 def role(event: dict) -> str:
+    # A Harness Agent runs in a linked worktree, where the role hook writes nothing; its own settings set this instead.
+    if os.environ.get("COORD_ROLE") == "harness":
+        return "harness"
     path = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.role"
     return path.read_text().strip() if path.exists() else "dev"
 
@@ -57,6 +66,17 @@ def guard_planner(event: dict) -> None:
             deny(f"A Planner's skills are the design ones: {', '.join(sorted(DESIGN_SKILLS))}.")
 
 
+def guard_harness(event: dict) -> None:
+    tool, args = event.get("tool_name", ""), event.get("tool_input", {})
+    if tool == "Bash":
+        if HARNESS_BASH.search(args.get("command", "")):
+            deny("The Harness Agent never pushes, installs for real (`coord -- install --check` only), or runs launchctl, npx skills, or chezmoi; the Overwatcher lands and installs.")
+    elif tool in ("Edit", "Write", "NotebookEdit"):
+        path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
+        if not any(path == ROOT / p or path.is_relative_to(ROOT / p) for p in HARNESS_PATHS):
+            deny(f"The Harness Agent edits only {', '.join(HARNESS_PATHS)} in its checkout; code changes belong to the Maintainer.")
+
+
 def deny(reason: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
     sys.exit(0)
@@ -65,6 +85,8 @@ def deny(reason: str) -> None:
 def guard(event: dict, who: str) -> None:
     if who == "planner":
         return guard_planner(event)
+    if who == "harness":
+        return guard_harness(event)
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()

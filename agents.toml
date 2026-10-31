@@ -35,3 +35,7 @@ remote_control = false
 [maintenance]
 model = "opus"
 remote_control = false
+
+[harness]
+model = "opus"
+remote_control = false

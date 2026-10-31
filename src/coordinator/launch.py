@@ -19,7 +19,7 @@ def table() -> dict[str, dict]:
 
 def role_of(member: dict) -> str:
     role = member.get("role") or "dev"
-    return {"dev": "repo", "maintainer": "maintainer", "maintenance": "maintenance", "quality": "quality"}.get(role, "review")
+    return {"dev": "repo", "maintainer": "maintainer", "maintenance": "maintenance", "quality": "quality", "harness": "harness"}.get(role, "review")
 
 
 def expected(role: str, slug: str | None = None) -> dict:

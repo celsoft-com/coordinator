@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, contract, gate, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, contract, gate, harness, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -503,6 +503,40 @@ def cmd_rotate(args):
     out({"rotated": args.agent, "old_session": session(old), "new_session": session(new), "handoff": str(path)})
 
 
+def live_harness() -> list[str]:
+    return [name for name, m in Effort.harness().roster.items() if m.get("role") == "harness" and herdr.agent_by_pane(m.get("pane_id", ""))]
+
+
+def start_harness(slug: str, task: str) -> None:
+    # One Harness Agent at a time, in its own worktree of this repo; the Overwatcher lands its work like a Maintenance Agent's.
+    if busy := live_harness():
+        raise SystemExit(f"a Harness Agent is already running ({', '.join(busy)}); land or close it first")
+    name = f"harness-{slug}"
+    cmd_spawn(argparse.Namespace(effort=HARNESS_TOKEN, repo=str(ROOT), worktree=f"harness/{slug}", base=None, role="harness", for_agent=None,
+                                 name=name, kind="claude", brief=harness.BRIEF))
+    effort = Effort.harness()
+    effort.update_member(name, focus=task[:120])
+    effort.log("harness-task", agent=name, task=task)
+    herdr.prompt(name, harness.kickoff(task))
+
+
+def cmd_harness_start(args):
+    start_harness(harness.slug_for(args.slug), " ".join(args.task))
+
+
+def cmd_harness_audit(args):
+    start_harness(harness.audit_slug(), harness.audit_task())
+
+
+def cmd_harness_close(args):
+    # For work that is not landed, such as an audit: keep any audit findings on the Harness page, then retire the agent.
+    effort = Effort.harness()
+    if args.agent not in effort.roster:
+        raise SystemExit(f"{args.agent} is not on the Harness page's Roster")
+    kept = harness.save_audit(effort.roster[args.agent]["cwd"])
+    out({"agent": args.agent, **({"audit": str(kept)} if kept else {}), "retired": retire(effort, args.agent)})
+
+
 def live_workers() -> list[str]:
     # Maintenance Agents across every Maintenance Effort that still have Claude running.
     return [f"{slug}/{name}" for slug in Effort.maintenance_all() for name, m in Effort.maintenance(slug).roster.items()
@@ -628,7 +662,7 @@ def cmd_land(args):
     if message := system.planner_rollout(result["changed"], result["commits"]):
         result["planners"] = {slug: agents.send(plans.session(slug)["pane_id"], plans.FROM_OW + message) for slug in plans.all_slugs() if planner_live(slug)}
     effort.log("landed", agent=args.agent, **result)
-    if effort.roster.get(args.agent, {}).get("role") == "maintenance":
+    if effort.roster.get(args.agent, {}).get("role") in ("maintenance", "harness"):
         result["retired"] = retire(effort, args.agent)
     out(result)
 
@@ -649,7 +683,7 @@ def cmd_install(args):
 
 
 def retire(effort: Effort, name: str) -> dict:
-    # A Maintenance Agent's work is on main now, so it closes: Claude exits, then its worktree and workspace go.
+    # A Maintenance or Harness Agent's work is on main now, so it closes: Claude exits, then its worktree and workspace go.
     member = effort.roster[name]
     done = {}
     try:
@@ -871,10 +905,10 @@ def cmd_doing(args):
     # An agent's own short status, the second half of its chip on the Web Page; found by the pane it runs in.
     # coord run in a linked worktree keeps state in that worktree's tmp/, so the Rosters live in the main checkout's.
     pane = os.environ.get("HERDR_PANE_ID")
-    candidates = [Effort(slug) for slug in Effort.all()] + [Effort.maintenance(slug) for slug in Effort.maintenance_all()] + [Effort.overwatch()]
+    candidates = [Effort(slug) for slug in Effort.all()] + [Effort.maintenance(slug) for slug in Effort.maintenance_all()] + [Effort.overwatch(), Effort.harness()]
     if tmp := main_tmp():
         candidates += [Effort(d.name, d) for kind in ("efforts", "maintenance") if (tmp / kind).is_dir() for d in sorted((tmp / kind).iterdir()) if d.is_dir()]
-        candidates += [Effort("overwatch", tmp / "overwatch")] if (tmp / "overwatch").is_dir() else []
+        candidates += [Effort(name, tmp / name) for name in ("overwatch", "harness") if (tmp / name).is_dir()]
     for effort in candidates:
         for name, member in effort.roster.items():
             if pane and member.get("pane_id") == pane:
@@ -1162,6 +1196,18 @@ def main():
     q = qsub.add_parser("post", help="read the Quality Agent's tmp/quality-review.json and post every recommendation as a Decision, by rating")
     q.set_defaults(fn=cmd_quality_post)
     q.add_argument("agent", help="the Repo Agent who would do accepted refactors")
+
+    s = add("harness", None, "Overwatcher: the Harness Agent, which changes or audits skills and config (harness/, install.toml); its work shows on the Harness page")
+    hsub = s.add_subparsers(required=True)
+    h = hsub.add_parser("start", help="start a Harness Agent in its own worktree with a task; land it with `--harness land harness-<slug>`")
+    h.set_defaults(fn=cmd_harness_start)
+    h.add_argument("slug", help="a few words naming the task; the agent is harness-<slug> on branch harness/<slug>")
+    h.add_argument("task", nargs="+", help="what to add or change")
+    h = hsub.add_parser("audit", help="start a Harness Agent on a full audit report of harness/ and install.toml, by roles/harness-audit.md")
+    h.set_defaults(fn=cmd_harness_audit)
+    h = hsub.add_parser("close", help="close a Harness Agent whose work is not landed, such as an audit; its findings are kept on the Harness page")
+    h.set_defaults(fn=cmd_harness_close)
+    h.add_argument("agent")
 
     s = add("issue", None, "Follow-Ups: side findings about a repo, unrelated to the Effort's goal, kept for later; never filed on GitHub")
     isub = s.add_subparsers(required=True)

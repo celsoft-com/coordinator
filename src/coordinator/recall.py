@@ -35,7 +35,11 @@ def settings_file(effort: Effort, name: str, role: str) -> Path:
     if role == "maintainer":
         # Its Maintenance Efforts' Status Reports are checked whenever it stops, as a Coordinator's are.
         hooks["Stop"] = [{"hooks": [{"type": "command", "command": f"{json.dumps(str(python))} -m coordinator.hook --role maintainer"}]}]
-    path.write_text(json.dumps({"autoMemoryEnabled": False, "hooks": hooks}, indent=2) + "\n")
+    settings = {"autoMemoryEnabled": False, "hooks": hooks}
+    if role == "harness":
+        # A worktree Session gets no role file, so the Guard knows a Harness Agent by this, which survives a resume.
+        settings["env"] = {"COORD_ROLE": "harness"}
+    path.write_text(json.dumps(settings, indent=2) + "\n")
     return path
 
 

@@ -33,6 +33,11 @@ A fresh worker the Maintainer starts for one change or Plan piece of the coordin
 _Code_: role `maintenance` on a Maintenance Effort's Roster; `coord --maintenance <slug> spawn ... --role maintenance`; brief `roles/maintenance.md`; `cli.retire`
 _Avoid_: worker agent, maintainer helper
 
+**Harness Agent**:
+A fresh worker the Overwatcher starts, one at a time in its own worktree, to add or change skills and config (everything under `harness/` and `install.toml`) or to write a full audit report; its work shows on the Harness page and closes once landed.
+_Code_: role `harness`; `coord harness start|audit|close`, `coord --harness land`; brief `roles/harness.md`, checks `roles/harness-audit.md`; `harness.py`; the Harness page (`Effort.harness()`, `tmp/harness/`)
+_Avoid_: config agent, skills agent
+
 **Repo Agent**:
 An agent on an Effort's Roster that does the Effort's work in one repo checkout or worktree.
 _Code_: Roster member with role `dev`; `coord spawn`, `coord attach`

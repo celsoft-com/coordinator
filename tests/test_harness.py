@@ -1,4 +1,6 @@
 import argparse
+import json
+from pathlib import Path
 
 import pytest
 
@@ -66,3 +68,89 @@ def test_seans_answer_goes_straight_to_the_running_harness_agent(page, monkeypat
     assert sent == [("w5:p1", sent[0][1])] and sent[0][1].startswith("WEB>HARNESS: q1: Adopt it")
     assert [m["text"] for m in work.pending["q1"]["thread"]] == ["Adopt", "Adopt it"]
     assert not Effort("harness").pending
+
+
+from coordinator import harness, launch, recall  # noqa: E402
+from coordinator.effort import ROOT  # noqa: E402
+from test_plans import load_guard  # noqa: E402
+from test_workers import mac  # noqa: E402,F401
+
+
+def test_the_harness_agent_is_a_role_in_the_agent_table():
+    assert launch.expected("harness") == {"role": "harness", "model": "opus", "remote_control": None}
+    assert launch.role_of({"role": "harness"}) == "harness"
+
+
+def test_its_settings_mark_it_for_the_guard_even_after_a_resume(dirs):  # noqa: F811
+    path = recall.settings_file(Effort.harness(), "harness-skills", "harness")
+    assert json.loads(path.read_text())["env"] == {"COORD_ROLE": "harness"}
+    assert "env" not in json.loads(recall.settings_file(Effort.harness(), "other", "maintenance").read_text())
+
+
+def test_the_overwatcher_starts_one_harness_agent_at_a_time_with_its_task(mac, monkeypatch, capsys):  # noqa: F811
+    cli.cmd_harness_start(argparse.Namespace(slug="Add Serve", task=["add", "the", "serve", "skill"]))
+    work = Effort.harness()
+    member = work.roster["harness-add-serve"]
+    assert mac["started"] == [("harness-add-serve", "harness")] and member["role"] == "harness" and member["mode"] == "worktree:harness/add-serve"
+    assert member["brief"] == "roles/harness.md" and "Harness Agent" in mac["prompts"][0]
+    assert mac["prompts"][1].startswith("Your Task from the Overwatcher: add the serve skill") and f"mise -C {ROOT} run coord --" in mac["prompts"][1]
+    with pytest.raises(SystemExit, match="already running \\(harness-add-serve\\)"):
+        cli.cmd_harness_audit(argparse.Namespace())
+
+
+def test_an_audit_reuses_the_audit_checks_and_its_findings_are_kept_on_close(mac, tmp_path, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setattr(harness, "audit_slug", lambda now=None: "audit-20261031-1500")
+    cli.cmd_harness_audit(argparse.Namespace())
+    assert "roles/harness-audit.md" in mac["prompts"][1] and "tmp/harness-audit.md" in mac["prompts"][1]
+    work = Effort.harness()
+    worktree = Path(work.roster["harness-audit-20261031-1500"]["cwd"])
+    (worktree / "tmp").mkdir(parents=True)
+    (worktree / "tmp" / "harness-audit.md").write_text("# Harness audit\nfindings\n")
+    monkeypatch.setattr(agents, "end", lambda name, pane: mac["live"].discard(pane))
+    capsys.readouterr()
+    cli.cmd_harness_close(argparse.Namespace(agent="harness-audit-20261031-1500"))
+    result = json.loads(capsys.readouterr().out)
+    assert harness.latest_audit().read_text() == "# Harness audit\nfindings\n" and result["audit"] == str(harness.latest_audit())
+    assert result["retired"]["exited"] and not work.roster and ("worktree", "remove", "--workspace", "w9", "--force") in mac["calls"]
+
+
+def test_landing_a_harness_agent_retires_it(mac, monkeypatch, capsys):  # noqa: F811
+    cli.cmd_harness_start(argparse.Namespace(slug="x", task=["t"]))
+    monkeypatch.setattr(system, "land", lambda cwd: {"changed": [], "commits": []})
+    monkeypatch.setattr(agents, "end", lambda name, pane: mac["live"].discard(pane))
+    capsys.readouterr()
+    cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
+    assert json.loads(capsys.readouterr().out)["retired"]["exited"] and not Effort.harness().roster
+
+
+def verdict(guard, capsys, tool, **tool_input):
+    try:
+        guard.guard({"session_id": "s1", "tool_name": tool, "tool_input": tool_input}, guard.role({"session_id": "s1"}))
+    except SystemExit:
+        pass
+    return "deny" if capsys.readouterr().out else "allow"
+
+
+def test_the_guard_lets_the_harness_agent_edit_only_harness_files(tmp_path, monkeypatch, capsys):
+    guard = load_guard(monkeypatch, tmp_path)
+    assert guard.role({"session_id": "s1"}) == "dev"
+    monkeypatch.setenv("COORD_ROLE", "harness")
+    assert guard.role({"session_id": "s1"}) == "harness"
+    for path in ("harness/skills/serve/SKILL.md", "install.toml", "tests/test_install.py", "tests/test_skills.py", "CLAUDE.md", "roles/harness.md", "tmp/harness-audit.md"):
+        assert verdict(guard, capsys, "Write", file_path=str(tmp_path / path)) == "allow", path
+    for path in ("src/coordinator/install.py", "tests/test_core.py", ".claude/hooks/guard.py", "roles/maintainer.md", "../elsewhere/harness/x"):
+        assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / path)) == "deny", path
+    for cmd in ("mise run test", "git commit -m x", "mise run coord -- install --check", "mise -C /r run coord -- --harness report set --state working"):
+        assert verdict(guard, capsys, "Bash", command=cmd) == "allow", cmd
+    for cmd in ("git push", "mise run coord -- install", "launchctl list", "npx -y skills add x", "chezmoi apply"):
+        assert verdict(guard, capsys, "Bash", command=cmd) == "deny", cmd
+
+
+def test_the_briefs_carry_the_effort_rules_and_no_dashes():
+    brief = (ROOT / "roles/harness.md").read_text()
+    for rule in ("Install Manifest", "common-skills", "Dotfiles hold tools only", "own hook entries", "Never install for real", "roles/harness-audit.md"):
+        assert rule in brief, rule
+    audit = (ROOT / "roles/harness-audit.md").read_text()
+    assert "Outside dependencies" in audit and "Manifest gaps" in audit and "tmp/harness-audit.md" in audit
+    for text in (brief, audit):
+        assert "—" not in text and "–" not in text

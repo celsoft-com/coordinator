@@ -14,12 +14,12 @@ def flag(args, name):
 
 def test_table_has_a_row_per_role_and_builds_args():
     rows = launch.table()
-    assert set(rows) == {"overwatch", "coordinator", "planner", "maintainer", "maintenance", "repo", "review", "quality"}
+    assert set(rows) == {"overwatch", "coordinator", "planner", "maintainer", "maintenance", "repo", "review", "quality", "harness"}
     assert all(r["model"] == "opus" for r in rows.values())
     assert launch.claude_args("coordinator", "conv") == ["--model", "opus", "--remote-control", "coord-conv", "-n", "coord-conv"]
     assert launch.claude_args("planner", "reaper", resume="s1") == ["--model", "opus", "--remote-control", "planner-reaper", "-n", "planner-reaper", "--resume", "s1"]
     assert launch.claude_args("overwatch")[2:4] == ["--remote-control", "overwatch"]
-    for role in ("maintainer", "maintenance", "repo", "review", "quality"):
+    for role in ("maintainer", "maintenance", "repo", "review", "quality", "harness"):
         assert launch.claude_args(role) == ["--model", "opus"]
     assert [launch.role_of({"role": r}) for r in (None, "dev", "maintainer", "quality", "security", "code-quality")] == ["repo", "repo", "maintainer", "quality", "review", "review"]
     assert launch.without_overrides(["--permission-mode", "auto", "--model", "sonnet", "--remote-control=x", "-n", "y"]) == ["--permission-mode", "auto"]
