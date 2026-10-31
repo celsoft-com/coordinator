@@ -17,7 +17,7 @@ def env(tmp_path, monkeypatch):
     (tmp_path / "tmp" / "hooks").mkdir(parents=True)
     monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
-    monkeypatch.setattr(hook, "ROOT", tmp_path)
+    monkeypatch.setattr(hook, "HOOKS", tmp_path / "tmp" / "hooks")
     monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "tmp" / "heartbeats")
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
     effort = Effort.create("conv", "default")
@@ -27,7 +27,7 @@ def env(tmp_path, monkeypatch):
 
 def run(monkeypatch, capsys, role, event, slug="conv"):
     if role:
-        (hook.ROOT / "tmp" / "hooks" / "s1.role").write_text(role + "\n")
+        (hook.HOOKS / "s1.role").write_text(role + "\n")
     if slug:
         monkeypatch.setenv("COORD_EFFORT", slug)
     else:
@@ -106,3 +106,38 @@ def test_watcher_loops_beat(env, monkeypatch):
         with pytest.raises(KeyboardInterrupt):
             loop()
     assert all(heartbeat.alive(name) for name in ("watch-conv", "overwatch", "web-follow"))
+
+
+def ask():
+    return {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": PAYLOAD["tool_input"]}
+
+
+def test_a_question_needs_sean_present_or_a_push_first(env, monkeypatch, capsys):
+    denied = run(monkeypatch, capsys, "coordinator", ask())["hookSpecificOutput"]
+    assert denied["permissionDecision"] == "deny" and "PushNotification" in denied["permissionDecisionReason"]
+    run(monkeypatch, capsys, "coordinator", {"hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>\n<event>agent=x</event>"})
+    run(monkeypatch, capsys, "coordinator", {"hook_event_name": "UserPromptSubmit", "prompt": "OW>COORD: System update landed."})
+    assert run(monkeypatch, capsys, "coordinator", ask()) is not None
+    run(monkeypatch, capsys, "coordinator", {"hook_event_name": "PostToolUse", "tool_name": "PushNotification", "tool_input": {"message": "q1"}, "tool_response": {}})
+    assert run(monkeypatch, capsys, "coordinator", ask()) is None
+    later = time.time() + hook.PUSH_SECONDS + 1
+    monkeypatch.setattr(hook.time, "time", lambda: later)
+    assert run(monkeypatch, capsys, "coordinator", ask()) is not None
+    run(monkeypatch, capsys, "coordinator", {"hook_event_name": "UserPromptSubmit", "prompt": "what is platform doing?"})
+    assert run(monkeypatch, capsys, "coordinator", ask()) is None
+    assert run(monkeypatch, capsys, "overwatch", ask(), slug=None) is None
+
+
+def test_every_invocation_is_logged_with_the_state_it_read(env, monkeypatch, capsys):
+    heartbeat.beat("watch-conv")
+    question = "q1 push it?"
+    post = PAYLOAD | {"tool_response": {**PAYLOAD["tool_response"], "questions": [{**PAYLOAD["tool_response"]["questions"][0], "question": question}], "answers": {question: "Push, open PR"}}}
+    run(monkeypatch, capsys, "coordinator", post)
+    run(monkeypatch, capsys, "coordinator", stop())
+    run(monkeypatch, capsys, "dev", stop())
+    lines = [json.loads(line) for line in (hook.HOOKS / "hook.log").read_text().splitlines()]
+    assert [(e["event"], e.get("tool"), e["answered"], e.get("result")) for e in lines] == [
+        ("PostToolUse", "AskUserQuestion", ["q1"], "context"),
+        ("Stop", None, ["q1"], "block"),
+    ]
+    assert lines[1]["stop_hook_active"] is False and lines[1]["session"] == "s1" and "resolve <id>" in lines[1]["says"]

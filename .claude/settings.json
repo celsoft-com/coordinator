@@ -20,11 +20,20 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py pretool"
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -x \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" ] || \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" -m coordinator.hook"
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "AskUserQuestion",
+        "matcher": "AskUserQuestion|PushNotification",
         "hooks": [
           {
             "type": "command",
@@ -39,6 +48,10 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.py remind"
+          },
+          {
+            "type": "command",
+            "command": "[ ! -x \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" ] || \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" -m coordinator.hook"
           }
         ]
       }

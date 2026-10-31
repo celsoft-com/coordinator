@@ -1,11 +1,17 @@
 import json
 import os
 import sys
+import time
 
 from coordinator import decisions, heartbeat
-from coordinator.effort import ROOT, Effort
+from coordinator.effort import ROOT, Effort, now
 
+HOOKS = ROOT / "tmp" / "hooks"
 MONITOR = "with the Monitor tool, timeout_ms 1800000"
+# Prompts the system types into a coordinator; anything else is Sean at the keyboard or in the app.
+MACHINE = ("<task-notification>", "OW>COORD:", "WEB>COORD:")
+SEAN_PRESENT_SECONDS = 300
+PUSH_SECONDS = 120
 
 
 def watchers(role: str, slug: str | None) -> list[tuple[str, str]]:
@@ -30,17 +36,66 @@ def stop(role: str, slug: str | None, event: dict) -> dict | None:
     return {"decision": "block", "reason": "Before ending the turn: " + " ".join(reasons)} if reasons else None
 
 
+def attention(session: str) -> dict:
+    path = HOOKS / f"{session}.attention.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def mark(session: str, key: str) -> None:
+    HOOKS.mkdir(parents=True, exist_ok=True)
+    (HOOKS / f"{session}.attention.json").write_text(json.dumps({**attention(session), key: time.time()}))
+
+
+def before_question(session: str) -> dict | None:
+    # An open AskUserQuestion holds the coordinator, and every agent waiting on it, until Sean happens to look; make sure he was told.
+    seen = attention(session)
+    if time.time() - seen.get("sean", 0) < SEAN_PRESENT_SECONDS or time.time() - seen.get("pushed", 0) < PUSH_SECONDS:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": (
+        "Sean is not here and was not notified, so this question would hold you and the agent until he happens to look. "
+        "Send a PushNotification of one line naming the agent and the decision id first, then ask again."
+    )}}
+
+
+def handle(role: str, slug: str | None, event: dict) -> dict | None:
+    name, tool, session = event.get("hook_event_name"), event.get("tool_name"), event.get("session_id", "none")
+    if name == "Stop":
+        return stop(role, slug, event)
+    if role != "coordinator":
+        return None
+    if name == "UserPromptSubmit" and not event.get("prompt", "").lstrip().startswith(MACHINE):
+        mark(session, "sean")
+    elif name == "PostToolUse" and tool == "PushNotification":
+        mark(session, "pushed")
+    elif name == "PostToolUse" and tool == "AskUserQuestion":
+        return decisions.post_tool(Effort(slug), event)
+    elif name == "PreToolUse" and tool == "AskUserQuestion":
+        return before_question(session)
+    return None
+
+
+def log(role: str, slug: str | None, event: dict, result: dict | None) -> None:
+    out = (result or {}).get("hookSpecificOutput", {})
+    entry = {
+        "at": now(), "session": event.get("session_id"), "role": role, "effort": slug, "event": event.get("hook_event_name"),
+        "tool": event.get("tool_name"), "stop_hook_active": event.get("stop_hook_active"),
+        "answered": sorted(decisions.answered(Effort(slug).pending)) if role == "coordinator" else None,
+        "result": (result or {}).get("decision") or out.get("permissionDecision") or ("context" if out.get("additionalContext") else None),
+        "says": ((result or {}).get("reason") or out.get("permissionDecisionReason") or out.get("additionalContext") or "")[:300],
+    }
+    with (HOOKS / "hook.log").open("a") as f:
+        f.write(json.dumps({k: v for k, v in entry.items() if v is not None}) + "\n")
+
+
 def main() -> None:
     event = json.load(sys.stdin)
-    path = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.role"
+    path = HOOKS / f"{event.get('session_id', 'none')}.role"
     role = path.read_text().strip() if path.exists() else "dev"
     slug = os.environ.get("COORD_EFFORT")
     if role == "coordinator" and not slug or role not in ("coordinator", "overwatch"):
         return
-    if event.get("hook_event_name") == "PostToolUse":
-        result = decisions.post_tool(Effort(slug), event) if role == "coordinator" else None
-    else:
-        result = stop(role, slug, event)
+    result = handle(role, slug, event)
+    log(role, slug, event, result)
     if result:
         print(json.dumps(result))
 
