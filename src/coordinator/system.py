@@ -2,7 +2,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, decisions, herdr
+from coordinator import agents, decisions, herdr, install
 from coordinator.effort import ROOT, Effort
 
 
@@ -69,8 +69,12 @@ def land(worktree: str) -> dict:
         raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
     git(ROOT, "merge", "--ff-only", "-q", branch)
     changed = git(ROOT, "diff", "--name-only", f"{before}..HEAD").splitlines()
+    try:
+        installed = install.run()
+    except (install.InstallError, OSError, ValueError, KeyError) as e:
+        installed = {"errors": [str(e)]}
     return {"landed": branch, "into": main, "from": before, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed,
-            "reload": reload_hints(changed), **push(ROOT, main)}
+            "reload": reload_hints(changed), "install": installed, **push(ROOT, main)}
 
 
 PIECE = re.compile(r"Plan ([a-z0-9-]+), piece (p\d+)")

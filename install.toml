@@ -1,0 +1,33 @@
+# The Install Manifest: the one place saying where every item this repo owns goes and how.
+# `coord install` applies it and `coord land` runs it after every Landing; what it placed is
+# recorded in tmp/install/record.json, so drift is reported and a dropped item is uninstalled.
+#
+# Each [[item]]: name, method, source (in this repo), and as the method needs:
+#   destination  where a placed file goes (`~` is the home directory)
+#   reload       the name of another item to reload when this item's source changes
+#   replaces     old files from before this repo owned the item, removed on install
+#   note         anything a reader should know
+#
+# Methods:
+#   in-place     used straight from the main checkout; nothing is placed, the item only records it
+#   launchagent  render the plist template ({{home}}, {{repo}}), write it to destination, reload with launchctl
+
+[[item]]
+name = "reaper-script"
+method = "in-place"
+source = "harness/jobs/reaper/claude-reaper"
+reload = "reaper"
+note = "The Reaper; launchd runs it from here, so a change restarts the LaunchAgent."
+
+[[item]]
+name = "reaper-config"
+method = "in-place"
+source = "harness/jobs/reaper/config.json"
+replaces = ["~/.config/claude-reaper/config.json"]
+note = "Read through CLAUDE_REAPER_CONFIG and re-read every poll, so it needs no reload; replaces the dotfiles copy."
+
+[[item]]
+name = "reaper"
+method = "launchagent"
+source = "harness/jobs/reaper/com.seanodell.claude-reaper.plist.tmpl"
+destination = "~/Library/LaunchAgents/com.seanodell.claude-reaper.plist"

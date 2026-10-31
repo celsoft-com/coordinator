@@ -1,6 +1,6 @@
 import pytest
 
-from coordinator import effort as effort_mod, heartbeat, limits, status, throttle
+from coordinator import effort as effort_mod, heartbeat, install, limits, status, throttle
 
 
 @pytest.fixture(autouse=True)
@@ -13,4 +13,8 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(status, "STATUS", tmp_path / "status")
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
     # The Hard Limit is live in throttle.toml, so a test that reaches a real exit fails instead of signalling a process.
+    # The install writes to ~/Library and drives launchctl, so tests get a temp home and fail on a real launchctl call.
+    monkeypatch.setattr(install, "HOME", tmp_path / "home")
+    monkeypatch.setattr(install, "RECORD", tmp_path / "install" / "record.json")
+    monkeypatch.setattr(install, "launchctl", lambda *args: pytest.fail(f"a test ran launchctl {' '.join(args)} for real"))
     monkeypatch.setattr(limits, "exit_agent", lambda agent: pytest.fail(f"a test tried to exit {agent.get('name')} for real"))

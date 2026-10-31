@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, hook, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, gate, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -633,6 +633,13 @@ def cmd_land(args):
     out(result)
 
 
+def cmd_install(args):
+    # In-place items run from wherever the install points them, so only the main checkout may install for real.
+    if not args.check and system.git(ROOT, "rev-parse", "--git-dir") != system.git(ROOT, "rev-parse", "--git-common-dir"):
+        raise SystemExit("this is a linked worktree; install from the main checkout, or use --check")
+    out(install.run(check=args.check))
+
+
 def retire(effort: Effort, name: str) -> dict:
     # A Maintenance Agent's work is on main now, so it closes: Claude exits, then its worktree and workspace go.
     member = effort.roster[name]
@@ -1200,6 +1207,9 @@ def main():
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
 
+    s = add("install", cmd_install, "Overwatcher: apply install.toml from the main checkout (land runs it); --check only reports")
+    s.add_argument("--check", action="store_true", help="report what would change and any drift; write nothing")
+
     s = add("label", cmd_label, "set a herdr tab to '<name> · <focus>' for an agent, or 'self' for your own tab")
     s.add_argument("agent", help="Roster agent name, or self")
     s.add_argument("text", nargs="*", help="3-5 words; empty resets to the bare name")
@@ -1233,5 +1243,5 @@ def main():
         args.effort = f"maintenance:{args.maintenance}"
     try:
         args.fn(args)
-    except (agents.AgentError, herdr.HerdrError, system.LandError) as e:
+    except (agents.AgentError, herdr.HerdrError, system.LandError, install.InstallError) as e:
         raise SystemExit(f"error: {e}")
