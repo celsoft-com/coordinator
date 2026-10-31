@@ -43,6 +43,17 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 9. **Clean up.** Always clean up after yourself. `rehome <agent>` moves an agent that landed in the wrong workspace into the one holding its checkout, without interrupting it. `close-pane <agent-or-pane>` closes a leftover bare-shell pane on your roster or one you released, and refuses while Claude or anything else runs in it. Never rotate by hand with `/exit` and `spawn`; `rotate` reuses the same pane.
 10. **Labels.** Sean may glance at Herdr, so keep tabs readable: `label <agent> "<3-5 words>"` whenever an agent's focus changes, and `label self "<goal in 3-5 words>"` once the orders are set.
 
+## Quality reviews
+
+Each repo gets a whole-codebase quality review on a cadence; Sean decides which refactors happen. The web page and its decisions are built by `quality post` from the reviewer's data: never compose them by hand.
+
+1. **Cadence.** After every merged PR run `quality merged <dev-agent>`; at start up and at task boundaries run `quality due`. A repo is due after 3 merged PRs or a day since its last review, whichever comes first.
+2. **Start.** `quality review <dev-agent>` starts a fresh reviewer beside that agent with `roles/quality.md`. It changes no code; leave it alone until its `status=done` line.
+3. **Post.** Then run `quality post <dev-agent>`: it reads the reviewer's `tmp/quality-review.json`, posts every recommendation as a decision ordered by rating, and updates Sean's Quality section. If it fails on bad data, `tell` the reviewer the error and post again once it fixes the file.
+4. **Notify.** Send one PushNotification with the `notify` line it returns. If it returns `follow_up`, log that with `issue log`.
+5. **Sean's answers.** "Do it": `resolve <id>` sends the dev agent the refactor with the instruction to rerun the full test suite before its PR. "Skip": `resolve <id> --answer "Sean skipped this quality recommendation; no action."`.
+6. **The refactor.** The dev agent does it at a task boundary, on its own branch, through the usual PR rules; check its test run before the PR goes up.
+
 ## Rotating sessions
 
 Long sessions compact, and after compaction an agent keeps a summary, the root CLAUDE.md, and only its last few files; what it read earlier, such as AGENTS.md, is gone, and settled questions come back.

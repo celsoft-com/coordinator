@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, issues, recall, screen, system, watch, web
+from coordinator import agents, gate, herdr, issues, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, ROOT, Effort, agent_name, headline, now
 
 WORKTREE_ADD = Path(
@@ -488,6 +488,62 @@ def cmd_issue_close(args):
     out(issues.close(args.id, args.note))
 
 
+def dev_member(effort: Effort, agent: str) -> dict:
+    member = effort.roster.get(agent)
+    if not member or member.get("role", "dev") != "dev":
+        raise SystemExit(f"{agent} is not a dev agent on the roster")
+    return member
+
+
+def cmd_quality_review(args):
+    effort = Effort.current(args.effort)
+    lead = dev_member(effort, args.agent)
+    name = agent_name(effort.slug, Path(lead["repo"]).name, "quality")
+    for stale in (quality.REVIEW_JSON, quality.REVIEW_HTML):
+        (Path(lead["cwd"]) / stale).unlink(missing_ok=True)
+    member = effort.roster.get(name)
+    if member and herdr.agent_by_pane(member["pane_id"]):
+        # A fresh session per review, so the last review's context never colors this one.
+        if agents.status(name) not in ("idle", "done"):
+            raise SystemExit(f"{name} is still {agents.status(name)}; let it finish first")
+        pane = member["pane_id"]
+        agents.end(name, pane)
+        start_in_pane(effort, name, pane, "claude")
+    else:
+        effort.discharge(name)
+        pane = herdr.split(lead["pane_id"], lead["cwd"])
+        start_in_pane(effort, name, pane, "claude")
+        effort.enlist(name, pane_id=pane, repo=lead["repo"], cwd=lead["cwd"], mode=lead.get("mode"), role="quality", kind="claude", brief="roles/quality.md", lead=args.agent)
+    herdr.prompt(name, "/improve-codebase-architecture " + (ROOT / "roles" / "quality.md").read_text())
+    effort.log("quality_review", agent=args.agent, reviewer=name)
+    out({"reviewer": name, "pane": pane, "repo": issues.repo_key(lead["repo"]), "writes": str(Path(lead["cwd"]) / quality.REVIEW_JSON)})
+
+
+def cmd_quality_merged(args):
+    effort = Effort.current(args.effort)
+    lead = dev_member(effort, args.agent)
+    out(quality.merged(effort, lead["repo"], lead["cwd"]))
+
+
+def cmd_quality_due(args):
+    effort = Effort.current(args.effort)
+    data = quality.state(effort)
+    rows = []
+    for name, member in effort.roster.items():
+        if member.get("role", "dev") == "dev" and member.get("repo"):
+            entry = data.get(issues.repo_key(member["repo"]), {})
+            rows.append({"agent": name, "repo": issues.repo_key(member["repo"]), "due": quality.is_due(entry), "merged_since": entry.get("merged_since", 0), "reviewed_at": entry.get("reviewed_at")})
+    out(rows)
+
+
+def cmd_quality_post(args):
+    effort = Effort.current(args.effort)
+    lead = dev_member(effort, args.agent)
+    result = quality.post(effort, lead["repo"], lead["cwd"], args.agent)
+    effort.log("quality_posted", agent=args.agent, **result)
+    out(result)
+
+
 def cmd_web(args):
     if args.action == "pair":
         return out({"code": web.new_pairing_code(), "url": web.public_url(args.port) + "pair", "expires_minutes": web.CODE_MINUTES})
@@ -617,6 +673,20 @@ def main():
     s.add_argument("--change", help="for a PR, merge, or push: what the change contains and where it goes")
     s.add_argument("--context", required=True, help="plain words: what this is, and what each choice does")
     s.add_argument("--choice", action="append", help="repeat once per choice")
+
+    s = add("quality", None, "periodic whole-codebase quality reviews per repo, posted to Sean's web page")
+    qsub = s.add_subparsers(required=True)
+    q = qsub.add_parser("review", help="start a fresh quality reviewer on a dev agent's checkout")
+    q.set_defaults(fn=cmd_quality_review)
+    q.add_argument("agent", help="the dev agent whose repo to review")
+    q = qsub.add_parser("merged", help="count a merged PR in a dev agent's repo; says when a review is due")
+    q.set_defaults(fn=cmd_quality_merged)
+    q.add_argument("agent")
+    q = qsub.add_parser("due", help="each dev agent's repo and whether a review is due (3 merged PRs or a day)")
+    q.set_defaults(fn=cmd_quality_due)
+    q = qsub.add_parser("post", help="read the reviewer's tmp/quality-review.json and post every recommendation as a decision, by rating")
+    q.set_defaults(fn=cmd_quality_post)
+    q.add_argument("agent", help="the dev agent who would do accepted refactors")
 
     s = add("issue", None, "follow-ups: side findings about a repo, unrelated to the effort's goal, kept for later; never filed on GitHub")
     isub = s.add_subparsers(required=True)

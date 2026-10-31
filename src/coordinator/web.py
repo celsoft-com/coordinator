@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import herdr, issues, system
+from coordinator import herdr, issues, quality, system
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
@@ -207,6 +207,7 @@ def render(efforts: list[dict], csrf: str) -> str:
         )
     if not efforts:
         parts.append('<div class="card dim">No efforts yet.</div>')
+    parts.append(_quality_section())
     parts.append(_issues([i for i in issues.issues() if i["status"] == "open"]))
     return page("Coordinators", "".join(parts), RELOAD)
 
@@ -231,6 +232,37 @@ def answer(slug: str, pid: str, text: str) -> dict | str:
     return system.to_coordinator(slug, f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
 
 
+PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+# The architecture report is HTML a reviewer agent wrote: sandboxed to an opaque origin, so its scripts can never act as Sean on this site.
+REPORT_CSP = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; "
+    "style-src 'unsafe-inline' https:; img-src data: https:; font-src https: data:; frame-ancestors 'none'"
+)
+
+
+def _quality_section() -> str:
+    rows = "".join(
+        f'<div class="row"><a class="who" href="/quality/{escape(r["slug"])}/{escape(r["repo"])}">{escape(r["repo"])}</a> '
+        f'<span class="dim">{escape(r["reviewed_at"][:10])} · {r.get("count", 0)} recommendations'
+        f'{" · <a href=" + chr(34) + "/quality/" + escape(r["slug"]) + "/" + escape(r["repo"]) + "/architecture" + chr(34) + ">architecture report</a>" if r["html"] else ""}</span></div>'
+        for r in quality.reports()
+    )
+    return f'<h1>Quality</h1><div class="card">{rows}</div>' if rows else ""
+
+
+def quality_page(slug: str, key: str, review: dict, has_html: bool) -> str:
+    baseline = review.get("baseline_tests") or {}
+    head = " · ".join(filter(None, [review.get("commit") and f"commit {review['commit']}", baseline.get("result") and f"tests: {baseline['result']}"]))
+    link = f'<p><a href="/quality/{escape(slug)}/{escape(key)}/architecture">Architecture report</a></p>' if has_html else ""
+    cards = "".join(
+        f'<div class="card"><div class="dim">{escape(r["id"])} · {escape(r["rating"])}</div><h2>{escape(r["title"])}</h2>'
+        f'<div class="ctx">Example: {escape(r["example"])}\nRefactor: {escape(r["refactor"])}\nFiles: {escape(", ".join(r["files"]) if isinstance(r["files"], list) else r["files"])}'
+        f'{chr(10) + "Why: " + escape(r["why"]) if r.get("why") else ""}</div></div>'
+        for r in review["recommendations"]
+    )
+    return page(f"Quality: {key}", f'<p><a href="/">Back</a></p><h1>Quality review: {escape(key)}</h1><div class="dim">{escape(head)}</div>{link}{cards}')
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "coord"
     sys_version = ""
@@ -238,13 +270,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:
         pass
 
-    def _send(self, code: int, body: str = "", headers: tuple = ()) -> None:
+    def _send(self, code: int, body: str = "", headers: tuple = (), csp: str = PAGE_CSP) -> None:
         data = body.encode()
         self.send_response(code)
         for key, value in [
             ("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
             ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin"), ("X-Content-Type-Options", "nosniff"),
-            ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"),
+            ("Content-Security-Policy", csp),
             *headers,
         ]:
             self.send_header(key, value)
@@ -276,6 +308,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, "", (("Location", "/pair"),))
         if path == "/":
             return self._send(200, render(overview(), csrf_token(token)))
+        parts = path.strip("/").split("/")
+        if parts[0] == "quality" and len(parts) in (3, 4) and (found := quality.report(parts[1], parts[2])):
+            review, html = found
+            if len(parts) == 3:
+                return self._send(200, quality_page(parts[1], parts[2], review, html.exists()))
+            if parts[3] == "architecture" and html.exists():
+                return self._send(200, html.read_text(), csp=REPORT_CSP)
         self._send(404, "not found")
 
     def do_POST(self) -> None:
