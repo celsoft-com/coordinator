@@ -114,3 +114,22 @@ def test_the_reaper_protects_this_repos_keep_dir():
     import json
     config = json.loads((ROOT / "harness/jobs/reaper/config.json").read_text())
     assert config["protect_dirs"] == ["~/Development/repos/seanodell/coordinator/tmp/keep"]
+
+
+def test_land_installs_in_a_fresh_process_from_the_main_checkout(monkeypatch, tmp_path):
+    from coordinator import system
+    seen = {}
+
+    def fake(cmd, cwd, **kw):
+        seen.update(cmd=cmd, cwd=cwd)
+        return subprocess.CompletedProcess(cmd, 0, '[coord] noise\n{"check":false,"installed":["reaper"]}\n', "")
+
+    monkeypatch.setattr(system.subprocess, "run", fake)
+    assert system.run_install(tmp_path) == {"check": False, "installed": ["reaper"]}
+    assert seen == {"cmd": ["mise", "run", "-q", "coord", "--", "install"], "cwd": tmp_path}
+
+
+def test_a_failed_install_process_is_reported_not_raised(monkeypatch, tmp_path):
+    from coordinator import system
+    monkeypatch.setattr(system.subprocess, "run", lambda cmd, cwd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error: unknown method 'copy'"))
+    assert system.run_install(tmp_path) == {"errors": ["coord install exited 1: error: unknown method 'copy'"]}

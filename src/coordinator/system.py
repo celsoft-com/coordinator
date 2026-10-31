@@ -1,8 +1,9 @@
+import json
 import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, decisions, herdr, install
+from coordinator import agents, decisions, herdr
 from coordinator.effort import ROOT, Effort
 
 
@@ -69,12 +70,20 @@ def land(worktree: str) -> dict:
         raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
     git(ROOT, "merge", "--ff-only", "-q", branch)
     changed = git(ROOT, "diff", "--name-only", f"{before}..HEAD").splitlines()
-    try:
-        installed = install.run()
-    except (install.InstallError, OSError, ValueError, KeyError) as e:
-        installed = {"errors": [str(e)]}
     return {"landed": branch, "into": main, "from": before, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed,
-            "reload": reload_hints(changed), "install": installed, **push(ROOT, main)}
+            "reload": reload_hints(changed), "install": run_install(ROOT), **push(ROOT, main)}
+
+
+def run_install(root: Path) -> dict:
+    # A fresh process from the main checkout, so the install code a Landing brings is the code that runs, not what this process imported.
+    proc = subprocess.run(["mise", "run", "-q", "coord", "--", "install"], cwd=root, capture_output=True, text=True)
+    lines = proc.stdout.strip().splitlines()
+    if proc.returncode == 0 and lines:
+        try:
+            return json.loads(lines[-1])
+        except ValueError:
+            pass
+    return {"errors": [f"coord install exited {proc.returncode}: " + "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-5:])]}
 
 
 PIECE = re.compile(r"Plan ([a-z0-9-]+), piece (p\d+)")
