@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, hook, issues, llm, plans, quality, recall, screen, system, watch, web
+from coordinator import agents, gate, herdr, hook, issues, launch, llm, plans, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -49,9 +49,8 @@ def cmd_launch(args):
         raise SystemExit("launch from a Session running inside Herdr")
     env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
     tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", env)
-    claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--model", MODEL, "--add-dir", str(effort.lessons_file().parent)]
-    if session := effort.settings.get("session_id"):
-        claude_args += ["--resume", session]
+    session = effort.settings.get("session_id")
+    claude_args = [*launch.claude_args("coordinator", effort.slug, resume=session), "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent)]
     herdr.start_agent(name, pane_id, "claude", claude_args)
     agent = herdr.agent_by_pane(pane_id) or {}
     effort.update_settings(
@@ -94,7 +93,7 @@ def planner_live(slug: str) -> dict | None:
 
 def start_planner(slug: str, resume: str | None = None) -> str:
     name, saved = plans.name(slug), plans.session(slug)
-    args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--model", MODEL, *(["--resume", resume] if resume else [])]
+    args = [*launch.claude_args("planner", slug, resume=resume), "--permission-mode", "auto"]
     pane = saved.get("pane_id")
     try:
         reuse = pane and not herdr.agent_by_pane(pane) and herdr.call("pane", "get", pane)
@@ -261,7 +260,9 @@ def cmd_status(args):
     rows = []
     for name, e in effort.roster.items():
         agent = live.get(e.get("pane_id"), {})
-        rows.append({"name": name, "status": agent.get("agent_status", "gone"), "space": spaces.get(e.get("pane_id")), **e, **(agents.session_stats(agent) if agent else {})})
+        session = (agent.get("agent_session") or {}).get("value") or e.get("session")
+        rows.append({"name": name, "status": agent.get("agent_status", "gone"), "space": spaces.get(e.get("pane_id")), **e,
+                     **(agents.session_stats(agent) if agent else {}), **launch.state(session)})
     out({"settings": effort.settings, "roster": rows, "confidence": effort.confidence()})
 
 
@@ -284,7 +285,6 @@ def cmd_discover(args):
     ])
 
 
-MODEL = "opus"
 
 
 def main_checkout(path: str) -> str:
@@ -327,8 +327,12 @@ def cmd_attach(args):
         pane_id, origin = herdr.isolate(agent["pane_id"], name)
         origin["name"] = agent.get("name")
         effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, origin=origin)
-        recall.settings_file(effort, name)
-        report = {**agents.checkin(name), "space": spaces.get(agent["pane_id"]), **follow_up(repo)}
+        role = launch.role_of({"role": args.role})
+        recall.settings_file(effort, name, role)
+        # An attached Session was started by hand, so hold it to the table now rather than at its first rotate.
+        session = (agent.get("agent_session") or {}).get("value")
+        checked = launch.check(role, None, session or "none", pane_id, None) if kind_is_claude(agent) else {}
+        report = {**agents.checkin(name), **({"launch": {k: checked[k] for k in ("ok", "problems", "typed")}} if checked else {}), "space": spaces.get(agent["pane_id"]), **follow_up(repo)}
         effort.log("checkin", **report)
         reports.append(report)
     out(reports)
@@ -338,14 +342,12 @@ def follow_up(repo: str) -> dict:
     return {"follow_up": "CLAUDE.md does not import AGENTS.md, so the agent never loads AGENTS.md; log it with issue log"} if recall.agents_md_unimported(repo) else {}
 
 
-def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, resume: str | None = None) -> None:
+def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, role: str, resume: str | None = None) -> None:
     try:
-        base = effort.settings.get("agent_args", ["--permission-mode", "auto"])
-        extra = ["--settings", str(recall.settings_file(effort, name))] if kind == "claude" else []
-        if kind == "claude" and "--model" not in base:
-            extra += ["--model", MODEL]
-        if resume:
-            extra += ["--resume", resume]
+        base = launch.without_overrides(effort.settings.get("agent_args", ["--permission-mode", "auto"]))
+        extra = []
+        if kind == "claude":
+            extra = ["--settings", str(recall.settings_file(effort, name, role)), *launch.claude_args(role, resume=resume)]
         herdr.start_agent(name, pane_id, kind, [*base, *extra])
     except herdr.HerdrError as e:
         if "agent_not_ready" not in str(e):
@@ -384,7 +386,7 @@ def revive(effort: Effort, name: str) -> str | None:
     member = reaped(effort, name)
     if not member:
         return None
-    start_in_pane(effort, name, member["pane_id"], "claude", resume=member["session"])
+    start_in_pane(effort, name, member["pane_id"], "claude", launch.role_of(member), resume=member["session"])
     session = record_session(effort, name)
     effort.log("revived", agent=name, session=session)
     return session
@@ -404,6 +406,10 @@ def cmd_pause(args):
 def cmd_resume(args):
     hook.PAUSED.unlink(missing_ok=True)
     out({"paused": False, "note": "Watcher reminders are back on; start any stopped Watchers"})
+
+
+def kind_is_claude(agent: dict) -> bool:
+    return agent.get("agent") == "claude"
 
 
 def cmd_rotate(args):
@@ -438,7 +444,7 @@ def cmd_rotate(args):
     brief_path = path.with_suffix(".brief.md")
     brief_path.write_text(brief)
     agents.end(args.agent, pane)
-    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"))
+    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), launch.role_of(member))
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
     try:
@@ -475,7 +481,7 @@ def cmd_spawn(args):
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the Roster; pass --name")
-    start_in_pane(effort, name, pane_id, args.kind)
+    start_in_pane(effort, name, pane_id, args.kind, launch.role_of({"role": args.role}))
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
     record_session(effort, name)
     herdr.label_tab(pane_id, name)
@@ -542,7 +548,8 @@ def cmd_brief(args):
 
 def cmd_checkin(args):
     revive(Effort.current(args.effort), args.agent)
-    stats = agents.session_stats(herdr.call("agent", "get", args.agent)["agent"])
+    agent = herdr.call("agent", "get", args.agent)["agent"]
+    stats = {**agents.session_stats(agent), **launch.state((agent.get("agent_session") or {}).get("value"))}
     result = {**agents.checkin(args.agent), "space": herdr.space_name(args.agent), **stats}
     Effort.current(args.effort).log("checkin", **result)
     out(result)
@@ -768,11 +775,11 @@ def cmd_quality_review(args):
             raise SystemExit(f"{name} is still {agents.status(name)}; let it finish first")
         pane = member["pane_id"]
         agents.end(name, pane)
-        start_in_pane(effort, name, pane, "claude")
+        start_in_pane(effort, name, pane, "claude", "quality")
     else:
         effort.discharge(name)
         pane = herdr.split(lead["pane_id"], lead["cwd"])
-        start_in_pane(effort, name, pane, "claude")
+        start_in_pane(effort, name, pane, "claude", "quality")
         effort.enlist(name, pane_id=pane, repo=lead["repo"], cwd=lead["cwd"], mode=lead.get("mode"), role="quality", kind="claude", brief="roles/quality.md", lead=args.agent)
     herdr.prompt(name, "/improve-codebase-architecture " + (ROOT / "roles" / "quality.md").read_text())
     effort.log("quality_review", agent=args.agent, reviewer=name)

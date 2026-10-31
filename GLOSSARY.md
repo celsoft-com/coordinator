@@ -2,6 +2,8 @@
 
 Claude sessions that lead Repo Agents in Herdr on Sean's behalf, answer routine prompts, and escalate Decisions to him. Every term below is written in Title Case wherever it appears, so the capitalization marks it as a standard term.
 
+Logic over judgment: programmatic control is always more reliable than agents hand-checking, so anything rules can decide is enforced in code, and reasoning is kept for design, drafting, and judgment.
+
 Each entry gives the official term, its accepted short name where one exists, a definition, and its code name.
 
 ## Agents
@@ -174,6 +176,15 @@ _Code_: `tmp/outbox.json`; `agents.outbox`
 _Avoid_: queue
 
 ## Running the system
+
+**Agent Table**:
+The committed table giving each Agent role its model, Remote Control on or off, and name pattern; every launch builds its flags from it.
+_Code_: `agents.toml`; `launch.claude_args`
+_Avoid_: agent config, model settings
+
+**Launch Check**:
+The check at every Session start or resume that the model and Remote Control state match the Agent Table, setting what is missing and exiting on a mismatch.
+_Code_: `launch.check`; `tmp/hooks/<session>.launch.json`, `tmp/hooks/launch.log`
 
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.

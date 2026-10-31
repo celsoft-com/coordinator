@@ -79,7 +79,7 @@ def test_new_opens_a_planner_tab_with_its_remote_control_name_and_brief(world, c
     workspace, label, env = world["tabs"][0]
     assert (workspace, label, env) == ("w1", "plan:reaper", {"COORD_PLAN": "reaper"})
     name, pane, args = world["started"][0]
-    assert name == "planner-reaper" and args[:2] == ["--remote-control", "planner-reaper"] and args[args.index("--model") + 1] == "opus"
+    assert name == "planner-reaper" and args[args.index("--remote-control") + 1] == "planner-reaper" and args[args.index("--model") + 1] == "opus"
     assert result["remote_control"] == "planner-reaper" and plans.session("reaper")["session_id"] == "s-plan"
     brief = world["prompts"][0][1]
     assert "Planning Agent" in brief and "No em or en dashes" in brief and "Reap idle sessions after an hour." in brief
@@ -97,7 +97,7 @@ def test_questions_answers_and_lessons_go_both_ways(world, capsys):
     lesson = run(capsys, "lesson", slug="reaper", text="Herdr drops env on restore.")
     assert lesson["note"] == "the Planner sees it when resumed" and plans.read("reaper")["lessons"][0]["text"] == "Herdr drops env on restore."
     run(capsys, "answer", slug="reaper", qid="q1", text="Also check the role hook.")
-    assert world["started"][-1][1] == "w1:p9" and world["started"][-1][2][-2:] == ["--resume", "s-plan"] and len(world["tabs"]) == 1
+    assert world["started"][-1][1] == "w1:p9" and world["started"][-1][2][world["started"][-1][2].index("--resume") + 1] == "s-plan" and len(world["tabs"]) == 1
 
 
 def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, capsys, monkeypatch):

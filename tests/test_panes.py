@@ -99,27 +99,6 @@ def test_close_pane_only_closes_bare_shells_it_owns(dirs, monkeypatch, capsys): 
         cli.cmd_close_pane(argparse.Namespace(effort="conv", target="conv-x"))
 
 
-def test_launch_and_agents_use_latest_opus(dirs, monkeypatch):  # noqa: F811
-    started = []
-    effort = Effort.create("conv", "default")
-    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w2")
-    monkeypatch.setattr(herdr, "agents", lambda: [])
-    monkeypatch.setattr(herdr, "create_tab", lambda *a: ("w2:t1", "w2:p1"))
-    monkeypatch.setattr(herdr, "start_agent", lambda name, pane, kind, args: started.append(args))
-    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
-    monkeypatch.setattr(herdr, "prompt", lambda *a: None)
-    cli.cmd_launch(argparse.Namespace(slug="conv", brief=None))
-    assert started[0][started[0].index("--model") + 1] == "opus"
-    cli.start_in_pane(effort, "conv-pages", "w3:p1", "claude")
-    assert started[1][-2:] == ["--model", "opus"]
-    effort.update_settings(agent_args=["--permission-mode", "auto"])
-    cli.start_in_pane(effort, "conv-pages", "w3:p1", "claude")
-    assert started[2].count("--model") == 1 and started[2][-1] == "opus"
-    effort.update_settings(agent_args=["--model", "sonnet"])
-    cli.start_in_pane(effort, "conv-pages", "w3:p1", "claude")
-    assert started[3].count("--model") == 1 and "sonnet" in started[3]
-
-
 def test_attach_writes_settings_with_auto_memory_off(dirs, tmp_path, monkeypatch, capsys):  # noqa: F811
     from coordinator import recall
 
@@ -129,6 +108,9 @@ def test_attach_writes_settings_with_auto_memory_off(dirs, tmp_path, monkeypatch
     monkeypatch.setattr(herdr, "rename_agent", lambda *a: None)
     monkeypatch.setattr(herdr, "isolate", lambda pane, name: (pane, {"tab_id": "w2B:t3", "label": "x", "moved": False}))
     monkeypatch.setattr(agents, "checkin", lambda name: {"agent": name, "status": "idle"})
+    checked = []
+    monkeypatch.setattr(cli.launch, "check", lambda *a: checked.append(a) or {"ok": True, "problems": [], "typed": ["/model opus"]})
     cli.cmd_attach(argparse.Namespace(effort="conv", targets=["w2B:p3"], name="conv-pages", role="dev", brief=None))
-    settings = json.loads(recall.settings_file(effort, "conv-pages").read_text())
+    assert checked[0][:2] == ("repo", None) and json.loads(capsys.readouterr().out)[0]["launch"]["typed"] == ["/model opus"]
+    settings = json.loads(recall.settings_file(effort, "conv-pages", "repo").read_text())
     assert settings["autoMemoryEnabled"] is False and settings["hooks"]["SessionStart"][0]["matcher"] == "compact"

@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import decisions, heartbeat, herdr, issues, plans, quality, system
+from coordinator import decisions, heartbeat, herdr, issues, launch, plans, quality, system
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
@@ -119,12 +119,14 @@ def overview() -> list[dict]:
         effort = Effort(slug)
         said = {j["agent"]: j["said"] for j in effort.journal(300) if j.get("event") == "checkin" and j.get("said")}
         agents = [
-            {"name": name, "space": spaces.get(e.get("pane_id"), ""), "status": live.get(e.get("pane_id"), "gone"), "doing": e.get("focus") or said.get(name, "")}
+            {"name": name, "space": spaces.get(e.get("pane_id"), ""), "status": live.get(e.get("pane_id"), "gone"), "doing": e.get("focus") or said.get(name, ""),
+             **launch.state(e.get("session"))}
             for name, e in effort.roster.items()
         ]
         efforts.append({
             "slug": slug,
             "coordinator": live.get(effort.settings.get("coordinator_pane"), "stopped"),
+            "coordinator_launch": launch.state(effort.settings.get("session_id")),
             "agents": agents,
             "pending": effort.pending,
             "resolved": effort.resolved(3),
@@ -238,7 +240,8 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
     cards = []
     for e in efforts:
         rows = "".join(
-            f'<div class="row"><span class="who">{escape(a["space"] or a["name"])}</span> <span class="dim">{escape(a["status"])}</span>'
+            f'<div class="row"><span class="who">{escape(a["space"] or a["name"])}</span> <span class="dim">{escape(a["status"])}'
+            + (f' · {escape(a["model"])} · Remote Control {escape(a["remote_control"])}' if a.get("model") else "") + '</span>'
             f'<div class="dim">{escape(a["doing"][:240])}</div></div>'
             for a in e["agents"]
         ) or '<div class="dim">No agents yet.</div>'
@@ -246,7 +249,8 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
         done = acting + "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
         cards.append((f"e-{e['slug']}", (
             f'<div class="card"><h2>{escape(e["slug"])}</h2>{_report(e.get("report"))}<div class="dim">Coordinator: {escape(e["coordinator"])}'
-            f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>{rows}{done}</div>'
+            + (f' · {escape(e["coordinator_launch"]["model"])} · Remote Control {escape(e["coordinator_launch"]["remote_control"])}' if e.get("coordinator_launch", {}).get("model") else "")
+            + f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>{rows}{done}</div>'
         )))
     if not efforts:
         cards.append(("no-efforts", '<div class="card dim">No Efforts yet.</div>'))

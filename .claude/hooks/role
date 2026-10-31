@@ -14,20 +14,10 @@ role_file="$tmp/hooks/$session.role"
 # The idle Reaper never exits a Session with a role file in tmp/keep; Planners get none, so it may reap them.
 keep() { print "$1" > "$tmp/keep/$session.role" }
 
-# Type /remote-control NAME into our own pane once the prompt is ready, since Sean is never at this terminal.
-remote_control() {
-  [[ "${HERDR_ENV:-}" == 1 && -n "${HERDR_PANE_ID:-}" ]] || return 0
-  [[ -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" "$2" &>/dev/null
-  local pane=$HERDR_PANE_ID name=$1
-  (
-    for i in {1..60}; do
-      if [[ $(herdr agent get "$pane" 2>/dev/null) =~ '"agent_status":"(idle|done)"' ]]; then
-        herdr agent prompt "$pane" "/remote-control $name"
-        exit 0
-      fi
-      sleep 1
-    done
-  ) &>/dev/null &!
+# The model and Remote Control state must match agents.toml for this role; coordinator.launch checks it once the
+# prompt is ready and types /model or /remote-control from the table, or /exit on a mismatch it cannot fix.
+check() {
+  print -r -- "$input" | "$CLAUDE_PROJECT_DIR/.venv/bin/python" -m coordinator.launch hook "$1" "$2" &>/dev/null
 }
 
 # Herdr restores panes after a reboot as a bare `claude --resume <id>`, without the env and flags
@@ -47,8 +37,8 @@ if [[ -n "${COORD_PLAN:-}" ]]; then
   print "$COORD_PLAN" > "${role_file:r}.plan"
   [[ -n "${CLAUDE_ENV_FILE:-}" ]] && print "export COORD_PLAN=$COORD_PLAN" >> "$CLAUDE_ENV_FILE"
   print "You are the Planning Agent for Plan \"$COORD_PLAN\". Follow roles/planner.md; your Plan is tmp/plans/$COORD_PLAN/plan.json."
-  name="planner-$COORD_PLAN"
-  [[ -n $restored ]] && remote_control "${name[1,32]}" "plan:$COORD_PLAN"
+  [[ -n $restored && -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" "plan:$COORD_PLAN" &>/dev/null
+  check planner "$COORD_PLAN"
   exit 0
 fi
 
@@ -59,7 +49,8 @@ if [[ -n "${COORD_EFFORT:-}" ]]; then
   print "$COORD_EFFORT" > "${role_file:r}.effort"
   [[ -n "${CLAUDE_ENV_FILE:-}" ]] && print "export COORD_EFFORT=$COORD_EFFORT" >> "$CLAUDE_ENV_FILE"
   print "You are the Coordinator for Effort \"$COORD_EFFORT\". Load the \`coordinate\` skill now and follow it."
-  [[ -n $restored ]] && remote_control "coord-$COORD_EFFORT" "coord:$COORD_EFFORT"
+  [[ -n $restored && -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" "coord:$COORD_EFFORT" &>/dev/null
+  check coordinator "$COORD_EFFORT"
   exit 0
 fi
 
@@ -73,5 +64,6 @@ if [[ "${HERDR_ENV:-}" != 1 || -z "${HERDR_PANE_ID:-}" ]]; then
 fi
 
 [[ "$input" =~ '"source": *"(startup|resume)"' ]] || exit 0
-remote_control overwatch overwatch
+[[ -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" overwatch &>/dev/null
+check overwatch ""
 exit 0

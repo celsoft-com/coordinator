@@ -2,6 +2,7 @@ import json
 import sys
 from pathlib import Path
 
+from coordinator import launch
 from coordinator.agents import TERMS
 from coordinator.effort import ROOT, Effort
 
@@ -23,14 +24,14 @@ def context(effort: Effort, name: str) -> str:
     return "\n\n".join(parts)
 
 
-def settings_file(effort: Effort, name: str) -> Path:
+def settings_file(effort: Effort, name: str, role: str) -> Path:
     python = ROOT / ".venv" / "bin" / "python"
     command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.slug)} {json.dumps(str(effort.dir))} {json.dumps(name)}"
     path = effort.dir / "agents" / f"{name}.settings.json"
     path.parent.mkdir(exist_ok=True)
     hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
     # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
-    path.write_text(json.dumps({"autoMemoryEnabled": False, "hooks": {"SessionStart": [hook]}}, indent=2) + "\n")
+    path.write_text(json.dumps({"autoMemoryEnabled": False, "hooks": {"SessionStart": [hook, launch.hook_entry(role, None)]}}, indent=2) + "\n")
     return path
 
 
