@@ -11,7 +11,8 @@ from urllib.parse import urlencode
 
 import pytest
 
-from coordinator import agents, cli, effort as effort_mod, herdr, system, web
+import chrome
+from coordinator import agents, cli, effort as effort_mod, herdr, plans, system, web
 from coordinator.effort import Effort
 
 HOST = "mac.example.ts.net:8443"
@@ -440,3 +441,46 @@ def test_your_next_step_lists_only_what_truly_needs_sean_oldest_first_above_ever
     own = main[main.index('id="b-n-conv-q4"'):]
     assert "Background:</span> Two pieces are ready." in own and "Question:</span> Which order?" in own
     assert "Nothing needs you." not in body
+
+
+def test_an_edited_plans_details_all_show_after_a_poll_and_after_a_reload(site, tmp_path, monkeypatch):
+    port, _ = site
+    monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    plans.create("message-bus", "Message bus")
+    old = ["Every agent is on the bus, including Repo Agents in other repos.", "Messages to stopped or reaped agents wait on the bus."]
+    plans.write("message-bus", {**plans.read("message-bus"), "details": old})
+    cookie = pair(port)
+    state = lambda: request(port, "GET", "/state", cookie=cookie)[2]
+    before, first = state(), web.render(web.overview(), "c" * 64)
+    terms = ["Bus: one shared message store every agent sends to and reads from.", "MCP tools: functions a Claude Session calls on a server.",
+             "Channels: a Claude Code preview feature letting a server push a message into an idle Session."]
+    plans.write("message-bus", {**plans.read("message-bus"), "details": terms + old})
+    after, reloaded = state(), web.render(web.overview(), "c" * 64)
+    assert json.loads(after)["version"] != json.loads(before)["version"]
+
+    shown = "(function(){var b=document.getElementById('b-p-message-bus');return b.checkVisibility()?b.innerText:''})()"
+    (tmp_path / "first.html").write_text(first)
+    (tmp_path / "reloaded.html").write_text(reloaded)
+    with chrome.page(tmp_path) as tab:
+        tab.call("Page.addScriptToEvaluateOnNewDocument", source="window.fetch=function(){return Promise.resolve({ok:true,json:function(){return window.next}})}")
+        assert tab.open((tmp_path / "first.html").as_uri() + "#b-p-message-bus")
+        assert all(d in tab.run(shown) for d in old) and not any(t in tab.run(shown) for t in terms)
+        polled = tab.run(f"window.next={after};document.dispatchEvent(new Event('visibilitychange'));"
+                         f"new Promise(function(r){{setTimeout(function(){{r({shown})}},300)}})")
+        assert all(d in polled for d in terms + old), polled
+        assert tab.open((tmp_path / "reloaded.html").as_uri() + "#b-p-message-bus")
+        assert all(d in tab.run(shown) for d in terms + old)
+
+
+@pytest.mark.parametrize("item", [
+    "Bus: one shared message store every agent sends to and reads from.", "MCP tools: functions a Claude Session calls.",
+    "Term:", ": leading colon", "- a dash bullet", "1. numbered", "a <b>tag</b> & an ampersand", "line one\nline two", "",
+])
+def test_every_plan_details_item_renders_whatever_its_shape(item, tmp_path, monkeypatch):
+    monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    plans.create("message-bus", "Message bus")
+    plans.write("message-bus", {**plans.read("message-bus"), "details": [item, "the last item"]})
+    plan = dict(web.plan_data())["message-bus"]
+    assert plan is not None
+    html = web._plan(plan)
+    assert f"<li>{web.escape(item)}</li><li>the last item</li>" in html
