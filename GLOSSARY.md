@@ -1,0 +1,177 @@
+# Coordinator
+
+Claude sessions that lead Repo Agents in Herdr on Sean's behalf, answer routine prompts, and escalate Decisions to him. Every term below is written in Title Case wherever it appears, so the capitalization marks it as a standard term.
+
+Each entry gives the official term, its accepted short name where one exists, a definition, and its code name.
+
+## Agents
+
+**Overwatch Agent** (short: Overwatcher):
+The single session in the main checkout that runs Coordinator Agents and owns changes to this system through the Maintainer Agent.
+_Code_: role `overwatch` in `tmp/hooks/<session>.role`; `Effort.overwatch()`; skill `overwatch`
+_Avoid_: Overwatch session, supervisor
+
+**Maintainer Agent** (short: Maintainer):
+The Repo Agent that makes every change to this repo, working in the `overwatch-maint` worktree for the Overwatch Agent.
+_Code_: roster name `maintainer`, role `maintainer`; `coord maintainer`; brief `roles/maintainer.md`
+_Avoid_: maint agent, dev session
+
+**Coordinator Agent** (short: Coordinator):
+The session that runs one Effort, leading its Repo Agents and Review Agents and escalating to Sean.
+_Code_: role `coordinator`, env `COORD_EFFORT`, Herdr name `coord-<slug>`; skill `coordinate`
+_Avoid_: coord session, lead
+
+**Repo Agent**:
+An agent on an Effort's Roster that does the Effort's work in one repo checkout or worktree.
+_Code_: Roster member with role `dev`; `coord spawn`, `coord attach`
+_Avoid_: dev agent, worker
+
+**Review Agent**:
+An agent spawned beside a Repo Agent to review its work from one angle.
+_Code_: Roster member with a non-`dev` role and a `lead`; `coord spawn --for`; briefs in `roles/*.md`
+_Avoid_: Reviewer, reviewer agent
+
+**Quality Agent**:
+The agent that runs a Quality Review of a whole repo.
+_Code_: `quality.py`; brief `roles/quality.md`
+_Avoid_: quality reviewer
+
+## Efforts
+
+**Effort**:
+One goal Sean has handed to a Coordinator Agent, with all of its state.
+_Code_: `Effort`; `tmp/efforts/<slug>/`; `coord new`
+_Avoid_: project, job
+
+**Archetype**:
+A committed template that seeds a new Effort's Orders, Policy, Precedents, and Lineup.
+_Code_: `archetypes/<name>/`; `coord save-archetype`
+_Avoid_: template, preset
+
+**Orders**:
+The Effort's goal, each agent's part, what done means, and its open questions.
+_Code_: `orders.md`
+_Avoid_: marching orders, plan
+
+**Policy**:
+The standing rules for what a Coordinator Agent may answer without Sean.
+_Code_: `policy.md`
+
+**Lineup**:
+The agents an Archetype starts an Effort with.
+_Code_: `lineup.json`
+
+**Roster**:
+The agents an Effort currently leads, with each one's pane, checkout, role, and Session.
+_Code_: `roster.json`; `Effort.roster`, `enlist`, `discharge`
+_Avoid_: team, agent list
+
+**Task**:
+What one agent on the Roster is working on right now.
+_Code_: Roster `focus`; `coord label`
+_Avoid_: focus, job
+
+**Journal**:
+The Effort's append-only log of everything its Coordinator Agent and Watchers did.
+_Code_: `journal.jsonl`; `Effort.log`, `Effort.journal`
+
+**Lessons**:
+Effort-specific instructions a Coordinator Agent loads as its own CLAUDE.md.
+_Code_: `tmp/efforts/<slug>/CLAUDE.md`; `lessons_file`
+
+## Decisions
+
+**Decision**:
+A question for Sean, open until his answer is recorded and Resolved.
+_Code_: pending item in `pending.json`, id `q<N>`; `coord decide`, `note`, `resolve`
+_Avoid_: pending item, question, ask
+
+**Precedent**:
+A past answer of Sean's that the Decision Gate may follow for a similar question.
+_Code_: `precedents.jsonl`
+
+**Decision Gate**:
+The check that asks Jev whether a drafted reply may go out without Sean.
+_Code_: `gate.py`
+_Avoid_: gate, router
+
+**Follow-Up**:
+A side finding unrelated to an Effort's goal, kept per repo so it outlives the Effort.
+_Code_: `tmp/issues/<repo>.jsonl`; `coord issue`; `issues.py`
+_Avoid_: issue, side finding
+
+**Status Report**:
+A Coordinator Agent's latest account of its Effort: state, results, and summary.
+_Code_: `reports.jsonl`; `coord report`
+_Avoid_: report, status update
+
+**Quality Review**:
+A whole-repo review by a Quality Agent whose findings become Decisions on the Web Page.
+_Code_: `tmp/quality-review.json` in the target repo; `coord quality`
+_Avoid_: code review, audit
+
+## Sessions
+
+**Session**:
+One Claude conversation running in a pane, known by its id.
+_Code_: `agent_session.value`; Roster `session`
+_Avoid_: conversation, transcript
+
+**Dialog**:
+A prompt that blocks an agent until answered: a question, a review, a permission, or a folder trust.
+_Code_: `screen.dialog`, `kind`
+_Avoid_: popup, prompt
+
+**Handoff Note**:
+An agent's own summary of where it stands, written before its Session ends so the next one can continue.
+_Code_: `handoffs/<agent>-<stamp>.md`; `agents.handoff`
+_Avoid_: handoff, summary
+
+**Rotation**:
+Replacing a long-running Session with a fresh one in the same pane, briefed from a Handoff Note.
+_Code_: `coord rotate`
+_Avoid_: restart, refresh
+
+**Reaper**:
+The background process that exits any Session idle an hour at its prompt, leaving the pane at a shell.
+_Code_: `claude-reaper` in common-skills' `seanodell-herdr` skill; state `reaped`
+_Avoid_: idle killer
+
+**Reaped Agent**:
+A Roster agent whose Session the Reaper ended; telling it anything resumes the Session first.
+_Code_: watcher `status=reaped`; `cli.reaped`, `cli.revive`
+_Avoid_: stopped agent, dead agent
+
+**Outbox**:
+Messages held for an agent while it shows a Dialog, delivered once it is back at its prompt.
+_Code_: `tmp/outbox.json`; `agents.outbox`
+_Avoid_: queue
+
+## Running the system
+
+**Watcher**:
+A long-running loop that prints one line per event for a session to act on.
+_Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`
+_Avoid_: monitor, poller
+
+**Heartbeat**:
+The timestamp each Watcher writes so the Stop hook can tell it is still running.
+_Code_: `tmp/heartbeats/`; `heartbeat.py`
+
+**Pause**:
+Sean's signal that work is on hold, which silences reminders to start Watchers.
+_Code_: `tmp/paused`; `coord pause`, `coord resume`
+
+**Landing**:
+Fast-forwarding the live main checkout to the Maintainer Agent's tested branch and telling every Coordinator Agent what changed.
+_Code_: `coord land`; `system.land`, `system.rollout`
+_Avoid_: deploy, merge
+
+**Web Page**:
+Sean's phone page, served on the tailnet, showing every Effort's Status Report, Decisions, and Follow-Ups.
+_Code_: `web.py`; `coord web`
+_Avoid_: dashboard, site
+
+**Pairing**:
+Redeeming a one-time code for the cookie that lets a browser use the Web Page.
+_Code_: `coord web pair`
