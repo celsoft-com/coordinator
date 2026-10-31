@@ -262,7 +262,8 @@ UPDATE = """
 (function(){
 var version=document.body.dataset.version;
 function busy(el){var a=document.activeElement;if(a&&a!==document.body&&el.contains(a))return true;
-var t=el.querySelectorAll('textarea,input');for(var i=0;i<t.length;i++){if(t[i].value)return true}return false}
+// Only what Sean typed holds a block: hidden inputs (the csrf token, the Decision id) always carry a value.
+var t=el.querySelectorAll('textarea,input');for(var i=0;i<t.length;i++){if(t[i].type!=='hidden'&&t[i].value!==t[i].defaultValue)return true}return false}
 function anchor(){var bs=document.querySelectorAll('.block');for(var i=0;i<bs.length;i++){var r=bs[i].getBoundingClientRect();if(r.bottom>0)return{el:bs[i],top:r.top}}return null}
 function apply(d){var held=false,a=anchor();
 d.sections.forEach(function(s){var sec=document.getElementById('s-'+s.id);if(!sec)return;var want={};

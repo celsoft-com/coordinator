@@ -2,8 +2,11 @@ import argparse
 import json
 import http.client
 import re
+import shutil
+import subprocess
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
@@ -366,3 +369,34 @@ def test_a_coordinator_cannot_force_close(site, monkeypatch):
     with pytest.raises(SystemExit, match="resolve"):
         cli.cmd_force_close(argparse.Namespace(slug="conv", id="q1", reason="r"))
     assert "q1" in Effort("conv").pending
+
+
+def run_poll(tmp_path, before, after, typed=()):
+    node = shutil.which("node")
+    assert node, "node is pinned in mise.toml; run the tests with mise run test"
+    states = tmp_path / "states.json"
+    states.write_text(json.dumps({"before": before, "after": after, "typed": list(typed)}))
+    script = tmp_path / "update.js"
+    script.write_text(web.UPDATE)
+    done = subprocess.run([node, str(Path(__file__).parent / "poll_dom.js"), str(script), str(states)], capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+def test_a_closed_decision_leaves_the_live_page_without_a_reload(site, tmp_path):
+    port, _ = site
+    effort = Effort.create("conv", "default")
+    effort.add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push", "Wait"], thread=[])
+    effort.add_pending(agent="conv-pages", repo="pages", about="y", context="Tag it?", choices=["Tag"], thread=[])
+    cookie = pair(port)
+    state = lambda: json.loads(request(port, "GET", "/state", cookie=cookie)[2])
+    before = state()
+    effort.pop_pending("q1", outcome="closed")
+    after = state()
+    held = lambda d: [b for s in d.values() for b in s]
+    left = run_poll(tmp_path, before, after)
+    assert not [b for b in held(left) if "q1" in b] and [b for b in held(left) if "q2" in b]
+    # A block Sean is typing in stays until he is done with it.
+    typing = next(b for b in held(left) if b.endswith("-q2"))
+    effort.pop_pending("q2", outcome="closed")
+    assert typing in held(run_poll(tmp_path, after, state(), typed=[typing]))
+    assert typing not in held(run_poll(tmp_path, after, state()))
