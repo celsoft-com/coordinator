@@ -60,3 +60,33 @@ def test_a_stopped_coordinator_gets_no_messages_and_reads_as_requested(coord, ca
     assert watch.coordinator_lines({"conv": "running"}, {"conv": "stopped"}, {}) == ["effort=conv coordinator=stopped was=running requested=yes"]
     cli.cmd_efforts(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)[0]["stopped_by_request"]
+
+
+def test_an_effort_ends_done_or_abandoned_and_a_quiet_one_is_reported_once(dirs, monkeypatch, capsys):  # noqa: F811
+    from coordinator import effort as effort_mod, hook
+
+    monkeypatch.setattr(hook, "PAUSED", dirs / "paused")
+    own = Effort("overwatch", dirs / "ow")
+    own.dir.mkdir()
+    conv = Effort.create("conv", "default")
+    assert "stalled_hours" not in conv.progress()
+    monkeypatch.setattr(effort_mod, "STALL_HOURS", 0)
+    assert conv.progress()["state"] == "no report" and watch.stalled_lines(own) == ["effort=conv stalled=0 state=\"no report\""]
+    assert watch.stalled_lines(own) == []
+    conv.report("abandoned", "Upstream API was withdrawn; the login fix PR is left open.", [], [])
+    assert "stalled_hours" not in conv.progress() and watch.stalled_lines(own) == []
+    with pytest.raises(SystemExit, match="abandoned"):
+        conv.report("paused", "x", [], [])
+
+
+def test_a_named_hold_keeps_an_effort_from_reading_as_stalled(dirs, monkeypatch, capsys):  # noqa: F811
+    from coordinator import effort as effort_mod
+
+    conv = Effort.create("conv", "default")
+    monkeypatch.setattr(effort_mod, "STALL_HOURS", 0)
+    cli.cmd_hold(argparse.Namespace(effort="conv", reason="waiting for the crash protection to land", clear=False))
+    assert conv.progress()["hold"] == "waiting for the crash protection to land" and "stalled_hours" not in conv.progress()
+    cli.cmd_hold(argparse.Namespace(effort="conv", reason=None, clear=True))
+    assert "hold" not in conv.progress() and "stalled_hours" in conv.progress()
+    with pytest.raises(SystemExit, match="name the reason"):
+        cli.cmd_hold(argparse.Namespace(effort="conv", reason=None, clear=False))

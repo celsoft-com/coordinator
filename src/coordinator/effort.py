@@ -12,7 +12,10 @@ ARCHETYPES = ROOT / "archetypes"
 CARRIED = ["orders.md", "policy.md", "precedents.jsonl"]
 
 DEFAULTS = {"gate_model": "typesafe/jev-router", "threshold": 0.85}
-REPORT_STATES = ("working", "blocked", "done")
+REPORT_STATES = ("working", "blocked", "done", "abandoned")
+FINAL_STATES = ("done", "abandoned")
+# An Effort with no Journal entry or Status Report for this long, and not done or abandoned, is stalled.
+STALL_HOURS = 6
 
 
 def now() -> str:
@@ -129,6 +132,16 @@ class Effort:
         path = self.dir / "journal.jsonl"
         lines = path.read_text().splitlines() if path.exists() else []
         return [json.loads(line) for line in lines[-limit:]]
+
+    def progress(self) -> dict:
+        report = (self.reports(1) or [{}])[0]
+        last = (self.journal(1) or [{}])[0]
+        active = max(filter(None, [report.get("at"), last.get("at"), self.settings.get("created")]), default=None)
+        hours = (datetime.now(timezone.utc) - datetime.fromisoformat(active)).total_seconds() / 3600 if active else 0
+        state = report.get("state")
+        hold = self.settings.get("hold")
+        stalled = state not in FINAL_STATES and not self.settings.get("stopped") and not hold and hours >= STALL_HOURS
+        return {"state": state or "no report", "active": active, **({"hold": hold["reason"]} if hold else {}), **({"stalled_hours": int(hours)} if stalled else {})}
 
     def precedents(self) -> list[dict]:
         path = self.dir / "precedents.jsonl"

@@ -129,7 +129,7 @@ _Code_: `tmp/issues/<repo>.jsonl`; `coord issue`; `issues.py`
 _Avoid_: issue, side finding
 
 **Status Report**:
-A Coordinator Agent's latest account of its Effort: state, results, and summary.
+A Coordinator Agent's latest account of its Effort: state (working, blocked, done, or abandoned), results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left.
 _Code_: `reports.jsonl`; `coord report`
 _Avoid_: report, status update
 
@@ -194,6 +194,15 @@ _Avoid_: monitor, poller
 **Heartbeat**:
 The timestamp each Watcher writes so the Stop hook can tell it is still running.
 _Code_: `tmp/heartbeats/`; `heartbeat.py`
+
+**Hold**:
+A named reason one Effort is waiting, such as missing protection or a design Sean has open; it keeps the Effort from reading as stalled until cleared.
+_Code_: `hold` in `effort.json`; `coord hold`, `coord hold --clear`
+_Avoid_: wait, block
+
+**Stalled Effort**:
+An Effort not done or abandoned, without a Hold or a stop by Sean, that has been quiet for six hours; the Overwatcher pushes it toward done or abandoned.
+_Code_: `Effort.progress`, `STALL_HOURS`; Watcher line `stalled=HOURS`
 
 **Pause**:
 Sean's signal that work is on hold, which silences reminders to start Watchers.

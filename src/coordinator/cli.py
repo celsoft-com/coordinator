@@ -258,6 +258,7 @@ def cmd_efforts(args):
             "slug": slug, "archetype": effort.settings.get("archetype"),
             "coordinator": live["agent_status"] if live else "stopped",
             **({"stopped_by_request": effort.settings["stopped"]} if effort.settings.get("stopped") else {}),
+            **effort.progress(),
             "space": herdr.space_name(live["pane_id"]) if live else None,
         })
     out(rows)
@@ -406,6 +407,19 @@ def revive(effort: Effort, name: str) -> str | None:
 def not_reaped(effort: Effort, name: str, action: str) -> None:
     if reaped(effort, name):
         raise SystemExit(f"{name} was reaped for idling, so there is nothing to {action}; `coord tell {name} ...` resumes it")
+
+
+def cmd_hold(args):
+    effort = Effort.current(args.effort)
+    if args.clear:
+        effort.update_settings(hold=None)
+        effort.log("hold-cleared")
+        return out({"effort": effort.slug, "hold": None, "note": "resume work now"})
+    if not args.reason:
+        raise SystemExit("name the reason to wait, or pass --clear")
+    effort.update_settings(hold={"reason": args.reason, "at": now()})
+    effort.log("hold", reason=args.reason)
+    out({"effort": effort.slug, "hold": args.reason, "note": "clear it with `hold --clear` as soon as the reason has passed"})
 
 
 def cmd_pause(args):
@@ -945,6 +959,9 @@ def main():
     s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the Roster or released from it; refuses while anything runs in it")
     s.add_argument("target", help="Roster name or pane id")
 
+    s = add("hold", cmd_hold, "hold an Effort for a named reason to wait (missing protection, an open design, Sean's pause); --clear resumes it")
+    s.add_argument("reason", nargs="?")
+    s.add_argument("--clear", action="store_true")
     add("pause", cmd_pause, "Sean has paused work: silence the Stop hook's Watcher reminders until resume")
     add("resume", cmd_resume, "end a pause: Watcher reminders come back")
     s = add("rotate", cmd_rotate, "replace an idle agent's long-running Session with a fresh one, briefed from a Handoff Note")
@@ -1026,7 +1043,7 @@ def main():
     rsub = s.add_subparsers(required=True)
     r = rsub.add_parser("set", help="record the Effort's status; results carry over from the last report unless replaced or dropped")
     r.set_defaults(fn=cmd_report_set)
-    r.add_argument("--state", required=True, choices=REPORT_STATES, help="working, blocked (on Sean), or done")
+    r.add_argument("--state", required=True, choices=REPORT_STATES, help="working, blocked (on Sean), done, or abandoned (say why and what was left)")
     r.add_argument("--summary", required=True, help="one paragraph in plain engineering terms: where the Effort stands")
     r.add_argument("--link", nargs=2, action="append", metavar=("LABEL", "URL"), help="a result with a link: deployed URL, merged PR, release; repeat per result")
     r.add_argument("--fact", nargs=2, action="append", metavar=("LABEL", "VALUE"), help="a result without a link, such as a published package and version; repeat per result")

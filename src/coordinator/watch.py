@@ -193,10 +193,26 @@ def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dic
     return lines
 
 
+def stalled_lines(own: Effort) -> list[str]:
+    # Every Effort ends done or abandoned; one that has gone quiet is reported once per quiet spell so the Overwatcher pushes it.
+    from coordinator import hook
+
+    if hook.PAUSED.exists():
+        return []
+    told, lines = seen(own, "stalled"), []
+    for slug in Effort.all():
+        progress = Effort(slug).progress()
+        if "stalled_hours" in progress and told.get(slug) != progress["active"]:
+            told[slug] = progress["active"]
+            lines.append(fmt(effort=slug, stalled=progress["stalled_hours"], state=progress["state"]))
+    remember(own, "stalled", told)
+    return lines
+
+
 def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
     after, spaces = coordinator_snapshot()
     roster_after = roster_step(own, roster_before, roster_carried)
-    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces):
+    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces) + stalled_lines(own):
         print(line, flush=True)
     remember(own, "coordinators", after)
     return after, roster_after

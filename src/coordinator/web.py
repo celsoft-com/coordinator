@@ -127,6 +127,7 @@ def overview() -> list[dict]:
             "slug": slug,
             "coordinator": live.get(effort.settings.get("coordinator_pane"), "stopped"),
             "coordinator_launch": launch.state(effort.settings.get("session_id")),
+            "hold": (effort.settings.get("hold") or {}).get("reason"),
             "agents": agents,
             "pending": effort.pending,
             "resolved": effort.resolved(3),
@@ -147,7 +148,7 @@ h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
 .msg{padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;background:var(--bg)}.msg.sean{background:var(--sean)}
 form{margin:6px 0}button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--card);color:var(--accent);margin:4px 6px 4px 0}
 button.primary{background:var(--accent);color:#fff}
-.status{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0 0 12px}.status.done{border-color:#2e9d5b}.status.blocked{border-color:#d9822b}
+.status{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0 0 12px}.status.done{border-color:#2e9d5b}.status.blocked{border-color:#d9822b}.status.abandoned{border-color:#888}
 .results{margin:6px 0;padding-left:20px}.results li{margin:4px 0;overflow-wrap:anywhere}a{color:var(--accent)}
 textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 """
@@ -214,7 +215,7 @@ def _decision(slug: str, pid: str, item: dict, csrf: str) -> str:
     )
 
 
-STATE_NAMES = {"working": "Working", "blocked": "Blocked on Sean", "done": "Done"}
+STATE_NAMES = {"working": "Working", "blocked": "Blocked on Sean", "done": "Done", "abandoned": "Abandoned"}
 
 
 def _report(report: dict | None) -> str:
@@ -250,7 +251,8 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
         cards.append((f"e-{e['slug']}", (
             f'<div class="card"><h2>{escape(e["slug"])}</h2>{_report(e.get("report"))}<div class="dim">Coordinator: {escape(e["coordinator"])}'
             + (f' · {escape(e["coordinator_launch"]["model"])} · Remote Control {escape(e["coordinator_launch"]["remote_control"])}' if e.get("coordinator_launch", {}).get("model") else "")
-            + f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>{rows}{done}</div>'
+            + f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>'
+            + (f'<div class="dim">Holding: {escape(e["hold"])}</div>' if e.get("hold") else "") + f'{rows}{done}</div>'
         )))
     if not efforts:
         cards.append(("no-efforts", '<div class="card dim">No Efforts yet.</div>'))
