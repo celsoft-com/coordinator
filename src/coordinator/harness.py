@@ -12,6 +12,9 @@ from pathlib import Path
 from coordinator.effort import ROOT, Effort
 
 BRIEF = "roles/harness.md"
+# All a Harness Agent may change, relative to the repo: the Guard holds its edits to these and Landing refuses a branch that strays.
+PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/test_reaper.py", "tests/data",
+         "CLAUDE.md", "GLOSSARY.md", "roles/harness.md", "roles/harness-audit.md", "tmp/harness-audit.md")
 AUDIT_BRIEF = "roles/harness-audit.md"
 # Where an audit writes its findings, inside the Harness Agent's own checkout.
 AUDIT_OUTPUT = Path("tmp") / "harness-audit.md"
@@ -46,6 +49,10 @@ def kickoff(task: str, root: Path = ROOT) -> str:
 def audit_task() -> str:
     return (f"A full audit of harness/ and install.toml: follow {AUDIT_BRIEF} exactly, write every finding to {AUDIT_OUTPUT} in your checkout, "
             "change nothing else, and reply with the count per category and \"audit done\".")
+
+
+def outside(changed: list[str]) -> list[str]:
+    return [f for f in changed if not any(f == p or f.startswith(p + "/") for p in PATHS)]
 
 
 def save_audit(worktree: str | Path) -> Path | None:

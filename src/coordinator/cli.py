@@ -648,7 +648,14 @@ def cmd_checkin(args):
 
 def cmd_land(args):
     effort = Effort.current(args.effort)
-    result = system.land(effort.roster[args.agent]["cwd"])
+    member = effort.roster[args.agent]
+    if member.get("role") == "harness":
+        # Bash can write anywhere, so the Guard is not the last word: a Harness Agent's branch lands only if it stayed in its paths.
+        main = system.git(ROOT, "branch", "--show-current")
+        changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
+        if strays := harness.outside(changed):
+            raise SystemExit(f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back")
+    result = system.land(member["cwd"])
     for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
         if slug in plans.all_slugs():
             work = Effort.maintenance(slug)

@@ -410,7 +410,7 @@ def test_nothing_installed_from_harness_claude_uses_a_dash():
     for path in (ROOT / "harness/claude").rglob("*"):
         if path.is_file():
             text = path.read_text()
-            assert "—" not in text and "–" not in text and "** - " not in text, path
+            assert "\u2014" not in text and "\u2013" not in text and "** - " not in text, path
 
 
 SKILLS = sorted(p.name for p in (ROOT / "harness/skills").iterdir() if p.is_dir())

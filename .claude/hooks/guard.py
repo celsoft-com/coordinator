@@ -12,7 +12,7 @@ REMINDERS = {
     "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through `plan ask`; hand off only once Sean approves.",
     "harness": "Harness Agent: edit only harness/, install.toml, and their tests and docs; everything lives in this repo and installs by the manifest; never push or install for real.",
 }
-# The Harness Agent changes skills and config only: these, relative to its checkout, are all it may edit.
+# The Harness Agent changes skills and config only: these, relative to its checkout, are all it may edit (harness.PATHS, which Landing checks too).
 HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/test_reaper.py", "tests/data",
                  "CLAUDE.md", "GLOSSARY.md", "roles/harness.md", "roles/harness-audit.md", "tmp/harness-audit.md")
 # What would install for real, publish, or reach outside this repo for config.

@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, decisions, herdr
+from coordinator import agents, decisions, harness, herdr
 from coordinator.effort import ROOT, Effort
 
 
@@ -171,7 +171,9 @@ def answer_harness(pid: str, text: str) -> dict | str:
     if not running:
         return "no Harness Agent running; it will see the answer on the Harness page when one starts"
     try:
-        return agents.send(running[0]["pane_id"], f"WEB>HARNESS: {pid}: {text}\nAct on it and `mise run coord -- --harness resolve {pid}`, or reply on the page with `... --harness note {pid} <message>`.")
+        # The agent works in a worktree, so the commands it is given run from the main checkout, where the Harness page lives.
+        c = harness.coord()
+        return agents.send(running[0]["pane_id"], f"WEB>HARNESS: {pid}: {text}\nAct on it and `{c} --harness resolve {pid}`, or reply on the page with `{c} --harness note {pid} <message>`.")
     except (agents.AgentError, herdr.HerdrError) as e:
         return f"not delivered: {e}"
 
