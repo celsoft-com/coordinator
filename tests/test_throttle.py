@@ -35,6 +35,7 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(throttle, "HOOKS", tmp_path / "hooks")
     monkeypatch.setattr(throttle, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(throttle, "ROOT", tmp_path)
+    monkeypatch.setattr(throttle, "daemon", lambda: False)
     (tmp_path / "hooks").mkdir()
     (tmp_path / "hooks" / "s-ow.role").write_text("overwatch\n")
     (tmp_path / "efforts" / "conv").mkdir(parents=True)
@@ -104,3 +105,29 @@ def test_status_reports_the_last_sample(mac):
     throttle.append(throttle.sample())
     status = throttle.status()
     assert status["last_sample"] and status["last_sample_age_s"] < 60
+
+
+def test_a_second_recorder_waits_for_the_first_then_takes_over(mac, tmp_path):
+    import subprocess
+    import sys
+    import time
+
+    script = (
+        "import sys; from pathlib import Path; from coordinator import throttle; "
+        f"throttle.STATE = Path({str(tmp_path / 'throttle')!r}); throttle.HISTORY = throttle.STATE / 'history'; "
+        "throttle.sample = lambda: {'at': throttle.now(), 'machine': {}, 'agents': [], 'top': []}; "
+        "throttle.record(0.05)"
+    )
+    first = subprocess.Popen([sys.executable, "-c", script])
+    time.sleep(1)
+    second = subprocess.Popen([sys.executable, "-c", script])
+    time.sleep(1)
+    try:
+        assert int((tmp_path / "throttle" / "pid").read_text()) == first.pid and second.poll() is None
+        first.terminate()
+        first.wait()
+        time.sleep(1)
+        assert int((tmp_path / "throttle" / "pid").read_text()) == second.pid
+    finally:
+        first.kill()
+        second.kill()

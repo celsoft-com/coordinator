@@ -176,10 +176,8 @@ def prune(today: str) -> None:
 def record(interval: float = INTERVAL_SECONDS) -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     lock = (STATE / "pid").open("a+")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit("the Throttle is already running")
+    # Wait rather than exit, so the boot LaunchDaemon takes over the moment a hand-started copy stops.
+    fcntl.flock(lock, fcntl.LOCK_EX)
     lock.seek(0)
     lock.truncate()
     lock.write(f"{os.getpid()}\n")
@@ -193,6 +191,13 @@ def record(interval: float = INTERVAL_SECONDS) -> None:
         append(entry)
         prune(entry["at"])
         time.sleep(interval)
+
+
+LABEL = "com.seanodell.coordinator-throttle"
+
+
+def daemon() -> bool:
+    return subprocess.run(["launchctl", "print", f"system/{LABEL}"], capture_output=True).returncode == 0
 
 
 def running() -> int | None:
@@ -210,7 +215,9 @@ def running() -> int | None:
 
 def start() -> dict:
     if pid := running():
-        return {"throttle": "running", "pid": pid}
+        return {"throttle": "running", "pid": pid, "daemon": daemon()}
+    if daemon():
+        return {"throttle": "starting", "daemon": True, "note": "the LaunchDaemon restarts it on its own"}
     STATE.mkdir(parents=True, exist_ok=True)
     log = (STATE / "stderr.log").open("a")
     proc = subprocess.Popen([sys.executable, "-m", "coordinator.throttle", "record"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -227,7 +234,8 @@ def stop() -> dict:
     if not pid:
         return {"throttle": "not running"}
     os.kill(pid, 15)
-    return {"throttle": "stopped", "pid": pid}
+    note = {"note": "the LaunchDaemon starts a new one within 30 seconds"} if daemon() else {}
+    return {"throttle": "stopped", "pid": pid, **note}
 
 
 def samples(day: str) -> list[dict]:
@@ -246,7 +254,7 @@ def status() -> dict:
     days = sorted(p.stem for p in HISTORY.glob("*.jsonl")) if HISTORY.is_dir() else []
     last = samples(days[-1])[-1:] if days else []
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(last[0]["at"])).total_seconds() if last else None
-    return {"running": bool(pid), "pid": pid, "days": days, "last_sample": last[0]["at"] if last else None,
+    return {"running": bool(pid), "pid": pid, "daemon": daemon(), "days": days, "last_sample": last[0]["at"] if last else None,
             **({"last_sample_age_s": int(age)} if age is not None else {})}
 
 
