@@ -186,6 +186,16 @@ _Avoid_: agent config, model settings
 The check at every Session start or resume that the model and Remote Control state match the Agent Table, setting what is missing and exiting on a mismatch.
 _Code_: `launch.check`; `tmp/hooks/<session>.launch.json`, `tmp/hooks/launch.log`
 
+**Throttle**:
+The background process that protects the Mac from overuse: it records History and, once its limits are approved, acts at the Soft and Hard Limits.
+_Code_: `throttle.py`; `coord throttle`
+_Avoid_: monitor, governor
+
+**History**:
+The Throttle's continuous, crash-safe record of machine and per-agent resource use.
+_Code_: `tmp/throttle/history/<date>.jsonl`; `coord throttle timeline`
+_Avoid_: metrics, logs
+
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.
 _Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`

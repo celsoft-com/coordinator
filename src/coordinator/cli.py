@@ -1,11 +1,12 @@
 import argparse
+from datetime import datetime
 import json
 import os
 import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, hook, issues, launch, llm, plans, quality, recall, screen, system, watch, web
+from coordinator import agents, gate, herdr, hook, issues, launch, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -762,6 +763,18 @@ def cmd_report_set(args):
     out({**effort.report(args.state, args.summary, results, args.drop or []), "link": web.effort_link(effort.slug)})
 
 
+def cmd_throttle(args):
+    if args.action == "record":
+        return throttle.record()
+    if args.action == "timeline":
+        day = args.day or datetime.now().date().isoformat()
+        lines = throttle.timeline(day, args.since, args.every)
+        return out("\n".join(lines) if lines else f"no History for {day}")
+    if args.action == "sample":
+        return out(throttle.sample())
+    out({"start": throttle.start, "stop": throttle.stop, "status": throttle.status}[args.action]())
+
+
 def cmd_link(args):
     effort = Effort.current(args.effort)
     out({"link": web.plan_link(args.plan) if args.plan else web.effort_link(effort.slug)})
@@ -969,6 +982,11 @@ def main():
     s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the Roster or released from it; refuses while anything runs in it")
     s.add_argument("target", help="Roster name or pane id")
 
+    s = add("throttle", cmd_throttle, "the Throttle's History of machine and per-agent resource use: start, stop, status, timeline, sample, record")
+    s.add_argument("action", choices=["start", "stop", "status", "timeline", "sample", "record"])
+    s.add_argument("--day", help="YYYY-MM-DD in local time; default today")
+    s.add_argument("--since", help="HH:MM local time")
+    s.add_argument("--every", type=int, default=5, help="minutes per timeline line")
     s = add("link", cmd_link, "the Web Page link to this Effort's card, or with --plan to a Plan; share it whenever pointing Sean at the page")
     s.add_argument("--plan")
     s = add("hold", cmd_hold, "hold an Effort for a named reason to wait (missing protection, an open design, Sean's pause); --clear resumes it")
