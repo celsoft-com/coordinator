@@ -136,7 +136,9 @@ def poll(config, state, dry_run):
         if agent["agent_status"] not in AT_PROMPT:
             since = now
         elif prev is None:
-            since = 0
+            # First seen at the prompt: idle since its transcript was last written, or from now if it has none yet,
+            # so a Session spawned a moment ago is never taken for one idle since the epoch.
+            since = transcript_mtime(session) or now
         else:
             since = prev["since"] if prev["seq"] == agent.get("state_change_seq") else now
         seen[key] = {"seq": agent.get("state_change_seq"), "since": since}
