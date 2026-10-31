@@ -40,7 +40,7 @@ def run(check: bool = False, root: Path = ROOT) -> dict:
             writes.append(item["name"])
             reloads.add(item["name"] if item["method"] == "launchagent" else item.get("reload"))
         for old in item.get("replaces", []):
-            if gone := retire(old, check):
+            if gone := retire(old, check, keep=entry.get("target")):
                 result["retired"].append(gone)
     for name in sorted(set(record) - set(entries)):
         result["removed"].append(name)
@@ -242,10 +242,15 @@ def launchctl(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
 
 
-def retire(spec: str, check: bool) -> str | None:
-    """Remove one old copy named in `replaces`: a file, a symlink, a directory, or `file.json#dotted.key`; say what went."""
+def retire(spec: str, check: bool, keep: str | None = None) -> str | None:
+    """Remove one old copy named in `replaces`: a file, a symlink, a directory, or `file.json#dotted.key`; say what went.
+
+    A symlink already pointing at `keep` is this item's own install at the old path, so it stays.
+    """
     where, _, key = spec.partition("#")
     path = expand(where)
+    if keep and path.is_symlink() and os.readlink(path) == keep:
+        return None
     if key:
         if not path.is_file():
             return None
