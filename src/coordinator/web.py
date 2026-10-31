@@ -187,7 +187,7 @@ def page(title: str, body: str, script: str = "", version: str = "") -> str:
 def pair_page(error: str = "") -> str:
     note = f'<p class="dim">{escape(error)}</p>' if error else ""
     return page("Pair", (
-        '<h1>Pair this phone</h1><div class="card"><p>Enter the code Overwatch sent you.</p>'
+        '<h1>Pair this phone</h1><div class="card"><p>Enter the code the Overwatcher sent you.</p>'
         f'{note}<form method="post" action="/pair"><input name="code" autocomplete="one-time-code" autocapitalize="characters" required>'
         '<button class="primary">Pair</button></form></div>'
     ))
@@ -242,14 +242,14 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
             f'<div class="dim">{escape(a["doing"][:240])}</div></div>'
             for a in e["agents"]
         ) or '<div class="dim">No agents yet.</div>'
-        acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · coordinator acting</div>' for pid, text in decisions.answered(e["pending"]).items())
+        acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · Coordinator acting</div>' for pid, text in decisions.answered(e["pending"]).items())
         done = acting + "".join(f'<div class="dim">Settled {escape(r["id"])}: {escape(str(r.get("outcome") or ""))[:160]}</div>' for r in reversed(e["resolved"]))
         cards.append((f"e-{e['slug']}", (
             f'<div class="card"><h2>{escape(e["slug"])}</h2>{_report(e.get("report"))}<div class="dim">Coordinator: {escape(e["coordinator"])}'
             f' · {len(e["pending"]) - len(decisions.answered(e["pending"]))} waiting on you</div>{rows}{done}</div>'
         )))
     if not efforts:
-        cards.append(("no-efforts", '<div class="card dim">No efforts yet.</div>'))
+        cards.append(("no-efforts", '<div class="card dim">No Efforts yet.</div>'))
     quality_html = _quality_section()
     issue_blocks = _issues([i for i in issues.issues() if i["status"] == "open"])
     found = [("decisions", decided), ("efforts", cards), ("quality", [("quality", quality_html)] if quality_html else []), ("issues", issue_blocks)]
@@ -410,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, "not found")
         slug, pid, text = form.get("effort", ""), form.get("id", ""), form.get("text", "").strip()
         if slug not in Effort.all() or pid not in Effort(slug).pending or not text:
-            return self._send(400, "unknown decision or empty reply")
+            return self._send(400, "unknown Decision or empty reply")
         delivered = answer(slug, pid, text)
         print(fmt(effort=slug, id=pid, sean=text, delivered=system.received(delivered)), flush=True)
         self._send(303, "", (("Location", f"/#{slug}-{pid}"),))

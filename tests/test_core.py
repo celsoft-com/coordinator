@@ -39,7 +39,7 @@ def test_fmt_quotes_only_when_needed():
 def test_create_copies_archetype(dirs):
     e = Effort.create("demo", "default")
     assert (e.dir / "orders.md").read_text() == "orders"
-    assert "only to this effort" in (e.dir / "CLAUDE.md").read_text()
+    assert "only to this Effort" in (e.dir / "CLAUDE.md").read_text()
     assert e.roster == {}
     assert e.settings["threshold"] == 0.85
     with pytest.raises(SystemExit):
@@ -80,7 +80,7 @@ def test_reload_hints():
 
     assert reload_hints([".claude/skills/coordinate/SKILL.md", "src/coordinator/cli.py", ".claude/hooks/role"]) == [
         "re-read skills: coordinate",
-        "restart watchers (scripts changed)",
+        "restart Watchers (scripts changed)",
         "hooks already live",
     ]
     assert reload_hints(["roles/security.md"]) == []
@@ -110,7 +110,7 @@ def test_rollout_names_changes_and_what_to_reload():
     )
     assert msg.startswith("System update landed: feat: one; fix: two. Changed: skills, scripts, hooks, CLAUDE.md, archetypes.")
     assert "Re-read now: .claude/skills/coordinate/SKILL.md, CLAUDE.md." in msg
-    assert "Restart your watcher now" in msg
+    assert "Restart your Watcher now" in msg
     assert rollout(["tests/test_core.py", "roles/security.md"], ["abc fix"]) is None
 
 
@@ -125,7 +125,7 @@ def test_land_broadcasts_changes(dirs, monkeypatch):
     e = Effort.create("demo", "default")
     e.enlist("maintainer", pane_id="w1:p1", cwd="/wt")
     cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
-    assert len(sent) == 1 and "Restart your watcher now" in sent[0]
+    assert len(sent) == 1 and "Restart your Watcher now" in sent[0]
     assert e.journal(1)[0]["broadcast"] == {"demo": {"told": sent[0]}}
 
     landed["changed"] = ["tests/test_core.py"]

@@ -168,3 +168,9 @@ def test_read_uses_visible_screen_when_blocked_and_strips_panel(monkeypatch, cap
     assert "I've hit two platform gaps" in (shown := capsys.readouterr().out) and "/trip" not in shown
     cli.cmd_read(argparse.Namespace(agent="cc-platform", lines=80, visible=True))
     assert "Do you prefer red or blue?" in capsys.readouterr().out
+
+
+def test_coordinate_skill_gives_agents_the_same_terms_as_the_code():
+    from pathlib import Path
+    skill = (Path(__file__).parent.parent / ".claude" / "skills" / "coordinate" / "SKILL.md").read_text()
+    assert agents.TERMS in skill and agents.TERMS in agents.AGENT_RULES

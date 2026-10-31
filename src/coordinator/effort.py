@@ -52,17 +52,17 @@ class Effort:
             return cls.overwatch()
         effort = cls(slug)
         if not effort.dir.is_dir():
-            raise SystemExit(f"no effort named {slug} in {EFFORTS}")
+            raise SystemExit(f"no Effort named {slug} in {EFFORTS}")
         return effort
 
     @classmethod
     def create(cls, slug: str, archetype: str) -> "Effort":
         effort = cls(slug)
         if effort.dir.exists():
-            raise SystemExit(f"effort {slug} already exists")
+            raise SystemExit(f"Effort {slug} already exists")
         source = ARCHETYPES / archetype
         if not source.is_dir():
-            raise SystemExit(f"no archetype named {archetype} in {ARCHETYPES}")
+            raise SystemExit(f"no Archetype named {archetype} in {ARCHETYPES}")
         effort.dir.mkdir(parents=True)
         for name in CARRIED:
             if (source / name).exists():
@@ -78,7 +78,7 @@ class Effort:
     def lessons_file(self) -> Path:
         path = self.dir / "CLAUDE.md"
         if not path.exists():
-            path.write_text(f"# Effort {self.slug}\n\nLessons that apply only to this effort. Lessons for every coordinator go to Overwatch.\n")
+            path.write_text(f"# Effort {self.slug}\n\nLessons that apply only to this Effort. Lessons for every Coordinator go to the Overwatcher.\n")
         return path
 
     @staticmethod

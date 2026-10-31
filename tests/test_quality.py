@@ -76,7 +76,7 @@ def test_cadence_three_merges_or_a_day(dirs, checkout, capsys):  # noqa: F811
     entry = {"merged_since": 0, "reviewed_at": datetime.now(timezone.utc).isoformat()}
     assert not quality.is_due(entry)
     assert quality.is_due(entry, datetime.now(timezone.utc) + timedelta(hours=25))
-    with pytest.raises(SystemExit, match="not a dev agent"):
+    with pytest.raises(SystemExit, match="not a Repo Agent"):
         cli.cmd_quality_merged(argparse.Namespace(effort="conv", agent="conv-qr-quality"))
 
 
@@ -91,7 +91,7 @@ def test_review_starts_a_fresh_reviewer_with_the_slash_command(dirs, checkout, m
     cli.cmd_quality_review(argparse.Namespace(effort="conv", agent="conv-qr"))
     assert not (checkout / "tmp" / "quality-review.json").exists(), "a stale review must never be posted again"
     assert calls[:2] == [("split", "w2:p1"), ("start", "conv-qr-quality", "w2:p2")]
-    assert calls[2][2].startswith("/improve-codebase-architecture You are a quality reviewer") and "tmp/quality-review.json" in calls[2][2]
+    assert calls[2][2].startswith("/improve-codebase-architecture You are a Quality Agent") and "tmp/quality-review.json" in calls[2][2]
     assert effort.roster["conv-qr-quality"]["role"] == "quality"
 
     calls.clear()

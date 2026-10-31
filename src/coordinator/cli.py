@@ -24,7 +24,7 @@ def live_coordinator(effort: Effort) -> dict | None:
 
 
 ADOPT = (
-    "Take over these existing sessions Sean started: {targets}. Do not create panes or agents for them. Run `attach {targets}`; it checks in with each. "
+    "Take over these existing Sessions Sean started: {targets}. Do not create panes or agents for them. Run `attach {targets}`; it checks in with each. "
     "Draft orders.md from what they report (goal, each agent's part, done-when, open decisions), "
     "then show Sean the draft in a few bullets and ask what to tune."
 )
@@ -46,7 +46,7 @@ def cmd_launch(args):
     if live := live_coordinator(effort):
         return out(f"{name} already running in {live['pane_id']}")
     if "HERDR_WORKSPACE_ID" not in os.environ:
-        raise SystemExit("launch from a session running inside Herdr")
+        raise SystemExit("launch from a Session running inside Herdr")
     env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
     tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", env)
     claude_args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--model", MODEL, "--add-dir", str(effort.lessons_file().parent)]
@@ -59,7 +59,7 @@ def cmd_launch(args):
         tab_id=tab_id,
         session_id=agent.get("agent_session", {}).get("value") or session,
     )
-    opening = args.brief or ("You were restarted; pick up where the journal leaves off." if session else "Start up.")
+    opening = args.brief or ("You were restarted; pick up where the Journal leaves off." if session else "Start up.")
     herdr.prompt(name, opening)
     effort.log("launched", pane_id=pane_id, resumed=bool(session), brief=args.brief)
     out(f"{name} running in {pane_id}; open it from the Claude app under Remote Control as {name}")
@@ -223,41 +223,41 @@ def not_reaped(effort: Effort, name: str, action: str) -> None:
 def cmd_pause(args):
     hook.PAUSED.parent.mkdir(parents=True, exist_ok=True)
     hook.PAUSED.write_text(now() + "\n")
-    out({"paused": True, "note": "watcher reminders are off until `coord resume`"})
+    out({"paused": True, "note": "Watcher reminders are off until `coord resume`"})
 
 
 def cmd_resume(args):
     hook.PAUSED.unlink(missing_ok=True)
-    out({"paused": False, "note": "watcher reminders are back on; start any stopped watchers"})
+    out({"paused": False, "note": "Watcher reminders are back on; start any stopped Watchers"})
 
 
 def cmd_rotate(args):
     effort = Effort.current(args.effort)
     member = effort.roster.get(args.agent)
     if not member:
-        raise SystemExit(f"{args.agent} is not on the roster")
+        raise SystemExit(f"{args.agent} is not on the Roster")
     pane, cwd = member["pane_id"], member["cwd"]
     old = herdr.call("agent", "get", pane)["agent"]
     if old["agent_status"] not in ("idle", "done"):
-        raise SystemExit(f"{args.agent} is {old['agent_status']}; rotate only an idle agent at a task boundary")
+        raise SystemExit(f"{args.agent} is {old['agent_status']}; rotate only an idle agent at a Task boundary")
     dirty = agents.unsaved(cwd)
     if dirty and not args.force:
-        raise SystemExit(f"{args.agent} has unsaved work ({', '.join(dirty)}); have it commit, or pass --force once its handoff note lists every file")
+        raise SystemExit(f"{args.agent} has unsaved work ({', '.join(dirty)}); have it commit, or pass --force once its Handoff Note lists every file")
     note = agents.handoff(pane)
     if missing := [f for f in dirty if f not in note]:
-        raise SystemExit(f"the handoff note does not mention unsaved {', '.join(missing)}; not rotating")
+        raise SystemExit(f"the Handoff Note does not mention unsaved {', '.join(missing)}; not rotating")
     stamp = now().replace(":", "").replace("+0000", "Z")
     path = effort.dir / "handoffs" / f"{args.agent}-{stamp}.md"
     path.parent.mkdir(exist_ok=True)
     path.write_text(note + "\n")
     orders = effort.dir / "orders.md"
-    orders = f"# Effort orders\n{orders.read_text()}\n\n" if orders.exists() else ""
+    orders = f"# Orders\n{orders.read_text()}\n\n" if orders.exists() else ""
     role = (ROOT / member["brief"]).read_text() + "\n\n" if member.get("brief") else ""
     brief = (
-        f"You are {args.agent}, continuing an effort in {cwd} after a session rotation; your old session's context was cleared on purpose.\n\n"
+        f"You are {args.agent}, continuing an Effort in {cwd} after a Session Rotation; your old Session's context was cleared on purpose.\n\n"
         f"{role}{agents.AGENT_RULES}\n\n{orders}"
-        "Settled answers live in your repo's AGENTS.md, CLAUDE.md, and docs" + (", and in the orders above" if orders else "") + "; read them before asking anything.\n\n"
-        f"# Handoff note from your previous session\n{note}\n\n"
+        "Settled answers live in your repo's AGENTS.md, CLAUDE.md, and docs" + (", and in the Orders above" if orders else "") + "; read them before asking anything.\n\n"
+        f"# Handoff Note from your previous Session\n{note}\n\n"
         "Check git status and your branch, then reply with three bullets on where you are and your next step, and continue."
     )
     brief_path = path.with_suffix(".brief.md")
@@ -299,7 +299,7 @@ def cmd_spawn(args):
             _, pane_id = open_checkout(repo, label)
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
-        raise SystemExit(f"{name} is already on the roster; pass --name")
+        raise SystemExit(f"{name} is already on the Roster; pass --name")
     start_in_pane(effort, name, pane_id, args.kind)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
     record_session(effort, name)
@@ -349,7 +349,7 @@ def cmd_tell_overwatch(args):
     effort = Effort.current(args.effort)
     pane = system.overwatch_pane(herdr.snapshot())
     if not pane:
-        raise SystemExit("no live Overwatch session found")
+        raise SystemExit("no live Overwatcher Session found")
     text = " ".join(args.text)
     result = agents.send(pane, f"COORD>OW: coord-{effort.slug}: {text}")
     effort.log("told-overwatch", text=text, pane=pane)
@@ -385,7 +385,7 @@ def cmd_land(args):
 def cmd_tell_coordinator(args):
     effort = Effort.current(args.effort)
     if args.slug not in Effort.all():
-        raise SystemExit(f"no effort named {args.slug}")
+        raise SystemExit(f"no Effort named {args.slug}")
     text = " ".join(args.text)
     result = system.tell_coordinator(args.slug, text)
     effort.log("told-coordinator", slug=args.slug, text=text, result=result)
@@ -432,7 +432,7 @@ def cmd_rehome(args):
     effort = Effort.current(args.effort)
     member = effort.roster.get(args.agent)
     if not member:
-        raise SystemExit(f"{args.agent} is not on the roster")
+        raise SystemExit(f"{args.agent} is not on the Roster")
     snap = herdr.snapshot()
     home = herdr.checkout_workspace(snap, member["cwd"])
     if not home:
@@ -455,7 +455,7 @@ def cmd_close_pane(args):
     pane = effort.roster[name]["pane_id"] if name else args.target
     released = {j.get("pane_id") for j in effort.journal(100000) if j.get("event") == "discharged"}
     if not name and pane not in released:
-        raise SystemExit(f"{args.target} is not on this effort's roster and was never released from it")
+        raise SystemExit(f"{args.target} is not on this Effort's Roster and was never released from it")
     if not herdr.bare_shell(pane):
         raise SystemExit(f"{pane} is still running something other than a bare shell (Claude, or a command); not closing it")
     herdr.call("pane", "close", pane)
@@ -478,7 +478,7 @@ def cmd_release(args):
         effort.discharge(args.agent)
         return out(f"released {args.agent}; its pane is back in its original tab")
     effort.discharge(args.agent)
-    out(f"released {args.agent} from the roster; its pane is untouched")
+    out(f"released {args.agent} from the Roster; its pane is untouched")
 
 
 def cmd_watch(args):
@@ -528,7 +528,7 @@ def cmd_decide(args):
     effort = Effort.current(args.effort)
     repo = args.repo or Path(effort.roster.get(args.agent, {}).get("repo", "")).name
     if not repo:
-        raise SystemExit(f"{args.agent} is not on the roster; pass --repo")
+        raise SystemExit(f"{args.agent} is not on the Roster; pass --repo")
     if not args.change and OUTWARD.search(" ".join([args.context, *(args.choice or [])])):
         raise SystemExit("this is about a PR, merge, or push; pass --change with what the change contains and where it goes")
     item = {"agent": args.agent, "repo": repo, "about": args.about, "change": args.change, "context": args.context}
@@ -558,7 +558,7 @@ def cmd_issue_log(args):
     member = effort.roster.get(args.agent, {}) if args.agent else {}
     repo = args.repo or member.get("repo")
     if not repo:
-        raise SystemExit("pass --repo, or --agent for an agent on the roster")
+        raise SystemExit("pass --repo, or --agent for an agent on the Roster")
     branch = args.branch or (member.get("cwd") and subprocess.run(["git", "-C", member["cwd"], "branch", "--show-current"], capture_output=True, text=True).stdout.strip())
     issue = issues.log(repo, args.title, args.details, effort=effort.slug, agent=args.agent, branch=branch, pr=args.pr)
     effort.log("issue", id=issue["id"], title=args.title)
@@ -576,7 +576,7 @@ def cmd_issue_close(args):
 def dev_member(effort: Effort, agent: str) -> dict:
     member = effort.roster.get(agent)
     if not member or member.get("role", "dev") != "dev":
-        raise SystemExit(f"{agent} is not a dev agent on the roster")
+        raise SystemExit(f"{agent} is not a Repo Agent on the Roster")
     return member
 
 
@@ -668,7 +668,7 @@ def cmd_save_archetype(args):
 
 def main():
     p = argparse.ArgumentParser(prog="coord")
-    p.add_argument("--effort", help="effort slug; defaults to COORD_EFFORT")
+    p.add_argument("--effort", help="Effort slug; defaults to COORD_EFFORT")
     sub = p.add_subparsers(required=True)
 
     def add(name, fn, help):
@@ -676,22 +676,22 @@ def main():
         s.set_defaults(fn=fn)
         return s
 
-    s = add("new", cmd_new, "create an effort and launch its coordinator")
+    s = add("new", cmd_new, "create an Effort and launch its Coordinator")
     s.add_argument("slug")
     s.add_argument("--archetype", default="default")
     s.add_argument("--no-launch", action="store_true")
-    s.add_argument("--brief", help="Sean's opening words, sent as the coordinator's first prompt")
-    s.add_argument("--adopt", nargs="+", metavar="PANE", help="existing sessions the coordinator takes over (from discover)")
+    s.add_argument("--brief", help="Sean's opening words, sent as the Coordinator's first prompt")
+    s.add_argument("--adopt", nargs="+", metavar="PANE", help="existing Sessions the Coordinator takes over (from discover)")
 
-    s = add("launch", cmd_launch, "start or resume an effort's coordinator session")
+    s = add("launch", cmd_launch, "start or resume an Effort's Coordinator")
     s.add_argument("slug")
-    s.add_argument("--brief", help="first prompt for the coordinator")
+    s.add_argument("--brief", help="first prompt for the Coordinator")
 
-    add("efforts", cmd_efforts, "list efforts and whether each coordinator is running")
-    add("status", cmd_status, "roster with live states and confidence")
-    add("discover", cmd_discover, "live agents no effort or Overwatch has claimed, one line each")
+    add("efforts", cmd_efforts, "list Efforts and whether each Coordinator is running")
+    add("status", cmd_status, "Roster with live states and confidence")
+    add("discover", cmd_discover, "live agents no Effort or the Overwatcher has claimed, one line each")
 
-    s = add("attach", cmd_attach, "put existing herdr agents on the roster and check in with each")
+    s = add("attach", cmd_attach, "put existing herdr agents on the Roster and check in with each")
     s.add_argument("targets", nargs="+", help="pane ids or agent names")
     s.add_argument("--role", default="dev")
     s.add_argument("--name")
@@ -702,41 +702,41 @@ def main():
     s.add_argument("--worktree", metavar="BRANCH")
     s.add_argument("--base")
     s.add_argument("--role", default="dev")
-    s.add_argument("--for", dest="for_agent", metavar="AGENT", help="reviewer: share this agent's checkout")
+    s.add_argument("--for", dest="for_agent", metavar="AGENT", help="Review Agent: share this agent's checkout")
     s.add_argument("--name")
     s.add_argument("--kind", default="claude")
     s.add_argument("--brief")
 
-    s = add("brief", cmd_brief, "compact state of an agent: its open dialog, or its last message")
+    s = add("brief", cmd_brief, "compact state of an agent: its open Dialog, or its last message")
     s.add_argument("agent")
     s.add_argument("--limit", type=int, default=agents.SAID_LIMIT)
 
     s = add("rehome", cmd_rehome, "move an agent's pane into the Herdr workspace that holds its checkout, as a new tab; it keeps running")
     s.add_argument("agent")
 
-    s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the roster or released from it; refuses while anything runs in it")
-    s.add_argument("target", help="roster name or pane id")
+    s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the Roster or released from it; refuses while anything runs in it")
+    s.add_argument("target", help="Roster name or pane id")
 
-    add("pause", cmd_pause, "Sean has paused work: silence the Stop hook's watcher reminders until resume")
-    add("resume", cmd_resume, "end a pause: watcher reminders come back")
-    s = add("rotate", cmd_rotate, "replace an idle agent's long-running session with a fresh one, briefed from a handoff note")
+    add("pause", cmd_pause, "Sean has paused work: silence the Stop hook's Watcher reminders until resume")
+    add("resume", cmd_resume, "end a pause: Watcher reminders come back")
+    s = add("rotate", cmd_rotate, "replace an idle agent's long-running Session with a fresh one, briefed from a Handoff Note")
     s.add_argument("agent")
-    s.add_argument("--force", action="store_true", help="allow unsaved work, only if the handoff note lists every file")
+    s.add_argument("--force", action="store_true", help="allow unsaved work, only if the Handoff Note lists every file")
 
-    s = add("checkin", cmd_checkin, "ask an agent for a short status report and return it")
+    s = add("checkin", cmd_checkin, "ask an agent for a short check-in and return it")
     s.add_argument("agent")
 
-    s = add("tell", cmd_tell, "send a message to an agent; held while it shows a dialog (answer those with choose); resumes a reaped agent first")
+    s = add("tell", cmd_tell, "send a message to an agent; held while it shows a Dialog (answer those with choose); resumes a reaped agent first")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
 
-    s = add("tell-overwatch", cmd_tell_overwatch, "coordinator: send a message to the Overwatch session")
+    s = add("tell-overwatch", cmd_tell_overwatch, "Coordinator: send a message to the Overwatcher")
     s.add_argument("text", nargs="+")
 
-    s = add("approve", cmd_approve, "approve an agent's open permission or folder-trust dialog")
+    s = add("approve", cmd_approve, "approve an agent's open permission or folder-trust Dialog")
     s.add_argument("agent")
 
-    s = add("choose", cmd_choose, "pick an option (number or label) in an agent's question dialog, or type free text")
+    s = add("choose", cmd_choose, "pick an option (number or label) in an agent's question Dialog, or type free text")
     s.add_argument("agent")
     s.add_argument("option")
 
@@ -748,36 +748,36 @@ def main():
 
     add("pending", cmd_pending, "questions waiting on Sean")
 
-    s = add("resolve", cmd_resolve, "close a pending question: deliver the answer to its agent if any, record the precedent if gated")
+    s = add("resolve", cmd_resolve, "close a pending question: deliver the answer to its agent if any, record the Precedent if gated")
     s.add_argument("id")
     s.add_argument("--answer", help="Sean's answer or the outcome; omit when Sean approved the draft as is")
     s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
 
-    s = add("decide", cmd_decide, "post a decision for Sean to the web page and pending; returns its id")
+    s = add("decide", cmd_decide, "post a Decision for Sean to the Web Page and pending; returns its id")
     s.add_argument("--agent", required=True, help="the agent this is about; it gets the answer")
-    s.add_argument("--repo", help="the repo it is in; defaults to the agent's roster repo")
+    s.add_argument("--repo", help="the repo it is in; defaults to the agent's Roster repo")
     s.add_argument("--about", required=True, help="plain words: what the agent is working on")
     s.add_argument("--change", help="for a PR, merge, or push: what the change contains and where it goes")
     s.add_argument("--context", required=True, help="plain words: what this is, and what each choice does")
     s.add_argument("--choice", action="append", help="repeat once per choice")
 
-    s = add("quality", None, "periodic whole-codebase quality reviews per repo, posted to Sean's web page")
+    s = add("quality", None, "periodic whole-codebase Quality Reviews per repo, posted to Sean's Web Page")
     qsub = s.add_subparsers(required=True)
-    q = qsub.add_parser("review", help="start a fresh quality reviewer on a dev agent's checkout")
+    q = qsub.add_parser("review", help="start a fresh Quality Agent on a Repo Agent's checkout")
     q.set_defaults(fn=cmd_quality_review)
-    q.add_argument("agent", help="the dev agent whose repo to review")
-    q = qsub.add_parser("merged", help="count a merged PR in a dev agent's repo; says when a review is due")
+    q.add_argument("agent", help="the Repo Agent whose repo to review")
+    q = qsub.add_parser("merged", help="count a merged PR in a Repo Agent's repo; says when a review is due")
     q.set_defaults(fn=cmd_quality_merged)
     q.add_argument("agent")
-    q = qsub.add_parser("due", help="each dev agent's repo and whether a review is due (3 merged PRs or a day)")
+    q = qsub.add_parser("due", help="each Repo Agent's repo and whether a review is due (3 merged PRs or a day)")
     q.set_defaults(fn=cmd_quality_due)
-    q = qsub.add_parser("post", help="read the reviewer's tmp/quality-review.json and post every recommendation as a decision, by rating")
+    q = qsub.add_parser("post", help="read the Quality Agent's tmp/quality-review.json and post every recommendation as a Decision, by rating")
     q.set_defaults(fn=cmd_quality_post)
-    q.add_argument("agent", help="the dev agent who would do accepted refactors")
+    q.add_argument("agent", help="the Repo Agent who would do accepted refactors")
 
-    s = add("issue", None, "follow-ups: side findings about a repo, unrelated to the effort's goal, kept for later; never filed on GitHub")
+    s = add("issue", None, "Follow-Ups: side findings about a repo, unrelated to the Effort's goal, kept for later; never filed on GitHub")
     isub = s.add_subparsers(required=True)
-    i = isub.add_parser("log", help="record a follow-up: a side finding unrelated to the effort's goal; anything blocking or part of the effort is fixed now, never logged")
+    i = isub.add_parser("log", help="record a Follow-Up: a side finding unrelated to the Effort's goal; anything blocking or part of the Effort is fixed now, never logged")
     i.set_defaults(fn=cmd_issue_log)
     i.add_argument("--repo", help="the repo it is about; defaults to the agent's repo")
     i.add_argument("--title", required=True, help="plain words: what was found")
@@ -785,21 +785,21 @@ def main():
     i.add_argument("--agent", help="the agent that found it")
     i.add_argument("--branch", help="defaults to the agent's current branch")
     i.add_argument("--pr", help="the PR it showed up on, if any")
-    i = isub.add_parser("list", help="follow-ups, oldest first")
+    i = isub.add_parser("list", help="Follow-Ups, oldest first")
     i.set_defaults(fn=cmd_issue_list)
     i.add_argument("--repo")
-    i.add_argument("--open", action="store_true", help="only open follow-ups")
-    i = isub.add_parser("close", help="close a follow-up once it is understood or fixed")
+    i.add_argument("--open", action="store_true", help="only open Follow-Ups")
+    i = isub.add_parser("close", help="close a Follow-Up once it is understood or fixed")
     i.set_defaults(fn=cmd_issue_close)
     i.add_argument("id")
     i.add_argument("--note", required=True, help="what was found or done")
 
-    s = add("report", None, "the effort's overall status on Sean's web page: state, summary, and results; every report is kept")
+    s = add("report", None, "the Effort's overall status on Sean's Web Page: state, summary, and results; every report is kept")
     rsub = s.add_subparsers(required=True)
-    r = rsub.add_parser("set", help="record the effort's status; results carry over from the last report unless replaced or dropped")
+    r = rsub.add_parser("set", help="record the Effort's status; results carry over from the last report unless replaced or dropped")
     r.set_defaults(fn=cmd_report_set)
     r.add_argument("--state", required=True, choices=REPORT_STATES, help="working, blocked (on Sean), or done")
-    r.add_argument("--summary", required=True, help="one paragraph in plain engineering terms: where the effort stands")
+    r.add_argument("--summary", required=True, help="one paragraph in plain engineering terms: where the Effort stands")
     r.add_argument("--link", nargs=2, action="append", metavar=("LABEL", "URL"), help="a result with a link: deployed URL, merged PR, release; repeat per result")
     r.add_argument("--fact", nargs=2, action="append", metavar=("LABEL", "VALUE"), help="a result without a link, such as a published package and version; repeat per result")
     r.add_argument("--drop", action="append", metavar="LABEL", help="remove a carried-over result that no longer holds")
@@ -807,11 +807,11 @@ def main():
     r.set_defaults(fn=cmd_report_show)
     r.add_argument("--history", type=int, default=1)
 
-    s = add("note", cmd_note, "reply to Sean on a pending decision's web thread")
+    s = add("note", cmd_note, "reply to Sean on a pending Decision's web thread")
     s.add_argument("id")
     s.add_argument("text", nargs="+")
 
-    s = add("web", cmd_web, "Overwatch: Sean's web page. start (idempotent, detached), stop, follow (event lines for Monitor), pair, revoke; serve runs it in the foreground")
+    s = add("web", cmd_web, "Overwatcher: Sean's Web Page. start (idempotent, detached), stop, follow (event lines for Monitor), pair, revoke; serve runs it in the foreground")
     s.add_argument("action", nargs="?", choices=["start", "stop", "follow", "pair", "revoke", "serve"], default="start")
     s.add_argument("--port", type=int, default=web.PORT)
     s.add_argument("--local", action="store_true", help="localhost only, leave the tailscale serve rule alone (testing)")
@@ -825,44 +825,44 @@ def main():
     s.add_argument("agent")
     s.add_argument("keys", nargs="+")
 
-    s = add("release", cmd_release, "take an agent off the roster")
+    s = add("release", cmd_release, "take an agent off the Roster")
     s.add_argument("agent")
 
-    s = add("watch", cmd_watch, "coordinator: one line per roster agent event; auto-approves permission prompts")
+    s = add("watch", cmd_watch, "Coordinator: one line per Roster agent event; auto-approves permission prompts")
     s.add_argument("--interval", type=float, default=3)
 
-    s = add("overwatch", cmd_overwatch, "Overwatch: one line per coordinator event, plus its own roster's events")
+    s = add("overwatch", cmd_overwatch, "Overwatcher: one line per Coordinator event, plus its own Roster's events")
     s.add_argument("--interval", type=float, default=3)
 
-    s = add("land", cmd_land, "Overwatch: test a maintainer's worktree, fast-forward the live checkout, and tell coordinators what changed")
+    s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
 
     s = add("label", cmd_label, "set a herdr tab to '<name> · <focus>' for an agent, or 'self' for your own tab")
-    s.add_argument("agent", help="roster agent name, or self")
+    s.add_argument("agent", help="Roster agent name, or self")
     s.add_argument("text", nargs="*", help="3-5 words; empty resets to the bare name")
 
-    add("maintainer", cmd_maintainer, "Overwatch: ensure the maintainer agent is running in its worktree, briefed")
+    add("maintainer", cmd_maintainer, "Overwatcher: ensure the Maintainer is running in its worktree, briefed")
 
-    s = add("tell-coordinator", cmd_tell_coordinator, "Overwatch: send a message to one coordinator")
+    s = add("tell-coordinator", cmd_tell_coordinator, "Overwatcher: send a message to one Coordinator")
     s.add_argument("slug")
     s.add_argument("text", nargs="+")
 
-    s = add("broadcast", cmd_broadcast, "Overwatch: send a message to every running coordinator (land does this for changes)")
+    s = add("broadcast", cmd_broadcast, "Overwatcher: send a message to every running Coordinator (land does this for changes)")
     s.add_argument("text", nargs="+")
 
-    s = add("log", cmd_log, "append a note to the journal")
+    s = add("log", cmd_log, "append a note to the Journal")
     s.add_argument("event")
     s.add_argument("text", nargs="+")
 
-    s = add("journal", cmd_journal, "show recent journal entries")
+    s = add("journal", cmd_journal, "show recent Journal entries")
     s.add_argument("--limit", type=int, default=30)
 
-    s = add("set", cmd_set, "change an effort setting (value is JSON)")
+    s = add("set", cmd_set, "change an Effort setting (value is JSON)")
     s.add_argument("key")
     s.add_argument("value")
 
-    add("archetypes", cmd_archetypes, "list archetypes")
-    s = add("save-archetype", cmd_save_archetype, "save this effort's orders, policy, precedents and lineup")
+    add("archetypes", cmd_archetypes, "list Archetypes")
+    s = add("save-archetype", cmd_save_archetype, "save this Effort's Orders, Policy, Precedents and Lineup")
     s.add_argument("name")
 
     args = p.parse_args()

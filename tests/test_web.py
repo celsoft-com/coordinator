@@ -95,7 +95,7 @@ def test_pairing_sets_hardened_cookie(site):
     for flag in ("HttpOnly", "Secure", "SameSite=Strict", f"Max-Age={30 * 86400}"):
         assert flag in cookie
     status, _, body = request(port, "GET", "/", cookie=cookie.split(";")[0])
-    assert status == 200 and "No efforts yet." in body
+    assert status == 200 and "No Efforts yet." in body
 
 
 def test_decision_round_trip(site):
@@ -289,4 +289,4 @@ def test_answered_decisions_leave_waiting_and_show_as_acting(site):
     assert "Waiting on you (1)" in request(port, "GET", "/", cookie=cookie)[2]
     Effort("conv").add_to_thread("q1", "sean", "Push and open PR")
     body = request(port, "GET", "/", cookie=cookie)[2]
-    assert "Waiting on you" not in body and "Answered q1: Push and open PR · coordinator acting" in body and "0 waiting on you" in body
+    assert "Waiting on you" not in body and "Answered q1: Push and open PR · Coordinator acting" in body and "0 waiting on you" in body

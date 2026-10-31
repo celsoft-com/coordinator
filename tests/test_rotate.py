@@ -103,7 +103,7 @@ def test_rotate_works_without_orders(pane, capsys):
     state, repo, effort = pane
     (effort.dir / "orders.md").unlink()
     cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
-    assert "Effort orders" not in state["prompts"][1] and "Next step: open PR" in state["prompts"][1]
+    assert "# Orders" not in state["prompts"][1] and "Next step: open PR" in state["prompts"][1]
 
 
 def test_rotate_that_fails_to_brief_says_where_the_brief_is(pane, monkeypatch):
@@ -150,7 +150,7 @@ def test_recall_reinjects_orders_task_and_handoff(dirs, tmp_path, monkeypatch, c
     out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert out["hookEventName"] == "SessionStart"
     text = out["additionalContext"]
-    for part in ("you are conv-pages", recall.REREAD, "Current task: draft previews", "previews live under /draft", "Goal: ship draft previews."):
+    for part in ("you are conv-pages", recall.REREAD, "Current Task: draft previews", "previews live under /draft", "Goal: ship draft previews."):
         assert part in text
 
 

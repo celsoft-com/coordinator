@@ -19,7 +19,7 @@ SAID_LIMIT = 800
 CHECKIN = (
     "Status check. Reply in at most 6 short bullets and nothing else: "
     "what you are working on, where it stands, your next step, anything blocking you, "
-    "and any decision you need from me. If you are mid-task, finish the current step first."
+    "and any Decision you need from me. If you are mid-Task, finish the current step first."
 )
 
 
@@ -27,16 +27,25 @@ ROTATE_COMPACTIONS = 2
 ROTATE_SECONDS = 86400
 
 HANDOFF = (
-    "Session handoff: this session is about to be replaced by a fresh one with a clean context. Do not start new work. "
+    "Handoff Note: this Session is about to be replaced by a fresh one with a clean context. Do not start new work. "
     "Reply with only these headings, one or two short lines each: Task, State, Branch, PR, Next step, "
     "Decisions made (each with where it is recorded), Unsaved work (every uncommitted or untracked file and why, or none)."
 )
 
+TERMS = (
+    "Terms your Coordinator uses, always in Title Case: Effort (the goal you share with the other agents), Orders (the Effort's goal, each agent's part, "
+    "and what done means), Task (what you are working on now), Coordinator (the Session that leads you and brings Decisions to Sean), Repo Agent "
+    "(an agent doing the Effort's work in one repo), Review Agent (an agent reviewing a Repo Agent's work beside it), Quality Agent (an agent reviewing "
+    "a whole repo), Session (one Claude conversation), Handoff Note (your summary of where you stand before your Session is replaced), Decision "
+    "(a question for Sean, asked with AskUserQuestion), Follow-Up (a side finding unrelated to the Effort's goal, which the Coordinator logs instead of fixing now)."
+)
+
 AGENT_RULES = (
-    "Rules from your coordinator: when you need a decision, ask it with AskUserQuestion, one decision per question, each option saying what it does; "
+    "Rules from your Coordinator: when you need a Decision, ask it with AskUserQuestion, one Decision per question, each option saying what it does; "
     "never guess and never leave an interactive prompt for Sean in a terminal. Before asking a design question, check your repo's AGENTS.md, CLAUDE.md, and docs, "
-    "and the effort orders below, for a settled answer, and follow it when there is one. Do not start background waits, pollers, watchers, Monitors, or background shells; "
-    "when you need to wait on something, say what and stop. Never use Claude auto memory; effort guidance stays out of the repo's files, docs, and memory."
+    "and the Orders below, for a settled answer, and follow it when there is one. Do not start background waits, pollers, watchers, Monitors, or background shells; "
+    "when you need to wait on something, say what and stop. Never use Claude auto memory; Effort guidance stays out of the repo's files, docs, and memory."
+    "\n\n" + TERMS
 )
 
 
@@ -93,7 +102,7 @@ def handoff(target: str, timeout_ms: int = 300000) -> str:
     herdr.call("agent", "prompt", target, HANDOFF, "--wait", "--timeout", str(timeout_ms))
     agent = herdr.call("agent", "get", target)["agent"]
     if agent["agent_status"] == "blocked":
-        raise AgentError(f"{target} is showing a dialog instead of a handoff note; answer it first")
+        raise AgentError(f"{target} is showing a Dialog instead of a Handoff Note; answer it first")
     session = agent.get("agent_session", {}).get("value")
     note = session and transcript_said(agent["cwd"], session)
     return note or screen.last_message(herdr.read(target, 200), 20000)
@@ -179,7 +188,7 @@ def _press(target: str, d: dict, option: dict) -> dict:
 def approve(target: str) -> dict:
     d = current_dialog(target)
     if not d or d["kind"] not in ("permission", "trust"):
-        raise AgentError(f"{target} is not showing a permission or trust dialog")
+        raise AgentError(f"{target} is not showing a permission or trust Dialog")
     after = _press(target, d, screen.approve_target(d))
     return {"approved": d["title"], "detail": d.get("detail", []), "after": after}
 
@@ -266,7 +275,7 @@ def send(target: str, text: str, hold: float = HOLD_SECONDS) -> dict:
         if not waiting:
             return {"told": text}
         if time.time() >= deadline:
-            return {"queued": text, "pending": waiting, "reason": f"{target} is showing a dialog; the watchers deliver it once it is back at its prompt"}
+            return {"queued": text, "pending": waiting, "reason": f"{target} is showing a Dialog; the Watchers deliver it once it is back at its prompt"}
         time.sleep(1)
 
 
@@ -275,7 +284,7 @@ def deliver(target: str, text: str) -> dict:
     if d and d["kind"] == "question":
         return choose(target, text)
     if d:
-        raise AgentError(f"{target} is blocked on a {d['kind']} dialog; answer it with approve or choose first")
+        raise AgentError(f"{target} is blocked on a {d['kind']} Dialog; answer it with approve or choose first")
     seq = herdr.call("agent", "get", target)["agent"].get("state_change_seq")
     result = send(target, text)
     return {**result, "after": settle(target, None, seq=seq)} if "told" in result else result

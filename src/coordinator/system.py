@@ -22,7 +22,7 @@ def reload_hints(changed: list[str]) -> list[str]:
     if skills:
         hints.append(f"re-read skills: {', '.join(skills)}")
     if any(f.startswith("src/") for f in changed):
-        hints.append("restart watchers (scripts changed)")
+        hints.append("restart Watchers (scripts changed)")
     if any(f.startswith((".claude/hooks/", ".claude/settings")) for f in changed):
         hints.append("hooks already live")
     return hints
@@ -41,11 +41,11 @@ def rollout(changed: list[str], commits: list[str]) -> str | None:
     if skills or claude_md:
         lines.append(f"Re-read now: {', '.join(skills + claude_md)}.")
     if scripts:
-        lines.append("Restart your watcher now (scripts changed).")
+        lines.append("Restart your Watcher now (scripts changed).")
     if hooks:
         lines.append("Hooks and settings are already live.")
     if archetypes:
-        lines.append("Archetype changes apply to new efforts.")
+        lines.append("Archetype changes apply to new Efforts.")
     lines.append("Act on the new rules from here on.")
     return " ".join(lines)
 
@@ -54,7 +54,7 @@ def land(worktree: str) -> dict:
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
     if git(worktree, "status", "--porcelain"):
-        raise LandError("worktree has uncommitted changes; have the maintainer commit first")
+        raise LandError("worktree has uncommitted changes; have the Maintainer commit first")
     if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
         raise LandError("live checkout has uncommitted changes")
     main = git(ROOT, "branch", "--show-current")
@@ -65,7 +65,7 @@ def land(worktree: str) -> dict:
         raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
     before = git(ROOT, "rev-parse", "HEAD")
     if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", before, branch]).returncode != 0:
-        raise LandError(f"{branch} does not fast-forward {main}; have the maintainer rebase onto {main}")
+        raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
     git(ROOT, "merge", "--ff-only", "-q", branch)
     changed = git(ROOT, "diff", "--name-only", f"{before}..HEAD").splitlines()
     return {"landed": branch, "into": main, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed, "reload": reload_hints(changed)}

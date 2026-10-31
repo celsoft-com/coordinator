@@ -41,7 +41,7 @@ def is_due(entry: dict, at: datetime | None = None) -> bool:
 def load(cwd: str) -> dict:
     path = Path(cwd) / REVIEW_JSON
     if not path.exists():
-        raise SystemExit(f"no review at {path}; the reviewer writes it last")
+        raise SystemExit(f"no review at {path}; the Quality Agent writes it last")
     try:
         review = json.loads(path.read_text())
     except json.JSONDecodeError as e:

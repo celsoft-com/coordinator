@@ -2,6 +2,7 @@ import json
 import sys
 from pathlib import Path
 
+from coordinator.agents import TERMS
 from coordinator.effort import ROOT, Effort
 
 REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision; compaction dropped what you read of them earlier."
@@ -9,16 +10,16 @@ REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision
 
 def context(effort: Effort, name: str) -> str:
     member = effort.roster.get(name, {})
-    parts = [f"Coordinator reminder after compaction: you are {name} in the {effort.slug} effort.", REREAD]
+    parts = [f"Coordinator reminder after compaction: you are {name} in the {effort.slug} Effort.", REREAD, TERMS]
     if member.get("focus"):
-        parts.append(f"Current task: {member['focus']}")
+        parts.append(f"Current Task: {member['focus']}")
     if member.get("handoff") and Path(member["handoff"]).exists():
-        parts.append("# Handoff note from your previous session\n" + Path(member["handoff"]).read_text().strip())
+        parts.append("# Handoff Note from your previous Session\n" + Path(member["handoff"]).read_text().strip())
     if member.get("brief"):
         parts.append("# Your role\n" + (ROOT / member["brief"]).read_text().strip())
     orders = effort.dir / "orders.md"
     if orders.exists():
-        parts.append("# Effort orders\n" + orders.read_text().strip())
+        parts.append("# Orders\n" + orders.read_text().strip())
     return "\n\n".join(parts)
 
 

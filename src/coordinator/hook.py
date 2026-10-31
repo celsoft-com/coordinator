@@ -29,7 +29,7 @@ def stopped_watchers(role: str, slug: str | None) -> str | None:
     missing = [command for name, command in watchers(role, slug) if not heartbeat.alive(name)]
     if not missing:
         return None
-    return "Your watchers are not running, so no events reach you. Start each now " + MONITOR + ": " + "; ".join(f"`{c}`" for c in missing) + "."
+    return "Your Watchers are not running, so no events reach you. Start each now " + MONITOR + ": " + "; ".join(f"`{c}`" for c in missing) + "."
 
 
 def stop(role: str, slug: str | None, event: dict) -> dict | None:
@@ -58,7 +58,7 @@ def before_question(session: str) -> dict | None:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": (
         "Sean is not here and was not notified, so this question would hold you and the agent until he happens to look. "
-        "Send a PushNotification of one line naming the agent and the decision id first, then ask again."
+        "Send a PushNotification of one line naming the agent and the Decision id first, then ask again."
     )}}
 
 
