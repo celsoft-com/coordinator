@@ -101,6 +101,7 @@ def test_pairing_sets_hardened_cookie(site):
 def test_decision_round_trip(site):
     port, delivered = site
     Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
+    Effort("conv").enlist("conv-pages", repo="/r/pages")
     cli.cmd_decide(decision(context="A command pauses to ask a yes/no question per table.", choice=["Create new tables", "Wait"]))
     cookie = pair(port)
     _, _, body = request(port, "GET", "/", cookie=cookie)
@@ -330,3 +331,13 @@ def test_a_coordinator_owned_decision_needs_no_agent_and_its_answer_goes_to_the_
     csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
     request(port, "POST", "/answer", {"effort": "conv", "id": "q1", "text": "Drop", "csrf": csrf}, cookie=cookie)
     assert delivered == [("conv", delivered[0][1])] and delivered[0][1].startswith("WEB>COORD: q1: Drop")
+
+
+@pytest.mark.parametrize("agent", [None, "self"])
+def test_resolve_records_and_closes_a_decision_no_roster_agent_waits_on(site, monkeypatch, capsys, agent):
+    effort = Effort.create("conv", "default")
+    effort.add_pending(**({"agent": agent} if agent else {}), about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[])
+    monkeypatch.setattr(agents, "deliver", lambda target, text: pytest.fail(f"delivered to {target}"))
+    cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Drop", agreed=False))
+    assert json.loads(capsys.readouterr().out) == {"resolved": "q1", "sent": None}
+    assert Effort("conv").pending == {} and Effort("conv").resolved(1)[0]["outcome"] == "Drop"

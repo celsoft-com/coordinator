@@ -869,7 +869,8 @@ def cmd_resolve(args):
     answer = args.answer or item.get("draft")
     if not answer:
         raise SystemExit(f"{args.id} has no draft; pass --answer")
-    sent = agents.deliver(item["agent"], answer) if item.get("agent") else None
+    # Only a Roster agent can be waiting on the answer; a Coordinator-owned Decision, or a stand-in like "self", is just recorded.
+    sent = agents.deliver(item["agent"], answer) if item.get("agent") in effort.roster else None
     effort.pop_pending(args.id, outcome=answer)
     if "category" not in item:
         return out({"resolved": args.id, "sent": sent})
@@ -1206,7 +1207,7 @@ def main():
 
     add("pending", cmd_pending, "questions waiting on Sean")
 
-    s = add("resolve", cmd_resolve, "close a pending question: deliver the answer to its agent if any, record the Precedent if gated")
+    s = add("resolve", cmd_resolve, "close a pending question: deliver the answer to its agent if it is on the Roster, record the Precedent if gated")
     s.add_argument("id")
     s.add_argument("--answer", help="Sean's answer or the outcome; omit when Sean approved the draft as is")
     s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
