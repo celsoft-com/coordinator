@@ -43,18 +43,27 @@ def _tabs(rows: list[str]) -> dict:
     return {"questions": names, "answered": answered, "current": next((n for n in names if n not in answered), None)}
 
 
+def _unbar(row: str) -> str:
+    # Claude marks a wrapped question with a │ bar down its left edge.
+    stripped = row.lstrip()
+    return stripped[1:] if stripped.startswith("│") else row
+
+
 def dialog(text: str) -> dict | None:
-    rows = lines(text)
+    rows = [_unbar(r) for r in lines(text)]
     joined = "\n".join(rows)
     if "Review your answers" in joined and "Submit answers" in joined:
         start = next(i for i, r in enumerate(rows) if "Review your answers" in r)
-        answers = []
-        for row in rows[start + 1:]:
-            if row.lstrip().startswith("●"):
-                answers.append({"question": row.lstrip()[1:].strip(), "answer": ""})
-            elif row.lstrip().startswith("→") and answers:
-                answers[-1]["answer"] = row.lstrip()[1:].strip()
         ask = next((i for i in range(start, len(rows)) if "Ready to submit" in rows[i]), start)
+        answers, field = [], "question"
+        for row in (r.strip() for r in rows[start + 1:ask]):
+            if row.startswith("●"):
+                answers.append({"question": row[1:].strip(), "answer": ""})
+                field = "question"
+            elif row.startswith("→") and answers:
+                answers[-1]["answer"], field = row[1:].strip(), "answer"
+            elif answers:
+                answers[-1][field] += " " + row
         return {"kind": "review", "title": "Review your answers", "answers": answers, "options": _options(rows[ask + 1:], numbered=True), **_tabs(rows)}
     if "trust this folder" in joined:
         opts = [o for o in _options(rows, numbered=False) if o["label"] in ("No, exit", "Yes, I trust this folder")]
@@ -70,7 +79,12 @@ def dialog(text: str) -> dict | None:
         if not opts:
             return None
         first = opts[0]["row"]
-        question = next((rows[i].strip() for i in range(first - 1, -1, -1) if not rows[i].strip().startswith("☐")), "")
+        above = []
+        for row in (rows[i].strip() for i in range(first - 1, -1, -1)):
+            if row.startswith(("☐", "☒", "←")) or RULE.match(row):
+                break
+            above.insert(0, row)
+        question = " ".join(above)
         return {"kind": "question", "question": question, "options": [o for o in opts if o["label"] != "Chat about this"], **_tabs(rows)}
     return None
 

@@ -283,3 +283,25 @@ def test_side_panel_capture_reads_only_the_agent_side():
     said = last_message(SIDE_PANEL, 20000)
     assert said.startswith("⏺ I've hit two platform gaps")
     assert "/trip" not in said and "import" not in said
+
+
+WRAPPED_SECOND = (__import__("pathlib").Path(__file__).parent / "screens" / "wrapped_second_question.txt").read_text()
+WRAPPED_REVIEW = (__import__("pathlib").Path(__file__).parent / "screens" / "wrapped_review.txt").read_text()
+
+
+def test_wrapped_question_reads_whole_and_without_its_bar():
+    d = dialog(WRAPPED_SECOND)
+    assert d["question"] == "Add a JSONPath query to the demo app in this PR, as the rule that the demo uses every feature asks?"
+    assert (d["answered"], d["current"]) == (["Push"], "Demo")
+    assert [o["label"] for o in d["options"]] == ["Add to demo (Recommended)", "Skip for now", "Type something."]
+
+
+def test_review_keeps_free_text_on_its_own_question():
+    d = dialog(WRAPPED_REVIEW)
+    assert d["answers"] == [
+        {"question": "Push these 2 commits to origin/feat/files-jsonpath and open the PR into main?",
+         "answer": "Not yet: first add query to the demo app as the repo rule requires, in this branch, then ask again."},
+        {"question": "Add a JSONPath query to the demo app in this PR, as the rule that the demo uses every feature asks?",
+         "answer": "Add to demo (Recommended)"},
+    ]
+    assert [o["label"] for o in d["options"]] == ["Submit answers", "Cancel"]
