@@ -883,8 +883,8 @@ OUTWARD = re.compile(r"\b(PRs?|pull requests?|merge[sd]?|merging|push(es|ed|ing)
 
 def cmd_decide(args):
     effort = Effort.current(args.effort)
-    repo = args.repo or Path(effort.roster.get(args.agent, {}).get("repo", "")).name
-    if not repo:
+    repo = args.repo or (args.agent and Path(effort.roster.get(args.agent, {}).get("repo", "")).name)
+    if args.agent and not repo:
         raise SystemExit(f"{args.agent} is not on the Roster; pass --repo")
     if not args.change and OUTWARD.search(" ".join([args.context, *(args.choice or [])])):
         raise SystemExit("this is about a PR, merge, or push; pass --change with what the change contains and where it goes")
@@ -1212,9 +1212,9 @@ def main():
     s.add_argument("--agreed", action="store_true", help="Sean's answer matches the draft in substance")
 
     s = add("decide", cmd_decide, "post a Decision for Sean to the Web Page and pending; returns its id")
-    s.add_argument("--agent", required=True, help="the agent this is about; it gets the answer")
+    s.add_argument("--agent", help="the agent this is about; it gets the answer. Omit for a Decision of the Coordinator's own")
     s.add_argument("--repo", help="the repo it is in; defaults to the agent's Roster repo")
-    s.add_argument("--about", required=True, help="plain words: what the agent is working on")
+    s.add_argument("--about", required=True, help="plain words: what the agent, or the Coordinator, is working on")
     s.add_argument("--change", help="for a PR, merge, or push: what the change contains and where it goes")
     s.add_argument("--context", required=True, help="plain words: what this is, and what each choice does")
     s.add_argument("--choice", action="append", help="repeat once per choice")

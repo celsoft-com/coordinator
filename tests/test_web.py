@@ -312,3 +312,21 @@ def test_design_a_has_a_sidebar_and_one_view_per_link(site):
     csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
     status, headers, _ = request(port, "POST", "/answer", {"csrf": csrf, "effort": "ops", "id": "q1", "text": "Ship"}, cookie=cookie)
     assert status == 303 and headers["Location"] == "/#b-e-ops"
+
+
+def test_a_coordinator_owned_decision_needs_no_agent_and_its_answer_goes_to_the_coordinator(site, capsys, monkeypatch):
+    port, delivered = site
+    Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
+    monkeypatch.setattr("sys.argv", ["coord", "--effort", "conv", "decide", "--context", "Pick one.", "--choice", "A"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert "--about" in capsys.readouterr().err and Effort("conv").pending == {}
+    cli.cmd_decide(decision(agent=None, repo=None, about="choosing how commits are attributed", context="Keep or drop the trailer?", choice=["Keep", "Drop"]))
+    assert '"headline":"choosing how commits are attributed"' in capsys.readouterr().out
+    assert "agent" not in Effort("conv").pending["q1"]
+    cookie = pair(port)
+    _, _, body = request(port, "GET", "/", cookie=cookie)
+    assert "Waiting on you (1)" in body and "q1 · choosing how commits are attributed" in body
+    csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
+    request(port, "POST", "/answer", {"effort": "conv", "id": "q1", "text": "Drop", "csrf": csrf}, cookie=cookie)
+    assert delivered == [("conv", delivered[0][1])] and delivered[0][1].startswith("WEB>COORD: q1: Drop")

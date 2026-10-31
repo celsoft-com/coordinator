@@ -39,7 +39,8 @@ def agent_name(*parts: str) -> str:
 
 def headline(item: dict) -> str:
     who = " · ".join(filter(None, [item.get("repo"), item.get("agent")]))
-    return f"{who}: {item['about']}" if item.get("about") else who
+    about = item.get("about", "")
+    return f"{who}: {about}" if who and about else who or about
 
 
 class Effort:
