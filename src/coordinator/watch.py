@@ -15,7 +15,7 @@ def transitions(before: dict[str, str], after: dict[str, str]) -> list[tuple[str
     events = []
     for name, status in after.items():
         prev = before.get(name)
-        if status != prev and status in ATTENTION and not (prev in READY and status in READY):
+        if status != prev and (status in ATTENTION or status == "reaped") and not (prev in READY and status in READY):
             events.append((name, status, prev))
     for name in before.keys() - after.keys():
         events.append((name, "gone", before[name]))
@@ -56,6 +56,8 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
     who = {"agent": name, **({"space": space} if space else {})}
     if status == "gone":
         return fmt(**who, status="gone")
+    if status == "reaped":
+        return fmt(**who, status="reaped", note=f"exited for idling; `coord tell {name} ...` resumes it")
     b = agents.brief(pane, SAID, context=False)
     need = b.get("need")
     if need in ("permission", "trust") and effort.settings.get("auto_approve", True):
@@ -73,9 +75,20 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
 
 def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     snap = herdr.snapshot()
-    live = {a["pane_id"]: a["agent_status"] for a in snap["agents"]}
-    panes = {name: e["pane_id"] for name, e in effort.roster.items()}
-    return {n: live[p] for n, p in panes.items() if p in live}, panes, herdr.space_names(snap)
+    agents_by_pane = {a["pane_id"]: a for a in snap["agents"]}
+    open_panes = {p["pane_id"] for p in snap.get("panes", [])}
+    states = {}
+    for name, e in effort.roster.items():
+        pane = e["pane_id"]
+        if agent := agents_by_pane.get(pane):
+            states[name] = agent["agent_status"]
+            session = (agent.get("agent_session") or {}).get("value")
+            if session and session != e.get("session"):
+                effort.update_member(name, session=session)
+        elif pane in open_panes and e.get("session") and e.get("kind", "claude") == "claude":
+            # The pane is still there but Claude exited: the idle reaper ended it, and `tell` resumes it.
+            states[name] = "reaped"
+    return states, {name: e["pane_id"] for name, e in effort.roster.items()}, herdr.space_names(snap)
 
 
 def seen(effort: Effort, key: str) -> dict[str, str]:

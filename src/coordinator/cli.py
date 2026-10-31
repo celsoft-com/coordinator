@@ -5,9 +5,10 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, issues, quality, recall, screen, system, watch, web
+from coordinator import agents, gate, herdr, hook, issues, llm, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
+KEEP = ROOT / "tmp" / "keep"
 WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", "~/.claude/skills/seanodell-git-workflow/mise-tasks/worktree-add")
 ).expanduser()
@@ -162,12 +163,14 @@ def follow_up(repo: str) -> dict:
     return {"follow_up": "CLAUDE.md does not import AGENTS.md, so the agent never loads AGENTS.md; log it with issue log"} if recall.agents_md_unimported(repo) else {}
 
 
-def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str) -> None:
+def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, resume: str | None = None) -> None:
     try:
         base = effort.settings.get("agent_args", ["--permission-mode", "auto"])
         extra = ["--settings", str(recall.settings_file(effort, name))] if kind == "claude" else []
         if kind == "claude" and "--model" not in base:
             extra += ["--model", MODEL]
+        if resume:
+            extra += ["--resume", resume]
         herdr.start_agent(name, pane_id, kind, [*base, *extra])
     except herdr.HerdrError as e:
         if "agent_not_ready" not in str(e):
@@ -175,6 +178,57 @@ def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str) -> None:
         agents.approve(pane_id)
         herdr.call("agent", "wait", pane_id, "--timeout", "60000")
         herdr.rename_agent(pane_id, name)
+
+
+def record_session(effort: Effort, name: str) -> str | None:
+    member = effort.roster[name]
+    session = ((herdr.agent_by_pane(member["pane_id"]) or {}).get("agent_session") or {}).get("value")
+    if session:
+        effort.update_member(name, session=session)
+        # The idle reaper (claude-reaper in common-skills) never exits a session with a role file in tmp/keep.
+        if member.get("role") == "maintainer":
+            KEEP.mkdir(parents=True, exist_ok=True)
+            (KEEP / f"{session}.role").write_text("maintainer\n")
+    return session
+
+
+def reaped(effort: Effort, name: str) -> dict | None:
+    member = effort.roster.get(name)
+    if not member or member.get("kind", "claude") != "claude" or not member.get("session"):
+        return None
+    if herdr.agent_by_pane(member["pane_id"]):
+        return None
+    try:
+        herdr.call("pane", "get", member["pane_id"])
+    except herdr.HerdrError:
+        return None
+    return member
+
+
+def revive(effort: Effort, name: str) -> str | None:
+    member = reaped(effort, name)
+    if not member:
+        return None
+    start_in_pane(effort, name, member["pane_id"], "claude", resume=member["session"])
+    session = record_session(effort, name)
+    effort.log("revived", agent=name, session=session)
+    return session
+
+
+def not_reaped(effort: Effort, name: str, action: str) -> None:
+    if reaped(effort, name):
+        raise SystemExit(f"{name} was reaped for idling, so there is nothing to {action}; `coord tell {name} ...` resumes it")
+
+
+def cmd_pause(args):
+    hook.PAUSED.parent.mkdir(parents=True, exist_ok=True)
+    hook.PAUSED.write_text(now() + "\n")
+    out({"paused": True, "note": "watcher reminders are off until `coord resume`"})
+
+
+def cmd_resume(args):
+    hook.PAUSED.unlink(missing_ok=True)
+    out({"paused": False, "note": "watcher reminders are back on; start any stopped watchers"})
 
 
 def cmd_rotate(args):
@@ -219,7 +273,8 @@ def cmd_rotate(args):
         raise SystemExit(f"{args.agent} restarted but was not briefed ({e}); send it {brief_path} before anything else")
     new = herdr.call("agent", "get", pane)["agent"]
     session = lambda a: a.get("agent_session", {}).get("value")
-    effort.update_member(args.agent, session=session(new), rotated=now(), handoff=str(path))
+    effort.update_member(args.agent, rotated=now(), handoff=str(path))
+    record_session(effort, args.agent)
     effort.log("rotated", agent=args.agent, old_session=session(old), new_session=session(new), handoff=str(path))
     out({"rotated": args.agent, "old_session": session(old), "new_session": session(new), "handoff": str(path)})
 
@@ -247,6 +302,7 @@ def cmd_spawn(args):
         raise SystemExit(f"{name} is already on the roster; pass --name")
     start_in_pane(effort, name, pane_id, args.kind)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
+    record_session(effort, name)
     herdr.label_tab(pane_id, name)
     if args.brief:
         herdr.prompt(name, (ROOT / args.brief).read_text())
@@ -283,7 +339,8 @@ def cmd_maintainer(args):
 def cmd_tell(args):
     effort = Effort.current(args.effort)
     text = " ".join(args.text)
-    result = agents.send(args.agent, text)
+    resumed = revive(effort, args.agent)
+    result = {**agents.send(args.agent, text), **({"resumed": resumed} if resumed else {})}
     effort.log("told", agent=args.agent, **result)
     out(result)
 
@@ -300,10 +357,16 @@ def cmd_tell_overwatch(args):
 
 
 def cmd_brief(args):
+    effort = Effort.current(args.effort)
+    if member := reaped(effort, args.agent):
+        said = agents.transcript_said(member["cwd"], member["session"]) or ""
+        return out({"agent": args.agent, "status": "reaped", "session": member["session"], "said": llm.condense(said, args.limit) if said else "",
+                    "resume": f"coord tell {args.agent} ... resumes it"})
     out(agents.brief(args.agent, args.limit))
 
 
 def cmd_checkin(args):
+    revive(Effort.current(args.effort), args.agent)
     stats = agents.session_stats(herdr.call("agent", "get", args.agent)["agent"])
     result = {**agents.checkin(args.agent), "space": herdr.space_name(args.agent), **stats}
     Effort.current(args.effort).log("checkin", **result)
@@ -339,6 +402,7 @@ def cmd_broadcast(args):
 
 def cmd_approve(args):
     effort = Effort.current(args.effort)
+    not_reaped(effort, args.agent, "approve")
     result = agents.approve(args.agent)
     effort.log("approved", agent=args.agent, **result)
     out(result)
@@ -346,6 +410,7 @@ def cmd_approve(args):
 
 def cmd_choose(args):
     effort = Effort.current(args.effort)
+    not_reaped(effort, args.agent, "choose")
     result = agents.choose(args.agent, args.option)
     effort.log("chose", agent=args.agent, **result)
     out(result)
@@ -652,6 +717,8 @@ def main():
     s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the roster or released from it; refuses while anything runs in it")
     s.add_argument("target", help="roster name or pane id")
 
+    add("pause", cmd_pause, "Sean has paused work: silence the Stop hook's watcher reminders until resume")
+    add("resume", cmd_resume, "end a pause: watcher reminders come back")
     s = add("rotate", cmd_rotate, "replace an idle agent's long-running session with a fresh one, briefed from a handoff note")
     s.add_argument("agent")
     s.add_argument("--force", action="store_true", help="allow unsaved work, only if the handoff note lists every file")
@@ -659,7 +726,7 @@ def main():
     s = add("checkin", cmd_checkin, "ask an agent for a short status report and return it")
     s.add_argument("agent")
 
-    s = add("tell", cmd_tell, "send a message to an agent; held while it shows a dialog (answer those with choose)")
+    s = add("tell", cmd_tell, "send a message to an agent; held while it shows a dialog (answer those with choose); resumes a reaped agent first")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
 

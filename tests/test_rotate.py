@@ -70,7 +70,7 @@ def pane(dirs, tmp_path, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(herdr, "call", call)
     monkeypatch.setattr(herdr, "prompt", prompt)
-    monkeypatch.setattr(herdr, "agent_by_pane", lambda p: {"pane_id": p} if state["live"] else None)
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda p: {"pane_id": p, "agent_session": {"value": state["session"]}} if state["live"] else None)
     monkeypatch.setattr(herdr, "start_agent", start)
     monkeypatch.setattr(herdr, "label_tab", lambda p, label: state.update(label=label))
     monkeypatch.setattr(agents, "transcript_said", lambda cwd, session: state.get("note", note))
