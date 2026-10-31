@@ -11,6 +11,9 @@
 # Methods:
 #   in-place     used straight from the main checkout; nothing is placed, the item only records it
 #   launchagent  render the plist template ({{home}}, {{repo}}), write it to destination, reload with launchctl
+#   json-keys    the source is a JSON object of owned top-level keys ({{home}} and {{repo}} filled in string values);
+#                write exactly those keys into the destination JSON (created 600 if missing), keep every other key,
+#                and remove a key once the source stops owning it
 
 [[item]]
 name = "reaper-script"
@@ -38,3 +41,24 @@ method = "launchagent"
 source = "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl"
 destination = "~/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist"
 note = "Runs coordinator.throttle from the main checkout's .venv; replaces the dotfiles copy at the same path."
+
+[[item]]
+name = "claude-style-reminder"
+method = "in-place"
+source = "harness/claude/hooks/style-reminder.sh"
+replaces = ["~/.claude/hooks/style-reminder.sh"]
+note = "SessionStart and every-10th-prompt hook; still reads ~/.claude/STYLE.md."
+
+[[item]]
+name = "claude-deny-secret-reads"
+method = "in-place"
+source = "harness/claude/hooks/deny-secret-reads.sh"
+replaces = ["~/.claude/hooks/deny-secret-reads.sh"]
+note = "PreToolUse Bash hook refusing commands that would print a credential."
+
+[[item]]
+name = "claude-settings"
+method = "json-keys"
+source = "harness/claude/settings.json"
+destination = "~/.claude/settings.json"
+note = "Owns hooks, permissions, attribution, enabledPlugins, extraKnownMarketplaces; the herdr-agent-state hook is Herdr's script, kept as is."

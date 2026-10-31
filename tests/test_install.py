@@ -1,3 +1,4 @@
+import json
 import plistlib
 import shutil
 import subprocess
@@ -9,13 +10,15 @@ import pytest
 from coordinator import install
 from coordinator.effort import ROOT
 
+ALL = [item["name"] for item in install.manifest(ROOT)]
 REAPER = "~/Library/LaunchAgents/com.seanodell.claude-reaper.plist"
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
-    shutil.copytree(ROOT / "harness" / "jobs", root / "harness" / "jobs")
+    for part in ("jobs", "claude"):
+        shutil.copytree(ROOT / "harness" / part, root / "harness" / part)
     shutil.copy(ROOT / "install.toml", root / "install.toml")
     calls = []
 
@@ -36,7 +39,7 @@ def test_first_install_places_the_reaper_and_loads_it_from_the_repo(repo):
     old.parent.mkdir(parents=True)
     old.write_text("{}")
     result = install.run(root=repo.root)
-    assert result["installed"] == ["reaper-script", "reaper-config", "reaper", "throttle"]
+    assert result["installed"] == ALL
     assert result["reloaded"] == ["reaper", "throttle"]
     assert result["retired"] == [str(old)] and not old.exists()
     plist = plistlib.loads(placed().read_bytes())
@@ -50,7 +53,7 @@ def test_first_install_places_the_reaper_and_loads_it_from_the_repo(repo):
 def test_a_second_install_with_nothing_changed_does_nothing(repo):
     install.run(root=repo.root)
     repo.calls.clear()
-    assert install.run(root=repo.root) == {"check": False, "unchanged": ["reaper-script", "reaper-config", "reaper", "throttle"]}
+    assert install.run(root=repo.root) == {"check": False, "unchanged": ALL}
     assert repo.calls == []
 
 
@@ -93,7 +96,7 @@ def test_an_item_dropped_from_the_manifest_is_uninstalled(repo):
 
 def test_check_reports_without_touching_anything(repo):
     result = install.run(check=True, root=repo.root)
-    assert result["installed"] == ["reaper-script", "reaper-config", "reaper", "throttle"]
+    assert result["installed"] == ALL
     assert not placed().exists() and not install.RECORD.exists() and repo.calls == []
 
 
@@ -151,3 +154,92 @@ def test_the_throttle_runs_from_the_repo_it_was_installed_from(repo):
     assert plist["WorkingDirectory"] == str(repo.root)
     assert Path(plist["StandardErrorPath"]) == repo.root / "tmp/throttle/stderr.log"
     assert Path(plist["StandardErrorPath"]).parent.is_dir()
+
+
+SETTINGS = "~/.claude/settings.json"
+
+
+def settings() -> dict:
+    return json.loads(install.expand(SETTINGS).read_text())
+
+
+def test_settings_keys_are_written_and_every_other_key_is_kept(repo):
+    path = install.expand(SETTINGS)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"model": "opus", "theme": "dark", "hooks": {"old": []}}))
+    install.run(root=repo.root)
+    data = settings()
+    assert data["model"] == "opus" and data["theme"] == "dark"
+    assert set(data) == {"model", "theme", "hooks", "permissions", "attribution", "enabledPlugins", "extraKnownMarketplaces"}
+    commands = [h["command"] for groups in data["hooks"].values() for g in groups for h in g["hooks"]]
+    assert f'sh "{repo.root}/harness/claude/hooks/deny-secret-reads.sh"' in commands
+    assert not any("{{" in c for c in commands)
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_missing_settings_file_is_created_private(repo):
+    install.run(root=repo.root)
+    assert install.expand(SETTINGS).stat().st_mode & 0o777 == 0o600
+    assert settings()["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
+
+
+def test_an_edited_owned_key_is_drift_and_put_back_but_other_keys_are_not(repo):
+    install.run(root=repo.root)
+    data = settings()
+    good = data["permissions"]
+    data["permissions"] = {"deny": []}
+    data["theme"] = "light"
+    install.expand(SETTINGS).write_text(json.dumps(data))
+    result = install.run(root=repo.root)
+    assert result["drift"] == ["claude-settings"] and result["changed"] == ["claude-settings"]
+    assert settings()["permissions"] == good and settings()["theme"] == "light"
+
+
+def test_unchanged_settings_are_not_rewritten(repo):
+    install.run(root=repo.root)
+    path = install.expand(SETTINGS)
+    path.write_text(json.dumps({**settings(), "theme": "light"}))
+    before = path.read_text()
+    assert "claude-settings" in install.run(root=repo.root)["unchanged"]
+    assert path.read_text() == before
+
+
+def test_a_key_the_source_stops_owning_is_removed(repo):
+    install.run(root=repo.root)
+    source = repo.root / "harness/claude/settings.json"
+    owned = json.loads(source.read_text())
+    del owned["enabledPlugins"]
+    source.write_text(json.dumps(owned))
+    assert install.run(root=repo.root)["changed"] == ["claude-settings"]
+    assert "enabledPlugins" not in settings() and "hooks" in settings()
+
+
+def test_dropping_the_settings_item_removes_only_its_keys(repo):
+    path = install.expand(SETTINGS)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"model": "opus"}))
+    install.run(root=repo.root)
+    manifest = repo.root / "install.toml"
+    manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "claude-settings"' not in b))
+    assert install.run(root=repo.root)["removed"] == ["claude-settings"]
+    assert settings() == {"model": "opus"}
+
+
+def test_the_old_hook_copies_are_retired(repo):
+    hooks = install.expand("~/.claude/hooks")
+    hooks.mkdir(parents=True)
+    for name in ("style-reminder.sh", "deny-secret-reads.sh", "herdr-agent-state.sh"):
+        (hooks / name).write_text("#!/bin/sh\n")
+    install.run(root=repo.root)
+    assert [p.name for p in hooks.iterdir()] == ["herdr-agent-state.sh"]
+
+
+def test_the_settings_source_keeps_herdrs_hook_and_uses_the_repo_copies():
+    owned = json.loads((ROOT / "harness/claude/settings.json").read_text())
+    commands = [h["command"] for groups in owned["hooks"].values() for g in groups for h in g["hooks"]]
+    assert "bash '/Users/seanodell/.claude/hooks/herdr-agent-state.sh' session" in commands
+    assert [c for c in commands if "{{repo}}" in c] == [
+        'sh "{{repo}}/harness/claude/hooks/style-reminder.sh" session',
+        'sh "{{repo}}/harness/claude/hooks/style-reminder.sh"',
+        'sh "{{repo}}/harness/claude/hooks/deny-secret-reads.sh"',
+    ]
