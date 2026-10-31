@@ -132,7 +132,7 @@ def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
     used = sample.get(pane)
     return {
         "name": name, "space": member.get("space", ""), "status": agent["agent_status"] if agent else NO_AGENT,
-        "doing": doing(session, member), **launch.state(session),
+        "doing": doing(session, member), "reported": member.get("reported"), **launch.state(session),
         **({"memory": f"{used['rss_mb'] / 1024:.1f} GB" if used["rss_mb"] >= 1024 else f"{used['rss_mb']:.0f} MB"} if used else {}),
         **({"age": a} if (a := agents_mod.age_since(agents_mod.session_started(cwd, session))) else {}),
     }
@@ -158,13 +158,15 @@ def overview() -> list[dict]:
         for slug in slugs:
             effort = Effort(slug) if kind == "effort" else Effort.maintenance(slug)
             said = {j["agent"]: j["said"] for j in effort.journal(300) if j.get("event") == "checkin" and j.get("said")}
-            roster = effort.roster if kind == "effort" else {"maintainer": Effort.overwatch().roster.get("maintainer", {})}
+            maintainer = Effort.overwatch().roster.get("maintainer", {})
+            # A Maintenance Effort shows its own Maintenance Agents, and the shared Maintainer only while its label names this one.
+            roster = effort.roster if kind == "effort" else {**({"maintainer": maintainer} if slug == current_work(maintainer) else {}), **effort.roster}
             members = [_agent(name, {**m, "space": spaces.get(m.get("pane_id"), ""), "said": said.get(name, "")}, live, sample) for name, m in roster.items() if m]
-            lead_pane = effort.settings.get("coordinator_pane") if kind == "effort" else roster["maintainer"].get("pane_id")
+            lead_pane = effort.settings.get("coordinator_pane") if kind == "effort" else maintainer.get("pane_id")
             lead = live.get(lead_pane)
             found.append({
                 "slug": slug, "kind": kind,
-                "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind == "effort" or slug == current_work(roster["maintainer"]) else None,
+                "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind == "effort" or slug == current_work(maintainer) else None,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
                 "hold": (effort.settings.get("hold") or {}).get("reason"),
@@ -463,7 +465,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     open_items = [(pid, item) for pid, item in e["pending"].items() if pid not in decisions.answered(e["pending"])]
     asks = "".join(_decision(e["slug"], pid, item, csrf, anchor=False) for pid, item in open_items)
     agents = "".join(
-        f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"])}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
+        f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"], a.get("reported"))}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
         f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div></div>'
         for a in e["agents"]
     )

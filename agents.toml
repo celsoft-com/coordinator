@@ -31,3 +31,7 @@ remote_control = false
 [quality]
 model = "opus"
 remote_control = false
+
+[maintenance]
+model = "opus"
+remote_control = false

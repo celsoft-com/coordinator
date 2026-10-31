@@ -503,9 +503,22 @@ def cmd_rotate(args):
     out({"rotated": args.agent, "old_session": session(old), "new_session": session(new), "handoff": str(path)})
 
 
+def live_workers() -> list[str]:
+    # Maintenance Agents across every Maintenance Effort that still have Claude running.
+    return [f"{slug}/{name}" for slug in Effort.maintenance_all() for name, m in Effort.maintenance(slug).roster.items()
+            if m.get("role") == "maintenance" and herdr.agent_by_pane(m.get("pane_id", ""))]
+
+
 def cmd_spawn(args):
     effort = Effort.current(args.effort)
     roster = effort.roster
+    workspace = None
+    if args.role == "maintenance":
+        if not effort.is_maintenance:
+            raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
+        # One worker at a time for now, by Sean's order.
+        if busy := live_workers():
+            raise SystemExit(f"a Maintenance Agent is already running ({', '.join(busy)}); land or release it first")
     if args.role != "dev" and args.for_agent:
         lead = roster[args.for_agent]
         repo, cwd, mode = lead["repo"], lead["cwd"], lead["mode"]
@@ -516,7 +529,7 @@ def cmd_spawn(args):
         if args.worktree:
             cmd = ["mise", "run", str(WORKTREE_ADD), repo, args.worktree, *([args.base] if args.base else [])]
             cwd = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip().splitlines()[-1]
-            _, pane_id = herdr.open_worktree(repo, cwd, f"{label}:{args.worktree}")
+            workspace, pane_id = herdr.open_worktree(repo, cwd, f"{label}:{args.worktree}")
             mode = f"worktree:{args.worktree}"
         else:
             cwd, mode = repo, "main"
@@ -525,7 +538,8 @@ def cmd_spawn(args):
     if name in roster:
         raise SystemExit(f"{name} is already on the Roster; pass --name")
     start_in_pane(effort, name, pane_id, args.kind, launch.role_of({"role": args.role}))
-    effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent)
+    effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent,
+                  **({"workspace": workspace} if workspace else {}))
     record_session(effort, name)
     herdr.label_tab(pane_id, name)
     if args.brief:
@@ -614,7 +628,30 @@ def cmd_land(args):
     if message := system.planner_rollout(result["changed"], result["commits"]):
         result["planners"] = {slug: agents.send(plans.session(slug)["pane_id"], plans.FROM_OW + message) for slug in plans.all_slugs() if planner_live(slug)}
     effort.log("landed", agent=args.agent, **result)
+    if effort.roster.get(args.agent, {}).get("role") == "maintenance":
+        result["retired"] = retire(effort, args.agent)
     out(result)
+
+
+def retire(effort: Effort, name: str) -> dict:
+    # A Maintenance Agent's work is on main now, so it closes: Claude exits, then its worktree and workspace go.
+    member = effort.roster[name]
+    done = {}
+    try:
+        if herdr.agent_by_pane(member["pane_id"]):
+            agents.end(name, member["pane_id"])
+        done["exited"] = True
+        if member.get("workspace"):
+            herdr.call("worktree", "remove", "--workspace", member["workspace"], "--force")
+            done["worktree"] = "removed"
+    except (agents.AgentError, herdr.HerdrError) as e:
+        done["error"] = str(e)
+    branch = (member.get("mode") or "").removeprefix("worktree:")
+    if branch and subprocess.run(["git", "-C", str(ROOT), "branch", "-d", branch], capture_output=True).returncode == 0:
+        done["branch"] = "deleted"
+    effort.discharge(name)
+    effort.log("retired", agent=name, **done)
+    return done
 
 
 def cmd_tell_coordinator(args):
@@ -807,6 +844,18 @@ def cmd_throttle(args):
         rules = limits.load()
         result = {**result, "limit": limits.current(), "dry_run": rules["hard"]["dry_run"], "thresholds": limits.thresholds(rules, (throttle.latest() or {}).get("machine"))}
     out(result)
+
+
+def cmd_doing(args):
+    # An agent's own short status, the second half of its chip on the Web Page; found by the pane it runs in.
+    pane = os.environ.get("HERDR_PANE_ID")
+    candidates = [Effort(slug) for slug in Effort.all()] + [Effort.maintenance(slug) for slug in Effort.maintenance_all()] + [Effort.overwatch()]
+    for effort in candidates:
+        for name, member in effort.roster.items():
+            if pane and member.get("pane_id") == pane:
+                effort.update_member(name, reported=args.text, reported_at=now())
+                return out({"agent": name, "effort": effort.slug, "doing": args.text})
+    raise SystemExit("this pane is on no Roster, so there is no card to update")
 
 
 def cmd_link(args):
@@ -1023,6 +1072,8 @@ def main():
     s.add_argument("--day", help="YYYY-MM-DD in local time; default today")
     s.add_argument("--since", help="HH:MM local time")
     s.add_argument("--every", type=int, default=5, help="minutes per timeline line")
+    s = add("doing", cmd_doing, "an agent sets its own short status, shown after its Herdr state on its Web Page card")
+    s.add_argument("text")
     s = add("link", cmd_link, "the Web Page link to this Effort's card, or with --plan to a Plan; share it whenever pointing Sean at the page")
     s.add_argument("--plan")
     s = add("hold", cmd_hold, "hold an Effort for a named reason to wait (missing protection, an open design, Sean's pause); --clear resumes it")

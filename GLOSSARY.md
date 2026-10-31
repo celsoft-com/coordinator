@@ -14,7 +14,7 @@ _Code_: role `overwatch` in `tmp/hooks/<session>.role`; `Effort.overwatch()`; sk
 _Avoid_: Overwatch session, supervisor
 
 **Maintainer Agent** (short: Maintainer):
-A permanent kind of Coordinator Agent with one role: it makes every change to this repo, in the `overwatch-maint` worktree, for the Overwatch Agent, and keeps each Maintenance Effort current.
+A permanent kind of Coordinator Agent for the coordinator system's own work: it never builds changes itself, but starts a Maintenance Agent for each change or Plan piece, reviews its work, asks the Overwatch Agent to land it, and keeps each Maintenance Effort current.
 _Code_: roster name `maintainer`, role `maintainer`; `coord maintainer`; brief `roles/maintainer.md`
 _Avoid_: maint agent, dev session
 
@@ -27,6 +27,11 @@ _Avoid_: coord session, lead
 The Session Sean talks to directly through Remote Control to design one thing; it researches and writes a Plan and changes nothing else.
 _Code_: role `planner`, env `COORD_PLAN`, Remote Control name `planner-<slug>`; `coord plan`; brief `roles/planner.md`
 _Avoid_: designer, planning session
+
+**Maintenance Agent**:
+A fresh worker the Maintainer starts for one change or Plan piece of the coordinator system, in its own worktree, one at a time; it builds the piece, and closes once the piece lands.
+_Code_: role `maintenance` on a Maintenance Effort's Roster; `coord --maintenance <slug> spawn ... --role maintenance`; brief `roles/maintenance.md`; `cli.retire`
+_Avoid_: worker agent, maintainer helper
 
 **Repo Agent**:
 An agent on an Effort's Roster that does the Effort's work in one repo checkout or worktree.
