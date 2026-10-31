@@ -1,10 +1,7 @@
-import json
-import os
 import re
-import sys
 
 from coordinator import agents, herdr
-from coordinator.effort import ROOT, Effort
+from coordinator.effort import Effort
 from coordinator.screen import plain
 
 
@@ -59,28 +56,13 @@ def post_tool(effort: Effort, event: dict) -> dict | None:
     return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}
 
 
-def stop(effort: Effort, event: dict) -> dict | None:
+def unresolved(effort: Effort) -> str | None:
     waiting = answered(effort.pending)
     if not waiting:
         return None
     lines = [f'{pid}: Sean answered "{text}".' for pid, text in waiting.items()]
-    return {"decision": "block", "reason": (
-        "Before ending the turn, act on Sean's answers: " + " ".join(lines)
+    return (
+        "Act on Sean's answers: " + " ".join(lines)
         + " For each, run `mise run coord -- resolve <id> --answer \"<answer for the agent>\"`, which delivers it to the agent;"
         " or `mise run coord -- note <id> \"<message>\"` if you need more from Sean first."
-    )}
-
-
-def main() -> None:
-    event = json.load(sys.stdin)
-    role = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.role"
-    slug = os.environ.get("COORD_EFFORT")
-    if not slug or not role.exists() or role.read_text().strip() != "coordinator":
-        return
-    hook = post_tool if event.get("hook_event_name") == "PostToolUse" else stop
-    if result := hook(Effort(slug), event):
-        print(json.dumps(result))
-
-
-if __name__ == "__main__":
-    main()
+    )

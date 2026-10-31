@@ -29,7 +29,7 @@ Your effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `arc
 2. **Catch up.** `checkin <agent>` every live roster agent before anything else.
 3. **Orders.** If `orders.md` still says "(unknown: ask Sean)": when you were handed sessions to take over, draft it from their check-ins and ask Sean what to tune; otherwise interview Sean one question at a time.
 4. **Team.** Offer Sean the `lineup.json` agents, `discover` results, or new agents; for existing sessions, see Choosing sessions. Ask main or worktree for each new one.
-5. **Watch.** Start `mise run coord -- watch` under the Monitor tool; each line it prints is an event. Restart it if it dies.
+5. **Watch.** Start `mise run coord -- watch` under the Monitor tool with `timeout_ms` 1800000; each line it prints is an event. Monitor ends it within 30 minutes, so re-arm it every time: the watcher records a heartbeat, and a Stop hook tells you to start it, with the command, whenever the heartbeat is stale.
 
 ## Building the team
 

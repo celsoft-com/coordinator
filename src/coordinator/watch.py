@@ -1,7 +1,7 @@
 import json
 import time
 
-from coordinator import agents, herdr
+from coordinator import agents, heartbeat, herdr
 from coordinator.effort import Effort
 
 READY = {"idle", "done"}
@@ -118,6 +118,7 @@ def run(effort: Effort, interval: float) -> None:
     # Start from what the last watcher emitted, so a restart prints only real changes plus anything still blocked.
     before, carried = resume(effort)
     while True:
+        heartbeat.beat(f"watch-{effort.slug}")
         try:
             before = roster_step(effort, before, carried)
             carried = set()
@@ -192,6 +193,7 @@ def run_overwatch(interval: float) -> None:
     before = seen(own, "coordinators")
     roster_before, roster_carried = resume(own)
     while True:
+        heartbeat.beat("overwatch")
         try:
             before, roster_before = overwatch_step(own, before, roster_before, roster_carried)
             roster_carried = set()

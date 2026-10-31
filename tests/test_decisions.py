@@ -1,4 +1,3 @@
-import io
 import json
 from pathlib import Path
 
@@ -63,47 +62,24 @@ def test_post_tool_records_the_chat_answer_and_says_what_to_run(conv, monkeypatc
     assert decisions.post_tool(conv, answered_in_chat("Unrelated question?", "Sure")) is None
 
 
-def test_stop_blocks_until_every_answered_decision_is_resolved_or_noted(conv, monkeypatch):
+def test_unresolved_names_answered_decisions_until_resolved_or_noted(conv, monkeypatch):
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
-    assert decisions.stop(conv, {}) is None
+    assert decisions.unresolved(conv) is None
     decisions.post_tool(conv, answered_in_chat("q1 PLATFORM repo: push it?", "Push, open PR"))
-    for active in (False, True):
-        result = decisions.stop(conv, {"stop_hook_active": active})
-        assert result["decision"] == "block" and 'q1: Sean answered "Push, open PR"' in result["reason"] and "resolve <id>" in result["reason"]
+    reason = decisions.unresolved(conv)
+    assert 'q1: Sean answered "Push, open PR"' in reason and "resolve <id>" in reason
     conv.add_to_thread("q1", "coordinator", "Which branch?")
-    assert decisions.stop(conv, {}) is None
+    assert decisions.unresolved(conv) is None
     conv.add_to_thread("q1", "sean", "fix-redirect")
-    assert decisions.stop(conv, {})["decision"] == "block"
+    assert decisions.unresolved(conv)
     conv.pop_pending("q1", "pushed")
-    assert decisions.stop(conv, {}) is None
+    assert decisions.unresolved(conv) is None
 
 
 def test_decision_ids_never_repeat(conv):
     conv.pop_pending("q1", "done")
     conv.pop_pending("q2", "done")
     assert conv.add_pending(context="Next?", choices=[], thread=[]) == "q3"
-
-
-def test_hooks_run_only_for_coordinator_sessions(conv, tmp_path, monkeypatch, capsys):
-    hooks = tmp_path / "tmp" / "hooks"
-    hooks.mkdir(parents=True)
-    monkeypatch.setattr(decisions, "ROOT", tmp_path)
-    monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
-    monkeypatch.setenv("COORD_EFFORT", "conv")
-    post = answered_in_chat("q1 PLATFORM repo: push it?", "Push, open PR")
-    stop = {**post, "hook_event_name": "Stop"}
-    for role, fires in [(None, False), ("dev", False), ("coordinator", True)]:
-        if role:
-            (hooks / "s1.role").write_text(role + "\n")
-        outputs = []
-        for event in (post, stop):
-            monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(event)))
-            decisions.main()
-            outputs.append(capsys.readouterr().out)
-        if fires:
-            assert "additionalContext" in json.loads(outputs[0])["hookSpecificOutput"] and json.loads(outputs[1])["decision"] == "block"
-        else:
-            assert outputs == ["", ""] and conv.pending["q1"]["thread"] == []
 
 
 def test_web_answer_answers_the_coordinators_matching_dialog(conv, monkeypatch):

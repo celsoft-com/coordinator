@@ -14,7 +14,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 
 ## Start up
 
-1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool. It prints coordinator start, stop, stuck, and waiting=sean lines and your own agents' events, and auto-approves their permission prompts. Restart it if it dies.
+1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool with `timeout_ms` 1800000. Monitor ends it and `web follow` within 30 minutes; both record heartbeats, and a Stop hook tells you which to start, with the command, whenever one is stale. It prints coordinator start, stop, stuck, and waiting=sean lines and your own agents' events, and auto-approves their permission prompts. Restart it if it dies.
 2. **Web page.** Run `web start`: it starts Sean's page as its own long-lived process (tailnet only, through `tailscale serve` on port 8443) and does nothing if it is already up, so run it at every start up. Never run the server itself under Monitor, which kills its command within 30 minutes.
 3. **Web events.** Start `mise run coord -- web follow` under the Monitor tool. It only prints the server's lines (pairings, failed codes, Sean's web answers, `web=down`); answers already go to their coordinator. Re-arm it whenever Monitor ends it; that never touches the server. On `web=down`, run `web start`.
 4. **Survey.** `efforts`, then `checkin coord-<slug>` for each running coordinator, and `status` for your own roster.

@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import decisions, herdr, issues, quality, system
+from coordinator import decisions, heartbeat, herdr, issues, quality, system
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
@@ -502,12 +502,14 @@ def follow(interval: float = 1) -> None:
     path = WEB / "events.log"
     offset = path.stat().st_size if path.exists() else 0
     while True:
+        heartbeat.beat("web-follow")
         lines, offset = tail(path, offset)
         for line in lines:
             print(line, flush=True)
         if not running():
             print(fmt(web="down", hint="run web start"), flush=True)
             while not running():
+                heartbeat.beat("web-follow")
                 time.sleep(interval * 5)
             print(fmt(web="up"), flush=True)
         time.sleep(interval)

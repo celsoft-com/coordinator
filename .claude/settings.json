@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$COORD_EFFORT\" ] || \"$CLAUDE_PROJECT_DIR\"/.venv/bin/python -m coordinator.decisions"
+            "command": "[ ! -x \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" ] || \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" -m coordinator.hook"
           }
         ]
       }
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$COORD_EFFORT\" ] || \"$CLAUDE_PROJECT_DIR\"/.venv/bin/python -m coordinator.decisions"
+            "command": "[ ! -x \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" ] || \"$CLAUDE_PROJECT_DIR/.venv/bin/python\" -m coordinator.hook"
           }
         ]
       }
