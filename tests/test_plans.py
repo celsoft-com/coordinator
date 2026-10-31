@@ -29,6 +29,8 @@ def full_plan(slug="reaper"):
 @pytest.fixture
 def world(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    own = Effort.create("ow", "default")
+    monkeypatch.setattr(Effort, "overwatch", classmethod(lambda cls: own))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
     state = {"agents": {}, "sent": [], "prompts": [], "tabs": [], "started": [], "panes": set()}
 
@@ -200,3 +202,26 @@ def test_a_planner_restored_without_its_env_is_still_a_planner(tmp_path):
     assert not (project / "tmp" / "keep" / "s-plan.role").exists()
     run_role_hook(tmp_path, "s-ow")
     assert (project / "tmp" / "keep" / "s-ow.role").read_text().strip() == "overwatch"
+
+
+def test_guidance_reaches_the_overwatcher_and_its_reply_reaches_the_planner(world, capsys):
+    run(capsys, "new", slug="reaper", title="t", brief=None)
+    run(capsys, "guidance", slug="reaper", text="Every Plan lists its risks first.")
+    assert world["sent"][-1] == ("w0:p1", "PLAN>OW: planner-reaper: guidance for every Planner, Sean's words: Every Plan lists its risks first.")
+    run(capsys, "tell", slug="reaper", text="Landed in roles/planner.md.")
+    assert world["sent"][-1] == ("w1:p9", "OW>PLAN: Landed in roles/planner.md.")
+
+
+def test_land_tells_running_planners_what_to_reread(world, capsys, monkeypatch):
+    run(capsys, "new", slug="reaper", title="t", brief=None)
+    plans.create("idle", "t")
+    assert system.planner_rollout(["src/coordinator/cli.py"], ["abc feat: x"]) is None
+    monkeypatch.setattr(system, "land", lambda cwd: {"changed": ["roles/planner.md", ".claude/hooks/guard.py"], "commits": ["abc docs: risks first"]})
+    monkeypatch.setattr(system, "broadcast", lambda text: {})
+    own = Effort.overwatch()
+    own.enlist("maintainer", pane_id="w0:p2", cwd="/m")
+    cli.cmd_land(argparse.Namespace(effort="ow", agent="maintainer"))
+    result = json.loads(capsys.readouterr().out)
+    assert list(result["planners"]) == ["reaper"]
+    target, text = world["sent"][-1]
+    assert target == "w1:p9" and text.startswith("OW>PLAN: System update landed: docs: risks first.") and "Re-read now: roles/planner.md." in text and "Guard" in text

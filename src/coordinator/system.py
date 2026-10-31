@@ -81,6 +81,23 @@ def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | No
     return next((a["pane_id"] for a in snap["agents"] if a["tab_id"] in tabs), None)
 
 
+PLANNER_FILES = ("roles/planner.md", "CLAUDE.md", "GLOSSARY.md")
+
+
+def planner_rollout(changed: list[str], commits: list[str]) -> str | None:
+    reread = [f for f in PLANNER_FILES if f in changed]
+    hooks = any(f.startswith((".claude/hooks/", ".claude/settings")) for f in changed)
+    if not reread and not hooks:
+        return None
+    lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}."]
+    if reread:
+        lines.append(f"Re-read now: {', '.join(reread)}.")
+    if hooks:
+        lines.append("Hooks and the Guard are already live.")
+    lines.append("Follow the new rules from here on, in this Plan too.")
+    return " ".join(lines)
+
+
 # Sean reads the coordinator's chat in the app, so anything typed into it that is not for him says so first.
 FROM_OVERWATCH = "OW>COORD: "
 

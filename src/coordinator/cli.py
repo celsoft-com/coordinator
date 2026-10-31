@@ -187,6 +187,17 @@ def plan_lesson(args):
     out({"lesson": "recorded", **({"told": told} if told else {"note": "the Planner sees it when resumed"})})
 
 
+def plan_guidance(args):
+    plans.log(args.slug, "guidance", text=args.text)
+    result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: guidance for every Planner, Sean's words: {args.text}")
+    out({"sent": "guidance", **result})
+
+
+def plan_tell(args):
+    plans.log(args.slug, "told", text=args.text)
+    out(tell_planner(args.slug, args.text))
+
+
 def plan_handoff(args):
     counts = plans.handoff(args.slug)
     result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: handoff: {counts['system']} system, {counts['repo']} repo pieces; `plan list` and tmp/plans/{args.slug}/plan.json")
@@ -234,7 +245,7 @@ def plan_done(args):
 
 PLAN_ACTIONS = {
     "new": plan_new, "resume": plan_resume, "check": plan_check, "list": plan_list, "ask": plan_ask,
-    "answer": plan_answer, "lesson": plan_lesson, "handoff": plan_handoff, "route": plan_route, "done": plan_done,
+    "answer": plan_answer, "lesson": plan_lesson, "guidance": plan_guidance, "tell": plan_tell, "handoff": plan_handoff, "route": plan_route, "done": plan_done,
 }
 
 
@@ -560,6 +571,8 @@ def cmd_land(args):
     result = system.land(effort.roster[args.agent]["cwd"])
     if message := system.rollout(result["changed"], result["commits"]):
         result["broadcast"] = system.broadcast(message)
+    if message := system.planner_rollout(result["changed"], result["commits"]):
+        result["planners"] = {slug: agents.send(plans.session(slug)["pane_id"], plans.FROM_OW + message) for slug in plans.all_slugs() if planner_live(slug)}
     effort.log("landed", agent=args.agent, **result)
     out(result)
 
@@ -865,7 +878,7 @@ def main():
     s.add_argument("--brief", help="Sean's opening words, sent as the Coordinator's first prompt")
     s.add_argument("--adopt", nargs="+", metavar="PANE", help="existing Sessions the Coordinator takes over (from discover)")
 
-    s = add("plan", cmd_plan, "Plans by a Planning Agent: new, resume, check, list, ask, answer, lesson, handoff, route, done")
+    s = add("plan", cmd_plan, "Plans by a Planning Agent: new, resume, check, list, ask, answer, lesson, guidance, tell, handoff, route, done")
     psub = s.add_subparsers(dest="action", required=True)
     pp = psub.add_parser("new", help="Overwatcher: open a Planner for a new Plan, reached by Remote Control as planner-SLUG")
     pp.add_argument("slug")
@@ -877,6 +890,12 @@ def main():
         psub.add_parser(action, help=text).add_argument("slug")
     psub.add_parser("list", help="every Plan: status, open questions, and where each piece was routed")
     pp = psub.add_parser("ask", help="Planner: ask the Overwatcher a question; the answer comes back as OW>PLAN")
+    pp.add_argument("slug")
+    pp.add_argument("text")
+    pp = psub.add_parser("guidance", help="Planner: send Sean's direction meant for every future Planner to the Overwatcher, quoting him")
+    pp.add_argument("slug")
+    pp.add_argument("text")
+    pp = psub.add_parser("tell", help="Overwatcher: send a Planner a message, such as that its guidance landed; resumes it if needed")
     pp.add_argument("slug")
     pp.add_argument("text")
     pp = psub.add_parser("answer", help="Overwatcher: answer a Planner's question")

@@ -46,8 +46,9 @@ A Planning Agent (the Planner) designs one thing with Sean directly; you open it
 2. **Open.** When Sean wants to design something, `plan new <slug> --title "<plain title>" --brief "<Sean's words, verbatim>"`, then tell Sean the Remote Control name `planner-<slug>`. `plan resume <slug>` reopens one that exited or was reaped.
 3. **Questions.** A prompt starting "PLAN>OW: planner-<slug>: q<N>:" is the Planner asking how the system or a running Effort works. Answer from what you know with `plan answer <slug> q<N> "<answer>"`; ask Sean only what is his to decide.
 4. **Handoff.** "PLAN>OW: planner-<slug>: handoff:" means Sean approved the Plan. `plan list` shows its pieces; route each one: `plan route <slug> <piece> --to maintainer` for a system piece, then drive the Maintainer as usual; `--to <effort>` adds a repo piece to that Effort's Orders and tells its Coordinator; `--to new:<effort>` starts a new Effort with the piece as its Orders.
-5. **Lessons.** When building a piece teaches something the Plan got wrong, `plan lesson <slug> "<what happened and what it means for the design>"`.
-6. **Done.** `plan done <slug>` once every piece is delivered; tell Sean in one line.
+5. **Guidance for every Planner.** "PLAN>OW: planner-<slug>: guidance for every Planner" is Sean's direction for all future Planners, quoted by that Planner. Treat it like a Coordinator lesson: `tell maintainer` to land it in roles/planner.md with Sean's words, land it, then `plan tell <slug> "<one line: what landed>"`. `land` already tells every running Planner to re-read roles/planner.md, CLAUDE.md, or GLOSSARY.md when one changed.
+6. **Lessons.** When building a piece teaches something the Plan got wrong, `plan lesson <slug> "<what happened and what it means for the design>"`.
+7. **Done.** `plan done <slug>` once every piece is delivered; tell Sean in one line.
 
 ## Changing the system
 
