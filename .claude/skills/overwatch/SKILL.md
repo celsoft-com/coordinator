@@ -38,6 +38,16 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 6. **Stuck.** A `stuck=MINUTES` line, for a Coordinator or your Maintainer, means it has sat blocked that long; it repeats at growing intervals with what its screen shows. Always act: answer its Dialog with `choose`, or find out why your earlier answer did not take. A Coordinator blocked on its own question to Sean is waiting, not stuck: it gets no `stuck` lines, only one `waiting=sean minutes=30` line with the question, which you pass to Sean in a line if he has not answered.
 7. **Confirm it moved.** After every `choose` or `approve` that answers a Coordinator or the Maintainer, read `after` in the output: a `status` means it is working again, `next` is another question or a review screen to answer (one `choose` per question, then `choose <agent> "Submit answers"`), and `stuck: true` means it did not move.
 
+## Plans
+
+A Planning Agent (the Planner) designs one thing with Sean directly; you open it, answer it, and route its Plan.
+
+1. **Open.** When Sean wants to design something, `plan new <slug> --title "<plain title>" --brief "<Sean's words, verbatim>"`, then tell Sean the Remote Control name `planner-<slug>`. `plan resume <slug>` reopens one that exited or was reaped.
+2. **Questions.** A prompt starting "PLAN>OW: planner-<slug>: q<N>:" is the Planner asking how the system or a running Effort works. Answer from what you know with `plan answer <slug> q<N> "<answer>"`; ask Sean only what is his to decide.
+3. **Handoff.** "PLAN>OW: planner-<slug>: handoff:" means Sean approved the Plan. `plan list` shows its pieces; route each one: `plan route <slug> <piece> --to maintainer` for a system piece, then drive the Maintainer as usual; `--to <effort>` adds a repo piece to that Effort's Orders and tells its Coordinator; `--to new:<effort>` starts a new Effort with the piece as its Orders.
+4. **Lessons.** When building a piece teaches something the Plan got wrong, `plan lesson <slug> "<what happened and what it means for the design>"`.
+5. **Done.** `plan done <slug>` once every piece is delivered; tell Sean in one line.
+
 ## Changing the system
 
 You never edit files. A Maintainer does, in a worktree, and you land its work.

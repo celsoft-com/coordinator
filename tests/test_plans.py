@@ -1,0 +1,202 @@
+import argparse
+import importlib.util
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from coordinator import agents, cli, herdr, plans, system, web
+from coordinator.effort import Effort
+from test_core import dirs  # noqa: F401
+
+ROOT = Path(__file__).parent.parent
+
+
+def full_plan(slug="reaper"):
+    plan = plans.read(slug)
+    plan.update(
+        problem="Idle Sessions hold memory.", design="A background Reaper polls Herdr.", goals=["Free memory"], risks=["Reaping a busy Session"],
+        pieces=[
+            {"id": "p1", "title": "Resume reaped agents", "kind": "system", "detail": "tell resumes a reaped agent."},
+            {"id": "p2", "title": "Reaper script", "kind": "repo", "repo": "common-skills", "detail": "Poll Herdr and exit idle Sessions."},
+        ],
+    )
+    plans.write(slug, plan)
+    return plan
+
+
+@pytest.fixture
+def world(dirs, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    state = {"agents": {}, "sent": [], "prompts": [], "tabs": [], "started": [], "panes": set()}
+
+    def start(name, pane, kind, args):
+        state["started"].append((name, pane, args))
+        state["agents"][pane] = {"pane_id": pane, "agent_session": {"value": "s-plan"}}
+
+    def create_tab(workspace, cwd, label, env):
+        pane = f"w1:p{len(state['tabs']) + 9}"
+        state["tabs"].append((workspace, label, env))
+        state["panes"].add(pane)
+        return f"w1:t{len(state['tabs'])}", pane
+
+    def call(*args):
+        if args[:2] == ("pane", "get") and args[2] in state["panes"]:
+            return {"pane": {"pane_id": args[2]}}
+        raise herdr.HerdrError(f"no {args}")
+
+    monkeypatch.setattr(herdr, "start_agent", start)
+    monkeypatch.setattr(herdr, "create_tab", create_tab)
+    monkeypatch.setattr(herdr, "call", call)
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda p: state["agents"].get(p))
+    monkeypatch.setattr(herdr, "prompt", lambda target, text: state["prompts"].append((target, text)))
+    monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "tabs": []})
+    monkeypatch.setattr(system, "overwatch_pane", lambda snap: "w0:p1")
+    monkeypatch.setattr(agents, "send", lambda target, text, hold=0: state["sent"].append((target, text)) or {"told": text})
+    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
+    return state
+
+
+def run(capsys, action, **fields):
+    cli.cmd_plan(argparse.Namespace(action=action, **fields))
+    return json.loads(capsys.readouterr().out)
+
+
+def test_plan_data_is_validated_and_handoff_needs_a_complete_plan(world):
+    plan = plans.create("reaper", "Idle Session reaper")
+    assert plans.problems(plan) == [] and "at least one piece" in plans.ready(plan)[0]
+    plan["pieces"] = [{"id": "p1", "kind": "repo", "title": "x", "detail": "y"}, {"id": "p1", "kind": "other"}]
+    found = plans.problems(plan)
+    assert any("unique" in f for f in found) and any("names its target repo" in f for f in found) and any("system or repo" in f for f in found)
+    with pytest.raises(plans.PlanError, match="already exists"):
+        plans.create("reaper", "again")
+
+
+def test_new_opens_a_planner_tab_with_its_remote_control_name_and_brief(world, capsys):
+    result = run(capsys, "new", slug="reaper", title="Idle Session reaper", brief="Reap idle sessions after an hour.")
+    workspace, label, env = world["tabs"][0]
+    assert (workspace, label, env) == ("w1", "plan:reaper", {"COORD_PLAN": "reaper"})
+    name, pane, args = world["started"][0]
+    assert name == "planner-reaper" and args[:2] == ["--remote-control", "planner-reaper"] and args[args.index("--model") + 1] == "opus"
+    assert result["remote_control"] == "planner-reaper" and plans.session("reaper")["session_id"] == "s-plan"
+    brief = world["prompts"][0][1]
+    assert "Planning Agent" in brief and "No em or en dashes" in brief and "Reap idle sessions after an hour." in brief
+
+
+def test_questions_answers_and_lessons_go_both_ways(world, capsys):
+    run(capsys, "new", slug="reaper", title="t", brief=None)
+    asked = run(capsys, "ask", slug="reaper", text="Does tell resume reaped agents?")
+    assert asked["asked"] == "q1" and world["sent"][-1][0] == "w0:p1"
+    assert world["sent"][-1][1].startswith("PLAN>OW: planner-reaper: q1: Does tell")
+    run(capsys, "answer", slug="reaper", qid="q1", text="Not yet; plan it as a system piece.")
+    assert world["sent"][-1] == ("w1:p9", "OW>PLAN: q1: Not yet; plan it as a system piece.")
+    assert plans.read("reaper")["questions"][0]["answer"].startswith("Not yet")
+    del world["agents"]["w1:p9"]
+    lesson = run(capsys, "lesson", slug="reaper", text="Herdr drops env on restore.")
+    assert lesson["note"] == "the Planner sees it when resumed" and plans.read("reaper")["lessons"][0]["text"] == "Herdr drops env on restore."
+    run(capsys, "answer", slug="reaper", qid="q1", text="Also check the role hook.")
+    assert world["started"][-1][1] == "w1:p9" and world["started"][-1][2][-2:] == ["--resume", "s-plan"] and len(world["tabs"]) == 1
+
+
+def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, capsys, monkeypatch):
+    run(capsys, "new", slug="reaper", title="t", brief=None)
+    plans.ask("reaper", "open one")
+    with pytest.raises(SystemExit, match="open questions must be answered first: q1"):
+        run(capsys, "handoff", slug="reaper")
+    plans.answer("reaper", "q1", "done")
+    full_plan()
+    result = run(capsys, "handoff", slug="reaper")
+    assert (result["system"], result["repo"]) == (1, 1) and plans.read("reaper")["status"] == "handed-off"
+    assert world["sent"][-1][1].startswith("PLAN>OW: planner-reaper: handoff: 1 system, 1 repo pieces")
+    status = {"now": "working"}
+    typed = []
+    monkeypatch.setattr(agents, "status", lambda pane: status["now"])
+    monkeypatch.setattr(agents, "at_prompt", lambda pane: True)
+    monkeypatch.setattr(herdr, "prompt", lambda pane, text: typed.append(text))
+    assert agents.flush("w1:p9") == [] and typed == []
+    status["now"] = "done"
+    assert agents.flush("w1:p9") == ["/exit"]
+
+
+def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(world, capsys, monkeypatch):
+    plans.create("reaper", "t")
+    full_plan()
+    plans.handoff("reaper")
+    monkeypatch.setattr(cli, "revive", lambda effort, name: None)
+    with pytest.raises(SystemExit, match="repo piece"):
+        run(capsys, "route", slug="reaper", piece="p2", to="maintainer")
+    run(capsys, "route", slug="reaper", piece="p1", to="maintainer")
+    target, text = world["sent"][-1]
+    assert target == "maintainer" and "Resume reaped agents" in text and "Idle Sessions hold memory." in text
+    assert plans.read("reaper")["status"] == "executing"
+    existing = Effort.create("ops", "default")
+    told = []
+    monkeypatch.setattr(system, "tell_coordinator", lambda slug, text: told.append((slug, text)) or {"told": text})
+    run(capsys, "route", slug="reaper", piece="p2", to="ops")
+    assert "Reaper script" in (existing.dir / "orders.md").read_text() and told[0][0] == "ops"
+    launched = []
+    monkeypatch.setattr(cli, "cmd_launch", lambda args: launched.append(args.slug))
+    run(capsys, "route", slug="reaper", piece="p2", to="new:reaper-script")
+    assert launched == ["reaper-script"] and "in repo common-skills" in (Effort("reaper-script").dir / "orders.md").read_text()
+    assert plans.read("reaper")["pieces"][1]["routed_to"] == "new:reaper-script"
+
+
+def test_web_page_renders_plans_from_their_data(world):
+    plans.create("reaper", "Idle Session reaper")
+    full_plan()
+    blocks = dict(web._plans())
+    html = blocks["p-reaper"]
+    assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "Reaping a busy Session" in html
+    plan = plans.read("reaper")
+    plan["pieces"] = "broken"
+    plans.write("reaper", plan)
+    assert "being edited" in dict(web._plans())["p-reaper"]
+
+
+def load_guard(monkeypatch, root):
+    spec = importlib.util.spec_from_file_location("guard", ROOT / ".claude" / "hooks" / "guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    monkeypatch.setattr(guard, "ROOT", root)
+    return guard
+
+
+def verdict(guard, capsys, tool, **tool_input):
+    try:
+        guard.guard({"session_id": "s1", "tool_name": tool, "tool_input": tool_input}, "planner")
+    except SystemExit:
+        pass
+    out = capsys.readouterr().out
+    return "deny" if out else "allow"
+
+
+def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch, capsys):
+    guard = load_guard(monkeypatch, tmp_path)
+    monkeypatch.setenv("COORD_PLAN", "reaper")
+    plan_dir = tmp_path / "tmp" / "plans" / "reaper"
+    assert verdict(guard, capsys, "Write", file_path=str(plan_dir / "plan.json")) == "allow"
+    assert verdict(guard, capsys, "Edit", file_path=str(plan_dir / "notes.md")) == "allow"
+    assert verdict(guard, capsys, "Write", file_path=str(plan_dir / "session.json")) == "deny"
+    assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "tmp" / "plans" / "other" / "plan.json")) == "deny"
+    assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / "src" / "x.py")) == "deny"
+    for cmd in ("mise run coord -- plan check reaper", "git -C ~/Development/repos/x log --oneline -5", "rg herdr src", "ls tmp/plans"):
+        assert verdict(guard, capsys, "Bash", command=cmd) == "allow", cmd
+    for cmd in ("git commit -m x", "rm -rf tmp", "cat a > b", "ls | xargs rm", "find . -delete", "mise run coord -- spawn x", "echo $(rm x)"):
+        assert verdict(guard, capsys, "Bash", command=cmd) == "deny", cmd
+
+
+def test_a_planner_restored_without_its_env_is_still_a_planner(tmp_path):
+    from test_hook import run_role_hook
+
+    plan_dir = tmp_path / "project" / "tmp" / "plans" / "reaper"
+    plan_dir.mkdir(parents=True)
+    (plan_dir / "session.json").write_text(json.dumps({"session_id": "s-plan"}, indent=2))
+    project, out = run_role_hook(tmp_path, "s-plan")
+    hooks = project / "tmp" / "hooks"
+    assert (hooks / "s-plan.role").read_text().strip() == "planner" and (hooks / "s-plan.plan").read_text().strip() == "reaper"
+    assert "Planning Agent for Plan \"reaper\"" in out and "export COORD_PLAN=reaper" in (tmp_path / "env").read_text()
+    assert not (project / "tmp" / "keep" / "s-plan.role").exists()
+    run_role_hook(tmp_path, "s-ow")
+    assert (project / "tmp" / "keep" / "s-ow.role").read_text().strip() == "overwatch"

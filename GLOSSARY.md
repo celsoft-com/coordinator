@@ -21,6 +21,11 @@ The session that runs one Effort, leading its Repo Agents and Review Agents and 
 _Code_: role `coordinator`, env `COORD_EFFORT`, Herdr name `coord-<slug>`; skill `coordinate`
 _Avoid_: coord session, lead
 
+**Planning Agent** (short: Planner):
+The Session Sean talks to directly through Remote Control to design one thing; it researches and writes a Plan and changes nothing else.
+_Code_: role `planner`, env `COORD_PLAN`, Remote Control name `planner-<slug>`; `coord plan`; brief `roles/planner.md`
+_Avoid_: designer, planning session
+
 **Repo Agent**:
 An agent on an Effort's Roster that does the Effort's work in one repo checkout or worktree.
 _Code_: Roster member with role `dev`; `coord spawn`, `coord attach`
@@ -78,6 +83,27 @@ _Code_: `journal.jsonl`; `Effort.log`, `Effort.journal`
 **Lessons**:
 Effort-specific instructions a Coordinator Agent loads as its own CLAUDE.md.
 _Code_: `tmp/efforts/<slug>/CLAUDE.md`; `lessons_file`
+
+## Plans
+
+**Plan**:
+A Planner's design for one change: problem, goals, design, Plan Pieces, open questions, risks, and Plan Lessons, kept as data.
+_Code_: `tmp/plans/<slug>/plan.json`; `plans.py`; the Web Page's Plans section
+_Avoid_: spec, design doc
+
+**Plan Piece**:
+One part of a Plan that one agent can finish: `system` for the Maintainer, or `repo` for a Coordinator as Orders.
+_Code_: `pieces[]` in `plan.json`; `coord plan route`
+_Avoid_: task, ticket
+
+**Plan Handoff**:
+The Planner passing an approved Plan to the Overwatcher, who routes its Plan Pieces; the Planner's Session then exits.
+_Code_: `coord plan handoff`; prefix `PLAN>OW:`
+_Avoid_: Handoff Note, which is a Session's own summary
+
+**Plan Lesson**:
+What executing a Plan taught, sent back to it by the Overwatcher.
+_Code_: `lessons[]` in `plan.json`; `coord plan lesson`; prefix `OW>PLAN:`
 
 ## Decisions
 

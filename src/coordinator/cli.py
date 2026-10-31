@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, gate, herdr, hook, issues, llm, quality, recall, screen, system, watch, web
+from coordinator import agents, gate, herdr, hook, issues, llm, plans, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -82,6 +82,161 @@ def cmd_stop(args):
     agents.end(pane, pane)
     effort.log("stopped", running=True, pane=pane)
     out({"stopped": effort.slug, "pane": pane, "launch": f"coord launch {effort.slug}"})
+
+
+PLANNER_BRIEF = ROOT / "roles" / "planner.md"
+
+
+def planner_live(slug: str) -> dict | None:
+    pane = plans.session(slug).get("pane_id")
+    return herdr.agent_by_pane(pane) if pane else None
+
+
+def start_planner(slug: str, resume: str | None = None) -> str:
+    name, saved = plans.name(slug), plans.session(slug)
+    args = ["--remote-control", name, "-n", name, "--permission-mode", "auto", "--model", MODEL, *(["--resume", resume] if resume else [])]
+    pane = saved.get("pane_id")
+    try:
+        reuse = pane and not herdr.agent_by_pane(pane) and herdr.call("pane", "get", pane)
+    except herdr.HerdrError:
+        reuse = False
+    if not reuse:
+        if "HERDR_WORKSPACE_ID" not in os.environ:
+            raise SystemExit("run from the Overwatcher's Session inside Herdr")
+        # The tab's env reaches every claude started in it, so a resume in the same pane keeps COORD_PLAN.
+        tab_id, pane = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"plan:{slug}", {"COORD_PLAN": slug})
+        plans.update_session(slug, tab_id=tab_id)
+    herdr.start_agent(name, pane, "claude", args)
+    session = ((herdr.agent_by_pane(pane) or {}).get("agent_session") or {}).get("value") or resume
+    plans.update_session(slug, pane_id=pane, session_id=session, name=name)
+    return pane
+
+
+def tell_planner(slug: str, text: str) -> dict:
+    if not planner_live(slug):
+        session = plans.session(slug).get("session_id")
+        if not session:
+            raise SystemExit(f"Plan {slug} has no Session to resume")
+        start_planner(slug, resume=session)
+        plans.log(slug, "resumed")
+    return agents.send(plans.session(slug)["pane_id"], plans.FROM_OW + text)
+
+
+def tell_overwatcher(text: str) -> dict:
+    pane = system.overwatch_pane(herdr.snapshot())
+    if not pane:
+        raise SystemExit("no live Overwatcher Session found")
+    return agents.send(pane, text)
+
+
+def cmd_plan(args):
+    try:
+        return PLAN_ACTIONS[args.action](args)
+    except plans.PlanError as e:
+        raise SystemExit(str(e))
+
+
+def plan_new(args):
+    plan = plans.create(args.slug, args.title or args.slug)
+    pane = start_planner(args.slug)
+    opening = "\n\n".join(filter(None, [
+        PLANNER_BRIEF.read_text(),
+        f"Your Plan is {args.slug}: {plan['title']}. Write it in tmp/plans/{args.slug}/plan.json; `mise run coord -- plan check {args.slug}` validates it.",
+        args.brief and f"Sean's opening words: {args.brief}",
+    ]))
+    herdr.prompt(plans.name(args.slug), opening)
+    plans.log(args.slug, "opened", pane=pane)
+    out({"plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug)})
+
+
+def plan_resume(args):
+    plans.read(args.slug)
+    if live := planner_live(args.slug):
+        return out({"plan": args.slug, "running": live["pane_id"]})
+    session = plans.session(args.slug).get("session_id")
+    pane = start_planner(args.slug, resume=session)
+    herdr.prompt(plans.name(args.slug), f"You were reopened. Re-read roles/planner.md and tmp/plans/{args.slug}/plan.json, including any new answers and lessons, then tell Sean where the Plan stands.")
+    plans.log(args.slug, "resumed", pane=pane)
+    out({"plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug), "resumed": bool(session)})
+
+
+def plan_check(args):
+    plan = plans.read(args.slug)
+    out({"plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.ready(plan)})
+
+
+def plan_list(args):
+    out([{"plan": s, "title": (p := plans.read(s))["title"], "status": p["status"], "running": bool(planner_live(s)),
+          "open_questions": [q["id"] for q in p["questions"] if not q.get("answer")],
+          "pieces": {x["id"]: x.get("routed_to") or x["kind"] for x in p["pieces"]}} for s in plans.all_slugs()])
+
+
+def plan_ask(args):
+    qid = plans.ask(args.slug, args.text)
+    result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: {qid}: {args.text}\nAnswer with `plan answer {args.slug} {qid} <answer>`.")
+    out({"asked": qid, **result})
+
+
+def plan_answer(args):
+    plans.answer(args.slug, args.qid, args.text)
+    out({"answered": args.qid, **tell_planner(args.slug, f"{args.qid}: {args.text}")})
+
+
+def plan_lesson(args):
+    plans.add_lesson(args.slug, args.text)
+    told = tell_planner(args.slug, f"Lesson from execution: {args.text}\nIt is recorded in the Plan; revise the Plan if it changes the design.") if planner_live(args.slug) else None
+    out({"lesson": "recorded", **({"told": told} if told else {"note": "the Planner sees it when resumed"})})
+
+
+def plan_handoff(args):
+    counts = plans.handoff(args.slug)
+    result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: handoff: {counts['system']} system, {counts['repo']} repo pieces; `plan list` and tmp/plans/{args.slug}/plan.json")
+    pane = plans.session(args.slug).get("pane_id")
+    if pane:
+        agents.queue(pane, "/exit")
+    out({"handed_off": args.slug, **counts, "overwatcher": result, "exit": "queued for when this turn ends" if pane else "no pane"})
+
+
+def plan_route(args):
+    piece = plans.piece(args.slug, args.piece)
+    text = plans.orders(args.slug, args.piece)
+    to = args.to
+    if to == "maintainer":
+        if piece["kind"] != "system":
+            raise SystemExit(f"piece {args.piece} is a repo piece; route it to a Coordinator")
+        effort = Effort.overwatch()
+        revive(effort, "maintainer")
+        result = agents.send("maintainer", f"Build this piece of Plan {args.slug}, then report ready to land.\n\n{text}")
+    elif piece["kind"] != "repo":
+        raise SystemExit(f"piece {args.piece} is a system piece; route it to the maintainer")
+    elif to.startswith("new:"):
+        slug = to[4:]
+        effort = Effort.create(slug, "default")
+        (effort.dir / "orders.md").write_text(text + "\n")
+        cmd_launch(argparse.Namespace(slug=slug, effort=None, brief=f"Your Orders come from Plan {args.slug}, piece {args.piece}; they are already in orders.md. Read them and start."))
+        result = {"launched": slug}
+    else:
+        if to not in Effort.all():
+            raise SystemExit(f"no Effort named {to}")
+        orders = Effort(to).dir / "orders.md"
+        orders.write_text((orders.read_text() if orders.exists() else "") + f"\n\n{text}\n")
+        result = system.tell_coordinator(to, f"New Orders from Plan {args.slug}, piece {args.piece}, are appended to orders.md; re-read it and plan the work.")
+    plans.routed(args.slug, args.piece, to)
+    out({"routed": args.piece, "to": to, "result": result})
+
+
+def plan_done(args):
+    plan = plans.read(args.slug)
+    plan["status"] = "done"
+    plans.write(args.slug, plan)
+    plans.log(args.slug, "done")
+    out({"plan": args.slug, "status": "done"})
+
+
+PLAN_ACTIONS = {
+    "new": plan_new, "resume": plan_resume, "check": plan_check, "list": plan_list, "ask": plan_ask,
+    "answer": plan_answer, "lesson": plan_lesson, "handoff": plan_handoff, "route": plan_route, "done": plan_done,
+}
 
 
 def cmd_efforts(args):
@@ -703,6 +858,31 @@ def main():
     s.add_argument("--brief", help="Sean's opening words, sent as the Coordinator's first prompt")
     s.add_argument("--adopt", nargs="+", metavar="PANE", help="existing Sessions the Coordinator takes over (from discover)")
 
+    s = add("plan", cmd_plan, "Plans by a Planning Agent: new, resume, check, list, ask, answer, lesson, handoff, route, done")
+    psub = s.add_subparsers(dest="action", required=True)
+    pp = psub.add_parser("new", help="Overwatcher: open a Planner for a new Plan, reached by Remote Control as planner-SLUG")
+    pp.add_argument("slug")
+    pp.add_argument("--title")
+    pp.add_argument("--brief", help="Sean's opening words")
+    for action, text in (("resume", "Overwatcher: reopen a Plan's Planner"), ("check", "validate a Plan's data and say what blocks handoff"),
+                         ("handoff", "Planner: hand an approved Plan to the Overwatcher; the Planner exits when its turn ends"),
+                         ("done", "Overwatcher: mark a Plan done once every piece is delivered")):
+        psub.add_parser(action, help=text).add_argument("slug")
+    psub.add_parser("list", help="every Plan: status, open questions, and where each piece was routed")
+    pp = psub.add_parser("ask", help="Planner: ask the Overwatcher a question; the answer comes back as OW>PLAN")
+    pp.add_argument("slug")
+    pp.add_argument("text")
+    pp = psub.add_parser("answer", help="Overwatcher: answer a Planner's question")
+    pp.add_argument("slug")
+    pp.add_argument("qid")
+    pp.add_argument("text")
+    pp = psub.add_parser("lesson", help="Overwatcher: record a lesson from execution on a Plan")
+    pp.add_argument("slug")
+    pp.add_argument("text")
+    pp = psub.add_parser("route", help="Overwatcher: send a piece to the Maintainer (system) or a Coordinator as Orders (repo)")
+    pp.add_argument("slug")
+    pp.add_argument("piece")
+    pp.add_argument("--to", required=True, help="maintainer, an Effort slug, or new:SLUG for a new Effort")
     s = add("stop", cmd_stop, "Overwatcher: exit an Effort's Coordinator cleanly (held while it shows a Dialog); its Effort stays for launch")
     s.add_argument("slug")
     s = add("launch", cmd_launch, "start or resume an Effort's Coordinator")

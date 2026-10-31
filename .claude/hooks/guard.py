@@ -9,7 +9,11 @@ REMIND_EVERY = 10
 REMINDERS = {
     "overwatch": "Overwatch: run coordinators and evolve this system through the maintainer agent only; land (it tells coordinators what changed); replies in a few short lines.",
     "coordinator": "Coordinator: drive agents only through `mise run coord`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
+    "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through `plan ask`; hand off only once Sean approves.",
 }
+# A Planner researches across Sean's repos but changes nothing, so its shell is limited to commands that only read.
+READ_ONLY = re.compile(r"^(ls|cat|head|tail|wc|grep|rg|find|tree|file|stat|git\s+(-C\s+\S+\s+)?(log|show|diff|status|blame|branch|ls-files|rev-parse|grep))\b")
+WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
 
 
 def role(event: dict) -> str:
@@ -22,12 +26,32 @@ def effort_slug(event: dict) -> str:
     return os.environ.get("COORD_EFFORT") or (path.read_text().strip() if path.exists() else "")
 
 
+def plan_slug(event: dict) -> str:
+    path = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.plan"
+    return os.environ.get("COORD_PLAN") or (path.read_text().strip() if path.exists() else "")
+
+
+def guard_planner(event: dict) -> None:
+    tool, args = event.get("tool_name", ""), event.get("tool_input", {})
+    if tool == "Bash":
+        cmd = args.get("command", "").strip()
+        if WRITES.search(cmd) or not (re.match(r"mise run coord -- plan ", cmd) or READ_ONLY.match(cmd)):
+            deny("A Planner only reads: `mise run coord -- plan ...` or a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. Use Read, Grep, and Glob for the rest.")
+    elif tool in ("Edit", "Write", "NotebookEdit"):
+        path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
+        folder = ROOT / "tmp" / "plans" / plan_slug(event)
+        if not plan_slug(event) or path.parent != folder or not (path.name == "plan.json" or path.suffix == ".md"):
+            deny(f"A Planner writes only its Plan: {folder}/plan.json, plus notes as .md files beside it.")
+
+
 def deny(reason: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
     sys.exit(0)
 
 
 def guard(event: dict, who: str) -> None:
+    if who == "planner":
+        return guard_planner(event)
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()

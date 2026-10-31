@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import decisions, heartbeat, herdr, issues, quality, system
+from coordinator import decisions, heartbeat, herdr, issues, plans, quality, system
 from coordinator.effort import ROOT, Effort, headline
 from coordinator.watch import fmt
 
@@ -252,7 +252,7 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
         cards.append(("no-efforts", '<div class="card dim">No Efforts yet.</div>'))
     quality_html = _quality_section()
     issue_blocks = _issues([i for i in issues.issues() if i["status"] == "open"])
-    found = [("decisions", decided), ("efforts", cards), ("quality", [("quality", quality_html)] if quality_html else []), ("issues", issue_blocks)]
+    found = [("decisions", decided), ("efforts", cards), ("plans", _plans()), ("quality", [("quality", quality_html)] if quality_html else []), ("issues", issue_blocks)]
     return [{"id": sid, "blocks": [{"id": bid, "html": html, "hash": digest(html)} for bid, html in blocks]} for sid, blocks in found]
 
 
@@ -272,6 +272,42 @@ def render(efforts: list[dict], csrf: str) -> str:
         for s in data["sections"]
     )
     return page("Coordinators", body, UPDATE, data["version"])
+
+
+def _plan(plan: dict) -> str:
+    def items(values: list, render) -> str:
+        return "<ul>" + "".join(f"<li>{render(v)}</li>" for v in values) + "</ul>" if values else ""
+
+    def piece(p: dict) -> str:
+        where = f'{p["kind"]}' + (f' · {p["repo"]}' if p.get("repo") else "") + (f' · routed to {p["routed_to"]}' if p.get("routed_to") else "")
+        return f'<span class="who">{escape(p["id"])}: {escape(p["title"])}</span> <span class="dim">{escape(where)}</span><div class="ctx">{escape(p["detail"])}</div>'
+
+    def question(q: dict) -> str:
+        return f'{escape(q["id"])}: {escape(q["text"])}' + (f'<div class="dim">{escape(q["answer"])}</div>' if q.get("answer") else ' <span class="dim">open</span>')
+
+    parts = [
+        ("Problem", f'<div class="ctx">{escape(plan["problem"])}</div>' if plan["problem"] else ""),
+        ("Goals", items(plan["goals"], escape)),
+        ("Design", f'<div class="ctx">{escape(plan["design"])}</div>' if plan["design"] else ""),
+        ("Pieces", items(plan["pieces"], piece)),
+        ("Questions", items(plan["questions"], question)),
+        ("Risks", items(plan["risks"], escape)),
+        ("Lessons", items(plan["lessons"], lambda lesson: escape(lesson["text"]))),
+    ]
+    body = "".join(f"<h3>{name}</h3>{html}" for name, html in parts if html)
+    return f'<div class="card"><h2>{escape(plan["title"])}</h2><div class="dim">Plan {escape(plan["slug"])} · {escape(plan["status"])}</div>{body}</div>'
+
+
+def _plans() -> list[tuple[str, str]]:
+    found = []
+    for slug in plans.all_slugs():
+        try:
+            plan = plans.read(slug)
+        except ValueError:
+            continue
+        # The Planner writes plan.json by hand, so render only what validates rather than break the page.
+        found.append((f"p-{slug}", _plan(plan) if not plans.problems(plan) else f'<div class="card"><h2>{escape(slug)}</h2><div class="dim">Plan data is being edited.</div></div>'))
+    return [("plans-head", f"<h1>Plans ({len(found)})</h1>"), *found] if found else []
 
 
 def _issues(found: list[dict]) -> list[tuple[str, str]]:
