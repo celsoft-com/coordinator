@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a fresh Maintenance Agent asked for its piece before its Task arrived (twice)
+
+- **What broke:** twice on 2026-11-01 a freshly spawned Maintenance Agent finished reading its generic brief and asked the Maintainer for its piece, because `spawn` sent the brief and the Task followed as a separate `tell`.
+- **Impact:** each worker stalled on a question it should never have had, and the Maintainer spent a turn answering it; the second time was a repeat of the first.
+- **Root cause:** the Task was a second message after the start, a race the agent can lose; nothing made a launch carry its Task (DESIGN.md principle "An agent starts with its Task").
+- **Fix:** `cli.spawn` refuses a start with no Task before setting anything up, `coord spawn` and the MCP `spawn` tool take `--task`/`task` or `--task-file`/`task_file`, and `harness start`/`audit`, `maintainer`, and `architect.start` pass their Task to `spawn`, so every Roster start delivers brief and Task as one message. Commit `47f1e75`.
+- **Lasting change:** roles/maintainer.md step 7 spawns with `task` in the one call, never a follow-up `tell`; the coordinate and overwatch skills and CLAUDE.md state the rule; tests `test_an_agent_starts_with_its_brief_and_task_as_one_message_and_never_without_a_task` and the one-message harness and Architect asserts.
+
 ## 2026-11-01: the Guard denied a quoted ; as shell syntax
 
 - **What broke:** the Architect's `--architect resolve q1 --answer "...; ..."` was denied twice, since the Guard's single-command check searched the whole command for `;` and other operators, quotes or not.
