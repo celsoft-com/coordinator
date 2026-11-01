@@ -334,6 +334,7 @@ def cmd_discover(args):
 
 def cmd_attach(args):
     effort = Effort.current(args.effort)
+    args.role = args.role or effort.worker_role
     if args.name and len(args.targets) > 1:
         raise SystemExit("--name only works with a single target")
     snap = herdr.snapshot()
@@ -618,6 +619,7 @@ def live_workers() -> list[str]:
 
 def cmd_spawn(args):
     effort = Effort.current(args.effort)
+    args.role = args.role or effort.worker_role
     roster = effort.roster
     if args.role == "maintenance" and not effort.is_maintenance:
         raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
@@ -1276,7 +1278,7 @@ def main():
 
     s = add("attach", cmd_attach, "put existing herdr agents on the Roster and check in with each")
     s.add_argument("targets", nargs="+", help="pane ids or agent names")
-    s.add_argument("--role", default="dev")
+    s.add_argument("--role", help="Roster role; dev by default, harness on the Harness page")
     s.add_argument("--name")
     s.add_argument("--brief", help="path to a role brief, e.g. roles/security.md")
 
@@ -1284,7 +1286,7 @@ def main():
     s.add_argument("repo", nargs="?", default=".")
     s.add_argument("--worktree", metavar="BRANCH")
     s.add_argument("--base")
-    s.add_argument("--role", default="dev")
+    s.add_argument("--role", help="Roster role; dev by default, harness on the Harness page")
     s.add_argument("--for", dest="for_agent", metavar="AGENT", help="Review Agent: share this agent's checkout")
     s.add_argument("--name")
     s.add_argument("--kind", default="claude")

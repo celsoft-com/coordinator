@@ -114,3 +114,20 @@ def test_attach_writes_settings_with_auto_memory_off(dirs, tmp_path, monkeypatch
     assert checked[0][:2] == ("repo", None) and json.loads(capsys.readouterr().out)[0]["launch"]["typed"] == ["/model opus"]
     settings = json.loads(recall.settings_file(effort, "conv-pages", "repo").read_text())
     assert settings["autoMemoryEnabled"] is False and settings["hooks"]["SessionStart"][0]["matcher"] == "compact"
+
+
+def test_an_agent_attached_to_the_harness_page_is_a_harness_agent_on_the_bus(dirs, tmp_path, monkeypatch, capsys):  # noqa: F811
+    from coordinator import bus
+    from coordinator.effort import HARNESS_TOKEN
+
+    snap = {"agents": [{"pane_id": "w2Q:p1", "cwd": str(tmp_path), "agent": "claude", "workspace_id": "w2Q"}], "workspaces": [], "tabs": []}
+    monkeypatch.setattr(herdr, "snapshot", lambda: snap)
+    monkeypatch.setattr(herdr, "rename_agent", lambda *a: None)
+    monkeypatch.setattr(herdr, "isolate", lambda pane, name: (pane, {"tab_id": "w2Q:t1", "label": "x", "moved": False}))
+    monkeypatch.setattr(agents, "checkin", lambda name: {"agent": name, "status": "idle"})
+    monkeypatch.setattr(cli.launch, "check", lambda *a: {"ok": True, "problems": [], "typed": []})
+    cli.cmd_attach(argparse.Namespace(effort=HARNESS_TOKEN, targets=["w2Q:p1"], name="harness-attribution", role=None, brief=None))
+    assert Effort.harness().roster["harness-attribution"]["role"] == "harness"
+    assert bus.call("agent.get", id="harness-attribution")["role"] == "harness"
+    assert Effort.create("conv", "default").worker_role == "dev"
+

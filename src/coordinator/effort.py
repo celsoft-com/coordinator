@@ -117,6 +117,11 @@ class Effort:
     def is_maintenance(self) -> bool:
         return self.settings.get("kind") == "maintenance"
 
+    @property
+    def worker_role(self) -> str:
+        """The Roster role an agent spawned or attached here gets when none is named: every worker on the Harness page is a Harness Agent."""
+        return "harness" if self.key[0] == "harness" else "dev"
+
     @classmethod
     def current(cls, slug: str | None = None) -> "Effort":
         slug = slug or os.environ.get("COORD_EFFORT")
