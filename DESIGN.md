@@ -88,6 +88,7 @@ flowchart LR
 |---|---|---|
 | Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show` |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
+| Architect | MCP tools | `diagram_debt`, `diagram_clear` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper |
@@ -151,7 +152,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
 6. **Closed 2026-11-01: the Architect, the Maintainer, and every Planner reach each other on the bus,** a Planner from its start, before approval; nothing relays through the Overwatcher.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
-8. **The diagram is kept current by hand.** Plan bus-diagram, accepted 2026-11-01, closes it: see "Diagram debt" under The Architect.
+8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
 
 ## Not yet reviewed
 
