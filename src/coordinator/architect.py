@@ -32,19 +32,24 @@ def start(task: str = "") -> dict:
     """The one way an Architect starts: a fresh Session in the main checkout, briefed with its brief and task as one message.
 
     It is never resumed, so the Design Document is all it knows. One already running is reported, not started again; the
-    bus's architect Slot refuses a second start any other way (bus.Refused). A pane left at a shell by the last one is
-    closed first, so the Architect never leaves a trail of empty tabs.
+    bus's architect Slot refuses a second start any other way (bus.Refused). Every pane the last one had, by the Roster or
+    its bus record, is closed first once no agent runs in it, so the Architect never leaves a trail of empty tabs, however
+    soon after a stop it starts and whatever the stop left on the Roster.
     """
     from coordinator import cli, setup
     effort = Effort.architect()
-    if old := effort.roster.get(ARCHITECT_AGENT):
-        if herdr.agent_by_pane(old["pane_id"]):
-            return {"architect": "running", "pane": old["pane_id"], "remote_control": ARCHITECT_AGENT}
+    old = effort.roster.get(ARCHITECT_AGENT)
+    panes = list(dict.fromkeys(p for p in ((old or {}).get("pane_id"), (bus.call("agent.get", id=ARCHITECT_AGENT) or {}).get("pane")) if p))
+    if running := next((p for p in panes if herdr.agent_by_pane(p)), None):
+        return {"architect": "running", "pane": running, "remote_control": ARCHITECT_AGENT}
+    for pane in panes:
+        # No agent runs there, so it is the last Architect's shell, even one still settling after its exit (not yet a
+        # bare shell), which is how a stop then a start two seconds later left a tab behind.
         try:
-            if herdr.bare_shell(old["pane_id"]):
-                herdr.call("pane", "close", old["pane_id"])
+            herdr.call("pane", "close", pane)
         except herdr.HerdrError:
             pass
+    if old:
         effort.discharge(ARCHITECT_AGENT)
     # An exit nobody asked for is still raised as a Failure; one reaped (by tell or checkin) is moved on so it can start again.
     setup.settle_gone(ARCHITECT_AGENT)

@@ -83,6 +83,26 @@ def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, mon
     assert mac["prompts"][-1].startswith("You are the Architect") and "resumed" not in mac["prompts"][-1]
 
 
+def test_a_start_right_after_a_stop_closes_the_old_pane_so_one_pane_is_left(mac, monkeypatch, capsys):  # noqa: F811
+    tabs = iter(range(5, 99))
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: (f"w1:t{(n := next(tabs))}", f"w1:p{n}"))
+    # The old pane is still settling after its exit: no agent there, but not yet a bare shell.
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: False)
+    started = cli.start_in_pane
+    monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
+    monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
+    cli.cmd_architect_start(argparse.Namespace())
+    cli.cmd_architect_stop(argparse.Namespace())
+    cli.cmd_architect_start(argparse.Namespace())
+    assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
+    # Whatever the stop did to the Roster, the bus record still names the old pane, and it is closed too.
+    cli.cmd_architect_stop(argparse.Namespace())
+    Effort.architect().discharge(ARCHITECT_AGENT)
+    cli.cmd_architect_start(argparse.Namespace())
+    assert ("pane", "close", "w1:p6") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p7"
+    capsys.readouterr()
+
+
 def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused_by_the_bus(mac, monkeypatch, capsys):  # noqa: F811
     tabs = iter(range(5, 99))
     monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: (f"w1:t{(n := next(tabs))}", f"w1:p{n}"))
@@ -104,11 +124,13 @@ def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused
     # Rotation would carry a Handoff Note, which is memory beyond the Design Document.
     with pytest.raises(SystemExit, match="never rotated"):
         cli.cmd_rotate(argparse.Namespace(effort=ARCHITECT_TOKEN, agent=ARCHITECT_AGENT, force=False))
-    # Out of its Lifecycle while its Claude still runs in its pane, it still holds the Slot: a second start is refused.
+    # Out of its Lifecycle while its Claude still runs in its pane, it still holds the Slot: start finds it by its bus
+    # record and reports it running, and the bus refuses a second start any other way.
     bus.call("agent.state", id=ARCHITECT_AGENT, to="released")
     Effort.architect().discharge(ARCHITECT_AGENT)
+    assert architect.start() == {"architect": "running", "pane": "w1:p7", "remote_control": ARCHITECT_AGENT}
     with pytest.raises(bus.Refused, match="architect still runs in its pane w1:p7"):
-        architect.start()
+        bus.call("agent.request", id=ARCHITECT_AGENT, role="architect", effort=ARCHITECT_TOKEN, slot="architect", running=["w1:p7"])
     # Another Agent ID of the role cannot take the Slot either.
     with pytest.raises(bus.Refused, match="the architect slot is full \\(architect\\)"):
         bus.call("agent.request", id="architect-2", role="architect", effort=ARCHITECT_TOKEN, slot="architect", running=["w1:p7"])

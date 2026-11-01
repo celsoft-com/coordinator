@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a fresh Architect start left the last one's pane as an empty tab
+
+- **What broke:** at 05:33 `architect stop` then `architect start` two seconds later opened the new Architect in a new pane (w2D:pY) and left the old one (w2D:pT) at a shell; `close-pane` then refused it as on no Roster, since the start had discharged it.
+- **Impact:** an empty tab in the Overwatcher's workspace that no command could close; with the Architect Queue starting Architects many times a night, one more each time.
+- **Root cause:** `architect.start` closed the old pane only when `herdr.bare_shell` said so, which is not yet true while a pane settles right after its Claude exits, and it found the old pane only through the Roster, then discharged it either way.
+- **Fix:** `architect.start` closes every pane the last Architect had, by its Roster entry or its bus record, once no agent runs there, without waiting for a bare shell (maint/architect-meetings-p4).
+- **Lasting change:** test `test_a_start_right_after_a_stop_closes_the_old_pane_so_one_pane_is_left` (tests/test_architect_agent.py), covering a pane not yet a bare shell and a Roster entry already gone.
+
 ## 2026-11-01: a Rollout Plan's launchctl commands failed from the Session that ran them
 
 - **What broke:** step 1 of rollouts/server-jobs-p5.md, `launchctl bootout gui/$(id -u)/com.seanodell.claude-reaper`, failed for the Maintainer with "125: Domain does not support specified action"; `user/$(id -u)` worked.
