@@ -23,7 +23,7 @@ None: no bus state, file, or setting changes. `tmp/bus/handoff.sock` still lives
 `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`. Each step names the one agent that runs it.
 
 1. **Land (Overwatcher).** `mcp__bus__land` for worker `bus-repair-reset` on Maintenance Effort `bus-repair`, with the approved head; the result comes as a `run` message.
-2. **Check main (Maintainer).** `git -C $MAIN log --oneline -5` shows this branch's four commits at the top.
+2. **Check main (Maintainer).** `git -C $MAIN log --oneline -5` shows this branch's five commits at the top.
 3. **First restart (Maintainer).** `mise -C $MAIN run coord -- web restart`. The server being stopped is still the old code, whose `give` sends and exits without waiting, so this one restart can still meet the kernel flush; the new server's `take` then refuses the shut listener and binds the port afresh (callers queued at that moment are reset once, never after). Check: `grep -c handoff-flushed $MAIN/tmp/web/events.log` is 0, or if it is 1, step 4 still answers.
 4. **Check the bus answers (Maintainer).** `mcp__bus__whoami` from the Maintainer's own Session answers, and `tail -5 $MAIN/tmp/web/events.log` shows `web=stopped` then `web=serving` and no traceback.
 5. **Check repeated restarts (Maintainer).** Unchecked against the live bus (I may not touch it; run only in sandboxes). In one shell, ping the bus every 0.1 seconds:
@@ -38,13 +38,13 @@ No agent needs a restart or a re-read beyond what Landing sends: no MCP tool, br
 
 ## How it was tested without live state
 
-- `mise run test`: 751 passed. `tests/test_launch.py::test_the_headers_helper_gives_a_session_its_token` fails in this Session with main's `handoff.py`, `busserver.py`, and `web.py` too, so it is not this change; its cause is not investigated (it runs the helper with this Session's own env), and it is reported to the Maintainer.
+- `mise run test`: 758 passed, every test, on the branch rebased onto main `82105e7`. (The headers-helper test that failed in this Session before that rebase passes since main's `1e8865d`, the DST start-time fix.)
 - `tests/test_restart_repeat.py`: 20 real `web.restart`s, each server a real `web.serve` process ([tests/restart_server.py](../tests/restart_server.py)) on a private bus dir and spare ports with no jobs or Herdr, a caller reading the bus throughout, the holder slow to accept (0.3 s) and descriptors passed and closed all the while. With main's `handoff.py`, `busserver.py`, and `web.py` copied in, it failed on the first restart (ConnectionResetError), twice in two runs; with the fix it passed every run (more than 10 runs, 200+ restarts), about 19 seconds each.
 - `tests/test_handoff.py`: a giver that exits at once with the holder slow and the collector run, then a real `whoami` answered by the next server; and the old send-and-exit give leaving a shut listener, which `take` refuses and the next server binds afresh and answers.
 - Sandbox driver kept at [tests/repro/restart_reset/](../tests/repro/restart_reset/) (the k10 worker's `run.sh`, `driver.py`, and hit output); I pointed it at bus dir `/tmp/rrsb` and ports 28787/28788 with `COORD_BUS_DIR=/tmp/rrsb/bus EXP_PAGE=28787 EXP_BUS=28788 PYTHONPATH=<worktree>/src`, and with main's code it hit on the first and tenth loops.
 
 ## Rollback
 
-1. **Revert (Maintainer, through a Maintenance Agent and Landing as usual).** `git -C <worktree> revert --no-edit <the four commits of this branch, newest first>`, landed with `mcp__bus__land`.
+1. **Revert (Maintainer, through a Maintenance Agent and Landing as usual).** `git -C <worktree> revert --no-edit <the five commits of this branch, newest first>`, landed with `mcp__bus__land`.
 2. **Restart (Maintainer).** `mise -C $MAIN run coord -- web restart`. The running server's new `give` waits for `kept`, which the reverted holder never sends; the holder hangs up once it has the socket, so `give` returns at once (reporting not given) while the holder keeps it, and the reverted server takes it as before. This restart, like every reverted one, can again meet the kernel flush.
 3. **State (Maintainer).** `rm -f $MAIN/tmp/bus/handoff.sock` in case a restart was cut off mid-run; nothing else to undo.
