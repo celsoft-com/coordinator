@@ -25,6 +25,11 @@ def queued(state: dict) -> dict:
     return state.setdefault("architect_queue", {"ids": 0, "items": []})
 
 
+def items(state: dict) -> list[dict]:
+    # Read without creating the queue, so the read op leaves state as it was.
+    return (state.get("architect_queue") or {}).get("items", [])
+
+
 def reaches(agent: dict) -> bool:
     """Whether work sent to this agent waits for it when it is not running: the Architect is started for its work."""
     return agent.get("role") == AGENT
@@ -53,20 +58,20 @@ def add(q: dict, **item) -> dict:
 
 def debt_waiting(state: dict) -> list[str]:
     """Open diagram debt no run has covered yet."""
-    covered = {d for i in queued(state)["items"] if i["kind"] == "debt" for d in i["debts"]}
+    covered = {d for i in items(state) if i["kind"] == "debt" for d in i["debts"]}
     return [d["id"] for d in state.get("diagram_debt", []) if not d.get("cleared") and d["id"] not in covered]
 
 
 def waiting(state: dict) -> list[dict]:
     """The work waiting, in the order it runs: Plan reviews oldest first, then the diagram debt."""
-    items = [i for i in queued(state)["items"] if i["state"] == "waiting"]
+    found = [i for i in items(state) if i["state"] == "waiting"]
     if debts := debt_waiting(state):
-        items.append({"id": "debt", "kind": "debt", "debts": debts, "state": "waiting"})
-    return items
+        found.append({"id": "debt", "kind": "debt", "debts": debts, "state": "waiting"})
+    return found
 
 
 def running(state: dict) -> dict | None:
-    return next((i for i in queued(state)["items"] if i["state"] == "running"), None)
+    return next((i for i in items(state) if i["state"] == "running"), None)
 
 
 def settle(state: dict, panes: list[str]) -> None:
@@ -121,9 +126,9 @@ def _next(state, caller, panes=None):
     settle(state, panes)
     if running(state) or holding(state, AGENT, panes) or paused(state):
         return None
-    if not (items := waiting(state)):
+    if not (ready := waiting(state)):
         return None
-    item = items[0]
+    item = ready[0]
     if item["id"] == "debt":
         item = add(queued(state), kind="debt", debts=item["debts"])
     item.update(state="running", taken=stamp())
