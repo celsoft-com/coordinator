@@ -60,7 +60,7 @@ function render(st) {
   if (sel.options.length !== st.types.length) sel.innerHTML = st.types.map(t => `<option value="${esc(t.name)}" title="${esc(t.description)}">${esc(t.name)}</option>`).join("");
   const to = document.getElementById("to");
   const want = st.live.join(",");
-  if (to.dataset.live !== want) { const keep = to.value; to.innerHTML = st.live.map(n => `<option>${esc(n)}</option>`).join(""); to.value = keep; to.dataset.live = want; }
+  if (to.dataset.live !== want) { const keep = to.value; to.innerHTML = st.live.map(n => `<option>${esc(n)}</option>`).join(""); if (st.live.includes(keep)) to.value = keep; to.dataset.live = want; }
 }
 async function poll() {
   try {

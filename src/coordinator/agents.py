@@ -89,15 +89,16 @@ def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, t
     started = f"You were started by {parent}; send your results to it with a message." if parent else "Sean started you himself."
     parts.append(f"You are {name}, of Agent Type {kind.name}, on the coordinator bus. {started} {BRIEF}")
     prompt.write_text("\n\n".join(p for p in parts if p))
-    argv = ["claude", "--session-id", claude_session, "--name", name]
+    # Flags taking a list (channels, MCP configs) or an optional value (Remote Control) come first, and a single-value
+    # flag comes last, so the task is never read as one of their values.
+    argv = ["claude", "--dangerously-load-development-channels", "server:bus", "--mcp-config", str(mcp), "--strict-mcp-config"]
+    if kind.remote_control:
+        argv += ["--remote-control", name]
     for flag, value in (("--model", kind.model), ("--permission-mode", kind.permission_mode), ("--effort", kind.effort),
                         ("--setting-sources", kind.setting_sources)):
         if value:
             argv += [flag, value]
-    argv += ["--settings", str(settings), "--mcp-config", str(mcp), "--strict-mcp-config",
-             "--append-system-prompt-file", str(prompt), "--dangerously-load-development-channels", "server:bus"]
-    if kind.remote_control:
-        argv += ["--remote-control", name]
+    argv += ["--settings", str(settings), "--append-system-prompt-file", str(prompt), "--session-id", claude_session, "--name", name]
     if task:
         argv.append(task)
     return Launch(argv, folder, claude_session)

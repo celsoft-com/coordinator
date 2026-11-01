@@ -138,12 +138,10 @@ class System:
             self.herdr.text(pane, "/exit")
             self.herdr.keys(pane, "Enter")
             end = time.time() + STOP_SECONDS
-            while time.time() < end:
-                if not self._pane_has_agent(pane):
-                    break
+            while time.time() < end and self._pane_has_agent(pane):
                 time.sleep(1)
-            else:
-                self.herdr.close(pane)
+            # Its Claude session is kept on disk (claude --resume <claude_session>), so the tab goes with it.
+            self.herdr.close(pane)
         except HerdrError:
             pass
         self.bus.update_session(name, ended=now(), herdr="stopped")

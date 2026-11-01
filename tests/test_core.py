@@ -46,7 +46,7 @@ def test_a_launch_runs_exactly_the_agent_type(tmp_path):
                             mcp={"other": {"command": "x"}})
     launch = agents.prepare(kind, "t-1", "tok", "http://127.0.0.1:9", tmp_path, "do it", parent="sean-1")
     argv = launch.argv
-    assert argv[:2] == ["claude", "--session-id"] and argv[-1] == "do it"
+    assert argv[0] == "claude" and argv[-3:] == ["--name", "t-1", "do it"]
     for flag, value in (("--model", "sonnet"), ("--permission-mode", "auto"), ("--name", "t-1")):
         assert argv[argv.index(flag) + 1] == value
     assert "--strict-mcp-config" in argv and argv[argv.index("--dangerously-load-development-channels") + 1] == "server:bus"
