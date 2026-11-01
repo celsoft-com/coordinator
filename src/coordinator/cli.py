@@ -528,12 +528,10 @@ def start_harness(slug: str, task: str) -> None:
     if busy := live_harness():
         raise SystemExit(f"a Harness Agent is already running ({', '.join(busy)}); land or close it first")
     name = f"harness-{slug}"
-    cmd_spawn(argparse.Namespace(effort=HARNESS_TOKEN, repo=str(ROOT), worktree=f"harness/{slug}", base=None, role="harness", for_agent=None,
-                                 name=name, kind="claude", brief=harness.BRIEF))
     effort = Effort.harness()
+    out(spawn(effort, name, "harness", str(ROOT), brief=harness.BRIEF, task=harness.kickoff(task), worktree=f"harness/{slug}"))
     effort.update_member(name, focus=task[:120])
     effort.log("harness-task", agent=name, task=task)
-    messages.brief(name, harness.kickoff(task))
 
 
 def cmd_harness_start(args):
@@ -614,13 +612,23 @@ def live_workers() -> list[str]:
 
 def cmd_spawn(args):
     effort = Effort.current(args.effort)
-    out(spawn(effort, args.name, args.role or effort.worker_role, args.repo, args.kind, args.brief, worktree=args.worktree, base=args.base,
+    task, task_file = getattr(args, "task", None), getattr(args, "task_file", None)
+    if task and task_file:
+        raise SystemExit("pass --task or --task-file, not both")
+    task = Path(task_file).read_text() if task_file else task or ""
+    out(spawn(effort, args.name, args.role or effort.worker_role, args.repo, args.kind, args.brief, task=task, worktree=args.worktree, base=args.base,
               for_agent=args.for_agent))
 
 
 def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "claude", brief: str | None = None, task: str = "",
           worktree: str | None = None, base: str | None = None, for_agent: str | None = None) -> dict:
-    """Start one agent on an Effort's Roster in a place the bus sets up, and brief it with its brief and Task as one message."""
+    """Start one agent on an Effort's Roster in a place the bus sets up, and brief it with its brief and Task as one message.
+
+    Refused without a Task: one sent after the start is a race the agent can lose, asking for its work before it arrives.
+    """
+    if not task.strip():
+        raise SystemExit("an agent starts with its Task: pass --task TEXT or --task-file PATH (the spawn tool's task), "
+                         "so the brief and the Task reach it as one message")
     roster = effort.roster
     if role == "maintenance" and not effort.is_maintenance:
         raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
@@ -655,6 +663,10 @@ def cmd_label(args):
     out({"label": label, "renamed": herdr.label_tab(pane, label)})
 
 
+MAINTAINER_TASK = ("Read your Inbox with mcp__bus__inbox, then carry on with every open Maintenance Effort in priority order: "
+                   "bus first, the Web Page second.")
+
+
 def cmd_maintainer(args):
     effort = Effort.current(args.effort)
     if "maintainer" in effort.roster and herdr.agent_by_pane(effort.roster["maintainer"]["pane_id"]):
@@ -666,7 +678,7 @@ def cmd_maintainer(args):
         system.git(ROOT, "branch", branch, "HEAD")
     cmd_spawn(argparse.Namespace(
         effort=args.effort, repo=str(ROOT), worktree=branch, base=None, role="maintainer",
-        for_agent=None, name="maintainer", kind="claude", brief="roles/maintainer.md",
+        for_agent=None, name="maintainer", kind="claude", brief="roles/maintainer.md", task=MAINTAINER_TASK,
     ))
 
 
@@ -1302,6 +1314,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--name")
     s.add_argument("--kind", default="claude")
     s.add_argument("--brief")
+    s.add_argument("--task", help="the agent's Task, delivered with its brief as one message (required, or --task-file)")
+    s.add_argument("--task-file", metavar="PATH", help="a file holding the agent's Task")
 
     s = add("brief", cmd_brief, "compact state of an agent: its open Dialog, or its last message")
     s.add_argument("agent")

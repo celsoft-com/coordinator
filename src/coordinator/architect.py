@@ -30,8 +30,10 @@ class SaveError(RuntimeError):
     pass
 
 
-def start(task: str = "") -> dict:
-    """The one way an Architect starts: a fresh Session in the main checkout, briefed with its brief and task as one message.
+def start(task: str | None = None) -> dict:
+    """The one way an Architect starts: a fresh Session in the main checkout, briefed with its brief and Task as one message.
+
+    With no other Task it is a meeting with Sean (MEETING).
 
     It is never resumed, so the Design Document is all it knows. One already running is reported, not started again; the
     bus's architect Slot refuses a second start any other way (bus.Refused). Every pane the last one had, by the Roster or
@@ -57,7 +59,7 @@ def start(task: str = "") -> dict:
     setup.settle_gone(ARCHITECT_AGENT)
     if (bus.call("agent.get", id=ARCHITECT_AGENT) or {}).get("lifecycle") == "reaped":
         setup.end(ARCHITECT_AGENT, "exited", "reaped; the Architect starts fresh")
-    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task)
+    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task or MEETING)
     return {"architect": "started", "pane": started["pane"], "session": started["session"], "remote_control": ARCHITECT_AGENT}
 
 

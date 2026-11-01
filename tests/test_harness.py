@@ -93,8 +93,10 @@ def test_the_overwatcher_starts_one_harness_agent_at_a_time_with_its_task(mac, m
     work = Effort.harness()
     member = work.roster["harness-add-serve"]
     assert mac["started"] == [("harness-add-serve", "harness")] and member["role"] == "harness" and member["mode"] == "worktree:harness/add-serve"
-    assert member["brief"] == "roles/harness.md" and "Harness Agent" in mac["prompts"][0]
-    assert mac["prompts"][1].startswith("Your Task from the Overwatcher: add the serve skill") and "`mcp__bus__report_set`" in mac["prompts"][1]
+    # The brief and the Task arrive as one message, so the agent never asks for work that has not reached it yet.
+    assert len(mac["prompts"]) == 1 and "Harness Agent" in mac["prompts"][0]
+    assert "Your Task from the Overwatcher: add the serve skill" in mac["prompts"][0] and "`mcp__bus__report_set`" in mac["prompts"][0]
+    assert member["brief"] == "roles/harness.md"
     with pytest.raises(SystemExit, match="already running \\(harness-add-serve\\)"):
         cli.cmd_harness_audit(argparse.Namespace())
 
@@ -102,7 +104,7 @@ def test_the_overwatcher_starts_one_harness_agent_at_a_time_with_its_task(mac, m
 def test_an_audit_reuses_the_audit_checks_and_its_findings_are_kept_on_close(mac, tmp_path, monkeypatch, capsys):  # noqa: F811
     monkeypatch.setattr(harness, "audit_slug", lambda now=None: "audit-20261031-1500")
     cli.cmd_harness_audit(argparse.Namespace())
-    assert "roles/harness-audit.md" in mac["prompts"][1] and "tmp/harness-audit.md" in mac["prompts"][1]
+    assert len(mac["prompts"]) == 1 and "roles/harness-audit.md" in mac["prompts"][0] and "tmp/harness-audit.md" in mac["prompts"][0]
     work = Effort.harness()
     worktree = Path(work.roster["harness-audit-20261031-1500"]["cwd"])
     (worktree / "tmp").mkdir(parents=True)

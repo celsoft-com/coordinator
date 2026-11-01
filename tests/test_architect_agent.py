@@ -65,6 +65,8 @@ def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, mon
     member = Effort.architect().roster[ARCHITECT_AGENT]
     assert mac["started"] == [(ARCHITECT_AGENT, "architect")] and member["role"] == "architect" and member["mode"] == "main"
     assert member["brief"] == "roles/architect.md" and "You are the Architect" in mac["prompts"][0]
+    # With no other Task, the Overwatcher's start is a meeting with Sean, delivered with the brief as one message.
+    assert len(mac["prompts"]) == 1 and mac["prompts"][0].endswith(architect.MEETING)
     assert bus.call("agent.get", id=ARCHITECT_AGENT)["slot"] == "architect"
     capsys.readouterr()
     cli.cmd_architect_start(argparse.Namespace())

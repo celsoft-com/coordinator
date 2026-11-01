@@ -78,10 +78,12 @@ ACTIONS: dict[str, Action] = {
     "issue_close": Action(("issue", "close"), EFFORT_ROLES, "Close a Follow-Up with what was found or done.", (P("id", required=True), P("note", flag="--note", required=True)), "effort"),
     # Leading agents: the caller's own Roster, or any agent for the Overwatcher.
     "status": Action(("status",), LEAD_ROLES, "The Roster with live states, Session age, and model.", (), "effort"),
-    "spawn": Action(("spawn",), LEAD_ROLES, "Start a new agent in a repo, on main or a new worktree; refused at a full slot or the Soft Limit.", (
+    "spawn": Action(("spawn",), LEAD_ROLES, "Start a new agent in a repo, on main or a new worktree, with its Task; refused without a Task, at a full slot, or at the Soft Limit.", (
         P("repo", "the repo checkout", required=True), P("worktree", "a new branch for its worktree", flag="--worktree"), P("base", flag="--base"),
         P("role", flag="--role"), P("for", "Review Agent: share this agent's checkout", flag="--for"), P("name", flag="--name"),
-        P("brief", "a role brief, e.g. roles/maintenance.md", flag="--brief"), P("kind", flag="--kind")), "effort"),
+        P("brief", "a role brief, e.g. roles/maintenance.md", flag="--brief"), P("kind", flag="--kind"),
+        P("task", "the agent's Task, delivered with its brief as one message; this or task_file is required", flag="--task"),
+        P("task_file", "an absolute path to a file holding the Task", flag="--task-file")), "effort"),
     "attach": Action(("attach",), LEAD_ROLES, "Put existing Herdr agents on the Roster and check in with each.", (
         P("targets", "pane ids or agent names", type="list", required=True), P("role", flag="--role"), P("name", flag="--name"), P("brief", flag="--brief")), "effort"),
     "tell": Action(("tell",), LEAD_ROLES, "Send an agent you lead a Task or message through the bus (resumes a Reaped Agent first); expect is minutes to wait for a reply.", (

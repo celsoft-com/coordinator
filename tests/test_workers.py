@@ -37,7 +37,36 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
 
 def spawn(name):
     return argparse.Namespace(effort="maintenance:self-contained", repo=".", worktree=f"maint/{name}", base=None, role="maintenance",
-                              for_agent=None, name=name, kind="claude", brief="roles/maintenance.md")
+                              for_agent=None, name=name, kind="claude", brief="roles/maintenance.md", task=f"Build piece {name}.")
+
+
+def test_an_agent_starts_with_its_brief_and_task_as_one_message_and_never_without_a_task(mac, tmp_path, capsys):
+    for task in (None, "", "  "):
+        with pytest.raises(SystemExit, match="an agent starts with its Task"):
+            cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("sc-p2")), "task": task}))
+    # Refused before anything is set up: no slot taken, no pane, no message.
+    assert bus.call("agent.get", id="sc-p2") is None and mac["started"] == [] and mac["prompts"] == []
+    with pytest.raises(SystemExit, match="not both"):
+        cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("sc-p2")), "task_file": str(tmp_path / "t.md")}))
+    (tmp_path / "t.md").write_text("Build piece p2 from the file.")
+    cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("sc-p2")), "task": None, "task_file": str(tmp_path / "t.md")}))
+    cli.cmd_spawn(spawn("sc-p3"))
+    assert len(mac["prompts"]) == 2
+    assert "Maintenance Agent" in mac["prompts"][0] and mac["prompts"][0].endswith("Build piece p2 from the file.")
+    assert "Maintenance Agent" in mac["prompts"][1] and mac["prompts"][1].endswith("Build piece sc-p3.")
+
+
+def test_the_cli_takes_a_task_or_a_task_file_for_spawn():
+    args = cli.parser().parse_args(["spawn", ".", "--task", "do it"])
+    assert args.task == "do it" and args.task_file is None
+    assert cli.parser().parse_args(["spawn", ".", "--task-file", "t.md"]).task_file == "t.md"
+
+
+def test_the_maintainer_starts_with_a_task(mac, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli, "cmd_spawn", seen.append)
+    cli.cmd_maintainer(argparse.Namespace(effort=None))
+    assert seen[0].task == cli.MAINTAINER_TASK and seen[0].brief == "roles/maintainer.md"
 
 
 def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_after_landing(mac, monkeypatch, capsys):
