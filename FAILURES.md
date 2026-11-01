@@ -22,7 +22,7 @@ Entry shape:
 - **Impact:** a duplicate web server restart and a failed retry; a less forgiving step could have done damage twice.
 - **Root cause:** the Rollout Plan never said which agent runs each step, and both read the bring-up as theirs.
 - **Fix:** nothing to put back; the second run changed nothing.
-- **Lasting change:** this piece's commit `docs: the Maintainer confirms each Task, keeps its Watcher running, and every Rollout Plan step names who runs it`: roles/maintainer.md, roles/maintenance.md, and the overwatch skill say every Rollout Plan names one agent for each step (the Overwatcher the land commands, the Maintainer everything after, including git checks), and the Maintainer runs no step assigned to another.
+- **Lasting change:** `d602060` (docs: the Maintainer confirms each Task, keeps its Watcher running, and every Rollout Plan step names who runs it): roles/maintainer.md, roles/maintenance.md, and the overwatch skill say every Rollout Plan names one agent for each step (the Overwatcher the land commands, the Maintainer everything after, including git checks), and the Maintainer runs no step assigned to another.
 
 ## 2026-11-01: the Maintainer reported workers working without checking their Task
 
@@ -30,7 +30,7 @@ Entry shape:
 - **Impact:** both workers sat blocked about 15 minutes unnoticed.
 - **Root cause:** roles/maintainer.md never said to confirm a Task arrived, and only asked for `watch` loosely.
 - **Fix:** the Maintainer answered both workers' Dialogs and they started.
-- **Lasting change:** this piece's commit `docs: the Maintainer confirms each Task, keeps its Watcher running, and every Rollout Plan step names who runs it`: roles/maintainer.md says the Maintainer confirms with `brief` that a worker is working on its Task, and keeps `watch` running under Monitor while any worker runs.
+- **Lasting change:** `d602060` (docs: the Maintainer confirms each Task, keeps its Watcher running, and every Rollout Plan step names who runs it): roles/maintainer.md says the Maintainer confirms with `brief` that a worker is working on its Task, and keeps `watch` running under Monitor while any worker runs.
 
 ## 2026-11-01: worker Sessions showed a UserPromptSubmit hook error
 

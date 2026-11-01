@@ -19,20 +19,19 @@ None: no bus state changes shape. New files appear under `tmp/bus/agents/panes/`
 
 ## Bring-up after Landing (run from the main checkout)
 
-The Overwatcher runs only the land command (`mise run coord -- --maintenance bus-repair land bus-repair-p2`); the Maintainer runs every step below, and no step is run by both.
+The Overwatcher runs the land command (`mise run coord -- --maintenance bus-repair land bus-repair-p2`) and its own restart (step 7); the Maintainer runs every other step, and no agent runs a step named for another.
 
 1. **Bus server and waker (Maintainer).** The new MCP auth and wake line run in the web server process:
-   `mise run coord -- web stop` then `mise run coord -- start`.
-2. **Check the server (Maintainer).** `curl -s -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:8788/mcp` lists the tools without a token (the Maintainer runs this read-only check once; agents never call the endpoint).
-3. **Find Sessions without the tools (Maintainer).** `mise run coord -- where` lists running agents and panes; for each pane, `herdr pane process-info --pane <pane>` shows its argv: one without `--mcp-config` that runs outside this repo has no tools until restarted. Coordinators, Planners, and spawned agents launched by `coord` already carry `--mcp-config`.
-4. **Coordinators lacking it (Maintainer).** `mise run coord -- stop <slug>` then `mise run coord -- launch <slug>` (resumes the Session with `--mcp-config` and the project server).
-5. **Planners lacking it (Maintainer).** Once idle, `mise run coord -- plan resume <slug>` after it exits, or leave it for its next resume.
-6. **Roster agents and Maintenance or Harness workers lacking it (Maintainer).** `mise run coord -- [--maintenance <slug>|--harness] rotate <agent>` (a fresh Session through `start_in_pane`, with `--mcp-config` and the new rules and recall).
-7. **The Maintainer (Maintainer).** Already launched with `--mcp-config`; it re-reads roles/maintainer.md when Landing tells it to. Its new start-up recall applies at its next rotate: `mise run coord -- rotate maintainer` when convenient.
-8. **The Overwatcher (Maintainer asks the Overwatcher to be resumed; nobody else types in its pane).** It has no bus tools until its next start, since Claude Code loads `.mcp.json` only at start. It restarts with `/exit` then `claude --resume <its session>` in its own pane; no `coord` command restarts the Overwatcher in place today (reported to the Maintainer as a missing tool), so until then it keeps reading its Inbox with `coord inbox`. On that start the role hook writes its pane token and the helper sends it.
-9. **Docs (nobody).** Landing already tells each running agent to re-read the briefs, skills, CLAUDE.md, and GLOSSARY.md that changed (`routing.FILE_RULES`); nothing more to type.
-10. **Stale Heartbeat files (Maintainer).** Heartbeats are bus state (`heartbeats` in the bus, `heartbeat.py`), and nothing reads `tmp/heartbeats/` any more, so its files are stale leftovers: `rm -rf tmp/heartbeats`. CLAUDE.md and GLOSSARY.md already name the bus.
-11. **Check (Maintainer).** For each restarted agent, `mise run coord -- where` shows `mcp: true` and a Session; send it a test message with `mise run coord -- send <agent> "bus check: read your inbox with mcp__bus__inbox"` and confirm its wake-up is acknowledged (`receipts` on the Web Page) and `mise run coord -- failures` shows nothing new.
+   `mise run coord -- web stop` then `mise run coord -- web start`.
+2. **Find Sessions without the tools (Maintainer).** `mcp__bus__where` lists running agents and panes; for each pane, `herdr pane process-info --pane <pane>` shows its argv: one without `--mcp-config` that runs outside this repo has no tools until restarted. Coordinators, Planners, and spawned agents launched by `coord` already carry `--mcp-config`.
+3. **Coordinators lacking it (Maintainer).** `mise run coord -- stop <slug>` then `mise run coord -- launch <slug>` (resumes the Session with `--mcp-config` and the project server).
+4. **Planners lacking it (Maintainer).** Once idle, `mise run coord -- plan resume <slug>` after it exits, or leave it for its next resume.
+5. **Roster agents and Maintenance or Harness workers lacking it (Maintainer).** `mise run coord -- [--maintenance <slug>|--harness] rotate <agent>` (a fresh Session through `start_in_pane`, with `--mcp-config` and the new rules and recall).
+6. **The Maintainer (Maintainer).** Already launched with `--mcp-config`; it re-reads roles/maintainer.md when Landing tells it to. Its new start-up recall applies at its next rotate: `mise run coord -- rotate maintainer` when convenient.
+7. **The Overwatcher (Overwatcher).** It has no bus tools until its next start, since Claude Code loads `.mcp.json` only at start. It restarts with `/exit` then `claude --resume <its session>` in its own pane; no `coord` command restarts the Overwatcher in place today (reported to the Maintainer as a missing tool), so until then it keeps reading its Inbox with `coord inbox`. On that start the role hook writes its pane token and the helper sends it.
+8. **Docs (nobody).** Landing already tells each running agent to re-read the briefs, skills, CLAUDE.md, and GLOSSARY.md that changed (`routing.FILE_RULES`); nothing more to type.
+9. **Stale Heartbeat files (Maintainer).** Heartbeats are bus state (`heartbeats` in the bus, `heartbeat.py`), and nothing reads `tmp/heartbeats/` any more, so its files are stale leftovers: `rm -rf tmp/heartbeats`. CLAUDE.md and GLOSSARY.md already name the bus.
+10. **Check (Maintainer).** For each restarted agent, `mcp__bus__where` shows `mcp: true` and a Session; send it a test message with `mcp__bus__send` ("bus check: read your inbox with mcp__bus__inbox"), confirm its wake-up is acknowledged (`receipts` on the Web Page), and check `mcp__bus__failures` shows nothing new.
 
 ## How it was tested without live state
 
@@ -44,7 +43,7 @@ The Overwatcher runs only the land command (`mise run coord -- --maintenance bus
 
 ## Rollback
 
-1. **Code and docs.** From the main checkout, revert every commit of this piece, newest first: `git revert --no-edit 629487a~1..$(git log -1 --format=%H --grep 'Plan bus-repair, piece p2')`, then `mise run test` and `git push`.
-2. **Server.** `mise run coord -- web stop` then `mise run coord -- start`.
-3. **State.** `rm -rf tmp/bus/agents/panes` removes the pane tokens (nothing else reads them); `mcp: true` on agent records is harmless and is reset at each Session's next role-hook start.
-4. **Sessions.** A Session started while `.mcp.json` was live keeps the project server until it exits; its tool calls fail once the files are reverted only if the pane token is removed, and it falls back to the CLI per the reverted docs.
+1. **Code and docs (Maintainer, through a worker's revert branch that the Overwatcher lands).** From the main checkout, revert every commit of this piece, newest first: `git revert --no-edit 629487a~1..$(git log -1 --format=%H --grep 'Plan bus-repair, piece p2')`, then `mise run test` and `git push`.
+2. **Server (Maintainer).** `mise run coord -- web stop` then `mise run coord -- web start`.
+3. **State (Maintainer).** `rm -rf tmp/bus/agents/panes` removes the pane tokens (nothing else reads them); `mcp: true` on agent records is harmless and is reset at each Session's next role-hook start.
+4. **Sessions (nobody).** A Session started while `.mcp.json` was live keeps the project server until it exits; its tool calls fail once the files are reverted only if the pane token is removed, and it falls back to the CLI per the reverted docs.
