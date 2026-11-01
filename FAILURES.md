@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a pause on a page with no stored settings did nothing
+
+- **What broke:** the bus `pause` op wrote Sean's pause into a fresh dict whenever the page's bus record had no `settings`, so it reported paused while nothing was recorded and no agent was held; found by web-page-pause-button while adding Pause and Unpause to every page.
+- **Impact:** none seen live, since every page created through `Effort` gets settings; a page record without them (restored or hand-built) could be paused with no effect.
+- **Root cause:** `holds.effort_settings`, a read helper that returns `{}` for a missing record, was also used to find where to write, so a missing record and a missing `settings` key looked alike and the write went into a throwaway dict.
+- **Fix:** `holds.page` resolves every page token (an Effort, `maintenance:<slug>`, `harness:`, `architect:`) to its bus record; `pause` refuses a token with no record by name and writes through `setdefault` into the stored settings that `held`, `paused`, and `pause.show` read. Plan bus-repair, piece pause-noop.
+- **Lasting change:** tests in `tests/test_holds.py` pause each kind of page with its settings removed and check the bus record, and refuse unknown tokens; lesson: a read helper that defaults to a fresh value is never the place to write.
+
 ## 2026-11-01: a thank-you started a full Architect run
 
 - **What broke:** under gap 14 every agent's message to the Architect queued Architect Queue work, so the Maintainer's thank-you (w19), sent after its question was answered and that run had ended, started a fresh Architect Session for nothing.
