@@ -3,6 +3,8 @@ import os
 import pkgutil
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 # No test may ever reach the live bus or the live tmp/. Before anything imports coordinator, the bus is pointed at a
@@ -71,6 +73,18 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(limits, "exit_agent", lambda agent: pytest.fail(f"a test tried to exit {agent.get('name')} for real"))
     # Herdr runs Sean's live agents, so a test that reaches the real herdr CLI fails instead of touching them.
     monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
+
+
+@pytest.fixture(autouse=True)
+def no_job_outlives_its_test():
+    # A job thread left running writes into every later test's bus (a test_web /state read changed under it during a Landing),
+    # so a test that starts a server job, through busserver.start or jobs.start, must end it before it returns.
+    yield
+    deadline = time.monotonic() + 2
+    while (left := [t.name for t in threading.enumerate() if t.name.startswith("job-")]) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if left:
+        pytest.fail(f"server job threads outlived the test: {', '.join(left)}; run them bounded with jobs.start(rounds=...)")
 
 
 @pytest.fixture(autouse=True)
