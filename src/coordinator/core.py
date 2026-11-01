@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from coordinator import agents as agent_types
-from coordinator import messages
+from coordinator import messages, settings
 from coordinator.bus import SEAN, Bus, Unknown, token_hash
 from coordinator.port import render_catalog
 from coordinator.herdr import Herdr, HerdrError
@@ -17,7 +17,6 @@ WATCHED = ["pane.created", "pane.closed", "pane.updated", "pane.exited", "pane.a
 RESYNC_SECONDS = 10
 STOP_SECONDS = 20
 WAKE_EVERY = 3
-WAKE_RETRY_SECONDS = 60
 WAKE_STATES = ("idle", "done")
 
 
@@ -49,6 +48,15 @@ class System:
     def reload_types(self) -> None:
         self.types = agent_types.load(self.types_folder) if self.types_folder else agent_types.load()
         self.bus.bump_catalog()
+
+    # Settings
+
+    def setting(self, name: str):
+        return settings.merged(self.bus.stored_settings())[name]
+
+    def change_settings(self, changes: dict) -> list[dict]:
+        self.bus.set_settings(settings.validate(changes))
+        return settings.describe(self.bus.stored_settings())
 
     # Messages
 
@@ -115,7 +123,7 @@ class System:
         if not kind:
             raise Refused(f"unknown Agent Type {type_name!r}; known: {', '.join(self.types)}")
         parent_rec = self.bus.session(parent) if parent and parent != SEAN else {}
-        cwd = cwd or parent_rec.get("cwd") or str(Path.home())
+        cwd = cwd or parent_rec.get("cwd") or str(Path(self.setting("default_folder")).expanduser())
         if not Path(cwd).is_dir():
             raise Refused(f"no folder {cwd}")
         name = self.bus.next_name(kind.name)
@@ -123,7 +131,7 @@ class System:
         version = self.bus.catalog_version()
         # Sean answers the agents he starts himself from his phone, so they always run with Remote Control.
         launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, render_catalog(self.catalog(), changed=False),
-                                     remote_control=parent == SEAN)
+                                     remote_control=parent == SEAN and self.setting("remote_control_for_sean"))
         workspace = parent_rec.get("workspace") or self.workspace
         self.bus.add_session(name, kind="agent", type=kind.name, parent=parent, task=task, cwd=cwd,
                              claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=None,
@@ -188,7 +196,7 @@ class System:
             if not wired or s["ended"] or not s.get("pane") or s.get("herdr") not in WAKE_STATES:
                 continue
             pending = self.bus.pending(sid)
-            if not pending or time.time() - self.woken.get(sid, 0) < WAKE_RETRY_SECONDS:
+            if not pending or time.time() - self.woken.get(sid, 0) < self.setting("wake_retry_seconds"):
                 continue
             senders = ", ".join(sorted({m["from"] for m in pending}))
             try:

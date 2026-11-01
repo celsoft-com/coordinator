@@ -142,6 +142,15 @@ class Bus:
             self.state["sessions"][sid]["catalog_seen"] = self.state["catalog"]
             self._changed()
 
+    def stored_settings(self) -> dict:
+        with self.cond:
+            return dict(self.state.get("settings", {}))
+
+    def set_settings(self, changes: dict) -> None:
+        with self.cond:
+            self.state.setdefault("settings", {}).update(changes)
+            self._changed()
+
     def catalog_version(self) -> int:
         with self.cond:
             return self.state["catalog"]

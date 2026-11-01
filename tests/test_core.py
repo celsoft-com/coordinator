@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from coordinator import agents, messages
+from coordinator import agents, messages, settings
 from coordinator.bus import SEAN, Bus
 from coordinator.core import Refused
 
@@ -215,3 +215,17 @@ def test_agents_sean_starts_and_his_wired_sessions_get_remote_control(system, tm
     assert "--remote-control" not in argv(theirs)
     launch = system.wire_here("free", "w1:p1", "w1", str(tmp_path))
     assert launch.argv[launch.argv.index("--remote-control") + 1] == "sean-1"
+
+
+def test_settings_have_defaults_are_checked_and_take_effect_at_once(system, tmp_path):
+    assert system.setting("wake_retry_seconds") == 60
+    with pytest.raises(settings.Invalid, match="whole number"):
+        system.change_settings({"wake_retry_seconds": "soon"})
+    with pytest.raises(settings.Invalid, match="no folder"):
+        system.change_settings({"default_folder": "/no/such"})
+    with pytest.raises(settings.Invalid, match="unknown"):
+        system.change_settings({"colour": "red"})
+    system.change_settings({"default_folder": str(tmp_path), "remote_control_for_sean": False})
+    name = system.send("sean", "start", {"type": "free", "task": "x"})["started"]
+    assert system.bus.session(name)["cwd"] == str(tmp_path)
+    assert "--remote-control" not in json.loads((system.state / "agents" / name / "launch.json").read_text())

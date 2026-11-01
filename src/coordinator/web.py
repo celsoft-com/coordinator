@@ -32,6 +32,8 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);colo
 dialog::backdrop{background:rgba(0,0,0,.4)}
 dialog h2{margin-top:0}
 .actions{display:flex;gap:8px;justify-content:flex-end}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}.field label{font-weight:600}
+.field.check{flex-direction:row;flex-wrap:wrap;align-items:center}.field.check .mute{flex-basis:100%}
 #note{min-height:1.2em;color:var(--warn)}
 #menu{display:none}
 @media (max-width:760px){
@@ -130,6 +132,26 @@ document.addEventListener("click", e => {
 });
 $("open-send").onclick = () => openSend(selected() && st && flat(st.roots)[selected()]?.wired ? selected() : "");
 $("open-start").onclick = openStart;
+function field(f) {
+  const id = "set-" + f.name, note = `<div class="mute">${esc(f.description)}</div>`;
+  if (f.type === "boolean")
+    return `<div class="field check"><input type="checkbox" id="${id}" data-setting="${esc(f.name)}" data-type="boolean" ${f.value ? "checked" : ""}><label for="${id}">${esc(f.label)}</label>${note}</div>`;
+  return `<div class="field"><label for="${id}">${esc(f.label)}</label><input id="${id}" data-setting="${esc(f.name)}" data-type="${esc(f.type)}"
+    ${f.type === "integer" ? 'type="number" step="1"' : ""} value="${esc(f.value)}">${note}</div>`;
+}
+function openSettings() { $("settings-fields").innerHTML = st.settings.map(field).join(""); $("settings-note").textContent = ""; $("settings-dialog").showModal(); }
+$("open-settings").onclick = openSettings;
+$("settings").addEventListener("submit", async e => {
+  e.preventDefault();
+  const values = {};
+  document.querySelectorAll("[data-setting]").forEach(i => {
+    values[i.dataset.setting] = i.dataset.type === "boolean" ? i.checked : i.dataset.type === "integer" ? Number(i.value) : i.value;
+  });
+  const r = await fetch("settings", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF": csrf}, body: JSON.stringify(values)});
+  const out = await r.json();
+  if (out.error) { $("settings-note").textContent = out.error; return; }
+  $("settings-dialog").close(); await poll();
+});
 $("menu").onclick = () => document.body.classList.toggle("open");
 $("type").onchange = render;
 window.addEventListener("hashchange", render);
@@ -163,7 +185,7 @@ def page(csrf: str) -> str:
 <nav aria-label="Sessions"><a id="home" class="item" href="#"><span class="name">Overview</span></a><h2>Sessions</h2><div id="sessions"></div></nav>
 <main>
 <header><button id="menu" class="quiet" aria-label="Sessions">☰</button><h1>Coordinator</h1>
-<button id="open-send">Message</button><button id="open-start">Start agent</button></header>
+<button id="open-send">Message</button><button id="open-start">Start agent</button><button id="open-settings" class="quiet" aria-label="Settings">Settings</button></header>
 <div id="note" role="status"></div>
 <div id="view"></div>
 </main>
@@ -171,6 +193,9 @@ def page(csrf: str) -> str:
 <dialog id="send-dialog"><h2>Message a Session</h2><div id="send-note" class="mute"></div>
 <form id="send"><select id="to" aria-label="to"></select><textarea id="text" rows="4" required aria-label="message"></textarea>
 <div class="actions"><button type="button" class="quiet" data-close="send-dialog">Cancel</button><button>Send</button></div></form></dialog>
+<dialog id="settings-dialog"><h2>Server settings</h2><div id="settings-note" class="mute"></div>
+<form id="settings"><div id="settings-fields"></div>
+<div class="actions"><button type="button" class="quiet" data-close="settings-dialog">Cancel</button><button>Save</button></div></form></dialog>
 <dialog id="start-dialog"><h2>Start an agent</h2><div id="start-note" class="mute"></div>
 <form id="start"><select id="type" aria-label="agent type"></select><div id="type-desc" class="mute"></div>
 <textarea id="task" rows="4" required placeholder="Task" aria-label="task"></textarea>

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from coordinator import messages, view, web
+from coordinator import messages, settings, view, web
 from coordinator.auth import COOKIE, SESSION_DAYS, Auth
 from coordinator.bus import SEAN, Bus
 from coordinator.core import Refused, System
@@ -109,7 +109,7 @@ class BusHandler(Handler):
         try:
             data = self.json_body()
             if path == "/api/wire":
-                launch = self.system.wire_here(data.get("type") or "free", data.get("pane"), data.get("workspace"), data.get("cwd") or str(Path.home()))
+                launch = self.system.wire_here(data.get("type") or "free", data.get("pane"), data.get("workspace"), data.get("cwd") or str(Path(self.system.setting("default_folder")).expanduser()))
                 return self.reply(200, {"argv": launch.argv})
             me = self.caller()
             if not me:
@@ -144,7 +144,9 @@ class WebHandler(Handler):
         if path == "/":
             return self.reply(200, web.page(self.auth.csrf(token)), "text/html")
         if path == "/state.json":
-            return self.reply(200, view.model(self.system.bus.snapshot(), [t.catalog() for t in self.system.types.values()]))
+            model = view.model(self.system.bus.snapshot(), [t.catalog() for t in self.system.types.values()])
+            model["settings"] = settings.describe(self.system.bus.stored_settings())
+            return self.reply(200, model)
         self.reply(404, "not found", "text/plain")
 
     def do_POST(self):
@@ -159,12 +161,14 @@ class WebHandler(Handler):
         token = self.paired()
         if not token or self.headers.get("X-CSRF") != self.auth.csrf(token):
             return self.reply(403, {"error": "not paired"})
-        if path != "/act":
+        if path not in ("/act", "/settings"):
             return self.reply(404, {"error": "not found"})
         try:
             data = self.json_body()
+            if path == "/settings":
+                return self.reply(200, {"settings": self.system.change_settings(data)})
             self.reply(200, self.system.send(SEAN, data.get("type"), data.get("body") or {}))
-        except (Refused, messages.Invalid) as e:
+        except (Refused, messages.Invalid, settings.Invalid) as e:
             self.reply(400, {"error": str(e)})
 
 

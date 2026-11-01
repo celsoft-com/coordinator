@@ -214,3 +214,21 @@ def test_a_session_whose_pane_closes_leaves_the_sidebar(server, tmp_path):
         assert tab.run("!!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
         server.system.sync([])
         wait(tab, "!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
+
+
+def test_settings_are_changed_in_a_popup(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        tab.run("document.getElementById('open-settings').click()")
+        assert tab.run("document.getElementById('settings-dialog').open") is True
+        assert tab.run("document.getElementById('set-wake_retry_seconds').value") == "60"
+        tab.run("document.getElementById('set-default_folder').value = '/no/such'; document.getElementById('settings').requestSubmit()")
+        wait(tab, "document.getElementById('settings-note').textContent.includes('no folder')")
+        tab.run(f"document.getElementById('set-default_folder').value = {json.dumps(str(tmp_path))};"
+                "document.getElementById('set-wake_retry_seconds').value = '30';"
+                "document.getElementById('set-remote_control_for_sean').checked = false;"
+                "document.getElementById('settings').requestSubmit()")
+        wait(tab, "!document.getElementById('settings-dialog').open")
+        assert server.system.bus.stored_settings() == {"default_folder": str(tmp_path), "wake_retry_seconds": 30, "remote_control_for_sean": False}
+        tab.run("document.getElementById('open-settings').click()")
+        assert tab.run("document.getElementById('set-wake_retry_seconds').value") == "30"
