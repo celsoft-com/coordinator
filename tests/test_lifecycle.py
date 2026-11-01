@@ -163,3 +163,13 @@ def test_a_failed_start_keeps_a_worktree_that_holds_work(worktree):
     said = setup.undo("bus-p5", worktree, RuntimeError("boom"))
     assert "did not start: RuntimeError: boom" in said and f"its worktree {worktree['cwd']} is kept, since it has 1 commit(s) of its own" in said
     assert Path(worktree["cwd"]).exists() and bus.call("agent.get", id="bus-p5")["lifecycle"] == "failed"
+
+
+def test_a_started_pane_stays_only_while_herdr_keeps_it(monkeypatch):
+    """2026-10-31: a first spawn's pane was closed about 20 seconds after its start; the start now watches it that long."""
+    monkeypatch.setattr(setup.time, "sleep", lambda s: None)
+    answers = iter([True, True, False])
+    monkeypatch.setattr(herdr, "pane_open", lambda pane: next(answers))
+    assert setup.stays("w9:p1", wait=60) is False
+    monkeypatch.setattr(herdr, "pane_open", lambda pane: True)
+    assert setup.stays("w9:p1", wait=0) is True

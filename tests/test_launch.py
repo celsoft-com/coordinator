@@ -115,7 +115,8 @@ def test_revive_and_rotate_use_the_members_role(dirs, monkeypatch):  # noqa: F81
     effort.enlist("conv-sec", pane_id="w2:p3", cwd="/x", kind="claude", role="security", session="s-old")
     seen = []
     monkeypatch.setattr(cli, "start_in_pane", lambda effort, name, pane, kind, role, resume=None, **where: seen.append((name, role, resume)))
-    monkeypatch.setattr(cli, "reaped", lambda effort, name: effort.roster[name])
+    monkeypatch.setattr(cli, "left", lambda effort, name: effort.roster[name])
+    monkeypatch.setattr(herdr, "pane_open", lambda pane: True)
     monkeypatch.setattr(cli, "record_session", lambda effort, name: "s-old")
     cli.revive(effort, "conv-sec")
     # The Roster role, so its angle reaches its role files; start_in_pane takes the Agent Table row from it.

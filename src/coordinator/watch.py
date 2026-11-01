@@ -10,7 +10,7 @@ SAID = 300
 STUCK_AFTER = 180
 # Ends printed when an agent's Claude leaves its pane; an end the system made on purpose (stopping, retired) prints
 # nothing until the agent leaves the Roster as gone.
-LEFT = {"reaped", "exited"}
+LEFT = {"reaped", "exited", "pane-gone"}
 # What a Watcher rides out instead of exiting: Herdr or an agent failing, and a bus still unreachable past its client's own
 # wait (a long server restart, or a request cut off mid-flight); it prints the error, backs off, and keeps beating.
 PASSING = (herdr.HerdrError, agents.AgentError, bus.Busy, OSError)
@@ -65,6 +65,8 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
         return fmt(**who, status="reaped", note=f"exited for idling; `mcp__bus__tell` to {name} resumes it")
     if status == "exited":
         return fmt(**who, status="exited", note=f"Claude left its pane and nothing recorded why; `mcp__bus__tell` to {name} resumes it")
+    if status == "pane-gone":
+        return fmt(**who, status="exited", pane="gone", note=f"Herdr closed its pane and nothing recorded why; `mcp__bus__tell` to {name} resumes it in a new pane")
     b = agents.brief(pane, SAID, context=False)
     need = b.get("need")
     if need in ("permission", "trust") and effort.settings.get("auto_approve", True):
@@ -100,8 +102,13 @@ def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dic
             session = (agent.get("agent_session") or {}).get("value")
             if session and session != e.get("session"):
                 effort.update_member(name, session=session)
-        elif pane in open_panes and e.get("session") and e.get("kind", "claude") == "claude":
-            states[name] = left(name)
+        elif e.get("session") and e.get("kind", "claude") == "claude":
+            ended = left(name)
+            if pane in open_panes:
+                states[name] = ended
+            elif ended in ("exited", "reaped"):
+                # A pane that is gone is never reaped: the Reaper leaves its pane at a shell.
+                states[name] = "pane-gone"
     return states, {name: e["pane_id"] for name, e in effort.roster.items()}, herdr.space_names(snap)
 
 

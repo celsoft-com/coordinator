@@ -22,6 +22,10 @@ START_SECONDS = 300
 # How long a new pane's shell may take to reach its prompt (mise makes a fresh worktree's .venv first); Herdr starts an
 # agent only in a pane at its prompt.
 PROMPT_SECONDS = 60
+# How long a start watches its new pane before trusting it stays: on 2026-10-31 a first spawn's pane was closed about 20
+# seconds after its Launch Check passed (the old LaunchAgent Reaper took the fresh Session as idle since the epoch,
+# FAILURES.md); a pane lost later is caught when its agent is next told anything (cli.revive starts it in a new pane).
+STAY_SECONDS = 10
 
 
 def main_checkout(path: str) -> str:
@@ -104,6 +108,27 @@ def ready(pane_id: str, wait: float = PROMPT_SECONDS) -> None:
             raise herdr.HerdrError(f"pane {pane_id} was not at its shell prompt after {wait:g} seconds "
                                    f"(running {', '.join(p['name'] for p in procs) or 'nothing'})")
         time.sleep(0.5)
+
+
+def stays(pane_id: str, wait: float | None = None) -> bool:
+    """Whether a pane an agent was just started in is still open after wait seconds (STAY_SECONDS by default); False the
+    moment Herdr has lost it."""
+    deadline = time.monotonic() + (STAY_SECONDS if wait is None else wait)
+    while herdr.pane_open(pane_id):
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def repane(name: str, cwd: str, label: str) -> tuple[str, str]:
+    """A new pane at its shell prompt in an agent's checkout, for one whose pane Herdr closed: a tab in the checkout's
+    workspace, or that workspace opened again; recorded on its bus record. Returns its workspace and pane."""
+    _, pane_id = open_checkout(cwd, label)
+    workspace = herdr.workspace_of(pane_id)
+    bus.call("agent.update", id=name, pane=pane_id, workspace=workspace)
+    ready(pane_id)
+    return workspace, pane_id
 
 
 def undo(name: str, placed: dict, error: BaseException) -> str:

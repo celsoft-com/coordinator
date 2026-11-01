@@ -22,7 +22,8 @@ LINES = {
     "hold": lambda e: f"Hold: {first(e.get('reason') or '')}",
     "hold-cleared": lambda e: "Hold cleared",
     "rotated": lambda e: f"{e['agent']} rotated to a fresh Session",
-    "revived": lambda e: f"{e['agent']} resumed after it was reaped",
+    "revived": lambda e: f"{e['agent']} resumed after its Claude left" + (" its pane, in a new pane" if e.get("pane") else ""),
+    "repaned": lambda e: f"{e['agent']} started again in a new pane: {e['why']}",
     "rehomed": lambda e: f"{e['agent']} moved to its own workspace",
     "quality_review": lambda e: f"Quality Review started for {e['agent']}'s repo",
     "quality_posted": lambda e: f"Quality Review posted for {e.get('repo')}: {len(e.get('posted') or [])} recommendations",
@@ -49,6 +50,8 @@ def watch_line(line: str) -> str | None:
         return f"Approved a permission prompt for {agent}"
     if fields.get("status") == "reaped":
         return f"{agent} was reaped for idling"
+    if fields.get("status") == "exited":
+        return f"{agent} exited: " + ("Herdr closed its pane" if fields.get("pane") == "gone" else "Claude left its pane")
     if fields.get("status") == "gone":
         return f"{agent} exited"
     if fields.get("need") in ("question", "review"):

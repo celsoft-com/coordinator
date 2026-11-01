@@ -100,6 +100,15 @@ def move_to_workspace(pane_id: str, workspace_id: str) -> str:
     return call("pane", "move", pane_id, "--new-tab", "--workspace", workspace_id, "--no-focus")["move_result"]["pane"]["pane_id"]
 
 
+def pane_open(pane_id: str) -> bool:
+    """Whether Herdr still has this pane, with or without an agent in it."""
+    try:
+        call("pane", "get", pane_id)
+        return True
+    except HerdrError:
+        return False
+
+
 def workspace_of(pane_id: str) -> str:
     return call("pane", "get", pane_id)["pane"]["workspace_id"]
 

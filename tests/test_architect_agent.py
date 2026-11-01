@@ -130,9 +130,10 @@ def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused
     # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
     architect.start(architect.MEETING)
-    # tell found its pane at a shell: the Architect is never brought back for a message (cli.revive), since what is sent
-    # to it waits in the Architect Queue; the queue's fresh start moves it on from reaped.
+    # The Reaper ended it, and tell found its pane at a shell: the Architect is never brought back for a message
+    # (cli.revive), since what is sent to it waits in the Architect Queue; the queue's fresh start moves it on from reaped.
     mac["live"].discard("w1:p5")
+    bus.call("agent.state", id=ARCHITECT_AGENT, to="reaped", why="idle at its prompt for 60 minutes")
     assert cli.revive(Effort.architect(), ARCHITECT_AGENT) is None
     assert bus.call("agent.get", id=ARCHITECT_AGENT)["lifecycle"] == "reaped" and len(mac["started"]) == 1
     assert architect.start(task="Messages (w1) from maintainer.", remote_control=False)["remote_control"] is None

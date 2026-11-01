@@ -28,6 +28,8 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cli, "start_in_pane", start)
     # Every pane a test's setup makes is at its prompt at once; setup.ready's own test shows the wait.
     monkeypatch.setattr(setup, "ready", lambda pane: None)
+    # Every pane stays open; setup.stays has its own test.
+    monkeypatch.setattr(setup, "STAY_SECONDS", 0)
 
     class Done:
         stdout = f"{tmp_path}/worktrees/maint/self-contained-p2\n"
@@ -171,3 +173,29 @@ def test_a_spawn_whose_start_fails_says_why_and_a_retry_needs_no_retire(mac, mon
     monkeypatch.setattr(cli, "start_in_pane", fake)
     cli.cmd_spawn(spawn("sc-p2"))
     assert mac["started"] == [("sc-p2", "maintenance")] and "sc-p2" in Effort.open_maintenance("self-contained").roster
+
+
+def test_a_spawn_whose_pane_herdr_closes_starts_again_in_a_pane_that_stays(mac, monkeypatch):
+    """Follow-Ups coordinator-4 and -5 (2026-10-31): Herdr lost a first spawn's pane right after its Launch Check passed."""
+    closed = {"w9:p1"}
+    monkeypatch.setattr(herdr, "pane_open", lambda pane: pane not in closed)
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: ("w9", "w9:p7"))
+    monkeypatch.setattr(herdr, "workspace_of", lambda pane: "w9")
+    cli.cmd_spawn(spawn("sc-p2"))
+    work = Effort.open_maintenance("self-contained")
+    assert mac["started"] == [("sc-p2", "maintenance"), ("sc-p2", "maintenance")]
+    assert work.roster["sc-p2"]["pane_id"] == "w9:p7" and bus.call("agent.get", id="sc-p2")["pane"] == "w9:p7"
+    assert mac["prompts"] == ["Build piece sc-p2."]
+    assert any(e["event"] == "repaned" and e["pane"] == "w9:p7" for e in work.journal(10))
+
+
+def test_a_spawn_whose_pane_herdr_closes_twice_fails_and_frees_its_slot(mac, monkeypatch):
+    monkeypatch.setattr(herdr, "pane_open", lambda pane: False)
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: ("w9", "w9:p7"))
+    monkeypatch.setattr(herdr, "workspace_of", lambda pane: "w9")
+    cleared = []
+    monkeypatch.setattr(setup, "clear", lambda placed: cleared.append(placed["pane_id"]) or "its worktree and branch maint/sc-p2 were removed")
+    with pytest.raises(SystemExit, match="Herdr closed sc-p2's pane twice"):
+        cli.cmd_spawn(spawn("sc-p2"))
+    assert cleared == ["w9:p7"] and bus.call("agent.get", id="sc-p2")["lifecycle"] == "failed"
+    assert "sc-p2" not in Effort.open_maintenance("self-contained").roster and mac["prompts"] == []

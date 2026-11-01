@@ -418,36 +418,47 @@ def record_session(effort: Effort, name: str) -> str | None:
     return session
 
 
-def reaped(effort: Effort, name: str) -> dict | None:
+def left(effort: Effort, name: str) -> dict | None:
+    """A Roster agent whose Claude is gone from its pane, or whose pane is gone, with its Session to resume, else None.
+    Its Lifecycle is never guessed: one the bus still has running is settled as exited (setup.settle_gone), never reaped;
+    only the Reaper records reaped."""
     member = effort.roster.get(name)
     if not member or member.get("kind", "claude") != "claude" or not member.get("session"):
         return None
     if herdr.agent_by_pane(member["pane_id"]):
         return None
-    try:
-        herdr.call("pane", "get", member["pane_id"])
-    except herdr.HerdrError:
-        return None
-    setup.end(name, "reaped", "its pane is back at a shell")
+    setup.settle_gone(name)
     return member
 
 
+def ended_as(name: str) -> str:
+    """How a left agent ended, by its bus Lifecycle: reaped only when the Reaper recorded it, else exited."""
+    lifecycle = (bus.call("agent.get", id=name) or {}).get("lifecycle")
+    return lifecycle if lifecycle in ("reaped", "stopped", "throttled") else "exited"
+
+
 def revive(effort: Effort, name: str) -> str | None:
-    member = reaped(effort, name)
+    member = left(effort, name)
     if not member:
         return None
     if launch.role_of(member) in launch.FRESH_ONLY:
         # The Architect is never brought back for a message: what is sent to it waits in the Architect Queue for a fresh one.
         return None
-    start_in_pane(effort, name, member["pane_id"], "claude", member.get("role"), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
+    pane_id = member["pane_id"]
+    if not herdr.pane_open(pane_id):
+        # Herdr closed its pane: it resumes in a new one in its own checkout.
+        _, pane_id = setup.repane(name, member["cwd"], f"{effort.slug}:{Path(member.get('repo') or member['cwd']).name}")
+        effort.update_member(name, pane_id=pane_id)
+    start_in_pane(effort, name, pane_id, "claude", member.get("role"), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
     session = record_session(effort, name)
-    effort.log("revived", agent=name, session=session)
+    effort.log("revived", agent=name, session=session, **({"pane": pane_id} if pane_id != member["pane_id"] else {}))
     return session
 
 
-def not_reaped(effort: Effort, name: str, action: str) -> None:
-    if reaped(effort, name):
-        raise SystemExit(f"{name} was reaped for idling, so there is nothing to {action}; `mcp__bus__tell` to {name} resumes it")
+def not_left(effort: Effort, name: str, action: str) -> None:
+    if left(effort, name):
+        raise SystemExit(f"{name} is {ended_as(name)}, with no Claude in its pane, so there is nothing to {action}; "
+                         f"`mcp__bus__tell` to {name} resumes it")
 
 
 def cmd_hold(args):
@@ -677,6 +688,14 @@ def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "c
     try:
         setup.ready(pane_id)
         start_in_pane(effort, name, pane_id, kind, role, lead=for_agent, cwd=cwd, remote_control=remote_control)
+        if not setup.stays(pane_id):
+            # Herdr closed the pane as the space settled (2026-10-31, FAILURES.md): start it once more in a new pane.
+            workspace, pane_id = setup.repane(name, cwd, f"{effort.slug}:{Path(repo).name}")
+            placed.update(pane_id=pane_id, workspace=placed["workspace"] and workspace)
+            start_in_pane(effort, name, pane_id, kind, role, lead=for_agent, cwd=cwd, remote_control=remote_control)
+            if not setup.stays(pane_id):
+                raise herdr.HerdrError(f"Herdr closed {name}'s pane twice right after its start")
+            effort.log("repaned", agent=name, pane=pane_id, why="Herdr closed its first pane right after its start")
     except (Exception, SystemExit) as e:
         # A bus refusal is a SystemExit, and it fails the start as surely as a Herdr error.
         raise SystemExit(f"error: {setup.undo(name, placed, e)}") from e
@@ -738,9 +757,9 @@ def cmd_tell_overwatch(args):
 
 def cmd_brief(args):
     effort = Effort.current(args.effort)
-    if member := reaped(effort, args.agent):
+    if member := left(effort, args.agent):
         said = agents.transcript_said(member["cwd"], member["session"]) or ""
-        return out({"agent": args.agent, "status": "reaped", "session": member["session"], "said": llm.condense(said, args.limit) if said else "",
+        return out({"agent": args.agent, "status": ended_as(args.agent), "session": member["session"], "said": llm.condense(said, args.limit) if said else "",
                     "resume": f"coord tell {args.agent} ... resumes it"})
     out(agents.brief(args.agent, args.limit))
 
@@ -845,7 +864,7 @@ def cmd_broadcast(args):
 
 def cmd_approve(args):
     effort = Effort.current(args.effort)
-    not_reaped(effort, args.agent, "approve")
+    not_left(effort, args.agent, "approve")
     result = agents.approve(args.agent)
     effort.log("approved", agent=args.agent, **result)
     out(result)
@@ -853,7 +872,7 @@ def cmd_approve(args):
 
 def cmd_choose(args):
     effort = Effort.current(args.effort)
-    not_reaped(effort, args.agent, "choose")
+    not_left(effort, args.agent, "choose")
     result = agents.choose(args.agent, args.option)
     effort.log("chose", agent=args.agent, **result)
     out(result)
