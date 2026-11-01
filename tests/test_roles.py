@@ -151,3 +151,15 @@ def test_later_parts_wait_their_turn(monkeypatch, capsys):
     roles.main(["part", "3", "coordinator"])
     roles.main(["part", "6", "coordinator"])
     assert waits == [2 * roles.STAGGER] and capsys.readouterr().out.startswith("Your role, part 3 of")
+
+
+def test_recall_skips_a_roster_brief_whose_file_is_gone():
+    # A Review Agent enlisted before piece C keeps brief roles/security.md, which piece C deleted; its compaction still works.
+    effort = Effort.create("conv", "default")
+    effort.enlist("conv-api-security", pane_id="w1:p4", cwd=str(ROOT), role="security", brief="roles/security.md")
+    effort.enlist("conv-api-old", pane_id="w1:p5", cwd=str(ROOT), role="dev", brief="roles/repo.md")
+    for hooked in (True, False):
+        assert "# Your brief" not in recall.context(effort, "conv-api-security", parts_hooked=hooked)
+    # A Session from before the part hooks still gets a brief that is on disk.
+    assert "# Your brief" in recall.context(effort, "conv-api-old", parts_hooked=False)
+    assert "# Your brief" not in recall.context(effort, "conv-api-old", parts_hooked=True)
