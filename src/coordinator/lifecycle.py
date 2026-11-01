@@ -110,3 +110,45 @@ def leave(state: dict, agent_id: str, to: str) -> None:
 @op("slot.show", writes=False)
 def _slot_show(state, caller, slot, running=None):
     return {"slot": slot, "holding": holding(state, slot, running), "capacity": CAPACITY.get(slot, 1)}
+
+
+# How old the bus's mirror of Herdr may be for settle to trust that a pane has no agent.
+MIRROR_SECONDS = 30
+
+
+@op("agent.settle")
+def _settle(state, caller, now, handed_off=()):
+    """Agents whose Session ended as asked: one stopping, or a Planner whose Plan was handed off, with no agent left in its
+    pane by the bus's mirror of Herdr, is stopped. An exit nobody asked for is never settled here."""
+    view = state.get("herdr") or {}
+    if not view.get("ok") or now - view.get("at", 0) > MIRROR_SECONDS:
+        return []
+    live = {a.get("pane_id") for a in view.get("agents", [])}
+    settled = []
+    for agent in state.get("agents", {}).values():
+        if agent.get("pane") in live or not agent.get("pane"):
+            continue
+        if agent.get("lifecycle") == "stopping":
+            move(agent, "stopped", "its Session ended as asked")
+        elif agent.get("lifecycle") == "running" and agent["id"] in handed_off:
+            # Never one still starting: Herdr shows no agent in a pane until its start comes up.
+            move(agent, "stopping", "its Plan was handed off")
+            move(agent, "stopped", "its Session ended after its Plan Handoff")
+        else:
+            continue
+        leave(state, agent["id"], "stopped")
+        settled.append(agent["id"])
+    return settled
+
+
+def step(now: float) -> list[str]:
+    """One pass, beside the waker: settle every agent whose Session ended as asked."""
+    from coordinator import bus, plans
+    handed_off = []
+    for slug in plans.all_slugs():
+        try:
+            if plans.read(slug).get("status") != "draft":
+                handed_off.append(plans.name(slug))
+        except (plans.PlanError, ValueError):
+            continue
+    return bus.call("agent.settle", now=now, handed_off=handed_off)

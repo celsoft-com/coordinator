@@ -78,3 +78,23 @@ def test_an_agent_still_starting_never_counts_as_exited_and_one_that_never_came_
     setup.settle_gone("planner-x")
     assert bus.call("agent.get", id="planner-x")["lifecycle"] == "failed"
     assert [f["kind"] for f in bus.call("failures")] == ["start"]
+
+
+def test_an_asked_for_exit_settles_as_stopped_but_an_unasked_one_never_does(monkeypatch):
+    from conftest import register
+    from coordinator import lifecycle
+    register(("planner-old", "planner", "plan:old", "overwatch", "w2:pS"), ("coord-a", "coordinator", "a", "overwatch", "w1:p2"),
+             ("w1", "maintenance", "maintenance:x", "maintainer", "w3:p1"), ("planner-new", "planner", "plan:new", "overwatch", "w2:p9"))
+    bus.call("agent.state", id="coord-a", to="stopping", why="Sean stopped it")
+    bus.call("agent.launch", id="planner-new", role="planner", effort="plan:new")
+    now = time.time()
+    # The mirror of Herdr shows every pane empty, as after each exit.
+    bus.write(["herdr"], {"at": now, "ok": True, "agents": []})
+    # A handed-off Planner that is running is settled; one still starting never is, and an unasked worker exit is left alone.
+    assert sorted(bus.call("agent.settle", now=now, handed_off=["planner-old", "planner-new"])) == ["coord-a", "planner-old"]
+    assert [bus.call("agent.get", id=i)["lifecycle"] for i in ("planner-old", "coord-a", "w1", "planner-new")] == ["stopped", "stopped", "running", "starting"]
+    # A stale or failed mirror proves nothing.
+    bus.call("agent.state", id="w1", to="stopping")
+    assert bus.call("agent.settle", now=now + lifecycle.MIRROR_SECONDS + 1) == []
+    bus.write(["herdr"], {"at": now, "ok": False, "agents": []})
+    assert bus.call("agent.settle", now=now) == []

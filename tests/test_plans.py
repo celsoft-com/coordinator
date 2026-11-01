@@ -2,6 +2,7 @@ import argparse
 import importlib.util
 import io
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -117,6 +118,9 @@ def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, cap
         run(capsys, "handoff", slug="reaper")
     plans.answer("reaper", "q1", "done")
     full_plan()
+    # Its Session is up and claimed, as the SessionStart hook does.
+    bus.call("agent.state", id="planner-reaper", to="starting")
+    bus.call("agent.state", id="planner-reaper", to="running")
     result = run(capsys, "handoff", slug="reaper")
     assert (result["system"], result["repo"]) == (1, 1) and plans.read("reaper")["status"] == "handed-off"
     assert world["sent"][-1][1].startswith("PLAN>OW: planner-reaper: handoff: 1 system, 1 repo pieces")
@@ -128,6 +132,13 @@ def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, cap
     assert agents.flush("w1:p9") == [] and typed == []
     status["now"] = "done"
     assert agents.flush("w1:p9") == ["/exit"]
+    # Its exit was asked for: the bus has it stopping, and settles it as stopped once Herdr shows its pane empty.
+    assert bus.call("agent.get", id="planner-reaper")["lifecycle"] == "stopping"
+    world["agents"].pop("w1:p9")
+    from coordinator import lifecycle, mirror
+    mirror.refresh()
+    assert lifecycle.step(time.time()) == ["planner-reaper"]
+    assert bus.call("agent.get", id="planner-reaper")["lifecycle"] == "stopped"
 
 
 def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(world, capsys, monkeypatch):

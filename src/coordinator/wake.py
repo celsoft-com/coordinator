@@ -122,10 +122,10 @@ def step(now: float | None = None) -> dict:
 
 
 def loop(interval: float = 3) -> None:
-    from coordinator import blocked, context, failures, liveness, mirror
+    from coordinator import blocked, context, failures, lifecycle, liveness, mirror
     while True:
         # Herdr's view is refreshed first, so the Web Page and the waker read the same moment.
-        for work in (mirror.refresh, step, blocked.step, lambda: failures.step(time.time()), lambda: liveness.step(time.time()), context.step):
+        for work in (mirror.refresh, step, blocked.step, lambda: failures.step(time.time()), lambda: liveness.step(time.time()), lambda: lifecycle.step(time.time()), context.step):
             try:
                 work()
             except (Exception, SystemExit):

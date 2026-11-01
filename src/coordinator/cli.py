@@ -217,6 +217,8 @@ def plan_handoff(args):
     pane = plans.session(args.slug).get("pane_id")
     if pane:
         agents.queue(pane, "/exit")
+        # Its exit is asked for, so the bus settles it as stopped (lifecycle.step) rather than reading it as a crash.
+        setup.end(plans.name(args.slug), "stopping", "Plan Handoff: /exit queued for when its turn ends")
     out({**plan_link(args.slug), "handed_off": args.slug, **counts, "overwatcher": result, "exit": "queued for when this turn ends" if pane else "no pane"})
 
 
