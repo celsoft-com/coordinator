@@ -8,13 +8,19 @@ READY = {"idle", "done"}
 ATTENTION = READY | {"blocked"}
 SAID = 300
 STUCK_AFTER = 180
+# Ends printed when an agent's Claude leaves its pane; an end the system made on purpose (stopping, retired) prints
+# nothing until the agent leaves the Roster as gone.
+LEFT = {"reaped", "exited"}
+# What a Watcher rides out instead of exiting: Herdr or an agent failing, and a bus still unreachable past its client's own
+# wait (a long server restart, or a request cut off mid-flight); it prints the error, backs off, and keeps beating.
+PASSING = (herdr.HerdrError, agents.AgentError, bus.Busy, OSError)
 
 
 def transitions(before: dict[str, str], after: dict[str, str]) -> list[tuple[str, str, str | None]]:
     events = []
     for name, status in after.items():
         prev = before.get(name)
-        if status != prev and (status in ATTENTION or status == "reaped") and not (prev in READY and status in READY):
+        if status != prev and (status in ATTENTION or status in LEFT) and not (prev in READY and status in READY):
             events.append((name, status, prev))
     for name in before.keys() - after.keys():
         events.append((name, "gone", before[name]))
@@ -57,6 +63,8 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
         return fmt(**who, status="gone")
     if status == "reaped":
         return fmt(**who, status="reaped", note=f"exited for idling; `coord tell {name} ...` resumes it")
+    if status == "exited":
+        return fmt(**who, status="exited", note=f"Claude left its pane and nothing recorded why; `coord tell {name} ...` resumes it")
     b = agents.brief(pane, SAID, context=False)
     need = b.get("need")
     if need in ("permission", "trust") and effort.settings.get("auto_approve", True):
@@ -72,6 +80,14 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
     return fmt(**who, status=status, said=" ".join(b["said"].split())[:SAID])
 
 
+def left(name: str) -> str:
+    """What a Roster agent whose Claude left its still-open pane is, by its bus Lifecycle, never guessed from the pane:
+    reaped only when the Reaper recorded it; the end the system is making or made (stopping, retired, stopped, ...);
+    else exited, since nothing recorded why it left."""
+    lifecycle = (bus.call("agent.get", id=name) or {}).get("lifecycle")
+    return "exited" if lifecycle in (None, "setting-up", "starting", "running") else lifecycle
+
+
 def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     snap = herdr.snapshot()
     agents_by_pane = {a["pane_id"]: a for a in snap["agents"]}
@@ -85,8 +101,7 @@ def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dic
             if session and session != e.get("session"):
                 effort.update_member(name, session=session)
         elif pane in open_panes and e.get("session") and e.get("kind", "claude") == "claude":
-            # The pane is still there but Claude exited: the idle reaper ended it, and `tell` resumes it.
-            states[name] = "reaped"
+            states[name] = left(name)
     return states, {name: e["pane_id"] for name, e in effort.roster.items()}, herdr.space_names(snap)
 
 
@@ -127,11 +142,11 @@ def run(effort: Effort, interval: float) -> None:
     # Start from what the last watcher emitted, so a restart prints only real changes plus anything still blocked.
     before, carried = resume(effort)
     while True:
-        heartbeat.beat(f"watch-{effort.slug}")
         try:
+            heartbeat.beat(f"watch-{effort.slug}")
             before = roster_step(effort, before, carried)
             carried = set()
-        except (herdr.HerdrError, agents.AgentError) as e:
+        except PASSING as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
             continue
@@ -255,11 +270,11 @@ def run_overwatch(interval: float) -> None:
     before = seen(own, "coordinators")
     roster_before, roster_carried = resume(own)
     while True:
-        heartbeat.beat("overwatch")
         try:
+            heartbeat.beat("overwatch")
             before, roster_before = overwatch_step(own, before, roster_before, roster_carried)
             roster_carried = set()
-        except (herdr.HerdrError, agents.AgentError) as e:
+        except PASSING as e:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
             continue

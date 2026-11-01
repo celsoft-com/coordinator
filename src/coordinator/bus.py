@@ -35,6 +35,9 @@ STATE = DIR / "state.json"
 SERVER = DIR / "server.json"
 PORT = 8788
 LOCK_WAIT = 10
+# A client waits this long for the bus across a web server restart, asking again every LOCK_STEP seconds.
+RESTART_WAIT = 30
+LOCK_STEP = 1
 
 
 class Refused(SystemExit):
@@ -43,6 +46,10 @@ class Refused(SystemExit):
 
 class NoBus(Refused):
     """There is no bus state yet and this process may not create it."""
+
+
+class Busy(Refused):
+    """The bus did not take the op: its lock stayed held, or its server refused the connection. Nothing ran, so asking again is safe."""
 
 
 class ServerDown(Refused):
@@ -184,11 +191,12 @@ def plain(value):
 class Local:
     """Runs ops on the state file under its lock: the server's own bus, and every process's when no server is up."""
 
-    def __init__(self, path: Path | None = None, seed: bool = True):
+    def __init__(self, path: Path | None = None, seed: bool = True, wait: float = LOCK_WAIT):
         # Read at call time, not import time, so a process (or test) that moves STATE moves every bus it makes after.
         self.path = path or STATE
         self.lock_path = self.path.with_name("lock")
         self.seed = seed
+        self.wait = wait
         self.state: dict | None = None
         self.mtime: int | None = None
         self.mutex = threading.RLock()
@@ -218,9 +226,9 @@ class Local:
         if self.held:
             yield
             return
-        f = self._acquire(LOCK_WAIT)
+        f = self._acquire(self.wait)
         if f is None:
-            raise Refused("the bus is busy: its lock was not free within 10 seconds")
+            raise Busy(f"the bus is busy: its lock was not free within {self.wait:g} seconds")
         try:
             yield
         finally:
@@ -314,13 +322,43 @@ class Remote:
                 reply = json.loads(response.read())
         except urllib.error.HTTPError as e:
             reply = json.loads(e.read() or b"{}")
-        except urllib.error.URLError:
+        except urllib.error.URLError as e:
             if name in SERVER_OPS:
                 raise ServerDown(SERVER_DOWN)
+            if isinstance(e.reason, ConnectionRefusedError):
+                # Nothing listens: the server is stopping or not serving yet, and the op never reached it.
+                raise Busy("the bus server refused the connection")
             raise
         if "error" in reply:
             raise Refused(reply["error"])
         return reply["result"]
+
+
+class Client:
+    """The bus for every process but the server. Each call goes to the server while one is published, else to the file
+    under its lock, and rides out a server restart: while the old server stops and the new one takes the lock (holding it
+    for life) before it publishes its port, a call that could not run is asked again, routed afresh, until RESTART_WAIT."""
+
+    def __init__(self, session: str | None = None, wait: float = RESTART_WAIT):
+        self.session, self.wait = session, wait
+
+    def route(self):
+        server = running()
+        if server:
+            return Remote(server["port"], os.environ.get("COORD_AGENT_TOKEN"), self.session)
+        global _local
+        _local = _local or Local(wait=LOCK_STEP)
+        return _local
+
+    def call(self, name: str, auth: tuple | None = None, **args):
+        deadline = time.monotonic() + self.wait
+        while True:
+            try:
+                return self.route().call(name, auth, **args)
+            except Busy as e:
+                if time.monotonic() >= deadline:
+                    raise Busy(f"{e}, for {self.wait:g} seconds") from None
+                time.sleep(0.2)
 
 
 _bus: Local | None = None
@@ -349,12 +387,7 @@ def get(session: str | None = None):
     """The bus for this process: its own when it is the server (or a test), else the server's, else the file under its lock."""
     if _bus is not None:
         return _bus
-    server = running()
-    if server:
-        return Remote(server["port"], os.environ.get("COORD_AGENT_TOKEN"), session)
-    global _local
-    _local = _local or Local()
-    return _local
+    return Client(session)
 
 
 def call(name: str, **args):

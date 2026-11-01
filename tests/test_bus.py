@@ -160,3 +160,67 @@ def test_the_dry_run_reads_only_and_names_what_it_would_not_import(tmp_path):
     assert report["efforts"]["efforts/conv"]["journal"] == 1 and report["would_move"] == 2
     assert report["left_alone_unknown"] == ["efforts/conv/surprise.json"] and not report["state_exists"]
     assert sorted(p.relative_to(main) for p in (main / "tmp").rglob("*")) == before
+
+
+@pytest.fixture
+def restarting(tmp_path, monkeypatch):
+    """A client process's view of a server restart: the bus file and server record under tmp_path, and the new server's
+    own bus, which holds the lock for life."""
+    import os
+    import threading
+    monkeypatch.setattr(bus, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(bus, "SERVER", tmp_path / "server.json")
+    monkeypatch.setattr(bus, "_local", None)
+    held = bus.Local(tmp_path / "state.json", seed=False)
+    held.call("write", path=["x"], value=1)
+
+    def serve():
+        # The new server: it takes the lock at once and publishes its port only once it serves.
+        monkeypatch.setattr(bus, "_bus", held)
+        server = busserver.make(0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    def publish(port, after):
+        threading.Timer(after, lambda: (tmp_path / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": port}))).start()
+
+    return held, serve, publish
+
+
+def test_a_client_waiting_on_the_lock_finds_the_restarted_server(restarting):
+    # 05:02: a Watcher waited 10 seconds on the lock the starting server took for life, and exited with the bus busy.
+    import time
+    held, serve, publish = restarting
+    held.hold()
+    server = serve()
+    publish(server.server_address[1], 1.5)
+    started = time.monotonic()
+    try:
+        assert bus.Client(wait=10).call("read", path=["x"]) == 1
+        assert time.monotonic() - started >= 1.5
+    finally:
+        server.shutdown()
+        held.held.close()
+
+
+def test_a_client_refused_by_a_stopping_server_falls_back_to_the_file(restarting, tmp_path):
+    import os
+    import socket
+    import threading
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    # The old server's record names a live pid, but nothing listens any more; then its record goes.
+    (tmp_path / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": port}))
+    threading.Timer(1, (tmp_path / "server.json").unlink).start()
+    assert bus.Client(wait=10).call("read", path=["x"]) == 1
+
+
+def test_a_client_gives_up_once_the_bus_stays_busy(restarting):
+    held, serve, publish = restarting
+    held.hold()
+    try:
+        with pytest.raises(bus.Busy, match="its lock was not free within 1 seconds, for 1.5 seconds"):
+            bus.Client(wait=1.5).call("read", path=["x"])
+    finally:
+        held.held.close()

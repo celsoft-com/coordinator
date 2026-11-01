@@ -186,7 +186,7 @@ def test_a_recorder_outside_the_server_writes_a_level_the_server_reads(tmp_path,
     try:
         bus.publish(server.server_address[1])
         code = ("from coordinator import bus, limits\n"
-                "assert isinstance(bus.get(), bus.Remote), bus.get()\n"
+                "assert isinstance(bus.get().route(), bus.Remote), bus.get().route()\n"
                 "limits.track({}, 'soft', ['swap 9.0 GB'], [], True)\n")
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
         assert done.returncode == 0, done.stderr

@@ -959,18 +959,23 @@ def tail(path, offset: int) -> tuple[list[str], int]:
 def follow(interval: float = 1) -> None:
     path = WEB / "events.log"
     offset = path.stat().st_size if path.exists() else 0
+    down = False
     while True:
-        heartbeat.beat("web-follow")
-        lines, offset = tail(path, offset)
-        for line in lines:
-            print(line, flush=True)
-        if not running():
-            print(fmt(web="down", hint=RESTART), flush=True)
-            while not running():
-                heartbeat.beat("web-follow")
-                time.sleep(interval * 5)
-            print(fmt(web="up"), flush=True)
-        time.sleep(interval)
+        try:
+            heartbeat.beat("web-follow")
+            lines, offset = tail(path, offset)
+            for line in lines:
+                print(line, flush=True)
+            up = running() is not None
+        except (bus.Busy, OSError) as e:
+            # The bus unreachable past its client's own wait (a long restart): say so, back off, and keep following.
+            print(fmt(error=str(e)), flush=True)
+            time.sleep(interval * 5)
+            continue
+        if up == down:
+            down = not up
+            print(fmt(web="up") if up else fmt(web="down", hint=RESTART), flush=True)
+        time.sleep(interval * (5 if down else 1))
 
 
 def make_server(port: int, name: str | None) -> ThreadingHTTPServer:

@@ -145,6 +145,30 @@ def test_watcher_loops_beat(env, monkeypatch):
     assert all(heartbeat.alive(name) for name in ("watch-conv", "overwatch", "web-follow"))
 
 
+def test_watcher_loops_ride_out_an_unreachable_bus(env, monkeypatch, capsys):
+    # 05:02: a Watcher exited when the bus stayed busy through a server restart; now each prints the error and keeps on.
+    import urllib.error
+    from coordinator import bus, watch, web
+    failures = []
+
+    def flaky(*args):
+        if failures:
+            raise failures.pop(0)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch.time, "sleep", lambda s: None)
+    monkeypatch.setattr(watch, "roster_step", flaky)
+    monkeypatch.setattr(watch, "overwatch_step", flaky)
+    monkeypatch.setattr(watch, "resume", lambda effort: ({}, set()))
+    monkeypatch.setattr(Effort, "overwatch", classmethod(lambda cls: Effort("conv")))
+    monkeypatch.setattr(web, "tail", flaky)
+    for loop in (lambda: watch.run(Effort("conv"), 1), lambda: watch.run_overwatch(1), web.follow):
+        failures[:] = [bus.Busy("the bus is busy"), urllib.error.URLError(ConnectionResetError())]
+        with pytest.raises(KeyboardInterrupt):
+            loop()
+        assert capsys.readouterr().out.count("error=") == 2
+
+
 def ask():
     return {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": PAYLOAD["tool_input"]}
 
