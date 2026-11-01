@@ -40,7 +40,9 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 ## Code conventions
 
 - **Python:** stdlib only at runtime; pytest for tests.
+- **Use libraries:** never hand-code what a standard library does better.
 - **Design:** follow the `codebase-design` skill: deep modules, small interfaces.
+- **Tests as you go:** write a test with each change, and while working run only the tests you just wrote.
 - **Tests:** every Web Page behavior is tested in a real browser ([tests/chrome.py](tests/chrome.py)) against a real server loaded with realistic bus state, not only by string checks on rendered HTML.
 - **Isolation:** tests and sandboxes never touch `tmp/bus/`; the server refuses the live state folder unless started with `--live`.
 - **Commits:** commit each finished change as you go, without asking.
