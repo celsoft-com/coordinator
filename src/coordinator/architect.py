@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from coordinator import bus, ending, herdr
+from coordinator import bus, ending, herdr, mainlock
 from coordinator.agents import AgentError
 from coordinator.effort import ARCHITECT_AGENT, FINAL_STATES, ROOT, Effort
 
@@ -21,6 +21,8 @@ DESIGN = "DESIGN.md"
 
 # How long the Architect's turn may run on after it asks to end before its Session is ended anyway.
 TURN_SECONDS = 120
+# A save waits this long for a Landing holding main (mainlock), longer than a test run and under actions.TIMEOUT.
+SAVE_WAIT = 600
 RESTARTED = "The whole system was restarted; any meeting or review before it ended. Wait for Sean or your next Task."
 
 
@@ -75,13 +77,19 @@ def git(root: Path, *args: str) -> str:
 
 
 def save(message: str, root: Path = ROOT) -> dict:
-    """Commit the Design Document alone on the main checkout's branch; anything else staged or changed is left as it is."""
+    """Commit the Design Document alone on the main checkout's branch; anything else staged or changed is left as it is.
+
+    It waits for any Landing holding main (mainlock), so main never moves between a Landing's rebase and its fast-forward."""
     if git(root, "rev-parse", "--git-dir") != git(root, "rev-parse", "--git-common-dir"):
         raise SaveError("the Design Document is saved only from the main checkout")
     if not git(root, "status", "--porcelain", "--", DESIGN):
         raise SaveError(f"{DESIGN} has no changes to save")
-    git(root, "add", "--", DESIGN)
-    git(root, "commit", "-q", "-m", f"docs(design): {message}", "--only", "--", DESIGN)
+    try:
+        with mainlock.hold(root, "an architect save", SAVE_WAIT):
+            git(root, "add", "--", DESIGN)
+            git(root, "commit", "-q", "-m", f"docs(design): {message}", "--only", "--", DESIGN)
+    except mainlock.Busy as busy:
+        raise SaveError(f"{busy}; {DESIGN} is left unsaved, save it again once the Landing is done") from None
     sha = git(root, "rev-parse", "--short", "HEAD")
     Effort.architect().log("design-saved", commit=sha, message=message)
     # A save brings DESIGN.md up to date with everything landed so far, so it clears every open diagram debt.

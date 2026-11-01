@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, decisions, herdr, messages
+from coordinator import agents, architect, decisions, herdr, mainlock, messages
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -18,7 +18,21 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
+# An architect save holds main only for its commit, so a Landing waits briefly for it.
+LAND_WAIT = 30
+
+
 def land(worktree: str, since: str | None = None) -> dict:
+    """Land a worker's branch on main, holding main (mainlock) from the first check through the push, so nothing moves it meanwhile."""
+    branch = git(worktree, "branch", "--show-current")
+    try:
+        with mainlock.hold(ROOT, f"the Landing of {branch}", LAND_WAIT):
+            return landing(worktree, branch, since)
+    except mainlock.Busy as busy:
+        raise LandError(f"{busy}; land again once it is done") from None
+
+
+def landing(worktree: str, branch: str, since: str | None) -> dict:
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
     if git(worktree, "status", "--porcelain"):
@@ -28,14 +42,15 @@ def land(worktree: str, since: str | None = None) -> dict:
             raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again")
         raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}")
     main = git(ROOT, "branch", "--show-current")
-    branch = git(worktree, "branch", "--show-current")
     before = git(ROOT, "rev-parse", "HEAD")
     if since and not ancestor(since, before):
         raise LandError(f"{since} is not on {main}")
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
     if not ancestor(branch, before):
         if not ancestor(before, branch):
+            head = git(worktree, "rev-parse", "HEAD")
             rebase(worktree, main)
+            clear_leftovers(worktree, head, "HEAD")
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
         tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
         if tests.returncode != 0:
@@ -56,6 +71,20 @@ def rebase(worktree: str, onto: str) -> None:
     if conflicts:
         raise LandError(f"rebasing onto {onto} conflicts in {', '.join(conflicts)}; have the Maintainer rebase and resolve them")
     raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}")
+
+
+def clear_leftovers(checkout: str | Path, old: str, new: str) -> None:
+    """Remove ignored leftovers (__pycache__ and the like) of every directory old..new deleted outright, so the tests read the disk
+    as the commit has it; a directory that still holds a tracked file is never touched."""
+    gone = git(checkout, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).splitlines()
+    tracked = {str(parent) for name in git(checkout, "ls-tree", "-r", "--name-only", new).splitlines() for parent in Path(name).parents}
+    dirs = set()
+    for name in gone:
+        dead = [str(parent) for parent in Path(name).parents if str(parent) not in tracked]
+        if dead:
+            dirs.add(dead[-1])
+    if dirs:
+        git(checkout, "clean", "-fdXq", "--", *sorted(dirs))
 
 
 def ancestor(older: str, newer: str) -> bool:

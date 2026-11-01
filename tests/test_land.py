@@ -158,3 +158,63 @@ def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_wo
         system.land(str(live["wt"]))
     assert git(live["wt"], "status", "--porcelain") == "" and git(live["wt"], "rev-parse", "HEAD") == head
     assert ["run", "test"] not in live["mise"]
+
+
+def test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_under_it(live, capsys, monkeypatch):
+    from coordinator import architect, mainlock
+    main = live["main"]
+    git(main, "config", "user.email", "a@b")
+    git(main, "config", "user.name", "a")
+    monkeypatch.setattr(architect, "SAVE_WAIT", 0)
+    inner, refused = subprocess.run, []
+
+    def run(cmd, *a, **k):
+        if cmd[:3] == ["mise", "run", "test"]:
+            (main / "DESIGN.md").write_text("mid-landing edit")
+            with pytest.raises(architect.SaveError, match="main is held by the Landing of maint/demo-p1 since .*save it again") as e:
+                architect.save("mid-landing", main)
+            refused.append(str(e.value))
+            (main / "DESIGN.md").unlink()
+        return inner(cmd, *a, **k)
+
+    monkeypatch.setattr(system.subprocess, "run", run)
+    land(capsys)
+    assert refused and git(main, "log", "-1", "--format=%s") == "docs: a rule"
+    with mainlock.hold(main, "next", 0):
+        pass
+
+
+def test_land_waits_for_a_save_holding_main_then_refuses_naming_it(live, monkeypatch):
+    from coordinator import mainlock
+    monkeypatch.setattr(system, "LAND_WAIT", 0)
+    with mainlock.hold(live["main"], "an architect save", 0):
+        with pytest.raises(system.LandError, match="main is held by an architect save since .*land again once it is done"):
+            system.land(str(live["wt"]))
+    assert ["run", "test"] not in live["mise"]
+
+
+def test_land_clears_ignored_leftovers_of_directories_its_rebase_deleted_before_testing(live, capsys, monkeypatch):
+    main, wt = live["main"], live["wt"]
+    git(main, "config", "user.email", "a@b")
+    git(main, "config", "user.name", "a")
+    for name in ("old/jobs/a.py", "kept/b.py", "kept/gone.py", ".gitignore"):
+        (main / name).parent.mkdir(parents=True, exist_ok=True)
+        (main / name).write_text("__pycache__/\n" if name == ".gitignore" else "x")
+    git(main, "add", ".")
+    git(main, "commit", "-q", "-m", "add dirs")
+    git(wt, "rebase", "-q", "main")
+    for leftover in ("old/jobs/__pycache__/a.pyc", "kept/__pycache__/b.pyc"):
+        (wt / leftover).parent.mkdir(parents=True)
+        (wt / leftover).write_text("pyc")
+    git(main, "rm", "-q", "-r", "old", "kept/gone.py")
+    git(main, "commit", "-q", "-m", "drop old jobs")
+    inner, seen = subprocess.run, {}
+
+    def run(cmd, *a, **k):
+        if cmd[:3] == ["mise", "run", "test"]:
+            seen.update(old=(wt / "old").exists(), kept=(wt / "kept/__pycache__/b.pyc").exists())
+        return inner(cmd, *a, **k)
+
+    monkeypatch.setattr(system.subprocess, "run", run)
+    land(capsys)
+    assert seen == {"old": False, "kept": True}
