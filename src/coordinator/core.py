@@ -121,7 +121,9 @@ class System:
         name = self.bus.next_name(kind.name)
         token = secrets.token_urlsafe(32)
         version = self.bus.catalog_version()
-        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, render_catalog(self.catalog(), changed=False))
+        # Sean answers the agents he starts himself from his phone, so they always run with Remote Control.
+        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, render_catalog(self.catalog(), changed=False),
+                                     remote_control=parent == SEAN)
         workspace = parent_rec.get("workspace") or self.workspace
         self.bus.add_session(name, kind="agent", type=kind.name, parent=parent, task=task, cwd=cwd,
                              claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=None,
@@ -168,7 +170,8 @@ class System:
         name = self.bus.next_name("sean")
         token = secrets.token_urlsafe(32)
         version = self.bus.catalog_version()
-        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, None, catalog=render_catalog(self.catalog(), changed=False))
+        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, None, catalog=render_catalog(self.catalog(), changed=False),
+                                     remote_control=True)
         self.bus.add_session(name, kind="user", type=kind.name, parent=None, task=None, cwd=cwd, wired=True,
                              claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=pane,
                              catalog_seen=version)
@@ -225,8 +228,15 @@ class System:
                 sid = f"user-{cs[:8]}"
                 self.bus.add_session(sid, kind="user", parent=None, task=None, cwd=p.get("cwd"), claude_session=cs, wired=False, **fields)
                 seen.add(sid)
+        open_panes = {p["pane_id"] for p in panes}
         for s in self.bus.sessions():
-            if s["id"] in seen or s["ended"] or (s["herdr"] == "starting" and not self._old(s)):
+            if s["id"] in seen or s["ended"]:
+                continue
+            if s.get("kind") == "agent" and s.get("pane") in open_panes:
+                # Its tab is still open but Herdr sees no Claude in it yet, for example on a screen before Claude's prompt.
+                self.bus.update_session(s["id"], herdr="starting")
+                continue
+            if s["herdr"] == "starting" and not self._old(s):
                 continue
             self.bus.update_session(s["id"], herdr="gone", ended=now())
 

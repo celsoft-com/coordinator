@@ -195,3 +195,23 @@ def test_an_idle_session_with_mail_is_woken_once_and_a_dialog_is_skipped(system)
     system.send("b", "read", {})
     system.send("sean", "message", {"to": "b", "text": "again"})
     assert system.wake_step() == ["b"]
+
+
+def test_an_agent_whose_tab_is_open_but_shows_no_claude_is_never_gone(system):
+    system.bus.add_session("free-1", kind="agent", claude_session="c", herdr="starting", pane="w1:p5", started="2020-01-01T00:00:00+00:00")
+    system.sync([{"pane_id": "w1:p5", "agent": None}])
+    rec = system.bus.session("free-1")
+    assert rec["ended"] is None and rec["herdr"] == "starting"
+    system.sync([])
+    assert system.bus.session("free-1")["herdr"] == "gone"
+
+
+def test_agents_sean_starts_and_his_wired_sessions_get_remote_control(system, tmp_path):
+    system.bus.add_session("a", kind="agent", cwd=str(tmp_path))
+    mine = system.send("sean", "start", {"type": "free", "task": "x", "cwd": str(tmp_path)})["started"]
+    theirs = system.send("a", "start", {"type": "free", "task": "x"})["started"]
+    argv = lambda n: json.loads((system.state / "agents" / n / "launch.json").read_text())
+    assert argv(mine)[argv(mine).index("--remote-control") + 1] == mine
+    assert "--remote-control" not in argv(theirs)
+    launch = system.wire_here("free", "w1:p1", "w1", str(tmp_path))
+    assert launch.argv[launch.argv.index("--remote-control") + 1] == "sean-1"

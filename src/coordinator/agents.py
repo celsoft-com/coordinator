@@ -69,7 +69,8 @@ class Launch:
     claude_session: str
 
 
-def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, task: str | None, parent: str | None = None, catalog: str = "") -> Launch:
+def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, task: str | None, parent: str | None = None, catalog: str = "",
+            remote_control: bool = False) -> Launch:
     """Write the agent's settings, MCP config, and prompt, and build its claude command."""
     folder = state / "agents" / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -91,7 +92,7 @@ def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, t
     # Flags taking a list (MCP configs) or an optional value (Remote Control) come first, and a single-value flag comes
     # last, so the task is never read as one of their values.
     argv = ["claude", "--mcp-config", str(mcp), "--strict-mcp-config"]
-    if kind.remote_control:
+    if kind.remote_control or remote_control:
         argv += ["--remote-control", name]
     for flag, value in (("--model", kind.model), ("--permission-mode", kind.permission_mode), ("--effort", kind.effort),
                         ("--setting-sources", kind.setting_sources)):
@@ -100,6 +101,7 @@ def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, t
     argv += ["--settings", str(settings), "--append-system-prompt-file", str(prompt), "--session-id", claude_session, "--name", name]
     if task:
         argv.append(task)
+    (folder / "launch.json").write_text(json.dumps(argv, indent=1))
     return Launch(argv, folder, claude_session)
 
 
