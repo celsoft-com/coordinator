@@ -671,7 +671,7 @@ def cmd_land(args):
         changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
         if strays := harness.outside(changed):
             raise SystemExit(f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back")
-    result = system.land(member["cwd"])
+    result = system.land(member["cwd"], getattr(args, "since", None))
     for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
         if slug in plans.all_slugs():
             work = Effort.maintenance(slug)
@@ -1402,6 +1402,7 @@ def main():
 
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
+    s.add_argument("--since", help="finish a landing that crashed after its fast-forward: install, push, route, log, and retire everything after this commit")
 
     add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool the Overwatcher needs; exits 1 if any is missing")
 

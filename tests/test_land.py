@@ -1,0 +1,100 @@
+import argparse
+import json
+import subprocess
+
+import pytest
+
+from coordinator import agents, cli, herdr, identity, plans, system
+from coordinator.effort import Effort
+from conftest import inbox
+
+GIT = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+
+
+def git(cwd, *args):
+    return subprocess.run([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    """A main checkout with an origin, a worker's worktree with a Plan piece on it, and fakes for mise and Herdr, so land runs for real end to end."""
+    origin, main, wt = tmp_path / "origin.git", tmp_path / "main", tmp_path / "wt"
+    git(tmp_path, "init", "-q", "--bare", str(origin))
+    git(tmp_path, "init", "-q", "-b", "main", str(main))
+    (main / "a.txt").write_text("a")
+    git(main, "add", "a.txt")
+    git(main, "commit", "-q", "-m", "base")
+    git(main, "remote", "add", "origin", str(origin))
+    git(main, "push", "-q", "origin", "main")
+    git(main, "worktree", "add", "-q", "-b", "maint/demo-p1", str(wt))
+    (wt / "CLAUDE.md").write_text("new rule")
+    git(wt, "add", "CLAUDE.md")
+    git(wt, "commit", "-q", "-m", "docs: a rule\n\nPlan demo, piece p1")
+    for module in (system, cli):
+        monkeypatch.setattr(module, "ROOT", main)
+    monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
+    plans.create("demo", "t")
+
+    real = subprocess.run
+    mise = []
+
+    def run(cmd, *a, **k):
+        if cmd[0] != "mise":
+            return real(cmd, *a, **k)
+        mise.append(cmd[1:])
+        out = json.dumps({"installed": [], "errors": []}) + "\n" if "install" in cmd else ""
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(system.subprocess, "run", run)
+    panes = {"w9:p1"}
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: {"pane_id": pane} if pane in panes else None)
+    monkeypatch.setattr(agents, "end", lambda name, pane: panes.discard(pane))
+    monkeypatch.setattr(herdr, "call", lambda *args: real(["git", "-C", str(main), "worktree", "remove", "--force", str(wt)], check=True) and {})
+
+    identity.launch("coord-x", "coordinator", "x", "overwatch")
+    identity.launch("demo-p1", "maintenance", "maintenance:demo", "maintainer")
+    work = Effort.maintenance("demo")
+    work.enlist("demo-p1", pane_id="w9:p1", cwd=str(wt), role="maintenance", mode="worktree:maint/demo-p1", workspace="w9")
+    return {"main": main, "origin": origin, "wt": wt, "work": work, "mise": mise, "panes": panes, "base": git(main, "rev-parse", "HEAD")}
+
+
+def land(capsys, since=None):
+    capsys.readouterr()
+    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=since))
+    return json.loads(capsys.readouterr().out)
+
+
+def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
+    result = land(capsys)
+    main, work = live["main"], live["work"]
+    assert git(main, "log", "-1", "--format=%s") == "docs: a rule"
+    assert ["run", "test"] in live["mise"] and result["install"] == {"installed": [], "errors": []}
+    assert result["pushed"] == git(main, "rev-parse", "--short", "HEAD") == git(live["origin"], "rev-parse", "--short", "main")
+    assert result["changed"] == ["CLAUDE.md"] and "coord-x" in result["told"]
+    assert "CLAUDE.md" in inbox("coord-x")[-1]
+    assert any(e["event"] == "landed" and e.get("piece") == "p1" for e in work.journal(10))
+    assert result["retired"] == {"exited": True, "worktree": "removed", "branch": "deleted"}
+    assert "demo-p1" not in work.roster and not live["panes"]
+
+
+def test_land_finishes_one_that_crashed_after_its_fast_forward(live, capsys):
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    result = land(capsys, since=live["base"])
+    assert ["run", "test"] not in live["mise"]
+    assert result["commits"][0].endswith("docs: a rule") and "coord-x" in result["told"]
+    assert any(e.get("piece") == "p1" for e in live["work"].journal(10)) and result["retired"]["branch"] == "deleted"
+
+
+def test_land_closes_a_worker_whose_branch_is_already_on_main(live, capsys):
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    (live["main"] / "b.txt").write_text("b")
+    git(live["main"], "add", "b.txt")
+    git(live["main"], "commit", "-q", "-m", "later")
+    result = land(capsys)
+    assert result["commits"] == [] and "told" not in result and ["run", "test"] not in live["mise"]
+    assert result["retired"]["branch"] == "deleted" and "demo-p1" not in live["work"].roster
+
+
+def test_land_refuses_a_since_that_is_not_on_main(live):
+    with pytest.raises(system.LandError, match="is not on main"):
+        system.land(str(live["wt"]), git(live["wt"], "rev-parse", "HEAD"))

@@ -118,7 +118,7 @@ def test_an_audit_reuses_the_audit_checks_and_its_findings_are_kept_on_close(mac
 def test_landing_a_harness_agent_retires_it(mac, monkeypatch, capsys):  # noqa: F811
     cli.cmd_harness_start(argparse.Namespace(slug="x", task=["t"]))
     monkeypatch.setattr(system, "git", lambda cwd, *args: "main" if args[0] == "branch" else "harness/skills/x/SKILL.md")
-    monkeypatch.setattr(system, "land", lambda cwd: {"changed": [], "commits": []})
+    monkeypatch.setattr(system, "land", lambda cwd, since=None: {"changed": [], "commits": []})
     monkeypatch.setattr(agents, "end", lambda name, pane: mac["live"].discard(pane))
     capsys.readouterr()
     cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
@@ -181,7 +181,7 @@ def test_landing_refuses_a_harness_branch_that_strays_and_names_the_paths(dirs, 
     Effort.harness().enlist("harness-x", pane_id="w9:p1", cwd=str(wt), role="harness")
     monkeypatch.setattr(cli, "ROOT", repo)
     landed = []
-    monkeypatch.setattr(system, "land", lambda cwd: landed.append(cwd) or {"changed": [], "commits": []})
+    monkeypatch.setattr(system, "land", lambda cwd, since=None: landed.append(cwd) or {"changed": [], "commits": []})
     monkeypatch.setattr(cli, "retire", lambda effort, name: {"exited": True})
     cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
     assert landed == [str(wt)]

@@ -18,7 +18,7 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def land(worktree: str) -> dict:
+def land(worktree: str, since: str | None = None) -> dict:
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
     if git(worktree, "status", "--porcelain"):
@@ -27,17 +27,25 @@ def land(worktree: str) -> dict:
         raise LandError("live checkout has uncommitted changes")
     main = git(ROOT, "branch", "--show-current")
     branch = git(worktree, "branch", "--show-current")
-    subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
-    tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
-    if tests.returncode != 0:
-        raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
     before = git(ROOT, "rev-parse", "HEAD")
-    if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", before, branch]).returncode != 0:
-        raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
-    git(ROOT, "merge", "--ff-only", "-q", branch)
-    changed = git(ROOT, "diff", "--name-only", f"{before}..HEAD").splitlines()
-    return {"landed": branch, "into": main, "from": before, "commits": git(ROOT, "log", "--oneline", f"{before}..HEAD").splitlines(), "changed": changed,
-            "reload": reload_hints(changed), "install": run_install(ROOT), **push(ROOT, main)}
+    if since and not ancestor(since, before):
+        raise LandError(f"{since} is not on {main}")
+    # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
+    if not ancestor(branch, before):
+        subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
+        tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
+        if tests.returncode != 0:
+            raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
+        if not ancestor(before, branch):
+            raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
+        git(ROOT, "merge", "--ff-only", "-q", branch)
+    base = git(ROOT, "rev-parse", since) if since else before
+    return {"landed": branch, "into": main, "from": base, "commits": git(ROOT, "log", "--oneline", f"{base}..HEAD").splitlines(),
+            "changed": git(ROOT, "diff", "--name-only", f"{base}..HEAD").splitlines(), "install": run_install(ROOT), **push(ROOT, main)}
+
+
+def ancestor(older: str, newer: str) -> bool:
+    return subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", older, newer], capture_output=True).returncode == 0
 
 
 def run_install(root: Path) -> dict:
