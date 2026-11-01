@@ -38,6 +38,28 @@ Settled with Sean on 2026-11-01, after a weekend of running gave too little prog
 - **Fewer Sessions per change.** A small fix needs no Planner or Architect review: the Maintainer queues it directly. Diagram Debt is cleared by the Architect Queue in batches, never one Architect run per Landing.
 - **No turns that do nothing.** A Failure reminder, acknowledgement, or close that needs no reasoning is settled in code; an agent is woken only for something it must decide or do.
 
+## Roles as data, a rigid core (gap 18)
+
+Settled with Sean on 2026-11-01. Sean: "we do need the core to be rigid in how agents are managed and how they communicate, but who can talk to whom and who can start agents, etc. may be too strict and it's choking the flow", and "No built-in overwatch or maintainer or architect, etc. We can define them dynamically as we see fit. We just provide that information to agents so they know what's available to them and when to use them, similar to how MCP tells agents what tools are available." Many of 2026-11-01's Failures were walls between roles (the Maintainer could not reach the Architect, a lead could not message its released worker, the Overwatcher could not tell an unapproved Planner) or relays (every Landing through the Overwatcher), each a Maintenance change to open.
+
+**Behavior**
+
+- **Roles are defined, not built in.** Sean and the agents define roles as they see fit; the Overwatcher, Maintainer, Architect, and the rest become ordinary definitions that can change, merge, or go.
+- **Agents know what is available.** Every agent is told, at start, each role that exists, in one line of when to use it, the way MCP lists tools, and starts or messages what the work needs.
+- **The flow is open.** Any agent may message any agent; an agent whose role lets it start agents starts what it needs within the Slots and the Throttle; a lead that approved a worker lands it without a relay.
+- **The core stays rigid.** How agents are identified, started, ended, and talk is fixed and enforced in code.
+- **Sean holds the keys.** Only Sean saves a role definition that grants a capability.
+
+**Design**
+
+- **The rigid core.** Agent identity and its Lifecycle, the bus as the only channel, one writer to main, a Landing only from an approved and tested head, Slots and the Throttle, and Sean's Pause. The core knows no role names.
+- **Capabilities, not role names.** Every check in code asks whether the agent holds a capability: `start` (start agents), `approve` (approve a worker's head), `land` (land to main), `design` (edit and save the Design Document), `system` (act on any page and any agent), and the rest found as role-name checks are replaced. A check on a role name is a defect.
+- **One role definition.** A role is one committed file, `roles/<name>.md`, with its data at the top (a one-line `when`, model, Remote Control and its name pattern, capacity as its Slot, reapable or not, capabilities) and its role text below. The Agent Table and today's role files merge into it; the start hooks keep injecting the text.
+- **The catalog.** The start hooks give every agent one line per role (name, when, who may start it), short enough to cost little, through the same splitter as all start-hook text.
+- **Who saves a role.** Any agent may propose or save a role granting no capability, through the committer's `role-save` change; one that grants or widens a capability is saved only by Sean from the Roles view, refused otherwise in code.
+- **One built-in agent.** The Session Sean starts himself holds every capability and starts the rest; the code names it only as the root, never as the Overwatcher.
+- **Routing is recorded, not refused.** `send` reaches any agent in its Lifecycle; the bus still records, wakes, and expects replies, and Sean's Pause still refuses. A rule limiting who talks to whom is added only when the meter shows chatter costs real tokens.
+
 ## Layers and owners
 
 - **The web server** is the system's one long-running process: it holds the bus, serves the Web Page and the bus MCP endpoint, and runs every background job the system needs (the waker, the mirror of Herdr, status lines, the Throttle, the Reaper). Owner: the Maintainer.
@@ -326,6 +348,7 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 16. **Closed 2026-11-01: a Landing has one owner.** In order: the one fit-to-land judge, approval on the bus read by `land`, then the Landing record, run phase by phase by the committer and finished by the next server past its fast-forward, which retired `--since`.
 
 17. **Open: quality and cost first** (section above), ahead of every other gap and all other work, with new features frozen until steps 1 to 4 land. Safe order: (1) the `quality` band and the freeze in `work.startable`, so the rest is ordered by rule; (2) start-hook output through the one splitter, and workers to Sonnet in the Agent Table, both small and safe while agents run; (3) the page truth check and the "this is wrong" button, first of all real work since Sean cannot tell what is going on without a page he trusts; (4) the meter, built beside step 3 in the second Maintenance Slot, so every later step is measured before and after; (5) CLAUDE.md slimmed to an index, after the meter so its saving shows; (6) fewer Sessions per change and no turns that do nothing, each judged by the meter. Each step lands alone; none needs a restart of running agents beyond the usual Landing notice.
+18. **Open: roles as data, a rigid core** (section above), started now beside gap 17 by Sean's choice, its pieces in the same `quality` band; gap 17's page truth check stays the first piece started. Safe order: (1) open the flow: `send` to any agent in its Lifecycle, and a lead lands the worker it approved, with no relay, since both remove walls at once and touch no role data; (2) capabilities on the bus, granted from today's Agent Table rows, with checks still by role name, so nothing changes in behavior; (3) swap each role-name check for its capability check one area at a time (Guard, routing, Slots, Reaper, Landing approval, page kinds, Architect Queue), each landing alone; (4) the role definition file, merging the Agent Table and role files, read by every launch; (5) the catalog in the start hooks; (6) the Roles view and `role-save` refusing a capability grant from anyone but Sean, then agents may save roles; (7) the root replaces the built-in Overwatcher name. Steps 2 to 4 must land before 6, so no definition can grant what the code does not yet check.
 
 ## Not yet reviewed
 
