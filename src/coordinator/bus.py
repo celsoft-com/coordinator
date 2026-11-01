@@ -6,6 +6,7 @@ server running, a process takes the lock for each op itself, so there is only ev
 """
 import copy
 import fcntl
+import http.client
 import json
 import os
 import sys
@@ -38,6 +39,8 @@ LOCK_WAIT = 10
 # A client waits this long for the bus across a web server restart, asking again every LOCK_STEP seconds.
 RESTART_WAIT = 30
 LOCK_STEP = 1
+# How long a client waits for an op's reply; a server op waits its own timeout instead.
+TIMEOUT = 30
 
 
 class Refused(SystemExit):
@@ -50,6 +53,11 @@ class NoBus(Refused):
 
 class Busy(Refused):
     """The bus did not take the op: its lock stayed held, or its server refused the connection. Nothing ran, so asking again is safe."""
+
+
+class Unanswered(OSError):
+    """The op reached the server but its reply never came back (a timeout, or the connection cut mid-reply): it may have run,
+    so it is never asked again, which could apply it twice. An OSError, so every Watcher rides it out like any lost connection."""
 
 
 class ServerDown(Refused):
@@ -316,19 +324,23 @@ class Remote:
             headers["X-Coord-Session"] = session
         body = json.dumps({"op": name, "args": args}).encode()
         request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
-        timeout = SERVER_OPS[name][1] if name in SERVER_OPS else 30
+        timeout = SERVER_OPS[name][1] if name in SERVER_OPS else TIMEOUT
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 reply = json.loads(response.read())
         except urllib.error.HTTPError as e:
             reply = json.loads(e.read() or b"{}")
         except urllib.error.URLError as e:
+            # urllib raises this only while connecting and sending, before the server has the whole request, so nothing ran.
             if name in SERVER_OPS:
                 raise ServerDown(SERVER_DOWN)
             if isinstance(e.reason, ConnectionRefusedError):
                 # Nothing listens: the server is stopping or not serving yet, and the op never reached it.
                 raise Busy("the bus server refused the connection")
             raise
+        except (TimeoutError, ConnectionError, http.client.HTTPException, ValueError) as e:
+            # Waiting for or reading the reply: the server may have run the op.
+            raise Unanswered(f"no reply from the bus for {name} ({type(e).__name__}: {e}); it may have run, so it was not asked again") from None
         if "error" in reply:
             raise Refused(reply["error"])
         return reply["result"]
@@ -337,7 +349,8 @@ class Remote:
 class Client:
     """The bus for every process but the server. Each call goes to the server while one is published, else to the file
     under its lock, and rides out a server restart: while the old server stops and the new one takes the lock (holding it
-    for life) before it publishes its port, a call that could not run is asked again, routed afresh, until RESTART_WAIT."""
+    for life) before it publishes its port, a call that could not run is asked again, routed afresh, until RESTART_WAIT.
+    Only Busy is asked again, since only Busy means nothing ran; an op that may have run raises Unanswered, never asked twice."""
 
     def __init__(self, session: str | None = None, wait: float = RESTART_WAIT):
         self.session, self.wait = session, wait

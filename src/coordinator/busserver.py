@@ -3,9 +3,9 @@ import hashlib
 import json
 import threading
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 
-from coordinator import actions, architect, bus, registry, repair
+from coordinator import actions, architect, bus, registry, repair, serving
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -58,12 +58,13 @@ def tools_hash() -> str:
     return hashlib.sha256(json.dumps(listed(), sort_keys=True).encode()).hexdigest()[:16]
 
 
-class BusHandler(BaseHTTPRequestHandler):
+class BusHandler(serving.Handler):
     server_version = "coord-bus"
-    sys_version = ""
+    kind = "bus"
 
-    def log_message(self, *args) -> None:
-        pass
+    def caller(self) -> str:
+        # Asked only once a client has gone: the agent its token or Session names, else the system's own processes.
+        return (bus.get().call("identify", self.auth()) or {}).get("id") or "system"
 
     def reply(self, code: int, data: dict) -> None:
         body = json.dumps(data, ensure_ascii=False).encode()
@@ -90,8 +91,11 @@ class BusHandler(BaseHTTPRequestHandler):
         if data is None:
             return self.reply(400, {"error": "the request body must be JSON under 1 MB"})
         if self.path == "/bus":
+            self.doing = f"op {data.get('op', '')}"
             return self.handle_op(data)
         if self.path == "/mcp":
+            params = data.get("params") or {}
+            self.doing = f"mcp {data.get('method', '')}" + (f" {params.get('name', '')}" if data.get("method") == "tools/call" else "")
             return self.handle_mcp(data)
         self.reply(404, {"error": "not found"})
 
@@ -103,6 +107,7 @@ class BusHandler(BaseHTTPRequestHandler):
             self.send_header("Allow", "POST")
             self.send_header("Content-Length", "0")
             return self.end_headers()
+        self.doing = "mcp stream"
         self.stream()
 
     def stream(self) -> None:

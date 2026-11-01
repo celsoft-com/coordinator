@@ -12,10 +12,10 @@ import threading
 import time
 from html import escape
 from http.cookies import SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, serving, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -815,12 +815,13 @@ def quality_page(slug: str, key: str, review: dict, has_html: bool) -> str:
     return page(f"Quality: {key}", f'<p><a href="/">Back</a></p><h1>Quality review: {escape(key)}</h1><div class="dim">{escape(head)}</div>{link}{cards}')
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(serving.Handler):
     server_version = "coord"
-    sys_version = ""
+    kind = "web"
 
-    def log_message(self, *args) -> None:
-        pass
+    def caller(self) -> str:
+        # Every request reaches this server through tailscale serve on 127.0.0.1: a phone with a valid cookie is Sean's.
+        return "sean" if session_valid(self._token()) else "unpaired"
 
     def _send(self, code: int, body: str = "", headers: tuple = (), csp: str = PAGE_CSP, ctype: str = "text/html; charset=utf-8") -> None:
         data = body.encode()
