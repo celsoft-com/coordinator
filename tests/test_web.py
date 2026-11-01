@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import http.client
 import re
 import shutil
@@ -545,3 +546,13 @@ def test_stop_reads_the_servers_record_before_killing_the_server_that_holds_the_
 
     monkeypatch.setattr(web.os, "kill", kill)
     assert web.stop(1) == {"web": "stopped", "pid": 4242, "pane": "w9:p1"} and killed == [4242]
+
+
+def test_web_stop_is_a_clean_exit_that_logs_no_error(capsys):
+    # `web stop` sends SIGTERM; the server returns instead of dying by the signal, so its process exits 0 and mise prints no task error.
+    import signal as sig
+    server = web.make_server(0, None)
+    threading.Timer(0.3, os.kill, (os.getpid(), sig.SIGTERM)).start()
+    before = sig.getsignal(sig.SIGTERM)
+    web.serve_until_stopped(server)
+    assert "web=stopped" in capsys.readouterr().out and sig.getsignal(sig.SIGTERM) is before

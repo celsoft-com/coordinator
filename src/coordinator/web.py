@@ -989,4 +989,25 @@ def serve(port: int, local: bool = False) -> None:
     # Agent status lines are written in the background, so a page poll only ever reads them.
     threading.Thread(target=status.loop, daemon=True).start()
     print(fmt(web="serving", url=public_url(port)), flush=True)
-    server.serve_forever()
+    serve_until_stopped(server)
+
+
+class Stopped(Exception):
+    """SIGTERM, which `web stop` sends: a clean stop, not a crash."""
+
+
+def _stopped(signum, frame):
+    raise Stopped
+
+
+def serve_until_stopped(server: ThreadingHTTPServer) -> None:
+    """Serve until `web stop`'s SIGTERM, then return so the process exits 0: its pane and events.log then show no task
+    error beside the stop, which only a real crash (a nonzero exit) still prints."""
+    previous = signal.signal(signal.SIGTERM, _stopped)
+    try:
+        server.serve_forever()
+    except Stopped:
+        print(fmt(web="stopped"), flush=True)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        server.server_close()
