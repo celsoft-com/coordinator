@@ -8,6 +8,9 @@ class HerdrError(RuntimeError):
     pass
 
 
+NOT_IDLE = "agent_not_idle"
+
+
 def run(*args: str) -> str:
     proc = subprocess.run(["herdr", *args], capture_output=True, text=True)
     if proc.returncode != 0:
@@ -179,7 +182,13 @@ def prompt(target: str, text: str) -> dict:
 
 
 def read(target: str, lines: int) -> str:
-    return run("agent", "read", target, "--source", "recent-unwrapped", "--lines", str(lines))
+    """The agent's recent output, or its visible screen while Herdr refuses scrollback (a working or blocked agent)."""
+    try:
+        return run("agent", "read", target, "--source", "recent-unwrapped", "--lines", str(lines))
+    except HerdrError as e:
+        if NOT_IDLE not in str(e):
+            raise
+        return visible(target)
 
 
 def visible(target: str) -> str:

@@ -1,3 +1,5 @@
+import pytest
+
 from coordinator import herdr, system, watch
 
 PAGES = "/r/pages/.git"
@@ -99,3 +101,35 @@ def test_restore_renames_when_original_tab_is_gone(monkeypatch):
     calls = fake_herdr(monkeypatch, pane_count=2, fail_move_back=True)
     herdr.restore("w2B:p9", {"tab_id": "w2B:t2", "label": "cc/pages", "moved": True})
     assert ("tab", "rename", "w2B:t2", "cc/pages") in calls
+
+
+def test_a_read_of_a_working_agent_shows_its_visible_screen_and_never_errors(monkeypatch):
+    calls = []
+
+    def run(*args):
+        calls.append(args[-1] if "visible" in args else "recent")
+        if "recent-unwrapped" in args:
+            raise herdr.HerdrError("agent_not_idle, cannot read 200 lines while w2K:p1 is working")
+        return "the screen"
+
+    monkeypatch.setattr(herdr, "run", run)
+    assert herdr.read("w2K:p1", 200) == "the screen" and calls == ["recent", "visible"]
+
+
+def test_a_read_still_raises_any_other_herdr_error(monkeypatch):
+    def run(*args):
+        raise herdr.HerdrError("pane w9:p9 not found")
+
+    monkeypatch.setattr(herdr, "run", run)
+    with pytest.raises(herdr.HerdrError, match="not found"):
+        herdr.read("w9:p9", 80)
+
+
+def test_coord_screen_shows_the_visible_screen_and_state_whatever_the_state(monkeypatch, capsys):
+    import json
+    from coordinator import agents, cli
+    monkeypatch.setattr(agents, "status", lambda target: "working")
+    monkeypatch.setattr(herdr, "visible", lambda target: "⏺ Building the tool")
+    args = cli.parser().parse_args(["screen", "conv-api"])
+    args.fn(args)
+    assert json.loads(capsys.readouterr().out) == {"agent": "conv-api", "status": "working", "screen": "⏺ Building the tool"}
