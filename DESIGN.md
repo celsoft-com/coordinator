@@ -51,7 +51,7 @@ flowchart TB
       aqueue[Architect Queue]
       outbox[Outbox]
     end
-    committer[main committer, one at a time *(gap 13)*]
+    committer[main committer: main.change, one at a time under the main lock]
   end
   disk[(tmp/bus/state.json, History day files)]
 
@@ -81,6 +81,11 @@ flowchart TB
   arch -- architect_call_meeting: review becomes a meeting, Decision posted, Remote Control on --> bus
   arch -- plan_review: verdict on the Plan as it stands, kept with its digest --> bus
   plan & ow -- plan handoff, plan route: refused by the Plan gate unless the latest review accepts the Plan as it stands --> bus
+  mcp -- land: rebase, test, fast-forward, install; unowned DESIGN.md edits set aside first --> committer
+  arch -- architect_save: commit DESIGN.md alone and push --> committer
+  page -- Start meeting: unsaved DESIGN.md edits set aside as a diff --> committer
+  ow -- architect_orphans: set aside or commit an absent Architect's edits --> committer
+  committer -- the only writer to the live main checkout --> disk
   page -- Roles view save *(gap 12)* --> committer
   committer -- role changed: reread roles/role.md, routed by FILE_RULES *(gap 12)* --> bus
   ow -- restart server on server=down --> srvpane
@@ -110,11 +115,12 @@ flowchart LR
 | Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
-| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem (Landing names the same reasons); `instruct` and `architect_meet` (Overwatcher only) |
+| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem (Landing names the same reasons); `instruct`, `architect_meet`, and `architect_orphans` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting`, `plan_review` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue, Outbox |
+| Changes to main | server op `main.change` | a Landing, an `architect save`, or setting DESIGN.md edits aside, each in a process of its own holding the main lock, one at a time; a change waits for one already holding main up to its kind's wait, then is refused naming it |
 
 ## The Architect
 
@@ -217,7 +223,7 @@ Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the
 
 ## Roles
 
-Settled with Sean on 2026-11-01. Not built yet (gaps 12 and 13).
+Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-11-01); the rest is not (gap 12).
 
 **Behavior**
 
@@ -233,7 +239,8 @@ Settled with Sean on 2026-11-01. Not built yet (gaps 12 and 13).
 - **Briefs carry only the Task.** The opening message is the Task; a role sent as a brief, or a skill an agent must choose to load as its role (`coordinate`, `overwatch`), is a second way and goes away, folded into `roles/coordinator.md` and `roles/overwatch.md`.
 - **CLAUDE.md holds shared facts only.** What belongs to one role moves into its role file, so each agent reads what it is for first.
 - **A role change is a routed change.** Saving a role file publishes a `files` change; `routing.FILE_RULES` sends it to every running agent of that role, the same routing a Landing uses, never a second notifier.
-- **One committer for main.** Every change to the live main checkout (Landing's fast-forward, `architect save`, a role save from the Web Page) runs through one server op, one at a time, so two writers never race on main.
+- **One committer for main (built 2026-11-01).** Every change to the live main checkout (Landing's fast-forward, `architect save`, setting DESIGN.md edits aside, and later a role save from the Web Page) runs through one server op, `main.change`, one at a time, so two writers never race on main. Each change runs in a process of its own, so a web restart never stops one halfway, and only that process takes the main lock, which the kernel drops if it dies; with the server down nothing changes main.
+- **No absent Architect blocks a Landing.** DESIGN.md edits that no Architect owns (none in its Lifecycle or running) are set aside as a diff, logged on the Architect page, before a Landing; while an Architect runs they are its own and the Landing is refused naming them. The Overwatcher handles such edits by hand with `architect_orphans`.
 
 ## Gaps and safe order
 
@@ -248,8 +255,8 @@ Settled with Sean on 2026-11-01. Not built yet (gaps 12 and 13).
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
 11. **Closed 2026-11-01: no page shows done with Decisions open.** The report and decide ops share one check under the bus lock, abandon closes its Decisions, and `effort_check` finds pages from before the rule.
-12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test; then the hook injects it at start, resume, and compaction; then briefs and role skills stop carrying the role; then the Roles view saves through the one committer (gap 13 first) and publishes the change; CLAUDE.md slims last.
-13. **More than one writer to main.** Landing and `architect save` each change the live main checkout on their own, and a role save would be a third. Close with one committer op in the server that every change to main goes through, one at a time. Must land before the Roles view can save.
+12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test; then the hook injects it at start, resume, and compaction; then briefs and role skills stop carrying the role; then the Roles view saves through the one committer (built) and publishes the change; CLAUDE.md slims last.
+13. **Closed 2026-11-01: one writer to main.** Landing, `architect save`, and setting DESIGN.md edits aside all run as the server op `main.change`, one at a time under the main lock; the Roles view's save joins it as one more kind of change.
 
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
 15. **Every message to the Architect costs a run.** A receipt or thank-you starts a fresh Session. Close with filing (The Architect, Only a question starts a run). Order: `architect_ask` and filing land together in one piece, since filing alone would silence real questions; the briefs and skills that tell agents how to reach the Architect (roles/maintainer.md, roles/planner.md, the overwatch skill) name `architect_ask` in that same Landing; `architect_queue_drop` after, on its own.
