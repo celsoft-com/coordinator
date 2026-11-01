@@ -57,7 +57,7 @@ flowchart TB
 
   sean -- Remote Control --> ow & arch & coord & plan
   sean -- answers, Models, Pause --> page
-  ow & arch & coord & plan & maint & workers -- MCP tools only --> mcp
+  ow & arch & coord & plan & maint & workers -- MCP tools only; each call checked against its tool's schema, never coerced --> mcp
   mcp --> bus
   mcp -- action tools: landed coord CLI run as the caller, outside the bus lock --> bus
   mcp -- long call: land at once, others after 40 s, answer a run id r<N>; still-running notes with its step every few minutes, overdue Failure past 20 min, never killed; result later as a run message and Journal entry --> bus
@@ -67,8 +67,8 @@ flowchart TB
   throttle -- History fsync --> disk
   waker -- Wake-Up line at the prompt; urgent from a lead also into a working agent; Dialog read; usage limit read --> herdr
   waker -- usage limit on screen: hold the agent, one Failure to its lead, cleared when the screen clears; a repeated Failure counts on the open one --> bus
-  ow & maint & coord -- work_add, work_move, work_hold, work_close: the lead's Work Queue, piece text word for word --> bus
-  maint -- work_start: bus checks the item, then spawns its worker with the item text and notes as its Task --> bus
+  ow & maint & coord -- work_add, work_move, work_hold, work_close, work_note: the lead's Work Queue, piece text word for word; a note corrected by its number keeps what it said --> bus
+  maint -- work_start: bus checks the item and the worker's name against Herdr's rule, then spawns its worker with the item text and notes as its Task --> bus
   waker -- mirror of pane states --> bus
   reaper -- exit idle Session, Lifecycle reaped --> herdr
   quiet -- end Architect meeting quiet 10 min, Lifecycle stopped --> herdr
@@ -85,14 +85,14 @@ flowchart TB
   plan & ow -- plan handoff, plan route: refused by the Plan gate unless the latest review accepts the Plan as it stands --> bus
   mcp -- land: the one fit-to-land judge, shared with ready_check; rebase, test the branch's own code, fast-forward, install; unowned DESIGN.md edits set aside first; refusal kind worker, busy, system, or unknown; one result shape --> committer
   mcp -- land refused as worker: ready mark and its approval cleared --> bus
-  arch -- architect_save: commit DESIGN.md alone and push --> committer
+  arch -- architect_save: commit DESIGN.md alone and push; clears only the Diagram Debt its run covered --> committer
   page -- Start meeting: unsaved DESIGN.md edits set aside as a diff --> committer
   ow -- architect_orphans: set aside or commit an absent Architect's edits --> committer
   committer -- the only writer to the live main checkout --> disk
   page -- Roles view save --> committer
   committer -- role changed: reread roles/role.md, routed by FILE_RULES --> bus
   maint -- ready_approve: approve worker at its ready head; land takes head and commits from it --> bus
-  committer -- Landing record: one phase at a time, resumed at server start *(gap 16)* --> bus
+  committer -- Landing record l<N>: one phase at a time, checked to retired; at server start one past fast-forwarded is finished, one before it refused as system --> bus
   ow -- restart server on server=down --> srvpane
   srvpane --- server
   server -- planned web restart: listening socket handed to the new server, calls meanwhile wait in the kernel queue --> server
@@ -118,7 +118,7 @@ flowchart LR
 
 | For | Through | Capabilities |
 |---|---|---|
-| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `architect_ask` (the one way to ask the Architect a question), `inbox`, `ack`, `failures`, `failure.close` (one id, `ids` with ranges, or `agent` and `kind`), `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart |
+| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `architect_ask` (the one way to ask the Architect a question), `inbox`, `ack`, `failures`, `failure.close` (one id, `ids` with ranges, or `agent` and `kind`), `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart; every call is checked against its tool's schema and refused naming each wrong argument, and free text is always one string |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem by the same judge as Landing's first phase; `instruct`, `architect_meet`, `architect_orphans`, and `architect_queue_drop` (Overwatcher only) |
@@ -148,7 +148,7 @@ Settled with Sean on 2026-11-01.
 - **The silence timeout is in code.** A server job ends an Architect meeting left waiting on Sean past a set quiet time (default 10 minutes), shorter than the Reaper's hour.
 - **Fresh every time.** Every Architect start is a new Session briefed from the Design Document; no Architect Session is ever resumed, not after the Reaper, a stop, a crash, or a restart. Restarts and Rotation never resume one, and `coord architect start <task>` only queues its Task on the Architect Queue, refusing a start with no Task.
 - **Three ways to Sean, all one path.** Only Sean's Start meeting button, the Overwatcher's `architect_meet` when Sean asks for the Architect (the button's own code), and the Architect's `architect_call_meeting` open an Architect to Sean; every other start is a queue run without Remote Control.
-- **Diagram debt (Plan bus-diagram).** A landed bus change (bus state, ops, routing, MCP tools, or server jobs) is recorded on the bus as debt naming its commits, Architect Queue work never messaged to a meeting, shown on the Architect page until `architect save` or a confirmed no-change clears it. Which files count as the bus is one entry in `routing.FILE_RULES`, the same table Landing already routes by, never a second list. Not-built marks at Plan approval are optional; the update after Landing is required.
+- **Diagram debt (Plan bus-diagram).** A landed bus change (bus state, ops, routing, MCP tools, or server jobs) is recorded on the bus as debt naming its commits, Architect Queue work never messaged to a meeting, shown on the Architect page until `architect save` or a confirmed no-change clears it. Which files count as the bus is one entry in `routing.FILE_RULES`, the same table Landing already routes by, never a second list. Not-built marks at Plan approval are optional; the update after Landing is required. `architect save` clears only the debt its run covered (a debt run's own, else debt recorded before the run began); debt landed mid-run stays open for a run of its own (built 2026-11-01).
 - **One queue of Architect work.** Plan reviews and diagram debt are both Architect work waiting on the bus; when no meeting holds the Slot, the same mechanism starts one fresh Architect for whatever waits. Debt never waits for Sean to hold a meeting.
 - **Meetings (Plan architect-meetings, accepted 2026-11-01).** Sean starts one with a button on the Architect page; if a review holds the Slot, the button offers to interrupt it and the review goes back in the queue. An interrupted review saves or discards its DESIGN.md edits before it ends, and a meeting starts only on a clean DESIGN.md, since an unsaved edit blocks every Landing.
 - **A review can become a meeting.** Mid-review, the Architect asks for a meeting through a bus MCP tool naming the architecture issue; the system types `/remote-control architect` into its pane (Session control, the existing path) and posts the issue as a Decision with a push to Sean. Same Session and Slot, so still one Architect. If Sean does not join within the quiet time, the review finishes or ends and the Decision stays open.
@@ -196,6 +196,7 @@ Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which
 - **The queue closes itself.** `plan route` adds each system piece and Landing marks the landed worker's item landed; no one updates it by hand.
 - **Every item ends on record (built 2026-11-01).** An item is queued, held with a reason, running with its worker, landed, or closed with why; work that ends without a land is closed by `work_close`, or by `retire`, which refuses a worker still running an item unless given why and closes the item with it, so no item is left running for a worker that is gone.
 - **A failed start leaves nothing behind (built 2026-11-01).** A `work_start` whose spawn fails leaves the item queued with a `start failed:` note.
+- **A note is corrected, never lost (built 2026-11-01).** `work_note` with `replaces` corrects a note by its number and keeps what it said, so a Task never carries a wrong note and the record keeps both.
 - **Urgent reaches a working agent.** Only an agent's lead, its lead's lead, the Overwatcher, or Sean may mark a send urgent; the waker types that Wake-Up into a working agent too, never into a Dialog, and allows longer before it counts as missed.
 
 ## Agent starts (Plan bus-repair, pieces launchtask and failed-start)
@@ -204,6 +205,7 @@ Built 2026-11-01, after fresh workers asked for a Task that had not yet arrived,
 
 - **A start waits for its pane.** Herdr starts an agent only at a shell prompt, so every start waits for its new pane's prompt (a fresh worktree's shell first builds its environment) before starting Claude.
 - **A failed start settles itself.** A start that fails after setup moves the agent to `failed` with the reason, raises a `start` Failure to its lead, and undoes its setup (worktree and branch removed when they hold nothing of their own, else its bare pane closed), so its Slot is free and a retry needs no retire.
+- **A name is checked before anything is made (built 2026-11-01).** Every start checks the agent's name against Herdr's rule (`effort.check_name`) before setup, since Herdr refuses a bad name only once the pane exists; `work_start` fits a long default name to Herdr's 32 characters.
 - **One line back.** The failing call answers with that reason in one line, which the MCP tools return as is, so the caller never reads a traceback to learn why.
 
 ## Long tool calls (Plan bus-repair, piece land-async)
@@ -262,17 +264,17 @@ Settled with Sean on 2026-11-01. All built 2026-11-01 (gaps 12 and 13 closed).
 
 ## Landing
 
-Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); refusal kinds, one result shape, the one judge, and approval on the bus built 2026-11-01; the Landing record not built (gap 16).
+Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); refusal kinds, one result shape, the one judge, approval on the bus, and the Landing record all built 2026-11-01 (gap 16 closed).
 
 - **One judge of fit to land (built 2026-11-01).** One check, `candidate.check`, decides whether a worker's branch may land (a linked worktree, clean, on its branch, not mid-operation, has commits, on top of main, role rules such as the Harness Agent's allowed paths); `ready_check` holds every rule and Landing's first phase all but the last two, since it rebases, so no rule lives in the CLI or in two places.
 - **Approval is bus state (built 2026-11-01).** The worker's lead approves it at a head with the repair tool `ready_approve` (op `agent.approve`), refused unless the bus already marks the worker ready at that same head; the approval records the head and its commits past main inside the ready mark. Only the lead approves (the Maintainer for a Maintenance Agent, the Overwatcher for a Harness Agent), never the worker.
 - **Approval lasts only as long as the ready mark (built 2026-11-01).** It lives inside the mark, so anything that clears the mark (`ready_clear`, a land refused for the worker's own fault) clears the approval with it, and a moved worktree can never land on an old approval.
 - **Land reads the approval (built 2026-11-01).** `land(worker)` takes its head and commits from the bus approval and is refused as `system` without one; a head given by the caller must equal it, and a branch moved past it is refused as `worker`. The rebase map pairs the recorded commits, never a list pasted in chat.
 - **The Overwatcher still lands.** It decides when and in what order workers land and checks the live system first (the stop gate keeps a restart off a running Landing); it never relays a head.
-- **One Landing record.** Each Landing is one record on the bus (`landings`, id `l<N>`: worker, approved head, phase, result), owned by the committer, which runs every phase in its own process: `checked`, `rebased`, `tested`, `fast-forwarded`, `installed`, `pushed`, `told`, `retired`. Each phase is idempotent and recorded before the next starts.
+- **One Landing record (built 2026-11-01).** Each Landing is one record on the bus (`landings`, id `l<N>`: worker, approved head, phase, result), owned by the committer, which runs every phase in its own process: `checked`, `rebased`, `tested`, `fast-forwarded`, `installed`, `pushed`, `told`, `retired`. Each phase is idempotent and recorded before the next starts.
 - **Main is held only while main changes.** The main lock is held from `checked` through `pushed`; telling and retiring run after it, in the same process, under the same record.
 - **"Main is clean" is the first phase's.** Inside the hold, `checked` sets aside DESIGN.md edits no Architect owns (the same set-aside as everywhere) or refuses edits an Architect owns, so the check and the act are one hold.
-- **A restart finishes what it can.** A server that starts finds an unfinished Landing: one past `fast-forwarded` is finished from its phase (told, Work Queue item landed, worker retired, Journal), since main already moved; one before it whose process is gone ended with main untouched and is refused as `system`. `--since` goes away.
+- **A restart finishes what it can.** A server that starts finds an unfinished Landing: one past `fast-forwarded` is finished from its phase (told, Work Queue item landed, worker retired, Journal), since main already moved; one before it whose process is gone ended with main untouched and is refused as `system`. `--since` is gone. A second Landing for a worker is refused while one is unfinished, and a caller whose reply was lost waits on the record.
 - **A refusal says whose fault (built 2026-11-01).** Every refusal carries a kind: `worker` (worktree, conflicts, tests, head moved) clears the ready mark and its approval; `busy` (main held by another change), `system` (the live system or anything outside the branch), and `unknown` (a reply lost on the way back) keep them so a retry needs nothing from the worker. The kind leads the refusal's text as `[<kind>]`, so it crosses the committer, the bus, the CLI, and the run message unchanged (`system.LandError`).
 - **One result shape (built 2026-11-01).** A Landing's result always carries the approved head, the landed head, main's head it went onto, and every commit as old and new hash with its subject (old equals new when nothing moved; new is none for a commit main already had), so callers match one way.
 - **The run is the caller's view.** The `land` tool still answers with a run; the run's step is the Landing's phase and its result the Landing's result, never a second record of progress.
@@ -295,7 +297,7 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
 15. **Closed 2026-11-01: only a question starts an Architect run.** `architect_ask` and filing landed together, with the briefs and the overwatch skill naming `architect_ask`; `architect_queue_drop` landed after, on its own.
-16. **A Landing has no single owner.** Its bookkeeping runs after the main lock in another process, so a web restart mid-land can land main and tell, retire, and log nothing; Close with Landing. Order: one fit-to-land judge first (no state change, built 2026-11-01); then approval on the bus, with `land` reading it and the role files changed in the same landing (built 2026-11-01); then the Landing record with its phases and resume, which retires `--since`, the one step left. Refusal kinds and one result shape landed early on their own (2026-11-01).
+16. **Closed 2026-11-01: a Landing has one owner.** In order: the one fit-to-land judge, approval on the bus read by `land`, then the Landing record, run phase by phase by the committer and finished by the next server past its fast-forward, which retired `--since`.
 
 ## Not yet reviewed
 
