@@ -1043,6 +1043,11 @@ def cmd_shutdown(args):
     out(restart.shutdown())
 
 
+def cmd_restart_overwatcher(args):
+    from coordinator import restart
+    out(restart.overwatcher_later())
+
+
 def cmd_start(args):
     # The whole system up: the web server (the bus), then every agent marked at shutdown or left running by a reboot.
     from coordinator import restart
@@ -1323,6 +1328,7 @@ def main():
     add("shutdown", cmd_shutdown, "shut the whole system down: mark every running agent to come back, end its Session, stop the web server")
     s = add("start", cmd_start, "start the whole system: the web server and bus, then every agent back at work, resuming its Session")
     s.add_argument("--port", type=int, default=web.PORT)
+    add("restart-overwatcher", cmd_restart_overwatcher, "Overwatcher: once this turn ends, exit and resume its own Session in its own pane, picking up .mcp.json and its bus tools")
     s = add("failures", cmd_failures, "open Failures on the bus: what went wrong with an agent, or an overdue reply; --all for closed ones too")
     s.add_argument("--all", action="store_true")
     s = add("failure-close", cmd_failure_close, "close a Failure sent to you, saying what you did about it")

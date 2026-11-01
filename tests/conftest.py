@@ -51,6 +51,8 @@ bus.Remote.__init__ = _no_live_server
 def private_maintenance(tmp_path, monkeypatch):
     # Maintenance Efforts are created on demand, so no test may write them into the checkout's tmp/.
     monkeypatch.setattr(effort_mod, "MAINTENANCE", tmp_path / "maintenance")
+    # Effort folders too: a test that created an Effort without the dirs fixture once wrote tmp/efforts/conv into the live main checkout.
+    monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(effort_mod, "OVERWATCH", tmp_path / "overwatch")
     monkeypatch.setattr(effort_mod, "HARNESS", tmp_path / "harness")
     monkeypatch.setattr(effort_mod, "ARCHITECT", tmp_path / "architect")

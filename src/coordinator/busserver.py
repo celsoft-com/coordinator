@@ -5,7 +5,7 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from coordinator import architect, bus, repair
+from coordinator import actions, architect, bus, repair
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -36,8 +36,9 @@ TOOLS = {
                       {"type": "object", "properties": {"id": {"type": "string"}, "note": {"type": "string"}}, "required": ["note"], "additionalProperties": False}),
     "pause.show": ("Whether the whole system is paused, and every Effort Sean has paused or stopped.", NO_ARGS),
 }
-# MCP tools that drive Herdr or git, run here outside the bus lock as the agent the token names: name -> (description, schema, function).
-LOCAL = {**repair.TOOLS, **architect.TOOLS}
+# MCP tools that drive Herdr or git, or run one coord command (every other agent action, actions.py), here outside the bus lock as
+# the agent the token names: name -> (description, schema, function taking the caller, with its token, first).
+LOCAL = {**repair.TOOLS, **architect.TOOLS, **actions.TOOLS}
 # An open stream rechecks the served tool list this often, writing a keepalive when nothing changed, so a gone client ends its thread.
 KEEPALIVE = 15
 # Claude Code retries a dropped stream twice, this far apart, so a server restart up to a bus client's own wait still reaches it.
@@ -162,7 +163,8 @@ class BusHandler(BaseHTTPRequestHandler):
             return {"content": [{"type": "text", "text": f"no tool {name}"}], "isError": True}
         try:
             if name in LOCAL:
-                value = LOCAL[name][2](bus.get().call("identify", (token, None)), **arguments)
+                caller = bus.get().call("identify", (token, None))
+                value = LOCAL[name][2](caller and {**caller, "token": token}, **arguments)
             else:
                 value = bus.get().call(name, (token, None), **arguments)
         except SystemExit as e:

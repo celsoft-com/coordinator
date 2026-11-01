@@ -1,0 +1,125 @@
+import json
+import subprocess
+
+import pytest
+
+from conftest import register
+from coordinator import actions, bus, busserver
+from coordinator.effort import Effort
+
+from test_core import dirs  # noqa: F401
+from test_identity import mcp, served  # noqa: F401
+
+
+def caller(role, effort="", id=None):
+    return {"id": id or role, "role": role, "effort": effort}
+
+
+def lookup(agents):
+    return lambda agent_id: agents.get(agent_id)
+
+
+def test_every_action_is_listed_with_a_schema_the_bus_server_offers():
+    listed = busserver.tools()
+    for name, (description, schema) in actions.tools().items():
+        assert listed[name] == (description, schema)
+        assert set(schema.get("required", [])) <= set(schema["properties"]), name
+    # Every action Sean's briefs name has a tool.
+    assert {"plan_ask", "plan_handoff", "plan_answer", "plan_tell", "report_set", "report_show", "hold", "decide", "note", "resolve", "doing",
+            "spawn", "tell", "brief", "choose", "approve", "land", "restart_overwatcher"} <= set(listed)
+
+
+@pytest.mark.parametrize("name,role", [("land", "maintainer"), ("land", "coordinator"), ("tell", "maintenance"), ("hold", "planner"),
+                                       ("plan_handoff", "coordinator"), ("plan_answer", "planner"), ("restart_overwatcher", "maintainer")])
+def test_a_role_may_not_run_a_tool_that_is_not_for_it(name, role):
+    with pytest.raises(bus.Refused, match=f"not for a {role}"):
+        actions.command(name, caller(role, "plan:x" if role == "planner" else ""), {"agent": "a", "text": "t", "qid": "q1"}, lookup({}))
+
+
+def test_each_role_acts_on_its_own_effort_and_the_maintainer_names_its_maintenance_effort():
+    words, env = actions.command("hold", caller("coordinator", "conv", "coord-conv"), {"reason": "waiting on p2"}, lookup({}))
+    assert words == ["--effort", "conv", "hold", "waiting on p2"] and env["COORD_EFFORT"] == "conv"
+    with pytest.raises(bus.Refused, match="only on its own Effort"):
+        actions.command("hold", caller("coordinator", "conv"), {"effort": "other", "clear": True}, lookup({}))
+    assert actions.command("hold", caller("maintainer"), {"effort": "bus-repair", "clear": True}, lookup({}))[0] == ["--effort", "maintenance:bus-repair", "hold", "--clear"]
+    with pytest.raises(bus.Refused, match="names the Maintenance Effort"):
+        actions.command("hold", caller("maintainer"), {"clear": True}, lookup({}))
+    assert actions.command("report_show", caller("harness", "harness:"), {}, lookup({}))[0] == ["--effort", "harness:", "report", "show"]
+    assert actions.command("report_show", caller("overwatch"), {}, lookup({}))[0] == ["report", "show"]
+
+
+def test_arguments_become_the_cli_words_the_command_takes():
+    words, _ = actions.command("report_set", caller("maintainer"), {
+        "effort": "web", "state": "working", "summary": "Building p2", "short": "p2", "links": [["PR", "https://x/1"]], "drop": ["old"]}, lookup({}))
+    assert words == ["--effort", "maintenance:web", "report", "set", "--state", "working", "--summary", "Building p2", "--short", "p2",
+                     "--link", "PR", "https://x/1", "--drop", "old"]
+    words, _ = actions.command("decide", caller("coordinator", "conv"), {"about": "a", "context": "c", "choices": ["Yes", "No"]}, lookup({}))
+    assert words[-4:] == ["--choice", "Yes", "--choice", "No"]
+    with pytest.raises(TypeError, match="missing: summary"):
+        actions.command("report_set", caller("coordinator", "conv"), {"state": "done"}, lookup({}))
+    with pytest.raises(TypeError, match="unknown arguments: color"):
+        actions.command("hold", caller("coordinator", "conv"), {"color": "red"}, lookup({}))
+
+
+def test_a_lead_drives_only_the_agents_it_leads_and_the_overwatcher_any():
+    agents = {"conv-api": {"lead": "coord-conv", "effort": "conv"}, "conv-sec": {"lead": "conv-api", "effort": "conv"},
+              "web-api": {"lead": "coord-web", "effort": "web"}}
+    me = caller("coordinator", "conv", "coord-conv")
+    assert actions.command("tell", me, {"agent": "conv-api", "text": "rebase", "expect": 10}, lookup(agents))[0] == [
+        "--effort", "conv", "tell", "conv-api", "rebase", "--expect", "10"]
+    # A Review Agent's lead is the agent it reviews for, but it is still on the Coordinator's Roster.
+    assert actions.command("choose", me, {"agent": "conv-sec", "option": "1"}, lookup(agents))[0][-3:] == ["choose", "conv-sec", "1"]
+    with pytest.raises(bus.Refused, match="not an agent you lead"):
+        actions.command("approve", me, {"agent": "web-api"}, lookup(agents))
+    with pytest.raises(bus.Refused, match="no agent ghost"):
+        actions.command("brief", me, {"agent": "ghost"}, lookup(agents))
+    assert actions.command("approve", caller("overwatch"), {"agent": "web-api"}, lookup(agents))[0] == ["approve", "web-api"]
+    workers = {"bus-repair-p4": {"lead": "maintainer", "effort": "maintenance:bus-repair"}}
+    assert actions.command("brief", caller("maintainer"), {"effort": "bus-repair", "agent": "bus-repair-p4"}, lookup(workers))[0] == [
+        "--effort", "maintenance:bus-repair", "brief", "bus-repair-p4"]
+
+
+def test_a_planner_acts_only_on_its_own_plan_and_the_overwatcher_names_one():
+    me = caller("planner", "plan:reaper", "planner-reaper")
+    words, env = actions.command("plan_ask", me, {"text": "how do slots work?"}, lookup({}))
+    assert words == ["plan", "ask", "reaper", "how do slots work?"] and env["COORD_PLAN"] == "reaper"
+    assert actions.command("plan_handoff", me, {}, lookup({}))[0] == ["plan", "handoff", "reaper"]
+    with pytest.raises(bus.Refused, match="only on its own Plan"):
+        actions.command("plan_check", me, {"slug": "other"}, lookup({}))
+    assert actions.command("plan_answer", caller("overwatch"), {"slug": "reaper", "qid": "q2", "text": "two"}, lookup({}))[0] == [
+        "plan", "answer", "reaper", "q2", "two"]
+    with pytest.raises(TypeError, match="missing: slug"):
+        actions.command("plan_tell", caller("overwatch"), {"text": "landed"}, lookup({}))
+
+
+def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort():
+    tokens = register(("coord-conv", "coordinator", "conv", "overwatch", "w2:p1"))
+    seen = {}
+
+    def runner(words, env):
+        seen.update(words=words, env=env)
+        return subprocess.CompletedProcess(words, 0, '{"held":"conv"}\n', "")
+
+    out = actions.run("hold", {"reason": "bus first"}, tokens["coord-conv"], bus.get().call, runner)
+    assert out == '{"held":"conv"}' and seen["words"] == ["--effort", "conv", "hold", "bus first"]
+    assert seen["env"]["COORD_AGENT_TOKEN"] == tokens["coord-conv"] and seen["env"]["HERDR_PANE_ID"] == "w2:p1" and seen["env"]["COORD_AGENT_ID"] == "coord-conv"
+    failed = lambda words, env: subprocess.CompletedProcess(words, 1, "", "no Effort named conv\n")  # noqa: E731
+    with pytest.raises(bus.Refused, match="no Effort named conv"):
+        actions.run("hold", {"clear": True}, tokens["coord-conv"], bus.get().call, failed)
+    with pytest.raises(bus.Refused, match="carries its agent's token"):
+        actions.run("hold", {"clear": True}, None, bus.get().call, runner)
+
+
+def test_a_coordinator_holds_its_effort_through_the_bus_mcp_tool(served, dirs):  # noqa: F811
+    Effort.create("conv", "default")
+    tokens = register(("coord-conv", "coordinator", "conv", "overwatch"))
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hold", "arguments": {"reason": "bus first: p4"}}}
+    code, reply = mcp(served, call, tokens["coord-conv"])
+    assert code == 200 and not reply["result"]["isError"], reply
+    assert Effort("conv").settings["hold"]["reason"] == "bus first: p4"
+    call["params"] = {"name": "land", "arguments": {"agent": "x"}}
+    result = mcp(served, call, tokens["coord-conv"])[1]["result"]
+    assert result["isError"] and "not for a coordinator" in result["content"][0]["text"]
+    listed = [t["name"] for t in mcp(served, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})[1]["result"]["tools"]]
+    assert "plan_handoff" in listed and "inbox" in listed
+    assert json.loads(json.dumps(listed))

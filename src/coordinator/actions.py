@@ -1,0 +1,278 @@
+"""Every agent action as a bus MCP tool, so an agent never needs the `coord` CLI.
+
+Each tool runs one `coord` command as the agent that called it: the bus server checks the caller's role and scope,
+then runs the landed CLI from the main checkout with the caller's own token, pane, and Effort, so every check the CLI
+and the bus already make (routing, leads, slots, Holds) applies unchanged. A tool is one row in ACTIONS.
+"""
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from functools import partial
+
+from coordinator import bus
+from coordinator.bus import MAIN, Refused
+from coordinator.effort import HARNESS_TOKEN
+
+TIMEOUT = 900
+EFFORT_ROLES = ("coordinator", "maintainer", "harness", "overwatch")
+LEAD_ROLES = ("coordinator", "maintainer", "overwatch")
+EVERYONE = ("coordinator", "maintainer", "harness", "overwatch", "planner", "maintenance", "dev", "review", "quality")
+SCOPE_HELP = ("Whose Effort: the Maintainer names its Maintenance Effort's slug; the Overwatcher may name any Effort token "
+              "(a slug, maintenance:<slug>, or harness:); everyone else always acts on their own")
+
+
+@dataclass(frozen=True)
+class Param:
+    name: str
+    type: str = "string"
+    flag: str | None = None  # None: positional
+    required: bool = False
+    help: str = ""
+
+
+@dataclass(frozen=True)
+class Action:
+    command: tuple[str, ...]
+    roles: tuple[str, ...]
+    help: str
+    params: tuple[Param, ...] = ()
+    # effort: acts on the caller's Effort (scope); lead: also on one agent, named by `target`, the caller must lead;
+    # plan: a Planner acts on its own Plan, the Overwatcher names one.
+    scope: str | None = None
+    target: str = "agent"
+
+
+def P(name, help="", **kw) -> Param:
+    return Param(name, help=help, **kw)
+
+
+AGENT = P("agent", "the agent's ID", required=True)
+TEXT = P("text", required=True)
+PLAN = P("slug", "Overwatcher: the Plan's slug (a Planner always acts on its own)")
+
+ACTIONS: dict[str, Action] = {
+    # The Effort's own state on the Web Page.
+    "report_set": Action(("report", "set"), EFFORT_ROLES, "Record the Effort's Status Report (state, summary, short chip text, results); results carry over unless replaced or dropped.", (
+        P("state", "working, blocked, done, or abandoned", flag="--state", required=True), P("summary", flag="--summary", required=True),
+        P("short", "a few words for the chip", flag="--short"), P("links", "results with a link, each [label, url]", type="pairs", flag="--link"),
+        P("facts", "results without a link, each [label, value]", type="pairs", flag="--fact"), P("drop", "carried-over results to remove, by label", type="list", flag="--drop")), "effort"),
+    "report_show": Action(("report", "show"), EFFORT_ROLES, "The Effort's latest Status Report, or the last N.", (P("history", type="integer", flag="--history"),), "effort"),
+    "hold": Action(("hold",), EFFORT_ROLES, "Hold the Effort for a named reason to wait, or clear its Hold.", (P("reason"), P("clear", type="boolean", flag="--clear")), "effort"),
+    "decide": Action(("decide",), EFFORT_ROLES, "Post a Decision for Sean to the Web Page; returns its id q<N>.", (
+        P("about", "plain words: what is being worked on", flag="--about", required=True), P("context", "what this is and what each choice does", flag="--context", required=True),
+        P("choices", type="list", flag="--choice"), P("agent", "the agent it is about, which gets the answer", flag="--agent"),
+        P("repo", flag="--repo"), P("change", "for a PR, merge, or push: what it contains and where it goes", flag="--change")), "effort"),
+    "note": Action(("note",), EFFORT_ROLES, "Reply to Sean on a Decision's web thread.", (P("id", "q<N>", required=True), TEXT), "effort"),
+    "resolve": Action(("resolve",), EFFORT_ROLES, "Close a Decision with Sean's answer; delivers it to its agent when on the Roster.", (
+        P("id", "q<N>", required=True), P("answer", flag="--answer"), P("agreed", type="boolean", flag="--agreed")), "effort"),
+    "pending": Action(("pending",), EFFORT_ROLES, "The Effort's Decisions waiting on Sean.", (), "effort"),
+    "log": Action(("log",), EFFORT_ROLES, "Append a note to the Effort's Journal.", (P("event", required=True), TEXT), "effort"),
+    "journal": Action(("journal",), EFFORT_ROLES, "Recent Journal entries.", (P("limit", type="integer", flag="--limit"),), "effort"),
+    "link": Action(("link",), EFFORT_ROLES + ("planner",), "The Web Page link to the Effort's card, or to a Plan.", (P("plan", flag="--plan"),), "effort"),
+    "follow_up_log": Action(("issue", "log"), EFFORT_ROLES, "Record a Follow-Up: a side finding unrelated to the Effort's goal.", (
+        P("title", flag="--title", required=True), P("details", flag="--details", required=True), P("repo", flag="--repo"),
+        P("agent", flag="--agent"), P("branch", flag="--branch"), P("pr", flag="--pr")), "effort"),
+    "follow_up_close": Action(("issue", "close"), EFFORT_ROLES, "Close a Follow-Up with what was found or done.", (P("id", required=True), P("note", flag="--note", required=True)), "effort"),
+    # Leading agents: the caller's own Roster, or any agent for the Overwatcher.
+    "status": Action(("status",), LEAD_ROLES, "The Roster with live states, Session age, and model.", (), "effort"),
+    "spawn": Action(("spawn",), LEAD_ROLES, "Start a new agent in a repo, on main or a new worktree; refused at a full slot or the Soft Limit.", (
+        P("repo", "the repo checkout", required=True), P("worktree", "a new branch for its worktree", flag="--worktree"), P("base", flag="--base"),
+        P("role", flag="--role"), P("for_agent", "Review Agent: share this agent's checkout", flag="--for"), P("name", flag="--name"),
+        P("brief", "a role brief, e.g. roles/maintenance.md", flag="--brief"), P("kind", flag="--kind")), "effort"),
+    "attach": Action(("attach",), LEAD_ROLES, "Put existing Herdr agents on the Roster and check in with each.", (
+        P("targets", "pane ids or agent names", type="list", required=True), P("role", flag="--role"), P("name", flag="--name"), P("brief", flag="--brief")), "effort"),
+    "tell": Action(("tell",), LEAD_ROLES, "Send an agent you lead a Task or message through the bus (resumes a Reaped Agent first); expect is minutes to wait for a reply.", (
+        AGENT, TEXT, P("expect", type="number", flag="--expect")), "lead"),
+    "brief": Action(("brief",), LEAD_ROLES, "An agent's compact state: its open Dialog, or its last message.", (AGENT, P("limit", type="integer", flag="--limit")), "lead"),
+    "checkin": Action(("checkin",), LEAD_ROLES, "Ask an agent for a short check-in and return it.", (AGENT,), "lead"),
+    "choose": Action(("choose",), LEAD_ROLES, "Pick an option (number or label) in an agent's question Dialog, or type free text.", (AGENT, P("option", required=True)), "lead"),
+    "approve": Action(("approve",), LEAD_ROLES, "Approve an agent's open permission or folder-trust Dialog.", (AGENT,), "lead"),
+    "reply": Action(("reply",), LEAD_ROLES, "Gate a drafted reply to an agent through the Decision Gate: send it, or file it for Sean.", (
+        P("agent", flag="--agent", required=True), P("request", flag="--request", required=True), P("draft", flag="--draft", required=True),
+        P("category", flag="--category")), "lead"),
+    "read": Action(("read",), LEAD_ROLES, "Raw recent output of an agent; last resort when brief is not enough.", (
+        AGENT, P("lines", type="integer", flag="--lines"), P("visible", type="boolean", flag="--visible")), "lead"),
+    "keys": Action(("keys",), LEAD_ROLES, "Raw keys to an agent's UI; last resort when approve and choose do not fit.", (AGENT, P("keys", type="list", required=True)), "lead"),
+    "rotate": Action(("rotate",), LEAD_ROLES, "Replace an idle agent's long-running Session with a fresh one, briefed from a Handoff Note.", (
+        AGENT, P("force", type="boolean", flag="--force")), "lead"),
+    "release": Action(("release",), LEAD_ROLES, "Take an agent off the Roster.", (AGENT,), "lead"),
+    "label": Action(("label",), LEAD_ROLES, "Set an agent's Herdr tab to '<name> · <focus>'; empty text resets it.", (AGENT, P("text", type="list")), "lead"),
+    "quality": Action(("quality",), ("coordinator", "overwatch"), "Quality Reviews: review, merged, or post take the Repo Agent; due lists every repo.", (
+        P("action", "review, merged, due, or post", required=True), P("agent")), "effort"),
+    # Every agent's own card.
+    "doing": Action(("doing",), EVERYONE, "Set your own short status, shown after your Herdr state on your Web Page card.", (TEXT,)),
+    # Planners and their Plans.
+    "plan_check": Action(("plan", "check"), ("planner", "overwatch"), "Validate a Plan and say what blocks its handoff.", (PLAN,), "plan"),
+    "plan_ask": Action(("plan", "ask"), ("planner",), "Ask the Overwatcher a question about the system; the answer comes back as OW>PLAN.", (PLAN, TEXT), "plan"),
+    "plan_guidance": Action(("plan", "guidance"), ("planner",), "Send Sean's direction for every future Planner to the Overwatcher, quoting him exactly.", (PLAN, TEXT), "plan"),
+    "plan_handoff": Action(("plan", "handoff"), ("planner",), "Hand your approved Plan to the Overwatcher; your Session exits when this turn ends.", (PLAN,), "plan"),
+    "plan_answer": Action(("plan", "answer"), ("overwatch",), "Answer a Planner's question.", (PLAN, P("qid", required=True), TEXT), "plan"),
+    "plan_tell": Action(("plan", "tell"), ("overwatch",), "Send a Planner a message; resumes it if needed.", (PLAN, TEXT), "plan"),
+    "plan_lesson": Action(("plan", "lesson"), ("overwatch",), "Record a lesson from execution on a Plan.", (PLAN, TEXT), "plan"),
+    "plan_route": Action(("plan", "route"), ("overwatch",), "Send a piece to the Maintainer (system) or a Coordinator as Orders (repo).", (
+        PLAN, P("piece", required=True), P("to", "maintainer, an Effort slug, or new:SLUG", flag="--to", required=True)), "plan"),
+    "plan_new": Action(("plan", "new"), ("overwatch",), "Open a Planner for a new Plan.", (PLAN, P("title", flag="--title"), P("brief", "Sean's opening words", flag="--brief")), "plan"),
+    "plan_resume": Action(("plan", "resume"), ("overwatch",), "Reopen a Plan's Planner.", (PLAN,), "plan"),
+    "plan_done": Action(("plan", "done"), ("overwatch",), "Mark a Plan done once every piece is delivered.", (PLAN,), "plan"),
+    "plan_list": Action(("plan", "list"), ("overwatch",), "Every Plan: status, open questions, and where each piece went."),
+    # The Overwatcher's own.
+    "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it.", (
+        AGENT, P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
+    "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
+    "efforts": Action(("efforts",), ("overwatch",), "Every Effort and whether its Coordinator is running."),
+    "new": Action(("new",), ("overwatch",), "Create an Effort and launch its Coordinator.", (
+        P("effort_slug", required=True), P("archetype", flag="--archetype"), P("brief", "Sean's opening words", flag="--brief")), None),
+    "launch": Action(("launch",), ("overwatch",), "Start or resume an Effort's Coordinator.", (P("effort_slug", required=True), P("brief", flag="--brief"))),
+    "stop": Action(("stop",), ("overwatch",), "Exit an Effort's Coordinator cleanly; its Effort stays for launch.", (P("effort_slug", required=True),)),
+    "pause": Action(("pause",), ("overwatch", "coordinator"), "Pause the whole system, or one Effort by its token.", (P("effort_slug"),)),
+    "resume": Action(("resume",), ("overwatch", "coordinator"), "End a pause, of the whole system or one Effort.", (P("effort_slug"),)),
+    "tell_coordinator": Action(("tell-coordinator",), ("overwatch",), "Send one Coordinator a message.", (P("effort_slug", required=True), TEXT)),
+    "broadcast": Action(("broadcast",), ("overwatch",), "Send every running Coordinator a message.", (TEXT,)),
+    "force_close": Action(("force-close",), ("overwatch",), "Close a stuck Decision in any Effort without delivering anything.", (
+        P("effort_slug", "the Effort, or maintenance:<slug>", required=True), P("id", required=True), P("reason", flag="--reason", required=True))),
+    "maintainer": Action(("maintainer",), ("overwatch",), "Make sure the Maintainer is running in its worktree, briefed."),
+    "harness": Action(("harness",), ("overwatch",), "The Harness Agent: start <slug> <task>, audit, check, settle, or close <agent>.", (
+        P("action", "start, audit, check, settle, or close", required=True), P("args", "start: slug then task words; close: the agent", type="list"))),
+}
+
+
+def tools() -> dict[str, tuple[str, dict]]:
+    """The MCP tools, as (description, input schema) like busserver.TOOLS."""
+    return {name: (a.help, schema(a)) for name, a in ACTIONS.items()}
+
+
+def schema(action: Action) -> dict:
+    props = {p.name: prop(p) for p in action.params}
+    if action.scope in ("effort", "lead"):
+        props["effort"] = {"type": "string", "description": SCOPE_HELP}
+    out = {"type": "object", "properties": props, "additionalProperties": False}
+    if required := [p.name for p in action.params if p.required]:
+        out["required"] = required
+    return out
+
+
+def prop(p: Param) -> dict:
+    kind = {"list": {"type": "array", "items": {"type": "string"}},
+            "pairs": {"type": "array", "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}}}.get(p.type, {"type": p.type})
+    return {**kind, **({"description": p.help} if p.help else {})}
+
+
+def scope(caller: dict, arguments: dict) -> str:
+    """The Effort token the caller acts on: its own, except that the Maintainer and Overwatcher name one."""
+    role, named = caller["role"], arguments.get("effort")
+    if role == "coordinator":
+        if named and named != caller["effort"]:
+            raise Refused(f"a Coordinator acts only on its own Effort, {caller['effort']}")
+        return caller["effort"]
+    if role == "harness":
+        return HARNESS_TOKEN
+    if role == "maintainer":
+        if not named:
+            raise Refused("the Maintainer names the Maintenance Effort it acts on: pass effort=<slug>")
+        return named if named.startswith("maintenance:") else f"maintenance:{named}"
+    if role == "overwatch":
+        return named or ""
+    raise Refused(f"a {role} has no Effort to act on")
+
+
+def leads(caller: dict, target: dict | None, token: str, name: str) -> None:
+    if caller["role"] == "overwatch" or name == "self":
+        return
+    if not target:
+        raise Refused(f"no agent {name} on the bus")
+    if target.get("lead") != caller["id"] and target.get("effort") != token:
+        raise Refused(f"{name} is not an agent you lead")
+
+
+def argv(action: Action, arguments: dict) -> list[str]:
+    known = {p.name for p in action.params} | ({"effort"} if action.scope in ("effort", "lead") else set())
+    if unknown := set(arguments) - known:
+        raise TypeError(f"unknown arguments: {', '.join(sorted(unknown))}")
+    if missing := [p.name for p in action.params if p.required and arguments.get(p.name) in (None, "", [])]:
+        raise TypeError(f"missing: {', '.join(missing)}")
+    words = list(action.command)
+    for p in action.params:
+        value = arguments.get(p.name)
+        if value is None or value is False:
+            continue
+        if p.type == "boolean":
+            words.append(p.flag)
+        elif p.type == "pairs":
+            for pair in value:
+                words += [p.flag, *map(str, pair)]
+        elif p.type == "list":
+            for item in value:
+                words += [p.flag, str(item)] if p.flag else [str(item)]
+        else:
+            words += [p.flag, str(value)] if p.flag else [str(value)]
+    return words
+
+
+def command(name: str, caller: dict, arguments: dict, lookup) -> tuple[list[str], dict]:
+    """The coord argv and environment one tool call runs as its caller; refuses a role or target the caller may not act on."""
+    action = ACTIONS[name]
+    if caller["role"] not in action.roles:
+        raise Refused(f"{name} is not for a {caller['role']}: it is for {', '.join(action.roles)}")
+    arguments = dict(arguments)
+    words, env = [], {}
+    if action.scope in ("effort", "lead"):
+        token = scope(caller, arguments)
+        arguments.pop("effort", None)
+        if action.scope == "lead":
+            leads(caller, lookup(arguments.get(action.target)), token, arguments.get(action.target))
+        if token:
+            words = ["--effort", token]
+        if caller["role"] == "coordinator":
+            env["COORD_EFFORT"] = token
+    if action.scope == "plan":
+        if caller["role"] == "planner":
+            own = caller["effort"].removeprefix("plan:")
+            if arguments.get("slug") not in (None, own):
+                raise Refused(f"a Planner acts only on its own Plan, {own}")
+            arguments["slug"] = own
+            env["COORD_PLAN"] = own
+        elif not arguments.get("slug"):
+            raise TypeError("missing: slug")
+    return words + argv(action, arguments), env
+
+
+def environment(record: dict, token: str, extra: dict) -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COORD_AGENT", "COORD_EFFORT", "COORD_PLAN", "HERDR_PANE", "HERDR_TAB", "HERDR_WORKSPACE"))}
+    env.update(COORD_AGENT_ID=record["id"], COORD_AGENT_TOKEN=token, **extra)
+    for key, field_ in (("HERDR_PANE_ID", "pane"), ("HERDR_TAB_ID", "tab"), ("HERDR_WORKSPACE_ID", "workspace")):
+        if record.get(field_):
+            env[key] = record[field_]
+    return env
+
+
+def execute(words: list[str], env: dict) -> subprocess.CompletedProcess:
+    # The landed CLI in the main checkout, in its own process, so a long command never holds the bus.
+    return subprocess.run([sys.executable, "-c", "from coordinator.cli import main; main()", *words], cwd=MAIN, env=env,
+                          capture_output=True, text=True, timeout=TIMEOUT)
+
+
+def run(name: str, arguments: dict, token: str | None, bus_call, runner=execute) -> str:
+    """Run one action tool as the agent whose token the call carries; returns the command's output, or raises Refused."""
+    if not token:
+        raise Refused("every action tool call carries its agent's token")
+    record = bus_call("whoami", (token, None))
+    caller = {"id": record["id"], "role": record["role"], "effort": record.get("effort", "")}
+    words, extra = command(name, caller, arguments, lambda agent_id: bus_call("agent.get", (token, None), id=agent_id) if agent_id else None)
+    done = runner(words, environment(record, token, extra))
+    if done.returncode:
+        raise Refused((done.stderr or done.stdout).strip() or f"coord {' '.join(words[:2])} failed")
+    return done.stdout.strip()
+
+
+def call(name: str, caller: dict | None, **arguments):
+    """One action tool call from the bus server: caller is the agent its token names, with that token."""
+    try:
+        out = run(name, arguments, (caller or {}).get("token"), lambda op, auth, **kw: bus.call(op, **kw) if op != "whoami" else bus.call("agent.get", id=caller["id"]))
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{name} took over {TIMEOUT} seconds and was stopped")
+    return out
+
+
+# name -> (description, input schema, function taking the caller first), like repair.TOOLS.
+TOOLS = {name: (description, schema_, partial(call, name)) for name, (description, schema_) in tools().items()}

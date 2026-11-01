@@ -6,6 +6,10 @@ back every agent marked at shutdown or left running by a reboot: in its own pane
 resuming its own Session with the full launch flags, then briefs it to carry on. The Overwatcher is Sean's, never
 restarted here; Sean's stops (a stopped Effort), Reaped Agents, and agents out of their Lifecycle stay as they are.
 """
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 from coordinator import agents, bus, ending, herdr, identity, launch, messages, plans, setup
@@ -14,6 +18,10 @@ from coordinator.effort import Effort, agent_name, now
 RESUMED = ("The whole system was restarted and this Session resumed. Check git status and your Task, read your bus inbox, "
            "then carry on from where you were; if you were waiting on something, say what and stop.")
 BACK = ("starting", "running", "stopping")
+RESTARTED = ("You were restarted in place, resuming this Session, so you now have the bus MCP tools from .mcp.json. "
+             "Read your bus inbox with mcp__bus__inbox, then carry on from where you were.")
+# How long the Overwatcher's turn may run on after asking for its restart before the restart gives up.
+TURN_SECONDS = 600
 
 
 def all_agents() -> dict[str, dict]:
@@ -157,3 +165,34 @@ def start(port: int) -> dict:
     from coordinator import web
     served = web.start(port)
     return {"web": served, "adopted": adopt(), **restore()}
+
+
+def overwatcher_later() -> dict:
+    """The Overwatcher asked to restart in place: a detached process waits for its turn to end, then restarts it."""
+    me = bus.call("agent.get", id="overwatch") or {}
+    pane, session = me.get("pane"), me.get("session")
+    if not pane or not session:
+        raise SystemExit("the bus knows no pane and Session for the Overwatcher, so it cannot be resumed in place")
+    # As the system, not the Overwatcher: its token belongs to the Session being ended.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COORD_AGENT", "COORD_EFFORT", "COORD_PLAN"))}
+    subprocess.Popen([sys.executable, "-c", f"from coordinator import restart; restart.overwatcher_now({pane!r}, {session!r})"],
+                     cwd=bus.MAIN, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"restart": "queued for when this turn ends", "pane": pane, "session": session}
+
+
+def overwatcher_now(pane: str, session: str, wait: float = TURN_SECONDS, sleep=time.sleep) -> str:
+    """Exit the Overwatcher once its turn has ended, then resume its own Session in its own pane with its launch flags."""
+    try:
+        sleep(3)
+        deadline = time.time() + wait
+        while agents.status(pane) not in ("idle", "done") or not agents.at_prompt(pane):
+            if time.time() > deadline:
+                raise agents.AgentError(f"its turn did not end within {wait / 60:.0f} minutes")
+            sleep(2)
+        agents.end(pane, pane)
+        herdr.start_agent("overwatch", pane, "claude", launch.claude_args("overwatch", resume=session), force=True)
+        messages.brief("overwatch", RESTARTED)
+        return pane
+    except (SystemExit, Exception) as e:
+        bus.call("failure.raise", agent="overwatch", kind="restart", text=f"restarting the Overwatcher in place failed: {e}")
+        raise

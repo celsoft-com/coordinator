@@ -112,3 +112,27 @@ def test_a_restart_brings_the_architect_back_as_a_fresh_session_never_resumed(sy
     assert (ARCHITECT_AGENT, "w9:p1", None) in system["started"] and ARCHITECT_AGENT in system["briefs"]
     history = [h["state"] for h in bus.call("agent.get", id=ARCHITECT_AGENT)["history"]]
     assert history[-2:] == ["exited", "setting-up"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w9:p1"
+
+
+def test_the_overwatcher_restarts_in_place_once_its_turn_ends(system, monkeypatch):
+    calls = []
+    monkeypatch.setattr(restart.subprocess, "Popen", lambda argv, **kw: calls.append((argv, kw)))
+    queued = restart.overwatcher_later()
+    assert queued["pane"] == "w1:p1" and queued["session"] == "s-overwatch"
+    argv, kw = calls[0]
+    assert "overwatcher_now('w1:p1', 's-overwatch')" in argv[-1] and kw["start_new_session"] and "COORD_AGENT_TOKEN" not in kw["env"]
+    states = iter(["working", "working", "idle"])
+    started = []
+    monkeypatch.setattr(agents, "status", lambda pane: next(states))
+    monkeypatch.setattr(agents, "at_prompt", lambda pane: True)
+    monkeypatch.setattr(herdr, "start_agent", lambda name, pane, kind, args, force=False: started.append((name, pane, args, force)))
+    assert restart.overwatcher_now("w1:p1", "s-overwatch", sleep=lambda s: None) == "w1:p1"
+    assert system["ended"] == ["w1:p1"] and started[0][0:2] == ("overwatch", "w1:p1") and started[0][3]
+    assert started[0][2][-2:] == ["--resume", "s-overwatch"] and system["briefs"] == ["overwatch"]
+
+
+def test_an_overwatcher_restart_that_cannot_happen_is_raised_as_a_failure(system, monkeypatch):
+    monkeypatch.setattr(agents, "status", lambda pane: "working")
+    with pytest.raises(agents.AgentError, match="did not end"):
+        restart.overwatcher_now("w1:p1", "s-overwatch", wait=0, sleep=lambda s: None)
+    assert any("restarting the Overwatcher in place failed" in f["text"] for f in bus.call("failures"))
