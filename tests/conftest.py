@@ -1,6 +1,6 @@
 import pytest
 
-from coordinator import bus, cli, effort as effort_mod, heartbeat, install, limits, status, throttle
+from coordinator import bus, cli, effort as effort_mod, herdr, heartbeat, install, limits, status, throttle
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +23,8 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "launchctl", lambda *args: pytest.fail(f"a test ran launchctl {' '.join(args)} for real"))
     # The Hard Limit is live in throttle.toml, so a test that reaches a real exit fails instead of signalling a process.
     monkeypatch.setattr(limits, "exit_agent", lambda agent: pytest.fail(f"a test tried to exit {agent.get('name')} for real"))
+    # Herdr runs Sean's live agents, so a test that reaches the real herdr CLI fails instead of touching them.
+    monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
 
 
 @pytest.fixture(autouse=True)
