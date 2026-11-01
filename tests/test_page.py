@@ -181,6 +181,7 @@ def test_nothing_overflows_at_phone_width(server, tmp_path):
                 select(tab, view)
             wide = tab.run("[...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > 391).map(e => e.tagName + '#' + e.id)")
             assert wide == [], view
+        assert tab.run("document.querySelector('header h1').getBoundingClientRect().height") < 40
         tab.run("document.getElementById('menu').click()")
         wait(tab, "document.querySelector('nav').getBoundingClientRect().left >= 0")
         tab.run("document.querySelector('nav [data-session=\"free-2\"] a').click()")

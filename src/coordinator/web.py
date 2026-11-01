@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,s
 nav{width:300px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:12px;overflow-y:auto}
 main{flex:1;min-width:0;padding:12px 16px 80px;max-width:900px}
 header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
-header h1{font-size:20px;margin:0;flex:1}
+header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow-wrap:normal}
 h2{font-size:16px;margin:20px 0 8px}
 .item{display:block;padding:6px 8px;border-radius:8px;color:inherit;text-decoration:none}
 .item:hover{background:var(--card)}.item.sel{background:var(--sel)}
@@ -185,7 +185,7 @@ def page(csrf: str) -> str:
 <nav aria-label="Sessions"><a id="home" class="item" href="#"><span class="name">Overview</span></a><h2>Sessions</h2><div id="sessions"></div></nav>
 <main>
 <header><button id="menu" class="quiet" aria-label="Sessions">☰</button><h1>Coordinator</h1>
-<button id="open-send">Message</button><button id="open-start">Start agent</button><button id="open-settings" class="quiet" aria-label="Settings">Settings</button></header>
+<button id="open-send">Message</button><button id="open-start">Start agent</button><button id="open-settings" class="quiet" aria-label="Settings" title="Settings">⚙</button></header>
 <div id="note" role="status"></div>
 <div id="view"></div>
 </main>
