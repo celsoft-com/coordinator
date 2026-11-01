@@ -100,6 +100,13 @@ def private_bus(tmp_path, monkeypatch):
     monkeypatch.setattr(bus, "DIR", tmp_path / "bus")
     # A test's own subprocesses inherit this, so they too reach only the test's bus, never the live one.
     monkeypatch.setenv("COORD_BUS_DIR", str(tmp_path / "bus"))
+    # A Unix socket path is capped near 104 bytes, longer than tmp_path, so the restart's port holder gets a short one.
+    from coordinator import handoff
+    short = Path(tempfile.mkdtemp(prefix="hand", dir="/tmp"))
+    monkeypatch.setattr(handoff, "where", lambda: short / "h.sock")
+    yield
+    import shutil
+    shutil.rmtree(short, ignore_errors=True)
 
 
 def with_tools(agent_id, role, effort="", session="s1", mcp=True, streamed=True):

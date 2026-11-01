@@ -631,8 +631,10 @@ def test_web_stop_is_a_clean_exit_that_logs_no_error(capsys):
     server = web.make_server(0, None)
     threading.Timer(0.3, os.kill, (os.getpid(), sig.SIGTERM)).start()
     before = sig.getsignal(sig.SIGTERM)
-    web.serve_until_stopped(server)
-    assert "web=stopped" in capsys.readouterr().out and sig.getsignal(sig.SIGTERM) is before
+    handed = []
+    # The bus port is handed off while this port still listens, so a restart, which waits for it to close, starts after.
+    web.serve_until_stopped(server, lambda: handed.append(web.listening(server.server_address[1])))
+    assert "web=stopped" in capsys.readouterr().out and sig.getsignal(sig.SIGTERM) is before and handed == [True]
 
 
 def test_web_follow_runs_and_reports_only_a_real_outage(tmp_path, monkeypatch, capsys):

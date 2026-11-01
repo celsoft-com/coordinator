@@ -16,7 +16,7 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, jobs, mainlock, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, serving, status, system, throttle
+from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, handoff, jobs, mainlock, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, serving, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -1046,7 +1046,7 @@ def restart(port: int | None = None, local: bool | None = None) -> dict:
     record = server()
     port = port or record.get("port", PORT)
     local = record.get("local", False) if local is None else local
-    with starting("a web restart"):
+    with starting("a web restart"), handoff.hold():
         bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time(), "at": now()})
         try:
             stopped = stop(port)
@@ -1139,12 +1139,12 @@ def serve(port: int, local: bool = False) -> None:
             print(fmt(web="tailscale-serve-failed", error=(proc.stderr or proc.stdout).strip()[:200]), flush=True)
     # The web server is the bus: it holds the state in memory and serves it to every other process. The bus is up before
     # the page's port, so `start`, which waits on that port, never restores an agent before the server can start it.
-    busserver.start(bus.PORT if port == PORT else 0)
+    bus_server = busserver.start(bus.PORT if port == PORT else 0)
     server = make_server(port, name)
     # Agent status lines are written in the background, so a page poll only ever reads them.
     threading.Thread(target=status.loop, daemon=True).start()
     print(fmt(web="serving", url=public_url(port)), flush=True)
-    serve_until_stopped(server)
+    serve_until_stopped(server, bus_server.hand_off)
 
 
 class Stopped(Exception):
@@ -1155,13 +1155,16 @@ def _stopped(signum, frame):
     raise Stopped
 
 
-def serve_until_stopped(server: ThreadingHTTPServer) -> None:
+def serve_until_stopped(server: ThreadingHTTPServer, then=None) -> None:
     """Serve until `web stop`'s SIGTERM, then return so the process exits 0: its pane and events.log then show no task
-    error beside the stop, which only a real crash (a nonzero exit) still prints."""
+    error beside the stop, which only a real crash (a nonzero exit) still prints. `then` runs before this port closes,
+    so a restart, which waits for it to close, starts the next server only once the bus port is handed off."""
     previous = signal.signal(signal.SIGTERM, _stopped)
     try:
         server.serve_forever()
     except Stopped:
+        if then:
+            then()
         print(fmt(web="stopped"), flush=True)
     finally:
         signal.signal(signal.SIGTERM, previous)

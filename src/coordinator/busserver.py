@@ -5,7 +5,7 @@ import threading
 import uuid
 from http.server import ThreadingHTTPServer
 
-from coordinator import actions, architect, bus, registry, repair, runs, serving
+from coordinator import actions, architect, bus, handoff, registry, repair, runs, serving
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -46,6 +46,8 @@ KEEPALIVE = 15
 # Claude Code retries a dropped stream twice, this far apart, so a server restart up to a bus client's own wait still reaches it.
 RETRY_MS = bus.RESTART_WAIT * 1000 // 2
 LIST_CHANGED = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
+# A stopping server answers the requests it already took for up to this long before it exits and frees the bus lock.
+DRAIN_SECONDS = 10
 
 
 def listed() -> list:
@@ -90,14 +92,15 @@ class BusHandler(serving.Handler):
         data = self.body()
         if data is None:
             return self.reply(400, {"error": "the request body must be JSON under 1 MB"})
-        if self.path == "/bus":
-            self.doing = f"op {data.get('op', '')}"
-            return self.handle_op(data)
-        if self.path == "/mcp":
-            params = data.get("params") or {}
-            self.doing = f"mcp {data.get('method', '')}" + (f" {params.get('name', '')}" if data.get("method") == "tools/call" else "")
-            return self.handle_mcp(data)
-        self.reply(404, {"error": "not found"})
+        with self.server.answering:
+            if self.path == "/bus":
+                self.doing = f"op {data.get('op', '')}"
+                return self.handle_op(data)
+            if self.path == "/mcp":
+                params = data.get("params") or {}
+                self.doing = f"mcp {data.get('method', '')}" + (f" {params.get('name', '')}" if data.get("method") == "tools/call" else "")
+                return self.handle_mcp(data)
+            self.reply(404, {"error": "not found"})
 
     def do_GET(self) -> None:
         if self.headers.get("Host") not in self.server.hosts:
@@ -235,17 +238,56 @@ class Streams:
             self.cond.notify_all()
 
 
+class Answering:
+    """The requests a server is answering, so a stopping one can finish them before it exits."""
+
+    def __init__(self) -> None:
+        self.cond = threading.Condition()
+        self.count = 0
+
+    def __enter__(self) -> None:
+        with self.cond:
+            self.count += 1
+
+    def __exit__(self, *exc) -> None:
+        with self.cond:
+            self.count -= 1
+            self.cond.notify_all()
+
+    def drained(self, seconds: float) -> bool:
+        with self.cond:
+            return self.cond.wait_for(lambda: self.count == 0, seconds)
+
+
 class BusServer(ThreadingHTTPServer):
+    # Connections made while a restart holds the port wait in this queue for the next server (handoff.py).
+    request_queue_size = 128
+
     # One thread per open stream, one per Session with the bus MCP tools, besides one per request.
     def __init__(self, port: int) -> None:
-        super().__init__(("127.0.0.1", port), BusHandler)
+        held = handoff.take(port)
+        super().__init__(("127.0.0.1", port), BusHandler, bind_and_activate=held is None)
+        if held:
+            self.socket.close()
+            self.socket = held
+            self.server_address = held.getsockname()
+            self.server_name, self.server_port = self.server_address
         bound = self.server_address[1]
         self.hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}"}
         self.streams = Streams()
+        self.answering = Answering()
 
     def shutdown(self) -> None:
         self.streams.close()
         super().shutdown()
+
+    def hand_off(self) -> bool:
+        """Stop accepting, give the listening socket to a restart holding the port, and finish the requests already taken;
+        True when a restart took it, so callers meanwhile wait for the next server instead of being refused."""
+        self.shutdown()
+        given = handoff.give(self.socket)
+        self.answering.drained(DRAIN_SECONDS)
+        return given
 
 
 def make(port: int = bus.PORT) -> BusServer:
