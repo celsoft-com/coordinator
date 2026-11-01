@@ -33,6 +33,6 @@ None: no record changes shape. A live orphan, if one exists, is settled by its w
 
 ## Rollback
 
-1. **Overwatcher:** none; the Maintainer reverts.
-2. **Maintainer:** `git -C $MAIN log --oneline --grep 'piece landing-orphan'` to find this piece's commits, `git -C $MAIN revert --no-edit <them, newest first>`, ask the Overwatcher to land the revert, then `mise -C $MAIN run coord -- web restart`.
-3. **State:** none to put back.
+1. **Revert (Maintainer, through a fresh Maintenance Agent's worktree, landed by the Overwatcher).** The Maintenance Agent, on a branch from main, runs `git log --oneline --grep 'piece landing-orphan' main` to find this piece's two commits, `git revert --no-edit <them, newest first>`, and `mise run test`; the Maintainer approves it with `mcp__bus__ready_approve`, and the Overwatcher lands it with `mcp__bus__land`, effort `maintenance:bus-repair`.
+2. **Restart (Maintainer, needs a shell in the main checkout).** `mise -C $MAIN run coord -- web restart`.
+3. **State:** none to put back; a Landing this piece settled stays ended, which the old code reads the same way.
