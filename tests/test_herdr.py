@@ -180,3 +180,19 @@ def test_a_worktree_with_only_our_own_session_in_it_is_taken_back(fake, tmp_path
                       "tab.create": {"root_pane": {"pane_id": "w7:p9"}}})
     assert herdr_for(f).launch_in_worktree("/r", "acme/api", "k", "/x", ["claude"], ours=frozenset({"mine"})) == "w7:p9"
     assert herdr_for(f).running("mine").id == "w1:p1" and herdr_for(f).running("nobody") is None
+
+
+def test_an_event_stream_keeps_reading_after_a_quiet_second(fake):
+    import threading, time
+    f = fake(events=[])
+    got, done = [], threading.Event()
+
+    def listen():
+        for event in HerdrApi(Transport(f.path)).subscribe([Subscription(EventKind.PANE_CLOSED)], stop=done.is_set):
+            got.append(event)
+    t = threading.Thread(target=listen)
+    t.start()
+    time.sleep(2.5)
+    done.set()
+    t.join(5)
+    assert not t.is_alive()

@@ -40,13 +40,18 @@ class Transport:
 
     def stream(self, method: str, params: dict, stop):
         """Each JSON line Herdr sends after one request, until it hangs up or stop() is true."""
-        with self._open(method, params, "stream", 1.0) as s, s.makefile("rb") as f:
+        # Raw reads with a timeout, so stop() is checked every second: a buffered reader cannot be read again once it times out.
+        with self._open(method, params, "stream", 1.0) as s:
+            buf = b""
             while not stop():
                 try:
-                    line = f.readline()
+                    chunk = s.recv(65536)
                 except socket.timeout:
                     continue
-                if not line:
+                if not chunk:
                     return
-                if line.strip():
-                    yield json.loads(line)
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    if line.strip():
+                        yield json.loads(line)
