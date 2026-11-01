@@ -976,6 +976,13 @@ def cmd_start(args):
     out(restart.start(args.port))
 
 
+def cmd_model(args):
+    if args.model:
+        return out(launch.set_model(args.role, args.model))
+    roles = [args.role] if args.role else list(launch.table())
+    out({role: launch.model_for(role) for role in roles})
+
+
 def cmd_where(args):
     # Who runs where, by the bus: every agent it launched, with its role, Effort, lead, pane, checkout, and Session.
     out(bus.call("where"))
@@ -1227,6 +1234,9 @@ def main():
     s = add("failure-close", cmd_failure_close, "close a Failure sent to you, saying what you did about it")
     s.add_argument("id")
     s.add_argument("note", nargs="+")
+    s = add("model", cmd_model, "the model each role launches with; `model <role> <model>` changes it (Sean's choice) and switches its running agents")
+    s.add_argument("role", nargs="?")
+    s.add_argument("model", nargs="?")
     add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
     add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")

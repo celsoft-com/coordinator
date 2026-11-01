@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from coordinator import cli, herdr, launch, recall
+from coordinator import bus, cli, herdr, launch, recall
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -41,7 +41,6 @@ def test_check_sets_what_is_missing_and_exits_on_a_mismatch(role, argv, reported
 
 
 def test_check_records_the_result_and_types_the_commands(tmp_path, monkeypatch):
-    monkeypatch.setattr(launch, "HOOKS", tmp_path)
     monkeypatch.setattr(launch.time, "sleep", lambda s: None)
     typed, argv = [], {"now": ["claude", "--resume", "s1"]}
 
@@ -60,7 +59,7 @@ def test_check_records_the_result_and_types_the_commands(tmp_path, monkeypatch):
     argv["now"] = ["claude", "--model", "haiku"]
     launch.check("repo", None, "s2", "w1:p2", None)
     assert typed[-1] == "/exit" and "haiku" in launch.state("s2")["launch_problems"][0]
-    assert len((tmp_path / "launch.log").read_text().splitlines()) == 2
+    assert bus.read(["launch", "s2", "model"]) == "haiku"
 
 
 def test_every_launch_path_takes_model_and_remote_control_from_the_table(dirs, monkeypatch):  # noqa: F811
@@ -99,7 +98,6 @@ def test_revive_and_rotate_use_the_members_role(dirs, monkeypatch):  # noqa: F81
 
 
 def test_status_shows_model_and_remote_control(dirs, tmp_path, monkeypatch, capsys):  # noqa: F811
-    monkeypatch.setattr(launch, "HOOKS", tmp_path)
     launch.record("s1", {"model": "opus", "remote_control": None, "problems": []})
     effort = Effort.create("conv", "default")
     effort.enlist("conv-pages", pane_id="w2:p3", cwd="/x", kind="claude", role="dev", session="s1")

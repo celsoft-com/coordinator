@@ -281,7 +281,7 @@ function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).the
 var app=document.getElementById('app'),menu=document.getElementById('menu');
 function view(){var h=location.hash.slice(1);
 if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0||h.indexOf('b-h-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',block:h};
-if(h==='quality')return{sec:h};if(h==='follow-ups')return{sec:'issues'};
+if(h==='quality'||h==='models')return{sec:h};if(h==='follow-ups')return{sec:'issues'};
 var e=document.querySelector('#s-efforts>.block');
 return e?{sec:'efforts',block:e.id}:{sec:'plans'}}
 function select(){if(!app)return;var v=view(),key=v.block?'#'+v.block:'#'+(v.sec==='issues'?'follow-ups':v.sec);
@@ -486,6 +486,7 @@ def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_c
         + '<div class="label">More</div>'
         + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
         + _item("#quality", "Quality Reviews", f"{quality_count} repos")
+        + _item("#models", "Models", "one per role")
     )
 
 
@@ -524,6 +525,21 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     )
 
 
+def _models(csrf: str) -> str:
+    """The model each role launches with: Sean's choice from the bus, else the Agent Table's; changing one switches running agents."""
+    rows = []
+    for role, row in launch.table().items():
+        current = launch.model_for(role)
+        chosen = (bus.read(["models", role]) or {})
+        buttons = "".join(
+            f'<form method="post" action="/model" style="display:inline"><input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="role" value="{escape(role)}">'
+            f'<input type="hidden" name="model" value="{m}"><button class="{"primary" if m == current else ""}">{m}</button></form>'
+            for m in launch.MODELS)
+        note = f'set by {escape(chosen["by"])} {escape(activity.stamp(chosen["at"]))}' if chosen else "from the Agent Table"
+        rows.append(f'<div class="card"><h2>{escape(role)}</h2><div class="dim">{current} · {note}</div>{buttons}</div>')
+    return '<div class="head"><h1>Models</h1><div class="meta">The model each kind of agent launches with; a change also switches the running ones.</div></div>' + "".join(rows)
+
+
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
     quality_html = _quality_section()
     open_issues = [i for i in issues.issues() if i["status"] == "open"]
@@ -538,6 +554,7 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
         ("next", next_blocks(efforts, csrf)),
         ("efforts", views),
         ("plans", plan_blocks),
+        ("models", [("models", _models(csrf))]),
         ("quality", [("quality", quality_html or '<div class="head"><h1>Quality Reviews</h1></div><div class="card dim">No Quality Reviews yet.</div>')]),
         ("issues", _issues(open_issues) or [("issues-head", '<div class="head"><h1>Follow-Ups</h1></div><div class="card dim">No open Follow-Ups.</div>')]),
     ]
@@ -779,6 +796,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, "pair this phone again")
         if not hmac.compare_digest(form.get("csrf", ""), csrf_token(token)):
             return self._send(403, "bad form token")
+        if path == "/model":
+            try:
+                result = launch.set_model(form.get("role", ""), form.get("model", ""))
+            except SystemExit as e:
+                return self._send(400, str(e))
+            print(fmt(web="model", role=result["role"], model=result["model"]), flush=True)
+            return self._send(303, "", (("Location", "/#models"),))
         if path != "/answer":
             return self._send(404, "not found")
         slug, pid, text = form.get("effort", ""), form.get("id", ""), form.get("text", "").strip()

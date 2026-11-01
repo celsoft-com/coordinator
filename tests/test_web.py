@@ -244,7 +244,7 @@ def test_state_is_stable_and_changes_only_what_changed(site):
     before = json.loads(first)
     _, _, page_html = request(port, "GET", "/", cookie=cookie)
     assert f'data-version="{before["version"]}"' in page_html and "location.reload" not in page_html
-    assert [s["id"] for s in before["sections"]] == ["nav", "next", "efforts", "plans", "quality", "issues"]
+    assert [s["id"] for s in before["sections"]] == ["nav", "next", "efforts", "plans", "models", "quality", "issues"]
 
     Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Pick one.", choices=["A"], thread=[])
     after = json.loads(request(port, "GET", "/state", cookie=cookie)[2])

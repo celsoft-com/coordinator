@@ -199,7 +199,7 @@ _Avoid_: agent config, model settings
 
 **Launch Check**:
 The check at every Session start or resume that the model and Remote Control state match the Agent Table, setting what is missing and exiting on a mismatch.
-_Code_: `launch.check`; `tmp/hooks/<session>.launch.json`, `tmp/hooks/launch.log`
+_Code_: `launch.check`; `launch` on the agent's bus record; `models` in the bus, `coord model`, the Web Page's Models view
 
 **Throttle**:
 The background process that protects the Mac from overuse: it records History and, once its limits are approved, acts at the Soft and Hard Limits.

@@ -5,11 +5,10 @@ import sys
 import time
 import tomllib
 
-from coordinator import herdr
+from coordinator import bus, herdr
 from coordinator.effort import ROOT, agent_name, now
 
 TABLE = ROOT / "agents.toml"
-HOOKS = ROOT / "tmp" / "hooks"
 CHECK_ON = ("startup", "resume")
 
 
@@ -22,10 +21,60 @@ def role_of(member: dict) -> str:
     return {"dev": "repo", "maintainer": "maintainer", "maintenance": "maintenance", "quality": "quality", "harness": "harness"}.get(role, "review")
 
 
+def model_for(role: str) -> str:
+    # Sean's choice for a role, kept on the bus, wins over the Agent Table's.
+    return (bus.read(["models", role]) or {}).get("model") or table()[role]["model"]
+
+
 def expected(role: str, slug: str | None = None) -> dict:
     row = table()[role]
     name = agent_name(row["name"].format(slug=slug or "")) if row["remote_control"] else None
-    return {"role": role, "model": row["model"], "remote_control": name}
+    return {"role": role, "model": model_for(role), "remote_control": name}
+
+
+MODELS = ("opus", "sonnet", "haiku", "fable")
+
+
+@bus.op("model.set")
+def _model_set(state, caller, role, model):
+    """Sean sets the model for one role; every launch and Launch Check of that role uses it from here on."""
+    if caller and caller["role"] != "overwatch":
+        raise bus.Refused("only Sean (the Web Page) or the Overwatcher changes a role's model")
+    if role not in table():
+        raise bus.Refused(f"no role {role} in the Agent Table")
+    if model not in MODELS:
+        raise bus.Refused(f"model must be one of {', '.join(MODELS)}")
+    state.setdefault("models", {})[role] = {"model": model, "at": now(), "by": (caller or {}).get("id") or "sean"}
+    running = [a for a in state.get("agents", {}).values() if a["role"] == role and a.get("lifecycle") in ("starting", "running") and a.get("pane")]
+    return {"role": role, "model": model, "panes": [a["pane"] for a in running]}
+
+
+def set_model(role: str, model: str) -> dict:
+    """Change a role's model, and switch its running agents with /model once each is at its prompt (Session control)."""
+    from coordinator import agents
+    result = bus.call("model.set", role=role, model=model)
+    for pane in result["panes"]:
+        agents.queue(pane, f"/model {model}")
+    return result
+
+
+@bus.op("launch.facts")
+def _facts(state, caller, session, facts):
+    # Each Session's model and Remote Control as its Launch Check found them, on its agent's record.
+    for agent in state.get("agents", {}).values():
+        if agent.get("session") == session:
+            agent["launch"] = facts
+            return {"id": agent["id"]}
+    state.setdefault("launch", {})[session] = facts
+    return {"id": None}
+
+
+@bus.op("launch.state", writes=False)
+def _launch_state(state, caller, session):
+    for agent in state.get("agents", {}).values():
+        if agent.get("session") == session and agent.get("launch"):
+            return agent["launch"]
+    return state.get("launch", {}).get(session) or {}
 
 
 def claude_args(role: str, slug: str | None = None, resume: str | None = None) -> list[str]:
@@ -87,17 +136,14 @@ def claude_argv(pane: str) -> list[str]:
 
 
 def record(session: str, result: dict) -> None:
-    HOOKS.mkdir(parents=True, exist_ok=True)
-    (HOOKS / f"{session}.launch.json").write_text(json.dumps(result, indent=2) + "\n")
-    with (HOOKS / "launch.log").open("a") as f:
-        f.write(json.dumps({k: v for k, v in result.items() if k != "argv"}) + "\n")
+    facts = {k: result.get(k) for k in ("at", "model", "remote_control", "problems", "typed", "expected")}
+    bus.call("launch.facts", session=session, facts=facts)
 
 
 def state(session: str | None) -> dict:
-    path = HOOKS / f"{session}.launch.json" if session else None
-    if not path or not path.exists():
+    data = bus.call("launch.state", session=session) if session else {}
+    if not data:
         return {}
-    data = json.loads(path.read_text())
     return {"model": data.get("model"), "remote_control": data.get("remote_control") or "off", **({"launch_problems": data["problems"]} if data.get("problems") else {})}
 
 

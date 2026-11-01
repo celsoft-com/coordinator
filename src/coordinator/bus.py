@@ -246,6 +246,9 @@ class Local:
     def call(self, name: str, auth: tuple | None = None, **args):
         """Run one op. auth is (token, session) naming the agent the call comes from; a client process sends its own token."""
         if name not in OPS:
+            # Ops registered by modules a plain client may not have imported yet.
+            from coordinator import launch, limits  # noqa: F401
+        if name not in OPS:
             raise Refused(f"the bus has no op {name}")
         if not self.held and not self.path.exists() and not self.may_create():
             raise NoBus(f"there is no bus at {self.path} yet; only landed code run in that checkout creates it")
