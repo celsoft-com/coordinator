@@ -285,6 +285,11 @@ The written plan, committed on a change's branch, for bringing it into the live 
 _Code_: `rollouts/<slug>-<piece>.md`; briefs `roles/maintainer.md`, `roles/maintenance.md`
 _Avoid_: deploy plan, migration notes
 
+**Repair Tool**:
+One bus MCP tool (and `coord repair` command) that makes a repair the system would otherwise leave to someone working it out by hand: adopt, retire, settle, effort_check, worker_diff, and agents_check to find what needs one.
+_Code_: `repair.py`, `repair.TOOLS`; `coord repair <tool>`
+_Avoid_: fix-up script, manual repair
+
 **Failure Record**:
 The Maintainer's log of every failure it caused or found, newest first, each with date, what broke, impact, root cause, fix, and the lasting change to a brief, skill, or tool that prevents it; distinct from a bus Failure.
 _Code_: `FAILURES.md`
