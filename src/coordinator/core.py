@@ -9,7 +9,6 @@ from pathlib import Path
 from coordinator import agents as agent_types
 from coordinator import messages, settings
 from coordinator.bus import SEAN, Bus, Unknown, token_hash
-from coordinator.port import render_catalog
 from coordinator.herdr import Herdr, HerdrError
 from coordinator.paths import now
 
@@ -91,7 +90,7 @@ class System:
             out = {"messages": [{"id": e["id"], "from": e["from"], "type": e["type"], "body": e["body"], "at": e["at"]}
                                 for e in got["events"] if e["kind"] == "message"]}
             if got["catalog"]:
-                out["catalog"] = render_catalog(self.catalog())
+                out["catalog"] = messages.render_catalog(self.catalog())
             return out
         raise Refused(f"no handler for {kind.name}")
 
@@ -130,7 +129,7 @@ class System:
         token = secrets.token_urlsafe(32)
         version = self.bus.catalog_version()
         # Sean answers the agents he starts himself from his phone, so they always run with Remote Control.
-        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, render_catalog(self.catalog(), changed=False),
+        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, messages.render_catalog(self.catalog(), changed=False),
                                      remote_control=parent == SEAN and self.setting("remote_control_for_sean"))
         workspace = parent_rec.get("workspace") or self.workspace
         self.bus.add_session(name, kind="agent", type=kind.name, parent=parent, task=task, cwd=cwd,
@@ -178,7 +177,7 @@ class System:
         name = self.bus.next_name("sean")
         token = secrets.token_urlsafe(32)
         version = self.bus.catalog_version()
-        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, None, catalog=render_catalog(self.catalog(), changed=False),
+        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, None, catalog=messages.render_catalog(self.catalog(), changed=False),
                                      remote_control=True)
         self.bus.add_session(name, kind="user", type=kind.name, parent=None, task=None, cwd=cwd, wired=True,
                              claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=pane,

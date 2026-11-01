@@ -48,3 +48,14 @@ def validate(type_name: str, body) -> MessageType:
     if errors:
         raise Invalid(f"{type_name}: " + "; ".join(e.message for e in errors))
     return kind
+
+
+def render_catalog(catalog: dict, changed: bool = True) -> str:
+    lines = [("The bus catalog changed. " if changed else "The bus catalog. ") + "Agent Types you can start with a start message:"]
+    lines += [f"- {a['name']}: {a['description']}" for a in catalog["agents"]] or ["- (none)"]
+    lines.append("Message Types you can send with the send tool (type, then body fields):")
+    for t in catalog["messages"]:
+        fields = ", ".join(f"{k}{'' if k in t['body']['required'] else '?'}" for k in t["body"]["properties"])
+        lines.append(f"- {t['name']} ({fields}): {t['description']}")
+    lines.append("Sessions on the bus now: " + (", ".join(catalog.get("sessions", [])) or "none") + ".")
+    return "\n".join(lines)

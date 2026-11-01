@@ -1,6 +1,5 @@
 import json
 import os
-import subprocess
 import sys
 import urllib.request
 
@@ -64,42 +63,35 @@ def test_a_bad_body_is_refused_with_why(server):
     assert code == 400 and "'text' is a required property" in out["error"]
 
 
-class Port:
-    def __init__(self, server, token):
-        env = {**os.environ, "COORD_BUS": f"http://127.0.0.1:{server.ports[0]}", "COORD_TOKEN": token, "PYTHONPATH": str(paths.SRC)}
-        self.proc = subprocess.Popen([sys.executable, "-m", "coordinator.port"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True)
-        self.id = 0
-
-    def call(self, method, params=None):
-        self.id += 1
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.id, "method": method, "params": params or {}}) + "\n")
-        self.proc.stdin.flush()
-        return json.loads(self.proc.stdout.readline())["result"]
-
-    def close(self):
-        self.proc.stdin.close()
-        self.proc.kill()
-        self.proc.wait()
+async def port_session(server, token, fn):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    params = StdioServerParameters(command=sys.executable, args=["-m", "coordinator.port"],
+                                   env={**os.environ, "COORD_BUS": f"http://127.0.0.1:{server.ports[0]}", "COORD_TOKEN": token,
+                                        "PYTHONPATH": str(paths.SRC)})
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
+        return await fn(session)
 
 
 def test_the_port_has_one_tool_and_does_everything_through_it(server):
+    import asyncio
     agent(server, "a", "ta")
     agent(server, "b", "tb")
-    port = Port(server, "tb")
-    try:
-        init = port.call("initialize", {"protocolVersion": "2025-11-25"})
-        assert init["capabilities"] == {"tools": {}}
-        assert [t["name"] for t in port.call("tools/list")["tools"]] == ["send"]
-        server.system.send("a", "message", {"to": "b", "text": "ping"})
-        read = json.loads(port.call("tools/call", {"name": "send", "arguments": {"type": "read", "body": {}}})["content"][0]["text"])
-        assert [(m["from"], m["body"]["text"]) for m in read["messages"]] == [("a", "ping")]
-        out = port.call("tools/call", {"name": "send", "arguments": {"type": "message", "body": {"to": "a", "text": "pong"}}})
-        assert not out["isError"]
-        assert server.system.bus.snapshot()["messages"][-1]["from"] == "b"
-        bad = port.call("tools/call", {"name": "send", "arguments": {"type": "start", "body": {"type": "nope", "task": "x"}}})
-        assert bad["isError"] and "unknown Agent Type" in bad["content"][0]["text"]
-    finally:
-        port.close()
+    server.system.send("a", "message", {"to": "b", "text": "ping"})
+
+    async def use(session):
+        tools = [t.name for t in (await session.list_tools()).tools]
+        read = await session.call_tool("send", {"type": "read", "body": {}})
+        sent = await session.call_tool("send", {"type": "message", "body": {"to": "a", "text": "pong"}})
+        bad = await session.call_tool("send", {"type": "start", "body": {"type": "nope", "task": "x"}})
+        return tools, read, sent, bad
+
+    tools, read, sent, bad = asyncio.run(port_session(server, "tb", use))
+    assert tools == ["send"]
+    assert [(m["from"], m["body"]["text"]) for m in json.loads(read.content[0].text)["messages"]] == [("a", "ping")]
+    assert not sent.is_error and server.system.bus.snapshot()["messages"][-1]["from"] == "b"
+    assert bad.is_error and "unknown Agent Type" in bad.content[0].text
 
 
 def test_wire_gives_sean_a_wired_session_command(server, tmp_path):
