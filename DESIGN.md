@@ -156,6 +156,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 6. **Closed 2026-11-01: the Architect, the Maintainer, and every Planner reach each other on the bus,** a Planner from its start, before approval; nothing relays through the Overwatcher.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
 8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
+9. **Changed tools reach open Sessions without a restart.** The bus MCP server answers plain JSON with no stream and does not declare `tools.listChanged`, so a running Session sees a new or changed bus tool only after a fresh start, and Rollout Plans restart agents just to hand them tools. Claude Code fetches the new list at once when a server sends `notifications/tools/list_changed`. The server should hold the stream open and send it when a Landing changes its tools; a bring-up then only notifies open Sessions and never starts or restarts an agent for tools. Order: first, since every later bus tool's Rollout Plan depends on it.
 
 ## Not yet reviewed
 
