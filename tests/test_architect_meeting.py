@@ -144,3 +144,90 @@ def test_the_page_posts_the_meeting_through_the_web_server(site, monkeypatch):  
     monkeypatch.setattr(architect, "meet", lambda interrupt=False: (_ for _ in ()).throw(bus.Refused("no meeting starts: Sean has paused the whole system")))
     status, _, text = request(port, "POST", "/architect/meeting", {"csrf": csrf}, cookie=cookie)
     assert status == 409 and "paused" in text
+
+
+ME = {"id": ARCHITECT_AGENT, "role": "architect"}
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    from coordinator import agents
+    typed = []
+    monkeypatch.setattr(agents, "queue", lambda pane, text: typed.append((pane, text)))
+    return typed
+
+
+def test_a_review_becomes_a_meeting_in_the_same_session_and_slot(page, started, outbox):  # noqa: F811
+    item = in_review(started)
+    got = architect.call_meeting(ME, "Should the bus own the Outbox?")
+    assert got["meeting"] == item["id"] and got["typed"] == "/remote-control architect" and "PushNotification" in got["next"]
+    assert outbox == [("w1:p7", "/remote-control architect")]
+    q = bus.call("architect.queue")
+    assert q["mode"] == "meeting" and q["running"]["id"] == item["id"] and q["running"]["meeting"]["issue"] == "Should the bus own the Outbox?"
+    # Still one Architect: the queue takes nothing, the button shows the meeting is on, and the quiet-meeting job applies.
+    assert architect_queue.step() is None and len(started) == 1
+    assert bus.call("architect.meeting") == {"meeting": "on"} and not architect.reviewing()
+    page_ = Effort.architect()
+    decision = page_.pending[got["decision"]]
+    assert decision["about"] == "Architecture meeting" and "Should the bus own the Outbox?" in decision["context"]
+    assert "Plan reaper for planner-reaper" in decision["context"] and decision["agent"] == ARCHITECT_AGENT
+    [called] = [e for e in page_.journal(10) if e["event"] == "meeting-called"]
+    assert called["decision"] == got["decision"] and called["item"] == item["id"]
+    html = web._effort_view(architect_page(), "csrf")
+    assert "Asked Sean for a meeting during the review of Plan reaper for planner-reaper" in html and 'action="/architect/meeting"' not in html
+    with pytest.raises(bus.Refused, match="already in a meeting"):
+        architect.call_meeting(ME, "again")
+    # Sean never joined: the Session ends, the item is done, and the Decision stays open for him.
+    architect_left()
+    architect_queue.step()
+    assert bus.call("architect.queue")["mode"] == "off" and got["decision"] in Effort.architect().pending
+
+
+def test_remote_control_is_typed_only_when_the_launch_check_did_not_find_it_on(page, started, outbox):  # noqa: F811
+    in_review(started)
+    bus.write(["agents", ARCHITECT_AGENT, "launch"], {"remote_control": ARCHITECT_AGENT})
+    assert "typed" not in architect.call_meeting(ME, "One queue or two?") and outbox == []
+
+
+def test_a_done_architect_page_reports_working_before_the_decision_is_posted(page, started, outbox):  # noqa: F811
+    in_review(started)
+    Effort.architect().report("done", "Reviewed", [], [])
+    got = architect.call_meeting(ME, "Where does the Outbox live?")
+    [report] = Effort.architect().reports(1)
+    assert report["state"] == "working" and "Where does the Outbox live?" in report["summary"] and got["decision"] in Effort.architect().pending
+
+
+def test_only_the_architect_in_a_running_review_calls_a_meeting(page, started, outbox):  # noqa: F811
+    team()
+    with pytest.raises(bus.Refused, match="only the Architect"):
+        architect.call_meeting({"id": "maintainer", "role": "maintainer"}, "issue")
+    with pytest.raises(bus.Refused, match="only a running review"):
+        architect.call_meeting(ME, "issue")
+    architect_runs()
+    with pytest.raises(bus.Refused, match="already in a meeting"):
+        architect.call_meeting(ME, "issue")
+    with pytest.raises(bus.Refused, match="only the architect_call_meeting tool"):
+        from coordinator import identity
+        token = identity.launch("maintainer", "maintainer", bus.call("agent.get", id="maintainer")["effort"], "overwatch")["token"]
+        bus.call("architect.call_meeting", issue="x", auth=(token, None))
+    assert outbox == [] and Effort.architect().pending == {}
+
+
+def test_the_call_meeting_tool_is_on_the_bus_for_the_architect():
+    from coordinator import busserver
+    assert busserver.LOCAL["architect_call_meeting"][2] is architect.call_meeting
+    assert busserver.LOCAL["architect_call_meeting"][1]["required"] == ["issue"]
+
+
+def test_session_control_in_the_outbox_waits_for_the_turn_to_end(monkeypatch, tmp_path):
+    from coordinator import agents, herdr
+    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
+    status = {"now": "working"}
+    typed = []
+    monkeypatch.setattr(agents, "status", lambda pane: status["now"])
+    monkeypatch.setattr(agents, "at_prompt", lambda pane: True)
+    monkeypatch.setattr(herdr, "prompt", lambda pane, text: typed.append(text))
+    agents.queue("w1:p7", "/remote-control architect")
+    assert agents.flush("w1:p7") == [] and typed == []
+    status["now"] = "idle"
+    assert agents.flush("w1:p7") == ["/remote-control architect"]

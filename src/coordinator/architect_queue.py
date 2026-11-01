@@ -138,15 +138,35 @@ def starting(state: dict) -> bool:
 
 
 def mode(state: dict, panes: list[str]) -> str:
+    # A review the Architect turned into a meeting (`architect.call_meeting`) is a meeting, though its item still runs.
     held = holding(state, AGENT, panes)
-    return "starting" if starting(state) else "review" if running(state) and held else "meeting" if held else "off"
+    item = running(state)
+    return "starting" if starting(state) else "review" if item and held and not item.get("meeting") else "meeting" if held else "off"
 
 
 @op("architect.queue", writes=False)
 def _queue(state, caller, panes=None):
-    """What the Architect is doing (starting a meeting, meeting, review, or off), the item running, and the work waiting."""
+    """What the Architect is doing (starting a meeting, meeting, review, or off), the item running (also in a meeting a review
+    became, which carries its `meeting`), and the work waiting."""
     now = mode(state, panes or [])
-    return {"mode": now, "running": running(state) if now == "review" else None, "waiting": waiting(state)}
+    return {"mode": now, "running": running(state) if now in ("review", "meeting") else None, "waiting": waiting(state)}
+
+
+@op("architect.call_meeting")
+def _call_meeting(state, caller, issue, panes=None):
+    """The running review becomes a meeting with Sean about issue: same Session, same item, same Slot, so the queue still takes
+    nothing and the quiet-meeting job now applies. Only from a review that started, once; run by the server as the Architect's
+    tool (architect.call_meeting), which checks who asks."""
+    if caller:
+        raise Refused("only the architect_call_meeting tool turns a review into a meeting")
+    if why := paused(state):
+        raise Refused(f"no meeting starts: {why}")
+    item = running(state)
+    now = mode(state, panes or [])
+    if now != "review" or not item.get("started"):
+        raise Refused(f"only a running review becomes a meeting; the Architect is {'already in a meeting' if now == 'meeting' else now}")
+    item["meeting"] = {"issue": issue, "at": stamp()}
+    return item
 
 
 @op("architect.meeting")

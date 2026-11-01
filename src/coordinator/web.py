@@ -176,7 +176,9 @@ def _meeting_button(mode: str, csrf: str) -> str:
 def _architect_queue(q: dict, csrf: str) -> str:
     # What the Architect is doing and the Architect Queue, from the bus alone (architect_queue.py).
     now_doing = {"starting": "Starting a meeting with Sean; open architect in the Claude app once it is on",
-                 "meeting": "In a meeting with Sean: open architect in the Claude app; queued work waits until it ends",
+                 "meeting": (f"Asked Sean for a meeting during the review of {queue_item(q['running'])}: {q['running']['meeting']['issue']}; "
+                             "open architect in the Claude app" if (q.get("running") or {}).get("meeting")
+                             else "In a meeting with Sean: open architect in the Claude app; queued work waits until it ends"),
                  "review": f"Reviewing: {queue_item(q['running'])}" if q.get("running") else "",
                  "off": "Off; queued work starts a fresh Architect"}[q["mode"]]
     rows = "".join(f'<div class="row">{escape(queue_item(i))}' + (f' · since {escape(activity.stamp(i["at"]))}' if i.get("at") else "") + "</div>"

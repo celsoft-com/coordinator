@@ -268,8 +268,8 @@ def flush(pane: str) -> list[str]:
         queue = box.get(pane, [])
         # Typed text lands in whatever dialog is open, so look at the screen right before every message.
         while queue and at_prompt(pane):
-            # A queued /exit ends the Session, so it waits for the turn to finish rather than cutting it off.
-            if queue[0]["text"] == "/exit" and status(pane) not in ("idle", "done"):
+            # Session control (/exit, /model, /remote-control) waits for the turn to finish rather than cutting into it.
+            if queue[0]["text"].startswith("/") and status(pane) not in ("idle", "done"):
                 break
             herdr.prompt(pane, queue[0]["text"])
             sent.append(queue.pop(0)["text"])

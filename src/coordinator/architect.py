@@ -12,7 +12,7 @@ from pathlib import Path
 
 from coordinator import bus, ending, herdr
 from coordinator.agents import AgentError
-from coordinator.effort import ARCHITECT_AGENT, ROOT, Effort
+from coordinator.effort import ARCHITECT_AGENT, FINAL_STATES, ROOT, Effort
 
 BRIEF = "roles/architect.md"
 # Relative to the checkout: the one file the Architect may edit (the Guard's ARCHITECT_PATH says the same).
@@ -180,6 +180,44 @@ def set_aside(root: Path = ROOT) -> Path | None:
     return kept
 
 
+def call_meeting(caller: dict | None, issue: str) -> dict:
+    """Mid-review, the Architect turns its Session into a meeting with Sean about an architecture-level issue.
+
+    Same Session, same queue item, same Slot, so there is still one Architect: the item is marked a meeting on the bus
+    (`architect.call_meeting`), so the queue takes nothing and the quiet-meeting job applies, and the Architect page shows it
+    in a meeting. Remote Control is turned on through the Outbox (`/remote-control architect`, Session control) unless its
+    Launch Check already found it on, and the issue is posted as a Decision on the Architect page, after a working Status
+    Report when the latest is final, since no Decision is posted on a done page. If Sean does not join, the review finishes
+    or the quiet time ends it, and the Decision stays open. Refused (bus.Refused) to anyone but the Architect, or outside a
+    running review.
+    """
+    from coordinator import agents, setup
+    if not caller or caller["role"] != "architect":
+        raise bus.Refused("only the Architect turns its review into a meeting with Sean")
+    if not issue.strip():
+        raise bus.Refused("name the architecture issue the meeting is about")
+    item = bus.call("architect.call_meeting", issue=issue, panes=setup.running(ARCHITECT_AGENT))
+    rec = bus.call("agent.get", id=ARCHITECT_AGENT) or {}
+    typed = None
+    if (rec.get("launch") or {}).get("remote_control") != ARCHITECT_AGENT and rec.get("pane"):
+        typed = f"/remote-control {ARCHITECT_AGENT}"
+        agents.queue(rec["pane"], typed)
+    page = Effort.architect()
+    if (page.reports(1) or [{}])[0].get("state") in FINAL_STATES:
+        page.report("working", f"Asked Sean for a meeting about: {issue}", [], [], short="Meeting asked")
+    work = f"Plan {item['plan']} for {item['planner']}" if item["kind"] == "plan" else f"diagram debt {', '.join(item['debts'])}"
+    pid = page.add_pending(agent=ARCHITECT_AGENT, about="Architecture meeting",
+                           context=(f"The Architect, reviewing {work} ({item['id']}), asks for a meeting about: {issue}. Join it in the "
+                                    f"Claude app as {ARCHITECT_AGENT}. If you do not join within {QUIET_SECONDS // 60} quiet minutes, the "
+                                    f"review finishes or ends without you and this stays open."),
+                           choices=["Joining now", "Not now: finish the review without me"], thread=[])
+    page.log("meeting-called", agent=ARCHITECT_AGENT, item=item["id"], issue=issue, decision=pid, **({"typed": typed} if typed else {}))
+    return {"meeting": item["id"], "decision": pid, "remote_control": ARCHITECT_AGENT, **({"typed": typed} if typed else {}),
+            "next": (f"Send Sean a PushNotification now, one line naming {pid} and the issue. Then go on with the review while you "
+                     f"wait; once he joins, talk it through and save with architect save. If he does not join within "
+                     f"{QUIET_SECONDS // 60} quiet minutes your Session is ended for you, leaving {pid} open.")}
+
+
 # How long a meeting may sit waiting on Sean before the server ends it; shorter than the Reaper's hour (reaper.IDLE_SECONDS).
 QUIET_SECONDS = 600
 QUIET_EVERY = 60
@@ -239,4 +277,10 @@ TOOLS = {
                       "Sean said ok, bye, or done. Refused while DESIGN.md has unsaved edits. Give why in a few words; it is kept on your "
                       "Lifecycle. End your turn right after; the Session exits once it is over.",
                       {"type": "object", "properties": {"why": {"type": "string"}}, "required": ["why"], "additionalProperties": False}, end),
+    "architect_call_meeting": ("Architect, during a queued review only: turn this Session into a meeting with Sean about an architecture-level "
+                               "issue the review cannot settle alone. Name the issue in a sentence. Same Session and Slot; Remote Control is "
+                               "turned on, the issue is posted as a Decision on the Architect page, and you then send Sean a PushNotification. "
+                               "If he does not join within the quiet time, the review finishes or ends and the Decision stays open.",
+                               {"type": "object", "properties": {"issue": {"type": "string"}}, "required": ["issue"], "additionalProperties": False},
+                               call_meeting),
 }
