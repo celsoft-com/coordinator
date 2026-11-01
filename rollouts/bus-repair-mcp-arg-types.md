@@ -24,7 +24,8 @@ None: no bus state changes shape. The one note fixed (k41) is fixed through the 
 
 `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`.
 
-1. **Land (Overwatcher, needs `mcp__bus__land`).** `mcp__bus__land` with agent `bus-repair-mcp-arg-types`, effort `maintenance:bus-repair`, and the approved `head`.
+1. **Approve (Maintainer, needs `mcp__bus__ready_approve`).** `mcp__bus__ready_approve` with agent `bus-repair-mcp-arg-types` and `head` the head the ready-to-land names.
+1. **Land (Overwatcher, needs `mcp__bus__land`).** `mcp__bus__land` with agent `bus-repair-mcp-arg-types` and effort `maintenance:bus-repair`; it takes the head from the approval.
 2. **Restart the web server (Maintainer, needs a shell in the main checkout).** `mise -C $MAIN run coord -- web restart`. This brings the new schemas to every open Session by `notifications/tools/list_changed`; no agent is started, restarted, or resumed.
 3. **Check an open Session got the new schemas (Maintainer, needs its own bus MCP tools).** After the restart, the Maintainer's own `mcp__bus__work_note` schema shows `text` as a string and a `replaces` integer (unchecked: depends on the Maintainer's Session holding the stream open across the restart; if not, it gets them at its next start, and the server refuses a wrong type meanwhile).
 4. **Check the server refuses a wrong type (Maintainer, needs `mcp__bus__work_note`).** `mcp__bus__work_note` with id `k41` and text `["x"]` (an array) is refused with `text must be a string, not an array`, and k41 gains no note.
