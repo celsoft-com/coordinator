@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: run_list answered 67 KB, too big to read
+
+- **What broke:** at 12:20 the Overwatcher's `mcp__bus__run_list` answered 67 KB on one line, which a Session cannot read, so it could not tell whether a land was live.
+- **Impact:** the Overwatcher could not check for a running land before acting; it reported the bus repair instead.
+- **Root cause:** `run.list` returned every kept run (up to `runs.KEPT`, 50, plus any running) whole: each with its result (up to 1,500 characters) and its key, which for a tool not in `runs.KEYS` is every argument, a spawn's whole Task included.
+- **Fix:** Plan bus-repair, piece run-list-size (rollouts/bus-repair-run-list-size.md): `run.list` answers a summary by default, newest first, the latest `runs.RECENT` (20), each only id, tool, key, caller, state, step, and age, every field cut to `runs.SUMMARY_CHARS` (160); `live` filters to running or overdue; `id` reads one run's full record.
+- **Lasting change:** a test puts 60 runs with long keys and full results on the bus and requires the default answer under 8 KB, newest first, with no result field, while `id` still gives the full record.
+
 ## 2026-11-01: tests run during a Landing wrote into live state
 
 - **What broke:** a live land's run showed the step "waiting on the main lock", which came from the branch's own tests: `mise run test` inside the Landing inherited the committer's `COORD_RUN_STEPS`, so every fake land in the suite appended its steps to the live run's step file.
