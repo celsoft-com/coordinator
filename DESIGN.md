@@ -122,7 +122,7 @@ Settled with Sean on 2026-11-01.
 
 ## Server jobs (Maintenance Effort server-jobs)
 
-Settled with Sean on 2026-11-01 (Architect page, q1).
+Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1 to 5 are closed, and no macOS job of this system remains.
 
 **Behavior**
 
@@ -149,7 +149,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 2. **Closed 2026-11-01: the web server runs in its own Herdr pane, and a down server is caught in code.**
 3. **Closed 2026-11-01: the Throttle is a server job,** waiting on its pid lock while the LaunchAgent holds it, and a stale level refuses starts.
 4. **Closed 2026-11-01: the Reaper is a server job reading only the bus,** reaping is a Lifecycle move, and stop, retire, the Throttle, and the Reaper share one way to end a Session. It now reaps only the system's own agents; Sean's own Sessions are his, as with the Throttle.
-5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
+5. **Closed 2026-11-01: both LaunchAgents are dropped;** the web server's jobs are the only Throttle and Reaper.
 6. **Closed 2026-11-01: the Architect, the Maintainer, and every Planner reach each other on the bus,** a Planner from its start, before approval; nothing relays through the Overwatcher.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
 8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
