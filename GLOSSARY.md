@@ -29,7 +29,7 @@ _Code_: role `planner`, env `COORD_PLAN`, Remote Control name `planner-<slug>`; 
 _Avoid_: designer, planning session
 
 **Maintenance Agent**:
-A fresh worker the Maintainer starts for one change or Plan piece of the coordinator system, in its own worktree, one at a time; it builds the piece, and closes once the piece lands.
+A fresh worker the Maintainer starts for one change or Plan piece of the coordinator system, in its own worktree, at most two at once; it builds the piece, and closes once the piece lands.
 _Code_: role `maintenance` on a Maintenance Effort's Roster; `coord --maintenance <slug> spawn ... --role maintenance`; brief `roles/maintenance.md`; `cli.retire`
 _Avoid_: worker agent, maintainer helper
 

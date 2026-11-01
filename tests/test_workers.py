@@ -38,13 +38,20 @@ def spawn(name):
                               for_agent=None, name=name, kind="claude", brief="roles/maintenance.md")
 
 
-def test_the_maintainer_runs_one_maintenance_agent_at_a_time_and_it_retires_after_landing(mac, monkeypatch, capsys):
+def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_after_landing(mac, monkeypatch, capsys):
     cli.cmd_spawn(spawn("sc-p2"))
     assert mac["started"] == [("sc-p2", "maintenance")] and "Maintenance Agent" in mac["prompts"][0]
     work = Effort.maintenance("self-contained")
     assert work.roster["sc-p2"]["workspace"] == "w9" and work.roster["sc-p2"]["role"] == "maintenance"
-    with pytest.raises(SystemExit, match="already running \\(self-contained/sc-p2\\)"):
-        cli.cmd_spawn(spawn("sc-p3"))
+    live_workers = cli.live_workers
+    monkeypatch.setattr(cli, "live_workers", lambda: ["self-contained/sc-p2"])
+    cli.cmd_spawn(spawn("sc-p3"))
+    assert mac["started"][-1] == ("sc-p3", "maintenance")
+    monkeypatch.setattr(cli, "live_workers", lambda: ["self-contained/sc-p2", "self-contained/sc-p3"])
+    with pytest.raises(SystemExit, match="2 Maintenance Agents are already running \\(self-contained/sc-p2, self-contained/sc-p3\\)"):
+        cli.cmd_spawn(spawn("sc-p4"))
+    monkeypatch.setattr(cli, "live_workers", live_workers)
+    work.discharge("sc-p3")
     with pytest.raises(SystemExit, match="belongs to a Maintenance Effort"):
         cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("x")), "effort": None}))
     monkeypatch.setattr(system, "land", lambda cwd: {"changed": [], "commits": []})

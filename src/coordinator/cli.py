@@ -566,6 +566,9 @@ def cmd_harness_close(args):
     out({"agent": args.agent, **({"audit": str(kept)} if kept else {}), "retired": retire(effort, args.agent)})
 
 
+MAX_WORKERS = 2
+
+
 def live_workers() -> list[str]:
     # Maintenance Agents across every Maintenance Effort that still have Claude running.
     return [f"{slug}/{name}" for slug in Effort.maintenance_all() for name, m in Effort.maintenance(slug).roster.items()
@@ -579,9 +582,9 @@ def cmd_spawn(args):
     if args.role == "maintenance":
         if not effort.is_maintenance:
             raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
-        # One worker at a time for now, by Sean's order.
-        if busy := live_workers():
-            raise SystemExit(f"a Maintenance Agent is already running ({', '.join(busy)}); land or release it first")
+        # At most two workers at once, by Sean's order.
+        if len(busy := live_workers()) >= MAX_WORKERS:
+            raise SystemExit(f"{MAX_WORKERS} Maintenance Agents are already running ({', '.join(busy)}); land or release one first")
     if args.role != "dev" and args.for_agent:
         lead = roster[args.for_agent]
         repo, cwd, mode = lead["repo"], lead["cwd"], lead["mode"]
