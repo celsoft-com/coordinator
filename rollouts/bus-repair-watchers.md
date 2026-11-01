@@ -25,6 +25,7 @@ None needed. No state shape changes: `Busy` is an exception, and `stopping` befo
 Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`.
 
 1. **Land (Overwatcher).** `mise run coord -- --maintenance bus-repair land bus-repair-watchers`. Landing retires this worker through the new path, so its own Watcher line should be `status=gone` only.
+   Since `bus.py` is a bus file (`routing.BUS_FILES`), Landing also records Diagram Debt and tells the Architect, who settles it (the client's restart routing, if the Design Document's diagram shows client routing; otherwise no change needed).
 2. **Restart the web server on the landed code (Maintainer).** `mise -C $MAIN run coord -- web stop`, then, once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, `mise -C $MAIN run coord -- web start`. The server runs `ending.end` (Reaper job) and the waker; the bus it holds is unchanged. Watchers still on the old code may exit during this restart; steps 3 and 4 restart them.
 3. **Restart the Maintainer's Watchers (Maintainer).** For each Maintenance Effort it watches, stop its Monitor task with TaskStop and start it again under Monitor with the same command, `mise -C $MAIN run coord -- --maintenance <slug> watch`. Landing does not tell the Maintainer to (the `src/*` rule names only the Overwatcher and Coordinators).
 4. **Restart the Overwatcher's Watchers (Overwatcher).** Landing's `files` change tells it which; stop its `coord overwatch` and `coord web follow` Monitor tasks with TaskStop and start each again under Monitor (`mise run coord -- overwatch`, `mise run coord -- web follow`). Each Coordinator restarts its own `coord watch` on the same `files` message.
@@ -36,7 +37,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test`: 498 passed, on a private bus; no test reaches the live server's port or the live `tmp/` (conftest).
+- `mise run test`: 507 passed, on a private bus; no test reaches the live server's port or the live `tmp/` (conftest).
 - **tests/test_bus.py**, on a bus and server record in the test's temp dir, with a real `busserver` on an ephemeral port:
   - `test_a_client_waiting_on_the_lock_finds_the_restarted_server`: the new server holds the lock and publishes its port 1.5 seconds later; the client's read waits, then succeeds through the server.
   - `test_a_client_refused_by_a_stopping_server_falls_back_to_the_file`: the record names a live pid with nothing listening, then goes; the client falls back to the file.
@@ -48,7 +49,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## Rollback
 
-1. **Code and docs (Maintainer, through a worker's revert branch that the Overwatcher lands).** `git revert --no-edit <the docs commit> 4b0d017 2d07aad` (their rebased hashes on main, newest first), then `mise run test`.
+1. **Code and docs (Maintainer, through a worker's revert branch that the Overwatcher lands).** `git revert --no-edit <the docs commit> e13c74e 999968b` (their rebased hashes on main, newest first), then `mise run test`.
 2. **Server (Maintainer).** `mise -C $MAIN run coord -- web stop`, then `mise -C $MAIN run coord -- web start`.
 3. **Watchers.** Steps 3 and 4 of the bring-up, by the same agents.
 4. **State (nobody).** A worker left `stopping` by a retire whose Session would not exit is settled as `stopped` by the waker once its pane is empty, or `retired` by the retire itself; nothing to undo.

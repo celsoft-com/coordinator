@@ -21,7 +21,7 @@ Entry shape:
 - **What broke:** at 05:07 the server-jobs Watcher printed `agent=server-jobs-p4 status=reaped note="exited for idling..."` while `coord land` was retiring it, then `status=gone`.
 - **Impact:** a false status line to the Maintainer, inviting a `coord tell` that would have resumed a worker whose work had just landed.
 - **Root cause:** the Watcher guessed `reaped` from the pane alone (open, no Claude, a Session on the Roster), and `ending.end` recorded nothing on the bus until Claude had left, so for those seconds nothing said the exit was on purpose.
-- **Fix:** `ending.end` moves a Session ending as `retired` (like `stopped`) through `stopping` first, and the Watcher reads the bus Lifecycle (`watch.left`): reaped only when the Reaper recorded it, exited when nothing did, silent for an end the system is making (4b0d017).
+- **Fix:** `ending.end` moves a Session ending as `retired` (like `stopped`) through `stopping` first, and the Watcher reads the bus Lifecycle (`watch.left`): reaped only when the Reaper recorded it, exited when nothing did, silent for an end the system is making (e13c74e).
 - **Lasting change:** CLAUDE.md (Reaper, One way to end a Session) states the rule; tests `test_watcher_never_shows_a_worker_being_retired_as_reaped` and `test_watcher_shows_an_unrecorded_exit_as_exited_not_reaped` (tests/test_reaped.py).
 
 ## 2026-11-01: a Watcher exited during a Landing's web server restart
@@ -29,7 +29,7 @@ Entry shape:
 - **What broke:** at 05:02 the Maintainer's `coord --maintenance server-jobs watch` exited with "the bus is busy: its lock was not free within 10 seconds", then "[coord] ERROR task failed", during a Landing bring-up's `web stop` and `web start`.
 - **Impact:** the Maintainer lost its Watcher until it noticed and restarted it; every other client (hooks, CLI commands) caught in the same seconds could fail the same way.
 - **Root cause:** a client chose its route once: with no server published it waited on the lock, which the starting server takes and holds for life before it publishes its port, so the client never looked again; and the Watcher loops caught only Herdr and agent errors, so a bus error ended them.
-- **Fix:** `bus.Client` routes each attempt afresh and asks again while the lock or a refused connection kept the op from running, up to `RESTART_WAIT`; every Watcher prints a bus error and backs off instead of exiting (2d07aad).
+- **Fix:** `bus.Client` routes each attempt afresh and asks again while the lock or a refused connection kept the op from running, up to `RESTART_WAIT`; every Watcher prints a bus error and backs off instead of exiting (999968b).
 - **Lasting change:** CLAUDE.md (Bus, Watchers) states both rules; tests `test_a_client_waiting_on_the_lock_finds_the_restarted_server`, `test_a_client_refused_by_a_stopping_server_falls_back_to_the_file`, `test_a_client_gives_up_once_the_bus_stays_busy` (tests/test_bus.py) and `test_watcher_loops_ride_out_an_unreachable_bus` (tests/test_hook.py).
 
 ## 2026-11-01: a Maintenance Agent reported a mis-registered Harness Agent that was not one
