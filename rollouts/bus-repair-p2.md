@@ -40,7 +40,7 @@ None: no bus state changes shape. New files appear under `tmp/bus/agents/panes/`
 
 ## Rollback
 
-1. **Code and docs.** From the main checkout: `git revert --no-edit <docs commit> <code commit> <failures and rollout commit>`, then `mise run test` and `git push`.
+1. **Code and docs.** From the main checkout, revert every commit of this piece, newest first: `git revert --no-edit 629487a~1..$(git log -1 --format=%H --grep 'Plan bus-repair, piece p2')`, then `mise run test` and `git push`.
 2. **Server.** `mise run coord -- web stop` then `mise run coord -- start`.
 3. **State.** `rm -rf tmp/bus/agents/panes` removes the pane tokens (nothing else reads them); `mcp: true` on agent records is harmless and is reset at each Session's next role-hook start.
 4. **Sessions.** A Session started while `.mcp.json` was live keeps the project server until it exits; its tool calls fail once the files are reverted only if the pane token is removed, and it falls back to the CLI per the reverted docs.
