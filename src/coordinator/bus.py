@@ -87,16 +87,15 @@ class Bus:
                     return s.model_copy()
         return None
 
+    def key_of(self, sid: str) -> str:
+        """A Session's key for showing it, or the id itself (sean, bus) when it names no Session."""
+        with self.cond:
+            s = self.state.sessions.get(sid)
+            return s.key if s else sid
+
     def by_token(self, token: str) -> Session | None:
         found = self.find(token=token_hash(token))
         return found if found and found.is_live else None
-
-    def next_name(self, prefix: str) -> str:
-        with self.cond:
-            n = 1
-            while f"{prefix}-{n}" in self.state.sessions:
-                n += 1
-            return f"{prefix}-{n}"
 
     # Messages
 

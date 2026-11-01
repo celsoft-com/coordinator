@@ -1,4 +1,5 @@
 import json
+import uuid
 
 import pytest
 
@@ -13,23 +14,23 @@ def argv(system, name):
 
 def test_an_agent_starts_in_its_starters_repo_under_its_starter(system, tmp_path):
     add(system, "a", cwd=str(tmp_path), repo="acme/api")
-    assert system.launcher.start("free", "look around", parent="a") == "free-1"
-    rec = system.bus.session("free-1")
+    sid = system.launcher.start("free", "look", "look around", parent="a")
+    rec = system.bus.session(sid)
+    assert uuid.UUID(sid) and rec.key == "look"
     assert (rec.parent, rec.task, rec.cwd, rec.repo, rec.kind) == ("a", "look around", str(tmp_path), "acme/api", SessionKind.AGENT)
-    assert system.launcher.start("free", "again", parent="a") == "free-2"
     with pytest.raises(Refused, match="unknown Agent Type"):
-        system.launcher.start("boss", "x", parent="a")
+        system.launcher.start("boss", "x", "x", parent="a")
 
 
 def test_only_real_clones_are_repos_and_sean_must_name_one(system, tmp_path, monkeypatch):
     assert system.catalogs.repo_list() == ["acme/api"]
-    name = system.launcher.start("free", "x", parent=SEAN, repo="acme/api")
+    name = system.launcher.start("free", "k", "x", parent=SEAN, repo="acme/api")
     assert system.bus.session(name).cwd == str(tmp_path / "Development" / "repos" / "acme" / "api")
     for bad in ("acme/notes", "acme/wt", "../etc"):
         with pytest.raises(Refused, match="no repo"):
-            system.launcher.start("free", "x", parent=SEAN, repo=bad)
+            system.launcher.start("free", "k", "x", parent=SEAN, repo=bad)
     with pytest.raises(Refused, match="name the repo"):
-        system.launcher.start("free", "x", parent=SEAN)
+        system.launcher.start("free", "k", "x", parent=SEAN)
     monkeypatch.setenv("HOME", str(tmp_path))
     system.config.change({"development_root": "~/Development"})
     assert system.catalogs.repo_list() == ["acme/api"]
@@ -45,15 +46,15 @@ def test_repos_are_listed_in_case_insensitive_order(system, tmp_path):
 def test_a_launch_opens_a_tab_in_the_starters_workspace(system, herdr, tmp_path):
     system.launcher.launches = True
     add(system, "a", cwd=str(tmp_path), workspace="w7")
-    name = system.launcher.start("free", "x", parent="a")
+    name = system.launcher.start("free", "k", "x", parent="a")
     workspace, cwd, label, launched = herdr.launched[0]
-    assert (workspace, cwd, label, launched) == ("w7", str(tmp_path), name, argv(system, name))
+    assert (workspace, cwd, label, launched) == ("w7", str(tmp_path), "k", argv(system, name))
     assert system.bus.session(name).pane == "w1:p11"
 
 
 def test_a_new_agent_gets_the_catalog_in_its_prompt(system, tmp_path):
     add(system, "a", cwd=str(tmp_path))
-    name = system.launcher.start("free", "x", parent="a")
+    name = system.launcher.start("free", "k", "x", parent="a")
     prompt = (system.launcher.state / "agents" / name / "prompt.md").read_text()
     assert "The bus catalog." in prompt and "- free:" in prompt and "Repos an agent can start in: acme/api." in prompt
     assert system.bus.session(name).catalog_seen == system.bus.catalog_version()
@@ -61,15 +62,15 @@ def test_a_new_agent_gets_the_catalog_in_its_prompt(system, tmp_path):
 
 def test_seans_agents_and_wired_sessions_get_remote_control_by_his_setting(system, tmp_path):
     add(system, "a", cwd=str(tmp_path))
-    mine = system.launcher.start("free", "x", parent=SEAN, repo="acme/api")
-    theirs = system.launcher.start("free", "x", parent="a")
-    assert argv(system, mine)[argv(system, mine).index("--remote-control") + 1] == mine
+    mine = system.launcher.start("free", "mine", "x", parent=SEAN, repo="acme/api")
+    theirs = system.launcher.start("free", "theirs", "x", parent="a")
+    assert argv(system, mine)[argv(system, mine).index("--remote-control") + 1] == "mine"
     assert "--remote-control" not in argv(system, theirs)
-    launch = system.launcher.wire_here("free", "w1:p1", "w1", str(tmp_path))
-    assert launch.argv[launch.argv.index("--remote-control") + 1] == "sean-1"
-    assert system.bus.session("sean-1").is_wired
+    launch = system.launcher.wire_here("free", "planning", "w1:p1", "w1", str(tmp_path))
+    assert launch.argv[launch.argv.index("--remote-control") + 1] == "planning"
+    assert system.bus.find(key="planning").is_wired
     system.config.change({"remote_control_for_sean": False})
-    assert "--remote-control" not in argv(system, system.launcher.start("free", "x", parent=SEAN, repo="acme/api"))
+    assert "--remote-control" not in argv(system, system.launcher.start("free", "later", "x", parent=SEAN, repo="acme/api"))
 
 
 def test_only_live_agents_are_stopped(system, herdr):
@@ -83,3 +84,28 @@ def test_only_live_agents_are_stopped(system, herdr):
         system.launcher.stop("a")
     with pytest.raises(Refused, match="no Session"):
         system.launcher.stop("nobody")
+
+
+def test_a_key_may_repeat_across_repos_but_not_within_one(system, tmp_path):
+    (tmp_path / "Development" / "repos" / "acme" / "web" / ".git").mkdir(parents=True)
+    system.catalogs.repos._cache = None
+    first = system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+    system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/web")
+    with pytest.raises(Refused, match="web/login is already working in acme/api"):
+        system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+    system.launcher.stop(first)
+    system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+
+
+@pytest.mark.parametrize("key", ["a..b", "has space", "-x", "x.lock", "x/", "a//b", ""])
+def test_a_key_must_be_a_git_branch_name(system, key):
+    with pytest.raises(Refused, match="git branch name"):
+        system.launcher.start("free", key, "x", parent=SEAN, repo="acme/api")
+
+
+def test_the_tab_and_claudes_name_are_the_key_and_the_session_id_is_the_uuid(system, herdr, tmp_path):
+    system.launcher.launches = True
+    sid = system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+    assert herdr.launched[0][2] == "web/login"
+    launched = argv(system, sid)
+    assert launched[launched.index("--session-id") + 1] == sid and launched[launched.index("--name") + 1] == "web/login"

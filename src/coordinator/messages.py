@@ -5,6 +5,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from coordinator.model import Key
+
 
 class Invalid(ValueError):
     pass
@@ -19,18 +21,19 @@ class Body(BaseModel):
 
 
 class SendBody(Body):
-    to: text("the Session's name, or sean")
+    to: text("the Session's id from the catalog, or sean")
     text: text("the message")
 
 
 class StartBody(Body):
     type: text("an Agent Type's name")
+    key: Annotated[Key, Field(description="a short label for it, a valid git branch name (it names its tab and branch); slashes group keys, as in web/login")]
     task: text("everything the agent needs to do its work")
     repo: text("the repo to start it in, as org/repo from the catalog's repos; default is your own") | None = None
 
 
 class StopBody(Body):
-    to: text("the agent's name")
+    to: text("the agent's id")
 
 
 class StatusBody(Body):
@@ -59,9 +62,9 @@ class MessageType:
 
 
 TYPES = {t.name: t for t in (
-    MessageType("message", "Send a message to any Session, by its name. Use it to ask, answer, report, or hand off work.", SendBody),
-    MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task. The reply names the new agent; "
-                         "it reports back to you by message.", StartBody),
+    MessageType("message", "Send a message to any Session, by its id. Use it to ask, answer, report, or hand off work.", SendBody),
+    MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task and a short key. The reply gives "
+                         "its id; it reports back to you by message. A key may repeat, but not twice in one repo.", StartBody),
     MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", StopBody),
     MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
     MessageType("read", "Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are "
@@ -84,7 +87,7 @@ def parse(type_name: str, body) -> Body:
 class Catalog:
     """What a wired Session can use: Agent Types, Message Types, the Sessions on the bus, and the repos to start in."""
     agents: list[dict]
-    sessions: list[str]
+    sessions: list[str]  # each "key in org/repo: id"
     repos: list[str]
 
     def render(self, changed: bool = True) -> str:
@@ -94,6 +97,7 @@ class Catalog:
         for t in TYPES.values():
             fields = ", ".join(f"{name}{'' if required else '?'}" for name, required in t.fields())
             lines.append(f"- {t.name} ({fields}): {t.description}")
-        lines.append("Sessions on the bus now: " + (", ".join(self.sessions) or "none") + ".")
+        lines.append("Sessions on the bus now (key in repo: id, which messages address):")
+        lines += [f"- {s}" for s in self.sessions] or ["- (none)"]
         lines.append("Repos an agent can start in: " + (", ".join(self.repos) or "none") + ".")
         return "\n".join(lines)

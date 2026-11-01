@@ -13,7 +13,7 @@ class Catalogs:
 
     def current(self) -> Catalog:
         return Catalog(agents=[t.catalog() for t in self.types.values()],
-                       sessions=sorted(s.id for s in self.bus.sessions() if s.is_live),
+                       sessions=[f"{s.key} in {s.repo or 'no repo'}: {s.id}" for s in sorted(self.bus.sessions(), key=lambda s: s.key) if s.is_live],
                        repos=self.repo_list())
 
     def repo_list(self) -> list[str]:

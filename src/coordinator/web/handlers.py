@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from coordinator import messages, settings
-from coordinator.model import SEAN, Session
+from coordinator.model import SEAN, Session, key_from
 from coordinator.system import Refused, System
 from coordinator.web import page, view
 from coordinator.web.auth import COOKIE, SESSION_DAYS, Auth
@@ -86,7 +86,9 @@ class BusApi(Handler):
         self.answer(lambda: self._send(me.id, self.json_body()))
 
     def _wire(self, data: dict) -> dict:
-        launch = self.system.launcher.wire_here(data.get("type") or "free", data.get("pane"), data.get("workspace"), data.get("cwd") or str(Path.home()))
+        cwd = data.get("cwd") or str(Path.home())
+        key = data.get("key") or key_from(Path(cwd).name)
+        launch = self.system.launcher.wire_here(data.get("type") or "free", key, data.get("pane"), data.get("workspace"), cwd)
         return {"argv": launch.argv}
 
     def _send(self, sender: str, data: dict) -> dict:

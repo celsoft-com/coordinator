@@ -31,9 +31,9 @@ def test_the_repo_agent_types_all_load():
 def test_a_launch_runs_exactly_the_agent_type(tmp_path):
     kind = AgentType(name="t", description="d", prompt="Body.", model="sonnet", permission_mode="auto", settings={"env": {"A": "1"}},
                      mcp={"other": {"command": "x"}})
-    launch = prepare(kind, Request("t-1", "tok", "http://127.0.0.1:9", tmp_path, "do it", "sean-1", "The bus catalog."))
+    launch = prepare(kind, Request("1111-uuid", "fix-login", "tok", "http://127.0.0.1:9", tmp_path, "do it", "sean", "The bus catalog."))
     argv = launch.argv
-    assert argv[0] == "claude" and argv[-3:] == ["--name", "t-1", "do it"]
+    assert argv[0] == "claude" and argv[-3:] == ["--name", "fix-login", "do it"] and argv[argv.index("--session-id") + 1] == "1111-uuid"
     for flag, value in (("--model", "sonnet"), ("--permission-mode", "auto")):
         assert argv[argv.index(flag) + 1] == value
     assert "--strict-mcp-config" in argv and "--remote-control" not in argv
@@ -41,13 +41,13 @@ def test_a_launch_runs_exactly_the_agent_type(tmp_path):
     assert set(mcp) == {"bus", "other"} and mcp["bus"]["env"]["COORD_TOKEN"] == "tok"
     assert json.loads((launch.folder / "settings.json").read_text())["env"] == {"A": "1"}
     prompt = (launch.folder / "prompt.md").read_text()
-    assert prompt.startswith("Body.") and "started by sean-1" in prompt and prompt.endswith("The bus catalog.")
+    assert prompt.startswith("Body.") and "started by sean" in prompt and "You are fix-login (Session 1111-uuid)" in prompt and prompt.endswith("The bus catalog.")
     assert json.loads((launch.folder / "launch.json").read_text()) == argv
 
 
 def test_a_launch_loads_no_user_settings_and_this_checkouts_skills(tmp_path):
     from coordinator import paths
-    launch = prepare(AgentType(name="t", description="d"), Request("t-1", "tok", "http://x", tmp_path, None, None, ""))
+    launch = prepare(AgentType(name="t", description="d"), Request("1111-uuid", "k", "tok", "http://x", tmp_path, None, None, ""))
     argv = launch.argv
     assert argv[argv.index("--setting-sources") + 1] == "project,local"
     assert argv[argv.index("--plugin-dir") + 1] == str(paths.ROOT / "harness")
@@ -64,7 +64,7 @@ def test_herdrs_hooks_are_read_as_installed_and_given_to_every_agent(tmp_path, m
     assert integration.claude_hooks(user) == {"SessionStart": [herdr_group]}
     monkeypatch.setattr(launch_mod, "claude_hooks", lambda: integration.claude_hooks(user))
     kind = AgentType(name="t", description="d", settings={"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "mine.sh"}]}]}, "env": {"A": "1"}})
-    written = json.loads((prepare(kind, Request("t-1", "tok", "http://x", tmp_path, None, None, "")).folder / "settings.json").read_text())
+    written = json.loads((prepare(kind, Request("1111-uuid", "k", "tok", "http://x", tmp_path, None, None, "")).folder / "settings.json").read_text())
     assert written["env"] == {"A": "1"}
     assert [g["hooks"][0]["command"] for g in written["hooks"]["SessionStart"]] == ["mine.sh", "bash ~/.claude/hooks/herdr-agent-state.sh session"]
     assert integration.claude_hooks(tmp_path / "missing.json") == {}

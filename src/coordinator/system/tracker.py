@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from coordinator.bus import Bus
 from coordinator.herdr import Herdr, Pane
-from coordinator.model import Session, SessionKind, SessionState, now
+from coordinator.model import Session, SessionKind, SessionState, key_from, now
 
 START_GRACE_SECONDS = 120
 
@@ -26,17 +26,16 @@ class Tracker:
                 self.bus.update_session(s.id, state=SessionState.GONE, ended=now())
 
     def _match(self, p: Pane) -> str:
-        """The Session running in a pane: a known one by its Claude session, else a new User Session."""
+        """The Session running in a pane, by its Claude session id, which is also its id on the bus; else a new User Session."""
         fields = {"pane": p.id, "workspace": p.workspace, "state": SessionState(p.state.value), "title": p.title}
-        known = self.bus.find(claude_session=p.claude_session)
+        known = self.bus.find(id=p.claude_session)
         if known:
             if not known.is_live and known.kind == SessionKind.USER:
                 fields["ended"] = None
             self.bus.update_session(known.id, **fields)
-            return known.id
-        sid = f"user-{p.claude_session[:8]}"
-        self.bus.add_session(Session(id=sid, kind=SessionKind.USER, cwd=p.cwd, claude_session=p.claude_session, **fields))
-        return sid
+        else:
+            self.bus.add_session(Session(id=p.claude_session, key=key_from(p.title), kind=SessionKind.USER, cwd=p.cwd, **fields))
+        return p.claude_session
 
     def run(self, stop: Callable[[], bool]) -> None:
         self.herdr.watch(self.sync, stop)

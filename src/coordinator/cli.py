@@ -43,7 +43,7 @@ def cmd_serve(args) -> int:
 
 def cmd_claude(args) -> int:
     pane, workspace = here()
-    body = json.dumps({"type": args.type, "pane": pane, "workspace": workspace, "cwd": os.getcwd()}).encode()
+    body = json.dumps({"type": args.type, "key": args.key, "pane": pane, "workspace": workspace, "cwd": os.getcwd()}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{args.bus_port}/api/wire", data=body, method="POST", headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
@@ -82,6 +82,7 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_serve)
     c = sub.add_parser("claude", help="start a Claude Session wired to the bus in this pane")
     c.add_argument("type", nargs="?", default="free")
+    c.add_argument("--key", help="its key, a git branch name (default: this folder's name)")
     c.add_argument("--bus-port", type=int, default=BUS_PORT)
     c.set_defaults(fn=cmd_claude)
     sub.add_parser("pair", help="a one-time code for pairing a browser").set_defaults(fn=cmd_pair)

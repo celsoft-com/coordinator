@@ -86,7 +86,7 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
         tools = [t.name for t in (await session.list_tools()).tools]
         read = await session.call_tool("send", {"type": "read", "body": {}})
         sent = await session.call_tool("send", {"type": "message", "body": {"to": "a", "text": "pong"}})
-        bad = await session.call_tool("send", {"type": "start", "body": {"type": "nope", "task": "x"}})
+        bad = await session.call_tool("send", {"type": "start", "body": {"type": "nope", "key": "k", "task": "x"}})
         return tools, read, sent, bad
 
     # Playwright keeps an event loop running in the test thread, so the client gets a thread of its own.
@@ -99,7 +99,7 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
 
 
 def test_wire_gives_sean_a_wired_session_command(server, tmp_path):
-    code, out = api(server, "/api/wire", {"type": "free", "pane": "w1:p1", "workspace": "w1", "cwd": str(tmp_path)})
+    code, out = api(server, "/api/wire", {"type": "free", "key": "planning", "pane": "w1:p1", "workspace": "w1", "cwd": str(tmp_path)})
     assert code == 200 and out["argv"][0] == "claude"
-    rec = server.system.bus.session("sean-1")
+    rec = server.system.bus.find(key="planning")
     assert (rec.kind, rec.wired, rec.pane) == (SessionKind.USER, True, "w1:p1")

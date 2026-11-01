@@ -26,7 +26,7 @@ class Waker:
             pending = self.bus.pending(s.id)
             if not pending or time.time() - self.woken.get(s.id, 0) < retry:
                 continue
-            senders = ", ".join(sorted({m.sender for m in pending}))
+            senders = ", ".join(sorted({self.bus.key_of(m.sender) for m in pending}))
             if self.herdr.wake(s.pane, f"BUS: {len(pending)} new from {senders}. Read them with the bus send tool, type read."):
                 self.woken[s.id] = time.time()
                 woken.append(s.id)

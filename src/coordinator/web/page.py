@@ -54,36 +54,45 @@ const selected = () => decodeURIComponent((location.hash.match(/^#s=(.+)$/) || [
 const stateOf = s => s.state || "unknown";
 const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}${s.status ? " : " + esc(s.status) : ""}</span>`;
 const waiting = s => !s.ended && s.state === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
-const label = s => s.kind === "user" ? (s.title || s.id) : s.id;
-const flat = (nodes, out = {}) => { nodes.forEach(n => { out[n.id] = n; flat(n.children, out); }); return out; };
+const repoOf = s => s.repo || (s.kind === "user" ? "your Session" : "no repo");
 
-function sideItem(s) {
-  return `<div data-session="${esc(s.id)}" class="${s.ended ? "ended" : ""}">
-    <a class="item ${selected() === s.id ? "sel" : ""}" href="#s=${encodeURIComponent(s.id)}">
-      <div class="row"><span class="name">${esc(label(s))}</span>${chip(s)}</div>
-      <div class="mute">${s.kind === "user" ? "your Session" : "agent · " + esc(s.type)}</div></a>
-    ${s.children.length ? `<div class="kids">${s.children.map(sideItem).join("")}</div>` : ""}
-  </div>`;
+function entry(s, text) {
+  return `<div data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""}" href="#s=${encodeURIComponent(s.id)}">
+    <div class="row"><span class="name">${text}</span>${chip(s)}</div></a></div>`;
+}
+function keyNode(n) {
+  const sessions = n.sessions.map(id => st.sessions[id]);
+  const kids = n.children.map(keyNode).join("");
+  if (sessions.length === 1 && !kids) {
+    const s = sessions[0];
+    return `<div data-key="${esc(n.path)}" data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""}" href="#s=${encodeURIComponent(s.id)}">
+      <div class="row"><span class="name">${esc(n.name)}</span>${chip(s)}</div><div class="mute" data-test="repo">${esc(repoOf(s))}</div></a></div>`;
+  }
+  return `<div data-key="${esc(n.path)}"><div class="item"><span class="name">${esc(n.name)}</span></div>
+    <div class="kids">${sessions.map(s => entry(s, esc(repoOf(s)))).join("")}${kids}</div></div>`;
 }
 function msgLine(m) {
-  const pending = m.to !== "bus" && m.to !== "sean" && !m.delivered;
-  return `<div class="msg" data-msg="${m.id}"><div class="row"><span class="name">${esc(m.from)} → ${esc(m.to)}</span>
+  const pending = m.to !== st.bus && m.to !== "sean" && !m.delivered;
+  return `<div class="msg" data-msg="${m.id}"><div class="row"><span class="name">${esc(m.from_label)} → ${esc(m.to_label)}</span>
     <span class="mute">${esc(m.type)} · ${when(m.at)}${pending ? " · not read yet" : ""}</span></div><div>${esc(m.text)}</div></div>`;
 }
+const link = id => st.sessions[id] ? `<a href="#s=${encodeURIComponent(id)}">${esc(st.sessions[id].key)}</a>` : esc(id);
 function detail(s) {
   const kind = s.kind === "user" ? (s.wired ? "your Session, wired to the bus" : "your Session") : `agent · ${esc(s.type)}`;
   const thread = st.messages.filter(m => m.from === s.id || m.to === s.id).reverse();
   const msg = s.wired && !s.ended ? `<button class="quiet" data-to="${esc(s.id)}">Message</button>` : "";
   const stop = s.kind === "agent" && !s.ended ? `<button class="quiet" data-stop="${esc(s.id)}">Stop</button>` : "";
+  const by = s.parent === "sean" ? "you" : s.parent ? link(s.parent) : "";
   return `<div data-detail="${esc(s.id)}">
-    <div class="row"><h2 style="margin:8px 0">${esc(label(s))}</h2>${chip(s)}</div>
-    <div class="mute">${kind} · ${esc(s.id)}${s.parent ? " · started by " + esc(s.parent) : ""}</div>
-    ${s.repo ? `<div class="mute" data-test="repo">repo ${esc(s.repo)}</div>` : ""}
-    <div class="mute">started ${when(s.started)}${s.ended ? " · ended " + when(s.ended) : ""}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
+    <div class="row"><h2 style="margin:8px 0" data-test="key">${esc(s.key)}</h2>${chip(s)}</div>
+    <div class="mute" data-test="uuid" style="font-size:11px">${esc(s.id)}</div>
+    <div class="mute" data-test="repo">${esc(repoOf(s))}</div>
+    <div class="mute">${kind}${by ? " · started by " + by : ""}</div>
+    <div class="mute">started ${when(s.started)}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
     ${waiting(s) ? `<div class="card" data-test="waiting">Waiting in its Herdr tab${s.pane ? " (pane " + esc(s.pane) + ")" : ""}, likely on Claude's folder trust screen. Answer it there.</div>` : ""}
     <div class="row" style="margin:8px 0">${msg}${stop}</div>
     ${s.task ? `<h2>Task</h2><div class="card" data-test="task">${esc(s.task)}</div>` : ""}
-    ${s.children.length ? `<h2>Agents it started</h2>${s.children.map(c => `<div><a href="#s=${encodeURIComponent(c.id)}">${esc(c.id)}</a> ${chip(c)}</div>`).join("")}` : ""}
+    ${s.started_ids.length ? `<h2>Agents it started</h2>${s.started_ids.map(id => `<div>${link(id)} ${chip(st.sessions[id])}</div>`).join("")}` : ""}
     <h2>Messages</h2><div id="thread" class="card">${thread.map(msgLine).join("") || `<p class="mute">None yet.</p>`}</div>
   </div>`;
 }
@@ -93,8 +102,8 @@ function home() {
 }
 function render() {
   if (!st) return;
-  $("sessions").innerHTML = st.roots.length ? st.roots.map(sideItem).join("") : `<p class="mute">No Sessions in Herdr.</p>`;
-  const s = flat(st.roots)[selected()];
+  $("sessions").innerHTML = st.tree.length ? st.tree.map(keyNode).join("") : `<p class="mute">No Sessions in Herdr.</p>`;
+  const s = st.sessions[selected()];
   $("view").innerHTML = s ? detail(s) : home();
   $("home").className = "item" + (s ? "" : " sel");
   if ($("type").options.length !== st.types.length) $("type").innerHTML = st.types.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
@@ -106,11 +115,12 @@ function render() {
   }
   const desc = st.types.find(t => t.name === $("type").value);
   $("type-desc").textContent = desc ? desc.description : "";
-  const want = st.live.join(",");
+  const live = Object.values(st.sessions).filter(s => s.wired).sort((a, b) => a.key.localeCompare(b.key));
+  const want = live.map(s => s.id).join(",");
   if ($("to").dataset.live !== want) {
     const keep = $("to").value;
-    $("to").innerHTML = st.live.map(n => `<option>${esc(n)}</option>`).join("");
-    if (st.live.includes(keep)) $("to").value = keep;
+    $("to").innerHTML = live.map(s => `<option value="${esc(s.id)}">${esc(s.key)} · ${esc(repoOf(s))}</option>`).join("");
+    if (live.some(s => s.id === keep)) $("to").value = keep;
     $("to").dataset.live = want;
   }
 }
@@ -130,7 +140,7 @@ async function act(body) {
   return out;
 }
 function openSend(to) { if (to) $("to").value = to; $("send-note").textContent = ""; $("send-dialog").showModal(); $("text").focus(); }
-function openStart() { $("start-note").textContent = ""; $("start-dialog").showModal(); $("task").focus(); }
+function openStart() { $("start-note").textContent = ""; $("start-dialog").showModal(); $("key").focus(); }
 document.addEventListener("click", e => {
   const t = e.target.closest("button, a") || e.target;
   if (t.dataset.stop) act({type: "stop", body: {to: t.dataset.stop}});
@@ -138,7 +148,7 @@ document.addEventListener("click", e => {
   if (t.dataset.close) $(t.dataset.close).close();
   if (t.closest("nav a")) document.body.classList.remove("open");
 });
-$("open-send").onclick = () => openSend(selected() && st && flat(st.roots)[selected()]?.wired ? selected() : "");
+$("open-send").onclick = () => openSend(st && st.sessions[selected()]?.wired ? selected() : "");
 $("open-start").onclick = openStart;
 function field(f) {
   const id = "set-" + f.name, note = `<div class="mute">${esc(f.description)}</div>`;
@@ -171,11 +181,11 @@ $("send").addEventListener("submit", async e => {
 });
 $("start").addEventListener("submit", async e => {
   e.preventDefault();
-  const body = {type: $("type").value, task: $("task").value};
+  const body = {type: $("type").value, key: $("key").value.trim(), task: $("task").value};
   body.repo = $("repo").value;
   const out = await act({type: "start", body});
   if (out.error) { $("start-note").textContent = out.error; return; }
-  $("task").value = ""; $("start-dialog").close(); location.hash = "#s=" + encodeURIComponent(out.started);
+  $("task").value = ""; $("key").value = ""; $("start-dialog").close(); location.hash = "#s=" + encodeURIComponent(out.started);
 });
 poll(); setInterval(poll, 2000);
 """
@@ -205,7 +215,7 @@ def page(csrf: str) -> str:
 <form id="settings"><div id="settings-fields"></div>
 <div class="actions"><button type="button" class="quiet" data-close="settings-dialog">Cancel</button><button>Save</button></div></form></dialog>
 <dialog id="start-dialog"><h2>Start an agent</h2><div id="start-note" class="mute"></div>
-<form id="start"><select id="type" aria-label="agent type"></select><div id="type-desc" class="mute"></div>
+<form id="start"><input id="key" required placeholder="Key, such as fix-login or web/login" aria-label="key" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="type" aria-label="agent type"></select><div id="type-desc" class="mute"></div>
 <textarea id="task" rows="4" required placeholder="Task" aria-label="task"></textarea>
 <select id="repo" aria-label="repo" required></select>
 <div class="actions"><button type="button" class="quiet" data-close="start-dialog">Cancel</button><button>Start</button></div></form></dialog>

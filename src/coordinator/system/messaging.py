@@ -30,9 +30,9 @@ class Messaging:
         return {"sent": msg.id, "to": body.to}
 
     def _start(self, sender: str, body: StartBody) -> dict:
-        name = self.launcher.start(body.type, body.task, parent=sender, repo=body.repo)
-        self.bus.record(sender, BUS, "start", body.model_dump(exclude_none=True), started=name)
-        return {"started": name}
+        sid = self.launcher.start(body.type, body.key, body.task, parent=sender, repo=body.repo)
+        self.bus.record(sender, BUS, "start", body.model_dump(exclude_none=True), started=sid)
+        return {"started": sid, "key": body.key}
 
     def _stop(self, sender: str, body: StopBody) -> dict:
         self.launcher.stop(body.to)
@@ -48,7 +48,8 @@ class Messaging:
         pending = self.bus.pending(sender)
         self.bus.deliver(sender, [m.id for m in pending], now())
         self.waker.read(sender)
-        out = {"messages": [{"id": m.id, "from": m.sender, "type": m.type, "body": m.body, "at": m.at} for m in pending]}
+        out = {"messages": [{"id": m.id, "from": m.sender, "from_key": self.bus.key_of(m.sender), "type": m.type, "body": m.body, "at": m.at}
+                            for m in pending]}
         me = self.bus.session(sender)
         if me.catalog_seen < self.bus.catalog_version():
             out["catalog"] = self.catalogs.current().render()
