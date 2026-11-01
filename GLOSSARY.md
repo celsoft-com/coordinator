@@ -14,7 +14,7 @@ _Code_: role `overwatch` in `tmp/hooks/<session>.role`; `Effort.overwatch()`; sk
 _Avoid_: Overwatch session, supervisor
 
 **Maintainer Agent** (short: Maintainer):
-A permanent kind of Coordinator Agent for the coordinator system's own work: it never builds changes itself, but starts a Maintenance Agent for each change or Plan piece, reviews its work, asks the Overwatch Agent to land it, and keeps each Maintenance Effort current.
+A permanent kind of Coordinator Agent for the coordinator system's own work: it never builds changes itself, but starts a Maintenance Agent for each change or Plan piece, reviews its work and Rollout Plan, asks the Overwatch Agent to land it, brings the live system into place, owns whatever the change breaks until the system is back to 100 percent, and keeps each Maintenance Effort and the Failure Record current.
 _Code_: roster name `maintainer`, role `maintainer`; `coord maintainer`; brief `roles/maintainer.md`
 _Avoid_: maint agent, dev session
 
@@ -29,7 +29,7 @@ _Code_: role `planner`, env `COORD_PLAN`, Remote Control name `planner-<slug>`; 
 _Avoid_: designer, planning session
 
 **Maintenance Agent**:
-A fresh worker the Maintainer starts for one change or Plan piece of the coordinator system, in its own worktree, at most two at once; it builds the piece, and closes once the piece lands.
+A fresh worker the Maintainer starts for one change or Plan piece of the coordinator system, in its own worktree, at most two at once; it builds the piece and its Rollout Plan without touching live state, and closes once the piece lands.
 _Code_: role `maintenance` on a Maintenance Effort's Roster; `coord --maintenance <slug> spawn ... --role maintenance`; brief `roles/maintenance.md`; `cli.retire`
 _Avoid_: worker agent, maintainer helper
 
@@ -279,6 +279,16 @@ _Code_: `Effort.progress`, `STALL_HOURS`; Watcher line `stalled=HOURS`
 **Pause**:
 Sean's signal that work is on hold, for the whole system or one Effort; it is bus state, and nothing paused (or stopped) is woken or routed to until resumed, and a whole-system pause also silences reminders to start Watchers.
 _Code_: `system.paused` and an Effort's `paused` on the bus; `holds.py`; `coord pause [slug]`, `coord resume [slug]`
+
+**Rollout Plan**:
+The written plan, committed on a change's branch, for bringing it into the live system safely: what it does to the live system, how live state migrates (idempotent, dry-run on a copy), exact bring-up commands for every running agent and the Web Page, how it was tested without live state, and exact rollback commands; a docs-only change says so in one line.
+_Code_: `rollouts/<slug>-<piece>.md`; briefs `roles/maintainer.md`, `roles/maintenance.md`
+_Avoid_: deploy plan, migration notes
+
+**Failure Record**:
+The Maintainer's log of every failure it caused or found, newest first, each with date, what broke, impact, root cause, fix, and the lasting change to a brief, skill, or tool that prevents it; distinct from a bus Failure.
+_Code_: `FAILURES.md`
+_Avoid_: incident log, postmortems
 
 **Landing**:
 Fast-forwarding the live main checkout to the Maintainer Agent's tested branch, running the Install Manifest, and telling every Coordinator Agent what changed.
