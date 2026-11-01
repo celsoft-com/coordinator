@@ -154,6 +154,12 @@ def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(w
     assert "What it delivers" in text and "work out the implementation yourself" in text and "Herdr restores panes without their env" in text
     assert "Reaper status mockup: https://claude.ai/artifact/abc" in text
     assert plans.read("reaper")["status"] == "executing"
+    # The routed piece waits in the Maintainer's Work Queue, word for word, and the message names it.
+    [item] = bus.call("work.list", lead="maintainer")
+    assert (item["id"], item["effort"], item["piece"], item["state"], item["priority"]) == ("k1", "maintenance:reaper", "p1", "queued", "other")
+    assert item["text"] in text and "k1 in your Work Queue" in text and "mcp__bus__work_start" in text
+    run(capsys, "route", slug="reaper", piece="p1", to="maintainer")
+    assert len(bus.call("work.list", lead="maintainer")) == 1
     existing = Effort.create("ops", "default")
     told = []
     monkeypatch.setattr(system, "tell_coordinator", lambda slug, text: told.append((slug, text)) or {"told": text})

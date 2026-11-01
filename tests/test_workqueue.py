@@ -1,0 +1,120 @@
+import json
+import sys
+
+import pytest
+
+from coordinator import bus, cli, herdr, identity, web
+from coordinator.effort import Effort
+
+
+def as_(session, name, **args):
+    return bus.get().call(name, auth=(None, session), **args)
+
+
+@pytest.fixture
+def leads():
+    for agent_id, role, lead in (("maintainer", "maintainer", "overwatch"), ("coord-conv", "coordinator", "overwatch")):
+        identity.launch(agent_id, role, "", lead)
+        identity.claim(agent_id, f"s-{agent_id}")
+
+
+def add(piece, priority="other", **kw):
+    return as_("s-maintainer", "work.add", effort=kw.pop("effort", "bus-repair"), piece=piece, text=f"Build {piece}.", priority=priority, **kw)
+
+
+def order(lead="maintainer"):
+    return [i["piece"] for i in bus.call("work.list", lead=lead)]
+
+
+def test_items_keep_priority_bands_bus_first_then_web_then_the_rest(leads):
+    first = add("restart-quiet")
+    assert (first["id"], first["effort"], first["state"], first["position"], first["lead"]) == ("k1", "maintenance:bus-repair", "queued", 1, "maintainer")
+    add("page-poll", "web")
+    add("gap14", "bus")
+    add("queue", "bus")
+    assert order() == ["gap14", "queue", "page-poll", "restart-quiet"]
+    # The same open piece is never queued twice, so routing again or moving a queue on twice changes nothing.
+    again = add("queue", "bus")
+    assert again["exists"] and again["id"] == "k4" and len(order()) == 4
+    with pytest.raises(SystemExit, match="priority is one of"):
+        add("x", "urgent")
+
+
+def test_a_move_stays_inside_its_band_and_a_priority_change_goes_to_the_end_of_the_new_band(leads):
+    for piece, priority in (("a", "bus"), ("b", "bus"), ("c", "web"), ("d", "other"), ("e", "other")):
+        add(piece, priority)
+    assert as_("s-maintainer", "work.move", id="k2", to=1)["position"] == 1
+    assert order() == ["b", "a", "c", "d", "e"]
+    with pytest.raises(SystemExit, match="holds positions 4 to 5"):
+        as_("s-maintainer", "work.move", id="k4", to=1)
+    as_("s-maintainer", "work.move", id="k5", priority="bus")
+    assert order() == ["b", "a", "e", "c", "d"]
+    as_("s-maintainer", "work.move", id="k5", priority="bus", to=1)
+    assert order() == ["e", "b", "a", "c", "d"]
+
+
+def test_only_its_lead_or_the_overwatcher_changes_an_item(leads):
+    add("a")
+    with pytest.raises(SystemExit, match="only it or the Overwatcher"):
+        as_("s-coord-conv", "work.hold", id="k1", reason="mine now")
+    with pytest.raises(SystemExit, match="only to your own queue"):
+        as_("s-coord-conv", "work.add", effort="conv", piece="x", text="t", lead="maintainer")
+    # Each lead reads its own queue by default.
+    assert as_("s-coord-conv", "work.list") == [] and [i["id"] for i in as_("s-maintainer", "work.list")] == ["k1"]
+
+
+def test_hold_start_and_land_move_an_item_through_its_states(leads):
+    add("a", "bus")
+    add("b", "bus")
+    held = as_("s-maintainer", "work.hold", id="k1", reason="waiting on gap14")
+    assert (held["state"], held["reason"]) == ("held", "waiting on gap14")
+    with pytest.raises(SystemExit, match="clear its Hold first"):
+        as_("s-maintainer", "work.startable", id="k1")
+    with pytest.raises(SystemExit, match="names its reason"):
+        as_("s-maintainer", "work.hold", id="k2")
+    assert as_("s-maintainer", "work.hold", id="k1", clear=True)["state"] == "queued"
+    running = as_("s-maintainer", "work.running", id="k1", worker="bus-repair-a")
+    assert (running["state"], running["worker"]) == ("running", "bus-repair-a")
+    as_("s-maintainer", "work.note", id="k1", text="tests flaky on main")
+    with pytest.raises(SystemExit, match="only a Landing"):
+        as_("s-maintainer", "work.landed", worker="bus-repair-a")
+    assert bus.call("work.landed", worker="bus-repair-a", commits=["abc fix"]) == {"landed": ["k1"]}
+    assert order() == ["b"]
+    [landed] = [i for i in bus.call("work.list", lead="maintainer", all=True) if i["id"] == "k1"]
+    assert landed["state"] == "landed" and landed["commits"] == ["abc fix"] and landed["notes"][0]["text"] == "tests flaky on main"
+
+
+def test_work_start_spawns_the_items_text_as_its_task_in_one_call(leads, monkeypatch, capsys):
+    Effort.maintenance("bus-repair")
+    as_("s-maintainer", "work.add", effort="bus-repair", piece="Planned restart", text="Piece text, word for word.", priority="bus")
+    spawned = []
+    monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, brief=None, task="", worktree=None, **kw:
+                        spawned.append((effort.token, name, role, repo, brief, task, worktree)) or {"spawned": name})
+    monkeypatch.setenv("COORD_AGENT_TOKEN", identity.launch("maintainer", "maintainer", "", "overwatch")["token"])
+    identity.claim("maintainer", "s-maintainer-2")
+    sys.argv = ["coord", "work", "start", "k1"]
+    cli.main()
+    started = json.loads(capsys.readouterr().out)
+    assert spawned == [("maintenance:bus-repair", "bus-repair-planned-restart", "maintenance", str(cli.ROOT), "roles/maintenance.md",
+                        "Piece text, word for word.", "maint/bus-repair-planned-restart")]
+    assert started["item"] == "k1" and started["state"] == "running"
+    assert bus.call("work.list", lead="maintainer")[0]["worker"] == "bus-repair-planned-restart"
+    # A running item never starts a second worker, and nothing is spawned for it.
+    sys.argv = ["coord", "work", "start", "k1"]
+    with pytest.raises(SystemExit, match="only a queued item starts"):
+        cli.main()
+    assert len(spawned) == 1
+
+
+def test_a_maintenance_page_shows_its_queued_items_in_order(leads, monkeypatch):
+    monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "workspaces": [], "tabs": []})
+    Effort.maintenance("bus-repair")
+    add("queue", "bus")
+    add("gap14", "bus", effort="architect-meetings")
+    add("restart-quiet")
+    as_("s-maintainer", "work.hold", id="k3", reason="bus first")
+    page = next(e for e in web.overview() if e["slug"] == "bus-repair")
+    assert [i["piece"] for i in page["work"]] == ["queue", "restart-quiet"]
+    html = web._effort_view(page, "csrf")
+    assert "Work Queue (2)" in html and "1. queue" in html and "3. restart-quiet" in html and "Held: bus first" in html
+    assert html.index("1. queue") < html.index("3. restart-quiet")

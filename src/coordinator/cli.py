@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, recall, screen, system, watch, web, workqueue
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
@@ -231,10 +231,15 @@ def plan_route(args):
         revive(effort, "maintainer")
         work = Effort.maintenance(args.slug)
         work.log("routed", plan=args.slug, piece=args.piece, title=piece["title"])
+        # The piece waits in the Maintainer's Work Queue on the bus, word for word, where a fresh Session and the Web Page find it.
+        item = bus.call("work.add", lead="maintainer", effort=args.slug, piece=args.piece, text=text, priority=getattr(args, "priority", "other"))
         result = messages.send("maintainer", (
-            f"Build this piece of Plan {args.slug}, then report ready to land. It belongs to Maintenance Effort {args.slug}: keep its Status Report "
+            f"Build this piece of Plan {args.slug}, then report ready to land. It is {item['id']} in your Work Queue "
+            f"({item['priority']} priority, position {item['position']}): start it with `mcp__bus__work_start` when its turn comes. "
+            f"It belongs to Maintenance Effort {args.slug}: keep its Status Report "
             f"and Hold current with `mcp__bus__report_set` and `mcp__bus__hold`, effort {args.slug}, as roles/maintainer.md says.\n\n{text}"
         ))
+        result["work"] = item["id"]
     elif piece["kind"] != "repo":
         raise SystemExit(f"piece {args.piece} is a system piece; route it to the maintainer")
     elif to.startswith("new:"):
@@ -677,7 +682,7 @@ def cmd_label(args):
     out({"label": label, "renamed": herdr.label_tab(pane, label)})
 
 
-MAINTAINER_TASK = ("Read your Inbox with mcp__bus__inbox, then carry on with every open Maintenance Effort in priority order: "
+MAINTAINER_TASK = ("Read your Inbox with mcp__bus__inbox and your Work Queue with mcp__bus__work_list, then carry on with it in its order: "
                    "bus first, the Web Page second.")
 
 
@@ -760,6 +765,8 @@ def cmd_land(args):
             if work.settings.get("hold"):
                 work.update_settings(hold=None)
                 work.log("hold-cleared", reason=f"piece {piece} landed")
+    if result.get("landed"):
+        result["work"] = bus.call("work.landed", worker=args.agent, commits=result.get("commits"))["landed"]
     # The landed worker is retired first, so the files change is never routed to an agent about to close.
     if member.get("role") in ("maintenance", "harness"):
         result["retired"] = retire(effort, args.agent, {**member, "mode": f"worktree:{result['landed']}"} if result.get("landed") else member)
@@ -1048,7 +1055,8 @@ def cmd_talks_to(args):
 
 
 def cmd_send(args):
-    out(bus.call("send", to=args.to, text=" ".join(args.text), **({"expect": args.expect * 60} if args.expect else {})))
+    out(bus.call("send", to=args.to, text=" ".join(args.text), **({"expect": args.expect * 60} if args.expect else {}),
+                 **({"urgent": True} if args.urgent else {})))
 
 
 def cmd_failures(args):
@@ -1157,6 +1165,51 @@ def cmd_issue_list(args):
 
 def cmd_issue_close(args):
     out(issues.close(args.id, args.note))
+
+
+def cmd_work_add(args):
+    if bool(args.text) == bool(args.text_file):
+        raise SystemExit("pass the piece's text word for word as --text TEXT or --text-file PATH")
+    text = Path(args.text_file).read_text() if args.text_file else args.text
+    out(bus.call("work.add", effort=args.target, piece=args.piece, text=text, priority=args.priority,
+                 **({"lead": args.lead} if args.lead else {}), **({"note": args.note} if args.note else {})))
+
+
+def cmd_work_list(args):
+    out(bus.call("work.list", **({"lead": args.lead} if args.lead else {}), **({"effort": args.of} if args.of else {}), all=args.all))
+
+
+def cmd_work_move(args):
+    if args.to is None and not args.priority:
+        raise SystemExit("pass --to POSITION, --priority, or both")
+    out(bus.call("work.move", id=args.id, **({"to": args.to} if args.to is not None else {}), **({"priority": args.priority} if args.priority else {})))
+
+
+def cmd_work_hold(args):
+    out(bus.call("work.hold", id=args.id, reason=" ".join(args.reason) or None, clear=args.clear))
+
+
+def cmd_work_note(args):
+    out(bus.call("work.note", id=args.id, text=" ".join(args.text)))
+
+
+def cmd_work_start(args):
+    """Start a queued item's worker with the item's text, word for word, as its Task, in the one spawn call."""
+    item = bus.call("work.startable", id=args.id)
+    effort = Effort.current(item["effort"])
+    piece = workqueue.name(item["piece"])
+    if effort.is_maintenance:
+        # The Maintainer's convention (roles/maintainer.md): this repo, worktree maint/<slug>-<piece>, named <slug>-<piece>.
+        defaults = {"repo": str(ROOT), "worktree": f"maint/{effort.slug}-{piece}", "name": f"{effort.slug}-{piece}", "role": "maintenance", "brief": "roles/maintenance.md"}
+    else:
+        defaults = {"repo": None, "worktree": None, "name": None, "role": effort.worker_role, "brief": None}
+    chosen = {k: getattr(args, k) or v for k, v in defaults.items()}
+    if not chosen["repo"]:
+        raise SystemExit("pass --repo: the checkout the worker builds in")
+    started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], brief=chosen["brief"], task=item["text"], worktree=chosen["worktree"])
+    item = bus.call("work.running", id=args.id, worker=started["spawned"])
+    effort.log("work-started", item=item["id"], piece=item["piece"], agent=started["spawned"])
+    out({**started, "item": item["id"], "state": item["state"]})
 
 
 def dev_member(effort: Effort, agent: str) -> dict:
@@ -1303,6 +1356,7 @@ def parser() -> argparse.ArgumentParser:
     pp.add_argument("slug")
     pp.add_argument("piece")
     pp.add_argument("--to", required=True, help="maintainer, an Effort slug, or new:SLUG for a new Effort")
+    pp.add_argument("--priority", default="other", help="its band in the Maintainer's Work Queue: bus, web, or other")
     s = add("stop", cmd_stop, "Overwatcher: exit an Effort's Coordinator cleanly (held while it shows a Dialog); its Effort stays for launch")
     s.add_argument("slug")
     s = add("launch", cmd_launch, "start or resume an Effort's Coordinator")
@@ -1354,8 +1408,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("text")
     s = add("talks-to", cmd_talks_to, "the agents an agent may talk to on the bus (default: this one), each with how they are related")
     s.add_argument("agent", nargs="?")
-    s = add("send", cmd_send, "send a message on the bus to an agent you talk to (an agent ID, or lead); --expect MINUTES waits for a reply")
+    s = add("send", cmd_send, "send a message on the bus to an agent you talk to (an agent ID, or lead); --expect MINUTES waits for a reply; "
+                              "--urgent wakes an agent you lead at once, even while it works")
     s.add_argument("--expect", type=float)
+    s.add_argument("--urgent", action="store_true")
     s.add_argument("to")
     s.add_argument("text", nargs="+")
     s = add("inbox", cmd_inbox, "this agent's unread messages on the bus, marked read as shown; --all for read ones too")
@@ -1517,6 +1573,45 @@ def parser() -> argparse.ArgumentParser:
     i.set_defaults(fn=cmd_issue_close)
     i.add_argument("id")
     i.add_argument("--note", required=True, help="what was found or done")
+
+    s = add("work", None, "a lead's Work Queue on the bus: pieces to build in priority order (bus, web, other), each queued, held, running, or landed")
+    wsub = s.add_subparsers(required=True)
+    w = wsub.add_parser("add", help="add a piece to a queue, word for word, at the end of its priority band; an open duplicate is returned as it is")
+    w.set_defaults(fn=cmd_work_add)
+    w.add_argument("target", metavar="EFFORT", help="its Effort: a Maintenance Effort's slug for the Maintainer, else the Effort token")
+    w.add_argument("piece", help="the piece's short name, used for its worker's name and worktree")
+    w.add_argument("--text", help="the piece's text, word for word as routed")
+    w.add_argument("--text-file", help="a file holding the piece's text")
+    w.add_argument("--priority", default="other", help="bus, web, or other")
+    w.add_argument("--lead", help="whose queue (default: yours; the Overwatcher names any lead)")
+    w.add_argument("--note")
+    w = wsub.add_parser("list", help="a queue in order: yours by default, every lead's for Sean")
+    w.set_defaults(fn=cmd_work_list)
+    w.add_argument("--lead")
+    w.add_argument("--of", metavar="EFFORT", help="only one Effort's items, by its token")
+    w.add_argument("--all", action="store_true", help="landed items too")
+    w = wsub.add_parser("move", help="move an item to a position inside its priority band, or change its priority")
+    w.set_defaults(fn=cmd_work_move)
+    w.add_argument("id")
+    w.add_argument("--to", type=int, help="its position in the queue, 1 first")
+    w.add_argument("--priority", help="bus, web, or other")
+    w = wsub.add_parser("hold", help="hold an item for a named reason, or --clear its Hold")
+    w.set_defaults(fn=cmd_work_hold)
+    w.add_argument("id")
+    w.add_argument("reason", nargs="*")
+    w.add_argument("--clear", action="store_true")
+    w = wsub.add_parser("start", help="spawn a queued item's worker with the item's text as its Task, in one call")
+    w.set_defaults(fn=cmd_work_start)
+    w.add_argument("id")
+    w.add_argument("--repo", help="default for the Maintainer: this repo")
+    w.add_argument("--worktree", help="default for the Maintainer: maint/<slug>-<piece>")
+    w.add_argument("--name", help="default for the Maintainer: <slug>-<piece>")
+    w.add_argument("--role")
+    w.add_argument("--brief", help="default for the Maintainer: roles/maintenance.md")
+    w = wsub.add_parser("note", help="add a note to an item")
+    w.set_defaults(fn=cmd_work_note)
+    w.add_argument("id")
+    w.add_argument("text", nargs="+")
 
     s = add("report", None, "the Effort's overall status on Sean's Web Page: state, summary, and results; every report is kept")
     rsub = s.add_subparsers(required=True)

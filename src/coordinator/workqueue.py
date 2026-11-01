@@ -1,0 +1,204 @@
+"""A lead's Work Queue on the bus: the pieces it has to build, in order, word for word as they were routed.
+
+The queue lived in a Maintainer's scratchpad until 2026-11-01, where a fresh Session could not find it (FAILURES.md). Here it is
+bus state, so a fresh Session and the Web Page read the same thing. One list holds every lead's items; a lead's queue is its
+items in list order. Order is kept in priority bands, bus first, the Web Page second, then the rest (Sean's standing
+order): a new item goes to the end of its band, and a move never crosses a band, so a change of priority is its own step.
+An item is queued, held with a reason, running with its worker, or landed once its worker's branch lands.
+"""
+import re
+
+from coordinator.bus import Refused, op
+
+PRIORITIES = ("bus", "web", "other")
+STATES = ("queued", "held", "running", "landed")
+OPEN = ("queued", "held", "running")
+
+
+def stamp() -> str:
+    from coordinator.effort import now
+    return now()
+
+
+def token(effort: str, role: str | None) -> str:
+    # The Maintainer's items belong to Maintenance Efforts, which it names by slug as every bus tool of its does.
+    return f"maintenance:{effort}" if role == "maintainer" and ":" not in effort else effort
+
+
+def name(piece: str) -> str:
+    """The piece as a branch and agent name part: lowercase words joined by hyphens."""
+    return re.sub(r"[^a-z0-9]+", "-", piece.lower()).strip("-") or "piece"
+
+
+def items(state: dict) -> list[dict]:
+    return state.setdefault("work", [])
+
+
+def find(state: dict, item_id: str) -> dict:
+    found = next((i for i in items(state) if i["id"] == item_id), None)
+    if not found:
+        raise Refused(f"no work item {item_id}")
+    return found
+
+
+def may(caller: dict | None, item: dict) -> None:
+    # Sean and the system's own processes (no identity), the Overwatcher, and the item's own lead change it.
+    if caller and caller["role"] != "overwatch" and caller["id"] != item["lead"]:
+        raise Refused(f"{item['id']} is in {item['lead']}'s queue; only it or the Overwatcher changes it")
+
+
+def rank(item: dict) -> int:
+    return PRIORITIES.index(item["priority"])
+
+
+def queue(state: dict, lead: str) -> list[dict]:
+    """One lead's open items, in order."""
+    return [i for i in items(state) if i["lead"] == lead and i["state"] in OPEN]
+
+
+def place(state: dict, item: dict) -> None:
+    """Put an item at the end of its priority band in its lead's queue."""
+    everything = items(state)
+    if item in everything:
+        everything.remove(item)
+    after = [n for n, i in enumerate(everything) if i["lead"] == item["lead"] and i["state"] in OPEN and rank(i) <= rank(item)]
+    before = [n for n, i in enumerate(everything) if i["lead"] == item["lead"] and i["state"] in OPEN and rank(i) > rank(item)]
+    everything.insert(after[-1] + 1 if after else before[0] if before else len(everything), item)
+
+
+def shown(state: dict, item: dict) -> dict:
+    mine = queue(state, item["lead"])
+    return {**item, **({"position": mine.index(item) + 1} if item in mine else {})}
+
+
+@op("work.add")
+def _add(state, caller, effort, piece, text, priority="other", lead=None, note=None):
+    """Add a piece to a lead's queue, at the end of its priority band. The same piece for the same lead and Effort, still
+    open, is never added twice: it is returned as it is, so routing a piece again or moving a queue on twice changes nothing."""
+    if priority not in PRIORITIES:
+        raise Refused(f"priority is one of {', '.join(PRIORITIES)}")
+    if not text.strip():
+        raise Refused("a work item carries its piece's text word for word")
+    lead = lead or (caller or {}).get("id")
+    if not lead:
+        raise Refused("name the lead whose queue this goes in")
+    if caller and caller["role"] != "overwatch" and lead != caller["id"]:
+        raise Refused("you add only to your own queue; the Overwatcher adds to any lead's")
+    role = state.get("agents", {}).get(lead, {}).get("role") or ("maintainer" if lead == "maintainer" else None)
+    effort = token(effort, role)
+    if same := next((i for i in queue(state, lead) if i["effort"] == effort and i["piece"] == piece), None):
+        return {**shown(state, same), "exists": True}
+    n = state["work_ids"] = state.get("work_ids", 0) + 1
+    item = {"id": f"k{n}", "lead": lead, "effort": effort, "piece": piece, "text": text, "priority": priority, "state": "queued",
+            "added": stamp(), "by": (caller or {}).get("id") or "system", "notes": []}
+    if note:
+        item["notes"].append({"at": item["added"], "by": item["by"], "text": note})
+    place(state, item)
+    return shown(state, item)
+
+
+@op("work.list", writes=False)
+def _list(state, caller, lead=None, effort=None, all=False):
+    """A lead's queue in order (the caller's own by default; every lead's for Sean and the system), or one Effort's items."""
+    lead = lead or (caller or {}).get("id")
+    found = [i for i in items(state) if (not lead or i["lead"] == lead) and (not effort or i["effort"] == effort)
+             and (all or i["state"] in OPEN)]
+    return [shown(state, i) for i in found]
+
+
+@op("work.get", writes=False)
+def _get(state, caller, id):
+    return shown(state, find(state, id))
+
+
+@op("work.move")
+def _move(state, caller, id, to=None, priority=None):
+    """Change an item's priority (it goes to the end of its new band), or move it to a position in its lead's queue,
+    inside its band."""
+    item = find(state, id)
+    may(caller, item)
+    if item["state"] not in OPEN:
+        raise Refused(f"{id} has landed")
+    if priority:
+        if priority not in PRIORITIES:
+            raise Refused(f"priority is one of {', '.join(PRIORITIES)}")
+        item["priority"] = priority
+        place(state, item)
+    if to is not None:
+        mine = queue(state, item["lead"])
+        band = [i for i in mine if i["priority"] == item["priority"]]
+        first, last = mine.index(band[0]) + 1, mine.index(band[-1]) + 1
+        if not first <= int(to) <= last:
+            raise Refused(f"{id} is {item['priority']} priority, which holds positions {first} to {last}; change its priority to move it further")
+        # The lead's items keep the slots they hold in the one list, and only their order among those slots changes.
+        everything = items(state)
+        slots = [everything.index(i) for i in mine]
+        mine.remove(item)
+        mine.insert(int(to) - 1, item)
+        for slot, moved in zip(slots, mine):
+            everything[slot] = moved
+    return shown(state, item)
+
+
+@op("work.hold")
+def _hold(state, caller, id, reason=None, clear=False):
+    """Hold an item for a named reason, or clear its Hold so it is queued again."""
+    item = find(state, id)
+    may(caller, item)
+    if item["state"] == "landed":
+        raise Refused(f"{id} has landed")
+    if clear:
+        if item["state"] != "held":
+            raise Refused(f"{id} is {item['state']}, not held")
+        item["state"] = "queued"
+        item.pop("reason", None)
+        return shown(state, item)
+    if not (reason or "").strip():
+        raise Refused("a Hold names its reason")
+    if item.get("worker"):
+        item["notes"].append({"at": stamp(), "by": (caller or {}).get("id") or "system", "text": f"held while {item['worker']} ran it"})
+    item.update(state="held", reason=reason, held=stamp())
+    item.pop("worker", None)
+    return shown(state, item)
+
+
+def startable(caller: dict | None, item: dict) -> None:
+    may(caller, item)
+    if item["state"] != "queued":
+        raise Refused(f"{item['id']} is {item['state']}; only a queued item starts" + (": clear its Hold first" if item["state"] == "held" else ""))
+
+
+@op("work.startable", writes=False)
+def _startable(state, caller, id):
+    """The item, if the caller may start it now; asked before its worker is spawned, so a refused start sets nothing up."""
+    item = find(state, id)
+    startable(caller, item)
+    return shown(state, item)
+
+
+@op("work.running")
+def _running(state, caller, id, worker):
+    """The item's worker started with its text as its Task."""
+    item = find(state, id)
+    startable(caller, item)
+    item.update(state="running", worker=worker, started=stamp())
+    return shown(state, item)
+
+
+@op("work.note")
+def _note(state, caller, id, text):
+    item = find(state, id)
+    may(caller, item)
+    item["notes"].append({"at": stamp(), "by": (caller or {}).get("id") or "system", "text": text})
+    return shown(state, item)
+
+
+@op("work.landed")
+def _landed(state, caller, worker, commits=None):
+    """A worker's branch landed: the item it was running is landed."""
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only a Landing marks work landed")
+    done = [i for i in items(state) if i["state"] == "running" and i.get("worker") == worker]
+    for item in done:
+        item.update(state="landed", landed=stamp(), **({"commits": commits} if commits else {}))
+    return {"landed": [i["id"] for i in done]}

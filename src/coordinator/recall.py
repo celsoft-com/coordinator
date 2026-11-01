@@ -12,6 +12,8 @@ REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision
 def context(effort: Effort, name: str) -> str:
     member = effort.roster.get(name, {})
     parts = [f"Coordinator reminder after compaction: you are {name} in the {effort.slug} Effort.", REREAD, DESIGN, TERMS]
+    if name == "maintainer":
+        parts.append(QUEUE)
     if member.get("focus"):
         parts.append(f"Current Task: {member['focus']}")
     if member.get("handoff") and Path(member["handoff"]).exists():
@@ -26,8 +28,12 @@ def context(effort: Effort, name: str) -> str:
     return "\n\n".join(parts)
 
 
+# Every lead's work waits on the bus, never in a scratchpad a fresh Session cannot find (workqueue.py).
+QUEUE = "Your Work Queue is on the bus: read it now with mcp__bus__work_list and carry on in its order; keep it current with the work_ tools."
+
+
 def start_text(name: str) -> str:
-    return f"You are {name}. {DESIGN} Reach the bus only through its MCP tools (mcp__bus__*)."
+    return f"You are {name}. {DESIGN} Reach the bus only through its MCP tools (mcp__bus__*)." + (f" {QUEUE}" if name == "maintainer" else "")
 
 
 def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | None = None, remote_control: bool = True) -> Path:

@@ -3,6 +3,8 @@
 A Herdr line typed into the agent's pane is the wake-up (Sean: start with what works today and tune it as issues show
 up). Every wake-up must be acknowledged: reading the inbox acknowledges it. One not acknowledged within ACK_SECONDS of
 being typed is a missed wake-up, raised as a failure to the agent's lead; it is tried again after RETRY_SECONDS.
+An urgent message (routing.send, urgent) is woken for at once even while the agent works, never into a Dialog; one typed
+into a working agent is missed only after URGENT_ACK_SECONDS.
 """
 import time
 from datetime import datetime, timezone
@@ -11,6 +13,9 @@ from coordinator import architect_queue, holds
 from coordinator.bus import Refused, op
 
 ACK_SECONDS = 45
+# An urgent Wake-Up typed while the agent works waits in Claude's input until Claude reads it (at its next tool call, or
+# when its turn ends), so it has longer to be acknowledged: the same five minutes a worker may be silent (liveness.LIMITS).
+URGENT_ACK_SECONDS = 300
 RETRY_SECONDS = 120
 # A released worker can still be running in its pane, so a message from its lead still wakes it.
 WAKEABLE = ("starting", "running", "released")
@@ -31,8 +36,10 @@ def unread(state: dict, agent_id: str) -> list[dict]:
 
 def text(agent: dict, wake_id: str, messages: list[dict]) -> str:
     senders = sorted({m.get("from", "system") for m in messages})
+    urgent = sorted({m.get("from", "system") for m in messages if m.get("urgent")})
     # Agents reach the bus through its MCP tools only (Sean's standing order), and every launch gives them those tools.
-    return (f"BUS {wake_id}: {len(messages)} new on the bus from {', '.join(senders)}. "
+    return (f"BUS {wake_id}: {'URGENT from ' + ', '.join(urgent) + ': stop and read it before anything else. ' if urgent else ''}"
+            f"{len(messages)} new on the bus from {', '.join(senders)}. "
             "Read them now with the bus inbox tool (mcp__bus__inbox); reading acknowledges this wake-up.")
 
 
@@ -48,22 +55,27 @@ def _plan(state, caller, now):
             continue
         wake = state.get("wakes", {}).get(agent_id)
         if wake and wake.get("typed") and not wake.get("acked") and not wake.get("missed"):
-            if age(wake["typed"], now) >= ACK_SECONDS:
+            if age(wake["typed"], now) >= (URGENT_ACK_SECONDS if wake.get("busy") else ACK_SECONDS):
                 missed.append({"agent": agent_id, "wake": wake["id"], "lead": agent.get("lead"), "pane": agent.get("pane")})
             continue
-        if wake and wake.get("missed") and age(wake["missed"], now) < RETRY_SECONDS:
+        messages = unread(state, agent_id)
+        urgent = any(m.get("urgent") for m in messages)
+        # An urgent message is not kept waiting out the retry after a missed Wake-Up.
+        if wake and wake.get("missed") and age(wake["missed"], now) < RETRY_SECONDS and not urgent:
             continue
-        if messages := unread(state, agent_id):
+        if messages:
             n = state.get("wake_ids", 0) + len(due) + 1
-            due.append({"agent": agent_id, "pane": agent["pane"], "wake": f"w{n}", "text": text(agent, f"w{n}", messages)})
+            due.append({"agent": agent_id, "pane": agent["pane"], "wake": f"w{n}", "text": text(agent, f"w{n}", messages), "urgent": urgent})
     return {"due": due, "missed": missed}
 
 
 @op("wake.typed")
-def _typed(state, caller, agent, wake, text=""):
+def _typed(state, caller, agent, wake, text="", busy=False):
+    """A Wake-Up was typed; busy says it went into a working agent, which reads it only at its next tool call or turn end."""
     state["wake_ids"] = max(state.get("wake_ids", 0), int(wake[1:]))
     previous = state.get("wakes", {}).get(agent, {})
-    state.setdefault("wakes", {})[agent] = {"id": wake, "typed": stamp(), "tries": previous.get("tries", 0) + 1 if previous.get("missed") else 1}
+    state.setdefault("wakes", {})[agent] = {"id": wake, "typed": stamp(), "tries": previous.get("tries", 0) + 1 if previous.get("missed") else 1,
+                                            **({"busy": True} if busy else {})}
     return state["wakes"][agent]
 
 
@@ -75,7 +87,7 @@ def _missed(state, caller, agent, wake):
         return {"raised": False}
     record["missed"] = stamp()
     from coordinator import failures
-    failure = failures.raise_failure(state, agent, "missed-wake", f"{agent} did not acknowledge wake-up {wake} within {ACK_SECONDS} seconds")
+    failure = failures.raise_failure(state, agent, "missed-wake", f"{agent} did not acknowledge {'urgent ' if record.get('busy') else ''}wake-up {wake} within {URGENT_ACK_SECONDS if record.get('busy') else ACK_SECONDS} seconds")
     return {"raised": True, "failure": failure["id"]}
 
 
@@ -117,15 +129,17 @@ def step(now: float | None = None) -> dict:
     woken, skipped = [], []
     for w in plan["due"]:
         try:
-            # A typed line lands in whatever Dialog is open, and a busy agent reads it only after its turn, so wake only one at its prompt.
-            if agents.status(w["pane"]) not in ("idle", "done") or not agents.at_prompt(w["pane"]):
+            # A typed line lands in whatever Dialog is open, so never wake into one. A working agent takes a typed line as
+            # its next input, which is safe but late, so only an urgent message wakes one that is working.
+            status = agents.status(w["pane"])
+            if status not in (("idle", "done", "working") if w["urgent"] else ("idle", "done")) or not agents.at_prompt(w["pane"]):
                 skipped.append(w["agent"])
                 continue
             herdr.prompt(w["pane"], w["text"])
         except (herdr.HerdrError, agents.AgentError):
             skipped.append(w["agent"])
             continue
-        bus.call("wake.typed", agent=w["agent"], wake=w["wake"], text=w["text"])
+        bus.call("wake.typed", agent=w["agent"], wake=w["wake"], text=w["text"], busy=status == "working")
         woken.append(w["agent"])
     raised = [m["agent"] for m in plan["missed"] if bus.call("wake.missed", agent=m["agent"], wake=m["wake"])["raised"]]
     return {"woken": woken, "waiting": skipped, "missed": raised}

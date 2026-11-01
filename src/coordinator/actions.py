@@ -112,6 +112,20 @@ ACTIONS: dict[str, Action] = {
     "save_archetype": Action(("save-archetype",), ("coordinator",), "Save this Effort's Orders, Policy, Precedents, and Lineup as an Archetype.", (P("name", required=True),), "effort"),
     "quality": Action(("quality",), ("coordinator", "overwatch"), "Quality Reviews: review, merged, or post take the Repo Agent; due lists every repo.", (
         P("action", "review, merged, due, or post", required=True), P("agent")), "effort"),
+    # A lead's Work Queue on the bus (workqueue.py): the caller's own queue; the Overwatcher names any lead's.
+    "work_add": Action(("work", "add"), LEAD_ROLES, "Add a piece to your Work Queue, word for word, at the end of its priority band (bus, web, other); an open duplicate is returned as it is.", (
+        P("effort", "its Effort: a Maintenance Effort's slug for the Maintainer", required=True), P("piece", "the piece's short name", required=True),
+        P("text", "the piece's text, word for word as routed", flag="--text", required=True), P("priority", "bus, web, or other", flag="--priority"),
+        P("lead", "Overwatcher: whose queue", flag="--lead"), P("note", flag="--note"))),
+    "work_list": Action(("work", "list"), LEAD_ROLES, "Your Work Queue in order, each item with its position, state (queued, held, running, landed), worker, and text.", (
+        P("lead", "Overwatcher: whose queue", flag="--lead"), P("of", "only one Effort's items, by its token", flag="--of"), P("all", "landed items too", type="boolean", flag="--all"))),
+    "work_move": Action(("work", "move"), LEAD_ROLES, "Move a Work Queue item to a position inside its priority band, or change its priority (it goes to the end of the new band).", (
+        P("id", "k<N>", required=True), P("to", "its position, 1 first", type="integer", flag="--to"), P("priority", "bus, web, or other", flag="--priority"))),
+    "work_hold": Action(("work", "hold"), LEAD_ROLES, "Hold a Work Queue item for a named reason, or clear its Hold so it is queued again.", (
+        P("id", "k<N>", required=True), P("reason", type="list"), P("clear", type="boolean", flag="--clear"))),
+    "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance, roles/maintenance.md.", (
+        P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"), P("brief", flag="--brief"))),
+    "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item.", (P("id", "k<N>", required=True), P("text", type="list", required=True))),
     # Every agent's own card.
     "doing": Action(("doing",), EVERYONE, "Set your own short status, shown after your Herdr state on your Web Page card.", (TEXT,)),
     # The Architect's Design Document.
@@ -125,8 +139,9 @@ ACTIONS: dict[str, Action] = {
     "plan_answer": Action(("plan", "answer"), ("overwatch",), "Answer a Planner's question.", (PLAN, P("qid", required=True), TEXT), "plan"),
     "plan_tell": Action(("plan", "tell"), ("overwatch",), "Send a Planner a message; resumes it if needed.", (PLAN, TEXT), "plan"),
     "plan_lesson": Action(("plan", "lesson"), ("overwatch",), "Record a lesson from execution on a Plan.", (PLAN, TEXT), "plan"),
-    "plan_route": Action(("plan", "route"), ("overwatch",), "Send a piece to the Maintainer (system) or a Coordinator as Orders (repo).", (
-        PLAN, P("piece", required=True), P("to", "maintainer, an Effort slug, or new:SLUG", flag="--to", required=True)), "plan"),
+    "plan_route": Action(("plan", "route"), ("overwatch",), "Send a piece to the Maintainer (system), queued in its Work Queue, or a Coordinator as Orders (repo).", (
+        PLAN, P("piece", required=True), P("to", "maintainer, an Effort slug, or new:SLUG", flag="--to", required=True),
+        P("priority", "the Maintainer's Work Queue band: bus, web, or other", flag="--priority")), "plan"),
     "plan_new": Action(("plan", "new"), ("overwatch",), "Open a Planner for a new Plan.", (PLAN, P("title", flag="--title"), P("brief", "Sean's opening words", flag="--brief")), "plan"),
     "plan_resume": Action(("plan", "resume"), ("overwatch",), "Reopen a Plan's Planner.", (PLAN,), "plan"),
     "plan_done": Action(("plan", "done"), ("overwatch",), "Mark a Plan done once every piece is delivered.", (PLAN,), "plan"),

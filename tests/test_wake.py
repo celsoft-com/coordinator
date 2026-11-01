@@ -119,3 +119,45 @@ def test_the_bus_server_drops_unacknowledged_wake_ups_as_it_starts(monkeypatch):
     server.shutdown()
     server.server_close()
     assert calls == ["wake.restarted"]
+
+
+def test_an_urgent_message_wakes_a_working_agent_at_once_but_never_into_a_dialog(panes):
+    panes["status"]["w2:p1"] = "working"
+    bus.call("send", to="conv-api", text="normal note")
+    assert wake.step()["waiting"] == ["conv-api"] and panes["typed"] == []
+    bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-api", text="stop: wrong file", urgent=True)
+    panes["status"]["w2:p1"] = "blocked"
+    assert wake.step()["waiting"] == ["conv-api"] and panes["typed"] == []
+    panes["status"]["w2:p1"] = "working"
+    now = time.time()
+    assert wake.step(now)["woken"] == ["conv-api"]
+    pane, text = panes["typed"][0]
+    assert pane == "w2:p1" and text.startswith("BUS w1: URGENT from coord-conv: stop and read it before anything else. 2 new")
+    # Typed into a working agent, it waits in Claude's input, so it has URGENT_ACK_SECONDS to be read, not ACK_SECONDS.
+    assert bus.read(["wakes", "conv-api"])["busy"]
+    assert wake.step(now + wake.ACK_SECONDS + 5)["missed"] == []
+    assert wake.step(now + wake.URGENT_ACK_SECONDS + 5)["missed"] == ["conv-api"]
+    assert "did not acknowledge urgent wake-up w1 within 300 seconds" in bus.call("failures")[0]["text"]
+
+
+def test_an_urgent_message_skips_the_retry_wait_after_a_missed_wake_up(panes):
+    bus.call("send", to="conv-api", text="x")
+    now = time.time()
+    wake.step(now)
+    assert wake.step(now + wake.ACK_SECONDS + 1)["missed"] == ["conv-api"]
+    assert "conv-api" not in wake.step(now + wake.ACK_SECONDS + 2)["woken"]
+    bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-api", text="now", urgent=True)
+    assert "conv-api" in wake.step(now + wake.ACK_SECONDS + 3)["woken"]
+
+
+def test_only_a_lead_its_lead_the_overwatcher_or_sean_sends_urgent(panes):
+    identity.launch("overwatch", "overwatch", "", None)
+    identity.claim("overwatch", "s-ow")
+    with pytest.raises(bus.Refused, match="only coord-conv's lead"):
+        bus.get().call("send", auth=(None, "s-conv-api"), to="coord-conv", text="x", urgent=True)
+    assert bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-api", text="x", urgent=True)["urgent"]
+    assert bus.get().call("send", auth=(None, "s-ow"), to="coord-conv", text="x", urgent=True)["urgent"]
+    # Sean: his Web Page, or his terminal, which carries no identity.
+    assert bus.call("send", to="conv-api", text="x", urgent=True, sean=True)["urgent"]
+    assert bus.call("send", to="conv-api", text="x", urgent=True)["urgent"]
+    assert "urgent" not in bus.call("send", to="conv-api", text="x")

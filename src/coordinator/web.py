@@ -187,6 +187,15 @@ def _architect_queue(q: dict, csrf: str) -> str:
             + (f'<h3 class="dim">Queue ({len(q["waiting"])})</h3>{rows}' if q["waiting"] else '<div class="dim">Nothing queued</div>') + "</div>")
 
 
+def _work(items: list[dict]) -> str:
+    # The page's pieces in its lead's Work Queue, in queue order (workqueue.py), from the bus alone.
+    def row(i: dict) -> str:
+        state = {"held": f"Held: {i.get('reason', '')}", "running": f"Running: {i.get('worker', '')}"}.get(i["state"], i["state"].capitalize())
+        return (f'<div class="row"><b>{i.get("position", "")}. {escape(i["piece"])}</b> · {escape(state)}'
+                f'<div class="facts">{escape(i["id"])} · {escape(i["priority"])} priority · {escape(i["lead"])}\'s queue · added {escape(activity.stamp(i["added"]))}</div></div>')
+    return f'<div class="card"><h3 class="dim">Work Queue ({len(items)})</h3>{"".join(row(i) for i in items)}</div>'
+
+
 def page_lead(roster: dict, live: dict) -> str | None:
     # A permanent page has no lead pane of its own. The Architect page's chip is its long Session's pane while it is on the
     # Roster; otherwise, and on the Harness page, it is whichever of the page's agents Herdr shows running.
@@ -234,6 +243,7 @@ def overview() -> list[dict]:
                 "failures": bus.call("failures", effort=effort.token),
                 "diagram_debt": bus.call("diagram.debt") if kind == "architect" else [],
                 "architect_queue": bus.call("architect.queue") if kind == "architect" else None,
+                "work": bus.call("work.list", effort=effort.token),
                 "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
                 "standing": reporting.standing(effort),
             })
@@ -607,6 +617,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
             for d in e["diagram_debt"]) + '<div class="dim">DESIGN.md does not show these bus changes yet; architect save or the Architect confirming no change clears them.</div></div>'
            if e.get("diagram_debt") else "")
         + (_architect_queue(e["architect_queue"], csrf) if e.get("architect_queue") else "")
+        + (_work(e["work"]) if e.get("work") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(
             f'<div class="row"><b>{escape(f["id"])}</b> {escape(f["text"])}<div class="facts">to {escape(f["to"])} · {escape(activity.stamp(f["at"]))}</div></div>'

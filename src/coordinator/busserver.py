@@ -16,8 +16,10 @@ TOOLS = {
     "where": ("Who runs where: every agent the bus knows, with its role, Effort, lead, Lifecycle, pane, checkout, and Session.", NO_ARGS),
     "talks_to": ("The agents you may talk to, each with how you are related: your lead, an agent you lead, open to all, or linked (the Architect, the Maintainer, and every Planner always reach each other).", NO_ARGS),
     "send": ("Send a message to an agent you talk to (see talks_to); to may be an agent ID or 'lead'. Pass expect (seconds) when you wait "
-             "for a reply: an overdue one comes back to you as a Failure. Any message back from that agent counts as its reply.",
-             {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}, "ref": {"type": "string"}, "expect": {"type": "number"}},
+             "for a reply: an overdue one comes back to you as a Failure. Any message back from that agent counts as its reply. "
+             "Pass urgent to wake an agent you lead (or its lead leads) at once, even while it works, to stop it building the wrong thing; never into a Dialog.",
+             {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}, "ref": {"type": "string"}, "expect": {"type": "number"},
+                                               "urgent": {"type": "boolean"}},
               "required": ["to", "text"], "additionalProperties": False}),
     "failures": ("Open Failures on the bus: what went wrong with an agent, or a reply overdue; each stays open until closed with what was done.",
                  {"type": "object", "properties": {"open_only": {"type": "boolean"}}, "additionalProperties": False}),

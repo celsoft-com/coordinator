@@ -23,7 +23,7 @@ IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "
 # any of them leaves the Design Document's diagram behind (diagram.py).
 BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
     "bus", "busserver", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
-    "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr")) + (".mcp.json",)
+    "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr", "workqueue")) + (".mcp.json",)
 # Roles that run a Watcher, told to restart it when scripts land.
 WATCHERS = ("overwatch", "coordinator")
 FILE_RULES = (
@@ -197,9 +197,10 @@ def _talks_to(state, caller, id=None):
 
 
 @op("send")
-def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=None):
+def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=None, urgent=False):
     """One agent's message to another it is related to; the system's own processes may reach anyone, and the web
-    server sends Sean's own answers marked as his."""
+    server sends Sean's own answers marked as his. An urgent one wakes its agent even while it works (wake.py), so only
+    the agent's lead, its lead's lead, the Overwatcher, or Sean (the Web Page, or his terminal, which has no identity) may send one."""
     if sean and caller:
         raise Refused("only the Web Page sends as Sean")
     sender = (caller or {}).get("id")
@@ -211,6 +212,8 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
         raise Refused(f"no agent {to} on the bus")
     if sender and to not in related(state, sender) and not (to not in agents and relation(agents[sender], target)):
         raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
+    if urgent and caller and not started_by(state, caller, to):
+        raise Refused(f"only {to}'s lead, its lead's lead, the Overwatcher, or Sean sends it an urgent message")
     from coordinator import holds
     if why := holds.held(state, {**target, "lifecycle": None} if architect_queue.reaches(target) else target):
         raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
@@ -218,7 +221,8 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
     if sender and architect_queue.reaches(agents.get(sender, {})):
         architect_queue.asked(state, to)
     # A message to the Architect becomes Architect Queue work there (deliver), so a meeting with Sean never gets it.
-    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
+    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {}),
+                                **({"urgent": True} if urgent else {})})
     if sender:
         failures.answered(state, entry)
         if expect:
