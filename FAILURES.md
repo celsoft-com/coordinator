@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a land CLI that died early blocked its worker until a restart
+
+- **What broke:** found in review of landing-record (k45): a land CLI that died after `landing.open` and before the committer's process took the Landing (`landing.start`) left the record unfinished with no pid, and `landing.open` refused every new land of that worker as "already landing".
+- **Impact:** none seen live; the worker would have stayed unlandable until a web server restart settled the record.
+- **Root cause:** only `restarted`, at server start, settled unfinished Landings; nothing settled one no process ever took.
+- **Fix:** `landing.open` settles a Landing with no pid and no phase older than `landings.ORPHAN_SECONDS` (60) as refused `[system]`, main untouched, then opens the new one. Plan bus-repair, piece landing-orphan (rollouts/bus-repair-landing-orphan.md).
+- **Lasting change:** tests/test_land.py kills the CLI between open and the committer call and lands the worker again at once.
+
 ## 2026-11-01: run_list answered 67 KB, too big to read
 
 - **What broke:** at 12:20 the Overwatcher's `mcp__bus__run_list` answered 67 KB on one line, which a Session cannot read, so it could not tell whether a land was live.
