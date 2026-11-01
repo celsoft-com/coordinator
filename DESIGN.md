@@ -96,6 +96,7 @@ flowchart TB
   ow -- restart server on server=down --> srvpane
   srvpane --- server
   server -- planned web restart: listening socket handed to the new server, calls meanwhile wait in the kernel queue --> server
+  srvpane -- web restart or stop: web.close refused while a Landing or main.change runs, then refuses new ones until exit --> server
 ```
 
 **Who talks to whom** (enforced by the bus on every `send`)
@@ -182,6 +183,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 - **One way to end a Session.** The Reaper, the Throttle's Hard Limit, `coord stop`, and `retire` end a Session through one operation (exit, wait, fall back, record the Lifecycle move), not three copies.
 - **The web server runs in its own Herdr pane.** It is recorded on the bus like an agent's pane, so the Overwatcher always knows where to start it again; it is no longer a detached process.
 - **A planned restart is not an outage (built 2026-11-01).** `web restart` keeps the bus port open across the gap: the stopping server stops accepting, hands its listening socket to the new one, and finishes the requests it took, so an MCP tool call made meanwhile waits and the new server answers it. Only the server holding the bus lock accepts, so the bus keeps one writer; a plain `web stop` hands nothing over. Each side keeps its reference to the socket until the other confirms it holds it, so the kernel never shuts a listener in flight, and a restart reports done only once the old server has exited and the new one answers a bus op. Watchers and clients ride out what is left of the gap rather than reporting it.
+- **A restart never cuts a Landing (built 2026-11-01).** `web restart` and `web stop` first close the server's stop gate: refused, naming each, while a Landing run or a change to main is under way, and once closed every new one is refused as `busy` until that server exits; the check and the close share one lock, so nothing starts between them. `--wait` waits instead, a stop that fails before its signal reopens the gate, and `coord shutdown` leaves the server up rather than cut a Landing. A restart step in any role file is just `web restart`; no agent checks for live runs by hand.
 - **Server down is detected in code.** The Overwatcher's Watcher prints `server=down` once per outage and its Stop hook names the exact command to run; the Overwatcher does not judge whether the server is up.
 
 ## Work Queue and urgent messages (Plan bus-repair, piece queue)
@@ -214,7 +216,7 @@ Built 2026-11-01, after `land` calls were cut off by Claude Code's 60-second MCP
 - **A restart loses nothing silently.** A run still marked running when the server starts again is marked lost and its caller told.
 - **A run is never silent (built 2026-11-01, piece run-progress).** A run still going after 2 minutes, and every 5 after, tells its caller it is still running and the step its command last reported on the bus; past 20 minutes it is marked overdue and raised to its caller as a Failure naming that step.
 - **Overdue is never killed.** A Landing stopped midway could leave main half landed, so an overdue run keeps going, its result still comes, and the same call stays refused until it ends.
-- **Runs are readable.** `run_list` lists runs (id, tool, key, caller, state, last step, age), an agent's own or every one for the Overwatcher; a planned web restart checks for live runs first, since a restart marks a running run lost.
+- **Runs are readable.** `run_list` lists runs (id, tool, key, caller, state, last step, age), an agent's own or every one for the Overwatcher; a planned web restart is refused by the stop gate while a Landing runs, since a restart marks a running run lost.
 
 ## Usage limits and Failures (Plan bus-repair, piece usage-limit)
 
@@ -266,7 +268,7 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 - **Approval is bus state.** The worker's lead approves it at a head with `approve`, refused unless the bus already marks the worker ready at that same head; the approval records the head and its commits beside the ready mark. Only the lead approves (the Maintainer for a Maintenance Agent, the Overwatcher for a Harness Agent), never the worker.
 - **Approval lasts only as long as the ready mark.** Anything that clears the ready mark (`ready_clear`, a land refused for the worker's own fault) clears the approval with it, so a moved worktree can never land on an old approval.
 - **Land reads the approval.** `land(worker)` takes its head from the bus approval and is refused without one, or when the branch head differs; a head given by the caller must equal it. The rebase map matches against the recorded commits, never a list pasted in chat.
-- **The Overwatcher still lands.** It decides when and in what order workers land and checks the live system first (live runs, a planned restart); it no longer relays a head.
+- **The Overwatcher still lands.** It decides when and in what order workers land and checks the live system first (the stop gate keeps a restart off a running Landing); it no longer relays a head.
 - **One Landing record.** Each Landing is one record on the bus (`landings`, id `l<N>`: worker, approved head, phase, result), owned by the committer, which runs every phase in its own process: `checked`, `rebased`, `tested`, `fast-forwarded`, `installed`, `pushed`, `told`, `retired`. Each phase is idempotent and recorded before the next starts.
 - **Main is held only while main changes.** The main lock is held from `checked` through `pushed`; telling and retiring run after it, in the same process, under the same record.
 - **"Main is clean" is the first phase's.** Inside the hold, `checked` sets aside DESIGN.md edits no Architect owns (the same set-aside as everywhere) or refuses edits an Architect owns, so the check and the act are one hold.
