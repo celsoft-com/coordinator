@@ -608,7 +608,8 @@ def cmd_architect_start(args):
     if not task:
         raise SystemExit("architect start needs a Task, which it queues as Architect Queue work; to open a meeting when Sean asks "
                          "for one, use architect_meet (`coord architect meet`), the same as his Start meeting button")
-    sent = bus.call("send", to=ARCHITECT_AGENT, text=task)
+    # A Task is real work, so it goes as a question (architect_ask), which starts a run; a plain send would only be filed.
+    sent = bus.call("architect.ask", text=task)
     out({"architect": "queued", "item": sent.get("review"), "sent": sent["id"]})
 
 

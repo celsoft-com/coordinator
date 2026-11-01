@@ -1,8 +1,10 @@
 """The Architect Queue: Architect work waiting on the bus, each item run by one fresh Architect when no meeting holds the Slot.
 
-Every message to the Architect passes `admit` (routing.deliver calls it), so this module is the one path in. A message from
-any agent is queued work: a Planner's belongs to the review of its Plan, any other agent's to one item per sender, and a reply
-to someone the running Architect asked joins its run. Diagram debt is never copied in: open debt (diagram.py owns it) no run
+Every message to the Architect passes `admit` (routing.deliver calls it), so this module is the one path in. Only real work
+starts a run (DESIGN.md gap 15): a Planner's message belongs to the review of its Plan, a design question sent with
+`architect_ask` (type `question`) to one item per sender, and a reply to someone the running Architect asked joins its run.
+Every other message (a plain send, a receipt, a thank-you, a late reply) joins its sender's item already waiting or running,
+else is filed: it starts nothing and rides as context with the next run that starts for real work. Diagram debt is never copied in: open debt (diagram.py owns it) no run
 has covered yet is one item, built when asked. Only Sean's own input, its brief, and its own Decisions and Failures reach
 whatever Architect runs, so a meeting with Sean never gets queue work (DESIGN.md gap 14). The `architect` server job takes
 the next item whenever the Slot is free and starts it through architect.start without Remote Control, so a queue run is never
@@ -48,16 +50,18 @@ def admit(state: dict, message: dict) -> dict | None:
         return message
     if message.get("type") == "files":
         return message if reviewing(state) else None
-    return {**message, "review": item_for(state, message.get("from") or "system")["id"]}
+    return {**message, "review": item_for(state, message.get("from") or "system", message.get("type") == QUESTION)["id"]}
 
 
 # Message types that reach whatever Architect runs, a meeting included: its brief and Task, and what is about its own work.
 OWN = ("brief", "decision", "failure", "dialog")
+# The message type only architect_ask sends (routing.ask): a design question, which starts a run of its own.
+QUESTION = "question"
 
 
-def item_for(state: dict, sender: str) -> dict:
-    """The item a sender's message belongs to, queued unless one waits or runs for it already: the running item when the
-    running Architect asked the sender, a Planner's Plan review, else one item for that sender."""
+def item_for(state: dict, sender: str, question: bool = False) -> dict:
+    """The item a sender's message belongs to: the running item when the running Architect asked the sender, a Planner's Plan
+    review, the sender's item already waiting or running, a new item for a question, else the sender's filed item."""
     q = queued(state)
     live = [i for i in q["items"] if i["state"] in ("waiting", "running")]
     if (now := running(state)) and sender in now.get("asked", []):
@@ -66,7 +70,29 @@ def item_for(state: dict, sender: str) -> dict:
     if rec.get("role") == "planner":
         plan = rec.get("effort", "").removeprefix("plan:")
         return next((i for i in live if i["kind"] == "plan" and i["plan"] == plan), None) or add(q, kind="plan", plan=plan, planner=sender)
-    return next((i for i in live if i["kind"] == "message" and i["sender"] == sender), None) or add(q, kind="message", sender=sender)
+    if mine := next((i for i in live if i["kind"] == "message" and i["sender"] == sender), None):
+        return mine
+    if question:
+        return add(q, kind="message", sender=sender)
+    return next((i for i in filed(state) if i["sender"] == sender), None) or add(q, kind="message", sender=sender, state="filed")
+
+
+def filed(state: dict) -> list[dict]:
+    """Messages that started no run, one item per sender, oldest first: they ride with the next run that starts."""
+    return [i for i in items(state) if i["state"] == "filed"]
+
+
+def ride(state: dict, item: dict) -> None:
+    """Every filed item rides with item, the run about to start: its messages become that run's, read as context."""
+    if not (riders := filed(state)):
+        return
+    ids = {i["id"]: i for i in riders}
+    for m in state.get("inbox", {}).get(AGENT, []):
+        if m.get("review") in ids:
+            m["review"] = item["id"]
+    for i in riders:
+        i.update(state="rode", on=item["id"], ended=stamp())
+    item["rides"] = [{"id": i["id"], "sender": i["sender"]} for i in riders]
 
 
 def asked(state: dict, to: str) -> None:
@@ -94,7 +120,7 @@ def describe(item: dict) -> str:
     if item["kind"] == "plan":
         return f"Plan {item['plan']} for {item['planner']}"
     if item["kind"] == "message":
-        return f"Messages from {item['sender']}"
+        return f"{'Filed from' if item['state'] == 'filed' else 'Messages from'} {item['sender']}"
     return f"Diagram debt {', '.join(item['debts'])}"
 
 
@@ -105,15 +131,15 @@ def standin(agent_id: str) -> dict | None:
 
 
 def waits(state: dict, message: dict) -> bool:
-    """Whether a message waits with its item: sent for queue work that has not started, so no Architect sees it yet."""
-    return bool(message.get("review")) and any(i["id"] == message["review"] and i["state"] == "waiting" for i in items(state))
+    """Whether a message waits with its item: sent for queue work that has not started, or filed, so no Architect sees it yet."""
+    return bool(message.get("review")) and any(i["id"] == message["review"] and i["state"] in ("waiting", "filed") for i in items(state))
 
 
 def add(q: dict, **item) -> dict:
     q["ids"] += 1
     entry = {"id": f"w{q['ids']}", "at": stamp(), "state": "waiting", **item}
     q["items"].append(entry)
-    done = [i for i in q["items"] if i["state"] == "done"]
+    done = [i for i in q["items"] if i["state"] in ("done", "rode")]
     for i in done[:-KEPT] if len(done) > KEPT else []:
         q["items"].remove(i)
     return entry
@@ -197,9 +223,9 @@ def mode(state: dict, panes: list[str]) -> str:
 @op("architect.queue", writes=False)
 def _queue(state, caller, panes=None):
     """What the Architect is doing (starting a meeting, meeting, review, or off), the item running (also in a meeting a review
-    became, which carries its `meeting`), and the work waiting."""
+    became, which carries its `meeting`), the work waiting, and the messages filed to ride with the next run."""
     now = mode(state, panes or [])
-    return {"mode": now, "running": running(state) if now in ("review", "meeting") else None, "waiting": waiting(state)}
+    return {"mode": now, "running": running(state) if now in ("review", "meeting") else None, "waiting": waiting(state), "filed": filed(state)}
 
 
 @op("architect.call_meeting")
@@ -265,6 +291,7 @@ def _next(state, caller, panes=None):
     if item["id"] == "debt":
         item = add(queued(state), kind="debt", debts=item["debts"])
     item.update(state="running", taken=stamp())
+    ride(state, item)
     return item
 
 
@@ -299,7 +326,13 @@ QUEUE_RUN = ("Remote Control is off and Sean is not here: no one reads your chat
 
 
 def task(item: dict) -> str:
-    """The Task a fresh Architect starts with for one item."""
+    """The Task a fresh Architect starts with for one item, naming the filed messages that ride with it."""
+    rides = item.get("rides") or []
+    return work(item) + (f" Filed messages ride with this run ({', '.join(r['sender'] for r in rides)}): they started no run of their own, "
+                         f"so read them in your Inbox as context and answer one only when your work needs it." if rides else "")
+
+
+def work(item: dict) -> str:
     if item["kind"] == "plan":
         return (f"Plan review ({item['id']}): judge Plan {item['plan']} (tmp/plans/{item['plan']}/plan.json) against the Design Document "
                 f"for its Planner, {item['planner']}. {QUEUE_RUN}Read your Inbox (mcp__bus__inbox) for what it sent, go back and forth with it "

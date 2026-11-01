@@ -182,10 +182,14 @@ def _architect_queue(q: dict, csrf: str) -> str:
                              else "In a meeting with Sean: open architect in the Claude app; queued work waits until it ends"),
                  "review": f"Reviewing: {queue_item(q['running'])}" if q.get("running") else "",
                  "off": "Off; queued work starts a fresh Architect"}[q["mode"]]
-    rows = "".join(f'<div class="row">{escape(queue_item(i))}' + (f' · since {escape(activity.stamp(i["at"]))}' if i.get("at") else "") + "</div>"
-                   for i in q["waiting"])
+    def rows(found: list[dict]) -> str:
+        return "".join(f'<div class="row">{escape(queue_item(i))}' + (f' · since {escape(activity.stamp(i["at"]))}' if i.get("at") else "") + "</div>"
+                       for i in found)
+    # Filed messages started no run; they ride with the next one (DESIGN.md gap 15).
+    filed = q.get("filed") or []
     return (f'<div class="card"><h3 class="dim">Architect</h3><div>{escape(now_doing)}</div>{_meeting_button(q["mode"], csrf)}'
-            + (f'<h3 class="dim">Queue ({len(q["waiting"])})</h3>{rows}' if q["waiting"] else '<div class="dim">Nothing queued</div>') + "</div>")
+            + (f'<h3 class="dim">Queue ({len(q["waiting"])})</h3>{rows(q["waiting"])}' if q["waiting"] else '<div class="dim">Nothing queued</div>')
+            + (f'<h3 class="dim">Filed ({len(filed)}), read with the next run</h3>{rows(filed)}' if filed else "") + "</div>")
 
 
 def _work(items: list[dict]) -> str:

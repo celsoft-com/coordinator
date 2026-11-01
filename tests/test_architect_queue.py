@@ -56,18 +56,28 @@ def test_a_planners_message_queues_one_review_of_its_plan_even_while_the_archite
     assert [m["text"] for m in box] == ["Please judge my Plan", "one more thing"] and {m["review"] for m in box} == {item["id"]}
 
 
-def maintainer_says(text="a design question"):
+def maintainer_says(text="thanks"):
     return bus.call("send", to=ARCHITECT_AGENT, text=text, auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
 
 
-def test_every_agents_message_queues_work_one_item_per_sender_and_never_reaches_a_meeting():
+def maintainer_asks(text="a design question"):
+    return bus.call("architect.ask", text=text, auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
+
+
+def overwatcher():
+    return (identity.launch("overwatch", "overwatch", "", None)["token"], None)
+
+
+def test_every_agents_question_queues_work_one_item_per_sender_and_never_reaches_a_meeting():
     team()
     architect_runs()
-    maintainer_says()
+    maintainer_asks()
     maintainer_says("and another")
-    bus.call("instruct", to=ARCHITECT_AGENT, text="look at gap 7", auth=(identity.launch("overwatch", "overwatch", "", None)["token"], None))
+    bus.call("architect.ask", text="look at gap 7", auth=overwatcher())
     q = bus.call("architect.queue")
     assert q["mode"] == "meeting" and [(i["kind"], i["sender"]) for i in q["waiting"]] == [("message", "maintainer"), ("message", "overwatch")]
+    # A plain send from an agent whose question already waits joins it; nothing is filed.
+    assert q["filed"] == [] and len(bus.read(["inbox", ARCHITECT_AGENT])) == 3
     # The meeting with Sean reads none of it and is woken for none of it.
     assert bus.call("inbox", id=ARCHITECT_AGENT) == []
     assert ARCHITECT_AGENT not in [d["agent"] for d in bus.call("wake.plan", now=0)["due"]]
@@ -94,20 +104,66 @@ def test_a_reply_to_the_running_architect_joins_its_run(started):
     q = bus.call("architect.queue")
     assert q["waiting"] == [] and q["running"]["asked"] == ["maintainer"]
     assert [m["text"] for m in bus.call("inbox", id=ARCHITECT_AGENT)][-1] == "entries for a Session that left"
-    # Anyone it did not ask still waits for a run of their own.
-    bus.call("send", to=ARCHITECT_AGENT, text="from a terminal")
-    assert [(i["kind"], i["sender"]) for i in bus.call("architect.queue")["waiting"]] == [("message", "system")]
+    # Anyone it did not ask waits for a run of their own when they ask, and is filed when they only send.
+    bus.call("architect.ask", text="from a terminal")
+    bus.call("send", to=ARCHITECT_AGENT, text="fyi", auth=overwatcher())
+    q = bus.call("architect.queue")
+    assert [(i["kind"], i["sender"]) for i in q["waiting"]] == [("message", "system")] and [i["sender"] for i in q["filed"]] == ["overwatch"]
 
 
 def test_queue_runs_start_without_remote_control_and_say_no_one_reads_the_chat(started):
     team()
     architect_runs()
     architect_left()
-    maintainer_says()
+    maintainer_asks()
     item = architect_queue.step()
     assert item["kind"] == "message" and started.remotes == [False]
     assert started[0].startswith("Messages (w1) from maintainer.") and "Remote Control is off" in started[0]
     assert architect_queue.describe(item) == "Messages from maintainer"
+
+
+def test_a_plain_send_is_filed_starts_nothing_and_is_never_read_or_woken(started):
+    team()
+    architect_runs()
+    architect_left()
+    maintainer_says("thanks, landed")
+    bus.call("send", to=ARCHITECT_AGENT, text="receipt", auth=overwatcher())
+    bus.call("instruct", to=ARCHITECT_AGENT, text="noted", auth=overwatcher())
+    q = bus.call("architect.queue")
+    assert q["waiting"] == [] and [(i["sender"], i["state"]) for i in q["filed"]] == [("maintainer", "filed"), ("overwatch", "filed")]
+    assert architect_queue.describe(q["filed"][0]) == "Filed from maintainer"
+    assert architect_queue.step() is None and started == []
+    assert bus.call("inbox", id=ARCHITECT_AGENT) == []
+    assert ARCHITECT_AGENT not in [d["agent"] for d in bus.call("wake.plan", now=0)["due"]]
+
+
+def test_filed_messages_ride_with_the_next_real_run(started):
+    team()
+    architect_runs()
+    architect_left()
+    maintainer_says("thanks, landed")
+    planner_says()
+    item = architect_queue.step()
+    assert item["kind"] == "plan" and item["rides"] == [{"id": "w1", "sender": "maintainer"}]
+    assert "Filed messages ride with this run (maintainer)" in started[0]
+    q = bus.call("architect.queue")
+    assert q["filed"] == [] and q["running"]["id"] == item["id"]
+    assert [m["text"] for m in bus.call("inbox", id=ARCHITECT_AGENT)] == ["thanks, landed", "Please judge my Plan"]
+    # Filed again later, it rides with the next run, not this one.
+    architect_left()
+    maintainer_says("one more receipt")
+    assert [i["sender"] for i in bus.call("architect.queue")["filed"]] == ["maintainer"]
+
+
+def test_send_refuses_a_question_so_only_architect_ask_starts_a_run():
+    team()
+    with pytest.raises(bus.Refused, match="architect_ask"):
+        bus.call("send", to=ARCHITECT_AGENT, text="q", kind="question")
+
+
+def test_architect_ask_is_an_mcp_tool():
+    from coordinator import busserver
+    assert "architect.ask" in busserver.TOOLS and busserver.TOOLS["architect.ask"][1]["required"] == ["text"]
 
 
 def test_a_landing_notice_reaches_only_a_running_review():
@@ -269,3 +325,6 @@ def test_the_page_shows_what_the_architect_is_doing_and_the_queue(page, started)
     architect_queue.step()
     html = web._effort_view(architect_page(), "csrf")
     assert "Reviewing: Plan reaper for planner-reaper" in html and "Nothing queued" in html
+    maintainer_says("thanks")
+    html = web._effort_view(architect_page(), "csrf")
+    assert "Filed (1), read with the next run" in html and "Filed from maintainer" in html

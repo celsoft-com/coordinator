@@ -206,6 +206,19 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
     """One agent's message to another it is related to; the system's own processes may reach anyone, and the web
     server sends Sean's own answers marked as his. An urgent one wakes its agent even while it works (wake.py), so only
     the agent's lead, its lead's lead, the Overwatcher, or Sean (the Web Page, or his terminal, which has no identity) may send one."""
+    if kind == architect_queue.QUESTION:
+        raise Refused("a design question for the Architect goes with architect_ask, the one way to ask it")
+    return post(state, caller, to, text, kind, ref, sean, expect, urgent)
+
+
+@op("architect.ask")
+def _ask(state, caller, text, expect=None):
+    """A design question for the Architect, the one way to ask it: unlike a plain send, which is filed and starts nothing, it
+    starts a run of a fresh Architect (architect_queue.admit), or joins the asker's item already waiting or running."""
+    return post(state, caller, architect_queue.AGENT, text, architect_queue.QUESTION, expect=expect)
+
+
+def post(state, caller, to, text, kind="message", ref=None, sean=False, expect=None, urgent=False):
     if sean and caller:
         raise Refused("only the Web Page sends as Sean")
     sender = (caller or {}).get("id")

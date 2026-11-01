@@ -21,6 +21,10 @@ TOOLS = {
              {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}, "ref": {"type": "string"}, "expect": {"type": "number"},
                                                "urgent": {"type": "boolean"}},
               "required": ["to", "text"], "additionalProperties": False}),
+    "architect.ask": ("Ask the Architect a design question: the one way to ask it. It starts a fresh Architect for your question (or joins "
+                      "your question already waiting or running), and its answer comes back to your Inbox. A plain send to the Architect is "
+                      "filed: it starts nothing and is read only as context with its next run. Pass expect (seconds) to have an overdue answer raised to you.",
+                      {"type": "object", "properties": {"text": {"type": "string"}, "expect": {"type": "number"}}, "required": ["text"], "additionalProperties": False}),
     "failures": ("Open Failures on the bus: what went wrong with an agent, or a reply overdue; each stays open until closed with what was done.",
                  {"type": "object", "properties": {"open_only": {"type": "boolean"}}, "additionalProperties": False}),
     "failure.close": ("Close Failures sent to you, saying what you did about them: one by id, many by ids (a range such as f12-f66 "
