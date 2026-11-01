@@ -95,7 +95,7 @@ def test_land_tells_exactly_the_agents_each_change_concerns(dirs, monkeypatch):
     from coordinator import bus, cli, identity, system
 
     landed = {"landed": "overwatch-maint", "commits": ["abc feat: x"], "changed": ["src/coordinator/cli.py"]}
-    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None: dict(landed))
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None, role=None: dict(landed))
     e = Effort.create("demo", "default")
     e.enlist("maintainer", pane_id="w1:p1", cwd="/wt")
     for agent_id, role, effort, lead in (("coord-demo", "coordinator", "demo", "overwatch"), ("demo-api", "repo", "demo", "coord-demo")):

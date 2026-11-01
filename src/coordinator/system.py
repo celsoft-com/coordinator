@@ -46,13 +46,13 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def land(worktree: str, since: str | None = None, head: str | None = None) -> dict:
+def land(worktree: str, since: str | None = None, head: str | None = None, role: str | None = None) -> dict:
     """Land a worker's branch on main through the one committer (committer.py), which holds main from the first check through the
     push, so nothing moves it meanwhile. head is the branch head the Maintainer approved: the land is refused when the branch has
     moved from it, so nothing lands unreviewed."""
     from coordinator import bus, committer
     try:
-        return committer.change("land", worktree=worktree, since=since, head=head)
+        return committer.change("land", worktree=worktree, since=since, head=head, role=role)
     except bus.Refused as e:
         raise LandError.of(str(e)) from None
     except bus.Unanswered as e:
@@ -76,50 +76,12 @@ def approved(root: Path, worktree: str, branch: str, head: str) -> None:
                     f"the Maintainer reviews it again and names the new head", "worker")
 
 
-# Operations git can leave half done in a worktree, by the file it keeps while one is under way.
-UNFINISHED = {"rebase-merge": "rebase", "rebase-apply": "rebase", "MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick",
-              "REVERT_HEAD": "revert"}
-UNSAVED_SHOWN = 20
-
-
-def unclean(worktree: str | Path) -> list[str]:
-    """Why a worktree cannot land as it stands, each with its fix: an operation git left half done, a detached head, uncommitted files."""
-    under_way = {op for marker, op in UNFINISHED.items() if (Path(worktree) / git(worktree, "rev-parse", "--git-path", marker)).exists()}
-    problems = [f"it is mid-{op}; finish it (git {op} --continue) or drop it (git {op} --abort)" for op in sorted(under_way)]
-    if not git(worktree, "branch", "--show-current"):
-        problems.append("it is on a detached head, not its branch; check out its branch with the commits on it")
-    if files := agents.unsaved(str(worktree)):
-        more = f" and {len(files) - UNSAVED_SHOWN} more" if len(files) > UNSAVED_SHOWN else ""
-        problems.append(f"uncommitted files: {', '.join(files[:UNSAVED_SHOWN])}{more}; commit them or drop them")
-    return problems
-
-
-def ready(worktree: str | Path) -> dict:
-    """A worker's own check before it reports ready to land: refused unless its worktree is clean, on its branch, not mid-rebase, with
-    commits of its own, and on top of local main; otherwise its branch, head, and commits, with the lines to paste into the report."""
-    problems = unclean(worktree)
-    main = git(ROOT, "branch", "--show-current")
-    base, head = git(ROOT, "rev-parse", main), git(worktree, "rev-parse", "HEAD")
-    if not ancestor(ROOT, base, head):
-        problems.append(f"it is not on top of local {main} ({base[:12]}); rebase onto {main}")
-    commits = git(worktree, "log", "--oneline", f"{main}..HEAD").splitlines()
-    if not commits:
-        problems.append(f"it has no commits of its own past {main}")
-    if problems:
-        raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}", "worker")
-    branch = git(worktree, "branch", "--show-current")
-    report = "\n".join([f"Branch {branch}, head {head}, on {main} {base[:12]}, worktree clean.", "Commits:", *(f"- {c}" for c in commits)])
-    return {"ready": True, "branch": branch, "head": head, "base": main, "base_head": base, "commits": commits, "report": report}
-
-
-def landing(root: Path, worktree: str, since: str | None = None, head: str | None = None) -> dict:
-    """The Landing itself, run only by the committer while it holds main: checks, rebase, tests, fast-forward, install, push."""
-    branch = git(worktree, "branch", "--show-current")
+def landing(root: Path, worktree: str, since: str | None = None, head: str | None = None, role: str | None = None) -> dict:
+    """The Landing itself, run only by the committer while it holds main: checks, rebase, tests, fast-forward, install, push.
+    Whether the branch is fit to land is candidate.fit's alone, the role's rules included."""
+    from coordinator import candidate
     runs.step("checking the worktree and the live checkout")
-    if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
-        raise LandError(f"{worktree} is not a linked worktree", "worker")
-    if problems := unclean(worktree):
-        raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}; the worker runs ready_check before it reports ready", "worker")
+    branch = candidate.fit(worktree, role, root)["branch"]
     if files := git(root, "diff", "--name-only", "HEAD").splitlines():
         if files == [architect.DESIGN]:
             raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again", "system")

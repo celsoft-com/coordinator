@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, effort as efforts, ending, herdr, legacy, readiness, reports, restart, system
+from coordinator import agents, bus, candidate, effort as efforts, ending, herdr, legacy, readiness, reports, restart, system
 from coordinator.bus import Refused
 from coordinator.effort import MAINTENANCE_PREFIX, Effort, agent_name
 from coordinator.lifecycle import LIVE
@@ -284,7 +284,7 @@ def worker_diff(caller: dict | None, agent: str, file: str | None = None) -> dic
 
 
 def ready_check(caller: dict | None, agent: str | None = None) -> dict:
-    """A worker's check before it reports ready to land (system.ready), on its own worktree by default; its lead and the Overwatcher may
+    """A worker's check before it reports ready to land (candidate.ready, the one judge with Landing), on its own worktree by default; its lead and the Overwatcher may
     check any worker they could land."""
     if agent is None:
         if not caller:
@@ -297,7 +297,7 @@ def ready_check(caller: dict | None, agent: str | None = None) -> dict:
     if not cwd or not Path(cwd).is_dir():
         raise Refused(f"{agent} has no checkout on disk ({cwd})")
     try:
-        found = system.ready(cwd)
+        found = candidate.ready(cwd, rec.get("role"))
     except system.LandError as e:
         raise Refused(e.why) from None
     if caller and caller["id"] == agent:

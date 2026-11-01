@@ -771,13 +771,7 @@ def cmd_land(args):
     if not head and not since:
         raise SystemExit("pass --head: the branch head the Maintainer's ready-to-land approves (worker_diff shows the branch's head)")
     try:
-        if member.get("role") == "harness":
-            # Bash can write anywhere, so the Guard is not the last word: a Harness Agent's branch lands only if it stayed in its paths.
-            main = system.git(ROOT, "branch", "--show-current")
-            changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
-            if strays := harness.outside(changed):
-                raise system.LandError(f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back", "worker")
-        result = system.land(member["cwd"], since, head)
+        result = system.land(member["cwd"], since, head, member.get("role"))
     except system.LandError as e:
         # Only a refusal of the worker's own branch or worktree means it must change them, so only that lifts the freeze at the head
         # it reported (readiness.py); main held, the live system, or a lost reply leaves a fit worktree frozen for the retry.

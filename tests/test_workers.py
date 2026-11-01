@@ -90,7 +90,7 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
     assert cli.live_workers() == ["sc-p2"]
     with pytest.raises(SystemExit, match="belongs to a Maintenance Effort"):
         cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("x")), "effort": None}))
-    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None: {"changed": [], "commits": []})
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None, role=None: {"changed": [], "commits": []})
     monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
     cli.cmd_land(argparse.Namespace(effort="maintenance:self-contained", agent="sc-p2", head="abc"))
