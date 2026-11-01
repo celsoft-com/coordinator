@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, contract, drift, gate, harness, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, bus, contract, drift, gate, harness, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -959,6 +959,12 @@ def cmd_doing(args):
     raise SystemExit("this pane is on no Roster, so there is no card to update")
 
 
+def cmd_bus_import_check(args):
+    # Reads only: what the bus's one-time import would do to the main checkout's tmp/ as it is now.
+    from coordinator import legacy
+    out(legacy.dry_run(Path(args.tmp) if args.tmp else bus.MAIN / "tmp"))
+
+
 def cmd_link(args):
     effort = Effort.current(args.effort)
     out({"link": web.plan_link(args.plan) if args.plan else web.effort_link(effort.slug)})
@@ -1176,6 +1182,8 @@ def main():
     s.add_argument("--every", type=int, default=5, help="minutes per timeline line")
     s = add("doing", cmd_doing, "an agent sets its own short status, shown after its Herdr state on its Web Page card")
     s.add_argument("text")
+    s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")
+    s.add_argument("--tmp", help="another tmp/ folder to check")
     s = add("link", cmd_link, "the Web Page link to this Effort's card, or with --plan to a Plan; share it whenever pointing Sean at the page")
     s.add_argument("--plan")
     s = add("hold", cmd_hold, "hold an Effort for a named reason to wait (missing protection, an open design, Sean's pause); --clear resumes it")

@@ -96,7 +96,7 @@ def test_the_first_start_imports_the_old_files_and_puts_them_aside(tmp_path, mon
     (plan / "session.json").write_text(json.dumps({"session_id": "s1"}))
     (main / "tmp" / "issues").mkdir()
     (main / "tmp" / "issues" / "platform.jsonl").write_text('{"id": "platform-1", "title": "t"}\n')
-    monkeypatch.setattr(legacy, "MAIN", main)
+    monkeypatch.setattr(bus, "ROOT", main)
     b = bus.Local(main / "tmp" / "bus" / "state.json")
     state = b.call("read", path=[])
     assert state["efforts"]["conv"]["roster"] == {"conv-api": {"pane_id": "w1:p1"}} and state["efforts"]["conv"]["ids"] == 3
@@ -119,3 +119,44 @@ def test_a_worktree_finds_the_main_checkout(tmp_path):
     work.mkdir()
     (work / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'w1'}\n")
     assert bus.main_checkout(work) == main.resolve() and bus.main_checkout(main) == main
+
+
+def live_main(tmp_path):
+    main = tmp_path / "main"
+    (main / ".git" / "worktrees" / "w1").mkdir(parents=True)
+    conv = main / "tmp" / "efforts" / "conv"
+    conv.mkdir(parents=True)
+    (conv / "effort.json").write_text(json.dumps({"slug": "conv"}))
+    (conv / "journal.jsonl").write_text('{"event": "a"}\n')
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'w1'}\n")
+    return main, work
+
+
+def test_a_worktrees_bus_never_touches_the_main_checkouts_tmp(tmp_path, monkeypatch):
+    main, work = live_main(tmp_path)
+    before = sorted(p.relative_to(main) for p in (main / "tmp").rglob("*"))
+    monkeypatch.setattr(bus, "ROOT", work)
+    with pytest.raises(bus.Refused, match="only landed code"):
+        bus.Local(main / "tmp" / "bus" / "state.json").call("read", path=["efforts"])
+    assert sorted(p.relative_to(main) for p in (main / "tmp").rglob("*")) == before
+
+
+def test_only_the_checkout_whose_tmp_it_is_creates_the_bus(tmp_path, monkeypatch):
+    main, _ = live_main(tmp_path)
+    monkeypatch.setattr(bus, "ROOT", main)
+    b = bus.Local(main / "tmp" / "bus" / "state.json")
+    assert b.call("read", path=["efforts", "conv", "settings"]) == {"slug": "conv"}
+    assert (main / "tmp" / "bus" / "legacy" / "efforts" / "conv" / "journal.jsonl").exists()
+
+
+def test_the_dry_run_reads_only_and_names_what_it_would_not_import(tmp_path):
+    main, _ = live_main(tmp_path)
+    (main / "tmp" / "efforts" / "conv" / "orders.md").write_text("Goal")
+    (main / "tmp" / "efforts" / "conv" / "surprise.json").write_text("{}")
+    before = sorted(p.relative_to(main) for p in (main / "tmp").rglob("*"))
+    report = legacy.dry_run(main / "tmp")
+    assert report["efforts"]["efforts/conv"]["journal"] == 1 and report["would_move"] == 2
+    assert report["left_alone_unknown"] == ["efforts/conv/surprise.json"] and not report["state_exists"]
+    assert sorted(p.relative_to(main) for p in (main / "tmp").rglob("*")) == before

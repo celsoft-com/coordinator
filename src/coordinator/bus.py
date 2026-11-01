@@ -206,10 +206,14 @@ class Local:
             mtime = self.path.stat().st_mtime_ns
         except FileNotFoundError:
             self.state = {"version": 1}
+            moves = []
             if self.seed:
                 from coordinator import legacy
-                legacy.load(self.state)
+                moves = legacy.load(self.state, self.path.parent.parent)
+            # The state is saved before any old file moves, so a failure leaves the old files where they were.
             self._save()
+            if moves:
+                legacy.move(moves, self.path.parent.parent)
             return
         if mtime != self.mtime or self.state is None:
             self.state = json.loads(self.path.read_text())
@@ -225,9 +229,16 @@ class Local:
         draft.replace(self.path)
         self.mtime = self.path.stat().st_mtime_ns
 
+    def may_create(self) -> bool:
+        # A new bus imports the old files in its tmp/, so only landed code in that same checkout may create it:
+        # never a linked worktree, whose branch code would otherwise move the live main checkout's state.
+        return not self.seed or (not (ROOT / ".git").is_file() and self.path.parent.parent == ROOT / "tmp")
+
     def call(self, name: str, caller: dict | None = None, **args):
         if name not in OPS:
             raise Refused(f"the bus has no op {name}")
+        if not self.held and not self.path.exists() and not self.may_create():
+            raise Refused(f"there is no bus at {self.path} yet; only landed code run in that checkout creates it")
         fn, writes = OPS[name]
         with self.mutex, self._locked():
             self._load()
