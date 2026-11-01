@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: architect_save cleared Diagram Debt landed during its run
+
+- **What broke:** the Architect's save for d44 (stop gate, 6a2e4ea) also cleared the debt for approval-on-the-bus (040c901), which landed while that run worked and was never reviewed.
+- **Impact:** the bus showed DESIGN.md current while one landed bus change was missing from it; the Architect caught it and saved that design too (fc549fa), so nothing was lost.
+- **Root cause:** `diagram.clear` with no id cleared every open debt, on the assumption that a save covers everything landed so far, but debt recorded mid-run was never in front of that Architect.
+- **Fix:** a save clears only `diagram.covered`: a debt run's own debt, else debt recorded before the Architect's run began (its queue item's start, or for a meeting its latest start); later debt stays open and waits on the Architect Queue. Plan bus-repair, piece debt-clear (rollouts/bus-repair-debt-clear.md).
+- **Lasting change:** tests land a bus file mid-run and prove its debt survives the save and runs on its own, for a debt run and a meeting; roles/architect.md says what a save clears.
+
 ## 2026-11-01: work_start named a worker Herdr refused, and its name argument broke
 
 - **What broke:** at 12:21 `mcp__bus__work_start` for k47 named its worker `bus-repair-restart-waits-for-land`, 33 characters, which Herdr refused (`invalid_agent_name`) only after the worktree and pane were set up, failing the agent; passing work_start's own `name` failed with "run() got multiple values for argument 'name'".
