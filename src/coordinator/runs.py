@@ -29,7 +29,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from coordinator import bus
+from coordinator import bus, stopgate
 from coordinator.bus import Refused, op
 
 # Under Claude Code's 60-second cut, with room for the reply to travel.
@@ -67,6 +67,7 @@ class Run:
         # Its steps, its command's output, and the command's exit code: base.jsonl, .out, .err, .code.
         self.base = base or STEPS / uuid.uuid4().hex
         self.steps = self.file("jsonl")
+        self.gate: int | None = None
 
     def file(self, kind: str) -> Path:
         return self.base.with_name(f"{self.base.name}.{kind}")
@@ -74,13 +75,21 @@ class Run:
     def label(self) -> str:
         return f"{self.tool} {self.key}".strip()
 
+    def status(self) -> str:
+        return f"{self.id or 'starting'}, {self.doing()}"
+
     def doing(self) -> str:
         """Its last step and since when, as the command reported it."""
-        try:
-            last = json.loads(self.steps.read_text().splitlines()[-1])
-        except (OSError, ValueError, IndexError):
-            return "it has reported no step"
-        return f"{last['step']} (since {last['at']})"
+        return last_step(self.steps)
+
+
+def last_step(steps: Path) -> str:
+    """The last step a command wrote with `step` to its steps file, and since when."""
+    try:
+        last = json.loads(steps.read_text().splitlines()[-1])
+    except (OSError, ValueError, IndexError):
+        return "it has reported no step"
+    return f"{last['step']} (since {last['at']})"
 
 
 _lock = threading.Lock()
@@ -198,6 +207,9 @@ def call(tool: str, caller: dict | None, fn, arguments: dict, effort: str | None
         if same := _running.get((tool, run.key)):
             raise Refused(f"{same.label()} is already running" + (f" as {same.id}; its result comes to {same.caller}'s inbox" if same.id
                                                                    else "; its answer is due within a minute"))
+        if tool in DETACHED:
+            # A web restart or stop waits for it (stopgate): stopping the server midway would lose its reply (r41).
+            run.gate = stopgate.enter(f"the run {run.label()}", run.status)
         _running[(tool, run.key)] = run
     threading.Thread(target=_work, args=(run, fn, caller, arguments), daemon=True, name=f"run-{tool}").start()
     run.done.wait(0 if tool in DETACHED else ANSWER_SECONDS)
@@ -242,6 +254,8 @@ def _end(run: Run) -> None:
 
 def _over(run: Run) -> None:
     _running.pop((run.tool, run.key), None)
+    if run.gate is not None:
+        stopgate.leave(run.gate)
     run.done.set()
 
 
@@ -310,6 +324,8 @@ def adopt(record: dict) -> None:
     run.id, run.pid = record["id"], record.get("pid")
     run.began = time.monotonic() - (time.time() - datetime.fromisoformat(record["at"]).timestamp())
     with _lock:
+        if run.tool in DETACHED:
+            run.gate = stopgate.enter(f"the run {run.label()}", run.status)
         _running[(run.tool, run.key)] = run
     threading.Thread(target=_await, args=(run,), daemon=True, name=f"run-await-{run.id}").start()
     threading.Thread(target=_watch, args=(run,), daemon=True, name=f"run-watch-{run.id}").start()

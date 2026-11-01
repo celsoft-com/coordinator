@@ -163,3 +163,12 @@ def committer_in_process(monkeypatch):
     # A change to main runs in the test's own process, so the test's fakes (mise, Herdr, ROOT) reach it; test_committer.py runs the real child.
     from coordinator import committer
     monkeypatch.setattr(committer, "RUN", committer.in_process)
+
+
+@pytest.fixture(autouse=True)
+def open_stop_gate():
+    # A test's web stop or restart closes the stop gate in the test's own process, which serves its bus; each test starts open.
+    from coordinator import stopgate
+    stopgate.reset()
+    yield
+    stopgate.reset()

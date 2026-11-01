@@ -44,7 +44,12 @@ def shutdown() -> dict:
         stopped.append(agent_id)
     bus.write(["system", "shutdown"], {"at": now(), "agents": stopped})
     from coordinator import web
-    return {"stopped": stopped, **({"errors": errors} if errors else {}), "web": web.stop()}
+    try:
+        # Kept running while a Landing is under way, never cut off midway; `web stop` once it ends.
+        stopped_web = web.stop()
+    except SystemExit as refused:
+        stopped_web = str(refused)
+    return {"stopped": stopped, **({"errors": errors} if errors else {}), "web": stopped_web}
 
 
 def expected():

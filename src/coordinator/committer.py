@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from coordinator import bus, mainlock, runs
+from coordinator import bus, mainlock, runs, stopgate
 from coordinator.effort import ROOT, Effort
 
 # The server's pid, which the change's own process checks is its parent, so nothing but the server's op runs one.
@@ -49,9 +49,22 @@ def set_aside(why: str) -> str | None:
 @bus.server_op("main.change", timeout=None)
 def _change(kind: str, args: dict, steps: str | None = None):
     # No client timeout: a Landing's tests take minutes and it is never cut off midway (actions.UNTIMED).
-    from coordinator import architect
     if kind not in CHANGES:
         raise bus.Refused(f"main has no change {kind}; one of {', '.join(CHANGES)}")
+    try:
+        # A web restart or stop waits for it (stopgate), so its reply is never lost to a stopped server (r41).
+        entry = stopgate.enter(f"main.change {kind} ({CHANGES[kind][0]})", lambda: runs.last_step(Path(steps)) if steps else "")
+    except stopgate.Closed as closed:
+        from coordinator import system
+        raise bus.Refused(str(system.LandError(str(closed), "busy")) if kind == "land" else str(closed)) from None
+    try:
+        return _run_change(kind, args, steps)
+    finally:
+        stopgate.leave(entry)
+
+
+def _run_change(kind: str, args: dict, steps: str | None):
+    from coordinator import architect
     if kind == "land" and architect.git(ROOT, "status", "--porcelain", "--", architect.DESIGN) and not architect.owned():
         set_aside("orphaned: no Architect running, and a Landing needs main clean")
     return RUN(ROOT, kind, args, steps)

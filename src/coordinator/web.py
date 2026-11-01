@@ -10,12 +10,13 @@ import socket
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from html import escape
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, handoff, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, roles, routing, server, serving, status, system, throttle
+from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, handoff, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, roles, routing, server, serving, status, stopgate, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -1116,15 +1117,16 @@ def settle(pane: str | None, wait: float = 5) -> None:
         time.sleep(0.25)
 
 
-def restart(port: int | None = None, local: bool | None = None) -> dict:
+def restart(port: int | None = None, local: bool | None = None, wait: float = 0) -> dict:
     """Stop the web server and start it again in its pane, holding the start lock the whole time, which server.status()
-    reads as RESTARTING, so no Watcher or Stop hook reports the outage and no other start races it. Restarted only once
+    reads as RESTARTING, so no Watcher or Stop hook reports the outage and no other start races it. Refused, as `stop` is,
+    while a Landing or a change to main is under way, waiting up to `wait` seconds for it to end. Restarted only once
     the new server answers a bus op; else it says why, and once this process is gone the outage shows."""
     record = where()
     port = port or record.get("port", PORT)
     local = record.get("local", False) if local is None else local
-    with server.starting("a web restart"), handoff.hold():
-        stopped = stop(port)
+    with closed("a web restart", wait) as kill, server.starting("a web restart"), handoff.hold():
+        stopped = kill(port)
         for _ in range(int(server.START_SECONDS / 0.25)):
             if not listening(port):
                 break
@@ -1152,13 +1154,58 @@ def url(port: int, local: bool) -> str:
     return f"http://127.0.0.1:{port}/" if local else public_url(port)
 
 
-def stop(port: int = PORT) -> dict:
-    """SIGTERM to the server server.json names; the pane stays recorded, so the next start reopens the server in it."""
+def stop(port: int = PORT, wait: float = 0) -> dict:
+    """SIGTERM to the server server.json names; the pane stays recorded, so the next start reopens the server in it.
+    Refused, naming each one and its step, while a Landing or a change to main is under way in the server, waiting up to
+    `wait` seconds for them to end (stopgate)."""
+    with closed("a web stop", wait) as kill:
+        return kill(port)
+
+
+# How often a stop waiting with --wait asks the server's stop gate again.
+GATE_POLL = 1.0
+
+
+@contextmanager
+def closed(who: str, wait: float):
+    """Close the running server's stop gate for `who`, waiting up to `wait` seconds for what is under way, then give the
+    kill to use; reopened when the block fails before the kill is sent, so a refused or failed stop leaves the server as it was."""
     found = server.published()
-    if not found:
-        return {"web": "not running"}
-    os.kill(found["pid"], signal.SIGTERM)
-    return {"web": "stopped", "pid": found["pid"], "pane": where().get("pane")}
+    shut = bool(found) and _close_gate(who, wait)
+    sent = []
+
+    def kill(_port: int) -> dict:
+        if not (found := server.published()):
+            return {"web": "not running"}
+        sent.append(found["pid"])
+        os.kill(found["pid"], signal.SIGTERM)
+        return {"web": "stopped", "pid": found["pid"], "pane": where().get("pane")}
+
+    try:
+        yield kill
+    except BaseException:
+        if shut and not sent:
+            try:
+                bus.call("web.reopen")
+            except (bus.Refused, OSError):
+                pass
+        raise
+
+
+def _close_gate(who: str, wait: float) -> bool:
+    """Whether the gate was closed: False when no server answers, since there is nothing under way to cut off."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            bus.call("web.close", who=who)
+            return True
+        except bus.ServerDown:
+            return False
+        except bus.Refused as refused:
+            if time.monotonic() >= deadline:
+                raise SystemExit(f"{refused}; run it again once it ends, or pass --wait SECONDS"
+                                 + (f" (waited {wait:g} seconds)" if wait else "")) from None
+            time.sleep(GATE_POLL)
 
 
 def tail(path, offset: int) -> tuple[list[str], int]:
