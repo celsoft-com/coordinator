@@ -1,10 +1,18 @@
 """Bringing a known lane back up, taking the first step that works: reconnect, resume, then a fresh Claude told it was restarted."""
 
+import shlex
+from pathlib import Path
+
 import pytest
 
 from coordinator.herdr import Pane
 from coordinator.model import SEAN, SessionState
 from coordinator.system import Refused
+
+
+def typed(command):
+    """The claude argv the launch script a pane is told to run execs."""
+    return shlex.split(Path(command[1]).read_text())[1:]
 
 API = "acme/api"
 
@@ -33,7 +41,8 @@ def test_a_lane_resumes_its_own_conversation_first(system, herdr, ended):
     system.lanes.bring_up(ended.address, wait=True)
     s = system.bus.live_at(ended.address)
     assert s.id == ended.id
-    branch, path, argv = herdr.relaunched[0]
+    branch, path, command = herdr.relaunched[0]
+    argv = typed(command)
     assert (branch, path) == ("web/login", ended.cwd) and argv[argv.index("--resume") + 1] == ended.id and "--session-id" not in argv
 
 
@@ -42,7 +51,7 @@ def test_when_resume_fails_a_fresh_claude_is_told_it_was_restarted(system, herdr
     system.lanes.bring_up(ended.address, wait=True)
     s = system.bus.live_at(ended.address)
     assert s.id != ended.id and s.key == "web/login" and s.parent == SEAN and s.task == "fix the login"
-    _, _, argv = herdr.relaunched[1]
+    argv = typed(herdr.relaunched[1][2])
     assert argv[argv.index("--session-id") + 1] == s.id
     assert "You were restarted in your lane" in argv[-1] and "Your task was: fix the login" in argv[-1]
     assert system.bus.session(ended.id).state is SessionState.FAILED

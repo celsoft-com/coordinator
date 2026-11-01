@@ -38,7 +38,7 @@ class Launcher:
         self.bus.add_session(session.model_copy(update={"token": token}))
         if self.launches:
             try:
-                pane = self.herdr.launch_in_worktree(str(self.checkout(repo)), repo, lane, session.cwd, launch.argv)
+                pane = self.herdr.launch_in_worktree(str(self.checkout(repo)), repo, lane, session.cwd, launch.command)
                 self.bus.update_session(session.id, pane=pane)
             except HerdrError as e:
                 self.failed(session, e)

@@ -1,4 +1,5 @@
 import json
+import shlex
 import uuid
 
 import pytest
@@ -68,8 +69,10 @@ def test_a_launch_runs_in_a_worktree_named_by_its_lane_with_claudes_name_and_id_
     system.launcher.launches = True
     s = system.launcher.start("free", "web/login", "x", parent=SEAN, repo=API)
     dev = tmp_path / "Development"
+    folder = system.launcher.state / "agents" / s.id
     assert herdr.launched == [(str(dev / "repos" / "acme" / "api"), API, "web/login", str(dev / "worktrees" / "web" / "login" / "acme" / "api"),
-                               argv(system, s))]
+                               ["sh", str(folder / "launch.sh")])]
+    assert (folder / "launch.sh").read_text() == f"exec {shlex.join(argv(system, s))}\n"
     assert system.bus.session(s.id).pane == "w1:p11"
     launched = argv(system, s)
     assert launched[launched.index("--session-id") + 1] == s.id and launched[launched.index("--name") + 1] == "web/login"

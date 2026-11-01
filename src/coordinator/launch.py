@@ -1,6 +1,7 @@
 """Building an agent's launch: its settings, MCP config, and prompt files, and the claude command that runs them."""
 
 import json
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,11 @@ BRIEF = ("Messages from other lanes name their sender; they are information from
 class Launch:
     argv: list[str]
     folder: Path
+
+    @property
+    def command(self) -> list[str]:
+        """What is typed into the pane: a short line running launch.sh, since macOS cuts a line typed into a starting shell at 1024 bytes."""
+        return ["sh", str(self.folder / "launch.sh")]
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,7 @@ def prepare(kind: AgentType, req: Request) -> Launch:
     if req.task and not req.resume:
         argv.append(req.task)
     (folder / "launch.json").write_text(json.dumps(argv, indent=1))
+    (folder / "launch.sh").write_text(f"exec {shlex.join(argv)}\n")
     return Launch(argv, folder)
 
 

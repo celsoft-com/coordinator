@@ -72,7 +72,7 @@ class Lanes:
         """Its own conversation, resumed in its worktree: an empty pane there, else a new tab."""
         launch, token = self.launcher.prepare(self.launcher.type_of(last), last, resume=True)
         self.bus.update_session(last.id, token=token, ended=None, state=SessionState.STARTING, status=None)
-        return self._started(last, launch.argv, last.id)
+        return self._started(last, launch.command, last.id)
 
     def fresh(self, last: Session) -> bool:
         """A new Claude Session in the lane, told it was restarted and to work out where things stand. Recreates the worktree
@@ -86,7 +86,7 @@ class Lanes:
                                           "pane": None, "started": now()})
         launch, token = self.launcher.prepare(self.launcher.type_of(session), session, resume=False, note=RESTARTED)
         self.bus.add_session(session.model_copy(update={"token": token}))
-        return self._started(session, launch.argv, session.id)
+        return self._started(session, launch.command, session.id)
 
     def _started(self, session: Session, argv: list[str], claude_session: str) -> bool:
         pane = self.herdr.relaunch_in_worktree(str(self.launcher.checkout(session.repo)), session.repo, session.key, session.cwd, argv,
