@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: an exit met Claude's exit Dialog over running Monitors and waited on it
+
+- **What broke:** twice an agent with running Monitors showed Claude's exit Dialog (Exit and stop tasks / Move to background and exit / Stay) on `/exit`: at 03:43 UTC `coord rotate maintainer` timed out on it and started no new Session (the Overwatcher's request, logged for bus-repair p5); at 06:06 UTC `restart_overwatcher`'s `ending.end` waited 60 seconds and only SIGTERM got the Overwatcher out.
+- **Impact:** the Maintainer was left with no Session and no Handoff Note until restarted by hand; the Overwatcher's restart took a minute longer than it should, and its detached process wrote nothing anywhere had it failed.
+- **Root cause:** nothing that ends a Session knew the exit Dialog (`screen.dialog` did not parse it), the 03:43 Rotation predates the shared `ending.end` and its SIGTERM fallback, and the detached restart sent its output to DEVNULL.
+- **Fix:** `ending.end` answers Exit and stop tasks as soon as the Dialog shows; Rotation writes its Handoff Note before the exit and, when the old Session will not end, stops, logs `rotate-refused`, and leaves it running; the detached restart writes to `tmp/restart/overwatcher.log`.
+- **Lasting change:** `da5b74c` (fix: every Session end answers Claude's exit Dialog over running background work), with the captured Dialog in `tests/screens/exit_dialog.txt` and tests `test_the_exit_dialog_over_running_monitors_is_parsed_and_stop_tasks_is_one_enter`, `test_an_exit_dialog_over_running_monitors_is_answered_at_once`, and `test_rotate_whose_old_session_will_not_end_stops_and_keeps_it`; CLAUDE.md (One way to end a Session, Rotation, Agent actions) states it.
+
 ## 2026-11-01: a Guard change could lock an agent with no MCP connection out of every action
 
 - **What broke:** caught in review before landing, twice: bus-repair p4's Guard refused the `coord` CLI to every Coordinator, Planner, and the Architect by role alone, while the Overwatcher's own Session had no bus MCP connection (it started before .mcp.json existed); then, narrowed to Sessions with `mcp` on their record, it would still have refused a Session connected before list_changed landed, which never registered Claude Code's list_changed handler and so keeps its old tool list, without the action tools.
