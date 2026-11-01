@@ -57,6 +57,7 @@ flowchart TB
   sean -- answers, Models, Pause --> page
   ow & arch & coord & plan & maint & workers -- MCP tools only --> mcp
   mcp --> bus
+  mcp -- tools/list_changed on an open stream when the tool list changes --> herdr
   page --> bus
   bus -- save every change --> disk
   throttle -- History fsync --> disk
@@ -91,7 +92,7 @@ flowchart LR
 
 | For | Through | Capabilities |
 |---|---|---|
-| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show` |
+| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`; a changed tool list arrives by `tools/list_changed` without a restart |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
@@ -159,7 +160,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 6. **Closed 2026-11-01: the Architect, the Maintainer, and every Planner reach each other on the bus,** a Planner from its start, before approval; nothing relays through the Overwatcher.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
 8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
-9. **Changed tools reach open Sessions without a restart.** The bus MCP server answers plain JSON with no stream and does not declare `tools.listChanged`, so a running Session sees a new or changed bus tool only after a fresh start, and Rollout Plans restart agents just to hand them tools. Claude Code fetches the new list at once when a server sends `notifications/tools/list_changed`. The server should hold the stream open and send it when a Landing changes its tools; a bring-up then only notifies open Sessions and never starts or restarts an agent for tools. Order: first, since every later bus tool's Rollout Plan depends on it.
+9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 
 ## Not yet reviewed
 
