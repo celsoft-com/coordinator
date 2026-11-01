@@ -252,7 +252,7 @@ def test_state_is_stable_and_changes_only_what_changed(site):
     blocks = lambda d, sid: {b["id"]: b["hash"] for s in d["sections"] if s["id"] == sid for b in s["blocks"]}
     assert set(blocks(after, "next")) == {"next-head", "n-conv-q1"} and set(blocks(before, "next")) == {"next-head"}
     assert blocks(after, "nav") != blocks(before, "nav")
-    assert set(blocks(after, "efforts")) == {"e-conv", "h-harness"}
+    assert set(blocks(after, "efforts")) == {"e-conv", "h-harness", "a-architect"}
     assert request(port, "GET", "/state")[0] == 303
 
 
@@ -305,7 +305,7 @@ def test_design_a_has_a_sidebar_and_one_view_per_link(site):
     body = request(port, "GET", "/", cookie=cookie)[2]
     side = body[body.index('<aside'):body.index('</aside>')]
     assert side.index('href="#b-e-conv"') < side.index('href="#follow-ups"') < side.index('href="#quality"') and 'href="#plans"' not in side
-    assert side.count('class="dot s-none"') == 4 and "No agent: Holding" in side and 'id="menu"' in body
+    assert side.count('class="dot s-none"') == 5 and "No agent: Holding" in side and 'id="menu"' in body
     ops = body[body.index('id="b-e-ops"'):]
     assert "Waiting on you (1)" in ops and "Ship it?" in ops and 'name="text" value="Ship"' in ops
     assert body.count('id="ops-q1"') == 1

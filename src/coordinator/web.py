@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, quote, unquote
 
 from coordinator import activity, bus, busserver, context, decisions, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
-from coordinator.effort import HARNESS_TOKEN, ROOT, Effort, headline
+from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline
 from coordinator.watch import fmt
 
 WEB = ROOT / "tmp" / "web"
@@ -113,8 +113,8 @@ def plan_link(slug: str) -> str:
     return f"{public_url(PORT)}#b-p-{slug}"
 
 
-def effort_link(slug: str) -> str:
-    return f"{public_url(PORT)}#b-e-{slug}"
+def effort_link(slug: str, kind: str | None = None) -> str:
+    return f"{public_url(PORT)}#b-{view_id({'kind': kind, 'slug': slug})}"
 
 
 def doing(session: str | None, member: dict) -> str:
@@ -145,6 +145,27 @@ def current_work(member: dict) -> str | None:
     return next((slug for slug in Effort.maintenance_all() if re.search(rf"(?<![\w-]){re.escape(slug)}(?![\w-])", focus)), None)
 
 
+# What differs between the kinds of page: its view anchor prefix, who leads it, its sidebar name and label, and for a
+# permanent page its Effort token and the line under its title.
+PAGES = {
+    "effort": {"prefix": "e", "lead": "Coordinator", "label": "Efforts", "empty": "No Efforts yet."},
+    "maintenance": {"prefix": "m", "lead": "Maintainer", "label": "Maintenance", "empty": "No system work yet.",
+                    "meta": "Maintenance Effort: system work by the Maintainer"},
+    "harness": {"prefix": "h", "lead": "Harness Agent", "label": "Harness", "name": "Harness", "token": HARNESS_TOKEN,
+                "meta": "Skills and config, changed or audited by the Harness Agent the Overwatcher starts"},
+    "architect": {"prefix": "a", "lead": "Architect", "label": "Architect", "name": "Architect", "token": ARCHITECT_TOKEN,
+                  "meta": "The system's design: the Architect owns the Design Document and reviews every Plan against it"},
+}
+
+
+def page_lead(roster: dict, live: dict) -> str | None:
+    # A permanent page has no lead pane of its own. The Architect page's chip is its long Session's pane while it is on the
+    # Roster; otherwise, and on the Harness page, it is whichever of the page's agents Herdr shows running.
+    if (roster.get(ARCHITECT_AGENT) or {}).get("pane_id") in live:
+        return roster[ARCHITECT_AGENT]["pane_id"]
+    return next((m.get("pane_id") for m in roster.values() if m.get("pane_id") in live), None)
+
+
 def overview() -> list[dict]:
     # Everything here is bus state: Herdr's view of the panes comes from the bus's mirror of it (mirror.py).
     seen = mirror.view()
@@ -154,21 +175,20 @@ def overview() -> list[dict]:
     sample = {a["pane"]: a for a in latest.get("agents", []) if a.get("pane")}
     records = bus.read(["agents"], {})
     found = []
-    # The Harness page is permanent: it is there before any Harness Agent has run.
-    for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all()), ("harness", ["harness"])):
+    # The Harness and Architect pages are permanent: each is there before its agent has run.
+    for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all()), ("harness", ["harness"]), ("architect", ["architect"])):
         for slug in slugs:
-            effort = Effort(slug) if kind == "effort" else Effort.harness() if kind == "harness" else Effort.maintenance(slug)
+            effort = Effort(slug) if kind == "effort" else Effort.maintenance(slug) if kind == "maintenance" else Effort.current(PAGES[kind]["token"])
             said = {j["agent"]: j["said"] for j in effort.journal(300) if j.get("event") == "checkin" and j.get("said")}
             maintainer = Effort.overwatch().roster.get("maintainer", {})
             # A Maintenance Effort shows its own Maintenance Agents, and the shared Maintainer only while its label names this one.
             roster = effort.roster if kind != "maintenance" else {**({"maintainer": maintainer} if slug == current_work(maintainer) else {}), **effort.roster}
             members = [_agent(name, {**m, "space": spaces.get(m.get("pane_id"), ""), "said": said.get(name, "")}, live, sample, records.get(name)) for name, m in roster.items() if m]
-            # The Harness page has no lead of its own: its chip is the running Harness Agent's Herdr state.
             lead_pane = (effort.settings.get("coordinator_pane") if kind == "effort" else maintainer.get("pane_id") if kind == "maintenance"
-                         else next((m.get("pane_id") for m in roster.values() if m.get("pane_id") in live), None))
+                         else page_lead(roster, live))
             lead = live.get(lead_pane)
             found.append({
-                "slug": slug, "kind": kind, "form": HARNESS_TOKEN if kind == "harness" else slug,
+                "slug": slug, "kind": kind, "form": PAGES[kind].get("token", slug),
                 "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind != "maintenance" or slug == current_work(maintainer) else None,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
@@ -345,7 +365,7 @@ def _decision(slug: str, pid: str, item: dict, csrf: str, lead: str = "Coordinat
 
 
 def effort_name(e: dict) -> str:
-    return {"maintenance": f"Maintenance: {e['slug']}", "harness": "Harness"}.get(e.get("kind"), e["slug"])
+    return f"Maintenance: {e['slug']}" if e.get("kind") == "maintenance" else kind_of(e).get("name", e["slug"])
 
 
 def _next_step(e: dict, pid: str, item: dict, csrf: str) -> str:
@@ -420,8 +440,12 @@ def chip(state: str | None, note: str | None = None) -> str:
     return f'<span class="pill {CHIPS.get(state, "s-none")}">{escape(chip_text(state, note))}</span>'
 
 
+def kind_of(e: dict) -> dict:
+    return PAGES.get(e.get("kind") or "effort", PAGES["effort"])
+
+
 def lead_name(e: dict) -> str:
-    return {"maintenance": "Maintainer", "harness": "Harness Agent"}.get(e.get("kind"), "Coordinator")
+    return kind_of(e)["lead"]
 
 
 def updates(e: dict) -> list[str]:
@@ -435,7 +459,7 @@ def updates(e: dict) -> list[str]:
 
 
 def view_id(e: dict) -> str:
-    return f"{ {'maintenance': 'm', 'harness': 'h'}.get(e.get('kind'), 'e')}-{e['slug']}"
+    return f"{kind_of(e)['prefix']}-{e['slug']}"
 
 
 def limit_line(t: dict) -> str:
@@ -481,8 +505,7 @@ def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_c
         ) or f'<div class="dim" style="padding:0 6px">{empty}</div>'
 
     return (
-        f'<div class="label">Efforts</div>{rows("effort", "No Efforts yet.")}<div class="label">Maintenance</div>{rows("maintenance", "No system work yet.")}'
-        + f'<div class="label">Harness</div>{rows("harness", "")}'
+        "".join(f'<div class="label">{p["label"]}</div>{rows(kind, p.get("empty", ""))}' for kind, p in PAGES.items())
         + ('<div class="label">In design</div>' + "".join(_item(f"#b-p-{p['slug']}", p["title"], f"Plan {p['slug']}", "s-idle") for p in designing) if designing else "")
         + '<div class="label">More</div>'
         + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
@@ -492,11 +515,9 @@ def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_c
 
 
 def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> str:
-    maintenance = e.get("kind") == "maintenance"
-    harness = e.get("kind") == "harness"
     launch_state = e.get("coordinator_launch") or {}
     facts = e.get("coordinator_facts") or {}
-    meta = "Maintenance Effort: system work by the Maintainer" if maintenance else "Skills and config, changed or audited by the Harness Agent the Overwatcher starts" if harness else " · ".join(filter(None, [
+    meta = kind_of(e).get("meta") or " · ".join(filter(None, [
         launch_state.get("model"), launch_state.get("model") and f"Remote Control {launch_state.get('remote_control')}",
         facts.get("memory"), facts.get("age") and f"{facts['age']} old",
     ]))
@@ -650,16 +671,16 @@ def _issues(found: list[dict]) -> list[tuple[str, str]]:
 
 
 def page_effort(slug: str) -> Effort | None:
-    # Which Effort a posted answer belongs to: an Effort by slug, or the Harness page by its token.
-    if slug == HARNESS_TOKEN:
-        return Effort.harness()
+    # Which Effort a posted answer belongs to: an Effort by slug, or a permanent page by its token.
+    if slug in (HARNESS_TOKEN, ARCHITECT_TOKEN):
+        return Effort.current(slug)
     return Effort(slug) if slug in Effort.all() else None
 
 
 def answer(slug: str, pid: str, text: str) -> dict | str:
     Effort.current(slug).add_to_thread(pid, "sean", text)
-    if slug == HARNESS_TOKEN:
-        return system.answer_harness(pid, text)
+    if slug in (HARNESS_TOKEN, ARCHITECT_TOKEN):
+        return system.answer_page(Effort.current(slug), pid, text)
     return system.answer_decision(slug, pid, text)
 
 
@@ -813,7 +834,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, "unknown Decision or empty reply")
         delivered = answer(slug, pid, text)
         print(fmt(effort=slug, id=pid, sean=text, delivered=system.received(delivered)), flush=True)
-        self._send(303, "", (("Location", "/#b-h-harness" if slug == HARNESS_TOKEN else f"/#b-e-{slug}"),))
+        self._send(303, "", (("Location", f"/#b-{view_id({'kind': effort.settings.get('kind'), 'slug': effort.slug})}"),))
 
 
 def listening(port: int) -> bool:

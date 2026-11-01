@@ -17,8 +17,8 @@ def stamp() -> str:
 def effort_settings(state: dict, token: str) -> dict:
     if not token or token.startswith("plan:"):
         return {}
-    if token == "harness:":
-        return state.get("harness", {}).get("settings", {})
+    if token in ("harness:", "architect:"):
+        return state.get(token[:-1], {}).get("settings", {})
     if token.startswith("maintenance:"):
         return state.get("maintenance", {}).get(token.split(":", 1)[1], {}).get("settings", {})
     return state.get("efforts", {}).get(token, {}).get("settings", {})

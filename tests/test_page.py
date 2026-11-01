@@ -75,7 +75,7 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
     h = web.health()
     assert {k: v for k, v in h.items() if k not in ("limits", "level")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
     assert h["limits"]["soft"] == {"pressure": "warn", "available": 1.2, "swap": 4.0, "disk_free": 20.0}
-    (e,) = [x for x in web.overview() if x["kind"] != "harness"]
+    (e,) = [x for x in web.overview() if x["kind"] not in ("harness", "architect")]
     assert e["coordinator"] == "idle" and e["coordinator_facts"] == {"memory": "300 MB"}
     (card,) = e["agents"]
     assert (card["status"], card["memory"], card["age"], card["space"]) == ("working", "1.5 GB", "3h5m", "cc/pages")
@@ -97,7 +97,7 @@ def test_the_maintainer_keeps_maintenance_efforts_like_a_coordinator(dirs, monke
     capsys.readouterr()
     work = Effort.maintenance("throttle")
     assert work.reports(1)[0]["summary"] == "History is recording." and work.settings["hold"]["reason"].startswith("waiting")
-    (e,) = [x for x in web.overview() if x["kind"] != "harness"]
+    (e,) = [x for x in web.overview() if x["kind"] not in ("harness", "architect")]
     assert e["kind"] == "maintenance" and [a["name"] for a in e["agents"]] == ["maintainer"] and e["coordinator"] == "working" and e["hold"].startswith("waiting")
     page = web.render(web.overview(), "csrf")
     side = page[page.index("<aside"):page.index("</aside>")]

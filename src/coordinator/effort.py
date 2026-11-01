@@ -18,6 +18,11 @@ OVERWATCH = bus.MAIN / "tmp" / "overwatch"
 # The one Harness page: every Harness Agent task the Overwatcher starts keeps its state here. Its token never collides with an Effort slug.
 HARNESS = bus.MAIN / "tmp" / "harness"
 HARNESS_TOKEN = "harness:"
+# The one Architect page: the Architect's own Status Report, Hold, Decisions, and Activity, and each Session it runs.
+ARCHITECT = bus.MAIN / "tmp" / "architect"
+ARCHITECT_TOKEN = "architect:"
+# The Roster name of the Architect's one long Session, the design talk with Sean; its pane gives the page's chip.
+ARCHITECT_AGENT = "architect"
 ARCHETYPES = ROOT / "archetypes"
 DEFAULTS = {"gate_model": "typesafe/jev-router", "threshold": 0.85}
 REPORT_STATES = ("working", "blocked", "done", "abandoned")
@@ -57,7 +62,7 @@ class Effort:
     @property
     def token(self) -> str:
         # What Effort.current takes back: the slug, or the prefixed form for a Maintenance Effort or the Harness page.
-        return {"maintenance": MAINTENANCE_PREFIX + self.slug, "harness": HARNESS_TOKEN, "overwatch": ""}.get(self.key[0], self.slug)
+        return {"maintenance": MAINTENANCE_PREFIX + self.slug, "harness": HARNESS_TOKEN, "architect": ARCHITECT_TOKEN, "overwatch": ""}.get(self.key[0], self.slug)
 
     def _ensure(self, settings: dict) -> bool:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -76,6 +81,19 @@ class Effort:
         if effort._ensure({"slug": "harness", "kind": "harness", "created": now(), **DEFAULTS}):
             effort.log("created", kind="harness")
         return effort
+
+    @classmethod
+    def architect(cls) -> "Effort":
+        effort = cls("architect", ARCHITECT, ["architect"])
+        if effort._ensure({"slug": "architect", "kind": "architect", "created": now(), **DEFAULTS}):
+            effort.log("created", kind="architect")
+        return effort
+
+    @classmethod
+    def every(cls) -> list["Effort"]:
+        # Every page with a Roster: Efforts, Maintenance Efforts, the Overwatcher's, the Harness page, and the Architect page.
+        return ([cls(s) for s in cls.all()] + [cls.maintenance(s) for s in cls.maintenance_all()]
+                + [cls.overwatch(), cls.harness(), cls.architect()])
 
     @classmethod
     def maintenance(cls, slug: str) -> "Effort":
@@ -106,6 +124,8 @@ class Effort:
             return cls.overwatch()
         if slug == HARNESS_TOKEN:
             return cls.harness()
+        if slug == ARCHITECT_TOKEN:
+            return cls.architect()
         if slug.startswith(MAINTENANCE_PREFIX):
             return cls.maintenance(slug[len(MAINTENANCE_PREFIX):])
         effort = cls(slug)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from coordinator import agents, bus, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
-from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
+from coordinator.effort import ARCHETYPES, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
 
@@ -919,7 +919,7 @@ def cmd_note(args):
 def cmd_report_set(args):
     effort = Effort.current(args.effort)
     results = [{"label": label, "url": url} for label, url in args.link or []] + [{"label": label, "value": value} for label, value in args.fact or []]
-    out({**effort.report(args.state, args.summary, results, args.drop or [], getattr(args, "short", None)), "link": web.effort_link(effort.slug)})
+    out({**effort.report(args.state, args.summary, results, args.drop or [], getattr(args, "short", None)), "link": web.effort_link(effort.slug, effort.settings.get("kind"))})
 
 
 def cmd_throttle(args):
@@ -951,8 +951,7 @@ def cmd_throttle(args):
 def cmd_doing(args):
     # An agent's own short status, the second half of its chip on the Web Page; found by the pane it runs in.
     pane = os.environ.get("HERDR_PANE_ID")
-    candidates = [Effort(slug) for slug in Effort.all()] + [Effort.maintenance(slug) for slug in Effort.maintenance_all()] + [Effort.overwatch(), Effort.harness()]
-    for effort in candidates:
+    for effort in Effort.every():
         for name, member in effort.roster.items():
             if pane and member.get("pane_id") == pane:
                 effort.update_member(name, reported=args.text, reported_at=now())
@@ -1026,7 +1025,7 @@ def cmd_bus_import_check(args):
 
 def cmd_link(args):
     effort = Effort.current(args.effort)
-    out({"link": web.plan_link(args.plan) if args.plan else web.effort_link(effort.slug)})
+    out({"link": web.plan_link(args.plan) if args.plan else web.effort_link(effort.slug, effort.settings.get("kind"))})
 
 
 def cmd_report_show(args):
@@ -1151,6 +1150,7 @@ def main():
     p = argparse.ArgumentParser(prog="coord")
     p.add_argument("--effort", help="Effort slug; defaults to COORD_EFFORT")
     p.add_argument("--harness", action="store_true", help="act on the Harness page (the Harness Agent's work) instead, for report, hold, decide, note, resolve, journal, land")
+    p.add_argument("--architect", action="store_true", help="act on the Architect page (the Architect's own work) instead, for report, hold, decide, note, resolve, journal")
     p.add_argument("--maintenance", metavar="SLUG", help="act on a Maintenance Effort (the Maintainer's system work) instead, for report, hold, decide, note, resolve, journal")
     sub = p.add_subparsers(required=True)
 
@@ -1456,6 +1456,8 @@ def main():
         args.effort = f"maintenance:{args.maintenance}"
     if getattr(args, "harness", False):
         args.effort = HARNESS_TOKEN
+    if getattr(args, "architect", False):
+        args.effort = ARCHITECT_TOKEN
     try:
         args.fn(args)
     except (agents.AgentError, herdr.HerdrError, system.LandError, install.InstallError) as e:

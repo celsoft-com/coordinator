@@ -36,7 +36,7 @@ def lead_of(effort: Effort, lead: str | None = None) -> str:
     # Who an agent reports to: the agent it was spawned beside, else whoever runs its Effort.
     if lead:
         return lead
-    return {"maintenance": "maintainer", "harness": "overwatch", "overwatch": "overwatch"}.get(effort.key[0]) or agent_name("coord", effort.slug)
+    return {"maintenance": "maintainer", "harness": "overwatch", "architect": "overwatch", "overwatch": "overwatch"}.get(effort.key[0]) or agent_name("coord", effort.slug)
 
 
 def private(path: Path, data: dict) -> Path:

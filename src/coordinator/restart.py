@@ -58,7 +58,7 @@ def adopt() -> list[str]:
         take(agent_name("coord", slug), "coordinator", slug, "overwatch", effort.settings.get("coordinator_pane"))
     for slug in plans.all_slugs():
         take(plans.name(slug), "planner", f"plan:{slug}", "overwatch", plans.session(slug).get("pane_id"))
-    for effort in [Effort(s) for s in Effort.all()] + [Effort.maintenance(s) for s in Effort.maintenance_all()] + [Effort.overwatch(), Effort.harness()]:
+    for effort in Effort.every():
         for name, m in effort.roster.items():
             take(name, launch.role_of(m), effort.token, identity.lead_of(effort, m.get("lead")), m.get("pane_id"), cwd=m.get("cwd"), kind=m.get("kind", "claude"))
     return adopted

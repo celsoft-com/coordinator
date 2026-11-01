@@ -9,6 +9,7 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "MAINTENANCE", tmp_path / "maintenance")
     monkeypatch.setattr(effort_mod, "OVERWATCH", tmp_path / "overwatch")
     monkeypatch.setattr(effort_mod, "HARNESS", tmp_path / "harness")
+    monkeypatch.setattr(effort_mod, "ARCHITECT", tmp_path / "architect")
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
     monkeypatch.setattr(heartbeat, "_last", {})
     monkeypatch.setattr(heartbeat, "BEAT_EVERY", 0)

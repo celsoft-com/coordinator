@@ -122,15 +122,17 @@ def answer_decision(slug: str, pid: str, text: str) -> dict | str:
     return to_coordinator(slug, sean=True, text=f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
 
 
-def answer_harness(pid: str, text: str) -> dict | str:
-    # Sean's answer goes straight to the Harness Agent that asked, not through the Overwatcher.
-    running = [{"name": n, **m} for n, m in Effort.harness().roster.items() if herdr.agent_by_pane(m.get("pane_id"))]
+def answer_page(page: Effort, pid: str, text: str) -> dict | str:
+    # Sean's answer on the Harness or Architect page goes straight to that page's running agent, not through the Overwatcher.
+    kind = page.settings["kind"]
+    who, flag, prefix = {"harness": ("Harness Agent", "--harness", "WEB>HARNESS"), "architect": ("Architect", "--architect", "WEB>ARCHITECT")}[kind]
+    running = sorted((n for n, m in page.roster.items() if herdr.agent_by_pane(m.get("pane_id"))), key=lambda n: n != kind)
     if not running:
-        return "no Harness Agent running; it will see the answer on the Harness page when one starts"
+        return f"no {who} running; it will see the answer on the {kind.title()} page when one starts"
     try:
-        # The agent works in a worktree, so the commands it is given run from the main checkout, where the Harness page lives.
+        # The agent may work in a worktree, so the commands it is given run from the main checkout, where the page lives.
         c = harness.coord()
-        return messages.send(running[0]["name"], sean=True, text=f"WEB>HARNESS: {pid}: {text}\nAct on it and `{c} --harness resolve {pid}`, or reply on the page with `{c} --harness note {pid} <message>`.")
+        return messages.send(running[0], sean=True, text=f"{prefix}: {pid}: {text}\nAct on it and `{c} {flag} resolve {pid}`, or reply on the page with `{c} {flag} note {pid} <message>`.")
     except SystemExit as e:
         return f"not delivered: {e}"
 
