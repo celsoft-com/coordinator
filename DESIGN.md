@@ -234,7 +234,7 @@ Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the
 
 ## Roles
 
-Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-11-01); the rest is not (gap 12).
+Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-11-01), and so is a role file for every role with its routing (gap 12, first step, landed 2026-11-01); the rest is not (gap 12).
 
 **Behavior**
 
@@ -245,11 +245,11 @@ Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-
 
 **Design**
 
-- **One file per role, enforced.** A test fails when any Agent Table row has no `roles/<role>.md`. Review Agents have `roles/review.md` for what every Review Agent is, plus `roles/review-<angle>.md` for their angle (code-quality, security), both found by name.
+- **One file per role, enforced.** A test fails when any Agent Table row has no `roles/<role>.md`. Review Agents have `roles/review.md` for what every Review Agent is, plus `roles/review-<angle>.md` for their angle (code-quality, security), both found by name. Built 2026-11-01 (Plan roles, piece A): the files exist and `tests/test_roles.py` keeps them; the old `coordinate` and `overwatch` skills and review briefs stay until briefs stop carrying the role.
 - **The hook injects it.** The start hook puts the role file's text into context and names its path, at start, resume, and compaction alike, so no agent can skip it and each knows where to reread it; this is the one way an agent gets its role.
 - **Briefs carry only the Task.** The opening message is the Task; a role sent as a brief, or a skill an agent must choose to load as its role (`coordinate`, `overwatch`), is a second way and goes away, folded into `roles/coordinator.md` and `roles/overwatch.md`.
 - **CLAUDE.md holds shared facts only.** What belongs to one role moves into its role file, so each agent reads what it is for first.
-- **A role change is a routed change.** Saving a role file publishes a `files` change; `routing.FILE_RULES` sends it to every running agent of that role, the same routing a Landing uses, never a second notifier.
+- **A role change is a routed change.** Saving a role file publishes a `files` change; `routing.FILE_RULES` sends it to every running agent of that role, the same routing a Landing uses, never a second notifier. Each role file routes to exactly the role in its name (built 2026-11-01, kept by a test); the old `roles/code-quality.md` and `roles/security.md` briefs route to `review` only until they are retired. The publish on a Roles view save is not built.
 - **One committer for main (built 2026-11-01).** Every change to the live main checkout (Landing's fast-forward, `architect save`, setting DESIGN.md edits aside, and later a role save from the Web Page) runs through one server op, `main.change`, one at a time, so two writers never race on main. Each change runs in a process of its own, so a web restart never stops one halfway, and only that process takes the main lock, which the kernel drops if it dies; with the server down nothing changes main.
 - **No absent Architect blocks a Landing.** DESIGN.md edits that no Architect owns (none in its Lifecycle or running) are set aside as a diff, logged on the Architect page, before a Landing; while an Architect runs they are its own and the Landing is refused naming them. The Overwatcher handles such edits by hand with `architect_orphans`.
 
@@ -266,7 +266,7 @@ Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
 11. **Closed 2026-11-01: no page shows done with Decisions open.** The report and decide ops share one check under the bus lock, abandon closes its Decisions, and `effort_check` finds pages from before the rule.
-12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test; then the hook injects it at start, resume, and compaction; then briefs and role skills stop carrying the role; then the Roles view saves through the one committer (built) and publishes the change; CLAUDE.md slims last.
+12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test, each routed to its own role (built 2026-11-01); then the hook injects it at start, resume, and compaction; then briefs and role skills stop carrying the role; then the Roles view saves through the one committer (built) and publishes the change; CLAUDE.md slims last.
 13. **Closed 2026-11-01: one writer to main.** Landing, `architect save`, and setting DESIGN.md edits aside all run as the server op `main.change`, one at a time under the main lock; the Roles view's save joins it as one more kind of change.
 
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
