@@ -82,7 +82,11 @@ def push(root: Path, branch: str) -> dict:
     return {"pushed": git(root, "rev-parse", "--short", f"origin/{branch}")}
 
 
-def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | None:
+HOOKS = ROOT / "tmp" / "hooks"
+
+
+def overwatch_pane(snap: dict, hooks: Path | None = None) -> str | None:
+    hooks = hooks or HOOKS
     roles = sorted(hooks.glob("*.role"), key=lambda p: p.stat().st_mtime, reverse=True) if hooks.is_dir() else []
     sessions = [p.stem for p in roles if p.read_text().strip() == "overwatch"]
     by_session = {a.get("agent_session", {}).get("value"): a["pane_id"] for a in snap["agents"]}

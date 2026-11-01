@@ -46,11 +46,13 @@ def test_starting_the_registry_drops_jobs_it_no_longer_runs(monkeypatch):
     assert jobs.prune() == []
 
 
-def test_the_live_bus_is_out_of_every_tests_reach(no_live_bus):
+def test_no_path_and_no_bus_a_test_uses_is_live():
+    from conftest import LIVE_TMP, SANDBOX, live_paths
     from coordinator import bus
-    live = bus.MAIN / "tmp" / "bus"
-    assert no_live_bus != live and bus.Local().path.parent != live and bus.SERVER.parent != live
-    with pytest.raises(pytest.fail.Exception):
+    assert list(live_paths()) == []
+    assert not any(root in path.parents for root in LIVE_TMP for path in (bus.Local().path, bus.SERVER))
+    assert SANDBOX.is_dir()
+    with pytest.raises(AssertionError, match="live bus server"):
         bus.Remote(bus.PORT)
 
 

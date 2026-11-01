@@ -1,6 +1,48 @@
-import pytest
+import importlib
+import os
+import pkgutil
+import sys
+import tempfile
+from pathlib import Path
 
-from coordinator import bus, cli, effort as effort_mod, herdr, heartbeat, install, limits, status, throttle
+# No test may ever reach the live bus or the live tmp/. Before anything imports coordinator, the bus is pointed at a
+# sandbox, and every module path under tmp/ (the checkout's or the main checkout's) is moved into it, for the life of the
+# process: a fixture undoes only its own patches, and a thread a test left running must still land here, never live.
+SANDBOX = Path(tempfile.mkdtemp(prefix="coord-tests-"))
+os.environ["COORD_BUS_DIR"] = str(SANDBOX / "bus")
+
+import pytest  # noqa: E402
+
+import coordinator  # noqa: E402
+from coordinator import bus, cli, effort as effort_mod, herdr, heartbeat, install, limits, status, throttle  # noqa: E402
+
+LIVE_TMP = (bus.ROOT / "tmp", bus.MAIN / "tmp")
+
+
+def live_paths():
+    """Every module-level path in coordinator that points into a live tmp/: (module, name, path)."""
+    for info in pkgutil.iter_modules(coordinator.__path__):
+        module = importlib.import_module(f"coordinator.{info.name}")
+        for name, value in vars(module).items():
+            if isinstance(value, Path) and any(value == root or root in value.parents for root in LIVE_TMP):
+                yield module, name, value
+
+
+for _module, _name, _path in list(live_paths()):
+    _root = next(root for root in LIVE_TMP if _path == root or root in _path.parents)
+    setattr(_module, _name, SANDBOX / _path.relative_to(_root))
+bus._local = None
+
+_remote_init = bus.Remote.__init__
+
+
+def _no_live_server(self, port, *args, **kwargs):
+    if port == bus.PORT:
+        raise AssertionError(f"a test reached the live bus server on port {port}")
+    _remote_init(self, port, *args, **kwargs)
+
+
+bus.Remote.__init__ = _no_live_server
 
 
 @pytest.fixture(autouse=True)
@@ -29,29 +71,6 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(limits, "exit_agent", lambda agent: pytest.fail(f"a test tried to exit {agent.get('name')} for real"))
     # Herdr runs Sean's live agents, so a test that reaches the real herdr CLI fails instead of touching them.
     monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
-
-
-@pytest.fixture(autouse=True, scope="session")
-def no_live_bus(tmp_path_factory):
-    # Every test's own bus is undone when it ends, and a thread a test left running would then reach the live bus
-    # through these defaults (server.json names the live server); so for the whole run they point at a private one,
-    # and a client of the live server's port fails the run.
-    home = tmp_path_factory.mktemp("session-bus")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(bus, "DIR", home)
-        mp.setattr(bus, "STATE", home / "state.json")
-        mp.setattr(bus, "SERVER", home / "server.json")
-        mp.setattr(bus, "_local", None)
-        mp.setenv("COORD_BUS_DIR", str(home))
-        real = bus.Remote.__init__
-
-        def remote(self, port, *args, **kwargs):
-            if port == bus.PORT:
-                pytest.fail(f"a test reached the live bus server on port {port}")
-            real(self, port, *args, **kwargs)
-
-        mp.setattr(bus.Remote, "__init__", remote)
-        yield home
 
 
 @pytest.fixture(autouse=True)
