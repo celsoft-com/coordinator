@@ -110,3 +110,16 @@ def test_claudes_name_is_the_key_and_its_session_id_is_the_uuid(system, herdr, t
     assert herdr.launched[0][2] == "web/login"
     launched = argv(system, sid)
     assert launched[launched.index("--session-id") + 1] == sid and launched[launched.index("--name") + 1] == "web/login"
+
+
+def test_a_worktree_another_session_works_in_refuses_the_start_and_says_why(system, herdr):
+    from coordinator.herdr import WorktreeBusy
+    system.launcher.launches = True
+
+    def busy(*args):
+        raise WorktreeBusy("web/login", "/w", ["someone-else"])
+    herdr.launch_in_worktree = busy
+    with pytest.raises(Refused, match="could not start web/login: a Claude Session is already working on branch web/login"):
+        system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+    failed = system.bus.find(key="web/login")
+    assert failed.state is SessionState.FAILED and not failed.is_live

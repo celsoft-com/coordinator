@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator.herdr import AgentState, Event, EventKind, Herdr, HerdrApi, HerdrError, Pane, Subscription, Transport
+from coordinator.herdr import AgentState, Event, EventKind, Herdr, HerdrApi, HerdrError, Pane, Subscription, Transport, WorktreeBusy
 
 PANES = [{"pane_id": "w1:p1", "workspace_id": "w1", "cwd": "/r", "agent": "claude", "agent_status": "working",
           "agent_session": {"value": "sess-1"}, "terminal_title_stripped": "fixing tests"},
@@ -98,8 +98,8 @@ def test_the_repo_gets_a_workspace_with_no_agent_when_none_is_open(fake):
     assert f.requests[1] == ("workspace.create", {"cwd": "/r", "label": "acme/api", "focus": False})
 
 
-def test_a_branch_with_a_worktree_is_reused(fake):
-    f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+def test_a_branch_with_a_worktree_is_reused_when_no_claude_runs_there(fake):
+    f = fake(answers={"pane.list": {"panes": [PANES[1]]}, "worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
                           {"path": "/old/place", "branch": "web/login", "is_linked_worktree": True, "open_workspace_id": None}]},
                       "worktree.open": {"workspace": {"workspace_id": "w8"}}, "tab.create": {"root_pane": {"pane_id": "w8:p3"}}})
     assert herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/new/place", ["claude"]) == "w8:p3"
@@ -108,7 +108,7 @@ def test_a_branch_with_a_worktree_is_reused(fake):
 
 
 def test_a_worktree_already_open_gets_a_new_tab_in_its_workspace(fake):
-    f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+    f = fake(answers={"pane.list": {"panes": []}, "worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
                           {"path": "/old/place", "branch": "web/login", "is_linked_worktree": True, "open_workspace_id": "w7"}]},
                       "tab.create": {"root_pane": {"pane_id": "w7:p4"}}})
     assert herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/new/place", ["claude"]) == "w7:p4"
@@ -157,3 +157,15 @@ def test_watch_hands_over_every_pane_at_start_and_on_each_change(fake):
 def test_no_herdr_is_an_error_not_a_hang(tmp_path):
     with pytest.raises(HerdrError, match="Herdr's socket"):
         HerdrApi(Transport(tmp_path / "none.sock")).panes()
+
+
+def test_a_worktree_another_session_is_working_in_is_refused(fake, tmp_path):
+    worktree = tmp_path / "wt"
+    (worktree / "src").mkdir(parents=True)
+    other = {**PANES[0], "cwd": str(worktree / "src"), "agent_session": {"value": "someone-else"}}
+    f = fake(answers={"pane.list": {"panes": [other]}, "worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+                          {"path": str(worktree), "branch": "web/login", "is_linked_worktree": True, "open_workspace_id": "w7"}]}})
+    with pytest.raises(WorktreeBusy, match="someone-else") as caught:
+        herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/new/place", ["claude"])
+    assert caught.value.sessions == ["someone-else"]
+    assert not any(m in ("tab.create", "pane.send_input") for m, _ in f.requests)

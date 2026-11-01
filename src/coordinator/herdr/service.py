@@ -4,6 +4,7 @@ ending the agent in a pane, and watching for changes. Built only on the typed AP
 import shlex
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from coordinator.herdr.api import HerdrApi, Subscription
 from coordinator.herdr.pane import Pane
@@ -13,6 +14,14 @@ from coordinator.herdr.types import EventKind as K
 END_SECONDS = 20
 RESYNC_SECONDS = 10
 CHANGES = (K.PANE_CREATED, K.PANE_CLOSED, K.PANE_UPDATED, K.PANE_EXITED, K.PANE_AGENT_DETECTED, K.TAB_CREATED, K.TAB_CLOSED)
+
+
+class WorktreeBusy(HerdrError):
+    """A Claude Session is already running in the worktree for that branch, from this server or another."""
+
+    def __init__(self, branch: str, path: str, sessions: list[str]):
+        super().__init__(f"a Claude Session is already working on branch {branch} in {path}: {', '.join(sessions)}")
+        self.branch, self.path, self.sessions = branch, path, sessions
 
 
 class Herdr:
@@ -29,6 +38,9 @@ class Herdr:
         existing = self.api.worktrees(workspace=repo_workspace).branch(branch)
         if existing:
             path = existing.path
+            busy = self.sessions_in(path)
+            if busy:
+                raise WorktreeBusy(branch, path, busy)
             workspace = existing.workspace or self.api.open_worktree(repo_workspace, path, branch)
         else:
             workspace = self.api.create_worktree(repo_workspace, branch, path, branch)
@@ -36,6 +48,12 @@ class Herdr:
         pane = self.api.create_tab(workspace, path, branch)
         self.run(pane, path, argv)
         return pane
+
+    def sessions_in(self, folder: str) -> list[str]:
+        """The Claude Sessions running in any pane inside folder."""
+        root = Path(folder).resolve()
+        return [p.claude_session for p in self.panes()
+                if p.claude_session and p.cwd and (Path(p.cwd).resolve() == root or root in Path(p.cwd).resolve().parents)]
 
     def repo_workspace(self, checkout: str, repo: str) -> str:
         """The workspace open on the repo's main checkout, its default branch, made when there is none. No agent runs in it."""
