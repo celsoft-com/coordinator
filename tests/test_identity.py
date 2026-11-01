@@ -111,7 +111,7 @@ def test_agents_reach_the_bus_through_its_mcp_tools_as_themselves(served):
     assert mcp(served, {"jsonrpc": "2.0", "id": 9, "method": "tools/list"})[0] == 200
     assert mcp(served, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "whoami", "arguments": {}}})[0] == 401
     code, reply = mcp(served, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, me["token"])
-    assert code == 200 and reply["result"]["capabilities"] == {"tools": {}}
+    assert code == 200 and reply["result"]["capabilities"] == {"tools": {"listChanged": True}}
     assert mcp(served, {"jsonrpc": "2.0", "method": "notifications/initialized"}, me["token"])[0] == 202
     names = [t["name"] for t in mcp(served, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, me["token"])[1]["result"]["tools"]]
     assert {"whoami", "where"} <= set(names)
@@ -119,6 +119,64 @@ def test_agents_reach_the_bus_through_its_mcp_tools_as_themselves(served):
     assert not result["isError"] and json.loads(result["content"][0]["text"])["session"] == "s1"
     # An unknown token is a 401 too, so Claude Code re-runs the headersHelper for the Session's newest token.
     assert mcp(served, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "where", "arguments": {}}}, "forged")[0] == 401
+
+
+def open_stream(port, last=None, accept="text/event-stream"):
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("GET", "/mcp", headers={"Accept": accept, **({"Last-Event-ID": last} if last else {})})
+    return conn.getresponse()
+
+
+def next_event(response) -> dict:
+    event = {}
+    while (line := response.fp.readline().decode().rstrip("\n")) or not event:
+        if line and not line.startswith(":"):
+            key, _, value = line.partition(": ")
+            event[key] = value
+    return event
+
+
+def test_an_open_session_is_told_when_the_bus_tools_change(served, monkeypatch):
+    monkeypatch.setattr(busserver, "KEEPALIVE", 0.05)
+    response = open_stream(served)
+    assert response.status == 200 and response.getheader("Content-Type") == "text/event-stream"
+    # The first event primes the stream: its id carries the tool list's hash, and retry sets how long Claude Code waits to reconnect.
+    first = next_event(response)
+    assert first["id"].split(".")[0] == busserver.tools_hash() and first["retry"] == str(busserver.RETRY_MS) and first["data"] == ""
+    monkeypatch.setitem(busserver.TOOLS, "new_tool", ("A tool landed while the Session ran.", busserver.NO_ARGS))
+    changed = next_event(response)
+    assert json.loads(changed["data"]) == {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
+    assert changed["id"].split(".")[0] == busserver.tools_hash() != first["id"].split(".")[0]
+    names = [t["name"] for t in mcp(served, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})[1]["result"]["tools"]]
+    assert "new_tool" in names
+
+
+def test_a_session_reconnecting_after_a_restart_with_new_tools_is_told(served):
+    # A web restart drops every stream; Claude Code reconnects naming the last event id it saw, from the old list.
+    stale = open_stream(served, last="0123456789abcdef.aaaa")
+    next_event(stale)
+    assert json.loads(next_event(stale)["data"])["method"] == "notifications/tools/list_changed"
+    # One that already has this list gets only the priming event.
+    current = open_stream(served, last=f"{busserver.tools_hash()}.bbbb")
+    assert next_event(current)["data"] == ""
+    current.fp.raw._sock.settimeout(0.3)
+    with pytest.raises(OSError):
+        current.fp.readline()
+
+
+def test_a_get_that_asks_for_no_stream_is_refused(served):
+    assert open_stream(served, accept="application/json").status == 405
+
+
+def test_closing_the_bus_server_ends_its_streams():
+    server = busserver.make(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    response = open_stream(server.server_address[1])
+    next_event(response)
+    server.shutdown()
+    server.server_close()
+    assert response.fp.readline() == b""
 
 
 def test_a_replaced_session_is_refused_on_the_bus_server(served):

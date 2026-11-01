@@ -1,6 +1,8 @@
 """The bus's own listener, on 127.0.0.1 only and never behind tailscale serve: every other process reaches the bus here."""
+import hashlib
 import json
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from coordinator import architect, bus, repair
@@ -36,6 +38,21 @@ TOOLS = {
 }
 # MCP tools that drive Herdr or git, run here outside the bus lock as the agent the token names: name -> (description, schema, function).
 LOCAL = {**repair.TOOLS, **architect.TOOLS}
+# An open stream rechecks the served tool list this often, writing a keepalive when nothing changed, so a gone client ends its thread.
+KEEPALIVE = 15
+# Claude Code retries a dropped stream twice, this far apart, so a server restart up to a bus client's own wait still reaches it.
+RETRY_MS = bus.RESTART_WAIT * 1000 // 2
+LIST_CHANGED = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
+
+
+def listed() -> list:
+    """The tools this server serves, as tools/list gives them."""
+    tools = [*TOOLS.items(), *((n, (d, s)) for n, (d, s, _) in LOCAL.items())]
+    return [{"name": n, "description": d, "inputSchema": s} for n, (d, s) in tools]
+
+
+def tools_hash() -> str:
+    return hashlib.sha256(json.dumps(listed(), sort_keys=True).encode()).hexdigest()[:16]
 
 
 class BusHandler(BaseHTTPRequestHandler):
@@ -76,11 +93,43 @@ class BusHandler(BaseHTTPRequestHandler):
         self.reply(404, {"error": "not found"})
 
     def do_GET(self) -> None:
-        # No server-to-client stream: tools answer within their own request.
-        self.send_response(405)
-        self.send_header("Allow", "POST")
-        self.send_header("Content-Length", "0")
+        if self.headers.get("Host") not in self.server.hosts:
+            return self.reply(400, {"error": "bad host"})
+        if self.path != "/mcp" or "text/event-stream" not in (self.headers.get("Accept") or ""):
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        self.stream()
+
+    def stream(self) -> None:
+        """A Session's stream of server messages: every event id starts with the hash of the tool list it was sent under,
+        so a Session reconnecting after a restart with a different list, or one open while the list changes, is told to list again."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        seen = tools_hash()
+        try:
+            self.event(seen, None, RETRY_MS)
+            if (self.headers.get("Last-Event-ID") or seen).split(".")[0] != seen:
+                self.event(seen, LIST_CHANGED)
+            while not self.server.streams.wait(KEEPALIVE):
+                now = tools_hash()
+                if now == seen:
+                    self.wfile.write(b": keepalive\n\n")
+                    continue
+                seen = now
+                self.event(seen, LIST_CHANGED)
+        except OSError:
+            pass
+
+    def event(self, hashed: str, message: dict | None, retry: int | None = None) -> None:
+        lines = [f"id: {hashed}.{uuid.uuid4().hex[:12]}"]
+        if retry:
+            lines.append(f"retry: {retry}")
+        lines.append(f"data: {json.dumps(message) if message else ''}")
+        self.wfile.write(("\n".join(lines) + "\n\n").encode())
 
     def handle_mcp(self, message: dict) -> None:
         # Connecting and listing tools need no token, so a Session whose token is not written yet still gets the tools;
@@ -95,12 +144,12 @@ class BusHandler(BaseHTTPRequestHandler):
             return self.end_headers()
         if method == "initialize":
             requested = (message.get("params") or {}).get("protocolVersion") or PROTOCOL
-            result = {"protocolVersion": requested, "capabilities": {"tools": {}}, "serverInfo": {"name": "coordinator-bus", "version": "1"}}
+            result = {"protocolVersion": requested, "capabilities": {"tools": {"listChanged": True}}, "serverInfo": {"name": "coordinator-bus", "version": "1"}}
+
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            listed = [*TOOLS.items(), *((n, (d, s)) for n, (d, s, _) in LOCAL.items())]
-            result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s) in listed]}
+            result = {"tools": listed()}
         elif method == "tools/call":
             params = message.get("params") or {}
             result = self.call_tool(params.get("name", ""), params.get("arguments") or {}, token)
@@ -147,14 +196,44 @@ class BusHandler(BaseHTTPRequestHandler):
         self.reply(200, {"result": result})
 
 
-def make(port: int = bus.PORT) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer(("127.0.0.1", port), BusHandler)
-    bound = server.server_address[1]
-    server.hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}"}
-    return server
+class Streams:
+    """The open streams' shared clock: each waits here between checks, and closing ends them all."""
+
+    def __init__(self) -> None:
+        self.cond = threading.Condition()
+        self.closed = False
+
+    def wait(self, seconds: float) -> bool:
+        """Wait up to seconds; True once the server is closing."""
+        with self.cond:
+            if not self.closed:
+                self.cond.wait(seconds)
+            return self.closed
+
+    def close(self) -> None:
+        with self.cond:
+            self.closed = True
+            self.cond.notify_all()
 
 
-def start(port: int = bus.PORT) -> ThreadingHTTPServer:
+class BusServer(ThreadingHTTPServer):
+    # One thread per open stream, one per Session with the bus MCP tools, besides one per request.
+    def __init__(self, port: int) -> None:
+        super().__init__(("127.0.0.1", port), BusHandler)
+        bound = self.server_address[1]
+        self.hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}"}
+        self.streams = Streams()
+
+    def shutdown(self) -> None:
+        self.streams.close()
+        super().shutdown()
+
+
+def make(port: int = bus.PORT) -> BusServer:
+    return BusServer(port)
+
+
+def start(port: int = bus.PORT) -> BusServer:
     """Take the bus for this process, then serve it to everyone else."""
     bus.become_server()
     server = make(port)
