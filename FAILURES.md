@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: web follow crashed at start once restart-quiet landed
+
+- **What broke:** from 07:19, every `coord web follow` crashed on its first pass with `TypeError: 'bool' object is not callable` at `up = not down()` in `web.follow`.
+- **Impact:** no `web follow` could run, so the Overwatcher had no `web=down` or `web=up` lines and no events.log tail under Monitor, and the Stop hook kept asking for a Watcher that could not start.
+- **Root cause:** restart-quiet made `web.follow` call `web.down()` but kept the loop's local flag named `down`, which hid the function; no test ever ran `web.follow` past its first line (the one test that touched it stopped it inside `tail`), so the change landed without follow ever being run.
+- **Fix:** the local flag is `reported_down`, so `down()` is web.down() again. Commit `f0bc1fd`.
+- **Lasting change:** `test_web_follow_runs_and_reports_only_a_real_outage` (tests/test_web.py) runs `web.follow` through several passes against the test's bus, across a planned restart and a real outage, and fails on the code that crashed.
+
 ## 2026-11-01: the Overwatcher could not see a land's result through MCP
 
 - **What broke:** twice on 2026-11-01 (07:13 and 07:17) the Overwatcher's `mcp__bus__land` for bus-repair-pipe returned `The operation timed out.` after 60.1 seconds, while the land ran on and succeeded.
