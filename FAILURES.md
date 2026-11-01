@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Landing's rebase left __pycache__ of a deleted directory, failing a test that reads the disk
+
+- **What broke:** after `coord land` rebased a worker branch onto a main that had deleted `harness/jobs`, `test_install` (`harness/jobs` must not exist) failed on the ignored `__pycache__` the worker's earlier test runs had left there.
+- **Impact:** a Landing refused with a false test failure until the leftover was removed by hand.
+- **Root cause:** git removes only tracked files when a rebase deletes a directory, so ignored leftovers keep the directory on disk, and the tests read the disk.
+- **Fix:** after its own rebase, land removes ignored leftovers (`git clean -fdX`) of only the directories the rebase deleted outright, never one still holding a tracked file; cleaning in land was chosen over making such tests read git, since any test, the install, or a tool may read the disk and the worktree should match the commit it tests.
+- **Lasting change:** `42af281` (`system.clear_leftovers`), test `test_land_clears_ignored_leftovers_of_directories_its_rebase_deleted_before_testing`; CLAUDE.md (Landing) states it.
+
+## 2026-11-01: main moved under a Landing, failing its fast-forward
+
+- **What broke:** twice (bus-repair-land at 04:33 UTC, architect-meetings-p6 at 06:27 UTC) `coord land` rebased the worker branch, ran the tests for minutes, then failed its fast-forward, because the Architect's `architect save` committed DESIGN.md on main in between.
+- **Impact:** each Landing had to be run again; nothing live broke, but every such race cost a full test run and an Overwatcher round trip.
+- **Root cause:** land and architect save both move main and nothing kept them apart; land's rebase only made the window shorter.
+- **Fix:** one lock on main (`mainlock.hold`, a flock on the main checkout's `tmp/main.lock`): land holds it from its first check through its push, and architect save waits up to `architect.SAVE_WAIT` (10 minutes) for it, then refuses naming the Landing and leaves DESIGN.md unsaved; a flock was chosen over a bus op because the kernel drops it when its holder dies, so a crashed Landing never leaves main locked, and it works with the web server down.
+- **Lasting change:** `42af281` (`mainlock.py`), tests `test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_under_it` and `test_land_waits_for_a_save_holding_main_then_refuses_naming_it`; CLAUDE.md (Landing, Architect) states it.
+
 ## 2026-11-01: queued Session control waited on a Watcher that was not running
 
 - **What broke:** the Outbox (`tmp/outbox.json`) was typed only by Coordinator Watchers (`watch.roster_step` calling `agents.flush_all`), so a Plan Handoff's `/exit`, `coord stop`'s `/exit` behind a Dialog, and `/model` switches sat undelivered whenever no `coord watch` ran; found by architect-meetings-p6 while adding `/remote-control architect`.
