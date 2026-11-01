@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, bus, busserver, context, decisions, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -203,6 +203,7 @@ def overview() -> list[dict]:
                 "report": next(iter(effort.reports(1)), None),
                 "activity": activity.lines(effort.journal(300), effort.resolved(20)),
                 "failures": bus.call("failures", effort=effort.token),
+                "diagram_debt": bus.call("diagram.debt") if kind == "architect" else [],
                 "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
             })
     return found
@@ -550,6 +551,10 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
         + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
         + (f'<div class="card"><h3 class="dim">Paused by Sean</h3>Since {escape(activity.stamp(e["paused"]))}: its agents get no Wake-Ups or messages until it is resumed.</div>' if e.get("paused") else "")
         + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}' + (f'<div class="dim" style="color:var(--warn)">Stale: {escape(e["hold_stale"])}</div>' if e.get("hold_stale") else "") + "</div>" if e.get("hold") else "")
+        + (f'<div class="card"><h3 class="dim" style="color:var(--warn)">Diagram behind ({len(e["diagram_debt"])})</h3>' + "".join(
+            f'<div class="row"><b>{escape(d["id"])}</b> Landed {escape(activity.stamp(d["at"]))}: {escape(diagram.landing(d))}</div>'
+            for d in e["diagram_debt"]) + '<div class="dim">DESIGN.md does not show these bus changes yet; architect save or the Architect confirming no change clears them.</div></div>'
+           if e.get("diagram_debt") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(
             f'<div class="row"><b>{escape(f["id"])}</b> {escape(f["text"])}<div class="facts">to {escape(f["to"])} · {escape(activity.stamp(f["at"]))}</div></div>'

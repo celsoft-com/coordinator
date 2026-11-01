@@ -8,6 +8,7 @@ Every change is published by its type, and the bus puts it in the inbox of exact
 """
 from fnmatch import fnmatch
 
+from coordinator import diagram
 from coordinator.bus import Refused, op
 from coordinator.lifecycle import ENDED
 
@@ -17,6 +18,14 @@ GONE = ("stopped", "released", "retired")
 LINKS = {"architect": ("maintainer", "planner"), "maintainer": ("architect",), "planner": ("architect",)}
 # Which roles a changed file concerns, first match wins: a role re-reads what it follows; everyone in this repo reads CLAUDE.md.
 IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "architect")
+# The bus, for diagram debt: the files whose change is a change to bus state, ops, routing, MCP tools, or server jobs,
+# including every module that registers a bus op (a test keeps them here). This is the one list; a landing that changes
+# any of them leaves the Design Document's diagram behind (diagram.py).
+BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
+    "bus", "busserver", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
+    "registry", "identity", "holds", "blocked", "messages", "heartbeat", "diagram", "launch", "limits", "herdr")) + (".mcp.json",)
+# Roles that run a Watcher, told to restart it when scripts land.
+WATCHERS = ("overwatch", "coordinator")
 FILE_RULES = (
     (".claude/skills/coordinate/*", ("coordinator",)),
     (".claude/skills/overwatch/*", ("overwatch",)),
@@ -30,6 +39,7 @@ FILE_RULES = (
     ("CLAUDE.md", IN_REPO),
     ("GLOSSARY.md", IN_REPO),
     ("harness/skills/*", ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "architect", "repo", "review", "quality")),
+    (BUS_FILES, ("overwatch", "coordinator", "architect")),
     ("src/*", ("overwatch", "coordinator")),
     (".claude/hooks/*", ("overwatch", "coordinator", "planner")),
     (".claude/settings*", ("overwatch", "coordinator", "planner")),
@@ -89,21 +99,29 @@ def related(state: dict, agent_id: str) -> dict[str, str]:
     return found
 
 
+def matches(f: str, pattern: str | tuple) -> bool:
+    return any(fnmatch(f, p) for p in ((pattern,) if isinstance(pattern, str) else pattern))
+
+
 def files_for(role: str, files: list[str]) -> list[str]:
     hits = []
     for f in files:
-        rule = next((roles for pattern, roles in FILE_RULES if fnmatch(f, pattern)), ())
+        rule = next((roles for pattern, roles in FILE_RULES if matches(f, pattern)), ())
         if role in rule:
             hits.append(f)
     return hits
 
 
-def landing_text(files: list[str], commits: list[str]) -> str:
+def bus_files(files: list[str]) -> list[str]:
+    return [f for f in files if matches(f, BUS_FILES)]
+
+
+def landing_text(files: list[str], commits: list[str], role: str = "") -> str:
     reread = sorted(f for f in files if f.endswith(".md"))
     lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}."]
     if reread:
         lines.append(f"Re-read now: {', '.join(reread)}.")
-    if any(f.startswith("src/") for f in files):
+    if role in WATCHERS and any(f.startswith("src/") for f in files):
         lines.append("Restart your Watcher now (scripts changed).")
     if any(f.startswith((".claude/hooks/", ".claude/settings")) for f in files):
         lines.append("Hooks and settings are already live.")
@@ -122,7 +140,7 @@ def recipients(state: dict, change: dict) -> dict[str, str]:
         found = {}
         for i, a in agents.items():
             if mine := files_for(a["role"], change["files"]):
-                found[i] = landing_text(mine, change.get("commits", []))
+                found[i] = landing_text(mine, change.get("commits", []), a["role"])
         return found
     target = change.get("agent")
     if kind in ("lifecycle", "report", "failure"):
@@ -232,9 +250,13 @@ def _publish(state, caller, type, text="", agent=None, files=None, commits=None,
         raise Refused(f"{caller['id']} did not start {agent}, so it may not brief it")
     if type == "plan" and agent in state.get("agents", {}):
         state["agents"][agent]["cleared"] = stamp()
+    routes = recipients(state, change)
+    if type == "files" and (debt := diagram.owe(state, change["files"], change["commits"])):
+        # The Architect is told even when it is not running: the message waits in its Inbox and the debt on its page.
+        routes[diagram.AGENT] = " ".join(filter(None, [routes.get(diagram.AGENT), diagram.notice(debt)]))
     sent = [deliver(state, to, {"from": (caller or {}).get("id") or "system", "type": type, "text": body,
                                **({"about": about} if about else {}), **({"agent": agent} if agent else {})})
-            for to, body in recipients(state, change).items()]
+            for to, body in routes.items()]
     return {"type": type, "to": [m["to"] for m in sent], "ids": [m["id"] for m in sent]}
 
 

@@ -6,6 +6,7 @@ which it commits with `save`, so its edits never leave the live checkout dirty f
 import subprocess
 from pathlib import Path
 
+from coordinator import bus
 from coordinator.effort import ROOT, Effort
 
 BRIEF = "roles/architect.md"
@@ -42,5 +43,7 @@ def save(message: str, root: Path = ROOT) -> dict:
     git(root, "commit", "-q", "-m", f"docs(design): {message}", "--only", "--", DESIGN)
     sha = git(root, "rev-parse", "--short", "HEAD")
     Effort.architect().log("design-saved", commit=sha, message=message)
-    return {"saved": DESIGN, "commit": sha}
+    # A save brings DESIGN.md up to date with everything landed so far, so it clears every open diagram debt.
+    cleared = bus.call("diagram.clear", note=f"architect save {sha}: {message}")["cleared"]
+    return {"saved": DESIGN, "commit": sha, "debt_cleared": cleared}
 

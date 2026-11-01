@@ -320,6 +320,11 @@ A skill, plugin, or kind of config the audit and reset leaves alone although the
 _Code_: `harness/exceptions.toml`; `drift.py`; `coord harness check|settle`
 _Avoid_: allowlist, ignore list
 
+**Diagram Debt**:
+A landed bus change that the Design Document and its Mermaid diagram do not show as built yet; it is recorded on the bus, told to the Architect Agent, and shown on its page until `architect save` or the Architect confirming no change is needed clears it.
+_Code_: `diagram_debt` in the bus, id `d<N>`; `diagram.py`; `routing.BUS_FILES` (the one list of bus files, an entry in `FILE_RULES`); MCP `diagram_debt`, `diagram_clear`
+_Avoid_: stale diagram, design drift
+
 **Install Manifest**:
 The one file saying where every item this repo owns goes and how (its method and any reload), applied on every Landing; what it placed is recorded so drift is reported and dropped items are uninstalled.
 _Code_: `install.toml`; `install.py`; `coord install`; `tmp/install/record.json`
