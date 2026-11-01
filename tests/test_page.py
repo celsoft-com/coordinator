@@ -125,6 +125,7 @@ def test_routing_a_system_piece_opens_its_maintenance_effort(dirs, tmp_path, mon
     plan = plans.read("throttle")
     plan.update(problem="p", behavior="b", approach="a", pieces=[{"id": "p1", "title": "History", "kind": "system", "delivers": "a timeline"}])
     plans.write("throttle", plan)
+    plans.review("throttle", "accepted", "fits the design")
     plans.handoff("throttle")
     sent = []
     monkeypatch.setattr(cli, "revive", lambda effort, name: None)
@@ -150,6 +151,7 @@ def test_efforts_and_plans_link_both_ways_and_unrouted_plans_show_in_design(dirs
         {"id": "p1", "title": "History", "kind": "system", "delivers": "x"},
         {"id": "p2", "title": "Agent", "kind": "repo", "repo": "dotfiles", "delivers": "y"}])
     plans.write("throttle", plan)
+    plans.review("throttle", "accepted", "fits the design")
     plans.handoff("throttle")
     Effort.create("ops", "default")
     for piece, to in (("p1", "maintainer"), ("p2", "ops")):

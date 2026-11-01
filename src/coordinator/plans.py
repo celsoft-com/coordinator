@@ -2,7 +2,7 @@ import json
 import re
 from pathlib import Path
 
-from coordinator import bus
+from coordinator import bus, plangate
 from coordinator.effort import ROOT, agent_name, now
 
 PLANS = ROOT / "tmp" / "plans"
@@ -213,13 +213,44 @@ def add_lesson(slug: str, text: str) -> None:
     log(slug, "lesson", text=text)
 
 
+def gate(slug: str, plan: dict) -> dict:
+    """Where the Plan stands with the Architect (plangate.py): state, why, its reviews, and the latest."""
+    return bus.call("plan.gate", slug=slug, digest=plangate.digest(plan))
+
+
+def accepted(slug: str, plan: dict) -> dict:
+    """The Architect's acceptance a new Plan goes on under; PlanError, saying why, when it has none."""
+    found = gate(slug, plan)
+    if found["state"] not in plangate.PASSES:
+        raise PlanError(f"Plan {slug} is not accepted: {found['why']}")
+    return found
+
+
+def blockers(slug: str, plan: dict) -> list[str]:
+    found = ready(plan)
+    try:
+        accepted(slug, plan)
+    except PlanError as e:
+        found.append(str(e))
+    return found
+
+
+def review(slug: str, verdict: str, note: str) -> dict:
+    """Record the Architect's verdict on the Plan as it stands now."""
+    entry = bus.call("plan.review", slug=slug, verdict=verdict, note=note, digest=plangate.digest(read(slug)))
+    log(slug, "reviewed", review=entry["id"], verdict=verdict, note=note)
+    return entry
+
+
 def handoff(slug: str) -> dict:
     plan = read(slug)
-    if found := ready(plan):
+    if found := blockers(slug, plan):
         raise PlanError("not ready for handoff: " + "; ".join(found))
+    passed = accepted(slug, plan)
     plan.update(status="handed-off", handed_off=now())
     write(slug, plan)
-    log(slug, "handed-off")
+    # The review it passed on; an entry naming none is a handoff from before the gate (plangate.py).
+    log(slug, "handed-off", review=(passed["review"] or {}).get("id") if passed["state"] == "accepted" else None)
     kinds = [p["kind"] for p in plan["pieces"]]
     return {"system": kinds.count("system"), "repo": kinds.count("repo")}
 

@@ -139,7 +139,7 @@ def plan_link(slug: str) -> dict:
 def cmd_plan(args):
     try:
         return PLAN_ACTIONS[args.action](args)
-    except plans.PlanError as e:
+    except (plans.PlanError, bus.Refused) as e:
         raise SystemExit(str(e))
 
 
@@ -169,7 +169,19 @@ def plan_resume(args):
 
 def plan_check(args):
     plan = plans.read(args.slug)
-    out({**plan_link(args.slug), "plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.ready(plan), "too_long": plans.too_long(plan)})
+    standing = plans.gate(args.slug, plan)
+    out({**plan_link(args.slug), "plan": args.slug, "problems": plans.problems(plan), "handoff_blockers": plans.blockers(args.slug, plan),
+         "too_long": plans.too_long(plan), "architect": {"state": standing["state"], "why": standing["why"]}})
+
+
+def plan_review(args):
+    entry = plans.review(args.slug, args.verdict, args.note)
+    Effort.architect().log("plan-reviewed", plan=args.slug, review=entry["id"], verdict=args.verdict, note=args.note)
+    # The Planner hears the verdict from the bus itself; one that has exited reads it on the Plan's page when reopened.
+    told = messages.send(plans.name(args.slug), f"The Architect's review {entry['id']} of Plan {args.slug}: {args.verdict}: {args.note}") \
+        if planner_live(args.slug) else None
+    out({**plan_link(args.slug), "reviewed": args.slug, "review": entry["id"], "verdict": args.verdict,
+         **({"told": told} if told else {"note": "the Planner is not running; it sees the review on the Plan's page"})})
 
 
 def plan_list(args):
@@ -221,6 +233,7 @@ def plan_handoff(args):
 
 
 def plan_route(args):
+    plans.accepted(args.slug, plans.read(args.slug))
     piece = plans.piece(args.slug, args.piece)
     text = plans.orders(args.slug, args.piece)
     to = args.to
@@ -276,6 +289,7 @@ def plan_done(args):
 PLAN_ACTIONS = {
     "new": plan_new, "resume": plan_resume, "check": plan_check, "list": plan_list, "ask": plan_ask,
     "answer": plan_answer, "lesson": plan_lesson, "guidance": plan_guidance, "tell": plan_tell, "handoff": plan_handoff, "route": plan_route, "done": plan_done,
+    "review": plan_review,
 }
 
 
@@ -1378,6 +1392,10 @@ def parser() -> argparse.ArgumentParser:
     pp = psub.add_parser("lesson", help="Overwatcher: record a lesson from execution on a Plan")
     pp.add_argument("slug")
     pp.add_argument("text")
+    pp = psub.add_parser("review", help="Architect: record your verdict on a Plan as it stands; handoff and route need it accepted")
+    pp.add_argument("slug")
+    pp.add_argument("verdict", help="accepted or changes")
+    pp.add_argument("note", help="why, in a sentence")
     pp = psub.add_parser("route", help="Overwatcher: send a piece to the Maintainer (system) or a Coordinator as Orders (repo)")
     pp.add_argument("slug")
     pp.add_argument("piece")

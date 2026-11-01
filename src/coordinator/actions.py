@@ -137,6 +137,9 @@ ACTIONS: dict[str, Action] = {
         P("message", "what changed in the design", type="list", required=True),)),
     # Planners and their Plans.
     "plan_check": Action(("plan", "check"), ("planner", "architect", "overwatch"), "Validate a Plan and say what blocks its handoff.", (PLAN,), "plan"),
+    "plan_review": Action(("plan", "review"), ("architect",), "Record your verdict on a Plan as it stands now: accepted, or changes "
+                          "asked, with why; handoff and route refuse a new Plan until it is accepted, and a Plan changed since needs a new review.", (
+        P("slug", "the Plan's slug", required=True), P("verdict", "accepted or changes", required=True), P("note", "why, in a sentence", required=True)), "plan"),
     "plan_ask": Action(("plan", "ask"), ("planner",), "Ask the Overwatcher a question about the system; the answer comes back as OW>PLAN.", (PLAN, TEXT), "plan"),
     "plan_guidance": Action(("plan", "guidance"), ("planner",), "Send Sean's direction for every future Planner to the Overwatcher, quoting him exactly.", (PLAN, TEXT), "plan"),
     "plan_handoff": Action(("plan", "handoff"), ("planner",), "Hand your approved Plan to the Overwatcher; your Session exits when this turn ends.", (PLAN,), "plan"),

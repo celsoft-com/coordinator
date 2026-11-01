@@ -690,6 +690,12 @@ def render(efforts: list[dict], csrf: str) -> str:
     return page("Coordinators", body, UPDATE, data["version"], wrap=False)
 
 
+# Where a Plan stands with the Architect (plangate.py), and each review's verdict, in words.
+GATE_WORDS = {"accepted": "Accepted", "changes": "Changes asked", "changed": "Changed since accepted",
+              "unreviewed": "Not reviewed yet", "grandfathered": "Handed off before the Plan gate"}
+REVIEW_WORDS = {"accepted": "accepted", "changes": "changes asked"}
+
+
 def _plan(plan: dict) -> str:
     def items(values: list, render) -> str:
         return "<ul>" + "".join(f"<li>{render(v)}</li>" for v in values) + "</ul>" if values else ""
@@ -715,11 +721,16 @@ def _plan(plan: dict) -> str:
         ("Questions", items(plan["questions"], question)),
         ("Lessons", items(plan["lessons"], lambda lesson: escape(lesson["text"]))),
     ]
+    standing = plans.gate(plan["slug"], plan)
+    parts.append(("Architect reviews", items(standing["reviews"][::-1], lambda r: (
+        f'<span class="who">{escape(r["id"])}: {escape(REVIEW_WORDS[r["verdict"]])}</span> <span class="dim">{escape(r["at"][:16].replace("T", " "))}</span>'
+        f'<div class="ctx">{escape(r["note"])}</div>'))))
     body = "".join(f"<h3>{name}</h3>{html}" for name, html in parts if html)
     went = " · ".join(f'<a href="#b-{"m" if kind == "maintenance" else "e"}-{escape(slug)}">{escape(slug)}</a>' for kind, slug in plans.targets(plan))
     return (
         f'<div class="head"><h1>{escape(plan["title"])}</h1><span class="pill">{escape(plan["status"])}</span><div class="meta">Plan {escape(plan["slug"])}</div></div>'
         + (f'<div class="card"><h3 class="dim">Being built in</h3>{went}</div>' if went else '<div class="card dim">In design: not routed to any Effort yet.</div>')
+        + f'<div class="card"><h3 class="dim">Architect</h3>{escape(GATE_WORDS[standing["state"]])}<div class="dim">{escape(standing["why"])}</div></div>'
         + "".join(f'<div class="dim" style="color:var(--warn)">Too long: {escape(w)}</div>' for w in plans.too_long(plan))
         + f'<div class="card">{body}</div>'
     )

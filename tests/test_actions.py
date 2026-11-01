@@ -92,6 +92,11 @@ def test_a_planner_acts_only_on_its_own_plan_and_the_overwatcher_names_one():
         "plan", "answer", "reaper", "q2", "two"]
     with pytest.raises(TypeError, match="missing: slug"):
         actions.command("plan_tell", caller("overwatch"), {"text": "landed"}, lookup({}))
+    arch = caller("architect", "architect:", "architect")
+    assert actions.command("plan_review", arch, {"slug": "reaper", "verdict": "accepted", "note": "fits"}, lookup({}))[0] == [
+        "plan", "review", "reaper", "accepted", "fits"]
+    with pytest.raises(bus.Refused, match="plan_review is not for a planner"):
+        actions.command("plan_review", me, {"slug": "reaper", "verdict": "accepted", "note": "mine"}, lookup({}))
 
 
 def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort(monkeypatch):

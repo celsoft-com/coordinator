@@ -117,6 +117,9 @@ def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, cap
         run(capsys, "handoff", slug="reaper")
     plans.answer("reaper", "q1", "done")
     full_plan()
+    with pytest.raises(SystemExit, match="Plan reaper is not accepted: the Architect has not reviewed this Plan"):
+        run(capsys, "handoff", slug="reaper")
+    plans.review("reaper", "accepted", "fits the design")
     # Its Session is up and claimed, as the SessionStart hook does.
     bus.call("agent.state", id="planner-reaper", to="starting")
     bus.call("agent.state", id="planner-reaper", to="running")
@@ -144,6 +147,7 @@ def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, cap
 def test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders(world, capsys, monkeypatch):
     plans.create("reaper", "t")
     full_plan()
+    plans.review("reaper", "accepted", "fits the design")
     plans.handoff("reaper")
     monkeypatch.setattr(cli, "revive", lambda effort, name: None)
     with pytest.raises(SystemExit, match="repo piece"):
@@ -272,6 +276,8 @@ def test_every_plan_command_prints_the_plans_web_page_link_and_the_anchor_exists
         assert run(capsys, action, slug="reaper", **fields)["link"] == link, action
     assert run(capsys, "list")[0]["link"] == link
     full_plan()
+    monkeypatch.setattr(cli, "planner_live", lambda slug: None)
+    assert run(capsys, "review", slug="reaper", verdict="accepted", note="fits")["link"] == link
     assert run(capsys, "handoff", slug="reaper")["link"] == link
     monkeypatch.setattr(cli, "revive", lambda effort, name: None)
     assert run(capsys, "route", slug="reaper", piece="p1", to="maintainer")["link"] == link
@@ -378,3 +384,84 @@ def test_a_saved_plan_over_the_cap_still_loads_and_shows(world):
     plan = plans.read("old")
     assert plan["behavior"] == VERBOSE["behavior"] and plans.problems(plan) == []
     assert "Too long: behavior bullet 1" in web._plan(plan)
+
+
+def test_only_a_plan_the_architect_accepted_as_it_stands_is_handed_off_or_routed(world, capsys, monkeypatch):
+    plans.create("reaper", "t")
+    full_plan()
+    monkeypatch.setattr(cli, "revive", lambda effort, name: None)
+    with pytest.raises(SystemExit, match="not accepted: the Architect has not reviewed this Plan"):
+        run(capsys, "route", slug="reaper", piece="p1", to="maintainer")
+    assert run(capsys, "check", slug="reaper")["architect"]["state"] == "unreviewed"
+    assert any("not accepted" in b for b in run(capsys, "check", slug="reaper")["handoff_blockers"])
+    plans.review("reaper", "changes", "a second way to end a Session")
+    with pytest.raises(plans.PlanError, match="asked for changes in review v1: a second way to end a Session"):
+        plans.handoff("reaper")
+    plans.review("reaper", "accepted", "now one way")
+    assert run(capsys, "check", slug="reaper")["handoff_blockers"] == []
+    # A Plan edited after it was accepted needs a new review; bookkeeping (status, routing, lessons) never counts as an edit.
+    plan = plans.read("reaper")
+    plan["behavior"] = "Idle Sessions exit on their own, never twice."
+    plans.write("reaper", plan)
+    with pytest.raises(plans.PlanError, match="changed after the Architect accepted it in review v2"):
+        plans.handoff("reaper")
+    plans.review("reaper", "accepted", "still fits")
+    plans.handoff("reaper")
+    assert plans.history("reaper")[-1] == {**plans.history("reaper")[-1], "event": "handed-off", "review": "v3"}
+    plans.add_lesson("reaper", "learned")
+    run(capsys, "route", slug="reaper", piece="p1", to="maintainer")
+    assert plans.gate("reaper", plans.read("reaper"))["state"] == "accepted"
+
+
+def test_plans_handed_off_before_the_gate_go_on_without_a_review(world, capsys, monkeypatch):
+    plans.create("reaper", "t")
+    full_plan()
+    # As every live Plan's bus log holds: handed off with no review named.
+    plans.log("reaper", "handed-off")
+    monkeypatch.setattr(cli, "revive", lambda effort, name: None)
+    run(capsys, "route", slug="reaper", piece="p1", to="maintainer")
+    assert plans.gate("reaper", plans.read("reaper"))["state"] == "grandfathered"
+    # A handoff through the gate names its review, so it can never pass as one from before.
+    plans.create("idle", "t")
+    full_plan("idle")
+    plans.review("idle", "accepted", "fits")
+    plans.handoff("idle")
+    plan = plans.read("idle")
+    plan["problem"] = "Something else."
+    plans.write("idle", plan)
+    assert plans.gate("idle", plan)["state"] == "changed"
+
+
+def test_only_the_architect_reviews_and_the_planner_hears_the_verdict(world, capsys, monkeypatch):
+    from coordinator import identity
+    from coordinator.effort import Effort as E
+    plans.create("reaper", "t")
+    full_plan()
+    digest = __import__("coordinator.plangate", fromlist=["digest"]).digest(plans.read("reaper"))
+    planner = identity.launch("planner-reaper", "planner", "plan:reaper", "overwatch")["token"]
+    with pytest.raises(bus.Refused, match="only the Architect reviews a Plan"):
+        bus.call("plan.review", slug="reaper", verdict="accepted", note="mine", digest=digest, auth=(planner, None))
+    architect = identity.launch("architect", "architect", "architect:", "overwatch")["token"]
+    with pytest.raises(bus.Refused, match="a verdict is accepted or changes"):
+        bus.call("plan.review", slug="reaper", verdict="ok", note="x", digest=digest, auth=(architect, None))
+    with pytest.raises(bus.Refused, match="says why"):
+        bus.call("plan.review", slug="reaper", verdict="accepted", note=" ", digest=digest, auth=(architect, None))
+    assert bus.call("plan.review", slug="reaper", verdict="changes", note="x", digest=digest, auth=(architect, None))["by"] == "architect"
+    monkeypatch.setattr(cli, "planner_live", lambda slug: {"pane_id": "w1:p9"})
+    result = run(capsys, "review", slug="reaper", verdict="accepted", note="fits the design")
+    assert result["review"] == "v2" and world["sent"][-1] == ("planner-reaper", "The Architect's review v2 of Plan reaper: accepted: fits the design")
+    assert E.architect().journal(1)[0]["event"] == "plan-reviewed" and plans.history("reaper")[-1]["event"] == "reviewed"
+    with pytest.raises(SystemExit, match="a verdict is accepted or changes"):
+        run(capsys, "review", slug="reaper", verdict="maybe", note="x")
+
+
+def test_the_plans_page_shows_where_it_stands_with_the_architect_and_every_review(world):
+    plans.create("reaper", "Idle Session reaper")
+    full_plan()
+    html = web._plan(dict(web.plan_data())["reaper"])
+    assert "Not reviewed yet" in html and "Architect reviews" not in html
+    plans.review("reaper", "changes", "two owners for one state")
+    plans.review("reaper", "accepted", "one owner now")
+    html = web._plan(dict(web.plan_data())["reaper"])
+    assert "Accepted" in html and "accepted by the Architect in review v2: one owner now" in html
+    assert html.index("v2: accepted") < html.index("v1: changes asked") and "two owners for one state" in html

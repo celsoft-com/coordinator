@@ -303,7 +303,9 @@ def task(item: dict) -> str:
     if item["kind"] == "plan":
         return (f"Plan review ({item['id']}): judge Plan {item['plan']} (tmp/plans/{item['plan']}/plan.json) against the Design Document "
                 f"for its Planner, {item['planner']}. {QUEUE_RUN}Read your Inbox (mcp__bus__inbox) for what it sent, go back and forth with it "
-                f"through mcp__bus__send, save any design change with architect save, and once the review is done end your Session with mcp__bus__architect_end.")
+                f"through mcp__bus__send, save any design change with architect save, record your verdict on the Plan as it stands with "
+                f"mcp__bus__plan_review (accepted, or changes with why; handoff and route refuse it until accepted), and once the review is "
+                f"done end your Session with mcp__bus__architect_end.")
     if item["kind"] == "message":
         return (f"Messages ({item['id']}) from {item['sender']}. {QUEUE_RUN}Read your Inbox (mcp__bus__inbox) for what it sent, answer "
                 f"through mcp__bus__send, save any design change with architect save, and once it is answered end your Session with "

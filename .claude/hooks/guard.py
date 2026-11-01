@@ -160,7 +160,7 @@ def guard_architect(event: dict) -> None:
                  "your page's report_set, hold, decide, note, resolve, and journal act on the Architect page). " + MISSING)
         if shell_syntax(cmd) or WRITES.search(cmd) or not READ_ONLY.match(cmd):
             deny("The Architect's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
-                 "Every action is a bus MCP tool: mcp__bus__architect_save, doing, report_set, hold, decide, plan_list, plan_check, efforts, link.")
+                 "Every action is a bus MCP tool: mcp__bus__architect_save, doing, report_set, hold, decide, plan_list, plan_check, plan_review, efforts, link.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
         path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
         if path != ROOT / ARCHITECT_PATH:
