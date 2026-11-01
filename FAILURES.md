@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a land run was told lost, then refused
+
+- **What broke:** run r28 (a land) sent the Overwatcher two final results: `lost`, marked when the web server restarted during it, and then its real `refused`.
+- **Impact:** the Overwatcher was told a land was lost while it was still running, and then got a second answer for the same run; a caller acting on `lost` could have started the land again over a live one.
+- **Root cause:** `runs.restarted` marked every run still `running` as lost at server start, judging from the bus alone; since k20 a land runs in its own process that outlives the server, and the stopping server, still draining, gave the run's real result after the new one had marked it lost; `run.end` accepted a result for a run that already had one.
+- **Fix:** `runs.process` runs a run's command in a session of its own with its output and exit code in files and its pid on the run (`run.pid`); at server start a run whose process lives or whose result is written is adopted (`runs.adopt`) and its result given when it comes; only a run whose process is gone with no result is lost; `run.end` refuses a second result. Plan bus-repair, piece ready-freeze.
+- **Lasting change:** tests in `tests/test_runs.py` restart over a live process, a written result, and a dead process, and check one result each; lesson: a run is lost only by the fact that its process is gone, never by a server start alone.
+
+## 2026-11-01: a worker changed its worktree after reporting ready
+
+- **What broke:** bus-repair-pause-noop reported ready with `ready_check` passing, then started a rebase and a cherry-pick; r28 ran a minute later, found the worktree mid-rebase on a detached head, and refused the land.
+- **Impact:** one refused land and a round trip through the Maintainer and the Overwatcher; a worktree changed after review could also have landed commits no one reviewed had the head check not caught it.
+- **Root cause:** nothing held a worker to its report: the brief said not to add commits after reporting ready, but any git command or edit still ran, and nothing on the bus recorded that the worker had reported.
+- **Fix:** a worker's passing `ready_check` on itself marks it ready on the bus with its head, and its Guard refuses any git command but a read and any edit in its worktree while marked; a refused land clears the mark with why, and its lead or the Overwatcher clears it with the new `ready_clear` repair tool ([readiness.py](src/coordinator/readiness.py)). Plan bus-repair, piece ready-freeze.
+- **Lasting change:** roles/maintenance.md says the worktree is frozen from the report until the land and how it is lifted; roles/maintainer.md clears the mark before sending a worker back; tests in `tests/test_readiness.py`.
+
 ## 2026-11-01: a pause on a page with no stored settings did nothing
 
 - **What broke:** the bus `pause` op wrote Sean's pause into a fresh dict whenever the page's bus record had no `settings`, so it reported paused while nothing was recorded and no agent was held; found by web-page-pause-button while adding Pause and Unpause to every page.
