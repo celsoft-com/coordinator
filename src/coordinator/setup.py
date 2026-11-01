@@ -19,6 +19,9 @@ WORKTREE_ADD = Path(
 SLOTS = {"maintenance": "maintenance", "harness": "harness", "maintainer": "maintainer", "architect": "architect"}
 # How long a start may take to show an agent in its pane before it counts as never having come up.
 START_SECONDS = 300
+# How long a new pane's shell may take to reach its prompt (mise makes a fresh worktree's .venv first); Herdr starts an
+# agent only in a pane at its prompt.
+PROMPT_SECONDS = 60
 
 
 def main_checkout(path: str) -> str:
@@ -88,6 +91,58 @@ def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: 
         raise
     bus.call("agent.update", id=name, pane=pane_id, cwd=cwd, repo=repo, workspace=workspace, **({"worktree": cwd, "branch": worktree} if worktree else {}))
     return {"repo": repo, "cwd": cwd, "mode": mode, "pane_id": pane_id, "workspace": workspace}
+
+
+def ready(pane_id: str, wait: float = PROMPT_SECONDS) -> None:
+    """Wait for a pane the setup made to reach its shell prompt, where Herdr can start an agent; a fresh worktree's shell
+    runs mise's .venv creation first, and a start made before it is done fails (2026-11-01, FAILURES.md)."""
+    deadline = time.monotonic() + wait
+    while not herdr.bare_shell(pane_id):
+        if time.monotonic() >= deadline:
+            procs = herdr.call("pane", "process-info", "--pane", pane_id)["process_info"]["foreground_processes"]
+            raise herdr.HerdrError(f"pane {pane_id} was not at its shell prompt after {wait:g} seconds "
+                                   f"(running {', '.join(p['name'] for p in procs) or 'nothing'})")
+        time.sleep(0.5)
+
+
+def undo(name: str, placed: dict, error: BaseException) -> str:
+    """A start that failed after its space was made: the agent goes to failed with why (freeing its slot), its lead hears
+    of it as a Failure, and the space goes too when nothing was done in it, so a retry needs no retire. Returns what
+    happened, as one line for the caller to show."""
+    why = str(error) if isinstance(error, (herdr.HerdrError, SystemExit)) else f"{type(error).__name__}: {error}"
+    bus.call("agent.state", id=name, to="failed", why=f"start failed: {why}")
+    bus.call("failure.raise", agent=name, kind="start", text=f"starting {name} failed after setup: {why}")
+    try:
+        cleaned = clear(placed)
+    except (herdr.HerdrError, OSError) as e:
+        cleaned = f"its space could not be removed ({e}): pane {placed['pane_id']}, {placed['cwd']}"
+    return f"{name} did not start: {why}. It is failed and its slot is free; {cleaned}"
+
+
+def clear(placed: dict) -> str:
+    branch = placed["mode"].removeprefix("worktree:") if placed["mode"].startswith("worktree:") else None
+    if branch:
+        if unsaved := work_in(placed["cwd"], branch):
+            return f"its worktree {placed['cwd']} is kept, since it has {unsaved}"
+        if placed.get("workspace"):
+            herdr.call("worktree", "remove", "--workspace", placed["workspace"], "--force")
+        else:
+            subprocess.run(["git", "-C", placed["repo"], "worktree", "remove", "--force", placed["cwd"]], capture_output=True, check=True)
+        subprocess.run(["git", "-C", placed["repo"], "branch", "-D", branch], capture_output=True, check=True)
+        return f"its worktree and branch {branch} were removed"
+    if herdr.bare_shell(placed["pane_id"]):
+        herdr.call("pane", "close", placed["pane_id"])
+        return f"its pane {placed['pane_id']} was closed"
+    return f"its pane {placed['pane_id']} is kept, since it is not at a bare shell"
+
+
+def work_in(cwd: str, branch: str) -> str:
+    """What a worktree holds beyond a fresh checkout: commits on its branch no other branch has, or uncommitted files."""
+    def git(*args):
+        return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, check=True).stdout.strip()
+    commits = int(git("rev-list", "--count", "HEAD", "--not", f"--exclude={branch}", "--branches") or 0)
+    dirty = git("status", "--porcelain")
+    return " and ".join(([f"{commits} commit(s) of its own"] if commits else []) + (["uncommitted files"] if dirty else []))
 
 
 def running(slot: str) -> list[str]:

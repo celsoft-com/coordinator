@@ -131,6 +131,9 @@ def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force
         outcome = bus.call("agent.start", agent=name, pane=pane_id, kind=kind, args=agent_args)
     except bus.ServerDown:
         raise StartRefused(SERVER_DOWN)
+    except bus.Busy as e:
+        # A server on its way up is waited for (bus.Client); one still not serving after that wait refuses, and nothing ran.
+        raise StartRefused(f"{e}; nothing started, so start it again once the web server serves")
     if "refused" in outcome:
         raise StartRefused(outcome["refused"])
     if "error" in outcome:
@@ -152,6 +155,8 @@ def start_refusal() -> str | None:
         return bus.call("agent.may_start").get("refused")
     except bus.ServerDown:
         return SERVER_DOWN
+    except bus.Busy as e:
+        return str(e)
 
 
 @bus.server_op("agent.may_start", timeout=START_SECONDS + 30)

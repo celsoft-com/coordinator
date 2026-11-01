@@ -659,7 +659,12 @@ def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "c
     # The bus takes the agent's slot (two Maintenance Agents, one Harness Agent, Maintainer, or Architect) and makes its space and worktree.
     placed = setup.space(effort, name, role, identity.lead_of(effort, for_agent), repo, worktree, base, beside)
     repo, cwd, mode, pane_id, workspace = placed["repo"], placed["cwd"], placed["mode"], placed["pane_id"], placed["workspace"]
-    start_in_pane(effort, name, pane_id, kind, launch.role_of({"role": role}), lead=for_agent, cwd=cwd, remote_control=remote_control)
+    try:
+        setup.ready(pane_id)
+        start_in_pane(effort, name, pane_id, kind, launch.role_of({"role": role}), lead=for_agent, cwd=cwd, remote_control=remote_control)
+    except (Exception, SystemExit) as e:
+        # A bus refusal is a SystemExit, and it fails the start as surely as a Herdr error.
+        raise SystemExit(f"error: {setup.undo(name, placed, e)}") from e
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=role, kind=kind, brief=brief, lead=for_agent,
                   **({"workspace": workspace} if workspace else {}))
     session = record_session(effort, name)
@@ -1709,5 +1714,5 @@ def main():
         args.effort = ARCHITECT_TOKEN
     try:
         args.fn(args)
-    except (agents.AgentError, herdr.HerdrError, system.LandError, install.InstallError) as e:
+    except (agents.AgentError, herdr.HerdrError, system.LandError, install.InstallError, bus.Unanswered) as e:
         raise SystemExit(f"error: {e}")

@@ -1,4 +1,6 @@
+import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -98,3 +100,55 @@ def test_an_asked_for_exit_settles_as_stopped_but_an_unasked_one_never_does(monk
     assert bus.call("agent.settle", now=now + lifecycle.MIRROR_SECONDS + 1) == []
     bus.write(["herdr"], {"at": now, "ok": False, "agents": []})
     assert bus.call("agent.settle", now=now) == []
+
+
+def test_a_new_pane_is_ready_only_once_its_shell_is_at_its_prompt(monkeypatch):
+    """2026-11-01: a fresh worktree's shell ran mise's .venv creation, and a start made before its prompt failed."""
+    answers = iter([False, False, True])
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: next(answers))
+    monkeypatch.setattr(setup.time, "sleep", lambda s: None)
+    setup.ready("w9:p1")
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: False)
+    monkeypatch.setattr(herdr, "call", lambda *a: {"process_info": {"foreground_processes": [{"name": "zsh"}, {"name": "uv"}]}})
+    with pytest.raises(herdr.HerdrError, match=r"w9:p1 was not at its shell prompt after 0 seconds \(running zsh, uv\)"):
+        setup.ready("w9:p1", wait=0)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def worktree(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+    cwd = tmp_path / "wt"
+    git(repo, "worktree", "add", "-q", "-b", "maint/bus-p5", str(cwd))
+    return {"repo": str(repo), "cwd": str(cwd), "mode": "worktree:maint/bus-p5", "pane_id": "w9:p1", "workspace": None}
+
+
+def test_a_start_that_fails_after_setup_fails_the_agent_frees_its_slot_and_clears_an_unused_worktree(worktree, monkeypatch):
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
+    bus.call("agent.request", id="bus-p5", role="maintenance", effort="maintenance:bus", slot="maintenance", lead="maintainer")
+    bus.call("agent.state", id="bus-p5", to="starting")
+    said = setup.undo("bus-p5", worktree, herdr.HerdrError("pane w9:p1 was not at its shell prompt"))
+    assert said.startswith("bus-p5 did not start: pane w9:p1 was not at its shell prompt. It is failed and its slot is free")
+    assert "worktree and branch maint/bus-p5 were removed" in said
+    agent = bus.call("agent.get", id="bus-p5")
+    assert agent["lifecycle"] == "failed" and agent["history"][-1]["why"] == "start failed: pane w9:p1 was not at its shell prompt"
+    assert any(f["agent"] == "bus-p5" and f["kind"] == "start" for f in bus.call("failures"))
+    assert not Path(worktree["cwd"]).exists() and git(worktree["repo"], "branch", "--list", "maint/bus-p5") == ""
+    # A retry needs no retire: the slot is free and the ID may be set up again.
+    bus.call("agent.request", id="bus-p5", role="maintenance", effort="maintenance:bus", slot="maintenance", lead="maintainer")
+
+
+def test_a_failed_start_keeps_a_worktree_that_holds_work(worktree):
+    bus.call("agent.request", id="bus-p5", role="maintenance", effort="maintenance:bus", slot="maintenance")
+    (Path(worktree["cwd"]) / "f.txt").write_text("x")
+    git(worktree["cwd"], "add", "f.txt")
+    git(worktree["cwd"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "work")
+    said = setup.undo("bus-p5", worktree, RuntimeError("boom"))
+    assert "did not start: RuntimeError: boom" in said and f"its worktree {worktree['cwd']} is kept, since it has 1 commit(s) of its own" in said
+    assert Path(worktree["cwd"]).exists() and bus.call("agent.get", id="bus-p5")["lifecycle"] == "failed"

@@ -26,6 +26,8 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
         state["live"].add(pane)
 
     monkeypatch.setattr(cli, "start_in_pane", start)
+    # Every pane a test's setup makes is at its prompt at once; setup.ready's own test shows the wait.
+    monkeypatch.setattr(setup, "ready", lambda pane: None)
 
     class Done:
         stdout = f"{tmp_path}/worktrees/maint/self-contained-p2\n"
@@ -152,3 +154,19 @@ def test_a_running_maintenance_agent_still_relaunches_in_place_and_revives(mac, 
     # A second spawn of a live agent is still refused by the Lifecycle check, as before.
     with pytest.raises(bus.Refused, match="sc-p2 is already"):
         bus.call("agent.request", id="sc-p2", role="maintenance", effort="maintenance:self-contained", slot="maintenance")
+
+
+def test_a_spawn_whose_start_fails_says_why_and_a_retry_needs_no_retire(mac, monkeypatch):
+    """2026-11-01: a start that failed after setup left its agent starting, so the next start was refused as already starting."""
+    def refused(*a, **k):
+        raise herdr.HerdrError("pane w9:p1 was not at its shell prompt after 60 seconds (running mise)")
+
+    fake = cli.start_in_pane
+    monkeypatch.setattr(cli, "start_in_pane", refused)
+    monkeypatch.setattr(setup, "clear", lambda placed: "its worktree and branch maint/sc-p2 were removed")
+    with pytest.raises(SystemExit, match=r"error: sc-p2 did not start: pane w9:p1 was not at its shell prompt .*running mise.*slot is free"):
+        cli.cmd_spawn(spawn("sc-p2"))
+    assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "failed" and "sc-p2" not in Effort.maintenance("self-contained").roster
+    monkeypatch.setattr(cli, "start_in_pane", fake)
+    cli.cmd_spawn(spawn("sc-p2"))
+    assert mac["started"] == [("sc-p2", "maintenance")] and "sc-p2" in Effort.maintenance("self-contained").roster

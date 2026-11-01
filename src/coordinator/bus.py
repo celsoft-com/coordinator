@@ -272,6 +272,22 @@ class Local:
         draft.replace(self.path)
         self.mtime = self.path.stat().st_mtime_ns
 
+    def coming_up(self) -> bool:
+        """A server is on its way: one holds the lock but has not published its port yet, or a planned `web restart`
+        (its `server_restart` mark, while that process lives) is between stopping the old server and starting the new."""
+        if self.held:
+            return False
+        f = self._acquire(0)
+        if f is None:
+            return True
+        try:
+            mark = json.loads(self.path.read_text()).get("server_restart") if self.path.exists() else None
+        except ValueError:
+            mark = None
+        finally:
+            f.close()
+        return bool(mark) and alive(mark.get("pid", 0))
+
     def may_create(self) -> bool:
         # A new bus imports the old files in its tmp/, so only landed code in that same checkout may create it:
         # never a linked worktree, whose branch code would otherwise move the live main checkout's state.
@@ -283,8 +299,11 @@ class Local:
             # Ops registered by modules a plain client may not have imported yet.
             from coordinator import context, launch, limits, workqueue  # noqa: F401
         if name in SERVER_OPS:
-            # Only the process the bus belongs to (the web server, or a test's own bus) runs these; any other means no server is up.
+            # Only the process the bus belongs to (the web server, or a test's own bus) runs these; any other means no server
+            # is serving, which a server on its way up (or a planned restart) makes a wait rather than a refusal.
             if self is not _bus:
+                if self.coming_up():
+                    raise Busy("the web server is starting or restarting and not serving yet")
                 raise ServerDown(SERVER_DOWN)
             return plain(SERVER_OPS[name][0](**args))
         if name not in OPS:
@@ -332,11 +351,11 @@ class Remote:
             reply = json.loads(e.read() or b"{}")
         except urllib.error.URLError as e:
             # urllib raises this only while connecting and sending, before the server has the whole request, so nothing ran.
-            if name in SERVER_OPS:
-                raise ServerDown(SERVER_DOWN)
             if isinstance(e.reason, ConnectionRefusedError):
                 # Nothing listens: the server is stopping or not serving yet, and the op never reached it.
                 raise Busy("the bus server refused the connection")
+            if name in SERVER_OPS:
+                raise ServerDown(SERVER_DOWN)
             raise
         except (TimeoutError, ConnectionError, http.client.HTTPException, ValueError) as e:
             # Waiting for or reading the reply: the server may have run the op.
