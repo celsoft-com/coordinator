@@ -114,7 +114,9 @@ def test_landing_a_piece_logs_it_and_clears_its_maintenance_hold(world, tmp_path
     own = Effort.overwatch()
     own.enlist("maintainer", pane_id="w0:p9", cwd=str(repo))
     monkeypatch.setattr(cli, "ROOT", repo)
-    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None, role=None: {"from": base, "commits": [], "changed": []})
+    from conftest import approved_as
+    approved_as(monkeypatch)
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None, role=None, commits=None: {"from": base, "commits": [], "changed": []})
     cli.cmd_land(argparse.Namespace(effort=None, agent="maintainer", head="abc"))
     capsys.readouterr()
     assert work.settings.get("hold") is None

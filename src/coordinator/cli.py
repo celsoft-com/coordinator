@@ -767,11 +767,16 @@ def worker(effort: Effort, name: str) -> dict:
 def cmd_land(args):
     effort = Effort.current(args.effort)
     member = worker(effort, args.agent)
-    since, head = getattr(args, "since", None), getattr(args, "head", None)
-    if not head and not since:
-        raise SystemExit("pass --head: the branch head the Maintainer's ready-to-land approves (worker_diff shows the branch's head)")
+    since, given = getattr(args, "since", None), getattr(args, "head", None)
+    # The head and its commits come from the lead's approval on the bus, never from chat (readiness.py).
+    if not (approval := readiness.approval(args.agent)):
+        raise system.LandError(f"{args.agent} has no approval on the bus; its lead approves it with ready_approve at the head its "
+                               "ready-to-land names, then land it", "system")
+    head = approval["head"]
+    if given and given != head and not (len(given) >= 7 and head.startswith(given)):
+        raise system.LandError(f"head {given} is not the approved head {head[:12]}; land without a head, or with the approved one", "system")
     try:
-        result = system.land(member["cwd"], since, head, member.get("role"))
+        result = system.land(member["cwd"], since, head, member.get("role"), approval["commits"])
     except system.LandError as e:
         # Only a refusal of the worker's own branch or worktree means it must change them, so only that lifts the freeze at the head
         # it reported (readiness.py); main held, the live system, or a lost reply leaves a fit worktree frozen for the retry.
@@ -1146,7 +1151,7 @@ def cmd_model(args):
 def cmd_repair(args):
     # The same repair tools the bus serves over MCP, for whoever runs this (its token says who; none is Sean).
     from coordinator import repair
-    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore", "why", "file") and v is not None}
+    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore", "why", "file", "head") and v is not None}
     if "effort_token" in fields:
         fields["effort"] = fields.pop("effort_token")
     out(repair.run(args.tool, repair.caller(), **fields))
@@ -1487,7 +1492,7 @@ def parser() -> argparse.ArgumentParser:
     s = add("model", cmd_model, "the model each role launches with; `model <role> <model>` changes it (Sean's choice) and switches its running agents")
     s.add_argument("role", nargs="?")
     s.add_argument("model", nargs="?")
-    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, page_remove, worker_diff, ready_check, ready_clear")
+    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, page_remove, worker_diff, ready_check, ready_clear, ready_approve")
     rsub = s.add_subparsers(dest="tool", required=True)
     rsub.add_parser("agents_check", help="agents needing repair (no bus identity or tools, no claimed Session, a lead that left), each with its fix")
     rsub.add_parser("adopt", help="restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools").add_argument("agent")
@@ -1499,6 +1504,9 @@ def parser() -> argparse.ArgumentParser:
     r = rsub.add_parser("ready_clear", help="lift a worker's ready mark, which freezes its worktree until its land runs; the worker is told why")
     r.add_argument("agent")
     r.add_argument("why")
+    r = rsub.add_parser("ready_approve", help="the worker's lead approves it to land at the head it is marked ready at; land takes that head and its commits")
+    r.add_argument("agent")
+    r.add_argument("head")
     r = rsub.add_parser("retire", help="close a landed or released worker: Claude exits, pane closes, worktree removed, branch deleted; needs no land")
     r.add_argument("agent")
     r.add_argument("--why", help="needed when it still runs a Work Queue item, which this closes")
@@ -1733,7 +1741,7 @@ def parser() -> argparse.ArgumentParser:
 
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
-    s.add_argument("--head", help="the branch head the Maintainer's ready-to-land approves; refused when the branch head differs, naming the extra commits")
+    s.add_argument("--head", help="optional: must equal the head the worker's lead approved with ready_approve, which land takes by itself")
     s.add_argument("--since", help="finish a landing that crashed after its fast-forward: install, push, route, log, and retire everything after this commit")
 
     add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool the Overwatcher needs; exits 1 if any is missing")

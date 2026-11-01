@@ -6,6 +6,10 @@ worktree marks it ready on the bus with the head it reported, and while that mar
 tool call that would change its branch or tree: a git command other than a read, and Edit, Write, or NotebookEdit on a
 file in its worktree. The mark clears on a refused land, with why, or on its lead's (or the Overwatcher's) word with
 `ready_clear`; the worker is told either way. A landed worker is retired, so its mark goes with it.
+
+Approval rides on the mark (DESIGN.md, Landing: approval is bus state). Only the worker's lead approves it, at the head the
+mark holds, recording that head and its commits inside the mark; so anything that clears or replaces the mark clears the
+approval with it, and a land reads its head and commits from here, never from chat.
 """
 import os
 import re
@@ -97,6 +101,16 @@ def clear(agent: str, why: str) -> dict | None:
     return bus.call("agent.unready", id=agent, why=why)
 
 
+def approve(agent: str, head: str, commits: list[dict], by: str | None = None) -> dict:
+    """by names the lead when the system makes the call for it (the ready_approve tool, which checked who its caller leads)."""
+    return bus.call("agent.approve", id=agent, head=head, commits=commits, by=by)
+
+
+def approval(agent: str) -> dict | None:
+    """The lead's approval of the worker at its ready head (head, commits, by, at), or None."""
+    return ((bus.call("agent.get", id=agent) or {}).get("ready") or {}).get("approval")
+
+
 def _agent(state: dict, id: str) -> dict:
     if not (agent := state.get("agents", {}).get(id)):
         raise Refused(f"no agent {id} on the bus")
@@ -115,6 +129,23 @@ def _ready(state, caller, id, head):
     return {"id": id, "ready": agent["ready"]}
 
 
+@op("agent.approve")
+def _approve(state, caller, id, head, commits, by=None):
+    """The worker's lead approves it to land at head, which must be the head the bus marks it ready at; the approval records the
+    head and its commits inside the mark. Only its lead (or the system); never the worker, and never anyone else."""
+    agent = _agent(state, id)
+    lead = agent.get("lead")
+    if caller and caller["id"] != lead:
+        raise Refused(f"{caller['id']} may not approve {id}: only its lead, {lead}, approves it to land")
+    if not (mark := agent.get("ready")):
+        raise Refused(f"{id} is not marked ready; it runs ready_check on its own worktree and reports ready before it is approved")
+    if mark["head"] != head:
+        raise Refused(f"{id} is marked ready at {mark['head'][:12]}, not {head[:12]}; approve the head its ready_check reported")
+    from coordinator.effort import now
+    mark["approval"] = {"head": head, "commits": commits, "by": caller["id"] if caller else by or "system", "at": now()}
+    return {"id": id, "approval": mark["approval"]}
+
+
 @op("agent.unready")
 def _unready(state, caller, id, why):
     """Lift a worker's ready mark, telling it why: the system (a refused land), the Overwatcher, or the worker's lead; never the
@@ -129,6 +160,6 @@ def _unready(state, caller, id, why):
         return None
     from coordinator import routing
     routing.deliver(state, id, {"from": caller["id"] if caller else "bus", "type": "ready-cleared",
-                                "text": f"Your ready mark (head {was['head'][:12]}) is cleared, so your worktree may change again: {why}. "
+                                "text": f"Your ready mark (head {was['head'][:12]}){' and its approval' if was.get('approval') else ''} is cleared, so your worktree may change again: {why}. "
                                         "Run ready_check and report ready again with its new report once it is fixed."})
     return {"id": id, "cleared": was, "why": why}

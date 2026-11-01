@@ -312,6 +312,24 @@ def ready_clear(caller: dict | None, agent: str, why: str) -> dict:
     return readiness.clear(agent, why) or {"id": agent, "cleared": None, "why": f"{agent} had no ready mark"}
 
 
+def ready_approve(caller: dict | None, agent: str, head: str) -> dict:
+    """The worker's lead approves it to land at head (a full or short hash), refused unless the bus marks it ready at that same
+    head; the approval records the head and its commits past main beside the mark, which land reads."""
+    rec = record(agent)
+    if caller and caller["id"] != rec.get("lead"):
+        raise Refused(f"{caller['id']} may not approve {agent}: only its lead, {rec.get('lead')}, approves it to land")
+    cwd = rec.get("worktree") or rec.get("cwd")
+    if not cwd or not Path(cwd).is_dir():
+        raise Refused(f"{agent} has no checkout on disk ({cwd})")
+    proc = subprocess.run(["git", "-C", cwd, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise Refused(f"{head} is not a commit in {agent}'s worktree; approve the head its ready_check reported")
+    full = proc.stdout.strip()
+    main = system.git(system.ROOT, "branch", "--show-current")
+    commits = [{"sha": c["sha"], "subject": c["subject"], "patch": c["patch"]} for c in system.commits_of(cwd, main, full)]
+    return readiness.approve(agent, full, commits, (caller or {}).get("id"))
+
+
 REMOVED = bus.DIR / "removed"
 
 
@@ -372,6 +390,12 @@ TOOLS = {
                     "until its land runs; name why, which the worker is told. A refused land clears it by itself. The Overwatcher or the worker's lead.",
                     {"type": "object", "properties": {"agent": {"type": "string"}, "why": {"type": "string"}}, "required": ["agent", "why"],
                      "additionalProperties": False}, ready_clear),
+    "ready_approve": ("Approve a worker you lead to land at head, the head its ready-to-land names: refused unless the bus marks it ready at that "
+                      "same head (its own passing ready_check). Records the head and its commits; land then takes both from here, and anything "
+                      "that clears the ready mark clears the approval. Only the worker's lead: the Maintainer for a Maintenance Agent, the "
+                      "Overwatcher for a Harness Agent.",
+                      {"type": "object", "properties": {"agent": {"type": "string"}, "head": {"type": "string"}}, "required": ["agent", "head"],
+                       "additionalProperties": False}, ready_approve),
 }
 
 

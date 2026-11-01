@@ -4,9 +4,9 @@ import subprocess
 
 import pytest
 
-from coordinator import agents, cli, committer, ending, herdr, identity, plans, system
+from coordinator import agents, cli, committer, ending, herdr, identity, plans, readiness, system
 from coordinator.effort import Effort
-from conftest import inbox
+from conftest import approve, inbox
 
 GIT = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
 
@@ -68,10 +68,11 @@ def live(tmp_path, monkeypatch):
 
 
 def land(live, capsys, since=None, head=None):
-    # The Maintainer approves the branch head as it stands unless a test names another.
-    head = head or (None if since else git(live["wt"], "rev-parse", "HEAD"))
+    # The Maintainer approves the branch head as it stands unless a test names another, or approved it already.
+    if not readiness.approval("demo-p1"):
+        approve("demo-p1", live["wt"], head)
     capsys.readouterr()
-    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=since, head=head))
+    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=since, head=None))
     return json.loads(capsys.readouterr().out)
 
 
@@ -91,6 +92,7 @@ def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
 
 
 def test_land_finishes_one_that_crashed_after_its_fast_forward(live, capsys):
+    approve("demo-p1", live["wt"])
     git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
     result = land(live, capsys, since=live["base"])
     assert ["run", "test"] not in live["mise"]
@@ -115,6 +117,7 @@ def test_land_refuses_a_since_that_is_not_on_main(live):
 
 def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
     from coordinator import bus, setup
+    approve("demo-p1", live["wt"])
     git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
     live["work"].discharge("demo-p1")
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1")
@@ -189,7 +192,7 @@ def test_land_that_needs_no_rebase_says_so(live, capsys):
 
 
 def test_land_of_a_branch_already_on_main_says_it_needed_no_rebase(live, capsys):
-    head = git(live["wt"], "rev-parse", "HEAD")
+    head = approve("demo-p1", live["wt"])["head"]
     git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
     assert land(live, capsys, since=live["base"])["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on main", "approved": head,
                                                                 "landed_head": head, "onto": head,
@@ -272,24 +275,43 @@ def test_land_clears_ignored_leftovers_of_directories_its_rebase_deleted_before_
 
 
 def test_land_takes_only_the_approved_head_and_names_commits_added_after_it(live, capsys):
-    approved = git(live["wt"], "rev-parse", "HEAD")
+    approve("demo-p1", live["wt"])
     (live["wt"] / "extra.txt").write_text("unreviewed")
     git(live["wt"], "add", "extra.txt")
     git(live["wt"], "commit", "-q", "-m", "feat: added after ready")
-    with pytest.raises(system.LandError, match=r"1 commit\(s\) past the approved head .*feat: added after ready; the Maintainer reviews them"):
-        land(live, capsys, head=approved)
+    with pytest.raises(system.LandError, match=r"^\[worker\] .*1 commit\(s\) past the approved head .*feat: added after ready; the Maintainer reviews them"):
+        land(live, capsys)
+    # A worker refusal clears the mark, and the approval with it.
+    assert readiness.approval("demo-p1") is None and "ready" not in identity_record()
+    approve("demo-p1", live["wt"], git(live["main"], "commit-tree", "-m", "elsewhere", "HEAD^{tree}"))
     with pytest.raises(system.LandError, match="not the approved .*which is not on the branch"):
-        land(live, capsys, head=git(live["main"], "commit-tree", "-m", "elsewhere", "HEAD^{tree}"))
-    with pytest.raises(system.LandError, match="is not a commit"):
-        land(live, capsys, head="deadbeef")
+        land(live, capsys)
     assert ["run", "test"] not in live["mise"] and git(live["main"], "log", "-1", "--format=%s") == "base"
     assert land(live, capsys)["commits"][0].endswith("feat: added after ready")
 
 
-def test_land_needs_a_head_unless_it_finishes_a_crashed_landing(live, capsys):
-    with pytest.raises(SystemExit, match="pass --head"):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=None))
+def identity_record():
+    from coordinator import bus
+    return bus.call("agent.get", id="demo-p1")
+
+
+def test_land_is_refused_without_an_approval_and_a_head_given_must_be_the_approved_one(live, capsys):
+    def land_with(head):
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=head))
+
+    with pytest.raises(system.LandError, match=r"^\[system\] demo-p1 has no approval on the bus; its lead approves it with ready_approve"):
+        land_with(None)
+    head = approve("demo-p1", live["wt"])["head"]
+    with pytest.raises(system.LandError, match=r"^\[system\] head 0+ is not the approved head"):
+        land_with("0" * 40)
+    with pytest.raises(system.LandError, match=r"^\[system\] head abc is not the approved head"):
+        land_with("abc")
+    # Neither refusal is the worker's, so its mark and approval stand for the retry.
+    assert readiness.approval("demo-p1")["head"] == head
     assert git(live["main"], "log", "-1", "--format=%s") == "base"
+    capsys.readouterr()
+    land_with(head[:9])
+    assert git(live["main"], "log", "-1", "--format=%s") == "docs: a rule"
 
 
 def test_land_refuses_a_branch_that_moves_while_its_tests_run(live, capsys, monkeypatch):

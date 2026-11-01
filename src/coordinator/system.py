@@ -46,13 +46,14 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def land(worktree: str, since: str | None = None, head: str | None = None, role: str | None = None) -> dict:
+def land(worktree: str, since: str | None = None, head: str | None = None, role: str | None = None,
+         commits: list[dict] | None = None) -> dict:
     """Land a worker's branch on main through the one committer (committer.py), which holds main from the first check through the
-    push, so nothing moves it meanwhile. head is the branch head the Maintainer approved: the land is refused when the branch has
-    moved from it, so nothing lands unreviewed."""
+    push, so nothing moves it meanwhile. head is the branch head its lead approved and commits the ones the approval recorded: the
+    land is refused when the branch has moved from head, so nothing lands unreviewed, and the rebase map pairs those commits."""
     from coordinator import bus, committer
     try:
-        return committer.change("land", worktree=worktree, since=since, head=head, role=role)
+        return committer.change("land", worktree=worktree, since=since, head=head, role=role, commits=commits)
     except bus.Refused as e:
         raise LandError.of(str(e)) from None
     except bus.Unanswered as e:
@@ -76,7 +77,8 @@ def approved(root: Path, worktree: str, branch: str, head: str) -> None:
                     f"the Maintainer reviews it again and names the new head", "worker")
 
 
-def landing(root: Path, worktree: str, since: str | None = None, head: str | None = None, role: str | None = None) -> dict:
+def landing(root: Path, worktree: str, since: str | None = None, head: str | None = None, role: str | None = None,
+            commits: list[dict] | None = None) -> dict:
     """The Landing itself, run only by the committer while it holds main: checks, rebase, tests, fast-forward, install, push.
     Whether the branch is fit to land is candidate.fit's alone, the role's rules included."""
     from coordinator import candidate
@@ -95,10 +97,12 @@ def landing(root: Path, worktree: str, since: str | None = None, head: str | Non
     old = git(worktree, "rev-parse", "HEAD")
     # One shape however the branch stood, so the caller always matches what landed to the approved list by `commits` (old to new).
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
+    # The approval's commits; a land called without one (tests, Sean's own) takes the branch's own past where it left main.
+    approved_commits = commits if commits is not None else commits_of(worktree, since or git(worktree, "merge-base", old, before), old)
     moved = {"rebased": False, "why": f"{branch} was already on {main}", "approved": head or old, "landed_head": old, "onto": before,
-             "commits": rehashed(worktree, since or before, old, since or before, old)}
+             "commits": rehashed(approved_commits, approved_commits)}
     if not ancestor(root, branch, before):
-        moved.update(why=f"{branch} was already on top of {main}", commits=rehashed(worktree, before, old, before, old))
+        moved.update(why=f"{branch} was already on top of {main}", commits=rehashed(approved_commits, approved_commits))
         if not ancestor(root, before, branch):
             fork = git(worktree, "merge-base", old, before)
             runs.step(f"rebasing {branch} onto {main}")
@@ -107,7 +111,7 @@ def landing(root: Path, worktree: str, since: str | None = None, head: str | Non
             new = git(worktree, "rev-parse", "HEAD")
             # The rebase gives every commit a new hash.
             moved.update(rebased=True, why=f"{main} had moved past {branch}'s base {fork[:12]}", landed_head=new,
-                         commits=rehashed(worktree, fork, old, before, new))
+                         commits=rehashed(approved_commits, commits_of(worktree, before, new)))
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
         tested = git(worktree, "rev-parse", "HEAD")
         runs.step(f"running the tests in {worktree}")
@@ -142,10 +146,9 @@ def rebase(worktree: str, onto: str) -> None:
     raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}", "worker")
 
 
-def rehashed(checkout: str | Path, old_base: str, old: str, new_base: str, new: str) -> list[dict]:
-    """Each commit of old_base..old with its hash after the rebase to new_base..new, oldest first, paired by patch id, else by subject
-    (a change whose context main moved); new is None for a commit the rebase dropped as already on main."""
-    olds, news = commits_of(checkout, old_base, old), commits_of(checkout, new_base, new)
+def rehashed(olds: list[dict], news) -> list[dict]:
+    """Each approved commit (sha, subject, patch) with its hash among news after the rebase, oldest first, paired by patch id, else by
+    subject (a change whose context main moved); new is None for a commit the rebase dropped as already on main."""
     left, pairs = list(news), {}
     for key in ("patch", "subject"):
         for c in olds:

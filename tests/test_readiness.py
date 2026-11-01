@@ -75,10 +75,15 @@ def test_only_the_worker_marks_itself_ready(dirs):  # noqa: F811
 
 def test_a_refused_land_clears_the_mark_and_tells_the_worker_why(live, capsys):  # noqa: F811
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
-    repair.ready_check(WORKER)
-    with pytest.raises(system.LandError, match=r"^\[worker\] head 0+ is not a commit"):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head="0" * 40))
-    assert "ready" not in bus.call("agent.get", id="demo-p1")
+    head = repair.ready_check(WORKER)["head"]
+    repair.ready_approve(MAINTAINER, "demo-p1", head)
+    # The branch moved past its approval (here, past the Guard, which a test does not run).
+    (live["wt"] / "late.txt").write_text("late")
+    git(live["wt"], "add", "late.txt")
+    git(live["wt"], "commit", "-q", "-m", "late")
+    with pytest.raises(system.LandError, match=r"^\[worker\] .*1 commit\(s\) past the approved head"):
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=None))
+    assert "ready" not in bus.call("agent.get", id="demo-p1") and readiness.approval("demo-p1") is None
     assert any("the land was refused" in m for m in inbox("demo-p1"))
 
 
@@ -86,6 +91,7 @@ def test_only_a_refusal_of_the_workers_own_branch_lifts_the_mark(live, capsys, m
     from coordinator import committer, mainlock
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
     head = repair.ready_check(WORKER)["head"]
+    repair.ready_approve(MAINTAINER, "demo-p1", head)
     land = argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=head)
     monkeypatch.setitem(committer.CHANGES, "land", (committer.CHANGES["land"][0], 0, committer.CHANGES["land"][2]))
     with mainlock.hold(live["main"], "an architect save", 0):
@@ -103,7 +109,7 @@ def test_only_a_refusal_of_the_workers_own_branch_lifts_the_mark(live, capsys, m
     with pytest.raises(system.LandError, match=r"^\[unknown\] the Landing's reply was lost") as unknown:
         cli.cmd_land(land)
     assert (busy.value.kind, dirty.value.kind, unknown.value.kind) == ("busy", "system", "unknown")
-    assert bus.call("agent.get", id="demo-p1")["ready"]["head"] == head
+    assert bus.call("agent.get", id="demo-p1")["ready"]["head"] == head and readiness.approval("demo-p1")["head"] == head
     assert not any("the land was refused" in m for m in inbox("demo-p1"))
 
 
@@ -125,3 +131,57 @@ def test_coord_repair_ready_clear_lifts_the_mark_for_sean(live, monkeypatch, cap
     capsys.readouterr()
     args.fn(args)
     assert json.loads(capsys.readouterr().out)["why"] == "a fix first" and "ready" not in bus.call("agent.get", id="demo-p1")
+
+
+def test_only_the_workers_lead_approves_it_and_only_at_the_head_it_is_ready_at(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    head = git(live["wt"], "rev-parse", "HEAD")
+    with pytest.raises(bus.Refused, match="demo-p1 is not marked ready; it runs ready_check"):
+        repair.ready_approve(MAINTAINER, "demo-p1", head)
+    repair.ready_check(WORKER)
+    for caller in (WORKER, {"id": "overwatch", "role": "overwatch", "effort": ""}, {"id": "coord-x", "role": "coordinator", "effort": "x"}):
+        with pytest.raises(bus.Refused, match=f"{caller['id']} may not approve demo-p1: only its lead, maintainer"):
+            repair.ready_approve(caller, "demo-p1", head)
+    with pytest.raises(bus.Refused, match="not a commit in demo-p1's worktree"):
+        repair.ready_approve(MAINTAINER, "demo-p1", "0" * 40)
+    with pytest.raises(bus.Refused, match=f"marked ready at {head[:12]}, not {live['base'][:12]}"):
+        repair.ready_approve(MAINTAINER, "demo-p1", live["base"])
+    # A short head names the full one; the approval records it with its commits.
+    approval = repair.ready_approve(MAINTAINER, "demo-p1", head[:8])["approval"]
+    assert approval["head"] == head and approval["by"] == "maintainer"
+    assert [(c["sha"], c["subject"]) for c in approval["commits"]] == [(head, "docs: a rule")] and approval["commits"][0]["patch"]
+    assert bus.call("agent.get", id="demo-p1")["ready"]["approval"] == approval == readiness.approval("demo-p1")
+
+
+def test_anything_that_clears_or_replaces_the_ready_mark_clears_the_approval(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    head = repair.ready_check(WORKER)["head"]
+    repair.ready_approve(MAINTAINER, "demo-p1", head)
+    repair.ready_check(WORKER)
+    assert readiness.approval("demo-p1") is None
+    repair.ready_approve(MAINTAINER, "demo-p1", head)
+    assert repair.ready_clear(MAINTAINER, "demo-p1", "one more test")["cleared"]["approval"]["head"] == head
+    assert readiness.approval("demo-p1") is None
+    assert any("ready mark (head" in m and "and its approval is cleared" in m for m in inbox("demo-p1"))
+
+
+def test_the_overwatcher_approves_a_harness_agent_it_leads(live):  # noqa: F811
+    identity.launch("harness-x", "harness", "harness:", "overwatch")
+    bus.call("agent.update", id="harness-x", cwd=str(live["wt"]), worktree=str(live["wt"]))
+    head = git(live["wt"], "rev-parse", "HEAD")
+    readiness.mark("harness-x", head)
+    overwatch = {"id": "overwatch", "role": "overwatch", "effort": ""}
+    assert repair.ready_approve(overwatch, "harness-x", head)["approval"]["by"] == "overwatch"
+    with pytest.raises(bus.Refused, match="maintainer may not approve harness-x"):
+        repair.ready_approve(MAINTAINER, "harness-x", head)
+
+
+def test_coord_repair_ready_approve_takes_agent_and_head(live, monkeypatch, capsys):  # noqa: F811
+    import json
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    head = repair.ready_check(WORKER)["head"]
+    monkeypatch.setattr(repair, "caller", lambda: None)
+    args = cli.parser().parse_args(["repair", "ready_approve", "demo-p1", head])
+    capsys.readouterr()
+    args.fn(args)
+    assert json.loads(capsys.readouterr().out)["approval"]["by"] == "system"

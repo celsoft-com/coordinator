@@ -134,6 +134,21 @@ def register(*specs):
     return tokens
 
 
+def approve(agent_id, worktree, head=None):
+    """The worker marked ready at head (its worktree's HEAD by default) and approved there by the system, with its commits past main,
+    as its own ready_check and its lead's ready_approve would leave it; the approval."""
+    from coordinator import readiness, system
+    head = head or system.git(worktree, "rev-parse", "HEAD")
+    readiness.mark(agent_id, head)
+    return readiness.approve(agent_id, head, system.commits_of(worktree, "main", head))["approval"]
+
+
+def approved_as(monkeypatch, head="abc"):
+    """Every land finds an approval at head, for tests that stand in for system.land."""
+    from coordinator import readiness
+    monkeypatch.setattr(readiness, "approval", lambda agent: {"head": head, "commits": []})
+
+
 def inbox(agent_id):
     from coordinator import bus
     return [m["text"] for m in bus.get().call("inbox", auth=(None, None), id=agent_id, all=True)]
