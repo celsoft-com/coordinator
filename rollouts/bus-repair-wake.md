@@ -23,12 +23,12 @@ Each step names the one agent that runs it.
 1. **Land (Overwatcher).** `mise run coord -- --maintenance bus-repair land bus-repair-wake`. It retires bus-repair-wake and deletes `maint/bus-repair-wake`.
 2. **Bus server and waker (Maintainer).** The waker and the `agent.state` op run in the web server process: `mise run coord -- web stop`, then `mise run coord -- web start`.
 3. **Stale branch (Maintainer).** `git -C /Users/seanodell/Development/repos/seanodell/coordinator branch -d maint/bus-repair-p3` (it equals main, so `-d` succeeds; `maint/bus-repair-p4` stays by design).
-4. **Close f6 (Maintainer).** `mcp__bus__failure_close` with `{"id": "f6", "note": "repaired by bus-repair-wake: no missed wake-up for an agent out of its Lifecycle; landed branch deleted"}`.
+4. **f6 (Maintainer).** Already closed; `mcp__bus__failures` shows f6 closed and no new `missed-wake` Failure.
 5. **Check (Maintainer).** `git -C /Users/seanodell/Development/repos/seanodell/coordinator branch --list 'maint/bus-repair-*'` shows `maint/bus-repair-p4` only; `mcp__bus__failures` shows no `missed-wake` Failure for bus-repair-wake a minute after Landing; `mcp__bus__where` shows bus-repair-wake `retired`.
 
 ## How it was tested without live state
 
-- `mise run test`: 435 passed, on a private bus (`tests/conftest.py`), failing on any real Herdr call.
+- `mise run test`: 445 passed, on a private bus (`tests/conftest.py`), failing on any real Herdr call.
 - **tests/test_wake.py:** a wake-up typed to two agents, then one retired and one stopped: no missed Failure, both wake records gone, the retired agent's `files` change marked `dropped` and its message from another agent still unread, the stopped agent's Inbox untouched; an exited agent started again is woken fresh, not found overdue.
 - **tests/test_repair.py:** a worker re-attached with mode `attached` has its landed branch deleted by `retire`, with real git on a temp main checkout.
 - **tests/test_land.py, tests/test_workers.py:** land retires the worker before publishing, so it is not among those told.
