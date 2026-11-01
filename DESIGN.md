@@ -66,7 +66,7 @@ flowchart TB
   bus -- save every change --> disk
   throttle -- History fsync --> disk
   waker -- Wake-Up line at the prompt; urgent from a lead also into a working agent; Dialog read --> herdr
-  ow & maint & coord -- work_add, work_move, work_hold: the lead's Work Queue, piece text word for word --> bus
+  ow & maint & coord -- work_add, work_move, work_hold, work_close: the lead's Work Queue, piece text word for word --> bus
   maint -- work_start: bus checks the item, then spawns its worker with the item text as its Task --> bus
   waker -- mirror of pane states --> bus
   reaper -- exit idle Session, Lifecycle reaped --> herdr
@@ -76,7 +76,7 @@ flowchart TB
   ow -- architect_meet when Sean asks: the Start meeting path --> page
   outbox -- Session control at the prompt, for the Session it was queued for, else dropped --> herdr
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
-  bus -- agent.start, refused at Soft Limit or server down --> herdr
+  bus -- agent.start at the pane's prompt, refused at Soft Limit or server down; a failed start is Lifecycle failed, a start Failure to its lead, its setup undone --> herdr
   page -- Start meeting: interrupt review, back in queue, fresh Architect --> herdr
   arch -- architect_call_meeting: review becomes a meeting, Decision posted, Remote Control on --> bus
   page -- Roles view save *(gap 12)* --> committer
@@ -107,8 +107,8 @@ flowchart LR
 |---|---|---|
 | Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`; a changed tool list arrives by `tools/list_changed` without a restart |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
-| Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
-| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` and `architect_meet` (Overwatcher only) |
+| Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
+| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `instruct` and `architect_meet` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
@@ -177,7 +177,17 @@ Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which
 - **Order is a rule, not judgment.** Items sit in priority bands (bus, then Web Page, then other), Sean's standing order; a lead moves an item only within its band or by changing its priority.
 - **One path from item to worker.** `work_start` checks the item on the bus, then spawns its worker with the item's text as its Task in one call, so the Task is never retyped and never arrives late.
 - **The queue closes itself.** `plan route` adds each system piece and Landing marks the landed worker's item landed; no one updates it by hand.
+- **Every item ends on record (built 2026-11-01).** An item is queued, held with a reason, running with its worker, landed, or closed with why; work that ends without a land is closed by `work_close`, or by `retire`, which refuses a worker still running an item unless given why and closes the item with it, so no item is left running for a worker that is gone.
+- **A failed start leaves nothing behind (built 2026-11-01).** A `work_start` whose spawn fails leaves the item queued with a `start failed:` note.
 - **Urgent reaches a working agent.** Only an agent's lead, its lead's lead, the Overwatcher, or Sean may mark a send urgent; the waker types that Wake-Up into a working agent too, never into a Dialog, and allows longer before it counts as missed.
+
+## Agent starts (Plan bus-repair, pieces launchtask and failed-start)
+
+Built 2026-11-01, after fresh workers asked for a Task that had not yet arrived, and a failed start held its Slot until someone retired it by hand.
+
+- **A start waits for its pane.** Herdr starts an agent only at a shell prompt, so every start waits for its new pane's prompt (a fresh worktree's shell first builds its environment) before starting Claude.
+- **A failed start settles itself.** A start that fails after setup moves the agent to `failed` with the reason, raises a `start` Failure to its lead, and undoes its setup (worktree and branch removed when they hold nothing of their own, else its bare pane closed), so its Slot is free and a retry needs no retire.
+- **One line back.** The failing call answers with that reason in one line, which the MCP tools return as is, so the caller never reads a traceback to learn why.
 
 ## Long tool calls (Plan bus-repair, piece land-async)
 
