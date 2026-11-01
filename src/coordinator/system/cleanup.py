@@ -104,8 +104,12 @@ class Cleanup:
         self.launcher.catalogs.repos.delete_branch(self.launcher.config.current().development_path, s.repo, s.key)
 
     def _forget(self, s: Session, pane: str | None) -> None:
-        """Release the issues the lane holds, tell every lane it exchanged messages with, then remove it and its messages."""
+        """Release the issues the lane holds, tell every lane it exchanged messages with, then remove it and its messages. An
+        older Session of a lane a newer one holds is only its own record: the lane, its messages, and its issues stay."""
         address = s.address
+        if address and any(o.id != s.id and o.started > s.started for o in self.bus.sessions() if o.address == address):
+            self.bus.forget({s.id}, None)
+            return
         if address:
             for issue in self.issues.find(holder=address):
                 self.issues.release(address, issue.address)

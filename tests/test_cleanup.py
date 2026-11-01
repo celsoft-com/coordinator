@@ -82,3 +82,12 @@ def test_a_pane_that_now_runs_another_claude_is_never_stopped_or_closed(system, 
     herdr.panes_now = [Pane(id=agent.pane, workspace="w1", cwd=agent.cwd, claude_session="someone-else")]
     system.cleanup.run(agent.id, ["stop", "close", "forget"], wait=True)
     assert herdr.ended == [] and herdr.closed == [] and system.bus.find(id=agent.id) is None
+
+
+def test_forgetting_an_older_session_of_a_lane_removes_only_its_record(system, agent):
+    newer = agent.model_copy(update={"id": "newer", "started": "2099-01-01T00:00:00+00:00"})
+    system.bus.add_session(newer)
+    system.messaging.send(SEAN, "message", {"to": agent.address, "text": "keep me"})
+    system.cleanup.run(agent.id, ["forget"], wait=True)
+    assert system.bus.find(id=agent.id) is None and system.bus.lane(agent.address).id == "newer"
+    assert [m.body["text"] for m in system.bus.snapshot().messages if m.to == agent.address] == ["keep me"]
