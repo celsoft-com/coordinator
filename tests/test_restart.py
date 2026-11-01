@@ -121,6 +121,9 @@ def test_the_overwatcher_restarts_in_place_once_its_turn_ends(system, monkeypatc
     assert queued["pane"] == "w1:p1" and queued["session"] == "s-overwatch"
     argv, kw = calls[0]
     assert "overwatcher_now('w1:p1', 's-overwatch')" in argv[-1] and kw["start_new_session"] and "COORD_AGENT_TOKEN" not in kw["env"]
+    # Its output goes to a log under tmp/, never DEVNULL, so a restart that dies leaves a trace.
+    assert kw["stdout"].name == str(restart.RESTART_LOG) and kw["stderr"] == restart.subprocess.STDOUT
+    assert queued["log"] == str(restart.RESTART_LOG) and "restarting the Overwatcher in w1:p1" in restart.RESTART_LOG.read_text()
     states = iter(["working", "working", "idle"])
     started = []
     monkeypatch.setattr(agents, "status", lambda pane: next(states))

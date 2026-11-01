@@ -120,6 +120,19 @@ def test_rotate_that_fails_to_brief_says_where_the_brief_is(pane, monkeypatch):
     assert effort.journal(1)[0]["event"] == "rotate-unbriefed"
 
 
+def test_rotate_whose_old_session_will_not_end_stops_and_keeps_it(pane, monkeypatch):
+    state, repo, effort = pane
+
+    def stuck(*a, **k):
+        raise agents.AgentError("the Session in w2:p3 did not exit within 60s, nor after SIGTERM")
+
+    monkeypatch.setattr(cli.ending, "end", stuck)
+    with pytest.raises(SystemExit, match=r"not rotating conv-pages: its old Session would not end .* keeps running, and its Handoff Note is .*handoffs"):
+        cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
+    assert state["live"] and state["session"] == "old" and "started" not in state
+    assert effort.journal(1)[0]["event"] == "rotate-refused" and Path(effort.journal(1)[0]["handoff"]).exists()
+
+
 def test_rotate_refuses_busy_agent_or_undescribed_unsaved_work(pane):
     state, repo, effort = pane
     state["status"] = "working"

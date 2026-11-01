@@ -305,3 +305,18 @@ def test_review_keeps_free_text_on_its_own_question():
          "answer": "Add to demo (Recommended)"},
     ]
     assert [o["label"] for o in d["options"]] == ["Submit answers", "Cancel"]
+
+
+EXIT_DIALOG = (__import__("pathlib").Path(__file__).parent / "screens" / "exit_dialog.txt").read_text()
+
+
+def test_the_exit_dialog_over_running_monitors_is_parsed_and_stop_tasks_is_one_enter():
+    # Captured from the Overwatcher's pane at 06:06 on 2026-11-01, when /exit met two running Monitors.
+    from coordinator.screen import STOP_TASKS
+    d = dialog(EXIT_DIALOG)
+    assert d["kind"] == "exit" and d["detail"] == ["monitor · Web Page server events", "monitor · Coordinator and Maintainer events"]
+    assert [o["label"] for o in d["options"]] == [STOP_TASKS, "Move to background and exit", "Stay"]
+    assert keys_to(d, d["options"][0]) == ["enter"]
+    moved = EXIT_DIALOG.replace("❯ 1. Exit", "  1. Exit").replace("  3. Stay", "❯ 3. Stay")
+    assert keys_to(dialog(moved), d["options"][0]) == ["up", "up", "enter"]
+    assert dialog(EXIT_DIALOG.replace("Enter to confirm", "")) is None

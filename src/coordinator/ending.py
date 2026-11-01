@@ -7,7 +7,7 @@ import os
 import signal
 import time
 
-from coordinator import herdr, setup
+from coordinator import herdr, screen, setup
 from coordinator.agents import AgentError
 
 EXIT_SECONDS = 60
@@ -22,7 +22,8 @@ def end(pane: str | None, agent: str | None = None, to: str | None = None, why: 
     """End the Claude Session in pane and, once it is gone, move agent (its Agent ID, when the bus knows it) to `to` with why.
 
     interrupt presses Escape first, cutting off a turn in progress (the Throttle's Hard Limit); otherwise /exit waits on
-    no turn. A Session still there after `seconds` gets SIGTERM, on pid when given, else on the pane's claude process.
+    no turn. Claude's exit Dialog about running background work (Monitors, shells) is answered "Exit and stop tasks" as
+    soon as it shows, so no end waits on it. A Session still there after `seconds` gets SIGTERM, on pid when given, else on the pane's claude process.
     Returns how it ended: "absent" (no Session was running), "exited" (/exit), or "terminated" (SIGTERM). Raises
     AgentError, recording no end, when the Session outlives SIGTERM too. A move to "stopped" or "retired" passes through
     "stopping", so while the Session leaves its pane the bus already says the system is ending it on purpose.
@@ -67,11 +68,26 @@ def _running(pane: str | None, pid: int | None) -> bool:
 
 def _wait(pane: str | None, pid: int | None, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
+    answered = False
     while time.monotonic() < deadline:
         time.sleep(0.5)
         if not _running(pane, pid):
             return True
+        if pane and not answered:
+            answered = _stop_tasks(pane)
     return not _running(pane, pid)
+
+
+def _stop_tasks(pane: str) -> bool:
+    """Answer Claude's exit Dialog with "Exit and stop tasks" when the pane shows it; True once answered."""
+    try:
+        d = screen.dialog(herdr.visible(pane))
+        if not d or d["kind"] != "exit":
+            return False
+        herdr.send_keys(pane, screen.keys_to(d, next(o for o in d["options"] if o["label"] == screen.STOP_TASKS)))
+        return True
+    except herdr.HerdrError:
+        return False
 
 
 def _claude_pid(pane: str | None) -> int | None:

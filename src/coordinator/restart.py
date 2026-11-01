@@ -22,6 +22,8 @@ RESTARTED = ("You were restarted in place, resuming this Session, so you now hav
              "Read your bus inbox with mcp__bus__inbox, then carry on from where you were.")
 # How long the Overwatcher's turn may run on after asking for its restart before the restart gives up.
 TURN_SECONDS = 600
+# The detached restart's stdout and stderr, so a restart that dies leaves a trace beyond its bus Failure.
+RESTART_LOG = bus.MAIN / "tmp" / "restart" / "overwatcher.log"
 
 
 def all_agents() -> dict[str, dict]:
@@ -175,9 +177,13 @@ def overwatcher_later() -> dict:
         raise SystemExit("the bus knows no pane and Session for the Overwatcher, so it cannot be resumed in place")
     # As the system, not the Overwatcher: its token belongs to the Session being ended.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("COORD_AGENT", "COORD_EFFORT", "COORD_PLAN"))}
-    subprocess.Popen([sys.executable, "-c", f"from coordinator import restart; restart.overwatcher_now({pane!r}, {session!r})"],
-                     cwd=bus.MAIN, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {"restart": "queued for when this turn ends", "pane": pane, "session": session}
+    RESTART_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with RESTART_LOG.open("a") as log:
+        log.write(f"--- {now()} restarting the Overwatcher in {pane}, Session {session}\n")
+        log.flush()
+        subprocess.Popen([sys.executable, "-c", f"from coordinator import restart; restart.overwatcher_now({pane!r}, {session!r})"],
+                         cwd=bus.MAIN, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+    return {"restart": "queued for when this turn ends", "pane": pane, "session": session, "log": str(RESTART_LOG)}
 
 
 def overwatcher_now(pane: str, session: str, wait: float = TURN_SECONDS, sleep=time.sleep) -> str:

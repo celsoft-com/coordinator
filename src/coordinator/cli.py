@@ -495,7 +495,11 @@ def cmd_rotate(args):
     )
     brief_path = path.with_suffix(".brief.md")
     brief_path.write_text(brief)
-    ending.end(pane)
+    try:
+        ending.end(pane)
+    except agents.AgentError as e:
+        effort.log("rotate-refused", agent=args.agent, handoff=str(path), error=str(e))
+        raise SystemExit(f"not rotating {args.agent}: its old Session would not end ({e}); it keeps running, and its Handoff Note is {path}")
     start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), launch.role_of(member), lead=member.get("lead"), cwd=cwd)
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)

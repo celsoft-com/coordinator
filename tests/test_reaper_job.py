@@ -132,3 +132,19 @@ def test_a_session_that_ignores_exit_gets_sigterm(monkeypatch):
     assert typed == [("p-api", "/exit")] and signalled == [42]
     alive["pid"] = False
     assert ending.exit_session("p-api", 42, False, 0) == "absent"
+
+
+EXIT_DIALOG = (__import__("pathlib").Path(__file__).parent / "screens" / "exit_dialog.txt").read_text()
+
+
+def test_an_exit_dialog_over_running_monitors_is_answered_at_once(monkeypatch):
+    live = {"p-api": True}
+    keys = []
+    monkeypatch.setattr(ending.herdr, "prompt", lambda pane, text: None)
+    monkeypatch.setattr(ending.herdr, "agent_by_pane", lambda pane: live[pane] or None)
+    monkeypatch.setattr(ending.herdr, "visible", lambda pane: EXIT_DIALOG if live[pane] else "")
+    monkeypatch.setattr(ending.herdr, "send_keys", lambda pane, k: keys.append(k) or live.update({pane: False}))
+    monkeypatch.setattr(ending, "signal_pid", lambda pid, sig: pytest.fail("the exit Dialog must be answered, not outwaited"))
+    monkeypatch.setattr(ending.time, "sleep", lambda s: None)
+    assert ending.exit_session("p-api", None, False, 5) == "exited"
+    assert keys == [["enter"]]

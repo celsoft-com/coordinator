@@ -5,6 +5,8 @@ OPTION = re.compile(r"^\s*(❯)?\s*(?:(\d+)\.\s+)?(\S.*?)\s*(✔)?\s*$")
 RULE = re.compile(r"^[─╌]{10,}")
 TAB = re.compile(r"([☐☒])\s+(.+?)(?=\s{2,}|$)")
 UNSAFE = ("always", "don't ask", "switch to", "and allow")
+# Claude's exit Dialog while background work (Monitors, shells) runs; ending a Session always takes this option.
+STOP_TASKS = "Exit and stop tasks"
 
 
 def strip_panel(text: str) -> str:
@@ -56,6 +58,9 @@ def plain(label: str) -> str:
 def dialog(text: str) -> dict | None:
     rows = [_unbar(r) for r in lines(text)]
     joined = "\n".join(rows)
+    if exit_rows := _exit(rows):
+        tasks = [r.strip() for r in exit_rows if not OPTION.match(r)[2] and not r.strip().startswith(("The following", "Enter to confirm"))]
+        return {"kind": "exit", "title": "Background work is running", "detail": tasks, "options": _options(exit_rows, numbered=True)}
     if "Review your answers" in joined and "Submit answers" in joined:
         start = next(i for i, r in enumerate(rows) if "Review your answers" in r)
         ask = next((i for i in range(start, len(rows)) if "Ready to submit" in rows[i]), start)
@@ -91,6 +96,16 @@ def dialog(text: str) -> dict | None:
         question = " ".join(above)
         return {"kind": "question", "question": question, "options": [o for o in opts if o["label"] != "Chat about this"], **_tabs(rows)}
     return None
+
+
+def _exit(rows: list[str]) -> list[str] | None:
+    start = next((i for i in range(len(rows) - 1, -1, -1) if rows[i].strip() == "Background work is running"), None)
+    if start is None:
+        return None
+    body = rows[start + 1:]
+    if not any(r.strip().startswith("Enter to confirm") for r in body) or not any(STOP_TASKS in r for r in body):
+        return None
+    return body
 
 
 def above_dialog(text: str) -> tuple[str, bool]:
