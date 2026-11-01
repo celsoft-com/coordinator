@@ -48,6 +48,7 @@ flowchart TB
       throttle[Throttle]
       reaper[Reaper]
       quiet[quiet meeting]
+      aqueue[Architect Queue]
     end
   end
   disk[(tmp/bus/state.json, History day files)]
@@ -63,6 +64,8 @@ flowchart TB
   waker -- mirror of pane states --> bus
   reaper -- exit idle Session, Lifecycle reaped --> herdr
   quiet -- end Architect meeting quiet 10 min, Lifecycle stopped --> herdr
+  plan -- send to Architect queues its Plan review --> bus
+  aqueue -- next Plan review, then Diagram Debt, when the Slot is free: fresh Architect with its Task --> herdr
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
   bus -- agent.start, refused at Soft Limit or server down --> herdr
   ow -- restart server on server=down --> srvpane
@@ -93,7 +96,7 @@ flowchart LR
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
-| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting |
+| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue |
 
 ## The Architect
 
@@ -120,7 +123,7 @@ Settled with Sean on 2026-11-01.
 - **A review can become a meeting.** Mid-review, the Architect asks for a meeting through a bus MCP tool naming the architecture issue; the system types `/remote-control architect` into its pane (Session control, the existing path) and posts the issue as a Decision with a push to Sean. Same Session and Slot, so still one Architect. If Sean does not join within the quiet time, the review finishes or ends and the Decision stays open.
 - **Ending uses the shared op.** The Architect's end-yourself tool uses the one way to end a Session, which landed with the Reaper job. The quiet timeout is a registered server job.
 - **Order.** One fresh Architect (Slot of one) first, then ending itself and the work queue, then the quiet timeout and the meeting button.
-- **Built so far.** One fresh Architect, a Slot of one never resumed, and ending itself through `architect_end`, refused while DESIGN.md has unsaved edits (2026-11-01). The quiet timeout is built as the `quiet-meeting` server job: an Architect idle at its prompt and silent 10 minutes is ended the same way, never with unsaved DESIGN.md edits and never during a Plan review (2026-11-01). The work queue, the meeting button, and reviews that become meetings are not built yet.
+- **Built so far.** One fresh Architect, a Slot of one never resumed, and ending itself through `architect_end`, refused while DESIGN.md has unsaved edits (2026-11-01). The quiet timeout is built as the `quiet-meeting` server job: an Architect idle at its prompt and silent 10 minutes is ended the same way, never with unsaved DESIGN.md edits and never during a Plan review (2026-11-01). The work queue is built as the Architect Queue (2026-11-01): a Planner's send to the Architect queues one review of its Plan, open Diagram Debt is one item built when asked, and the `architect` server job starts one fresh Architect with that item as its Task, Plan reviews oldest first, only when the Slot is free and nothing is paused; the Architect ends itself with `architect_end` once its item is done, and a debt run that leaves its debt open is raised to the Overwatcher once. A fresh start closes the last Architect's pane, so one pane is left. The meeting button and reviews that become meetings are not built yet.
 - **Nothing is lost by ending.** The Design Document is the Architect's only memory, so every Session starts from it and nothing rides on keeping one alive. What a meeting settles is written into it before the meeting ends.
 
 ## Server jobs (Maintenance Effort server-jobs)
