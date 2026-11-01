@@ -38,6 +38,9 @@ def identify(state: dict, token: str | None, session: str | None) -> dict | None
         return None
     if session and session in replaced(found):
         raise Refused(f"Session {session} was replaced as {found['id']} and may not act for it again; stop now")
+    # Any call from the agent is a sign of life (liveness.py); a server keeps it in memory until its next save.
+    from coordinator import liveness
+    liveness.seen(found)
     return {"id": found["id"], "role": found["role"], "effort": found.get("effort", ""), **({"session": session} if session else {})}
 
 

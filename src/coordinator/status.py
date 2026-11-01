@@ -79,6 +79,9 @@ def refresh(cwd: str | None, session: str | None, at: float | None = None, herdr
     if not stopped and cache.get("stopped_at"):
         cache = {**cache, "stopped_at": None}
         save(session, cache)
+    if not unchanged:
+        # A transcript that changed is a sign of life for its agent (liveness.py).
+        bus.call("agent.seen", session=session)
     if not stopping and (unchanged or at - cache.get("checked", 0) < DEBOUNCE_SECONDS):
         return False
     text = recent(path)

@@ -124,7 +124,7 @@ def doing(session: str | None, member: dict) -> str:
     return f"{text} (as of {activity.stamp(seen['stopped_at'])})" if seen.get("stopped_at") and text else text
 
 
-def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
+def _agent(name: str, member: dict, live: dict, sample: dict, record: dict | None = None) -> dict:
     pane = member.get("pane_id")
     agent = live.get(pane)
     session = ((agent or {}).get("agent_session") or {}).get("value") or member.get("session")
@@ -135,6 +135,7 @@ def _agent(name: str, member: dict, live: dict, sample: dict) -> dict:
         "doing": doing(session, member), "reported": member.get("reported"), **launch.state(session),
         **({"memory": f"{used['rss_mb'] / 1024:.1f} GB" if used["rss_mb"] >= 1024 else f"{used['rss_mb']:.0f} MB"} if used else {}),
         **({"age": a} if (a := agents_mod.age_since(agents_mod.session_started(cwd, session))) else {}),
+        **({"silent": record["silent"]} if (record or {}).get("silent") else {}),
     }
 
 
@@ -151,6 +152,7 @@ def overview() -> list[dict]:
     spaces = seen["spaces"]
     latest = throttle.latest() or {}
     sample = {a["pane"]: a for a in latest.get("agents", []) if a.get("pane")}
+    records = bus.read(["agents"], {})
     found = []
     # The Harness page is permanent: it is there before any Harness Agent has run.
     for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all()), ("harness", ["harness"])):
@@ -160,7 +162,7 @@ def overview() -> list[dict]:
             maintainer = Effort.overwatch().roster.get("maintainer", {})
             # A Maintenance Effort shows its own Maintenance Agents, and the shared Maintainer only while its label names this one.
             roster = effort.roster if kind != "maintenance" else {**({"maintainer": maintainer} if slug == current_work(maintainer) else {}), **effort.roster}
-            members = [_agent(name, {**m, "space": spaces.get(m.get("pane_id"), ""), "said": said.get(name, "")}, live, sample) for name, m in roster.items() if m]
+            members = [_agent(name, {**m, "space": spaces.get(m.get("pane_id"), ""), "said": said.get(name, "")}, live, sample, records.get(name)) for name, m in roster.items() if m]
             # The Harness page has no lead of its own: its chip is the running Harness Agent's Herdr state.
             lead_pane = (effort.settings.get("coordinator_pane") if kind == "effort" else maintainer.get("pane_id") if kind == "maintenance"
                          else next((m.get("pane_id") for m in roster.values() if m.get("pane_id") in live), None))
@@ -501,7 +503,8 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     agents = "".join(
         f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"], a.get("reported"))}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
         f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div>'
-        f'<div class="dim"><a href="/receipts/{quote(a["name"])}">Message receipts</a></div></div>'
+        + (f'<div class="dim" style="color:var(--warn)">Silent since {escape(activity.stamp(a["silent"]))}: no bus call or transcript change</div>' if a.get("silent") else "")
+        + f'<div class="dim"><a href="/receipts/{quote(a["name"])}">Message receipts</a></div></div>'
         for a in e["agents"]
     )
     acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · {lead_name(e)} acting</div>' for pid, text in decisions.answered(e["pending"]).items())
