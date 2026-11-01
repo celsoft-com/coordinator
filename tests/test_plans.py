@@ -91,6 +91,8 @@ def test_new_opens_a_planner_tab_with_its_remote_control_name_and_brief(world, c
     assert result["remote_control"] == "planner-reaper" and plans.session("reaper")["session_id"] == "s-plan"
     brief = world["prompts"][0][1]
     assert "Planning Agent" in brief and "No em or en dashes" in brief and "Reap idle sessions after an hour." in brief
+    # Failure f3: a Planner still starting was raised as exited; it is set up before it launches, and starting never counts as exited.
+    assert bus.call("failures") == [] and bus.call("agent.get", id="planner-reaper")["lifecycle"] == "running"
 
 
 def test_questions_answers_and_lessons_go_both_ways(world, capsys):

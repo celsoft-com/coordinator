@@ -44,10 +44,11 @@ def cmd_launch(args):
     name = agent_name("coord", effort.slug)
     if live := live_coordinator(effort):
         return out(f"{name} already running in {live['pane_id']}")
-    if "HERDR_WORKSPACE_ID" not in os.environ:
+    workspace = getattr(args, "workspace", None) or os.environ.get("HERDR_WORKSPACE_ID")
+    if not workspace:
         raise SystemExit("launch from a Session running inside Herdr")
     env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
-    tab_id, pane_id = setup.tab(name, "coordinator", effort.slug, "overwatch", f"coord:{effort.slug}", env, os.environ["HERDR_WORKSPACE_ID"])
+    tab_id, pane_id = setup.tab(name, "coordinator", effort.slug, "overwatch", f"coord:{effort.slug}", env, workspace)
     me = identity.launch(name, "coordinator", effort.slug, "overwatch", cwd=str(ROOT))
     session = effort.settings.get("session_id")
     claude_args = [*launch.claude_args("coordinator", effort.slug, resume=session), "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent),
@@ -94,21 +95,23 @@ def planner_live(slug: str) -> dict | None:
     return herdr.agent_by_pane(pane) if pane else None
 
 
-def start_planner(slug: str, resume: str | None = None) -> str:
+def start_planner(slug: str, resume: str | None = None, workspace: str | None = None) -> str:
     name, saved = plans.name(slug), plans.session(slug)
-    me = identity.launch(name, "planner", f"plan:{slug}", "overwatch", cwd=str(ROOT))
-    args = [*launch.claude_args("planner", slug, resume=resume), "--permission-mode", "auto", "--settings", str(identity.settings(name, me)), *me["args"]]
     pane = saved.get("pane_id")
     try:
         reuse = pane and not herdr.agent_by_pane(pane) and herdr.call("pane", "get", pane)
     except herdr.HerdrError:
         reuse = False
     if not reuse:
-        if "HERDR_WORKSPACE_ID" not in os.environ:
+        workspace = workspace or os.environ.get("HERDR_WORKSPACE_ID")
+        if not workspace:
             raise SystemExit("run from the Overwatcher's Session inside Herdr")
+        # The tab is set up before the launch, so the exit check never sees this Planner starting in its old, empty pane.
         # The tab's env reaches every claude started in it, so a resume in the same pane keeps COORD_PLAN.
-        tab_id, pane = setup.tab(name, "planner", f"plan:{slug}", "overwatch", f"plan:{slug}", {"COORD_PLAN": slug}, os.environ["HERDR_WORKSPACE_ID"])
+        tab_id, pane = setup.tab(name, "planner", f"plan:{slug}", "overwatch", f"plan:{slug}", {"COORD_PLAN": slug}, workspace)
         plans.update_session(slug, tab_id=tab_id)
+    me = identity.launch(name, "planner", f"plan:{slug}", "overwatch", cwd=str(ROOT))
+    args = [*launch.claude_args("planner", slug, resume=resume), "--permission-mode", "auto", "--settings", str(identity.settings(name, me)), *me["args"]]
     herdr.start_agent(name, pane, "claude", args)
     session = ((herdr.agent_by_pane(pane) or {}).get("agent_session") or {}).get("value") or resume
     plans.update_session(slug, pane_id=pane, session_id=session, name=name)

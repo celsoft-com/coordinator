@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from coordinator import bus, herdr, identity, setup
@@ -64,3 +66,15 @@ def test_an_agent_whose_pane_lost_its_agent_is_settled_as_exited_before_a_new_st
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
     setup.settle_gone("maintainer")
     assert bus.call("agent.get", id="maintainer")["lifecycle"] == "exited"
+
+
+def test_an_agent_still_starting_never_counts_as_exited_and_one_that_never_came_up_fails(monkeypatch):
+    identity.launch("planner-x", "planner", "plan:x", "overwatch", pane="w3:p2")
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
+    setup.settle_gone("planner-x")
+    assert bus.call("agent.get", id="planner-x")["lifecycle"] == "starting" and bus.call("failures") == []
+    later = time.time() + setup.START_SECONDS + 1
+    monkeypatch.setattr(setup.time, "time", lambda: later)
+    setup.settle_gone("planner-x")
+    assert bus.call("agent.get", id="planner-x")["lifecycle"] == "failed"
+    assert [f["kind"] for f in bus.call("failures")] == ["start"]
