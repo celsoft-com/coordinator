@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Work Queue item whose worker ended without a land stayed running
+
+- **What broke:** k2 (flaky-state-test) found nothing to fix; the Maintainer retired its worker with `mcp__bus__retire`, and k2 still read `running`, with no tool to close it.
+- **Impact:** the Maintainer's queue and its Maintenance page showed work running that had ended.
+- **Root cause:** a missing tool: the Work Queue only left `running` by a Landing (`work.landed`) or a Hold, and retire never looked at the queue.
+- **Fix:** a `closed` state with why (`work.close`, MCP `work_close`, `coord work close`), for the item's lead or the Overwatcher; `retire` refuses a worker still running an item unless given `why`, and closes the item with it; a `work start` whose spawn fails leaves the item queued with a `start failed:` note. Commit `9bdfe57`.
+- **Lasting change:** CLAUDE.md (Work Queue, Repair tools), GLOSSARY.md (Work Queue); tests `test_an_item_that_ends_without_a_land_is_closed_with_why`, `test_a_failed_work_start_leaves_the_item_queued_with_why` (tests/test_workqueue.py), `test_retiring_a_worker_still_running_a_work_item_needs_why_and_closes_the_item` (tests/test_repair.py).
+
 ## 2026-11-01: a start right after a web restart failed with no reason shown and left its agent stuck starting
 
 - **What broke:** at 07:19 the Maintainer's `coord work start k5`, run just after a planned `web restart`, failed with only `[coord] ERROR task failed` once setup had made the worktree and pane (w44:p1); agent `bus-repair-land-async` stayed `starting` with its pane at a shell, Work Queue item k5 stayed `queued`, and a second start was refused as "already starting".

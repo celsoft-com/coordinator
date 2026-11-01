@@ -259,8 +259,8 @@ _Code_: `inbox` in the bus; `routing.py`; MCP `inbox`, `send`, `talks_to`, the o
 _Avoid_: mailbox, queue
 
 **Work Queue**:
-A lead's pieces of work waiting on the bus, each word for word as routed, in priority order (bus, then the Web Page, then the rest), and each queued, held with a reason, running with its worker, or landed; a fresh Session and the Web Page read it there.
-_Code_: `work` in the bus, id `k<N>`; `workqueue.py`; `coord work add|list|move|hold|start|note`; MCP `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_note`
+A lead's pieces of work waiting on the bus, each word for word as routed, in priority order (bus, then the Web Page, then the rest), and each queued, held with a reason, running with its worker, landed, or closed with why when it ends without a land; a fresh Session and the Web Page read it there.
+_Code_: `work` in the bus, id `k<N>`; `workqueue.py`; `coord work add|list|move|hold|start|close|note`; MCP `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`
 _Avoid_: backlog, todo list
 
 **Wake-Up**:
