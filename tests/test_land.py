@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from coordinator import agents, cli, committer, ending, herdr, identity, plans, readiness, system
+from coordinator import agents, cli, committer, ending, herdr, identity, landings, plans, readiness, system
 from coordinator.effort import Effort
 from conftest import approve, inbox
 
@@ -30,7 +30,7 @@ def live(tmp_path, monkeypatch):
     (wt / "CLAUDE.md").write_text("new rule")
     git(wt, "add", "CLAUDE.md")
     git(wt, "commit", "-q", "-m", "docs: a rule\n\nPlan demo, piece p1")
-    for module in (system, cli, committer):
+    for module in (system, cli, committer, landings):
         monkeypatch.setattr(module, "ROOT", main)
     monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
     plans.create("demo", "t")
@@ -67,13 +67,21 @@ def live(tmp_path, monkeypatch):
     return {"main": main, "origin": origin, "wt": wt, "work": work, "mise": mise, "panes": panes, "base": git(main, "rev-parse", "HEAD"), "closed": closed}
 
 
-def land(live, capsys, since=None, head=None):
+def land(live, capsys, head=None):
     # The Maintainer approves the branch head as it stands unless a test names another, or approved it already.
     if not readiness.approval("demo-p1"):
         approve("demo-p1", live["wt"], head)
     capsys.readouterr()
-    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=since, head=None))
+    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", head=None))
     return json.loads(capsys.readouterr().out)
+
+
+def land_now(live):
+    """The worker's Landing through landings.land itself, approved at its head unless already approved; its result."""
+    if not readiness.approval("demo-p1"):
+        approve("demo-p1", live["wt"])
+    approval = readiness.approval("demo-p1")
+    return landings.land("demo-p1", live["work"], live["work"].roster["demo-p1"], approval["head"], approval["commits"])
 
 
 def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
@@ -91,13 +99,124 @@ def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
     assert "demo-p1" not in work.roster and not live["panes"]
 
 
-def test_land_finishes_one_that_crashed_after_its_fast_forward(live, capsys):
-    approve("demo-p1", live["wt"])
-    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
-    result = land(live, capsys, since=live["base"])
-    assert ["run", "test"] not in live["mise"]
+class Crash(BaseException):
+    """The committer's process dying mid-phase."""
+
+
+@pytest.mark.parametrize("phase", ["installed", "pushed", "told", "retired"])
+def test_a_landing_whose_process_died_past_its_fast_forward_is_finished_by_the_next_server_from_its_phase(live, capsys, monkeypatch, phase):
+    from coordinator import bus, landings, runs
+    real, calls = landings.PHASE[phase], []
+
+    def crash(record, root):
+        raise Crash()
+
+    def lost(kind, **args):
+        # The committer's process dies in phase, the server with it, and the CLI's reply is lost; a new server starts.
+        monkeypatch.setitem(landings.PHASE, phase, crash)
+        with pytest.raises(Crash):
+            committer.in_process(live["main"], kind, args)
+        monkeypatch.setitem(landings.PHASE, phase, real)
+        monkeypatch.setattr(runs, "_alive", lambda pid: False)
+        landings.restarted()
+        raise bus.Unanswered("the server stopped")
+
+    monkeypatch.setattr(landings, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(committer, "change", lost)
+    result = land(live, capsys)
+    record = bus.call("landing.get", id=result["landing"])
+    assert record["phase"] == "retired" and record["result"] == result
+    assert git(live["main"], "log", "-1", "--format=%s") == "docs: a rule" and ["run", "test"] in live["mise"]
     assert result["commits"][0].endswith("docs: a rule") and "coord-x" in result["told"]
-    assert any(e.get("piece") == "p1" for e in live["work"].journal(10)) and result["retired"]["branch"] == "deleted"
+    # Told once, logged once, retired once, however far the dead process got.
+    assert sum("CLAUDE.md" in m for m in inbox("coord-x")) == 1
+    assert [e.get("piece") for e in live["work"].journal(30) if e["event"] == "landed" and e.get("piece")] == ["p1"]
+    assert sum(e["event"] == "landed" and bool(e.get("agent")) for e in live["work"].journal(30)) == 1
+    assert result["retired"]["branch"] == "deleted" and "demo-p1" not in live["work"].roster
+
+
+@pytest.mark.parametrize("phase", ["checked", "rebased", "tested"])
+def test_a_landing_whose_process_died_before_its_fast_forward_is_refused_as_system_with_main_untouched(live, capsys, monkeypatch, phase):
+    from coordinator import bus, landings, runs
+    real_change, real = committer.change, landings.PHASE[phase]
+
+    def crash(record, root):
+        raise Crash()
+
+    def lost(kind, **args):
+        monkeypatch.setitem(landings.PHASE, phase, crash)
+        with pytest.raises(Crash):
+            committer.in_process(live["main"], kind, args)
+        monkeypatch.setitem(landings.PHASE, phase, real)
+        monkeypatch.setattr(runs, "_alive", lambda pid: False)
+        landings.restarted()
+        raise bus.Unanswered("the server stopped")
+
+    monkeypatch.setattr(landings, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(committer, "change", lost)
+    with pytest.raises(system.LandError, match=r"^\[system\] its process ended before it fast-forwarded main") as e:
+        land(live, capsys)
+    assert e.value.kind == "system" and git(live["main"], "log", "-1", "--format=%s") == "base"
+    # Not the worker's fault, so its mark and approval stand for the retry, which lands.
+    assert readiness.approval("demo-p1")
+    monkeypatch.setattr(committer, "change", real_change)
+    assert land(live, capsys)["landed"] == "maint/demo-p1"
+
+
+def test_a_landing_that_fast_forwarded_but_died_before_recording_it_is_finished_not_refused(live, capsys, monkeypatch):
+    from coordinator import bus, landings, runs
+    real = landings.PHASE["fast-forwarded"]
+
+    def crash(record, root):
+        real(record, root)
+        raise Crash()
+
+    def lost(kind, **args):
+        monkeypatch.setitem(landings.PHASE, "fast-forwarded", crash)
+        with pytest.raises(Crash):
+            committer.in_process(live["main"], kind, args)
+        monkeypatch.setitem(landings.PHASE, "fast-forwarded", real)
+        monkeypatch.setattr(runs, "_alive", lambda pid: False)
+        landings.restarted()
+        raise bus.Unanswered("the server stopped")
+
+    monkeypatch.setattr(landings, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(committer, "change", lost)
+    result = land(live, capsys)
+    assert result["commits"][0].endswith("docs: a rule") and result["pushed"]
+
+
+def test_a_landing_whose_process_still_runs_at_server_start_is_left_to_it(live, monkeypatch):
+    from coordinator import bus, landings, runs
+    approve("demo-p1", live["wt"])
+    record = bus.call("landing.open", worker="demo-p1", effort="maintenance:demo", key=live["work"].key,
+                      member=live["work"].roster["demo-p1"], head=readiness.approval("demo-p1")["head"], commits=[])
+    bus.call("landing.start", id=record["id"], pid=4242)
+    alive = {"yes": True}
+    monkeypatch.setattr(runs, "_alive", lambda pid: alive["yes"])
+    monkeypatch.setattr(landings, "POLL_SECONDS", 0.01)
+    landings.restarted()
+    import time
+    time.sleep(0.1)
+    assert not bus.call("landing.get", id=record["id"]).get("ended")
+    alive["yes"] = False
+    deadline = time.monotonic() + 5
+    while not bus.call("landing.get", id=record["id"]).get("ended") and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert bus.call("landing.get", id=record["id"])["kind"] == "system"
+
+
+def test_a_worker_is_never_landed_twice_at_once(live):
+    from coordinator import bus
+    args = dict(worker="demo-p1", effort="maintenance:demo", key=live["work"].key, member={}, head="h", commits=[])
+    first = bus.call("landing.open", **args)
+    with pytest.raises(bus.Refused, match=f"demo-p1 is already landing as {first['id']}"):
+        bus.call("landing.open", **args)
+    with pytest.raises(bus.Refused, match="checked is not its next phase|rebased is not its next phase"):
+        bus.call("landing.phase", id=first["id"], phase="rebased", data={})
+    bus.call("landing.end", id=first["id"], refused="r", kind="system")
+    with pytest.raises(bus.Refused, match="already ended"):
+        bus.call("landing.phase", id=first["id"], phase="checked", data={})
 
 
 def test_land_closes_a_worker_whose_branch_is_already_on_main(live, capsys):
@@ -110,19 +229,13 @@ def test_land_closes_a_worker_whose_branch_is_already_on_main(live, capsys):
     assert result["retired"]["branch"] == "deleted" and "demo-p1" not in live["work"].roster
 
 
-def test_land_refuses_a_since_that_is_not_on_main(live):
-    with pytest.raises(system.LandError, match="is not on main"):
-        system.land(str(live["wt"]), git(live["wt"], "rev-parse", "HEAD"))
-
-
 def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
     from coordinator import bus, setup
     approve("demo-p1", live["wt"])
-    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
     live["work"].discharge("demo-p1")
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1")
     setup.end("demo-p1", "released", "released from the Roster")
-    result = land(live, capsys, since=live["base"])
+    result = land(live, capsys)
     # With no Herdr workspace on record, git removes the worktree and the pane, back at its shell, is closed.
     assert result["retired"] == {"exited": True, "worktree": "removed", "pane": "closed", "branch": "deleted"} and not live["wt"].exists()
     assert bus.call("agent.get", id="demo-p1")["lifecycle"] == "retired" and live["closed"] == ["w9:p1"]
@@ -131,7 +244,7 @@ def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
 
 def test_land_refuses_an_agent_neither_on_the_roster_nor_on_the_bus_there(live, capsys):
     with pytest.raises(SystemExit, match="not on maintenance:demo's Roster"):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="nobody", since=None, head="abc"))
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="nobody", head="abc"))
 
 
 def design_commit(main, text):
@@ -194,12 +307,12 @@ def test_land_that_needs_no_rebase_says_so(live, capsys):
 def test_land_of_a_branch_already_on_main_says_it_needed_no_rebase(live, capsys):
     head = approve("demo-p1", live["wt"])["head"]
     git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
-    assert land(live, capsys, since=live["base"])["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on main", "approved": head,
+    assert land(live, capsys)["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on main", "approved": head,
                                                                 "landed_head": head, "onto": head,
                                                                 "commits": [{"old": head, "new": head, "subject": "docs: a rule"}]}
 
 
-def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_worktree_clean(live):
+def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_worktree_clean(live, capsys):
     git(live["main"], "config", "user.email", "a@b")
     git(live["main"], "config", "user.name", "a")
     (live["wt"] / "DESIGN.md").write_text("worker's version")
@@ -208,7 +321,7 @@ def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_wo
     head = git(live["wt"], "rev-parse", "HEAD")
     design_commit(live["main"], "the Architect's version")
     with pytest.raises(system.LandError, match="conflicts in DESIGN.md"):
-        system.land(str(live["wt"]))
+        land(live, capsys)
     assert git(live["wt"], "status", "--porcelain") == "" and git(live["wt"], "rev-parse", "HEAD") == head
     assert ["run", "test"] not in live["mise"]
 
@@ -237,12 +350,12 @@ def test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_
         pass
 
 
-def test_land_waits_for_a_save_holding_main_then_refuses_naming_it(live, monkeypatch):
+def test_land_waits_for_a_save_holding_main_then_refuses_naming_it(live, capsys, monkeypatch):
     from coordinator import mainlock
     monkeypatch.setitem(committer.CHANGES, "land", (*committer.CHANGES["land"][:1], 0, committer.CHANGES["land"][2]))
     with mainlock.hold(live["main"], "an architect save", 0):
         with pytest.raises(system.LandError, match=r"^\[busy\] main is held by an architect save since .*land again once it is done") as e:
-            system.land(str(live["wt"]))
+            land(live, capsys)
     assert e.value.kind == "busy"
     assert ["run", "test"] not in live["mise"]
 
@@ -297,7 +410,7 @@ def identity_record():
 
 def test_land_is_refused_without_an_approval_and_a_head_given_must_be_the_approved_one(live, capsys):
     def land_with(head):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=head))
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", head=head))
 
     with pytest.raises(system.LandError, match=r"^\[system\] demo-p1 has no approval on the bus; its lead approves it with ready_approve"):
         land_with(None)

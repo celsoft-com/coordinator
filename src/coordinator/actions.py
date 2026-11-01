@@ -158,8 +158,7 @@ ACTIONS: dict[str, Action] = {
     "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it. "
                    "Answers at once with its run id r<N>; the result (done with what landed, or refused with why) comes to your inbox as a run message and to the Effort's Journal.", (
         AGENT, P("head", "optional: land takes the head and commits the worker's lead approved with ready_approve, refused without an approval; "
-                 "a head given here must equal the approved one", flag="--head"),
-        P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
+                 "a head given here must equal the approved one", flag="--head")), "effort"),
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
     "architect_start": Action(("architect", "start"), ("overwatch",), "Queue a Task for the Architect on the Architect Queue; a fresh Architect runs it without Remote Control. "
@@ -317,7 +316,7 @@ def run(name: str, caller: dict | None, /, **arguments):
     record = bus.call("agent.get", id=caller["id"]) or {"id": caller["id"]}
     words, extra = command(name, caller, arguments, lambda agent_id: bus.call("agent.get", id=agent_id) if agent_id else None)
     try:
-        done = execute(words, environment(record, caller["token"], {**extra, **runs.env()}), UNTIMED.get(name, TIMEOUT))
+        done = execute(words, environment(record, caller["token"], extra), UNTIMED.get(name, TIMEOUT))
     except subprocess.TimeoutExpired:
         # Killed mid-run, it may already have changed the bus or the machine: running it again blindly could do it twice.
         raise Refused(f"{name} for {caller['id']} took over {TIMEOUT} seconds and was killed; it may have partly run, "

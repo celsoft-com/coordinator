@@ -5,7 +5,7 @@ import threading
 import uuid
 from http.server import ThreadingHTTPServer
 
-from coordinator import actions, architect, bus, handoff, registry, repair, runs, serving, toolargs
+from coordinator import actions, architect, bus, handoff, landings, registry, repair, runs, serving, toolargs
 from coordinator import server as server_status
 
 MAX_BODY = 1 << 20
@@ -344,6 +344,8 @@ def start(port: int = bus.PORT) -> BusServer:
     bus.call("wake.restarted")
     # A long tool call cut off by the restart never answers, so its caller is told now (runs.py).
     runs.restarted()
+    # A Landing a stopped server left unfinished is finished past its fast-forward, else refused with main untouched (landings.py).
+    landings.restarted()
     threading.Thread(target=wake.loop, daemon=True).start()
     # Server jobs run beside the waker, each in its own thread, never inside its loop.
     jobs.start()

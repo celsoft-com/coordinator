@@ -2,7 +2,7 @@ import argparse
 
 import pytest
 
-from conftest import inbox
+from conftest import approve, inbox
 from coordinator import bus, cli, identity, readiness, repair, system
 from test_core import dirs  # noqa: F401
 from test_land import git, live  # noqa: F401
@@ -82,7 +82,7 @@ def test_a_refused_land_clears_the_mark_and_tells_the_worker_why(live, capsys): 
     git(live["wt"], "add", "late.txt")
     git(live["wt"], "commit", "-q", "-m", "late")
     with pytest.raises(system.LandError, match=r"^\[worker\] .*1 commit\(s\) past the approved head"):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=None))
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", head=None))
     assert "ready" not in bus.call("agent.get", id="demo-p1") and readiness.approval("demo-p1") is None
     assert any("the land was refused" in m for m in inbox("demo-p1"))
 
@@ -92,7 +92,7 @@ def test_only_a_refusal_of_the_workers_own_branch_lifts_the_mark(live, capsys, m
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
     head = repair.ready_check(WORKER)["head"]
     repair.ready_approve(MAINTAINER, "demo-p1", head)
-    land = argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=head)
+    land = argparse.Namespace(effort="maintenance:demo", agent="demo-p1", head=head)
     monkeypatch.setitem(committer.CHANGES, "land", (committer.CHANGES["land"][0], 0, committer.CHANGES["land"][2]))
     with mainlock.hold(live["main"], "an architect save", 0):
         with pytest.raises(system.LandError, match=r"^\[busy\] main is held by an architect save") as busy:
@@ -103,21 +103,31 @@ def test_only_a_refusal_of_the_workers_own_branch_lifts_the_mark(live, capsys, m
     git(live["main"], "checkout", "a.txt")
 
     def lost(*a, **k):
+        # The reply is lost and the server with it, before the committer ran: the next server refuses the Landing as system.
+        from coordinator import landings, runs
+        monkeypatch.setattr(runs, "_alive", lambda pid: False)
+        landings.restarted()
         raise bus.Unanswered("timed out")
 
+    from coordinator import landings
+    monkeypatch.setattr(landings, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(committer, "change", lost)
-    with pytest.raises(system.LandError, match=r"^\[unknown\] the Landing's reply was lost") as unknown:
+    with pytest.raises(system.LandError, match=r"^\[system\] its process ended before it fast-forwarded main") as lost_reply:
         cli.cmd_land(land)
-    assert (busy.value.kind, dirty.value.kind, unknown.value.kind) == ("busy", "system", "unknown")
+    assert (busy.value.kind, dirty.value.kind, lost_reply.value.kind) == ("busy", "system", "system")
     assert bus.call("agent.get", id="demo-p1")["ready"]["head"] == head and readiness.approval("demo-p1")["head"] == head
     assert not any("the land was refused" in m for m in inbox("demo-p1"))
 
 
 def test_a_refused_land_keeps_its_kind_through_the_committers_process(live):  # noqa: F811
     from coordinator import committer
+    approve("demo-p1", live["wt"])
+    record = bus.call("landing.open", worker="demo-p1", effort="maintenance:demo", key=live["work"].key, member=live["work"].roster["demo-p1"],
+                      head=readiness.approval("demo-p1")["head"], commits=[])
     (live["main"] / "a.txt").write_text("dirty")
     with pytest.raises(bus.Refused, match=r"^\[system\] live checkout") as e:
-        committer.in_child(live["main"], "land", {"worktree": str(live["wt"])}, None)
+        committer.in_child(live["main"], "land", {"landing": record["id"]})
+    assert bus.call("landing.get", id=record["id"])["kind"] == "system"
     assert system.LandError.of(str(e.value)).kind == "system"
     assert system.LandError.of("the committer's land exited 1").kind == "system"
 

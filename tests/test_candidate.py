@@ -66,6 +66,6 @@ def test_ready_check_and_land_both_judge_a_harness_agent_by_its_role(live, capsy
     from conftest import approve
     head = approve("demo-p1", live["wt"])["head"]
     with pytest.raises(system.LandError, match=r"^\[worker\] .*changed paths a Harness Agent may not: src/coordinator/cli.py"):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=head))
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", head=head))
     assert git(live["main"], "rev-parse", "HEAD") == live["base"]
     assert not bus.call("agent.get", id="demo-p1").get("ready")

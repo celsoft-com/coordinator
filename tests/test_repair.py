@@ -9,7 +9,7 @@ from conftest import inbox, register
 from coordinator import agents, bus, busserver, cli, herdr, identity, repair, restart, setup, system
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
-from test_land import git, live  # noqa: F401
+from test_land import git, land_now, live  # noqa: F401
 
 OVERWATCH = {"id": "overwatch", "role": "overwatch", "effort": ""}
 MAINTAINER = {"id": "maintainer", "role": "maintainer", "effort": ""}
@@ -189,7 +189,7 @@ def test_ready_check_and_land_say_a_worktree_is_mid_rebase(live):  # noqa: F811
     git(live["main"], "commit", "-q", "-m", "a clashing rule")
     with pytest.raises(subprocess.CalledProcessError):
         git(live["wt"], "rebase", "-q", "main")
-    for check in (lambda: repair.ready_check(WORKER), lambda: system.land(str(live["wt"]))):
+    for check in (lambda: repair.ready_check(WORKER), lambda: land_now(live)):
         with pytest.raises((bus.Refused, system.LandError)) as refused:
             check()
         why = str(refused.value)

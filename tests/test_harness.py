@@ -118,9 +118,8 @@ def test_an_audit_reuses_the_audit_checks_and_its_findings_are_kept_on_close(mac
 
 def test_landing_a_harness_agent_retires_it(mac, monkeypatch, capsys):  # noqa: F811
     cli.cmd_harness_start(argparse.Namespace(slug="x", task=["t"]))
-    from conftest import approved_as
-    approved_as(monkeypatch)
-    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None, role=None, commits=None: {"changed": [], "commits": []})
+    from conftest import landed_as
+    landed_as(monkeypatch)
     monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
     cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x", head="abc"))

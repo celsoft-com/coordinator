@@ -34,17 +34,17 @@ def main(tmp_path, monkeypatch):
 
 def test_a_change_runs_in_a_process_of_its_own_holding_main(main, tmp_path, monkeypatch):
     (main / "DESIGN.md").write_text("# Design\n\nSaved by the child.\n")
-    saved = committer.in_child(main, "design-save", {"message": "from the child"}, None)
+    saved = committer.in_child(main, "design-save", {"message": "from the child"})
     assert git(main, "log", "-1", "--format=%s") == "docs(design): from the child" and saved["commit"] == git(main, "rev-parse", "--short", "HEAD")
     (main / "DESIGN.md").write_text("# Design\n\nHalf a thought.\n")
-    kept = committer.in_child(main, "set-aside", {"into": str(tmp_path / "kept")}, None)
+    kept = committer.in_child(main, "set-aside", {"into": str(tmp_path / "kept")})
     assert (main / "DESIGN.md").read_text() == "# Design\n\nSaved by the child.\n" and "+Half a thought." in Path(kept).read_text()
     # A change already holding main makes the next wait its kind's wait, then refused naming it.
     monkeypatch.setitem(committer.CHANGES, "set-aside", (committer.CHANGES["set-aside"][0], 0, committer.CHANGES["set-aside"][2]))
     with mainlock.hold(main, "the Landing of maint/x", 0):
         (main / "DESIGN.md").write_text("edit")
         with pytest.raises(bus.Refused, match="main is held by the Landing of maint/x since .*nothing was set aside"):
-            committer.in_child(main, "set-aside", {"into": str(tmp_path / "kept")}, None)
+            committer.in_child(main, "set-aside", {"into": str(tmp_path / "kept")})
 
 
 def test_only_the_servers_op_runs_a_change(main):

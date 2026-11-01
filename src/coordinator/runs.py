@@ -8,13 +8,13 @@ the caller as a `run` message in its Inbox and, for an Effort's tool, in that Ef
 KEYS) while one runs is refused naming it, so a land is never started twice.
 
 A detached run is never silent: still going after STILL_SECONDS, and every STILL_EVERY after, it tells its caller how
-long it has run and its last step, which the command itself reports with `step` (a land: waiting on the main lock,
-rebasing, testing, installing, pushing). Past HARD_SECONDS it is marked overdue and raised as a Failure to its caller
+long it has run and its step, which comes from the work's own record (DOING: a land's is its Landing's phase, landings.py),
+never a second record of progress. Past HARD_SECONDS it is marked overdue and raised as a Failure to its caller
 naming that step, but never killed: a land stopped midway could leave main half landed, so its result still comes if it
 finishes, and the same call stays refused while it runs.
 
 A run's command outlives the server that started it (FAILURES.md, 2026-11-01, r28): `process` starts it in a session of
-its own with its output and exit code in files beside its steps, and its pid on the run. A server that starts while a run
+its own with its output and exit code in files, and its pid on the run. A server that starts while a run
 is still marked running keeps it when its process lives or its result is already written, and gives the result when it
 comes; only a run whose process is gone with no result is lost. A run ends once: whichever server answers first gives
 the result, and any later answer is dropped.
@@ -45,15 +45,16 @@ RESULT_CHARS = 1500
 STILL_SECONDS = 120
 STILL_EVERY = 300
 HARD_SECONDS = 1200
-# Where a run's command writes its steps; its path reaches the command's process as STEP_ENV.
+# Where a run's command writes its output and exit code.
 STEPS = bus.MAIN / "tmp" / "runs"
-STEP_ENV = "COORD_RUN_STEPS"
+# tool -> fn(key, state=None) giving a run's step from the work's own record; state is the bus state when asked under its lock.
+DOING: dict = {}
 LIVE = ("running", "overdue")
 # How often a server that adopted a run looks for its process's end.
 POLL_SECONDS = 1.0
 # Runs the command and writes its exit code beside its output, so a server that did not start it can still read how it ended.
 WRAP = '"$@"; c=$?; echo $c > "$0.part" && mv "$0.part" "$0"; exit $c'
-FILES = ("jsonl", "out", "err", "code")
+FILES = ("out", "err", "code")
 
 
 class Run:
@@ -64,9 +65,8 @@ class Run:
         self.done = threading.Event()
         self.value = self.error = None
         self.began = time.monotonic()
-        # Its steps, its command's output, and the command's exit code: base.jsonl, .out, .err, .code.
+        # Its command's output and exit code: base.out, .err, .code.
         self.base = base or STEPS / uuid.uuid4().hex
-        self.steps = self.file("jsonl")
         self.gate: int | None = None
 
     def file(self, kind: str) -> Path:
@@ -78,42 +78,19 @@ class Run:
     def status(self) -> str:
         return f"{self.id or 'starting'}, {self.doing()}"
 
-    def doing(self) -> str:
-        """Its last step and since when, as the command reported it."""
-        return last_step(self.steps)
-
-
-def last_step(steps: Path) -> str:
-    """The last step a command wrote with `step` to its steps file, and since when."""
-    try:
-        last = json.loads(steps.read_text().splitlines()[-1])
-    except (OSError, ValueError, IndexError):
-        return "it has reported no step"
-    return f"{last['step']} (since {last['at']})"
+    def doing(self, state: dict | None = None) -> str:
+        """Its step, from the work's own record (DOING); state is the bus state when asked under its lock."""
+        if fn := DOING.get(self.tool):
+            try:
+                return fn(self.key, state)
+            except (OSError, bus.Refused):
+                return "its step could not be read"
+        return "it reports no step"
 
 
 _lock = threading.Lock()
 _running: dict[tuple[str, str], Run] = {}
 _local = threading.local()
-
-
-def env() -> dict:
-    """The environment a command run for the current run needs to report its steps; empty outside a run."""
-    run = getattr(_local, "run", None)
-    if run is None:
-        return {}
-    STEPS.mkdir(parents=True, exist_ok=True)
-    return {STEP_ENV: str(run.steps)}
-
-
-def step(text: str) -> None:
-    """In a command a run started: what it is doing now, for the run's still-running word and its Failure if overdue."""
-    if path := os.environ.get(STEP_ENV):
-        try:
-            with open(path, "a") as f:
-                f.write(json.dumps({"at": _stamp(), "step": text}) + "\n")
-        except OSError:
-            pass
 
 
 def process(argv: list[str], cwd, env: dict, timeout: float | None = None) -> subprocess.CompletedProcess:
@@ -462,7 +439,7 @@ def _run_list(state, caller, live=False):
     any other agent its own. Each carries its step (live from this server while it runs) and its age in seconds."""
     mine = None if not caller or caller["role"] == "overwatch" else caller["id"]
     # Never _lock here: _detach holds it while it calls the bus, so taking it under the bus lock could deadlock.
-    steps = {run.id: run.doing() for run in tuple(_running.values()) if run.id}
+    steps = {run.id: run.doing(state) for run in tuple(_running.values()) if run.id}
     now = time.time()
     return [{**run, "step": steps.get(run["id"]) or run.get("doing"), "age": round(now - datetime.fromisoformat(run["at"]).timestamp())}
             for run in state.get("runs", []) if (mine is None or run["to"] == mine) and (not live or run["state"] in LIVE)]

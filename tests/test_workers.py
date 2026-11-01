@@ -90,15 +90,14 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
     assert cli.live_workers() == ["sc-p2"]
     with pytest.raises(SystemExit, match="belongs to a Maintenance Effort"):
         cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("x")), "effort": None}))
-    from conftest import approved_as
-    approved_as(monkeypatch)
-    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None, role=None, commits=None: {"changed": [], "commits": []})
+    from conftest import landed_as
+    landed_as(monkeypatch)
     monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
     cli.cmd_land(argparse.Namespace(effort="maintenance:self-contained", agent="sc-p2", head="abc"))
     result = json.loads(capsys.readouterr().out)
     assert result["retired"]["exited"] and ("worktree", "remove", "--workspace", "w9", "--force") in mac["calls"]
-    assert "sc-p2" not in work.roster and {e["event"] for e in work.journal(2)} == {"retired", "landed"}
+    assert "sc-p2" not in work.roster and {"retired", "landed"} <= {e["event"] for e in work.journal(3)}
     assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "retired" and cli.live_workers() == []
     cli.cmd_spawn(spawn("sc-p3"))
     assert mac["started"][-1] == ("sc-p3", "maintenance") and cli.live_workers() == ["sc-p3"]

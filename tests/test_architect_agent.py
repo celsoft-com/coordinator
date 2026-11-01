@@ -11,7 +11,7 @@ from coordinator import actions, architect, bus, cli, committer, herdr, identity
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 from test_core import dirs  # noqa: F401
 from test_hook import run_role_hook
-from test_land import live  # noqa: F401
+from test_land import land_now, live  # noqa: F401
 from test_plans import load_guard
 from test_workers import mac  # noqa: F401
 
@@ -231,10 +231,10 @@ def test_landing_names_unsaved_design_edits_a_running_architect_owns(live):  # n
     (live["main"] / "DESIGN.md").write_text("# Design, edited\n")
     identity.launch(ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch")
     with pytest.raises(system.LandError, match="the Architect has unsaved DESIGN.md edits"):
-        system.land(str(live["wt"]))
+        land_now(live)
     (live["main"] / "a.txt").write_text("b")
     with pytest.raises(system.LandError, match="uncommitted changes: DESIGN.md, a.txt"):
-        system.land(str(live["wt"]))
+        land_now(live)
     assert (live["main"] / "DESIGN.md").read_text() == "# Design, edited\n"
 
 
@@ -245,7 +245,7 @@ def test_a_landing_sets_aside_design_edits_no_architect_owns_then_lands(live):  
     git(live["main"], "add", "DESIGN.md")
     git(live["main"], "commit", "-q", "-m", "design")
     (live["main"] / "DESIGN.md").write_text("# Design, left by an Architect that ended\n")
-    result = system.land(str(live["wt"]))
+    result = land_now(live)
     assert result["landed"] == "maint/demo-p1" and (live["main"] / "DESIGN.md").read_text() == "# Design\n"
     [entry] = [e for e in Effort.architect().journal(10) if e["event"] == "design-set-aside"]
     assert entry["why"].startswith("orphaned") and "+# Design, left by" in Path(entry["kept"]).read_text()

@@ -40,10 +40,10 @@ def reached(step):
 
 def test_a_web_stop_is_refused_naming_the_land_under_way_and_its_step_and_stops_once_it_ends(served, dirs, held, published):  # noqa: F811
     release, answer, _ = held
-    answer["steps"] = ["testing"]
+    answer["doing"] = "l1 tested, next fast-forwarded (since 12:00)"
     _, run = landing(served)
-    reached("testing")
-    with pytest.raises(SystemExit, match=rf"a web stop refused: under way in the web server: the run land agent=w1: {run}, testing \(since"):
+    reached("tested")
+    with pytest.raises(SystemExit, match=rf"a web stop refused: under way in the web server: the run land agent=w1: {run}, l1 tested, next fast-forwarded \(since"):
         web.stop()
     assert published == []
     release.set()
@@ -65,7 +65,7 @@ def test_once_a_stop_has_closed_the_gate_no_land_or_change_to_main_starts(served
 
 def test_a_change_to_main_under_way_refuses_a_restart_too(dirs, monkeypatch, published):  # noqa: F811
     inside, release = threading.Event(), threading.Event()
-    monkeypatch.setattr(committer, "RUN", lambda root, kind, args, steps: inside.set() or release.wait(5) or "saved")
+    monkeypatch.setattr(committer, "RUN", lambda root, kind, args: inside.set() or release.wait(5) or "saved")
     worker = threading.Thread(target=bus.call, args=("main.change",), kwargs={"kind": "design-save", "args": {"message": "m"}})
     worker.start()
     inside.wait(5)

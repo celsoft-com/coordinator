@@ -26,19 +26,17 @@ def tool(port, token, name, arguments):
 @pytest.fixture
 def held(monkeypatch):
     """actions.execute held until release is set, then answering with what answer holds."""
-    release, answer, calls = threading.Event(), {"code": 0, "out": '{"landed": "abc"}', "err": "", "steps": []}, []
+    release, answer, calls = threading.Event(), {"code": 0, "out": '{"landed": "abc"}', "err": "", "doing": "no Landing opened yet"}, []
 
     def execute(words, env, timeout=actions.TIMEOUT):
         calls.append(words)
         answer["timeout"], answer["env"] = timeout, env
-        # A fake slow land: it reports its steps as the real one does, from its own process's environment.
-        for text in answer["steps"]:
-            monkeypatch.setenv(runs.STEP_ENV, env.get(runs.STEP_ENV, ""))
-            runs.step(text)
         release.wait(10)
         return subprocess.CompletedProcess(words, answer["code"], answer["out"], answer["err"])
 
     monkeypatch.setattr(actions, "execute", execute)
+    # A fake slow land's step, as a real one reads its Landing's phase (landings.doing).
+    monkeypatch.setitem(runs.DOING, "land", lambda key, state=None: answer["doing"])
     # A tool naming a page that does not exist is refused before it runs (pages.py).
     Effort.open_maintenance("fix")
     yield release, answer, calls
@@ -137,28 +135,28 @@ def quick(monkeypatch):
 
 def test_a_long_land_tells_its_caller_it_is_still_running_and_its_last_step(served, dirs, held, quick):  # noqa: F811
     release, answer, _ = held
-    answer["steps"] = ["waiting on the main lock", "running the tests in /w"]
+    answer["doing"] = "l1 rebased, next tested (since 12:00)"
     token = register(("overwatch", "overwatch", "", None))["overwatch"]
     run = tool(served, token, "land", {"agent": "w1", "effort": "maintenance:fix"})[1]["run"]
     still = wait_for(lambda: [m for m in inbox("overwatch") if m.startswith(f"{run} land agent=w1: still running after")])
-    assert "running the tests in /w (since " in still[0]
+    assert "l1 rebased, next tested (since 12:00)" in still[0]
     # And again every STILL_EVERY while it runs.
     wait_for(lambda: len([m for m in inbox("overwatch") if "still running" in m]) >= 2)
-    assert bus.call("run.list")[-1]["doing"].startswith("running the tests in /w")
+    assert bus.call("run.list")[-1]["doing"].startswith("l1 rebased, next tested")
     release.set()
     runs.wait(5)
     assert any(m.startswith(f"{run} land agent=w1: done") for m in inbox("overwatch"))
-    assert not list(runs.STEPS.glob("*.jsonl"))
+    assert not list(runs.STEPS.glob("*"))
 
 
 def test_a_land_past_its_hard_limit_is_overdue_and_a_failure_but_is_never_killed(served, dirs, held, quick, monkeypatch):  # noqa: F811
     monkeypatch.setattr(runs, "HARD_SECONDS", 0.5)
     release, answer, calls = held
-    answer["steps"] = ["running the tests in /w"]
+    answer["doing"] = "l1 rebased, next tested (since 12:00)"
     token = register(("overwatch", "overwatch", "", None))["overwatch"]
     run = tool(served, token, "land", {"agent": "w1", "effort": "maintenance:fix"})[1]["run"]
     failure = wait_for(lambda: [f for f in bus.call("failures") if f["kind"] == "run-overdue"])[0]
-    assert run in failure["text"] and "its last step: running the tests in /w" in failure["text"] and failure["to"] == "overwatch"
+    assert run in failure["text"] and "its last step: l1 rebased, next tested" in failure["text"] and failure["to"] == "overwatch"
     record = bus.call("run.list")[-1]
     assert record["state"] == "overdue" and record["failure"] == failure["id"]
     assert Effort.open_maintenance("fix").journal(1)[0]["event"] == "land-overdue"
@@ -199,23 +197,14 @@ def test_an_overdue_run_is_lost_on_a_server_restart_too(dirs):  # noqa: F811
     assert bus.call("run.list")[-1]["state"] == "lost"
 
 
-def test_a_step_outside_a_run_writes_nothing(monkeypatch, tmp_path):
-    monkeypatch.delenv(runs.STEP_ENV, raising=False)
-    runs.step("anything")
-    path = tmp_path / "s.jsonl"
-    monkeypatch.setenv(runs.STEP_ENV, str(path))
-    runs.step("pushing main")
-    assert json.loads(path.read_text())["step"] == "pushing main"
-
-
 def test_run_list_shows_each_agent_its_own_runs_and_the_overwatcher_all_with_their_live_step(served, dirs, held):  # noqa: F811
     release, answer, _ = held
-    answer["steps"] = ["running the tests in /w"]
+    answer["doing"] = "l1 tested, next fast-forwarded (since 12:00)"
     tokens = register(("overwatch", "overwatch", "", None), ("maintainer", "maintainer", "maintenance:fix", "overwatch"))
     run = tool(served, tokens["overwatch"], "land", {"agent": "w1", "effort": "maintenance:fix"})[1]["run"]
     error, listed = tool(served, tokens["overwatch"], "run.list", {"live": True})
     assert not error and [r["id"] for r in listed] == [run], listed
-    assert listed[0]["state"] == "running" and listed[0]["step"].startswith("running the tests in /w") and listed[0]["age"] >= 0
+    assert listed[0]["state"] == "running" and listed[0]["step"].startswith("l1 tested, next fast-forwarded") and listed[0]["age"] >= 0
     assert listed[0]["to"] == "overwatch" and listed[0]["tool"] == "land" and listed[0]["key"] == "agent=w1"
     assert tool(served, tokens["maintainer"], "run.list", {})[1] == []
     release.set()

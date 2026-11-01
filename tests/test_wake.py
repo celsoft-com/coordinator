@@ -118,7 +118,7 @@ def test_the_bus_server_drops_unacknowledged_wake_ups_as_it_starts(monkeypatch):
     server = busserver.start(0)
     server.shutdown()
     server.server_close()
-    assert calls == ["wake.restarted", "run.restarted"]
+    assert calls == ["wake.restarted", "run.restarted", "landing.unfinished"]
 
 
 def test_an_urgent_message_wakes_a_working_agent_at_once_but_never_into_a_dialog(panes):

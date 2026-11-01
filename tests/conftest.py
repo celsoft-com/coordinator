@@ -149,6 +149,22 @@ def approved_as(monkeypatch, head="abc"):
     monkeypatch.setattr(readiness, "approval", lambda agent: {"head": head, "commits": []})
 
 
+def landed_as(monkeypatch, head="abc", commits=(), changed=(), deleted=(), pieces=(), branch="maint/x"):
+    """Every land finds an approval at head and its main-changing phases (checked through pushed) stand in as having landed
+    commits and changed files, so telling and retiring run for real; main's lock is taken in a sandbox, never the live checkout."""
+    import tempfile
+    from coordinator import committer, landings
+    approved_as(monkeypatch, head)
+    data = {"branch": branch, "main": "main", "before": "base", "old": head, "on_main": False, "tested": head,
+            "rebase": {"rebased": False, "why": "stand-in", "approved": head, "landed_head": head, "onto": "base", "commits": []},
+            "commits": list(commits), "changed": list(changed), "deleted": list(deleted), "pieces": [list(p) for p in pieces],
+            "install": {}, "push": {"pushed": head[:7]}}
+    for name in landings.LOCKED:
+        monkeypatch.setitem(landings.PHASE, name, (lambda record, root: dict(data)) if name == "checked" else (lambda record, root: {}))
+    monkeypatch.setattr(committer, "ROOT", Path(tempfile.mkdtemp()))
+    return data
+
+
 def inbox(agent_id):
     from coordinator import bus
     return [m["text"] for m in bus.get().call("inbox", auth=(None, None), id=agent_id, all=True)]

@@ -6,8 +6,9 @@ of its own (`in_child`), which takes main's lock (mainlock.hold, taken only here
 already running, then is refused naming it. That process is in a session of its own, so a web restart mid-Landing never leaves
 main half landed, and the kernel drops the lock if it dies. With the server down the bus refuses the op, so nothing changes main.
 
-A Landing that meets DESIGN.md edits no Architect owns sets them aside first, logged on the Architect page, so edits left by an
-Architect that is gone never leave main dirty with no owner, blocking every land.
+A Landing is one record on the bus that this process runs phase by phase (landings.py), holding main only from its checked phase
+through pushed; its checked phase sets aside DESIGN.md edits no Architect owns, inside that hold, so edits left by an Architect
+that is gone never leave main dirty with no owner, blocking every land.
 """
 import json
 import os
@@ -15,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from coordinator import bus, mainlock, runs, stopgate
+from coordinator import bus, landings, mainlock, stopgate  # noqa: F401  landings registers the Landing ops
 from coordinator.effort import ROOT, Effort
 
 # The server's pid, which the change's own process checks is its parent, so nothing but the server's op runs one.
@@ -32,9 +33,8 @@ CHANGES = {
 
 def change(kind: str, **args) -> dict | str | None:
     """Run one change to main through the server: its result, or bus.Refused saying why (main held past the kind's wait, a check
-    of the change itself, or the server down)."""
-    steps = os.environ.get(runs.STEP_ENV) or runs.env().get(runs.STEP_ENV)
-    return bus.call("main.change", kind=kind, args=args, steps=steps)
+    of the change itself, or the server down). A Landing's args are its record's id, `landing` (landings.py)."""
+    return bus.call("main.change", kind=kind, args=args)
 
 
 def set_aside(why: str) -> str | None:
@@ -47,41 +47,48 @@ def set_aside(why: str) -> str | None:
 
 
 @bus.server_op("main.change", timeout=None)
-def _change(kind: str, args: dict, steps: str | None = None):
+def _change(kind: str, args: dict):
     # No client timeout: a Landing's tests take minutes and it is never cut off midway (actions.UNTIMED).
     if kind not in CHANGES:
         raise bus.Refused(f"main has no change {kind}; one of {', '.join(CHANGES)}")
+    return _gated(kind, args)
+
+
+def finish(id: str):
+    """At server start: finish a Landing past its fast-forward from its phase, in the committer's own process (landings.restarted)."""
+    return _gated("land", {"landing": id})
+
+
+def _gated(kind: str, args: dict):
+    from coordinator import landings, system
+    doing = (lambda: landings.describe(bus.call("landing.get", id=args["landing"]) or {"id": args["landing"], "at": "?"})) if kind == "land" else (lambda: "")
     try:
         # A web restart or stop waits for it (stopgate), so its reply is never lost to a stopped server (r41).
-        entry = stopgate.enter(f"main.change {kind} ({CHANGES[kind][0]})", lambda: runs.last_step(Path(steps)) if steps else "")
+        entry = stopgate.enter(f"main.change {kind} ({CHANGES[kind][0]})", doing)
     except stopgate.Closed as closed:
-        from coordinator import system
         raise bus.Refused(str(system.LandError(str(closed), "busy")) if kind == "land" else str(closed)) from None
     try:
-        return _run_change(kind, args, steps)
+        return RUN(ROOT, kind, args)
+    except bus.Refused as refused:
+        if kind == "land":
+            # The committer's process records its own end; one that died before it did is ended here.
+            err = system.LandError.of(str(refused))
+            bus.call("landing.end", id=args["landing"], refused=err.why, kind=err.kind)
+        raise
     finally:
         stopgate.leave(entry)
 
 
-def _run_change(kind: str, args: dict, steps: str | None):
-    from coordinator import architect
-    if kind == "land" and architect.git(ROOT, "status", "--porcelain", "--", architect.DESIGN) and not architect.owned():
-        set_aside("orphaned: no Architect running, and a Landing needs main clean")
-    return RUN(ROOT, kind, args, steps)
-
-
 def perform(root: Path, kind: str, args: dict, wait: float):
     """The change itself, holding main once no other change has it within wait seconds: run only in the committer's own
-    process (or in-process by tests)."""
-    from coordinator import architect, roles, system
+    process (or in-process by tests). A Landing holds main only through its pushed phase (landings.run)."""
+    from coordinator import architect, landings, roles, system
     holder, _, again = CHANGES[kind]
     try:
         if kind == "land":
-            holder = f"the Landing of {system.git(args['worktree'], 'branch', '--show-current')}"
-        runs.step("waiting on the main lock")
+            holder = f"the Landing of {landings.branch(args['landing'])}"
+            return landings.run(args["landing"], root, lambda: mainlock.hold(root, holder, wait))
         with mainlock.hold(root, holder, wait):
-            if kind == "land":
-                return system.landing(root, **args)
             if kind == "design-save":
                 return architect.commit(root, args["message"])
             if kind == "role-save":
@@ -89,22 +96,23 @@ def perform(root: Path, kind: str, args: dict, wait: float):
             return architect.set_aside(root, args["into"])
     except mainlock.Busy as busy:
         why = f"{busy}; {again}"
-        # A Landing's refusal names its kind (system.LandError), so a held main never lifts the worker's ready mark.
-        raise bus.Refused(str(system.LandError(why, "busy")) if kind == "land" else why) from None
+        if kind == "land":
+            # A Landing's refusal names its kind (system.LandError), so a held main never lifts the worker's ready mark.
+            err = system.LandError(why, "busy")
+            bus.call("landing.end", id=args["landing"], refused=err.why, kind=err.kind)
+            raise bus.Refused(str(err)) from None
+        raise bus.Refused(why) from None
     except (system.LandError, architect.SaveError, roles.SaveError) as e:
         raise bus.Refused(str(e)) from None
 
 
-def in_process(root: Path, kind: str, args: dict, steps: str | None):
+def in_process(root: Path, kind: str, args: dict):
     return perform(root, kind, args, CHANGES[kind][1])
 
 
-def in_child(root: Path, kind: str, args: dict, steps: str | None):
+def in_child(root: Path, kind: str, args: dict):
     src = str(Path(__file__).resolve().parents[1])
     env = {**os.environ, ENV: str(os.getpid()), "PYTHONPATH": os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH")) if p)}
-    env.pop(runs.STEP_ENV, None)
-    if steps:
-        env[runs.STEP_ENV] = steps
     proc = subprocess.run([sys.executable, "-m", "coordinator.committer"], input=json.dumps({"root": str(root), "kind": kind, "args": args, "wait": CHANGES[kind][1]}),
                           capture_output=True, text=True, cwd=root, env=env, start_new_session=True)
     try:

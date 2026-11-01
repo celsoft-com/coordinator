@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, readiness, recall, runs, screen, system, watch, web, workqueue
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, landings, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, readiness, recall, runs, screen, system, watch, web, workqueue
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, check_name, headline, now
 
@@ -768,7 +768,7 @@ def worker(effort: Effort, name: str) -> dict:
 def cmd_land(args):
     effort = Effort.current(args.effort)
     member = worker(effort, args.agent)
-    since, given = getattr(args, "since", None), getattr(args, "head", None)
+    given = getattr(args, "head", None)
     # The head and its commits come from the lead's approval on the bus, never from chat (readiness.py).
     if not (approval := readiness.approval(args.agent)):
         raise system.LandError(f"{args.agent} has no approval on the bus; its lead approves it with ready_approve at the head its "
@@ -776,37 +776,8 @@ def cmd_land(args):
     head = approval["head"]
     if given and given != head and not (len(given) >= 7 and head.startswith(given)):
         raise system.LandError(f"head {given} is not the approved head {head[:12]}; land without a head, or with the approved one", "system")
-    try:
-        result = system.land(member["cwd"], since, head, member.get("role"), approval["commits"])
-    except system.LandError as e:
-        # Only a refusal of the worker's own branch or worktree means it must change them, so only that lifts the freeze at the head
-        # it reported (readiness.py); main held, the live system, or a lost reply leaves a fit worktree frozen for the retry.
-        if e.kind == "worker":
-            readiness.clear(args.agent, f"the land was refused: {e}")
-        raise
-    for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
-        # Only a Plan routed to the Maintainer has a Maintenance Effort; a land never makes one (pages.py).
-        if slug in Effort.maintenance_all():
-            work = Effort.maintenance(slug)
-            work.log("landed", piece=piece, commit=sha)
-            # Landing its work means it is no longer waiting, so a Hold left behind is cleared rather than left to drift.
-            if work.settings.get("hold"):
-                work.update_settings(hold=None)
-                work.log("hold-cleared", reason=f"piece {piece} landed")
-    if result.get("landed"):
-        result["work"] = bus.call("work.landed", worker=args.agent, commits=result.get("commits"))["landed"]
-    # The landed worker is retired first, so the files change is never routed to an agent about to close.
-    if member.get("role") in ("maintenance", "harness"):
-        runs.step(f"retiring {args.agent}")
-        result["retired"] = retire(effort, args.agent, {**member, "mode": f"worktree:{result['landed']}"} if result.get("landed") else member)
-    # The bus tells exactly the agents each changed file concerns (routing.FILE_RULES), each with only its own files.
-    if result["changed"]:
-        runs.step("telling the agents the landed files concern")
-        result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"],
-                                  # Only when some were deleted: a server still on the old publish takes no deleted.
-                                  **({"deleted": result["deleted"]} if result.get("deleted") else {}))["to"]
-    effort.log("landed", agent=args.agent, **result)
-    out(result)
+    # Every phase from the first check to retiring the worker is the Landing's, one record run by the committer (landings.py).
+    out(landings.land(args.agent, effort, member, head, approval["commits"]))
 
 
 def cmd_contract(args):
@@ -1744,7 +1715,6 @@ def parser() -> argparse.ArgumentParser:
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
     s.add_argument("--head", help="optional: must equal the head the worker's lead approved with ready_approve, which land takes by itself")
-    s.add_argument("--since", help="finish a landing that crashed after its fast-forward: install, push, route, log, and retire everything after this commit")
 
     add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool the Overwatcher needs; exits 1 if any is missing")
 

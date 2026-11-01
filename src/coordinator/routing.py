@@ -23,7 +23,7 @@ IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "
 # any of them leaves the Design Document's diagram behind (diagram.py).
 BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
     "bus", "busserver", "server", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
-    "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr", "workqueue", "runs", "plangate", "committer", "usage", "readiness", "pages", "stopgate", "toolargs")) + (".mcp.json",)
+    "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr", "workqueue", "runs", "plangate", "committer", "landings", "usage", "readiness", "pages", "stopgate", "toolargs")) + (".mcp.json",)
 # Roles that run a Watcher, told to restart it when scripts land.
 WATCHERS = ("overwatch", "coordinator")
 FILE_RULES = (
@@ -279,14 +279,15 @@ def _instruct(state, caller, to, text, sean=False):
 
 
 @op("publish")
-def _publish(state, caller, type, text="", agent=None, files=None, commits=None, about=None, deleted=None):
-    """A change, routed by its type to exactly the agents it concerns; a files change names which of its files were deleted."""
+def _publish(state, caller, type, text="", agent=None, files=None, commits=None, about=None, deleted=None, skip=None):
+    """A change, routed by its type to exactly the agents it concerns, but none in skip; a files change names which of its files
+    were deleted."""
     change = {"type": type, "text": text, "agent": agent, "files": files or [], "commits": commits or [], "deleted": deleted or []}
     if caller and type == "brief" and not started_by(state, caller, agent):
         raise Refused(f"{caller['id']} did not start {agent}, so it may not brief it")
     if type == "plan" and agent in state.get("agents", {}):
         state["agents"][agent]["cleared"] = stamp()
-    routes = recipients(state, change)
+    routes = {to: body for to, body in recipients(state, change).items() if to not in (skip or ())}
     if type == "files":
         # The debt is Architect Queue work by itself (architect_queue.debt_waiting), shown on its page; no message carries it.
         diagram.owe(state, change["files"], change["commits"])

@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, decisions, herdr, messages, runs
+from coordinator import agents, decisions, herdr, messages
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -46,21 +46,6 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def land(worktree: str, since: str | None = None, head: str | None = None, role: str | None = None,
-         commits: list[dict] | None = None) -> dict:
-    """Land a worker's branch on main through the one committer (committer.py), which holds main from the first check through the
-    push, so nothing moves it meanwhile. head is the branch head its lead approved and commits the ones the approval recorded: the
-    land is refused when the branch has moved from head, so nothing lands unreviewed, and the rebase map pairs those commits."""
-    from coordinator import bus, committer
-    try:
-        return committer.change("land", worktree=worktree, since=since, head=head, role=role, commits=commits)
-    except bus.Refused as e:
-        raise LandError.of(str(e)) from None
-    except bus.Unanswered as e:
-        raise LandError(f"the Landing's reply was lost ({e}); it may have run on, so check main and the worker's branch before landing again",
-                        "unknown") from None
-
-
 def approved(root: Path, worktree: str, branch: str, head: str) -> None:
     """Refuse a branch whose head is not the one approved, naming what differs."""
     proc = subprocess.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
@@ -75,63 +60,6 @@ def approved(root: Path, worktree: str, branch: str, head: str) -> None:
                         f"the Maintainer reviews them and names the new head ({have[:12]}) before it lands", "worker")
     raise LandError(f"{branch}'s head is {have[:12]}, not the approved {head[:12]}, which is not on the branch (rebased or reset since); "
                     f"the Maintainer reviews it again and names the new head", "worker")
-
-
-def landing(root: Path, worktree: str, since: str | None = None, head: str | None = None, role: str | None = None,
-            commits: list[dict] | None = None) -> dict:
-    """The Landing itself, run only by the committer while it holds main: checks, rebase, tests, fast-forward, install, push.
-    Whether the branch is fit to land is candidate.fit's alone, the role's rules included."""
-    from coordinator import candidate
-    runs.step("checking the worktree and the live checkout")
-    branch = candidate.fit(worktree, role, root)["branch"]
-    if files := git(root, "diff", "--name-only", "HEAD").splitlines():
-        if files == [architect.DESIGN]:
-            raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again", "system")
-        raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}", "system")
-    main = git(root, "branch", "--show-current")
-    before = git(root, "rev-parse", "HEAD")
-    if since and not ancestor(root, since, before):
-        raise LandError(f"{since} is not on {main}", "system")
-    if head:
-        approved(root, worktree, branch, head)
-    old = git(worktree, "rev-parse", "HEAD")
-    # One shape however the branch stood, so the caller always matches what landed to the approved list by `commits` (old to new).
-    # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
-    # The approval's commits; a land called without one (tests, Sean's own) takes the branch's own past where it left main.
-    approved_commits = commits if commits is not None else commits_of(worktree, since or git(worktree, "merge-base", old, before), old)
-    moved = {"rebased": False, "why": f"{branch} was already on {main}", "approved": head or old, "landed_head": old, "onto": before,
-             "commits": rehashed(approved_commits, approved_commits)}
-    if not ancestor(root, branch, before):
-        moved.update(why=f"{branch} was already on top of {main}", commits=rehashed(approved_commits, approved_commits))
-        if not ancestor(root, before, branch):
-            fork = git(worktree, "merge-base", old, before)
-            runs.step(f"rebasing {branch} onto {main}")
-            rebase(worktree, main)
-            clear_leftovers(worktree, old, "HEAD")
-            new = git(worktree, "rev-parse", "HEAD")
-            # The rebase gives every commit a new hash.
-            moved.update(rebased=True, why=f"{main} had moved past {branch}'s base {fork[:12]}", landed_head=new,
-                         commits=rehashed(approved_commits, commits_of(worktree, before, new)))
-        subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
-        tested = git(worktree, "rev-parse", "HEAD")
-        runs.step(f"running the tests in {worktree}")
-        tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True, env=own_code_env())
-        if tests.returncode != 0:
-            raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]), "worker")
-        # Only the commit the tests ran on lands: one the worker added meanwhile was neither tested nor approved.
-        if (now := git(worktree, "rev-parse", "HEAD")) != tested:
-            raise LandError(f"{branch} moved from {tested[:12]} to {now[:12]} while its tests ran; the Maintainer reviews it and names the new head", "worker")
-        runs.step(f"fast-forwarding {main}")
-        git(root, "merge", "--ff-only", "-q", tested)
-    base = git(root, "rev-parse", since) if since else before
-    commits, changed = git(root, "log", "--oneline", f"{base}..HEAD").splitlines(), git(root, "diff", "--name-only", f"{base}..HEAD").splitlines()
-    deleted = git(root, "diff", "--name-only", "--diff-filter=D", f"{base}..HEAD").splitlines()
-    runs.step("running the Install Manifest")
-    install = run_install(root)
-    runs.step(f"pushing {main}")
-    return {"landed": branch, "into": main, "from": base, "commits": commits, "rebase": moved, "changed": changed, "deleted": deleted,
-            "install": install,
-            **push(root, main)}
 
 
 def rebase(worktree: str, onto: str) -> None:

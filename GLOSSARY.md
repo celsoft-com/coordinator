@@ -311,8 +311,8 @@ _Code_: `FAILURES.md`
 _Avoid_: incident log, postmortems
 
 **Landing**:
-Fast-forwarding the live main checkout to the Maintainer Agent's tested branch, running the Install Manifest, and telling every Coordinator Agent what changed.
-_Code_: `coord land`; `system.land`, `system.rollout`; the approval it lands from, `ready_approve`, `readiness.approval`
+Fast-forwarding the live main checkout to a worker's approved, tested branch, running the Install Manifest, pushing, telling every agent what changed, and retiring the worker: one record on the bus, run phase by phase by the committer and finished by the next web server if its process dies past its fast-forward.
+_Code_: `coord land`; `landings.py` (`landings` in the bus, id `l<N>`, one record per Landing with its phase); the approval it lands from, `ready_approve`, `readiness.approval`
 _Avoid_: deploy, merge
 
 **Tool Contract**:
