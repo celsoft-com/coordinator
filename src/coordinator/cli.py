@@ -971,6 +971,10 @@ def cmd_report_set(args):
     out({**effort.report(args.state, args.summary, results, args.drop or [], getattr(args, "short", None)), "link": web.effort_link(effort.slug, effort.settings.get("kind"))})
 
 
+def cmd_report_final_open(args):
+    out(bus.call("report.final_open"))
+
+
 def cmd_jobs(args):
     from coordinator import jobs
     out({"pruned": jobs.prune()} if args.prune else jobs.runs())
@@ -1491,6 +1495,8 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--link", nargs=2, action="append", metavar=("LABEL", "URL"), help="a result with a link: deployed URL, merged PR, release; repeat per result")
     r.add_argument("--fact", nargs=2, action="append", metavar=("LABEL", "VALUE"), help="a result without a link, such as a published package and version; repeat per result")
     r.add_argument("--drop", action="append", metavar="LABEL", help="remove a carried-over result that no longer holds")
+    r = rsub.add_parser("final-open", help="Overwatcher: every page whose latest report is done or abandoned while a Decision on it is open, read only")
+    r.set_defaults(fn=cmd_report_final_open)
     r = rsub.add_parser("show", help="the latest report, or the last N with --history N")
     r.set_defaults(fn=cmd_report_show)
     r.add_argument("--history", type=int, default=1)

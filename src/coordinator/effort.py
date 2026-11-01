@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coordinator import bus
+from coordinator import bus, reports
 
 ROOT = Path(__file__).resolve().parents[2]
 # Effort state lives in the bus; these folders keep only an Effort's files (Orders, Policy, Lessons, Handoff Notes), in the main checkout.
@@ -26,7 +26,7 @@ ARCHITECT_AGENT = "architect"
 ARCHETYPES = ROOT / "archetypes"
 DEFAULTS = {"gate_model": "typesafe/jev-router", "threshold": 0.85}
 REPORT_STATES = ("working", "blocked", "done", "abandoned")
-FINAL_STATES = ("done", "abandoned")
+FINAL_STATES = reports.FINAL_STATES
 # An Effort with no Journal entry or Status Report for this long, and not done or abandoned, is stalled.
 STALL_HOURS = 6
 
@@ -261,6 +261,14 @@ class Effort:
     def reports(self, limit: int) -> list[dict]:
         return bus.tail([*self.key, "reports"], limit)
 
+    def open_decisions(self) -> list[dict]:
+        """Every Decision still open on this page, answered or not, by id and question."""
+        return reports.open_decisions(self.pending)
+
+    def unsettled(self, state: str) -> str | None:
+        """Why a Status Report in this state would be refused (an open Decision on this page), or None."""
+        return reports.refusal(state, self.pending)
+
     def report(self, state: str, summary: str, results: list[dict], drop: list[str], short: str | None = None) -> dict:
         if state not in REPORT_STATES:
             raise SystemExit(f"state must be one of {', '.join(REPORT_STATES)}")
@@ -272,7 +280,10 @@ class Effort:
         new = {r["label"] for r in results}
         kept = [r for r in (last[0]["results"] if last else []) if r["label"] not in new and r["label"] not in drop]
         entry = {"at": now(), "state": state, "summary": summary, "results": kept + results, **({"short": short} if short else {})}
-        bus.append([*self.key, "reports"], entry)
+        try:
+            bus.call("report.add", key=self.key, entry=entry)
+        except bus.Refused as e:
+            raise SystemExit(str(e)) from None
         self.log("report", state=state)
         return entry
 

@@ -45,9 +45,12 @@ def stale(effort: Effort, scope: str = "") -> str | None:
         return f"{name} has had activity but no Status Report: run `{fix.format(state='working')}` (or done, if it is finished)."
     if effort.is_maintenance:
         if (finished(effort.slug) or plan_done(effort.slug)) and state != "done":
+            # Never demand the done report the report op would refuse: name the open Decisions to settle first.
+            if why := effort.unsettled("done"):
+                return f"every piece of Plan {effort.slug} sent to you has landed, but {why}"
             return f"every piece of Plan {effort.slug} sent to you has landed, but the {name} report still says {state}: run `{fix.format(state='done')}`, or `{hold}` if something is still owed."
         return None
-    if state == "working" and not anyone_working(effort) and not open_decisions(effort):
+    if state == "working" and not anyone_working(effort) and not effort.open_decisions():
         return (f"the {name} report says working, but no agent is working and no Decision is open: run `{fix.format(state='done')}` if the Orders are met, "
                 f"`{fix.format(state='abandoned')}` if it is stopped for good, or `{hold}` if it is waiting for a named reason.")
     if state == "blocked" and not open_decisions(effort):

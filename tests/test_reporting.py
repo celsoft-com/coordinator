@@ -132,3 +132,74 @@ def test_a_day_old_hold_with_activity_since_is_stale_on_the_page_and_reported_on
     html = web._effort_view({"slug": "conv", "pending": {}, "agents": [], "coordinator": "idle", "hold": "waiting for the crash protection",
                              "hold_stale": reporting.stale_hold(effort), "resolved": [], "activity": []}, "csrf")
     assert "Stale: Hold set 48h ago" in html
+
+
+def test_a_page_never_reports_done_or_abandoned_while_a_decision_is_open(world):
+    for effort in (Effort.create("conv", "default"), Effort.maintenance("throttle"), Effort.harness(), Effort.architect()):
+        effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[])
+        pid = next(iter(effort.pending))
+        effort.add_to_thread(pid, "sean", "Yes")
+        for state in ("done", "abandoned"):
+            with pytest.raises(SystemExit) as refused:
+                report(effort, state)
+            assert f"{pid}: Ship it?" in str(refused.value) and "resolve" in str(refused.value) and "force-close" in str(refused.value)
+        assert effort.reports(1) == []
+        report(effort, "working")
+        effort.pop_pending(pid, "yes")
+        report(effort, "done")
+        assert effort.reports(1)[0]["state"] == "done"
+
+
+def test_the_cli_and_its_tool_get_the_refusal_from_the_report_op(world, capsys):
+    effort = Effort.create("conv", "default")
+    effort.add_pending(about="Push?", context="c", choices=["Yes"], thread=[])
+    args = cli.parser().parse_args(["--effort", "conv", "report", "set", "--state", "done", "--summary", "s"])
+    with pytest.raises(SystemExit, match="q1: Push"):
+        args.fn(args)
+    from coordinator import actions
+    assert actions.ACTIONS["report_set"].command == ("report", "set")
+
+
+def test_the_maintainer_is_never_told_to_report_done_over_an_open_decision(world):
+    plans.create("throttle", "t")
+    plan = plans.read("throttle")
+    plan.update(problem="p", behavior="b", approach="a", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
+    plans.write("throttle", plan)
+    work = Effort.maintenance("throttle")
+    report(work, "working")
+    work.add_pending(about="Which way?", context="c", choices=["A"], thread=[])
+    work.log("landed", piece="p1", commit="abc")
+    (why,) = reporting.maintainer_reasons()
+    assert "q1: Which way?" in why and "state done" not in why
+    work.pop_pending("q1", "A")
+    (why,) = reporting.maintainer_reasons()
+    assert "mcp__bus__report_set with state done" in why
+
+
+def test_the_coordinator_is_not_told_to_report_done_over_an_answered_unresolved_decision(world):
+    effort = Effort.create("conv", "default")
+    report(effort, "working")
+    effort.add_pending(about="Push?", context="c", choices=["Yes"], thread=[])
+    effort.add_to_thread("q1", "sean", "Yes")
+    effort.log("told", agent="x", told="y")
+    assert reporting.stale(effort) is None
+
+
+def test_final_open_lists_every_page_done_or_abandoned_over_an_open_decision(world, capsys):
+    from coordinator import bus
+    done = Effort.create("conv", "default")
+    report(done, "done")
+    done.add_pending(about="Late question", context="c", choices=[], thread=[])
+    quit_ = Effort.maintenance("throttle")
+    report(quit_, "abandoned")
+    quit_.add_pending(about="Why stop?", context="c", choices=[], thread=[])
+    fine = Effort.create("ok", "default")
+    report(fine, "done")
+    working = Effort.harness()
+    report(working, "working")
+    working.add_pending(about="Open but working", context="c", choices=[], thread=[])
+    rows = bus.call("report.final_open")
+    assert {r["effort"]: (r["state"], [d["id"] for d in r["open"]]) for r in rows} == {"conv": ("done", ["q1"]), "maintenance:throttle": ("abandoned", ["q1"])}
+    args = cli.parser().parse_args(["report", "final-open"])
+    args.fn(args)
+    assert "Late question" in capsys.readouterr().out

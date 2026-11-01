@@ -154,8 +154,8 @@ _Code_: `issues` in the bus, per repo; `coord issue`; `issues.py`
 _Avoid_: issue, side finding
 
 **Status Report**:
-A Coordinator Agent's (or the Maintainer's) account of an Effort at a milestone: state, results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left. The Web Page shows it as labeled text beside the agents' Herdr states, never as a status chip; reports are for milestones and the end, and the Stop hook requires one when the last no longer matches.
-_Code_: `reports` in the Effort's bus state; `coord report`
+A Coordinator Agent's (or the Maintainer's) account of an Effort at a milestone: state, results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left. Neither is recorded while a Decision on that page is open. The Web Page shows it as labeled text beside the agents' Herdr states, never as a status chip; reports are for milestones and the end, and the Stop hook requires one when the last no longer matches.
+_Code_: `reports` in the Effort's bus state; `coord report`; op `report.add` in `reports.py`
 _Avoid_: report, status update
 
 **Quality Review**:
