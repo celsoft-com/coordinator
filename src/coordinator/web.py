@@ -16,7 +16,7 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, handoff, jobs, mainlock, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, serving, status, system, throttle
+from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, handoff, jobs, mainlock, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, roles, routing, serving, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -30,6 +30,8 @@ SESSION_DAYS = 30
 COOKIE = "coord_session"
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_BODY = 16384
+# A role file is far bigger than any answer (roles/coordinator.md is over 30 KB), and a form doubles it when encoded.
+ROLE_BODY = 262144
 LOCK = threading.Lock()
 
 
@@ -288,6 +290,7 @@ button.primary{background:var(--accent);color:#fff}
 .head form.pause{margin:0}.head form.pause button{margin:0;padding:6px 14px;min-height:36px}
 .status{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0 0 12px}.status.done{border-color:#2e9d5b}.status.blocked{border-color:#d9822b}.status.abandoned{border-color:#888}
 .results{margin:6px 0;padding-left:20px}.results li{margin:4px 0;overflow-wrap:anywhere}a{color:var(--accent)}
+textarea.role{font:13px/1.4 ui-monospace,Menlo,monospace}
 textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .app{display:flex;min-height:100vh}
 aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 14px;position:sticky;top:0;height:100vh;box-sizing:border-box;overflow-y:auto}
@@ -356,7 +359,7 @@ function poll(){fetch('/state',{credentials:'same-origin',cache:'no-store'}).the
 var app=document.getElementById('app'),menu=document.getElementById('menu');
 function view(){var h=location.hash.slice(1);
 if(h.indexOf('b-e-')===0||h.indexOf('b-m-')===0||h.indexOf('b-h-')===0)return{sec:'efforts',block:h};if(h.indexOf('b-p-')===0)return{sec:'plans',block:h};
-if(h==='quality'||h==='models')return{sec:h};if(h==='follow-ups')return{sec:'issues'};
+if(h==='quality'||h==='models'||h==='roles')return{sec:h};if(h==='follow-ups')return{sec:'issues'};
 var e=document.querySelector('#s-efforts>.block');
 return e?{sec:'efforts',block:e.id}:{sec:'plans'}}
 function select(){if(!app)return;var v=view(),key=v.block?'#'+v.block:'#'+(v.sec==='issues'?'follow-ups':v.sec);
@@ -609,6 +612,7 @@ def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_c
         + _item("#follow-ups", "Follow-Ups", f"{issue_count} open")
         + _item("#quality", "Quality Reviews", f"{quality_count} repos")
         + _item("#models", "Models", "one per role")
+        + _item("#roles", "Roles", "one file per role")
     )
 
 
@@ -675,6 +679,37 @@ def _models(csrf: str) -> str:
     return '<div class="head"><h1>Models</h1><div class="meta">The model each kind of agent launches with; a change also switches the running ones.</div></div>' + "".join(rows)
 
 
+def rereads(name: str) -> tuple[str, ...]:
+    """The roles told to reread a role file when it is saved: its rule in routing.FILE_RULES, the one place that says so."""
+    return next((found for pattern, found in routing.FILE_RULES if routing.matches(f"roles/{name}", pattern)), ())
+
+
+def _roles() -> str:
+    """Every role file, each opening its own editor page, so the polled page never carries the files' text."""
+    rows = "".join(
+        f'<a class="item" href="/roles/{quote(name)}"><span class="grow"><span>{escape(name)}</span>'
+        f'<span class="sub">Reread by {escape(", ".join(rereads(name)) or "no running role")}</span></span></a>'
+        for name in roles.names())
+    return ('<div class="head"><h1>Roles</h1><div class="meta">Each kind of agent\'s role file; a save lands on main at once and '
+            'tells every running agent of that role to reread it.</div></div>' + f'<div class="card">{rows or "No role files."}</div>')
+
+
+def role_page(name: str, csrf: str, text: str | None = None, base: str | None = None, note: str = "") -> str:
+    """The editor for one role file: its text as on main, or Sean's own text kept after a refused save, so nothing is lost."""
+    current = (roles.ROLES / name).read_text()
+    shown = current if text is None else text
+    # The HTML parser drops one newline right after <textarea>, so one is given for it to drop.
+    body = (f'<p><a href="/#roles">Back to Roles</a></p><h1>roles/{escape(name)}</h1>'
+            f'<div class="dim">Reread by {escape(", ".join(rereads(name)) or "no running role")} once saved.</div>'
+            + (f'<div class="card">{escape(note)}</div>' if note else "")
+            + f'<form method="post" action="/roles/{quote(name)}"><input type="hidden" name="csrf" value="{csrf}">'
+            f'<input type="hidden" name="base" value="{escape(base or roles.digest(current))}">'
+            f'<textarea name="text" rows="30" class="role">\n{escape(shown)}</textarea>'
+            '<input name="message" placeholder="What changed (optional)">'
+            '<button class="primary">Save</button></form>')
+    return page(f"Role: {name}", body)
+
+
 def sections(efforts: list[dict], csrf: str) -> list[dict]:
     quality_html = _quality_section()
     open_issues = [i for i in issues.issues() if i["status"] == "open"]
@@ -690,6 +725,7 @@ def sections(efforts: list[dict], csrf: str) -> list[dict]:
         ("efforts", views),
         ("plans", plan_blocks),
         ("models", [("models", _models(csrf))]),
+        ("roles", [("roles", _roles())]),
         ("quality", [("quality", quality_html or '<div class="head"><h1>Quality Reviews</h1></div><div class="card dim">No Quality Reviews yet.</div>')]),
         ("issues", _issues(open_issues) or [("issues-head", '<div class="head"><h1>Follow-Ups</h1></div><div class="card dim">No open Follow-Ups.</div>')]),
     ]
@@ -890,7 +926,7 @@ class Handler(serving.Handler):
 
     def _form(self) -> dict | None:
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
+        if length > (ROLE_BODY if self.path.startswith("/roles/") else MAX_BODY):
             return None
         return {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()}
 
@@ -912,6 +948,8 @@ class Handler(serving.Handler):
         if path == "/state":
             return self._send(200, json.dumps(state(overview(), csrf_token(token))), ctype="application/json")
         parts = path.strip("/").split("/")
+        if parts[0] == "roles" and len(parts) == 2 and unquote(parts[1]) in roles.names():
+            return self._send(200, role_page(unquote(parts[1]), csrf_token(token)))
         if parts[0] == "receipts" and len(parts) == 2:
             return self._send(200, receipts_page(unquote(parts[1])))
         if parts[0] == "quality" and len(parts) in (3, 4) and (found := quality.report(parts[1], parts[2])):
@@ -955,6 +993,19 @@ class Handler(serving.Handler):
                 return self._send(400, str(e))
             print(fmt(web="model", role=result["role"], model=result["model"]), flush=True)
             return self._send(303, "", (("Location", "/#models"),))
+        if path.startswith("/roles/"):
+            name = unquote(path[len("/roles/"):])
+            if name not in roles.names():
+                return self._send(404, "not found")
+            try:
+                saved = roles.save(name, form.get("text", ""), form.get("base", ""), form.get("message", ""))
+            except roles.SaveError as e:
+                print(fmt(web="role-refused", role=name, why=str(e)), flush=True)
+                return self._send(409, role_page(name, csrf_token(token), form.get("text", ""), form.get("base", ""), f"Not saved: {e}"))
+            print(fmt(web="role-saved", role=name, commit=saved["commit"], told=",".join(saved["told"])), flush=True)
+            told = ", ".join(saved["told"]) or "no running agent of that role"
+            return self._send(200, role_page(name, csrf_token(token), note=f"Saved as {saved['commit']} on main; told {told} to reread it."
+                                             + (f" Push failed: {saved['push_failed']}" if saved.get("push_failed") else "")))
         if path == "/architect/meeting":
             try:
                 result = architect.meet(interrupt=form.get("interrupt") == "1")

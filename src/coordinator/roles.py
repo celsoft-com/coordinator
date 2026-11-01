@@ -4,8 +4,15 @@ The start hooks inject them at start, resume, and compaction alike; that is the 
 shows only a preview of any one hook string over 10,000 characters, so the text is cut at paragraph breaks into parts of at
 most LIMIT characters, and PARTS hook handlers each print one: `roles part <i> <role>` from a spawned agent's settings
 (recall.settings_file), or `roles part <i>` from this repo's .claude/settings.json, which reads the role the role hook wrote.
+
+Sean edits them on the Web Page's Roles view (DESIGN.md gap 12, piece D): `save` lands his edit on main through the one
+committer (committer.py) and publishes it as a `files` change, which routing.FILE_RULES sends to every running agent of that
+role to reread it, the same routing a Landing uses.
 """
+import hashlib
 import json
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -54,6 +61,68 @@ def parts(role: str | None) -> list[str]:
     names = ", ".join(str(path) for path in paths)
     return [f"Your role, part {i} of {len(chunks)}, from {names}; given at every start, resume, and compaction. "
             f"Reread it there when told your role changed.\n\n{chunk}" for i, chunk in enumerate(chunks, 1)]
+
+
+class SaveError(Exception):
+    pass
+
+
+def names() -> list[str]:
+    """Every role file Sean may edit, by file name."""
+    return sorted(path.name for path in ROLES.glob("*.md"))
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def save(name: str, text: str, base: str, message: str = "") -> dict:
+    """Land Sean's edit of one role file on main through the committer, refused (SaveError) unless the file is still the one he
+    opened (`base`, its digest), then tell every running agent of that role through the bus to reread it."""
+    from coordinator import bus, committer
+    if name not in names():
+        raise SaveError(f"no role file roles/{name}")
+    text = text.replace("\r\n", "\n")
+    if not text.strip():
+        raise SaveError("a role file is never saved empty")
+    try:
+        saved = committer.change("role-save", name=name, text=text if text.endswith("\n") else text + "\n", base=base,
+                                 message=" ".join(message.split()) or "Sean's edit")
+    except bus.Refused as e:
+        raise SaveError(str(e)) from None
+    saved["told"] = bus.call("publish", type="files", files=[saved["saved"]], commits=[f"{saved['commit']} {saved['subject']}"])["to"]
+    return saved
+
+
+def commit(root: Path, name: str, text: str, base: str, message: str) -> dict:
+    """The save itself, run only by the committer while it holds main: the role file alone is written and committed, and main
+    is pushed."""
+    from coordinator import system
+
+    def git(*args: str) -> str:
+        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise SaveError(f"git {' '.join(args)}: {proc.stderr.strip()}")
+        return proc.stdout.strip()
+
+    rel = f"roles/{name}"
+    path = root / rel
+    if not re.fullmatch(r"[a-z0-9-]+\.md", name) or not path.is_file():
+        raise SaveError(f"no role file {rel}")
+    if git("rev-parse", "--git-dir") != git("rev-parse", "--git-common-dir"):
+        raise SaveError("a role file is saved only from the main checkout")
+    if git("status", "--porcelain", "--", rel):
+        raise SaveError(f"{rel} has uncommitted edits on main; nothing was saved")
+    if digest(path.read_text()) != base:
+        raise SaveError(f"{rel} changed on main since you opened it; nothing was saved, so open it again and redo your edit")
+    if path.read_text() == text:
+        raise SaveError(f"{rel} has no changes to save")
+    path.write_text(text)
+    subject = f"docs(roles): {name}: {message}"
+    git("add", "--", rel)
+    git("commit", "-q", "-m", subject, "--only", "--", rel)
+    return {"saved": rel, "commit": git("rev-parse", "--short", "HEAD"), "subject": subject,
+            **system.push(root, git("branch", "--show-current"))}
 
 
 def session_role(event: dict) -> str | None:

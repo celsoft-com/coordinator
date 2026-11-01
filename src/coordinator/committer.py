@@ -1,7 +1,7 @@
 """The one committer (DESIGN.md gap 13): every change to the live main checkout runs through the server op `main.change`, one
 at a time, in the web server; no other code path moves main.
 
-A change is one of CHANGES: a Landing, an architect save, or setting unsaved DESIGN.md edits aside. The op runs it in a process
+A change is one of CHANGES: a Landing, an architect save, setting unsaved DESIGN.md edits aside, or Sean's role save. The op runs it in a process
 of its own (`in_child`), which takes main's lock (mainlock.hold, taken only here) and waits up to its kind's wait for a change
 already running, then is refused naming it. That process is in a session of its own, so a web restart mid-Landing never leaves
 main half landed, and the kernel drops the lock if it dies. With the server down the bus refuses the op, so nothing changes main.
@@ -26,6 +26,7 @@ CHANGES = {
     "land": ("a Landing", 30, "land again once it is done"),
     "design-save": ("an architect save", 600, "DESIGN.md is left unsaved, save it again once it is done"),
     "set-aside": ("setting DESIGN.md edits aside", 30, "nothing was set aside; try again once it is done"),
+    "role-save": ("a role save", 30, "nothing was saved; save it again once it is done"),
 }
 
 
@@ -59,7 +60,7 @@ def _change(kind: str, args: dict, steps: str | None = None):
 def perform(root: Path, kind: str, args: dict, wait: float):
     """The change itself, holding main once no other change has it within wait seconds: run only in the committer's own
     process (or in-process by tests)."""
-    from coordinator import architect, system
+    from coordinator import architect, roles, system
     holder, _, again = CHANGES[kind]
     try:
         if kind == "land":
@@ -70,10 +71,12 @@ def perform(root: Path, kind: str, args: dict, wait: float):
                 return system.landing(root, **args)
             if kind == "design-save":
                 return architect.commit(root, args["message"])
+            if kind == "role-save":
+                return roles.commit(root, **args)
             return architect.set_aside(root, args["into"])
     except mainlock.Busy as busy:
         raise bus.Refused(f"{busy}; {again}") from None
-    except (system.LandError, architect.SaveError) as e:
+    except (system.LandError, architect.SaveError, roles.SaveError) as e:
         raise bus.Refused(str(e)) from None
 
 

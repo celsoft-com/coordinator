@@ -123,6 +123,8 @@ def landing_text(files: list[str], commits: list[str], role: str = "", deleted: 
     gone = sorted(f for f in files if f in deleted)
     reread = sorted(f for f in files if f.endswith(".md") and f not in deleted)
     lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}."]
+    if any(f.startswith("roles/") for f in reread):
+        lines.append("Your role was updated.")
     if reread:
         lines.append(f"Re-read now: {', '.join(reread)}.")
     if gone:
