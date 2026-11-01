@@ -60,3 +60,12 @@ def test_the_check_rejects_what_strict_readers_skip(value):
 @pytest.mark.parametrize("value", ['"Owns every decision: the entry point"', "plain words, fine", "'it''s'", "2026-10-31"])
 def test_the_check_accepts_valid_values(value):
     assert scalar_problem(value) is None
+
+
+def test_the_codebase_design_skill_is_always_installed():
+    # Sean's code design convention: every worker is told to follow this skill, so it must always be installed.
+    import tomllib
+    items = {i["name"]: i for i in tomllib.loads((ROOT / "install.toml").read_text())["item"]}
+    item = items.get("skill-codebase-design")
+    assert item and item["method"] == "symlink" and item["destination"] == "~/.claude/skills/codebase-design"
+    assert (ROOT / item["source"] / "SKILL.md").exists()

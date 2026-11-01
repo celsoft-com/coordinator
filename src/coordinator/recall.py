@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from coordinator import identity, launch
-from coordinator.agents import TERMS
+from coordinator.agents import DESIGN, TERMS
 from coordinator.effort import ROOT, Effort
 
 REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision; compaction dropped what you read of them earlier."
@@ -11,7 +11,7 @@ REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision
 
 def context(effort: Effort, name: str) -> str:
     member = effort.roster.get(name, {})
-    parts = [f"Coordinator reminder after compaction: you are {name} in the {effort.slug} Effort.", REREAD, TERMS]
+    parts = [f"Coordinator reminder after compaction: you are {name} in the {effort.slug} Effort.", REREAD, DESIGN, TERMS]
     if member.get("focus"):
         parts.append(f"Current Task: {member['focus']}")
     if member.get("handoff") and Path(member["handoff"]).exists():
@@ -24,15 +24,20 @@ def context(effort: Effort, name: str) -> str:
     return "\n\n".join(parts)
 
 
+def start_text(name: str) -> str:
+    return f"You are {name}. {DESIGN} Reach the bus only through its MCP tools (mcp__bus__*)."
+
+
 def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | None = None) -> Path:
     python = ROOT / ".venv" / "bin" / "python"
     command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.token)} {json.dumps(name)}"
     path = effort.dir / "agents" / f"{name}.settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
+    start = {"matcher": "startup|resume", "hooks": [{"type": "command", "command": f"{command} --start"}]}
     # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
     own = identity.hooks()
-    hooks = {"SessionStart": [hook, launch.hook_entry(role, None), *own["SessionStart"]], "PreToolUse": own["PreToolUse"]}
+    hooks = {"SessionStart": [hook, launch.hook_entry(role, None), start, *own["SessionStart"]], "PreToolUse": own["PreToolUse"]}
     if role == "maintainer":
         # Its Maintenance Efforts' Status Reports are checked whenever it stops, as a Coordinator's are.
         hooks["Stop"] = [{"hooks": [{"type": "command", "command": f"{json.dumps(str(python))} -m coordinator.hook --role maintainer"}]}]
@@ -52,7 +57,8 @@ def agents_md_unimported(repo: str) -> bool:
 
 def main() -> None:
     token, name = sys.argv[1:3]
-    text = context(Effort.current(token), name)
+    # At start or resume the Session has its brief already; it is reminded only of the design convention and the bus.
+    text = start_text(name) if "--start" in sys.argv else context(Effort.current(token), name)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
 
 

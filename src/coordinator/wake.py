@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 
 from coordinator import holds
-from coordinator.bus import MAIN, Refused, op
+from coordinator.bus import Refused, op
 
 ACK_SECONDS = 45
 RETRY_SECONDS = 120
@@ -30,10 +30,9 @@ def unread(state: dict, agent_id: str) -> list[dict]:
 
 def text(agent: dict, wake_id: str, messages: list[dict]) -> str:
     senders = sorted({m.get("from", "system") for m in messages})
-    how = f"run `mise -C {MAIN} run coord -- inbox`"
-    if agent.get("mcp"):
-        how = f"call the bus inbox tool (mcp__bus__inbox), or {how}"
-    return f"BUS {wake_id}: {len(messages)} new on the bus from {', '.join(senders)}. Read them now: {how}; reading acknowledges this wake-up."
+    # Agents reach the bus through its MCP tools only (Sean's standing order), and every launch gives them those tools.
+    return (f"BUS {wake_id}: {len(messages)} new on the bus from {', '.join(senders)}. "
+            "Read them now with the bus inbox tool (mcp__bus__inbox); reading acknowledges this wake-up.")
 
 
 @op("wake.plan", writes=False)

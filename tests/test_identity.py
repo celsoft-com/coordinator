@@ -106,7 +106,10 @@ def mcp(port, message, token=None):
 def test_agents_reach_the_bus_through_its_mcp_tools_as_themselves(served):
     me = launched()
     identity.claim("conv-api", "s1")
-    assert mcp(served, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})[0] == 401
+    # A Session connects and lists tools before its token is written; only a tool call needs it.
+    assert mcp(served, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})[0] == 200
+    assert mcp(served, {"jsonrpc": "2.0", "id": 9, "method": "tools/list"})[0] == 200
+    assert mcp(served, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "whoami", "arguments": {}}})[0] == 401
     code, reply = mcp(served, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, me["token"])
     assert code == 200 and reply["result"]["capabilities"] == {"tools": {}}
     assert mcp(served, {"jsonrpc": "2.0", "method": "notifications/initialized"}, me["token"])[0] == 202
@@ -114,8 +117,8 @@ def test_agents_reach_the_bus_through_its_mcp_tools_as_themselves(served):
     assert {"whoami", "where"} <= set(names)
     result = mcp(served, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "whoami", "arguments": {}}}, me["token"])[1]["result"]
     assert not result["isError"] and json.loads(result["content"][0]["text"])["session"] == "s1"
-    bad = mcp(served, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "where", "arguments": {}}}, "forged")[1]["result"]
-    assert bad["isError"] and "no agent" in bad["content"][0]["text"]
+    # An unknown token is a 401 too, so Claude Code re-runs the headersHelper for the Session's newest token.
+    assert mcp(served, {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "where", "arguments": {}}}, "forged")[0] == 401
 
 
 def test_a_replaced_session_is_refused_on_the_bus_server(served):

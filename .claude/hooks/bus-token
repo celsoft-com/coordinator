@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""headersHelper for the bus MCP server in .mcp.json: prints the Authorization header for this Session's agent.
+
+Every Session started in this repo gets the bus tools this way, even one Sean or Herdr started bare. The token comes from
+COORD_AGENT_TOKEN when the launch set it, else from the file the bus wrote for this Herdr pane when it last launched or
+registered the agent there (coordinator.identity.launch), but only one written for this Session's own start, so a pane
+reused by another agent never lends its token. With none yet, no header: the bus lists its tools without one, and a
+tool call without one is a 401, on which Claude Code runs this again.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+WAIT = 5
+# The launch writes the file just before Claude starts; allow for a slow start.
+EARLY = 120
+
+
+def bus_dir() -> Path:
+    if os.environ.get("COORD_BUS_DIR"):
+        return Path(os.environ["COORD_BUS_DIR"])
+    here = Path(__file__).resolve().parents[2]
+    common = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True).stdout.strip()
+    return (Path(common).parent if common else here) / "tmp" / "bus"
+
+
+def claude_started() -> float:
+    """When the nearest claude process above this one started, or now when there is none."""
+    pid = os.getppid()
+    for _ in range(8):
+        row = subprocess.run(["ps", "-o", "ppid=,lstart=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+        if len(row) < 7:
+            break
+        if row[6].rsplit("/", 1)[-1] == "claude":
+            return time.mktime(time.strptime(" ".join(row[1:6]), "%a %b %d %H:%M:%S %Y"))
+        pid = int(row[0])
+    return time.time()
+
+
+def pane_token(pane: str) -> str | None:
+    path = bus_dir() / "agents" / "panes" / f"{pane}.token"
+    since = claude_started() - EARLY
+    for _ in range(WAIT * 2):
+        if path.exists() and path.stat().st_mtime >= since:
+            return path.read_text().strip() or None
+        time.sleep(0.5)
+    return None
+
+
+def main() -> None:
+    token = os.environ.get("COORD_AGENT_TOKEN")
+    if not token and os.environ.get("HERDR_PANE_ID"):
+        token = pane_token(os.environ["HERDR_PANE_ID"])
+    json.dump({"Authorization": f"Bearer {token}"} if token else {}, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,9 @@
 {
   "autoMemoryEnabled": false,
+  "enabledMcpjsonServers": ["bus"],
+  "permissions": {
+    "allow": ["mcp__bus"]
+  },
   "hooks": {
     "SessionStart": [
       {

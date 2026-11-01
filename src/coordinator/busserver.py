@@ -73,10 +73,12 @@ class BusHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def handle_mcp(self, message: dict) -> None:
+        # Connecting and listing tools need no token, so a Session whose token is not written yet still gets the tools;
+        # a tool call without one is a 401, on which Claude Code re-runs the server's headersHelper and tries once more.
         token, _ = self.auth()
-        if not token:
-            return self.reply(401, {"error": "every bus MCP call carries the token its agent was launched with"})
         method, mid = message.get("method", ""), message.get("id")
+        if method == "tools/call" and not self.known(token):
+            return self.reply(401, {"error": "every bus MCP tool call carries the token its agent was last launched with"})
         if mid is None:
             self.send_response(202)
             self.send_header("Content-Length", "0")
@@ -105,6 +107,12 @@ class BusHandler(BaseHTTPRequestHandler):
         except TypeError as e:
             return {"content": [{"type": "text", "text": f"bad arguments: {e}"}], "isError": True}
         return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}], "isError": False}
+
+    def known(self, token: str | None) -> bool:
+        try:
+            return bool(token) and bool(bus.get().call("identify", (token, None)))
+        except SystemExit:
+            return False
 
     def auth(self) -> tuple:
         header = self.headers.get("Authorization", "")

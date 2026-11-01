@@ -107,3 +107,59 @@ def test_status_shows_model_and_remote_control(dirs, tmp_path, monkeypatch, caps
     row = json.loads(capsys.readouterr().out)["roster"][0]
     assert (row["model"], row["remote_control"]) == ("opus", "off")
     assert recall.settings_file(effort, "conv-pages", "repo").exists()
+
+
+def bus_tools(args):
+    # The bus MCP server reaches the Session through --mcp-config, and its tools are allowed without a prompt.
+    config = flag(args, "--mcp-config")
+    return bool(config) and "bus" in json.loads(open(config).read())["mcpServers"] and flag(args, "--allowedTools") == "mcp__bus"
+
+
+def test_every_role_in_the_agent_table_launches_with_the_bus_mcp_tools(dirs, monkeypatch):  # noqa: F811
+    from pathlib import Path
+    from coordinator import identity, plans
+    from coordinator.effort import ROOT
+    started, roles = {}, set(launch.table())
+    effort = Effort.create("conv", "default")
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w2")
+    monkeypatch.setattr(herdr, "agents", lambda: [])
+    monkeypatch.setattr(herdr, "create_tab", lambda *a: ("w2:t1", "w2:p1"))
+    monkeypatch.setattr(herdr, "start_agent", lambda name, pane, kind, args: started.__setitem__(name, args))
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
+    monkeypatch.setattr(herdr, "call", lambda *a: {})
+    monkeypatch.setattr(herdr, "prompt", lambda *a: None)
+    cli.cmd_launch(argparse.Namespace(slug="conv", brief=None))
+    assert bus_tools(started["coord-conv"])
+    cli.start_planner("arch")
+    assert bus_tools(started[plans.name("arch")])
+    for role in roles - {"overwatch", "coordinator", "planner"}:
+        cli.start_in_pane(effort, f"conv-{role}", "w3:p1", "claude", role)
+        assert bus_tools(started[f"conv-{role}"]), role
+    # Sean starts the Overwatcher, and Herdr restores any pane bare, so a Session in this repo gets the tools from its .mcp.json:
+    # the bus server, approved and allowed in the project settings, with a headersHelper that finds the pane's token.
+    server = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]["bus"]
+    assert server["url"] == f"http://127.0.0.1:{bus.PORT}/mcp" and server["headersHelper"].endswith("/.claude/hooks/bus-token")
+    assert (ROOT / ".claude" / "hooks" / "bus-token").stat().st_mode & 0o111
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
+    assert "bus" in settings["enabledMcpjsonServers"] and "mcp__bus" in settings["permissions"]["allow"]
+    monkeypatch.setenv("HERDR_PANE_ID", "w0:p1")
+    for role, slug in (("overwatch", ""), ("coordinator", "conv"), ("planner", "plan:arch")):
+        monkeypatch.setenv("HERDR_PANE_ID", f"w0:p{len(slug)}")
+        identity.start_role(role, slug, {"session_id": f"s-{role}"}, None)
+        token = Path(identity.agents_dir() / "panes" / f"w0:p{len(slug)}.token").read_text().strip()
+        assert bus.get().call("identify", (token, None))["role"] == role
+        assert bus.read(["agents", {"overwatch": "overwatch", "coordinator": "coord-conv", "planner": plans.name("arch")}[role], "mcp"]) is True
+
+
+def test_the_headers_helper_gives_a_session_its_token(dirs, monkeypatch, tmp_path):  # noqa: F811
+    import os
+    import subprocess
+    from coordinator import identity
+    from coordinator.effort import ROOT
+    helper = ROOT / ".claude" / "hooks" / "bus-token"
+    env = {**os.environ, "COORD_BUS_DIR": str(bus.DIR), "HERDR_PANE_ID": "w5:p1"}
+    env.pop("COORD_AGENT_TOKEN", None)
+    identity.pane_token("w5:p1", "pane-token")
+    run = lambda e: json.loads(subprocess.run([str(helper)], env=e, capture_output=True, text=True, check=True).stdout)
+    assert run(env) == {"Authorization": "Bearer pane-token"}
+    assert run({**env, "COORD_AGENT_TOKEN": "env-token"}) == {"Authorization": "Bearer env-token"}

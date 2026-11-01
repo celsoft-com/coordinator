@@ -37,7 +37,8 @@ def test_a_busy_or_blocked_agent_is_woken_only_once_back_at_its_prompt(panes):
     assert wake.step()["waiting"] == ["coord-conv"] and panes["typed"] == []
     panes["status"]["w1:p1"] = "done"
     assert wake.step()["woken"] == ["coord-conv"]
-    assert "mise -C" in panes["typed"][0][1] and "mcp__bus" not in panes["typed"][0][1]
+    # Every agent is told only the MCP tool, never the CLI, whatever its launch recorded.
+    assert "mcp__bus__inbox" in panes["typed"][0][1] and "coord" not in panes["typed"][0][1]
 
 
 def test_a_wake_up_not_acknowledged_in_seconds_is_raised_to_the_lead_and_tried_again_later(panes):
