@@ -1,7 +1,9 @@
 """Who talks to whom, and where each change goes.
 
 Agents talk up to their lead and down to the agents they lead, unless an agent is made open to all. A Review Agent's
-replies go only back to the agent it reviews for. A Planner talks only with Sean until its Plan is approved or rejected.
+replies go only back to the agent it reviews for. The Architect, the Maintainer, and every Planner always reach each other
+(LINKS). Until its Plan is approved or rejected a Planner reaches only the Architect, and only its lead and the Architect
+reach it.
 Every change is published by its type, and the bus puts it in the inbox of exactly the agents it concerns.
 """
 from fnmatch import fnmatch
@@ -9,7 +11,10 @@ from fnmatch import fnmatch
 from coordinator.bus import Refused, op
 from coordinator.lifecycle import ENDED
 
-GONE = ("released", "retired")
+# Agents that left on purpose drop out of talks_to: stopped (a handed-off Planner, an Effort Sean stopped), released, retired.
+GONE = ("stopped", "released", "retired")
+# Roles that always reach each other, whatever their leads, so Plans are judged and design questions answered with no relay.
+LINKS = {"architect": ("maintainer", "planner"), "maintainer": ("architect",), "planner": ("architect",)}
 # Which roles a changed file concerns, first match wins: a role re-reads what it follows; everyone in this repo reads CLAUDE.md.
 IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "architect")
 FILE_RULES = (
@@ -41,7 +46,7 @@ def stamp() -> str:
 
 
 def silent(agent: dict) -> bool:
-    # A Planner is cut off from every agent until Sean approves or rejects its Plan.
+    # A Planner is cut off from every agent but the Architect until Sean approves or rejects its Plan.
     return agent["role"] == "planner" and not agent.get("cleared")
 
 
@@ -51,24 +56,36 @@ def still_led(me: dict, other: dict) -> bool:
     return other.get("lead") == me["id"] and other.get("lifecycle") == "released"
 
 
+def relation(me: dict, other: dict) -> str | None:
+    """How one agent may reach another: linked, lead, agent, open, or not at all."""
+    if other["role"] in LINKS.get(me["role"], ()):
+        return "linked"
+    if silent(me):
+        return None
+    if other.get("lead") == me["id"]:
+        # The lead that opened a Planner briefs and tells it before approval, though the Planner may not answer it yet.
+        return "agent"
+    if silent(other):
+        return None
+    if me.get("lead") == other["id"]:
+        return "lead"
+    if me["role"] != "review" and (me.get("open") or (other.get("open") and other["role"] != "review")):
+        return "open"
+    return None
+
+
 def related(state: dict, agent_id: str) -> dict[str, str]:
-    """Every agent this one may talk to, each with how they are related: lead, agent, or open."""
+    """Every agent this one may talk to, each with how they are related: linked, lead, agent, or open."""
     agents = state.get("agents", {})
     me = agents.get(agent_id)
-    if not me or silent(me):
+    if not me:
         return {}
-    reachable = {i: a for i, a in agents.items() if i != agent_id and not silent(a) and (a.get("lifecycle") not in GONE or still_led(me, a))}
     found = {}
-    if me.get("lead") in reachable:
-        found[me["lead"]] = "lead"
-    if me["role"] == "review":
-        return found
-    for i, a in reachable.items():
-        if a.get("lead") == agent_id:
-            found[i] = "agent"
-    for i, a in reachable.items():
-        if i not in found and (me.get("open") or (a.get("open") and a["role"] != "review")):
-            found[i] = "open"
+    for i, a in agents.items():
+        if i == agent_id or (a.get("lifecycle") in GONE and not still_led(me, a)):
+            continue
+        if how := relation(me, a):
+            found[i] = how
     return found
 
 

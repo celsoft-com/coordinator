@@ -12,7 +12,7 @@ NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
 TOOLS = {
     "whoami": ("Your own record on the bus: agent ID, role, Effort, lead, pane, checkout, and Session.", NO_ARGS),
     "where": ("Who runs where: every agent the bus knows, with its role, Effort, lead, Lifecycle, pane, checkout, and Session.", NO_ARGS),
-    "talks_to": ("The agents you may talk to, each with how you are related: your lead, an agent you lead, or open to all.", NO_ARGS),
+    "talks_to": ("The agents you may talk to, each with how you are related: your lead, an agent you lead, open to all, or linked (the Architect, the Maintainer, and every Planner always reach each other).", NO_ARGS),
     "send": ("Send a message to an agent you talk to (see talks_to); to may be an agent ID or 'lead'. Pass expect (seconds) when you wait "
              "for a reply: an overdue one comes back to you as a Failure. Any message back from that agent counts as its reply.",
              {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}, "ref": {"type": "string"}, "expect": {"type": "number"}},

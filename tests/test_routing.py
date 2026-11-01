@@ -21,7 +21,7 @@ def test_agents_talk_up_to_their_lead_and_down_to_their_own_agents():
     team()
     assert bus.call("talks_to", id="conv-api")["talks_to"] == {"coord-conv": "lead", "conv-api-security": "agent"}
     assert bus.call("talks_to", id="coord-conv")["talks_to"] == {"overwatch": "lead", "conv-api": "agent", "conv-web": "agent"}
-    assert bus.call("talks_to", id="overwatch")["talks_to"] == {"coord-conv": "agent", "maintainer": "agent"}
+    assert bus.call("talks_to", id="overwatch")["talks_to"] == {"coord-conv": "agent", "maintainer": "agent", "planner-reaper": "agent"}
     # A Review Agent's replies go only back to the agent it reviews for.
     assert bus.call("talks_to", id="conv-api-security")["talks_to"] == {"conv-api": "lead"}
 
@@ -74,6 +74,42 @@ def test_each_change_is_routed_by_its_type_to_exactly_the_agents_it_concerns():
     assert bus.call("publish", type="decision", agent="conv-web", text="q3: no")["to"] == []
     with pytest.raises(bus.Refused, match="no route"):
         bus.call("publish", type="gossip", text="x")
+
+
+def test_the_architect_maintainer_and_every_planner_reach_each_other_from_the_start():
+    # The Maintainer's message to the Architect was refused, and the Architect must judge a Plan before Sean approves it.
+    team()
+    identity.launch("architect", "architect", "architect:", "overwatch")
+    planner = identity.launch("planner-reaper", "planner", "plan:reaper", "overwatch")["token"]
+    assert bus.call("talks_to", id="planner-reaper")["talks_to"] == {"architect": "linked"}
+    assert bus.call("talks_to", id="architect")["talks_to"] == {"overwatch": "lead", "maintainer": "linked", "planner-reaper": "linked"}
+    assert bus.call("talks_to", id="maintainer")["talks_to"] == {"overwatch": "lead", "architect": "linked"}
+    assert bus.call("send", to="architect", text="judge Plan reaper", auth=(planner, None))["to"] == "architect"
+    bus.get().call("send", auth=(None, "s-maintainer"), to="architect", text="design question")
+    # Nobody else gains a route to a Planner before approval.
+    assert "planner-reaper" not in bus.call("talks_to", id="maintainer")["talks_to"]
+
+
+def test_the_lead_that_opened_a_planner_tells_it_before_approval_but_the_planner_may_not_answer_it_yet():
+    # The Overwatcher's plan tell to an unapproved Planner it had opened was refused.
+    team()
+    planner = identity.launch("planner-reaper", "planner", "plan:reaper", "overwatch")["token"]
+    assert bus.get().call("send", auth=(None, "s-overwatch"), to="planner-reaper", text="OW>PLAN: look at gap 6")["to"] == "planner-reaper"
+    with pytest.raises(bus.Refused, match="does not talk to overwatch"):
+        bus.call("send", to="overwatch", text="q?", auth=(planner, None))
+
+
+def test_an_agent_that_left_on_purpose_drops_out_of_talks_to():
+    # The Overwatcher still listed planner-architect after it handed off its Plan and exited.
+    team()
+    bus.call("publish", type="plan", agent="planner-reaper", about="approved", text="Plan reaper approved.")
+    assert "planner-reaper" in bus.call("talks_to", id="overwatch")["talks_to"]
+    bus.call("agent.state", id="planner-reaper", to="stopping", why="Plan Handoff")
+    bus.call("agent.state", id="planner-reaper", to="stopped")
+    assert "planner-reaper" not in bus.call("talks_to", id="overwatch")["talks_to"]
+    # An agent that exited unasked still counts: it comes back and reads what waits for it.
+    bus.call("agent.state", id="coord-conv", to="exited")
+    assert "coord-conv" in bus.call("talks_to", id="overwatch")["talks_to"]
 
 
 def test_a_lead_keeps_talking_to_a_released_worker_it_started_until_it_retires():
