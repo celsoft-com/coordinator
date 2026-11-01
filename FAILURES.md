@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: web stop errored after killing the server
+
+- **What broke:** after server-jobs p2 landed, `mise run coord -- web stop` killed the old server (pid 33082) and then exited with "[coord] ERROR task failed".
+- **Impact:** the Maintainer's bring-up saw a failed stop although the server had stopped, and had to check by hand that it was down.
+- **Root cause:** `web.stop` read the server's pane from the bus after its SIGTERM; the server it had just signalled holds the bus, so the read went to a dying server that no longer answered (or waited on a lock it still held) and raised.
+- **Fix:** `6993bd7` (fix: land rebases a worker branch main moved past, and web stop reads the server record before the kill).
+- **Lasting change:** `6993bd7`: stop reads the record before the kill, with a test in tests/test_web.py whose kill takes the bus down and still expects `{"web": "stopped", ...}`.
+
+## 2026-11-01: Landing refused branches one Architect commit behind main, four times
+
+- **What broke:** `coord land` refused server-jobs-p1 once and server-jobs-p2 three times with "does not fast-forward main".
+- **Impact:** each refusal cost a round trip of Overwatcher, Maintainer, and worker to rebase and ask again, delaying the server-jobs bring-up.
+- **Root cause:** the Architect commits DESIGN.md on main at any time (`coord architect save`), so a worker rebased before reporting is often behind again by the time it lands, and land only fast-forwarded.
+- **Fix:** `6993bd7` (fix: land rebases a worker branch main moved past, and web stop reads the server record before the kill).
+- **Lasting change:** `6993bd7`: land rebases a clean worker branch onto main itself and runs the tests after, refusing a conflicting rebase by file with the rebase aborted and the worktree left as it was, with tests in tests/test_land.py.
+
 ## 2026-11-01: the LaunchAgent's Throttle recorder ran code from before the bus, so the bus had no level
 
 - **What broke:** at 04:29 the live bus had no `throttle.level` while the LaunchAgent's recorder (pid 81272) held the pid lock and sampled every 15 seconds with no errors; with server-jobs p3, `limits.refusal` would have refused every agent start as stale.
