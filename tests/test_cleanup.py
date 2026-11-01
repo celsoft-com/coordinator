@@ -69,3 +69,8 @@ def test_a_cleanup_with_no_steps_or_an_unknown_step_is_refused(system, agent):
         system.cleanup.run(agent.id, [])
     with pytest.raises(Refused, match="unknown cleanup step"):
         system.cleanup.run(agent.id, ["explode"])
+
+
+def test_deleting_a_branch_that_was_never_made_is_done_and_the_cleanup_goes_on(system, agent):
+    system.cleanup.run(agent.id, ["branch", "forget"], wait=True)
+    assert system.bus.find(id=agent.id) is None

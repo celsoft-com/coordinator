@@ -44,7 +44,11 @@ class Repos:
             raise OSError(f"could not clone {repo}: {(proc.stderr or proc.stdout).strip()[-300:]}")
 
     def delete_branch(self, development_root: Path, repo: str, branch: str) -> None:
-        proc = subprocess.run(["git", "-C", str(self.path(development_root, repo)), "branch", "-D", branch], capture_output=True, text=True)
+        """Delete the branch; one that does not exist is already deleted."""
+        root = str(self.path(development_root, repo))
+        if subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True).returncode:
+            return
+        proc = subprocess.run(["git", "-C", root, "branch", "-D", branch], capture_output=True, text=True)
         if proc.returncode:
             raise OSError(f"could not delete branch {branch} of {repo}: {proc.stderr.strip()}")
 
