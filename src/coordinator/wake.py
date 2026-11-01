@@ -79,6 +79,16 @@ def _missed(state, caller, agent, wake):
     return {"raised": True, "failure": failure["id"]}
 
 
+@op("wake.restarted")
+def _restarted(state, caller):
+    """The bus server just started: every wake-up still waiting for its acknowledgement was typed while the server was
+    stopping or down (an agent's MCP call then gets ECONNREFUSED), so each is dropped and its agent is woken again."""
+    dropped = [a for a, w in state.get("wakes", {}).items() if w.get("typed") and not w.get("acked") and not w.get("missed")]
+    for agent_id in dropped:
+        state["wakes"][agent_id] = {"id": state["wakes"][agent_id]["id"], "dropped": stamp()}
+    return {"dropped": dropped}
+
+
 @op("ack")
 def _ack(state, caller, wake=None, id=None):
     who = (caller or {}).get("id") or id

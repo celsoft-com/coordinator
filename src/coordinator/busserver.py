@@ -156,6 +156,8 @@ def start(port: int = bus.PORT) -> ThreadingHTTPServer:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # The bus wakes agents itself: one waker, here, beside the state it reads.
     from coordinator import jobs, wake
+    # A wake-up typed before this start had no server to acknowledge it with, so it is typed again, never raised as missed.
+    bus.call("wake.restarted")
     threading.Thread(target=wake.loop, daemon=True).start()
     # Server jobs run beside the waker, each in its own thread, never inside its loop.
     jobs.start()

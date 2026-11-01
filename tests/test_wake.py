@@ -91,3 +91,31 @@ def test_a_stopped_agent_started_again_is_not_found_overdue_on_its_old_wake_up(p
     bus.call("agent.state", id="conv-api", to="exited")
     bus.call("agent.state", id="conv-api", to="running")
     assert wake.step(now + wake.ACK_SECONDS + 5) == {"woken": ["conv-api"], "waiting": [], "missed": []}
+
+
+def test_a_wake_up_left_unacknowledged_by_a_server_restart_is_typed_again_never_raised_as_missed(panes):
+    # The Architect's inbox call on a Wake-Up got ECONNREFUSED while `web stop` and `web start` restarted the server.
+    bus.call("send", to="conv-api", text="rebase")
+    now = time.time()
+    wake.step(now)
+    assert bus.call("wake.restarted") == {"dropped": ["conv-api"]}
+    assert wake.step(now + wake.ACK_SECONDS + 1) == {"woken": ["conv-api"], "waiting": [], "missed": []}
+    assert panes["typed"][-1][1].startswith("BUS w2:") and bus.call("failures") == []
+    bus.call("inbox", id="conv-api")
+    assert bus.read(["wakes", "conv-api"])["acked"]
+    # An acknowledged or already missed wake-up is history, not dropped again.
+    assert bus.call("wake.restarted") == {"dropped": []}
+
+
+def test_the_bus_server_drops_unacknowledged_wake_ups_as_it_starts(monkeypatch):
+    from coordinator import busserver, jobs
+    calls = []
+    monkeypatch.setattr(bus, "become_server", lambda: None)
+    monkeypatch.setattr(bus, "publish", lambda port: None)
+    monkeypatch.setattr(bus, "call", lambda op, **kw: calls.append(op))
+    monkeypatch.setattr(wake, "loop", lambda: None)
+    monkeypatch.setattr(jobs, "start", lambda: None)
+    server = busserver.start(0)
+    server.shutdown()
+    server.server_close()
+    assert calls == ["wake.restarted"]
