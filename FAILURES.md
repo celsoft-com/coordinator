@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a silent worker was raised 34 minutes late
+
+- **What broke:** Failure f4, "bus-repair-p1 silent 34 minutes while Herdr shows it working", came long after the worker had sat in a question Dialog, and after the Maintainer had already answered it.
+- **Impact:** the worker's Task waited unseen, and the Failure arrived too late to help.
+- **Root cause:** Herdr reported the worker working while its screen showed a Dialog, so only the silence limit could catch it, and that limit was 20 minutes for workers.
+- **Fix:** the Maintainer answered the Dialog.
+- **Lasting change:** `6574481` (feat: a worker's Dialog reaches its lead at once and no message waits on one unnoticed): a worker Herdr reports working but quiet for a minute has its screen read, and a Dialog there is raised to its lead as a `hidden-dialog` Failure at once; silence limits are now 5 minutes for workers, 10 for the Maintainer, and 15 for the Overwatcher, Coordinators, and Planners.
+
+## 2026-11-01: the Maintainer would not act on Sean's words relayed by the Overwatcher
+
+- **What broke:** the Maintainer would not trust a bus message from the Overwatcher passing on Sean's words, so the Overwatcher had to ask Sean to type the line himself.
+- **Impact:** Sean was pulled in to repeat an instruction the system already had.
+- **Root cause:** nothing let an agent tell a verified instruction from Sean or the Overwatcher apart from any other message text.
+- **Fix:** Sean sent the line.
+- **Lasting change:** `34b2515` (feat: repair tools on the bus, as MCP tools and coord repair commands) and its docs: the `instruct` bus tool, which only the Overwatcher or Sean's Web Page may use, delivers type `instruction`, marked `verified` from the bus's own record of the sender, and the Maintainer's and workers' briefs say to act on one as theirs.
+
 ## 2026-11-01: a Rollout Plan's bring-up was run twice
 
 - **What broke:** after bus-repair-p1 landed, the Overwatcher ran its Rollout Plan's steps 3 to 5, and the Maintainer also restarted the web server and retried step 4, which failed harmlessly on the removed worktree.
@@ -36,25 +52,25 @@ Entry shape:
 
 - **What broke:** bus-repair-p1 and p2 both showed a UserPromptSubmit hook error: the worktree's `.venv` cannot find `coordinator.hook`.
 - **Impact:** a hook error on every prompt in a worker Session, and the hook's work skipped there.
-- **Root cause:** pending, bus-repair piece p3.
-- **Fix:** pending, bus-repair piece p3.
-- **Lasting change:** pending, bus-repair piece p3.
+- **Root cause:** `.claude/settings.json` ran `$CLAUDE_PROJECT_DIR/.venv/bin/python -m coordinator.hook`; in a linked worktree that `.venv` is the empty one mise creates on entering the folder, with no `coordinator` package.
+- **Fix:** `151a9a6` (fix: hooks run the main checkout's landed code, also from a worker worktree): every such hook runs `.claude/hooks/hook`, which finds the main checkout through git and runs its environment and landed code.
+- **Lasting change:** `151a9a6` (fix: hooks run the main checkout's landed code, also from a worker worktree), with a test in tests/test_hook.py that runs the wrapper from a real linked worktree with an empty `.venv` and fails on any settings hook that calls `coordinator.hook` directly.
 
 ## 2026-11-01: a Task held behind a question Dialog left workers blocked
 
 - **What broke:** bus-repair-p1's and p2's Tasks reached their Inboxes only after each had read its Inbox once and opened a question Dialog to the Maintainer; the wake-up was held behind the Dialog.
 - **Impact:** both workers sat blocked about 15 minutes, with no Failure raised and no event reaching the Maintainer.
-- **Root cause:** pending, bus-repair piece p3: the waker skips an agent showing a Dialog without limit, and nothing raises a wake-up held that long.
+- **Root cause:** the waker skips an agent showing a Dialog without limit, nothing raised a message held that long, and nothing told the lead a worker was waiting on it.
 - **Fix:** the Maintainer answered both Dialogs.
-- **Lasting change:** pending, bus-repair piece p3.
+- **Lasting change:** `6574481` (feat: a worker's Dialog reaches its lead at once and no message waits on one unnoticed): the waker reads a blocked worker's screen and sends its lead a `dialog` message with the question at once, and a message unread behind a Dialog for two minutes is raised to its sender as an `undelivered` Failure, with tests in tests/test_blocked.py.
 
 ## 2026-11-01: the bus raised an exit Failure for a Planner still starting
 
 - **What broke:** the bus raised Failure f3, "planner-architect exited without being stopped", while the Planner was still starting up and fine.
 - **Impact:** a false Failure reached the Overwatcher and repeated until closed, costing attention and trust in Failures.
 - **Root cause:** the unasked-exit check (`setup.settle_gone`) treats an agent in `starting` whose pane shows no agent yet as gone.
-- **Fix:** pending, bus-repair piece p3.
-- **Lasting change:** pending, bus-repair piece p3: the exit check skips agents still starting.
+- **Fix:** `d0e61a7` (fix: an agent still starting never counts as exited): `start_planner` sets up the Planner's tab before it launches, so the check no longer sees it starting in an empty pane.
+- **Lasting change:** `d0e61a7` (fix: an agent still starting never counts as exited): `settle_gone` never counts a `starting` agent as exited, and settles only a start that showed no agent within five minutes, as `failed`; tests in tests/test_lifecycle.py and tests/test_plans.py.
 
 ## 2026-11-01: a Planner's wake-up told it to run a command its Guard denies
 
@@ -68,9 +84,9 @@ Entry shape:
 
 - **What broke:** `spawn` started a third and a fourth Maintenance Agent past the two-worker limit.
 - **Impact:** more workers than Sean's order allows ran at once, raising memory use and review load.
-- **Root cause:** pending, bus-repair piece p3.
-- **Fix:** pending, bus-repair piece p3.
-- **Lasting change:** pending, bus-repair piece p3: spawn takes its Slot on the bus and is refused when it is full.
+- **Root cause:** a Slot counted only agents still in their Lifecycle, and `release` moves a worker out of it while its Claude keeps running in its pane, so released workers (ownership-p1, follow-ups-p4) freed places they still used.
+- **Fix:** `91f6304` (fix: a released worker still running in Herdr keeps its maintenance slot).
+- **Lasting change:** `91f6304` (fix: a released worker still running in Herdr keeps its maintenance slot): a Slot counts every agent of its slot or role still in its Lifecycle or still running in its pane by Herdr, so spawn is refused while two run; tests/test_workers.py spawns past a released, still-running worker and is refused. Running workers left released are closed with the `retire` tool (`34b2515` (feat: repair tools on the bus, as MCP tools and coord repair commands)).
 
 ## 2026-11-01: docs told agents to reach the bus through the CLI or its endpoint
 
@@ -86,7 +102,7 @@ Entry shape:
 - **Impact:** those Sessions could not read their Inbox or send through MCP, so they fell back to the CLI or the HTTP endpoint.
 - **Root cause:** the bus MCP server reached a Session only through `--mcp-config` on its launch command, which a bare or older Session never had.
 - **Fix:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions): the repo's `.mcp.json` gives every Session in it the bus server, with a headersHelper that finds its pane's token.
-- **Lasting change:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions), and the adopt tool coming in bus-repair piece p3 for Sessions running elsewhere.
+- **Lasting change:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions), and `34b2515` (feat: repair tools on the bus, as MCP tools and coord repair commands): `agents_check` lists every Session still without its identity or tools, and `adopt` restarts one in place, resuming it, with both.
 
 ## 2026-11-01: land crashed after its fast-forward
 
