@@ -6,6 +6,7 @@ A client that hangs up mid-request is one quiet line on the bus server and the W
 
 - **Quiet line.** `busserver.BusHandler` and `web.Handler` now derive from `serving.Handler`. A `ConnectionError` (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) while serving a request prints one stdout line to the server's pane and `tmp/web/events.log`, for example `bus=client-gone doing="op agent.get" caller=maintainer error=BrokenPipeError` or `web=client-gone doing="POST /pair" caller=unpaired error=ConnectionResetError`. The caller is the agent the request's token or Session names (`system` without one), or `sean` / `unpaired` on the Web Page. Every other exception still goes to socketserver's `handle_error` and prints its traceback. The MCP stream (GET /mcp) already swallowed OSError and is unchanged. `web follow` passes the new line to the Overwatcher's Monitor like any other events.log line.
 - **No op applied twice.** `bus.Remote` raises `bus.Unanswered` (an OSError) for a timeout, a connection cut mid-reply, or an unreadable reply, after the server had the whole request. Before, the same cases raised raw TimeoutError, ConnectionResetError, or `http.client.IncompleteRead` (not an OSError, so a Watcher would have exited on it). `Client` still asks again only on `Busy`. The client-side timeout is now the constant `bus.TIMEOUT` (30 seconds, unchanged).
+- **Action tool timeout message.** `actions.run` names the action and its caller and says a killed command may have partly run.
 - **No new bus op, key, or MCP tool.** Nothing is served differently on success.
 
 ## Every retry path, checked
@@ -13,7 +14,7 @@ A client that hangs up mid-request is one quiet line on the bus server and the W
 - **`bus.Client.call`:** retries only `Busy`. `Busy` comes from `Local._locked` (the lock was not taken, so `fn` never ran) and from `Remote` on a URLError whose reason is ConnectionRefusedError (nothing listened). urllib raises URLError only while connecting and sending (`AbstractHTTPHandler.do_open` wraps `h.request`, not `h.getresponse`), and the server reads the whole body before running anything, so no URLError follows a run.
 - **POST /bus:** one `bus.get().call` per request on the server, which holds the lock for life, so `Busy` cannot arise there; any error reply becomes `Refused` on the client, never `Busy`.
 - **Server ops (`agent.start`, `agent.may_start`):** a URLError means `ServerDown` (nothing ran); a read past the op's own timeout is now `Unanswered`. `herdr.start_agent` catches only `ServerDown`, so a timed-out start surfaces and is never started again.
-- **MCP tools/call:** the server runs each POST once. Its only 401 comes before the tool runs, which is the one case Claude Code re-sends (after re-running the headersHelper). Unchecked: that Claude Code never re-sends a tools/call on a timeout or a cut connection is from its documented behavior, not read from its code. An action tool's CLI process (`actions.execute`) has its own `TIMEOUT` and is killed, not retried.
+- **MCP tools/call:** the server runs each POST once. Its only 401 comes before the tool runs, which is the one case Claude Code re-sends (after re-running the headersHelper). Unchecked: that Claude Code never re-sends a tools/call on a timeout or a cut connection is from its documented behavior, not read from its code. An action tool's CLI process (`actions.execute`) has its own `TIMEOUT` (900 seconds) and is killed, not retried; its refusal now reads `<action> for <caller> took over 900 seconds and was killed; it may have partly run, so check what it changed before running it again`, in place of `was stopped`, which read as nothing happened and invited a second run.
 - **Other loops:** `bus-token` (reads a file), `agents.choose` and `agents.settle` (Herdr keys and reads), `launch.wait_for_prompt`, `throttle.start` (polls a pid): none resends a bus op.
 - **A request id the server remembers was not needed,** since no path asks again after a run.
 
@@ -29,6 +30,7 @@ None: no state shape changes.
   - the same for an MCP tools/call with a registered agent's token: the line names the tool and `caller=w1`;
   - the Web Page's server, reset while reading a POST /pair body: one `web=client-gone doing="POST /pair" caller=unpaired` line;
   - a handler raising RuntimeError still prints its traceback;
+  - `tests/test_actions.py`: an action tool past its timeout is refused saying it may have partly run, naming the action and caller;
   - through `bus.Client` with the server published in `server.json`: a reply past `bus.TIMEOUT`, a connection shut mid-reply, and a server op past its own timeout each raise `Unanswered`, and the op ran exactly once.
 - With the catch in `serving.Handler` disabled, the three client-gone tests fail, so they test the fix.
 - Nothing ran from this worktree against the main checkout's `tmp/` or the live bus.

@@ -113,6 +113,19 @@ def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort(monkeypatch):
         actions.run("hold", None, clear=True)
 
 
+def test_an_action_past_its_timeout_says_it_may_have_partly_run(monkeypatch):
+    # "was stopped" read as nothing happened, so a caller might run it again and apply it twice.
+    tokens = register(("coord-conv", "coordinator", "conv", "overwatch", "w2:p1"))
+    me = {**bus.call("identify", auth=(tokens["coord-conv"], None)), "token": tokens["coord-conv"]}
+
+    def slow(words, env):
+        raise subprocess.TimeoutExpired(words, actions.TIMEOUT)
+
+    monkeypatch.setattr(actions, "execute", slow)
+    with pytest.raises(bus.Refused, match="hold for coord-conv took over 900 seconds and was killed; it may have partly run, so check"):
+        actions.run("hold", me, reason="bus first")
+
+
 def test_the_architect_acts_on_the_architect_page_and_saves_the_design():
     me = caller("architect", "architect:", "architect")
     assert actions.command("hold", me, {"reason": "waiting on Sean"}, lookup({}))[0] == ["--effort", "architect:", "hold", "waiting on Sean"]

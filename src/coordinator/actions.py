@@ -292,7 +292,9 @@ def run(name: str, caller: dict | None, **arguments):
     try:
         done = execute(words, environment(record, caller["token"], extra))
     except subprocess.TimeoutExpired:
-        raise Refused(f"{name} took over {TIMEOUT} seconds and was stopped")
+        # Killed mid-run, it may already have changed the bus or the machine: running it again blindly could do it twice.
+        raise Refused(f"{name} for {caller['id']} took over {TIMEOUT} seconds and was killed; it may have partly run, "
+                      "so check what it changed before running it again")
     if done.returncode:
         raise Refused((done.stderr or done.stdout).strip() or f"coord {' '.join(words[:2])} failed")
     out = done.stdout.strip()
