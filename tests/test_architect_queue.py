@@ -98,7 +98,7 @@ def test_diagram_debt_is_one_item_run_once(started):
     [item] = bus.call("architect.queue")["waiting"]
     assert item["kind"] == "debt" and item["debts"] == ["d1", "d2"]
     ran = architect_queue.step()
-    assert ran["debts"] == ["d1", "d2"] and "Diagram debt" in started[0] and "mcp__bus__diagram_clear" in started[0]
+    assert ran["debts"] == ["d1", "d2"] and "Diagram debt" in started[0] and "mcp__bus__diagram_clear" in started[0] and "mcp__bus__architect_end" in started[0]
     assert bus.call("architect.queue")["waiting"] == []
     # A run that ends with its debt still open is raised to the Overwatcher, not run again by itself.
     architect_left()

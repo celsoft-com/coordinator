@@ -155,10 +155,10 @@ def task(item: dict) -> str:
     if item["kind"] == "plan":
         return (f"Plan review ({item['id']}): judge Plan {item['plan']} (tmp/plans/{item['plan']}/plan.json) against the Design Document "
                 f"for its Planner, {item['planner']}. Read your Inbox (mcp__bus__inbox) for what it sent, go back and forth with it "
-                f"through mcp__bus__send, save any design change with architect save, and end your Session once the review is done.")
+                f"through mcp__bus__send, save any design change with architect save, and once the review is done end your Session with mcp__bus__architect_end.")
     return (f"Diagram debt ({item['id']}): {', '.join(item['debts'])} open. List them with mcp__bus__diagram_debt, update DESIGN.md and "
             f"its diagram to show what landed and run architect save, or confirm a landing needs no change with mcp__bus__diagram_clear; "
-            f"then end your Session.")
+            f"then end your Session with mcp__bus__architect_end.")
 
 
 def step() -> dict | None:
