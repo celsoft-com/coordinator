@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the Architect was raised as silent while it worked, twice
+
+- **What broke:** Failures f8 (04:07, 16 minutes) and f10 (04:47, 5 minutes) said the Architect had made "no bus call or transcript change" while the Overwatcher saw it editing DESIGN.md and running commands.
+- **Impact:** two false Failures to the Overwatcher, each a round trip to check by hand; a repeat, so a real hang would have been read as one more false alarm.
+- **Root cause:** `liveness.LIMITS` had no `architect` row, so its long design turns fell to the five-minute default; and `status.members` read only Effort Rosters and the Overwatcher's, so a transcript change on the Architect, Harness, or Maintenance pages never counted as a sign of life, leaving only its tool calls through the Guard.
+- **Fix:** `architect` gets 900 seconds like Coordinators and Planners, and `status.members` reads every page's Roster (`Effort.every()`).
+- **Lasting change:** tests `test_the_architect_gets_the_long_limit_of_a_session_sean_talks_to` and `test_a_transcript_change_on_any_page_is_a_sign_of_life` (tests/test_liveness.py); a new kind of page is covered as soon as `Effort.every()` lists it.
+
 ## 2026-11-01: the Maintainer could not reach the Architect
 
 - **What broke:** the Maintainer's `send` to `architect` was refused with "maintainer does not talk to architect", and every Planner was cut off from the Architect until Sean approved its Plan.
