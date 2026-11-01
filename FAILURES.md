@@ -16,6 +16,30 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the Maintainer could not reach the Architect
+
+- **What broke:** the Maintainer's `send` to `architect` was refused with "maintainer does not talk to architect", and every Planner was cut off from the Architect until Sean approved its Plan.
+- **Impact:** design questions and Plans to judge went through the Overwatcher by hand, and a Plan could not be judged before approval, as the Design Document requires (gap 6).
+- **Root cause:** routing knew only lead, led, and open relationships; the Architect leads nobody and is led by the Overwatcher, and `routing.silent` cut an unapproved Planner off from every agent.
+- **Fix:** `routing.LINKS` links the Architect, the Maintainer, and every Planner from their start (`linked` in `talks_to`), an unapproved Planner included.
+- **Lasting change:** `routing.relation` is the one place a route is decided; tests `test_the_architect_maintainer_and_every_planner_reach_each_other_from_the_start` (tests/test_routing.py); roles/planner.md, roles/maintainer.md, and roles/architect.md name the route (`mcp__bus__send` to `architect`).
+
+## 2026-11-01: the Overwatcher could not tell an unapproved Planner it had opened
+
+- **What broke:** `plan tell` to planner-architect-meetings was refused, since the Planner had no approved Plan.
+- **Impact:** the Overwatcher had no way to give a Planner it opened anything on the bus before approval but a brief.
+- **Root cause:** `routing.silent` was applied to both ends of every route, so even the Planner's own lead could not reach it.
+- **Fix:** a lead reaches the agents it leads before any silence check, so the Overwatcher tells an unapproved Planner; the Planner still may not answer it until approval.
+- **Lasting change:** test `test_the_lead_that_opened_a_planner_tells_it_before_approval_but_the_planner_may_not_answer_it_yet` (tests/test_routing.py).
+
+## 2026-11-01: talks_to listed a Planner that had exited
+
+- **What broke:** the Overwatcher's `talks_to` still listed planner-architect after it handed off its Plan and exited.
+- **Impact:** a message sent there would wait in an Inbox nobody reads, with no Failure raised.
+- **Root cause:** a handed-off Planner's Lifecycle stayed `running` after its asked-for exit, and `talks_to` dropped only released and retired agents.
+- **Fix:** `plan handoff` moves the Planner to `stopping`, the waker loop settles it as `stopped` once Herdr shows its pane empty (`lifecycle.step`, from 9cbc451 on maint/bus-repair-p4), and `talks_to` drops stopped agents too, while one that exited unasked stays, since it comes back.
+- **Lasting change:** tests `test_an_agent_that_left_on_purpose_drops_out_of_talks_to` (tests/test_routing.py), `test_an_asked_for_exit_settles_as_stopped_but_an_unasked_one_never_does` (tests/test_lifecycle.py), and the handoff test in tests/test_plans.py.
+
 ## 2026-11-01: a Landing's test run failed on a job thread an earlier test left running
 
 - **What broke:** `coord land` of bus-repair-land failed its test run twice in a row on `tests/test_web.py::test_state_is_stable_and_changes_only_what_changed` (once `data-version` on the page, once `/state` not stable between two reads); it had failed once before in the worker's own run and passed on retry.
