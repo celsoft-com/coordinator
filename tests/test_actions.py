@@ -138,3 +138,24 @@ def test_every_tool_runs_a_command_the_cli_takes(name):
     words, _ = actions.command(name, caller(role, {"coordinator": "conv", "planner": "plan:x"}.get(role, "")), full, lookup({"x": {}}))
     args = cli.parser().parse_args(words)
     assert callable(args.fn), words
+
+
+def test_the_guard_sends_a_coordinator_to_the_mcp_tool_and_keeps_only_its_watcher(tmp_path, monkeypatch, capsys):
+    import json as js
+    from test_plans import load_guard
+    guard = load_guard(monkeypatch, tmp_path)
+    (tmp_path / "tmp" / "hooks").mkdir(parents=True)
+    (tmp_path / "tmp" / "hooks" / "s1.role").write_text("coordinator")
+
+    def said(command):
+        try:
+            guard.guard({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": command}}, "coordinator")
+        except SystemExit:
+            pass
+        out = capsys.readouterr().out
+        return js.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else "allow"
+
+    assert "mcp__bus__report_set" in said('mise run coord -- report set --state done --summary "x"')
+    assert "mcp__bus__tell_overwatch" in said('mise run coord -- tell-overwatch "gap"')
+    assert "mcp__bus__tell" in said("mise -C /r run coord -- tell conv-api hi")
+    assert said("mise run coord -- watch") == "allow" and said("git status") == "allow"

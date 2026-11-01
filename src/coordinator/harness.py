@@ -20,11 +20,6 @@ AUDIT_BRIEF = "roles/harness-audit.md"
 AUDIT_OUTPUT = Path("tmp") / "harness-audit.md"
 
 
-def coord(root: Path = ROOT) -> str:
-    # Run from the main checkout, so reports, Holds, and Decisions land on the live Harness page, not the worktree's tmp/.
-    return f"mise -C {root} run coord --"
-
-
 def slug_for(text: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:24].strip("-")
     if not slug:
@@ -36,12 +31,11 @@ def audit_slug(now: datetime | None = None) -> str:
     return "audit-" + (now or datetime.now()).strftime("%Y%m%d-%H%M")
 
 
-def kickoff(task: str, root: Path = ROOT) -> str:
-    c = coord(root)
+def kickoff(task: str) -> str:
     return (
         f"Your Task from the Overwatcher: {task}\n\n"
-        f"Keep the Harness page current with `{c} --harness report set ...`, `{c} --harness hold ...`, and `{c} doing \"<a few words>\"`. "
-        f"A question for Sean goes on the page with `{c} --harness decide ...`; his answer arrives here as WEB>HARNESS:. "
+        "Keep the Harness page current with the bus MCP tools `mcp__bus__report_set`, `mcp__bus__hold`, and `mcp__bus__doing`. "
+        "A question for Sean goes on the page with `mcp__bus__decide`; his answer arrives here as WEB>HARNESS:. "
         "When the change is ready, rebase onto local main, run `mise run test`, and reply \"ready to land\" with every commit."
     )
 

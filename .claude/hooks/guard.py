@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 REMIND_EVERY = 10
 REMINDERS = {
     "overwatch": "Overwatch: run coordinators and evolve this system through the maintainer agent only; land (it tells coordinators what changed); replies in a few short lines.",
-    "coordinator": "Coordinator: drive agents only through `mise run coord`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
-    "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through `plan ask`; hand off only once Sean approves.",
+    "coordinator": "Coordinator: drive agents only through the bus MCP tools (mcp__bus__*); brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
+    "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through mcp__bus__plan_ask; hand off with mcp__bus__plan_handoff only once Sean approves.",
     "harness": "Harness Agent: edit only harness/, install.toml, and their tests and docs; everything lives in this repo and installs by the manifest; never push or install for real.",
     "architect": "Architect: edit only DESIGN.md and save it with `mise run coord -- architect save`; never write code; defend the design and push back.",
 }
@@ -20,6 +20,8 @@ HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test
 HARNESS_BASH = re.compile(r"\bgit\s+push\b|\blaunchctl\b|\bcoord\s+--\s+install\b(?!.*--check)|\bnpx\s+(-y\s+)?skills\b|\bchezmoi\b")
 # A Planner researches across Sean's repos but changes nothing, so its shell is limited to commands that only read.
 READ_ONLY = re.compile(r"^(ls|cat|head|tail|wc|grep|rg|find|tree|file|stat|git\s+(-C\s+\S+\s+)?(log|show|diff|status|blame|branch|ls-files|rev-parse|grep))\b")
+# Every agent action is a bus MCP tool (actions.py); of the CLI a Coordinator keeps only its Watcher, which streams under Monitor.
+CLI = re.compile(r"\bcoord\s+--\s+(?!watch\b)(?P<command>[a-z-]+(\s+[a-z]+)?)")
 # A Planner may author mockups beside its Plan, but never touch the files the system keeps there.
 PLAN_FILES = {".md", ".json", ".html", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
 SYSTEM_FILES = {"session.json", "log.jsonl"}
@@ -56,8 +58,9 @@ def guard_planner(event: dict) -> None:
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()
-        if WRITES.search(cmd) or not (re.match(r"mise run coord -- plan ", cmd) or READ_ONLY.match(cmd)):
-            deny("A Planner only reads: `mise run coord -- plan ...` or a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. Use Read, Grep, and Glob for the rest.")
+        if WRITES.search(cmd) or not READ_ONLY.match(cmd):
+            deny("A Planner's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
+                 "Use Read, Grep, and Glob for the rest, and the bus MCP tools (mcp__bus__plan_check, plan_ask, plan_guidance, plan_handoff) for your Plan.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
         path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
         folder = ROOT / "tmp" / "plans" / plan_slug(event)
@@ -140,7 +143,10 @@ def guard(event: dict, who: str) -> None:
             if not re.match(r"mise run coord -- ", cmd) or re.search(r"[;&|`\n<>]|\$\(", cmd):
                 deny("Overwatch only runs `mise run coord -- ...`; changes to this system go through the maintainer agent.")
         elif re.search(r"(^|[;&|(]\s*)herdr\s", cmd):
-            deny("Coordinators drive agents through `mise run coord -- ...`, not raw herdr. Use brief/tell/approve/choose; read/keys are the last resort.")
+            deny("Coordinators drive agents through the bus MCP tools, not raw herdr: mcp__bus__brief, tell, approve, choose; read and keys are the last resort.")
+        elif found := CLI.search(cmd):
+            tool = "mcp__bus__" + re.sub(r"[\s-]+", "_", found["command"])
+            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
         if who == "overwatch":
             deny("Overwatch does not edit files.")

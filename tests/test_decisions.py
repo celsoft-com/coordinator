@@ -50,12 +50,12 @@ def test_post_tool_records_the_chat_answer_and_says_what_to_run(conv, monkeypatc
     context = decisions.post_tool(conv, event)["hookSpecificOutput"]
     assert context["hookEventName"] == "PostToolUse"
     assert 'Sean answered q1 in chat: "Push, open PR"' in context["additionalContext"]
-    assert "resolve q1" in context["additionalContext"] and "1. Push (Recommended); 2. Don't push" in context["additionalContext"]
+    assert "`mcp__bus__resolve` with id q1" in context["additionalContext"] and "1. Push (Recommended); 2. Don't push" in context["additionalContext"]
     assert [m["text"] for m in conv.pending["q1"]["thread"]] == ["Push, open PR"] and conv.pending["q2"]["thread"] == []
     assert decisions.post_tool(conv, event) is None
 
     monkeypatch.setattr(agents, "current_dialog", lambda agent: {"kind": "question", "question": "Create?", "options": [{"n": 1, "label": "Yes (Recommended)"}, {"n": 2, "label": "No"}]})
-    assert 'resolve q2 --answer "Yes (Recommended)"' in decisions.post_tool(conv, answered_in_chat("q2 pages: create the tables?", "Yes"))["hookSpecificOutput"]["additionalContext"]
+    assert 'with id q2 and answer "Yes (Recommended)"' in decisions.post_tool(conv, answered_in_chat("q2 pages: create the tables?", "Yes"))["hookSpecificOutput"]["additionalContext"]
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
     conv.add_pending(agent="conv-pages", context="Rename?", choices=["Rename", "Keep"], thread=[])
     assert "it tells conv-pages" in decisions.post_tool(conv, answered_in_chat("q3: rename it?", "Rename"))["hookSpecificOutput"]["additionalContext"]
@@ -67,7 +67,7 @@ def test_unresolved_names_answered_decisions_until_resolved_or_noted(conv, monke
     assert decisions.unresolved(conv) is None
     decisions.post_tool(conv, answered_in_chat("q1 PLATFORM repo: push it?", "Push, open PR"))
     reason = decisions.unresolved(conv)
-    assert 'q1: Sean answered "Push, open PR"' in reason and "resolve <id>" in reason
+    assert 'q1: Sean answered "Push, open PR"' in reason and "`mcp__bus__resolve` with its id" in reason
     conv.add_to_thread("q1", "coordinator", "Which branch?")
     assert decisions.unresolved(conv) is None
     conv.add_to_thread("q1", "sean", "fix-redirect")
@@ -119,4 +119,4 @@ def test_a_question_asked_only_in_chat_becomes_a_decision_and_waits_on_sean(conv
     answer = {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [asked]},
               "tool_response": {"questions": [asked], "answers": {asked["question"]: "When pages ships"}}}
     context = decisions.post_tool(effort, answer)["hookSpecificOutput"]["additionalContext"]
-    assert f"resolve {pid}" in context and decisions.answered(effort.pending)[pid] == "When pages ships"
+    assert f"`mcp__bus__resolve` with id {pid}" in context and decisions.answered(effort.pending)[pid] == "When pages ships"

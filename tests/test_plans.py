@@ -217,9 +217,9 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
     assert verdict(guard, capsys, "Skill", skill="git-workflow") == "deny"
     assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "tmp" / "plans" / "other" / "plan.json")) == "deny"
     assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / "src" / "x.py")) == "deny"
-    for cmd in ("mise run coord -- plan check reaper", "git -C ~/Development/repos/x log --oneline -5", "rg herdr src", "ls tmp/plans"):
+    for cmd in ("git -C ~/Development/repos/x log --oneline -5", "rg herdr src", "ls tmp/plans"):
         assert verdict(guard, capsys, "Bash", command=cmd) == "allow", cmd
-    for cmd in ("git commit -m x", "rm -rf tmp", "cat a > b", "ls | xargs rm", "find . -delete", "mise run coord -- spawn x", "echo $(rm x)"):
+    for cmd in ("git commit -m x", "rm -rf tmp", "cat a > b", "ls | xargs rm", "find . -delete", "mise run coord -- spawn x", "mise run coord -- plan check reaper", "echo $(rm x)"):
         assert verdict(guard, capsys, "Bash", command=cmd) == "deny", cmd
 
 

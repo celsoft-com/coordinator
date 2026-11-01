@@ -65,7 +65,7 @@ def test_seans_answer_goes_straight_to_the_architect(page, monkeypatch):  # noqa
     assert web.answer(ARCHITECT_TOKEN, "q1", "Yes") == "no Architect running; it will see the answer on the Architect page when one starts"
     page["live"] = [live("w6:p2", "working", "s-r", "/main"), live("w6:p1", "idle", "s-a", "/main")]
     web.answer(ARCHITECT_TOKEN, "q1", "Yes, first")
-    assert sent[0][0] == ARCHITECT_AGENT and sent[0][1].startswith("WEB>ARCHITECT: q1: Yes, first") and "--architect resolve q1" in sent[0][1]
+    assert sent[0][0] == ARCHITECT_AGENT and sent[0][1].startswith("WEB>ARCHITECT: q1: Yes, first") and "mcp__bus__resolve" in sent[0][1]
     assert [m["text"] for m in work.pending["q1"]["thread"]] == ["Yes", "Yes, first"]
 
 

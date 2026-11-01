@@ -94,7 +94,7 @@ def test_the_overwatcher_starts_one_harness_agent_at_a_time_with_its_task(mac, m
     member = work.roster["harness-add-serve"]
     assert mac["started"] == [("harness-add-serve", "harness")] and member["role"] == "harness" and member["mode"] == "worktree:harness/add-serve"
     assert member["brief"] == "roles/harness.md" and "Harness Agent" in mac["prompts"][0]
-    assert mac["prompts"][1].startswith("Your Task from the Overwatcher: add the serve skill") and f"mise -C {ROOT} run coord --" in mac["prompts"][1]
+    assert mac["prompts"][1].startswith("Your Task from the Overwatcher: add the serve skill") and "`mcp__bus__report_set`" in mac["prompts"][1]
     with pytest.raises(SystemExit, match="already running \\(harness-add-serve\\)"):
         cli.cmd_harness_audit(argparse.Namespace())
 
@@ -203,7 +203,7 @@ def test_seans_answer_tells_the_agent_to_resolve_on_the_main_checkouts_page(page
     sent = []
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append(text) or {"sent": 1, "to": to})
     web.answer(HARNESS_TOKEN, "q1", "Adopt")
-    assert f"`mise -C {ROOT} run coord -- --harness resolve q1`" in sent[0] and f"`mise -C {ROOT} run coord -- --harness note q1" in sent[0]
+    assert "`mcp__bus__resolve` with id q1" in sent[0] and "`mcp__bus__note`" in sent[0]
 
 
 def test_concurrent_requests_all_get_the_harness_page(tmp_path, monkeypatch):

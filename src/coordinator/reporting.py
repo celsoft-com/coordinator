@@ -6,7 +6,7 @@ from coordinator.effort import Effort
 # Journal events that are the Status Report bookkeeping itself, not work it should describe.
 # Setup and Roster changes are not work either: a new Effort owes no report until something is done.
 QUIET = {"report", "hold", "hold-cleared", "setting", "watch", "checkin", "keys", "thread", "created", "launched", "stopped", "enlisted", "discharged", "rehomed", "revived"}
-COMMAND = "mise run coord -- {scope}report set --state {state} --summary \"<one paragraph in plain engineering terms>\""
+COMMAND = "mcp__bus__report_set with state {state}{scope} and a summary of one paragraph in plain engineering terms"
 
 
 def activity_after(effort: Effort, marker: str) -> bool:
@@ -38,17 +38,18 @@ def stale(effort: Effort, scope: str = "") -> str | None:
         return None
     if not activity_after(effort, "report"):
         return None
-    fix = COMMAND.format(scope=scope, state="{state}")
+    fix = COMMAND.format(scope=f", effort {scope}" if scope else "", state="{state}")
+    hold = f"mcp__bus__hold with a reason{f', effort {scope}' if scope else ''}"
     name = f"Maintenance Effort {effort.slug}" if effort.is_maintenance else f"Effort {effort.slug}"
     if not report:
         return f"{name} has had activity but no Status Report: run `{fix.format(state='working')}` (or done, if it is finished)."
     if effort.is_maintenance:
         if (finished(effort.slug) or plan_done(effort.slug)) and state != "done":
-            return f"every piece of Plan {effort.slug} sent to you has landed, but the {name} report still says {state}: run `{fix.format(state='done')}`, or `{scope}hold \"<reason>\"` if something is still owed."
+            return f"every piece of Plan {effort.slug} sent to you has landed, but the {name} report still says {state}: run `{fix.format(state='done')}`, or `{hold}` if something is still owed."
         return None
     if state == "working" and not anyone_working(effort) and not open_decisions(effort):
         return (f"the {name} report says working, but no agent is working and no Decision is open: run `{fix.format(state='done')}` if the Orders are met, "
-                f"`{fix.format(state='abandoned')}` if it is stopped for good, or `hold \"<reason>\"` if it is waiting for a named reason.")
+                f"`{fix.format(state='abandoned')}` if it is stopped for good, or `{hold}` if it is waiting for a named reason.")
     if state == "blocked" and not open_decisions(effort):
         return f"the {name} report says blocked, but no Decision is open: run `{fix.format(state='working')}` with what happens next, or done if it is finished."
     return None
@@ -90,4 +91,4 @@ def stale_hold(effort: Effort) -> str | None:
 
 
 def maintainer_reasons() -> list[str]:
-    return [r for slug in Effort.maintenance_all() if (r := stale(Effort.maintenance(slug), f"--maintenance {slug} "))]
+    return [r for slug in Effort.maintenance_all() if (r := stale(Effort.maintenance(slug), slug))]

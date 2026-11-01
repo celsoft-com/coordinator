@@ -62,9 +62,9 @@ def describe(effort: Effort, name: str, pane: str, status: str, space: str | Non
     if status == "gone":
         return fmt(**who, status="gone")
     if status == "reaped":
-        return fmt(**who, status="reaped", note=f"exited for idling; `coord tell {name} ...` resumes it")
+        return fmt(**who, status="reaped", note=f"exited for idling; `mcp__bus__tell` to {name} resumes it")
     if status == "exited":
-        return fmt(**who, status="exited", note=f"Claude left its pane and nothing recorded why; `coord tell {name} ...` resumes it")
+        return fmt(**who, status="exited", note=f"Claude left its pane and nothing recorded why; `mcp__bus__tell` to {name} resumes it")
     b = agents.brief(pane, SAID, context=False)
     need = b.get("need")
     if need in ("permission", "trust") and effort.settings.get("auto_approve", True):

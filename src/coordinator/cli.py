@@ -148,7 +148,7 @@ def plan_new(args):
     pane = start_planner(args.slug)
     opening = "\n\n".join(filter(None, [
         PLANNER_BRIEF.read_text(),
-        f"Your Plan is {args.slug}: {plan['title']}. Write it in tmp/plans/{args.slug}/plan.json; `mise run coord -- plan check {args.slug}` validates it.",
+        f"Your Plan is {args.slug}: {plan['title']}. Write it in tmp/plans/{args.slug}/plan.json; the bus MCP tool `mcp__bus__plan_check` validates it.",
         args.brief and f"Sean's opening words: {args.brief}",
     ]))
     messages.brief(plans.name(args.slug), opening)
@@ -233,7 +233,7 @@ def plan_route(args):
         work.log("routed", plan=args.slug, piece=args.piece, title=piece["title"])
         result = messages.send("maintainer", (
             f"Build this piece of Plan {args.slug}, then report ready to land. It belongs to Maintenance Effort {args.slug}: keep its Status Report "
-            f"and Hold current with `mise run coord -- --maintenance {args.slug} report set ...` and `... hold ...`, as roles/maintainer.md says.\n\n{text}"
+            f"and Hold current with `mcp__bus__report_set` and `mcp__bus__hold`, effort {args.slug}, as roles/maintainer.md says.\n\n{text}"
         ))
     elif piece["kind"] != "repo":
         raise SystemExit(f"piece {args.piece} is a system piece; route it to the maintainer")
@@ -425,7 +425,7 @@ def revive(effort: Effort, name: str) -> str | None:
 
 def not_reaped(effort: Effort, name: str, action: str) -> None:
     if reaped(effort, name):
-        raise SystemExit(f"{name} was reaped for idling, so there is nothing to {action}; `coord tell {name} ...` resumes it")
+        raise SystemExit(f"{name} was reaped for idling, so there is nothing to {action}; `mcp__bus__tell` to {name} resumes it")
 
 
 def cmd_hold(args):

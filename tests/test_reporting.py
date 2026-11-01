@@ -42,7 +42,7 @@ def test_a_coordinator_cannot_stop_with_a_working_report_once_its_agents_are_don
     assert reporting.stale(effort) is None
     world.clear()
     why = reporting.stale(effort)
-    assert "says working, but no agent is working" in why and "mise run coord -- report set --state done" in why
+    assert "says working, but no agent is working" in why and "mcp__bus__report_set with state done" in why
     effort.add_pending(agent="conv-pages", context="Push?", choices=["Yes"], thread=[])
     assert reporting.stale(effort) is None
     report(effort, "blocked")
@@ -67,7 +67,7 @@ def test_the_stop_hook_blocks_once_with_the_command(world, monkeypatch, capsys):
         out = capsys.readouterr().out
         assert bool(out) == blocked
         if blocked:
-            assert "report set --state done" in json.loads(out)["reason"]
+            assert "mcp__bus__report_set with state done" in json.loads(out)["reason"]
 
 
 def test_the_maintainer_owes_a_done_report_when_its_plan_lands_or_is_marked_done(world, monkeypatch, capsys):
@@ -81,7 +81,7 @@ def test_the_maintainer_owes_a_done_report_when_its_plan_lands_or_is_marked_done
     assert reporting.maintainer_reasons() == []
     work.log("landed", piece="p1", commit="abc")
     (why,) = reporting.maintainer_reasons()
-    assert "has landed" in why and "--maintenance throttle report set --state done" in why
+    assert "has landed" in why and "mcp__bus__report_set with state done, effort throttle" in why
     report(work, "done")
     assert reporting.maintainer_reasons() == []
     plans.create("idea", "t")
@@ -91,11 +91,11 @@ def test_the_maintainer_owes_a_done_report_when_its_plan_lands_or_is_marked_done
     monkeypatch.setattr(web, "tailscale_name", lambda: None)
     cli.cmd_plan(argparse.Namespace(action="done", slug="idea"))
     capsys.readouterr()
-    assert any("idea" in r and "--state done" in r for r in reporting.maintainer_reasons())
+    assert any("idea" in r and "state done" in r for r in reporting.maintainer_reasons())
     monkeypatch.setattr("sys.argv", ["hook", "--role", "maintainer"])
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "Stop", "stop_hook_active": False, "session_id": "s-m"})))
     hook.main()
-    assert "--maintenance idea report set --state done" in json.loads(capsys.readouterr().out)["reason"]
+    assert "mcp__bus__report_set with state done, effort idea" in json.loads(capsys.readouterr().out)["reason"]
 
 
 def test_landing_a_piece_logs_it_and_clears_its_maintenance_hold(world, tmp_path, monkeypatch, capsys):

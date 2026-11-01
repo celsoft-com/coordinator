@@ -111,7 +111,7 @@ def test_pause_silences_watcher_reminders_until_resume(env, monkeypatch, capsys)
 def test_answered_decisions_block_even_after_a_stop_hook_continue(env, monkeypatch, capsys):
     heartbeat.beat("watch-conv")
     context = run(monkeypatch, capsys, "coordinator", PAYLOAD | {"tool_response": {**PAYLOAD["tool_response"], "questions": [{**PAYLOAD["tool_response"]["questions"][0], "question": "q1 push it?"}], "answers": {"q1 push it?": "Push, open PR"}}})
-    assert "resolve q1" in context["hookSpecificOutput"]["additionalContext"]
+    assert "`mcp__bus__resolve` with id q1" in context["hookSpecificOutput"]["additionalContext"]
     for active in (False, True):
         result = run(monkeypatch, capsys, "coordinator", stop(stop_hook_active=active))
         assert result["decision"] == "block" and 'q1: Sean answered "Push, open PR"' in result["reason"] and "watch" not in result["reason"]
@@ -201,7 +201,7 @@ def test_every_invocation_is_logged_with_the_state_it_read(env, monkeypatch, cap
         ("PostToolUse", "AskUserQuestion", ["q1"], "context"),
         ("Stop", None, ["q1"], "block"),
     ]
-    assert lines[1]["stop_hook_active"] is False and lines[1]["session"] == "s1" and "resolve <id>" in lines[1]["says"]
+    assert lines[1]["stop_hook_active"] is False and lines[1]["session"] == "s1" and "`mcp__bus__resolve` with its id" in lines[1]["says"]
 
 
 @pytest.mark.parametrize("payload, event", [("post-ask-user-question-message-instead.json", "PostToolUse"), ("post-ask-user-question-denied.json", "PostToolUse"), ("post-ask-user-question-denied.json", "PostToolUseFailure")])

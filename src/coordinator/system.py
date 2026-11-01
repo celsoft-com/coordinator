@@ -143,14 +143,13 @@ def answer_decision(slug: str, pid: str, text: str) -> dict | str:
 def answer_page(page: Effort, pid: str, text: str) -> dict | str:
     # Sean's answer on the Harness or Architect page goes straight to that page's running agent, not through the Overwatcher.
     kind = page.settings["kind"]
-    who, flag, prefix = {"harness": ("Harness Agent", "--harness", "WEB>HARNESS"), "architect": ("Architect", "--architect", "WEB>ARCHITECT")}[kind]
+    who, prefix = {"harness": ("Harness Agent", "WEB>HARNESS"), "architect": ("Architect", "WEB>ARCHITECT")}[kind]
     running = sorted((n for n, m in page.roster.items() if herdr.agent_by_pane(m.get("pane_id"))), key=lambda n: n != kind)
     if not running:
         return f"no {who} running; it will see the answer on the {kind.title()} page when one starts"
     try:
-        # The agent may work in a worktree, so the commands it is given run from the main checkout, where the page lives.
-        c = harness.coord()
-        return messages.send(running[0], sean=True, text=f"{prefix}: {pid}: {text}\nAct on it and `{c} {flag} resolve {pid}`, or reply on the page with `{c} {flag} note {pid} <message>`.")
+        return messages.send(running[0], sean=True, text=f"{prefix}: {pid}: {text}
+Act on it and call `mcp__bus__resolve` with id {pid}, or reply on the page with `mcp__bus__note`.")
     except SystemExit as e:
         return f"not delivered: {e}"
 

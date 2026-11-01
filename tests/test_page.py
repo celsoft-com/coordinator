@@ -117,7 +117,7 @@ def test_routing_a_system_piece_opens_its_maintenance_effort(dirs, tmp_path, mon
     monkeypatch.setattr(cli, "revive", lambda effort, name: None)
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append(text) or {"sent": 1, "to": to})
     cli.cmd_plan(argparse.Namespace(action="route", slug="throttle", piece="p1", to="maintainer"))
-    assert "Effort.maintenance" not in sent[0] and "--maintenance throttle report set" in sent[0]
+    assert "Effort.maintenance" not in sent[0] and "`mcp__bus__report_set` and `mcp__bus__hold`, effort throttle" in sent[0]
     assert Effort.maintenance_all() == ["throttle"] and Effort.maintenance("throttle").journal(1)[0]["event"] == "routed"
 
 
