@@ -66,9 +66,9 @@ def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, mon
     assert json.loads(capsys.readouterr().out)["architect"] == "resumed" and mac["started"][-1] == (ARCHITECT_AGENT, "architect")
     assert "Reread the Design Document" in mac["prompts"][-1]
     ended = []
-    monkeypatch.setattr(cli.agents, "end", lambda name, pane: ended.append(name) or mac["live"].discard(pane))
+    monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: ended.append(pane) or mac["live"].discard(pane) or "exited")
     cli.cmd_architect_stop(argparse.Namespace())
-    assert json.loads(capsys.readouterr().out)["architect"] == "stopped" and ended == [ARCHITECT_AGENT]
+    assert json.loads(capsys.readouterr().out)["architect"] == "stopped" and ended == [Effort.architect().roster[ARCHITECT_AGENT]["pane_id"]]
     assert ARCHITECT_AGENT in Effort.architect().roster and Effort.architect().journal(1)[-1]["event"] == "stopped"
     cli.cmd_architect_stop(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)["architect"] == "not running"

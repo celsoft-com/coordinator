@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, cli, herdr, messages, quality
+from coordinator import agents, cli, ending, herdr, messages, quality
 from coordinator.effort import Effort
 
 from test_core import dirs  # noqa: F401
@@ -97,9 +97,9 @@ def test_review_starts_a_fresh_reviewer_with_the_slash_command(dirs, checkout, m
     calls.clear()
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: {"pane_id": pane})
     monkeypatch.setattr(agents, "status", lambda name: "done")
-    monkeypatch.setattr(agents, "end", lambda name, pane: calls.append(("end", name, pane)))
+    monkeypatch.setattr(ending, "exit_session", lambda pane, *a: calls.append(("end", pane)) or "exited")
     cli.cmd_quality_review(argparse.Namespace(effort="conv", agent="conv-qr"))
-    assert calls[:2] == [("end", "conv-qr-quality", "w2:p2"), ("start", "conv-qr-quality", "w2:p2")]
+    assert calls[:2] == [("end", "w2:p2"), ("start", "conv-qr-quality", "w2:p2")]
 
 
 def test_web_quality_section_and_sandboxed_report(site, checkout, monkeypatch):  # noqa: F811

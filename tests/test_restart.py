@@ -3,7 +3,7 @@ import argparse
 import pytest
 
 from conftest import register
-from coordinator import agents, bus, cli, herdr, launch, messages, restart, web
+from coordinator import agents, bus, cli, ending, herdr, launch, messages, restart, web
 from coordinator.effort import Effort
 
 from test_core import dirs  # noqa: F401
@@ -15,7 +15,7 @@ def system(dirs, monkeypatch):  # noqa: F811
     monkeypatch.setattr(herdr, "agents", lambda: list(state["live"].values()))
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: state["live"].get(pane))
     monkeypatch.setattr(launch, "claude_argv", lambda pane: state["argv"].get(pane, []))
-    monkeypatch.setattr(agents, "end", lambda target, pane: state["ended"].append(pane) or state["live"].pop(pane, None))
+    monkeypatch.setattr(ending, "exit_session", lambda pane, *a: "absent" if pane not in state["live"] else state["ended"].append(pane) or state["live"].pop(pane) and "exited")
     monkeypatch.setattr(web, "stop", lambda port=web.PORT: {"web": "stopped"})
     monkeypatch.setattr(web, "start", lambda port: {"web": "started"})
     monkeypatch.setattr(messages, "brief", lambda agent, text: state["briefs"].append(agent))

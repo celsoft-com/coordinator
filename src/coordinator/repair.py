@@ -11,7 +11,7 @@ its ops.
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, effort as efforts, herdr, legacy, restart, setup, system
+from coordinator import agents, bus, effort as efforts, ending, herdr, legacy, restart, system
 from coordinator.bus import Refused
 from coordinator.effort import MAINTENANCE_PREFIX, Effort, agent_name
 from coordinator.lifecycle import LIVE
@@ -160,10 +160,7 @@ def settle(caller: dict | None, agent: str, action: str = "lead", lead: str | No
         effort.log("settled", agent=agent, lead=new, was=old)
         return {"settled": agent, "lead": new, "was": old}
     if action == "stop":
-        if rec.get("pane") and herdr.agent_by_pane(rec["pane"]):
-            agents.end(rec["pane"], rec["pane"])
-        setup.end(agent, "stopping", f"its lead {old} is {state or 'gone'}")
-        setup.end(agent, "stopped", f"its lead {old} is {state or 'gone'}")
+        ending.end(rec.get("pane"), agent, "stopped", f"its lead {old} is {state or 'gone'}")
         effort.log("settled", agent=agent, stopped=True, was=old)
         return {"settled": agent, "stopped": True, "was": old}
     if action == "retire":

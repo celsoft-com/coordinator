@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, cli, herdr, messages, system, web
+from coordinator import agents, cli, ending, herdr, messages, system, web
 from coordinator.effort import HARNESS_TOKEN, Effort
 from test_core import dirs  # noqa: F401
 from test_page import live, snap
@@ -107,7 +107,7 @@ def test_an_audit_reuses_the_audit_checks_and_its_findings_are_kept_on_close(mac
     worktree = Path(work.roster["harness-audit-20261031-1500"]["cwd"])
     (worktree / "tmp").mkdir(parents=True)
     (worktree / "tmp" / "harness-audit.md").write_text("# Harness audit\nfindings\n")
-    monkeypatch.setattr(agents, "end", lambda name, pane: mac["live"].discard(pane))
+    monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
     cli.cmd_harness_close(argparse.Namespace(agent="harness-audit-20261031-1500"))
     result = json.loads(capsys.readouterr().out)
@@ -119,7 +119,7 @@ def test_landing_a_harness_agent_retires_it(mac, monkeypatch, capsys):  # noqa: 
     cli.cmd_harness_start(argparse.Namespace(slug="x", task=["t"]))
     monkeypatch.setattr(system, "git", lambda cwd, *args: "main" if args[0] == "branch" else "harness/skills/x/SKILL.md")
     monkeypatch.setattr(system, "land", lambda cwd, since=None: {"changed": [], "commits": []})
-    monkeypatch.setattr(agents, "end", lambda name, pane: mac["live"].discard(pane))
+    monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
     cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
     assert json.loads(capsys.readouterr().out)["retired"]["exited"] and not Effort.harness().roster

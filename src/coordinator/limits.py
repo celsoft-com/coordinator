@@ -1,19 +1,18 @@
 import json
-import os
-import signal
-import subprocess
 import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coordinator import agents, bus, herdr, launch, messages, system
+from coordinator import agents, bus, ending, herdr, launch, messages, system
 from coordinator.effort import ROOT, Effort, now
 
 LIMITS = ROOT / "throttle.toml"
 STATE = ROOT / "tmp" / "throttle"
 HOOKS = ROOT / "tmp" / "hooks"
 SEVERITY = {"normal": 0, "warn": 1, "critical": 2}
+# Seconds an exited agent gets to leave after /exit before SIGTERM; the Hard Limit cannot wait the minute others get.
+EXIT_SECONDS = 10
 # Children before parents: whoever leads an agent outlives it, so it can steer its work away from the cause.
 TIERS = {"coordinator": 1, "planner": 1, "maintainer": 2, "overwatch": 3}
 
@@ -191,37 +190,21 @@ def write_incident(ep: dict) -> Path:
     return path
 
 
-def exit_agent(agent: dict) -> None:
-    pane, pid = agent.get("pane"), agent.get("pid")
-    if pane:
-        try:
-            herdr.send_keys(pane, ["escape"])
-            herdr.call("agent", "prompt", pane, "/exit")
-        except herdr.HerdrError:
-            pass
-    for _ in range(20):
-        time.sleep(0.5)
-        try:
-            os.kill(pid, 0)
-        except (ProcessLookupError, TypeError):
-            return
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except (ProcessLookupError, TypeError):
-        pass
-
-
-def tell_parent(agent: dict, why: list[str], text: str) -> str:
-    """Set the exit on the agent's Lifecycle and report it to its lead through the bus, as a Failure that stays open."""
-    event("exited", text)
+def exit_agent(agent: dict, why: list[str]) -> str | None:
+    """End the agent's Session, interrupting any turn, and set the exit on its Lifecycle; returns its Agent ID, None for one the bus never knew."""
     found = bus.call("agent.find", pane=agent.get("pane"), session=agent.get("session"))
-    if not found:
+    agent_id = found["id"] if found else None
+    ending.end(agent.get("pane"), agent_id, "throttled", f"the Throttle exited it at the Hard Limit: {', '.join(why)}",
+               pid=agent.get("pid"), interrupt=True, seconds=EXIT_SECONDS)
+    return agent_id
+
+
+def tell_parent(agent_id: str | None, text: str) -> str:
+    """Report an exit to the agent's lead through the bus, as a Failure that stays open."""
+    event("exited", text)
+    if not agent_id:
         return "overwatcher"
-    try:
-        bus.call("agent.state", id=found["id"], to="throttled", why=f"the Throttle exited it at the Hard Limit: {', '.join(why)}")
-    except bus.Refused:
-        pass
-    return bus.call("failure.raise", agent=found["id"], kind="throttled", text=text)["to"]
+    return bus.call("failure.raise", agent=agent_id, kind="throttled", text=text)["to"]
 
 
 EVENTS_KEPT = 500
@@ -324,7 +307,12 @@ def enforce(entry: dict, limits: dict | None = None) -> dict:
     if dry_run or not victims:
         return {"level": name, "why": why, "dry_run": dry_run, "would_exit": [describe(v) for v in victims]}
     victim = victims[0]
-    exit_agent(victim)
+    try:
+        agent_id = exit_agent(victim, why)
+    except agents.AgentError as e:
+        # Still running after SIGTERM: it stays first in the order, so the next sample tries it again.
+        event("exit-failed", f"The Throttle could not exit {describe(victim)}: {e}")
+        return {"level": name, "why": why, "exit_failed": describe(victim), "error": str(e)}
     ep["exited"].append({"at": now(), "agent": describe(victim), "pane": victim.get("pane"), "session": victim.get("session")})
     if victim.get("role") == "overwatch":
         ep["overwatcher_pane"] = victim.get("pane")
@@ -334,5 +322,5 @@ def enforce(entry: dict, limits: dict | None = None) -> dict:
         effort = Effort(victim["effort"])
         effort.update_settings(hold={"reason": f"the Throttle exited agents at the Hard Limit; see {path.with_suffix('.md')}", "at": now()})
         effort.log("hold", reason="Throttle exited agents at the Hard Limit")
-    told = tell_parent(victim, why, f"The Throttle exited {describe(victim)} because {', '.join(why)}. Its Session is kept; resume it only once the cause is avoided. Incident report: {path.with_suffix('.md')}")
+    told = tell_parent(agent_id, f"The Throttle exited {describe(victim)} because {', '.join(why)}. Its Session is kept; resume it only once the cause is avoided. Incident report: {path.with_suffix('.md')}")
     return {"level": name, "why": why, "exited": describe(victim), "told": told}

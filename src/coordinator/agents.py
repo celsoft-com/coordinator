@@ -140,15 +140,6 @@ def handoff(target: str, timeout_ms: int = 300000) -> str:
     return note or screen.last_message(herdr.read(target, 200), 20000)
 
 
-def end(target: str, pane: str, seconds: float = 60) -> None:
-    herdr.prompt(target, "/exit")
-    for _ in range(int(seconds * 2)):
-        time.sleep(0.5)
-        if not herdr.agent_by_pane(pane):
-            return
-    raise AgentError(f"{target} did not exit within {seconds:.0f}s")
-
-
 def transcript_said(cwd: str, session: str) -> str | None:
     path = transcript(cwd, session)
     if not path.exists():

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from coordinator import agents, bus, cli, herdr, messages, setup, system, web
+from coordinator import agents, bus, cli, ending, herdr, messages, setup, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -60,7 +60,7 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
     with pytest.raises(SystemExit, match="belongs to a Maintenance Effort"):
         cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("x")), "effort": None}))
     monkeypatch.setattr(system, "land", lambda cwd, since=None: {"changed": [], "commits": []})
-    monkeypatch.setattr(agents, "end", lambda name, pane: mac["live"].discard(pane))
+    monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
     cli.cmd_land(argparse.Namespace(effort="maintenance:self-contained", agent="sc-p2"))
     result = json.loads(capsys.readouterr().out)

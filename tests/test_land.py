@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from coordinator import agents, cli, herdr, identity, plans, system
+from coordinator import agents, cli, ending, herdr, identity, plans, system
 from coordinator.effort import Effort
 from conftest import inbox
 
@@ -48,7 +48,7 @@ def live(tmp_path, monkeypatch):
     monkeypatch.setattr(system.subprocess, "run", run)
     panes = {"w9:p1"}
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: {"pane_id": pane} if pane in panes else None)
-    monkeypatch.setattr(agents, "end", lambda name, pane: panes.discard(pane))
+    monkeypatch.setattr(ending, "exit_session", lambda pane, *a: panes.discard(pane) or "exited")
     closed = []
 
     def call(*args):

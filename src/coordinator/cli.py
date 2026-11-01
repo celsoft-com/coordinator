@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
@@ -72,7 +72,7 @@ def cmd_stop(args):
     live = live_coordinator(effort)
     name = agent_name("coord", effort.slug)
     if not live:
-        setup.end(name, "stopped", "Sean stopped it; it was not running")
+        ending.end(None, name, "stopped", "Sean stopped it; it was not running")
         effort.log("stopped", running=False)
         return out({"stopped": effort.slug, "was": "not running", "launch": f"coord launch {effort.slug}"})
     pane = live["pane_id"]
@@ -81,8 +81,7 @@ def cmd_stop(args):
         setup.end(name, "stopping", "Sean stopped it; /exit waits for its Dialog")
         effort.log("stopped", running=True, held=True)
         return out({"held": effort.slug, "pane": pane, "reason": "it is showing a Dialog; the Overwatcher's Watcher types /exit once it is back at its prompt", **result})
-    agents.end(pane, pane)
-    setup.end(name, "stopped", "Sean stopped it")
+    ending.end(pane, name, "stopped", "Sean stopped it")
     effort.log("stopped", running=True, pane=pane)
     out({"stopped": effort.slug, "pane": pane, "launch": f"coord launch {effort.slug}"})
 
@@ -496,7 +495,7 @@ def cmd_rotate(args):
     )
     brief_path = path.with_suffix(".brief.md")
     brief_path.write_text(brief)
-    agents.end(args.agent, pane)
+    ending.end(pane)
     start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), launch.role_of(member), lead=member.get("lead"), cwd=cwd)
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
@@ -598,8 +597,7 @@ def cmd_architect_stop(args):
     member = effort.roster.get(ARCHITECT_AGENT)
     if not member or not herdr.agent_by_pane(member["pane_id"]):
         return out({"architect": "not running"})
-    agents.end(ARCHITECT_AGENT, member["pane_id"])
-    setup.end(ARCHITECT_AGENT, "stopped", "stopped on request")
+    ending.end(member["pane_id"], ARCHITECT_AGENT, "stopped", "stopped on request")
     effort.log("stopped", agent=ARCHITECT_AGENT)
     out({"architect": "stopped", "pane": member["pane_id"], "start": "coord architect start"})
 
@@ -762,8 +760,7 @@ def retire(effort: Effort, name: str, member: dict | None = None) -> dict:
     member = member or effort.roster[name]
     done = {}
     try:
-        if member.get("pane_id") and herdr.agent_by_pane(member["pane_id"]):
-            agents.end(name, member["pane_id"])
+        ending.end(member.get("pane_id"), name, "retired", "its work landed")
         done["exited"] = True
         if member.get("workspace"):
             herdr.call("worktree", "remove", "--workspace", member["workspace"], "--force")
@@ -777,12 +774,12 @@ def retire(effort: Effort, name: str, member: dict | None = None) -> dict:
                 done["pane"] = "closed"
     except (agents.AgentError, herdr.HerdrError) as e:
         done["error"] = str(e)
+        setup.end(name, "retired", "retired")
     # The bus keeps the branch from setup; a worker re-attached since has mode "attached", which names none.
     mode = member.get("mode") or ""
     branch = (bus.call("agent.get", id=name) or {}).get("branch") or (mode.removeprefix("worktree:") if mode.startswith("worktree:") else "")
     if branch and subprocess.run(["git", "-C", str(ROOT), "branch", "-d", branch], capture_output=True).returncode == 0:
         done["branch"] = "deleted"
-    setup.end(name, "retired", "its work landed" if done.get("exited") else "retired")
     effort.discharge(name)
     effort.log("retired", agent=name, **done)
     return done
@@ -1142,7 +1139,7 @@ def cmd_quality_review(args):
         if agents.status(name) not in ("idle", "done"):
             raise SystemExit(f"{name} is still {agents.status(name)}; let it finish first")
         pane = member["pane_id"]
-        agents.end(name, pane)
+        ending.end(pane)
         start_in_pane(effort, name, pane, "claude", "quality", lead=args.agent, cwd=lead["cwd"])
     else:
         effort.discharge(name)

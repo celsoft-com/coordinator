@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from coordinator import bus, herdr, limits, system
+from coordinator import bus, ending, herdr, limits, system
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -84,7 +84,7 @@ def test_the_hard_limit_order_is_culprit_children_leads_maintainer_overwatcher_l
 
 
 def test_a_dry_run_writes_one_incident_per_episode_and_exits_nothing(mac, monkeypatch):
-    monkeypatch.setattr(limits, "exit_agent", lambda a: pytest.fail("a dry run must not exit anything"))
+    monkeypatch.setattr(ending, "exit_session", lambda *a: pytest.fail("a dry run must not exit anything"))
     first = limits.enforce(sample(), limits.load(DRY))
     assert first["dry_run"] and first["would_exit"][0].startswith("due-api (dev in due) using 2.0 GB")
     limits.enforce(sample(), limits.load(DRY))
@@ -101,7 +101,8 @@ def test_acting_exits_one_agent_per_sample_tells_its_parent_and_holds_its_effort
     register(("overwatch", "overwatch", "", None, "p-overwatcher"), ("coord-due", "coordinator", "due", "overwatch"),
              ("due-api", "repo", "due", "coord-due", "p-due-api"), ("coord-old", "coordinator", "old", "overwatch", "p-old-coord"))
     exited = []
-    monkeypatch.setattr(limits, "exit_agent", lambda a: exited.append(a["name"]))
+    # Every exit goes through the one way to end a Session, Escape first so a busy turn is cut off.
+    monkeypatch.setattr(ending, "exit_session", lambda pane, pid, interrupt, seconds: exited.append(pane.removeprefix("p-")) or interrupt and "exited")
     restarted = []
     monkeypatch.setattr(limits, "restart_overwatcher", lambda pane, path: restarted.append(pane))
     rules = limits.load()

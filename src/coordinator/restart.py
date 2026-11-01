@@ -8,7 +8,7 @@ restarted here; Sean's stops (a stopped Effort), Reaped Agents, and agents out o
 """
 from pathlib import Path
 
-from coordinator import agents, bus, herdr, identity, launch, messages, plans, setup
+from coordinator import agents, bus, ending, herdr, identity, launch, messages, plans, setup
 from coordinator.effort import Effort, agent_name, now
 
 RESUMED = ("The whole system was restarted and this Session resumed. Check git status and your Task, read your bus inbox, "
@@ -27,12 +27,10 @@ def shutdown() -> dict:
             continue
         bus.call("agent.mark", id=agent_id, restore=True)
         try:
-            if agent.get("pane") and herdr.agent_by_pane(agent["pane"]):
-                agents.end(agent["pane"], agent["pane"])
+            ending.end(agent.get("pane"), agent_id, "stopped", "system shutdown")
         except (agents.AgentError, herdr.HerdrError) as e:
             errors[agent_id] = str(e)
-        setup.end(agent_id, "stopping", "system shutdown")
-        setup.end(agent_id, "stopped", "system shutdown")
+            setup.end(agent_id, "stopped", "system shutdown")
         stopped.append(agent_id)
     bus.write(["system", "shutdown"], {"at": now(), "agents": stopped})
     from coordinator import web
@@ -93,7 +91,7 @@ def bring_back(agent: dict, live: dict, brief: str = RESUMED, workspace: str | N
     from coordinator import cli
     agent_id, session, pane = agent["id"], agent.get("session"), agent.get("pane")
     if pane in live:
-        agents.end(pane, pane)
+        ending.end(pane)
     if agent["role"] == "coordinator":
         effort = Effort(agent["effort"])
         if effort.settings.get("stopped"):
