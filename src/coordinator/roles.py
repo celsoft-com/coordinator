@@ -12,12 +12,11 @@ role to reread it, the same routing a Landing uses.
 import hashlib
 import json
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-from coordinator import launch
+from coordinator import checkout, launch
 from coordinator.effort import ROOT
 
 ROLES = ROOT / "roles"
@@ -100,7 +99,7 @@ def commit(root: Path, name: str, text: str, base: str, message: str) -> dict:
     from coordinator import system
 
     def git(*args: str) -> str:
-        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+        proc = checkout.run(root, ["git", *args])
         if proc.returncode != 0:
             raise SaveError(f"git {' '.join(args)}: {proc.stderr.strip()}")
         return proc.stdout.strip()

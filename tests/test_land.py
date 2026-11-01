@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from coordinator import agents, cli, committer, ending, herdr, identity, landings, plans, readiness, system
+from coordinator import agents, checkout, cli, committer, ending, herdr, identity, landings, plans, readiness, system
 from coordinator.effort import Effort
 from conftest import approve, inbox
 
@@ -45,7 +45,7 @@ def live(tmp_path, monkeypatch):
         out = json.dumps({"installed": [], "errors": []}) + "\n" if "install" in cmd else ""
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
-    monkeypatch.setattr(system.subprocess, "run", run)
+    monkeypatch.setattr(checkout.subprocess, "run", run)
     panes = {"w9:p1"}
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: {"pane_id": pane} if pane in panes else None)
     monkeypatch.setattr(ending, "exit_session", lambda pane, *a: panes.discard(pane) or "exited")
@@ -343,7 +343,7 @@ def test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_
             (main / "DESIGN.md").unlink()
         return inner(cmd, *a, **k)
 
-    monkeypatch.setattr(system.subprocess, "run", run)
+    monkeypatch.setattr(checkout.subprocess, "run", run)
     land(live, capsys)
     assert refused and git(main, "log", "-1", "--format=%s") == "docs: a rule"
     with mainlock.hold(main, "next", 0):
@@ -382,7 +382,7 @@ def test_land_clears_ignored_leftovers_of_directories_its_rebase_deleted_before_
             seen.update(old=(wt / "old").exists(), kept=(wt / "kept/__pycache__/b.pyc").exists())
         return inner(cmd, *a, **k)
 
-    monkeypatch.setattr(system.subprocess, "run", run)
+    monkeypatch.setattr(checkout.subprocess, "run", run)
     land(live, capsys)
     assert seen == {"old": False, "kept": True}
 
@@ -437,7 +437,7 @@ def test_land_refuses_a_branch_that_moves_while_its_tests_run(live, capsys, monk
             git(live["wt"], "commit", "-q", "-m", "late")
         return inner(cmd, *a, **k)
 
-    monkeypatch.setattr(system.subprocess, "run", run)
+    monkeypatch.setattr(checkout.subprocess, "run", run)
     with pytest.raises(system.LandError, match="moved from .* while its tests ran"):
         land(live, capsys)
     assert git(live["main"], "log", "-1", "--format=%s") == "base"
@@ -453,7 +453,7 @@ def test_lands_tests_run_without_the_committers_pythonpath_so_they_import_the_br
             envs.append(k.get("env"))
         return inner(cmd, *a, **k)
 
-    monkeypatch.setattr(system.subprocess, "run", run)
+    monkeypatch.setattr(checkout.subprocess, "run", run)
     land(live, capsys)
     assert envs and all(e is not None and "PYTHONPATH" not in e and "VIRTUAL_ENV" not in e for e in envs)
 

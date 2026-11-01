@@ -12,11 +12,10 @@ that is gone never leave main dirty with no owner, blocking every land.
 """
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
-from coordinator import bus, landings, mainlock, stopgate  # noqa: F401  landings registers the Landing ops
+from coordinator import bus, checkout, landings, mainlock, stopgate  # noqa: F401  landings registers the Landing ops
 from coordinator.effort import ROOT, Effort
 
 # The server's pid, which the change's own process checks is its parent, so nothing but the server's op runs one.
@@ -111,10 +110,13 @@ def in_process(root: Path, kind: str, args: dict):
 
 
 def in_child(root: Path, kind: str, args: dict):
-    src = str(Path(__file__).resolve().parents[1])
-    env = {**os.environ, ENV: str(os.getpid()), "PYTHONPATH": os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH")) if p)}
-    proc = subprocess.run([sys.executable, "-m", "coordinator.committer"], input=json.dumps({"root": str(root), "kind": kind, "args": args, "wait": CHANGES[kind][1]}),
-                          capture_output=True, text=True, cwd=root, env=env, start_new_session=True)
+    # Only what its own `python -m` needs: this code, the server's pid, the bus it serves (a test's sandbox), and Herdr's
+    # connection for retiring the worker; every process it starts in a checkout gets a clean environment of its own
+    # (checkout.run), so none of these reaches a worker's tests.
+    extra = {**{k: v for k, v in os.environ.items() if k in PASSED or k.startswith("HERDR_")},
+             ENV: str(os.getpid()), "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    proc = checkout.run(root, [sys.executable, "-m", "coordinator.committer"], extra=extra, new_session=True,
+                        input=json.dumps({"root": str(root), "kind": kind, "args": args, "wait": CHANGES[kind][1]}))
     try:
         reply = json.loads(proc.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -122,6 +124,9 @@ def in_child(root: Path, kind: str, args: dict):
     if "refused" in reply:
         raise bus.Refused(reply["refused"])
     return reply["result"]
+
+
+PASSED = ("COORD_BUS_DIR",)
 
 
 # How the server op runs a change; tests run it in their own process (tests/conftest.py).

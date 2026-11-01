@@ -137,14 +137,13 @@ def _rebased(record: dict, root: Path) -> dict:
 
 def _tested(record: dict, root: Path) -> dict:
     """The tests pass in the worktree on the head that will land; a branch already on main has nothing to test."""
-    import subprocess
-    from coordinator import system
+    from coordinator import checkout, system
     d, worktree = record["data"], record["member"]["cwd"]
     if d["on_main"]:
         return {"tested": None}
-    subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
+    checkout.run(worktree, ["mise", "trust", "-q"])
     tested = system.git(worktree, "rev-parse", "HEAD")
-    tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True, env=system.own_code_env())
+    tests = checkout.run(worktree, ["mise", "run", "test"])
     if tests.returncode != 0:
         raise system.LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]), "worker")
     # Only the commit the tests ran on lands: one the worker added meanwhile was neither tested nor approved.

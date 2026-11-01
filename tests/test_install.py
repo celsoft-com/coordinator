@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from coordinator import install
+from coordinator import checkout, install
 from coordinator.effort import ROOT
 
 ALL = [item["name"] for item in install.manifest(ROOT)]
@@ -101,14 +101,14 @@ def test_land_installs_in_a_fresh_process_from_the_main_checkout(monkeypatch, tm
         seen.update(cmd=cmd, cwd=cwd)
         return subprocess.CompletedProcess(cmd, 0, '[coord] noise\n{"check":false,"installed":["claude-style"]}\n', "")
 
-    monkeypatch.setattr(system.subprocess, "run", fake)
+    monkeypatch.setattr(checkout.subprocess, "run", fake)
     assert system.run_install(tmp_path) == {"check": False, "installed": ["claude-style"]}
     assert seen == {"cmd": ["mise", "run", "-q", "coord", "--", "install"], "cwd": tmp_path}
 
 
 def test_a_failed_install_process_is_reported_not_raised(monkeypatch, tmp_path):
     from coordinator import system
-    monkeypatch.setattr(system.subprocess, "run", lambda cmd, cwd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error: unknown method 'copy'"))
+    monkeypatch.setattr(checkout.subprocess, "run", lambda cmd, cwd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error: unknown method 'copy'"))
     assert system.run_install(tmp_path) == {"errors": ["coord install exited 1: error: unknown method 'copy'"]}
 
 

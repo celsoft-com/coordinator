@@ -4,13 +4,12 @@ It runs in the main checkout, on the Architect page's Roster (Effort.architect()
 which it commits with `save`, so its edits never leave the live checkout dirty for a Landing. Every Architect is a fresh
 Session started by `start`, never a resumed one, and the bus's architect Slot holds one at a time.
 """
-import subprocess
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
-from coordinator import architect_queue, bus, ending, herdr
+from coordinator import architect_queue, bus, checkout, ending, herdr
 from coordinator.agents import AgentError
 from coordinator.effort import ARCHITECT_AGENT, FINAL_STATES, ROOT, Effort
 
@@ -72,7 +71,7 @@ def recall(root: Path = ROOT) -> str:
 
 
 def git(root: Path, *args: str) -> str:
-    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    proc = checkout.run(root, ["git", *args])
     if proc.returncode != 0:
         raise SaveError(f"git {' '.join(args)}: {proc.stderr.strip()}")
     return proc.stdout.strip()

@@ -1,10 +1,8 @@
 import json
-import os
 import re
-import subprocess
 from pathlib import Path
 
-from coordinator import agents, decisions, herdr, messages
+from coordinator import agents, checkout, decisions, herdr, messages
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -30,17 +28,8 @@ class LandError(RuntimeError):
         return cls(text, kind)
 
 
-# The committer's child runs with PYTHONPATH on the main checkout's src (committer.in_child), so a branch's tests run without
-# it, and without a virtualenv from elsewhere, to import the branch's own code.
-NOT_INHERITED = ("PYTHONPATH", "VIRTUAL_ENV")
-
-
-def own_code_env() -> dict:
-    return {k: v for k, v in os.environ.items() if k not in NOT_INHERITED}
-
-
 def git(cwd: str | Path, *args: str) -> str:
-    proc = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    proc = checkout.run(cwd, ["git", *args])
     if proc.returncode != 0:
         raise LandError(f"git {' '.join(args)}: {proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -48,7 +37,7 @@ def git(cwd: str | Path, *args: str) -> str:
 
 def approved(root: Path, worktree: str, branch: str, head: str) -> None:
     """Refuse a branch whose head is not the one approved, naming what differs."""
-    proc = subprocess.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
+    proc = checkout.run(worktree, ["git", "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"])
     if proc.returncode != 0:
         raise LandError(f"head {head} is not a commit in {branch}'s repo; pass the head the ready-to-land names", "worker")
     want, have = proc.stdout.strip(), git(worktree, "rev-parse", "HEAD")
@@ -64,11 +53,11 @@ def approved(root: Path, worktree: str, branch: str, head: str) -> None:
 
 def rebase(worktree: str, onto: str) -> None:
     # The Architect commits DESIGN.md on main at any time, so a worker's branch is often one commit behind when it lands.
-    proc = subprocess.run(["git", "-C", worktree, "rebase", "-q", onto], capture_output=True, text=True)
+    proc = checkout.run(worktree, ["git", "rebase", "-q", onto])
     if proc.returncode == 0:
         return
-    conflicts = subprocess.run(["git", "-C", worktree, "diff", "--name-only", "--diff-filter=U"], capture_output=True, text=True).stdout.split()
-    subprocess.run(["git", "-C", worktree, "rebase", "--abort"], capture_output=True)
+    conflicts = checkout.run(worktree, ["git", "diff", "--name-only", "--diff-filter=U"]).stdout.split()
+    checkout.run(worktree, ["git", "rebase", "--abort"])
     if conflicts:
         raise LandError(f"rebasing onto {onto} conflicts in {', '.join(conflicts)}; have the Maintainer rebase and resolve them", "worker")
     raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}", "worker")
@@ -86,35 +75,35 @@ def rehashed(olds: list[dict], news) -> list[dict]:
     return [{"old": c["sha"], "new": pairs.get(c["sha"]), "subject": c["subject"]} for c in olds]
 
 
-def commits_of(checkout: str | Path, base: str, tip: str) -> list[dict]:
-    listed = [line.split("\0", 1) for line in git(checkout, "log", "--reverse", "--format=%H%x00%s", f"{base}..{tip}").splitlines()]
-    patch = subprocess.run(["git", "-C", str(checkout), "patch-id", "--stable"], capture_output=True, text=True,
-                           input=git(checkout, "log", "-p", "--format=commit %H", f"{base}..{tip}")).stdout
+def commits_of(where: str | Path, base: str, tip: str) -> list[dict]:
+    listed = [line.split("\0", 1) for line in git(where, "log", "--reverse", "--format=%H%x00%s", f"{base}..{tip}").splitlines()]
+    patch = checkout.run(where, ["git", "patch-id", "--stable"],
+                         input=git(where, "log", "-p", "--format=commit %H", f"{base}..{tip}")).stdout
     patches = {sha: pid for pid, sha in (line.split() for line in patch.splitlines())}
     return [{"sha": sha, "subject": subject, "patch": patches.get(sha)} for sha, subject in listed]
 
 
-def clear_leftovers(checkout: str | Path, old: str, new: str) -> None:
+def clear_leftovers(where: str | Path, old: str, new: str) -> None:
     """Remove ignored leftovers (__pycache__ and the like) of every directory old..new deleted outright, so the tests read the disk
     as the commit has it; a directory that still holds a tracked file is never touched."""
-    gone = git(checkout, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).splitlines()
-    tracked = {str(parent) for name in git(checkout, "ls-tree", "-r", "--name-only", new).splitlines() for parent in Path(name).parents}
+    gone = git(where, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).splitlines()
+    tracked = {str(parent) for name in git(where, "ls-tree", "-r", "--name-only", new).splitlines() for parent in Path(name).parents}
     dirs = set()
     for name in gone:
         dead = [str(parent) for parent in Path(name).parents if str(parent) not in tracked]
         if dead:
             dirs.add(dead[-1])
     if dirs:
-        git(checkout, "clean", "-fdXq", "--", *sorted(dirs))
+        git(where, "clean", "-fdXq", "--", *sorted(dirs))
 
 
 def ancestor(root: Path, older: str, newer: str) -> bool:
-    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", older, newer], capture_output=True).returncode == 0
+    return checkout.run(root, ["git", "merge-base", "--is-ancestor", older, newer]).returncode == 0
 
 
 def run_install(root: Path) -> dict:
     # A fresh process from the main checkout, so the install code a Landing brings is the code that runs, not what this process imported.
-    proc = subprocess.run(["mise", "run", "-q", "coord", "--", "install"], cwd=root, capture_output=True, text=True)
+    proc = checkout.run(root, ["mise", "run", "-q", "coord", "--", "install"])
     lines = proc.stdout.strip().splitlines()
     if proc.returncode == 0 and lines:
         try:
@@ -138,7 +127,7 @@ def landed_pieces(root: Path, since: str) -> list[tuple[str, str, str]]:
 
 def push(root: Path, branch: str) -> dict:
     # Sean's standing order for this repo: every landing goes straight to GitHub, so the record is never behind.
-    proc = subprocess.run(["git", "-C", str(root), "push", "-q", "origin", branch], capture_output=True, text=True)
+    proc = checkout.run(root, ["git", "push", "-q", "origin", branch])
     if proc.returncode != 0:
         return {"push_failed": (proc.stderr or proc.stdout).strip()[-300:]}
     return {"pushed": git(root, "rev-parse", "--short", f"origin/{branch}")}

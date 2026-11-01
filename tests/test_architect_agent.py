@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import with_tools
-from coordinator import actions, architect, bus, cli, committer, herdr, identity, launch, recall, roles, routing, setup, system
+from coordinator import actions, architect, bus, checkout, cli, committer, herdr, identity, launch, recall, roles, routing, setup, system
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 from test_core import dirs  # noqa: F401
 from test_hook import run_role_hook
@@ -276,7 +276,7 @@ def test_the_architect_ends_itself_once_saved_after_its_turn_and_the_lifecycle_s
     (tmp_path / "DESIGN.md").write_text("# Design\n")
     git(tmp_path, "add", "DESIGN.md")
     git(tmp_path, "commit", "-q", "-m", "design")
-    monkeypatch.setattr(architect.subprocess, "run", RUN)
+    monkeypatch.setattr(checkout.subprocess, "run", RUN)
     me = {"id": ARCHITECT_AGENT, "role": "architect"}
     with pytest.raises(bus.Refused, match="the Architect is not running"):
         architect.end(me, "Sean said bye", tmp_path)
@@ -349,7 +349,7 @@ def test_the_server_ends_a_quiet_meeting_but_never_one_with_unsaved_design_edits
     (tmp_path / "DESIGN.md").write_text("# Design\n")
     git(tmp_path, "add", "DESIGN.md")
     git(tmp_path, "commit", "-q", "-m", "design")
-    monkeypatch.setattr(architect.subprocess, "run", RUN)
+    monkeypatch.setattr(checkout.subprocess, "run", RUN)
     register((ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch", "w1:p5"))
     bus.call("agent.state", id=ARCHITECT_AGENT, to="running")
     for key in ("seen", "lifecycle_at"):

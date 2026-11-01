@@ -10,10 +10,9 @@ its ops.
 """
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, candidate, effort as efforts, ending, herdr, legacy, readiness, reports, restart, system
+from coordinator import agents, bus, candidate, checkout, effort as efforts, ending, herdr, legacy, readiness, reports, restart, system
 from coordinator.bus import Refused
 from coordinator.effort import MAINTENANCE_PREFIX, Effort, agent_name
 from coordinator.lifecycle import LIVE
@@ -113,7 +112,7 @@ def adopt(caller: dict | None, agent: str) -> dict:
 
 def merged(branch: str) -> bool:
     main = system.git(system.ROOT, "branch", "--show-current")
-    return subprocess.run(["git", "-C", str(system.ROOT), "merge-base", "--is-ancestor", branch, main], capture_output=True).returncode == 0
+    return checkout.run(system.ROOT, ["git", "merge-base", "--is-ancestor", branch, main]).returncode == 0
 
 
 def retire(caller: dict | None, agent: str, why: str | None = None) -> dict:
@@ -321,7 +320,7 @@ def ready_approve(caller: dict | None, agent: str, head: str) -> dict:
     cwd = rec.get("worktree") or rec.get("cwd")
     if not cwd or not Path(cwd).is_dir():
         raise Refused(f"{agent} has no checkout on disk ({cwd})")
-    proc = subprocess.run(["git", "-C", cwd, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
+    proc = checkout.run(cwd, ["git", "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"])
     if proc.returncode != 0:
         raise Refused(f"{head} is not a commit in {agent}'s worktree; approve the head its ready_check reported")
     full = proc.stdout.strip()
