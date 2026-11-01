@@ -528,3 +528,20 @@ def test_every_plan_details_item_renders_whatever_its_shape(item, tmp_path, monk
     assert plan is not None
     html = web._plan(plan)
     assert f"<li>{web.escape(item)}</li><li>the last item</li>" in html
+
+
+def test_stop_reads_the_servers_record_before_killing_the_server_that_holds_the_bus(monkeypatch):
+    bus.write(["server"], {"pane": "w9:p1", "port": 1, "local": True})
+    killed = []
+    monkeypatch.setattr(web, "holder", lambda port: 4242)
+
+    def kill(pid, sig):
+        killed.append(pid)
+
+        def down(*a, **k):
+            raise bus.Refused("the bus is busy: its lock was not free within 10 seconds")
+
+        monkeypatch.setattr(bus, "read", down)
+
+    monkeypatch.setattr(web.os, "kill", kill)
+    assert web.stop(1) == {"web": "stopped", "pid": 4242, "pane": "w9:p1"} and killed == [4242]

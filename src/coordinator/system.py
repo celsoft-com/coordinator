@@ -34,16 +34,28 @@ def land(worktree: str, since: str | None = None) -> dict:
         raise LandError(f"{since} is not on {main}")
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
     if not ancestor(branch, before):
+        if not ancestor(before, branch):
+            rebase(worktree, main)
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
         tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
         if tests.returncode != 0:
             raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
-        if not ancestor(before, branch):
-            raise LandError(f"{branch} does not fast-forward {main}; have the Maintainer rebase onto {main}")
         git(ROOT, "merge", "--ff-only", "-q", branch)
     base = git(ROOT, "rev-parse", since) if since else before
     return {"landed": branch, "into": main, "from": base, "commits": git(ROOT, "log", "--oneline", f"{base}..HEAD").splitlines(),
             "changed": git(ROOT, "diff", "--name-only", f"{base}..HEAD").splitlines(), "install": run_install(ROOT), **push(ROOT, main)}
+
+
+def rebase(worktree: str, onto: str) -> None:
+    # The Architect commits DESIGN.md on main at any time, so a worker's branch is often one commit behind when it lands.
+    proc = subprocess.run(["git", "-C", worktree, "rebase", "-q", onto], capture_output=True, text=True)
+    if proc.returncode == 0:
+        return
+    conflicts = subprocess.run(["git", "-C", worktree, "diff", "--name-only", "--diff-filter=U"], capture_output=True, text=True).stdout.split()
+    subprocess.run(["git", "-C", worktree, "rebase", "--abort"], capture_output=True)
+    if conflicts:
+        raise LandError(f"rebasing onto {onto} conflicts in {', '.join(conflicts)}; have the Maintainer rebase and resolve them")
+    raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}")
 
 
 def ancestor(older: str, newer: str) -> bool:

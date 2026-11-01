@@ -932,8 +932,10 @@ def stop(port: int = PORT) -> dict:
     pid = holder(port)
     if not pid:
         return {"web": "not running"}
+    # Read before the kill: the server holds the bus, so once it is dying nothing answers and its lock is still held.
+    pane = server().get("pane")
     os.kill(pid, signal.SIGTERM)
-    return {"web": "stopped", "pid": pid, "pane": server().get("pane")}
+    return {"web": "stopped", "pid": pid, "pane": pane}
 
 
 def tail(path, offset: int) -> tuple[list[str], int]:

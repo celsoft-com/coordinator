@@ -127,3 +127,34 @@ def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
 def test_land_refuses_an_agent_neither_on_the_roster_nor_on_the_bus_there(live, capsys):
     with pytest.raises(SystemExit, match="not on maintenance:demo's Roster"):
         cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="nobody", since=None))
+
+
+def design_commit(main, text):
+    (main / "DESIGN.md").write_text(text)
+    git(main, "add", "DESIGN.md")
+    git(main, "commit", "-q", "-m", "docs(design): saved")
+
+
+def test_land_rebases_a_branch_main_moved_past_then_tests_and_fast_forwards(live, capsys):
+    git(live["main"], "config", "user.email", "a@b")
+    git(live["main"], "config", "user.name", "a")
+    design_commit(live["main"], "the Architect saved this")
+    result = land(capsys)
+    main = live["main"]
+    assert git(main, "log", "--format=%s", "-2").splitlines() == ["docs: a rule", "docs(design): saved"]
+    assert ["run", "test"] in live["mise"] and result["changed"] == ["CLAUDE.md"]
+    assert result["retired"]["branch"] == "deleted"
+
+
+def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_worktree_clean(live):
+    git(live["main"], "config", "user.email", "a@b")
+    git(live["main"], "config", "user.name", "a")
+    (live["wt"] / "DESIGN.md").write_text("worker's version")
+    git(live["wt"], "add", "DESIGN.md")
+    git(live["wt"], "commit", "-q", "-m", "docs: worker edit")
+    head = git(live["wt"], "rev-parse", "HEAD")
+    design_commit(live["main"], "the Architect's version")
+    with pytest.raises(system.LandError, match="conflicts in DESIGN.md"):
+        system.land(str(live["wt"]))
+    assert git(live["wt"], "status", "--porcelain") == "" and git(live["wt"], "rev-parse", "HEAD") == head
+    assert ["run", "test"] not in live["mise"]
