@@ -95,6 +95,7 @@ ACTIONS: dict[str, Action] = {
         P("category", flag="--category")), "lead"),
     "read": Action(("read",), LEAD_ROLES, "Raw recent output of an agent; last resort when brief is not enough.", (
         AGENT, P("lines", type="integer", flag="--lines"), P("visible", type="boolean", flag="--visible")), "lead"),
+    "screen": Action(("screen",), LEAD_ROLES, "An agent's visible screen and Herdr state, whatever its state (working, blocked, idle); reads only, never types.", (AGENT,), "lead"),
     "keys": Action(("keys",), LEAD_ROLES, "Raw keys to an agent's UI; last resort when approve and choose do not fit.", (AGENT, P("keys", type="list", required=True)), "lead"),
     "rotate": Action(("rotate",), LEAD_ROLES, "Replace an idle agent's long-running Session with a fresh one, briefed from a Handoff Note.", (
         AGENT, P("force", type="boolean", flag="--force")), "lead"),

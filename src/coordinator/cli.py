@@ -829,6 +829,10 @@ def cmd_read(args):
     out(screen.strip_panel(herdr.visible(args.agent) if visible else herdr.read(args.agent, args.lines)))
 
 
+def cmd_screen(args):
+    out({"agent": args.agent, "status": agents.status(args.agent), "screen": screen.strip_panel(herdr.visible(args.agent))})
+
+
 def cmd_keys(args):
     effort = Effort.current(args.effort)
     herdr.send_keys(args.agent, args.keys)
@@ -1508,6 +1512,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("agent")
     s.add_argument("--lines", type=int, default=80)
     s.add_argument("--visible", action="store_true", help="read the visible screen; automatic when the agent is blocked")
+
+    s = add("screen", cmd_screen, "an agent's visible screen and Herdr state, whatever its state (working, blocked, idle); never types")
+    s.add_argument("agent")
 
     s = add("keys", cmd_keys, "raw keys to an agent's UI; last resort when approve/choose do not fit")
     s.add_argument("agent")
