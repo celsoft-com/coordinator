@@ -183,3 +183,13 @@ def test_nothing_overflows_at_phone_width(server, tmp_path):
         wait(tab, "document.querySelector('nav').getBoundingClientRect().left >= 0")
         tab.run("document.querySelector('nav [data-session=\"free-2\"] a').click()")
         wait(tab, "document.querySelector('[data-detail=\"free-2\"]') && !document.body.classList.contains('open')")
+
+
+def test_a_long_status_wraps_inside_the_sidebar(server, tmp_path):
+    server.system.bus.update_session("free-1", status="did not get past Claude's start screens; see its pane " * 2)
+    with page(tmp_path) as tab:
+        tab.viewport(1200)
+        signed_in(tab, server)
+        wide = tab.run("""(() => { const right = document.querySelector('nav').getBoundingClientRect().right;
+            return [...document.querySelectorAll('nav *')].filter(e => e.getBoundingClientRect().right > right + 1).map(e => e.className); })()""")
+        assert wide == []

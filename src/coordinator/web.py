@@ -19,7 +19,7 @@ h2{font-size:16px;margin:20px 0 8px}
 .kids{margin-left:12px;border-left:2px solid var(--line);padding-left:6px}
 .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .name{font-weight:600}.mute{color:var(--mute);font-size:13px}
-.chip{font-size:12px;border-radius:999px;padding:1px 8px;border:1px solid currentColor;white-space:nowrap}
+.chip{font-size:12px;border-radius:999px;padding:1px 8px;border:1px solid currentColor;max-width:100%}
 .s-working{color:var(--work)}.s-blocked{color:var(--warn)}.s-idle,.s-done,.s-starting,.s-unknown{color:var(--idle)}.s-gone,.s-stopped,.s-failed{color:var(--mute)}
 .ended{opacity:.6}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
