@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 import urllib.request
@@ -87,7 +88,9 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
         bad = await session.call_tool("send", {"type": "start", "body": {"type": "nope", "task": "x"}})
         return tools, read, sent, bad
 
-    tools, read, sent, bad = asyncio.run(port_session(server, "tb", use))
+    # Playwright keeps an event loop running in the test thread, so the client gets a thread of its own.
+    with ThreadPoolExecutor(1) as pool:
+        tools, read, sent, bad = pool.submit(asyncio.run, port_session(server, "tb", use)).result()
     assert tools == ["send"]
     assert [(m["from"], m["body"]["text"]) for m in json.loads(read.content[0].text)["messages"]] == [("a", "ping")]
     assert not sent.is_error and server.system.bus.snapshot()["messages"][-1]["from"] == "b"
