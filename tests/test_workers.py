@@ -51,7 +51,12 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
         cli.cmd_spawn(spawn("sc-p4"))
     assert bus.call("agent.get", id="sc-p4") is None
     cli.cmd_release(argparse.Namespace(effort="maintenance:self-contained", agent="sc-p3"))
-    assert bus.call("agent.get", id="sc-p3")["lifecycle"] == "released" and cli.live_workers() == ["sc-p2"]
+    # Release leaves its Claude running, so it keeps its place: this is how a third and fourth worker got started.
+    assert bus.call("agent.get", id="sc-p3")["lifecycle"] == "released" and cli.live_workers() == ["sc-p2", "sc-p3"]
+    with pytest.raises(SystemExit, match="the maintenance slot is full \\(sc-p2, sc-p3\\)"):
+        cli.cmd_spawn(spawn("sc-p4"))
+    mac["live"].discard(bus.call("agent.get", id="sc-p3")["pane"])
+    assert cli.live_workers() == ["sc-p2"]
     with pytest.raises(SystemExit, match="belongs to a Maintenance Effort"):
         cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("x")), "effort": None}))
     monkeypatch.setattr(system, "land", lambda cwd, since=None: {"changed": [], "commits": []})

@@ -44,14 +44,27 @@ def move(agent: dict, state: str, why: str = "") -> bool:
     return True
 
 
-def holding(state: dict, slot: str) -> list[str]:
-    # A slot is held by its agents still in their lifecycle; one that ended frees its place by itself.
-    agents = state.get("agents", {})
-    return [i for i in state.get("slots", {}).get(slot, []) if agents.get(i, {}).get("lifecycle") not in ENDED]
+def occupies(agent: dict, running: list[str]) -> bool:
+    if agent.get("lifecycle") not in ENDED:
+        return True
+    # Release leaves the pane untouched, so a released (or exited, stopped) agent whose Claude still runs there, by Herdr's
+    # word (running, the panes the caller found an agent in), keeps its place: that is how a third and fourth Maintenance
+    # Agent got started.
+    return agent.get("lifecycle") != "retired" and agent.get("pane") in running
+
+
+def of_slot(agent: dict, slot: str) -> bool:
+    # By its slot, or by the role the slot is named for, so agents started before slots count too.
+    return (agent.get("slot") or agent.get("role")) == slot
+
+
+def holding(state: dict, slot: str, running: list[str] | None = None) -> list[str]:
+    """The agents holding a slot: every agent of it still in its lifecycle or still running in its pane."""
+    return [i for i, a in state.get("agents", {}).items() if of_slot(a, slot) and occupies(a, running or [])]
 
 
 @op("agent.request")
-def _request(state, caller, id, role, effort="", slot=None, **where):
+def _request(state, caller, id, role, effort="", slot=None, running=None, **where):
     """Register an agent the bus is about to set up, taking its slot first so two can never be set up at once."""
     agents = state.setdefault("agents", {})
     agent = agents.get(id)
@@ -60,7 +73,7 @@ def _request(state, caller, id, role, effort="", slot=None, **where):
     if agent and agent.get("lifecycle") in LIVE:
         raise Refused(f"{id} is already {agent['lifecycle']}")
     if slot:
-        held = holding(state, slot)
+        held = holding(state, slot, running)
         if id not in held and len(held) >= CAPACITY.get(slot, 1):
             raise Refused(f"the {slot} slot is full ({', '.join(held)}); land, retire, or release one first")
     if not agent:
@@ -69,8 +82,6 @@ def _request(state, caller, id, role, effort="", slot=None, **where):
     agent.update({k: v for k, v in where.items() if k in FIELDS and v is not None})
     move(agent, "setting-up")
     if slot:
-        held = holding(state, slot)
-        state.setdefault("slots", {})[slot] = [*held, *([] if id in held else [id])]
         agent["slot"] = slot
     return {"id": id, "lifecycle": agent["lifecycle"]}
 
@@ -85,5 +96,5 @@ def _state(state, caller, id, to, why=""):
 
 
 @op("slot.show", writes=False)
-def _slot_show(state, caller, slot):
-    return {"slot": slot, "holding": holding(state, slot), "capacity": CAPACITY.get(slot, 1)}
+def _slot_show(state, caller, slot, running=None):
+    return {"slot": slot, "holding": holding(state, slot, running), "capacity": CAPACITY.get(slot, 1)}

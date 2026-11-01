@@ -5,6 +5,8 @@ worktree made for it is recorded on its record, and a setup that fails leaves it
 """
 import os
 import subprocess
+import time
+from datetime import datetime
 from pathlib import Path
 
 from coordinator import bus, herdr
@@ -15,6 +17,8 @@ WORKTREE_ADD = Path(
 ).expanduser()
 # Roles that share a slot: at most CAPACITY in lifecycle at once (lifecycle.CAPACITY), the rest one each.
 SLOTS = {"maintenance": "maintenance", "harness": "harness", "maintainer": "maintainer"}
+# How long a start may take to show an agent in its pane before it counts as never having come up.
+START_SECONDS = 300
 
 
 def main_checkout(path: str) -> str:
@@ -37,11 +41,21 @@ def git_root(path: str) -> str:
 
 
 def settle_gone(agent_id: str) -> None:
-    # An agent the bus still has in its lifecycle whose pane has no agent left exited without telling it.
+    """An agent the bus still has in its lifecycle whose pane has no agent left exited without telling it. One still
+    starting has no agent in its pane yet, so it never counts as exited; only a start older than START_SECONDS that
+    never came up is settled, as failed."""
     agent = bus.call("agent.get", id=agent_id)
-    if agent and agent.get("lifecycle") in ("starting", "running", "stopping") and not herdr.agent_by_pane(agent.get("pane") or ""):
-        bus.call("agent.state", id=agent_id, to="exited", why="Herdr shows no agent in its pane")
-        bus.call("failure.raise", agent=agent_id, kind="exited", text=f"{agent_id} exited without being stopped: Herdr shows no agent in its pane")
+    if not agent or agent.get("lifecycle") not in ("starting", "running", "stopping") or herdr.agent_by_pane(agent.get("pane") or ""):
+        return
+    if agent["lifecycle"] == "starting":
+        since = agent.get("lifecycle_at")
+        if not since or time.time() - datetime.fromisoformat(since).timestamp() < START_SECONDS:
+            return
+        bus.call("agent.state", id=agent_id, to="failed", why="its start never came up in Herdr")
+        bus.call("failure.raise", agent=agent_id, kind="start", text=f"{agent_id} never came up: still starting after {START_SECONDS // 60} minutes with no agent in its pane")
+        return
+    bus.call("agent.state", id=agent_id, to="exited", why="Herdr shows no agent in its pane")
+    bus.call("failure.raise", agent=agent_id, kind="exited", text=f"{agent_id} exited without being stopped: Herdr shows no agent in its pane")
 
 
 def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: str | None = None, base: str | None = None,
@@ -49,7 +63,9 @@ def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: 
     """Request the agent on the bus, then make its pane: beside another agent, in a new worktree, or in the checkout."""
     from coordinator import launch
     settle_gone(name)
-    bus.call("agent.request", id=name, role=launch.role_of({"role": role}), effort=effort.token, slot=SLOTS.get(role), lead=lead, repo=repo)
+    slot = SLOTS.get(role)
+    bus.call("agent.request", id=name, role=launch.role_of({"role": role}), effort=effort.token, slot=slot, lead=lead, repo=repo,
+             running=running(slot) if slot else None)
     try:
         workspace = None
         if beside:
@@ -74,8 +90,15 @@ def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: 
     return {"repo": repo, "cwd": cwd, "mode": mode, "pane_id": pane_id, "workspace": workspace}
 
 
+def running(slot: str) -> list[str]:
+    """Panes where Herdr still shows an agent of this slot that left its lifecycle, such as a released worker."""
+    from coordinator.lifecycle import ENDED, of_slot
+    return [a["pane"] for a in bus.read(["agents"], {}).values()
+            if of_slot(a, slot) and a.get("lifecycle") in ENDED and a.get("lifecycle") != "retired" and a.get("pane") and herdr.agent_by_pane(a["pane"])]
+
+
 def holding(slot: str) -> list[str]:
-    return bus.call("slot.show", slot=slot)["holding"]
+    return bus.call("slot.show", slot=slot, running=running(slot))["holding"]
 
 
 def end(agent_id: str, to: str, why: str = "") -> None:
