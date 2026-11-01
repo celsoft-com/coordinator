@@ -68,6 +68,10 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
     heartbeat.beat("watch-conv")
     throttle.append({"at": throttle.now(), "machine": {"pressure": "warn", "free_percent": 29, "swap_used_mb": 1126.4, "load": [3.2, 2, 1], "memory_mb": 8192, "cores": 8, "disk_total_mb": 204800, "disk_free_mb": 102400},
                      "agents": [{"pane": "w2:p3", "rss_mb": 1536.0}, {"pane": "w1:p2", "rss_mb": 300.0}], "top": []})
+    from coordinator import context, identity
+    identity.launch("conv-pages", "repo", "conv", "coord-conv", pane="w2:p3", cwd="/w")
+    identity.claim("conv-pages", "s1")
+    context.step(background=False)
     h = web.health()
     assert {k: v for k, v in h.items() if k not in ("limits", "level")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
     assert h["limits"]["soft"] == {"pressure": "warn", "available": 1.2, "swap": 4.0, "disk_free": 20.0}

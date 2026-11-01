@@ -247,7 +247,7 @@ class Local:
         """Run one op. auth is (token, session) naming the agent the call comes from; a client process sends its own token."""
         if name not in OPS:
             # Ops registered by modules a plain client may not have imported yet.
-            from coordinator import launch, limits  # noqa: F401
+            from coordinator import context, launch, limits  # noqa: F401
         if name not in OPS:
             raise Refused(f"the bus has no op {name}")
         if not self.held and not self.path.exists() and not self.may_create():

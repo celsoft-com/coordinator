@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, bus, busserver, decisions, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, bus, busserver, context, decisions, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import HARNESS_TOKEN, ROOT, Effort, headline
 from coordinator.watch import fmt
@@ -134,7 +134,7 @@ def _agent(name: str, member: dict, live: dict, sample: dict, record: dict | Non
         "name": name, "space": member.get("space", ""), "status": agent["agent_status"] if agent else NO_AGENT,
         "doing": doing(session, member), "reported": member.get("reported"), **launch.state(session),
         **({"memory": f"{used['rss_mb'] / 1024:.1f} GB" if used["rss_mb"] >= 1024 else f"{used['rss_mb']:.0f} MB"} if used else {}),
-        **({"age": a} if (a := agents_mod.age_since(agents_mod.session_started(cwd, session))) else {}),
+        **{k: v for k, v in context.facts(record).items() if k in ("age", "rotate_due")},
         **({"silent": record["silent"]} if (record or {}).get("silent") else {}),
     }
 
@@ -503,7 +503,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     asks = "".join(_decision(e.get("form", e["slug"]), pid, item, csrf, lead=lead_name(e)) for pid, item in open_items)
     agents = "".join(
         f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"], a.get("reported"))}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
-        f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div>'
+        f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old", a.get("rotate_due") and "Rotation due"])))}</div>'
         + (f'<div class="dim" style="color:var(--warn)">Silent since {escape(activity.stamp(a["silent"]))}: no bus call or transcript change</div>' if a.get("silent") else "")
         + f'<div class="dim"><a href="/receipts/{quote(a["name"])}">Message receipts</a></div></div>'
         for a in e["agents"]

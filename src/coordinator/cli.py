@@ -287,6 +287,12 @@ def cmd_efforts(args):
     out(rows)
 
 
+def session_facts(name: str, agent: dict | None) -> dict:
+    # Age and compactions as the bus tracks them (context.py); an agent the bus has not measured yet is read from its transcript.
+    from coordinator import context
+    return context.facts(bus.call("agent.get", id=name)) or (agents.session_stats(agent) if agent else {})
+
+
 def cmd_status(args):
     effort = Effort.current(args.effort)
     snap = herdr.snapshot()
@@ -297,7 +303,7 @@ def cmd_status(args):
         agent = live.get(e.get("pane_id"), {})
         session = (agent.get("agent_session") or {}).get("value") or e.get("session")
         rows.append({"name": name, "status": agent.get("agent_status", "gone"), "space": spaces.get(e.get("pane_id")), **e,
-                     **(agents.session_stats(agent) if agent else {}), **launch.state(session)})
+                     **session_facts(name, agent), **launch.state(session)})
     out({"settings": effort.settings, "roster": rows, "confidence": effort.confidence()})
 
 
@@ -644,7 +650,7 @@ def cmd_brief(args):
 def cmd_checkin(args):
     revive(Effort.current(args.effort), args.agent)
     agent = herdr.call("agent", "get", args.agent)["agent"]
-    stats = {**agents.session_stats(agent), **launch.state((agent.get("agent_session") or {}).get("value"))}
+    stats = {**session_facts(args.agent, agent), **launch.state((agent.get("agent_session") or {}).get("value"))}
     result = {**agents.checkin(args.agent), "space": herdr.space_name(args.agent), **stats}
     Effort.current(args.effort).log("checkin", **result)
     out(result)
