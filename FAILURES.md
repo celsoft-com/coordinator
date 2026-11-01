@@ -16,6 +16,21 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Maintenance Agent reported a mis-registered Harness Agent that was not one
+
+- **What broke:** server-jobs-p4 told the Maintainer that `harness-attribution` was a Harness Agent registered as `repo`, spared by the LaunchAgent's Reaper only through `COORD_ROLE=harness`; the Maintainer asked for a launch-path fix and a live record correction.
+- **Impact:** one review round and a correction op built and then dropped; no live state touched.
+- **Root cause:** the finding was inferred from the agent's name and its `effort` field `harness` without checking: it is a Repo Agent of the plain Effort named `harness` (from before the Harness page), its process has no `COORD_*` env, and `tmp/keep` has no file for its Session, so the LaunchAgent's Reaper treats it the same as the server's.
+- **Fix:** none needed on the record. The check found one real path to that mistake: `attach` and `spawn` defaulted `--role` to `dev`, so an agent attached to the Harness page would be registered as a Repo Agent; they now default to `Effort.worker_role` (`harness` there) (64561af).
+- **Lasting change:** roles/maintenance.md: a finding about live state names the read-only checks that confirm it (bus record, Roster, process env, keep files), never an inference from a name; test `test_an_agent_attached_to_the_harness_page_is_a_harness_agent_on_the_bus` (tests/test_panes.py).
+
+## 2026-11-01: the server's Reaper dropped the LaunchAgent's busy-Session guards
+
+- **What broke:** the first build of server-jobs p4 read only idle state and role from the bus, dropping the LaunchAgent's checks for child processes and for background tasks, shells, or monitors in Claude's footer; caught in the Maintainer's review, before landing.
+- **Impact:** none live; once the server's Reaper took over, a worker idle at its prompt while a long background test run or a Monitor worked would have been reaped.
+- **Root cause:** "reads the bus, not the machine" was taken as license to drop every check the bus did not hold, instead of moving each one onto the bus where it already is (the Throttle's sample holds each Claude process tree) and keeping the rest.
+- **Fix:** `reaper.due` skips an agent whose process tree in the Throttle's newest sample has more than its Claude process, and reaps nothing without a fresh sample; `reaper.background` reads the footer for the rest (ada9479).
+- **Lasting change:** roles/maintenance.md: moving a job keeps every guard the old one had, each listed in the Rollout Plan with where it now reads from; tests `test_an_idle_agent_still_running_child_processes_is_kept` and `test_an_idle_agent_with_background_work_in_its_footer_is_kept` (tests/test_reaper_job.py).
 ## 2026-11-01: a Wake-Up could be lost to a web server restart
 
 - **What broke:** the Architect's `mcp__bus__inbox` on a Wake-Up got ECONNREFUSED while a Landing bring-up restarted the web server; its own retry worked.
