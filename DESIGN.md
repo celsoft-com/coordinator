@@ -75,8 +75,10 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 - Unit tests for state, Message validation, Agent Types, Wake-Ups, and the Port's protocol.
 - The Web Page is tested in real Chrome against a real server loaded with realistic state: every view, every action, and every fact on the page compared with the bus.
 
-## Not yet built
+## Open items
 
-- `sandbox` in an Agent Type (launching an agent with its own Sandbox server).
-- Resuming agents after a reboot.
-- The Throttle (set aside), token and time metering.
+- **Not built:** `sandbox` in an Agent Type (an agent with its own test server); resuming agents after a reboot; the Throttle (set aside); token and time metering.
+- **Page:** no Resume button (resume exists only as a Message); ended Sessions are not listed anywhere but All Messages; the agent's Herdr tab reads the repo name, not its key.
+- **Worktrees:** stopping leaves the worktree and branch; nothing removes them yet.
+- **Test servers:** their agents start in real repos (development folder `~/Development` by default) and appear in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused), but a scratch development folder is the safe choice when testing starts.
+- **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree.
