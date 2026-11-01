@@ -590,6 +590,18 @@ def cmd_architect_start(args):
                                  name=ARCHITECT_AGENT, kind="claude", brief=architect.BRIEF))
 
 
+def cmd_architect_stop(args):
+    # Its Session exits cleanly and stays on the Roster, so `architect start` resumes it in the same pane.
+    effort = Effort.architect()
+    member = effort.roster.get(ARCHITECT_AGENT)
+    if not member or not herdr.agent_by_pane(member["pane_id"]):
+        return out({"architect": "not running"})
+    agents.end(ARCHITECT_AGENT, member["pane_id"])
+    setup.end(ARCHITECT_AGENT, "stopped", "stopped on request")
+    effort.log("stopped", agent=ARCHITECT_AGENT)
+    out({"architect": "stopped", "pane": member["pane_id"], "start": "coord architect start"})
+
+
 def cmd_architect_save(args):
     main_checkout_only("save the Design Document")
     try:
@@ -1424,6 +1436,8 @@ def main():
     asub = s.add_subparsers(required=True)
     a = asub.add_parser("start", help="start or resume the Architect's design Session in the main checkout; Sean opens it by Remote Control as architect")
     a.set_defaults(fn=cmd_architect_start)
+    a = asub.add_parser("stop", help="exit the Architect's design Session cleanly; `architect start` resumes it")
+    a.set_defaults(fn=cmd_architect_stop)
     a = asub.add_parser("save", help="the Architect: commit DESIGN.md alone on main and push it, so a Landing never meets it unsaved")
     a.set_defaults(fn=cmd_architect_save)
     a.add_argument("message", nargs="+", help="what changed in the design")

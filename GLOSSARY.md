@@ -40,7 +40,7 @@ _Avoid_: config agent, skills agent
 
 **Architect Agent** (short: Architect):
 The agent Sean talks to directly about how the system should work; it owns the Design Document, defends the design against weaknesses, judges every Plan against it, pushes back, and never writes code.
-_Code_: role `architect`, Roster name `architect` on the Architect page (`Effort.architect()`), Remote Control name `architect`; `coord architect start|save`; brief `roles/architect.md`; `architect.py`
+_Code_: role `architect`, Roster name `architect` on the Architect page (`Effort.architect()`), Remote Control name `architect`; `coord architect start|stop|save`; brief `roles/architect.md`; `architect.py`
 _Avoid_: designer, design agent
 
 **Repo Agent**:
