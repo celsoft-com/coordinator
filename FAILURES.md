@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a planned web restart read as an outage, and two starts could race
+
+- **What broke:** twice on 2026-11-01 (Overwatcher message 474) a planned web server restart during a bring-up made the Overwatcher's Stop hook and Watchers report the server down and ask for `web start`, while the restart was already starting it again.
+- **Impact:** the Overwatcher was told to start a server another agent was starting, so two agents could run `web start` at once and race to open it.
+- **Root cause:** a restart was `web stop` then `web start`, with nothing on the bus saying it was planned, and `web start` held no lock, so nothing told an outage from a restart or kept two starts apart.
+- **Fix:** `web restart` stops and starts the server under the start lock (`web.starting`, a flock on `tmp/web/start.lock`) that `web start` also holds, and marks `server_restart` on the bus while its process lives; the Stop hook, `coord overwatch`, and `web follow` report an outage only through `web.down()`, false during a planned restart. Commit `751e760`.
+- **Lasting change:** the overwatch skill and CLAUDE.md (Web Page, Watchers) name `web restart` as the one way to restart the server; tests `test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported`, `test_a_restart_mark_lasts_only_while_its_process_lives_and_is_not_overdue`, `test_a_start_during_a_restart_waits_for_it_and_never_opens_a_second_server` (tests/test_web.py), `test_a_planned_web_restart_is_never_reported_as_down` (tests/test_hook.py), and `test_overwatch_prints_server_down_once_per_outage` (tests/test_core.py).
+
 ## 2026-11-01: a client hanging up left a traceback in events.log
 
 - **What broke:** right after a web server restart, the bus server printed a BrokenPipeError traceback from `busserver.reply` into `tmp/web/events.log`, for a POST op whose client (likely a Watcher stopped at that moment) hung up before the reply.
