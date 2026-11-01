@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-10-31: a first spawn lost its pane, and the Watcher called it reaped
+
+- **What broke:** at 20:10Z (`harness/p3-install`, w2J:p1) and about 21:39Z (`~/.local/share/chezmoi`, w3:p1F) a spawned agent's Launch Check passed, then within about 20 seconds the Watcher printed `status=reaped`, the pane vanished from Herdr (`agent_not_found`), and `tell` timed out resuming it; a second spawn into the same place worked (Follow-Ups coordinator-4 and coordinator-5).
+- **Impact:** two agents were lost at start and had to be spawned again by hand; the Watcher's `reaped` line pointed at idling, which hid the real cause.
+- **Root cause:** the old LaunchAgent Reaper (`harness/jobs/reaper/claude-reaper`) counted a Session it first met at its prompt with no transcript yet as idle since the epoch, so it reaped a fresh spawn on its next poll and closed its pane. Fixed in a5f4981 at 21:41Z, two minutes after the second report, and that script was dropped for the server's Reaper job (e8ddebd), which counts from `seen` or `lifecycle_at` and leaves the pane at a shell. Herdr itself is cleared: its `worktree.created` hook (`~/.local/bin/herdr-worktree-created`, which rebuilds a workspace's layout and closes what was there) fires only for Herdr's own worktree creation, never for the `worktree open` setup uses, and Herdr's log for this morning's spawns (for example 13:18:16Z, pane 238) shows no plugin event and the pane kept. The `reaped` line came from `cli.reaped`, which recorded `reaped` for any Roster agent whose Claude was gone, whoever ended it, and `tell` then resumed only in the old pane, so a closed pane left the agent lost.
+- **Fix:** Plan bus-repair, piece spawn-pane-loss (rollouts/bus-repair-spawn-pane-loss.md): a start watches its pane for `setup.STAY_SECONDS` and starts the agent once more in a new pane in its checkout if Herdr closed it (`setup.stays`, `setup.repane`), failing through `setup.undo` if that pane goes too; `cli.left` (was `cli.reaped`) never records reaped, settling a running agent as exited through `setup.settle_gone`; `tell` and `checkin` resume an agent whose pane is gone in a new pane; the Watcher reports a gone pane as `status=exited pane=gone`, never reaped.
+- **Lasting change:** tests spawn into a pane Herdr closes once (started again, enlisted at the new pane, briefed once) and twice (failed, slot free), resume an agent whose pane is gone in a new pane, and show an unrecorded exit and a gone pane as exited, never reaped; only the Reaper records reaped.
+
 ## 2026-11-01: architect_save cleared Diagram Debt landed during its run
 
 - **What broke:** the Architect's save for d44 (stop gate, 6a2e4ea) also cleared the debt for approval-on-the-bus (040c901), which landed while that run worked and was never reviewed.

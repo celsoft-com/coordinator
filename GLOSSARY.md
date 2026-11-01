@@ -192,7 +192,7 @@ _Avoid_: idle killer
 
 **Reaped Agent**:
 A Roster agent whose Session the Reaper ended; telling it anything resumes the Session first.
-_Code_: watcher `status=reaped`; `cli.reaped`, `cli.revive`
+_Code_: watcher `status=reaped`; `cli.left`, `cli.revive`
 _Avoid_: stopped agent, dead agent
 
 **Outbox**:
