@@ -373,7 +373,7 @@ def cmd_attach(args):
         origin["name"] = agent.get("name")
         effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, origin=origin)
         role = launch.role_of({"role": args.role})
-        recall.settings_file(effort, name, role)
+        recall.settings_file(effort, name, args.role)
         # An attached Session was started by hand, so hold it to the table now rather than at its first rotate.
         session = (agent.get("agent_session") or {}).get("value")
         # Sean started it, so the bus adopts it: registered under its Roster name, with the Session it already has.
@@ -390,15 +390,17 @@ def follow_up(repo: str) -> dict:
     return {"follow_up": "CLAUDE.md does not import AGENTS.md, so the agent never loads AGENTS.md; log it with issue log"} if recall.agents_md_unimported(repo) else {}
 
 
-def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, role: str, resume: str | None = None, lead: str | None = None,
+def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, role: str | None, resume: str | None = None, lead: str | None = None,
                   cwd: str | None = None, remote_control: bool = True) -> None:
     try:
         base = launch.without_overrides(effort.settings.get("agent_args", ["--permission-mode", "auto"]))
         extra = []
-        me = identity.launch(name, role, effort.token, identity.lead_of(effort, lead), pane=pane_id, cwd=cwd, kind=kind)
+        # role is the Roster role, so a Review Agent's angle reaches its role files; the bus and the flags take its row.
+        row = launch.role_of({"role": role})
+        me = identity.launch(name, row, effort.token, identity.lead_of(effort, lead), pane=pane_id, cwd=cwd, kind=kind)
         if kind == "claude":
             extra = ["--settings", str(recall.settings_file(effort, name, role, me["env"], remote_control)),
-                     *launch.claude_args(role, resume=resume, remote_control=remote_control), *me["args"]]
+                     *launch.claude_args(row, resume=resume, remote_control=remote_control), *me["args"]]
         herdr.start_agent(name, pane_id, kind, [*base, *extra])
     except herdr.HerdrError as e:
         if "agent_not_ready" not in str(e):
@@ -438,7 +440,7 @@ def revive(effort: Effort, name: str) -> str | None:
     if launch.role_of(member) in launch.FRESH_ONLY:
         # The Architect is never brought back for a message: what is sent to it waits in the Architect Queue for a fresh one.
         return None
-    start_in_pane(effort, name, member["pane_id"], "claude", launch.role_of(member), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
+    start_in_pane(effort, name, member["pane_id"], "claude", member.get("role"), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
     session = record_session(effort, name)
     effort.log("revived", agent=name, session=session)
     return session
@@ -523,7 +525,7 @@ def cmd_rotate(args):
     except agents.AgentError as e:
         effort.log("rotate-refused", agent=args.agent, handoff=str(path), error=str(e))
         raise SystemExit(f"not rotating {args.agent}: its old Session would not end ({e}); it keeps running, and its Handoff Note is {path}")
-    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), launch.role_of(member), lead=member.get("lead"), cwd=cwd)
+    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), member.get("role"), lead=member.get("lead"), cwd=cwd)
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
     try:
@@ -676,7 +678,7 @@ def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "c
     repo, cwd, mode, pane_id, workspace = placed["repo"], placed["cwd"], placed["mode"], placed["pane_id"], placed["workspace"]
     try:
         setup.ready(pane_id)
-        start_in_pane(effort, name, pane_id, kind, launch.role_of({"role": role}), lead=for_agent, cwd=cwd, remote_control=remote_control)
+        start_in_pane(effort, name, pane_id, kind, role, lead=for_agent, cwd=cwd, remote_control=remote_control)
     except (Exception, SystemExit) as e:
         # A bus refusal is a SystemExit, and it fails the start as surely as a Herdr error.
         raise SystemExit(f"error: {setup.undo(name, placed, e)}") from e

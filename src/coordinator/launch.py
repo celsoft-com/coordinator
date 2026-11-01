@@ -17,8 +17,9 @@ def table() -> dict[str, dict]:
 
 
 def role_of(member: dict) -> str:
+    # A Roster role is an Agent Table row, `dev` for a Repo Agent, or a Review Agent's angle.
     role = member.get("role") or "dev"
-    return {"dev": "repo", "maintainer": "maintainer", "maintenance": "maintenance", "quality": "quality", "harness": "harness", "architect": "architect"}.get(role, "review")
+    return "repo" if role == "dev" else role if role in table() else "review"
 
 
 def model_for(role: str) -> str:

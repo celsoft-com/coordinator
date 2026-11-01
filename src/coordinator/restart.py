@@ -127,7 +127,7 @@ def bring_back(agent: dict, live: dict, brief: str = RESUMED, workspace: str | N
     if pane not in live and not _pane_exists(pane):
         _, pane = setup.open_checkout(member["cwd"], f"{effort.slug}:{Path(member.get('repo') or member['cwd']).name}")
         effort.update_member(agent_id, pane_id=pane)
-    cli.start_in_pane(effort, agent_id, pane, "claude", launch.role_of(member), resume=session, lead=member.get("lead"), cwd=member.get("cwd"))
+    cli.start_in_pane(effort, agent_id, pane, "claude", member.get("role"), resume=session, lead=member.get("lead"), cwd=member.get("cwd"))
     cli.record_session(effort, agent_id)
     messages.brief(agent_id, brief)
     return pane

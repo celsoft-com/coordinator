@@ -118,7 +118,8 @@ def test_revive_and_rotate_use_the_members_role(dirs, monkeypatch):  # noqa: F81
     monkeypatch.setattr(cli, "reaped", lambda effort, name: effort.roster[name])
     monkeypatch.setattr(cli, "record_session", lambda effort, name: "s-old")
     cli.revive(effort, "conv-sec")
-    assert seen == [("conv-sec", "review", "s-old")]
+    # The Roster role, so its angle reaches its role files; start_in_pane takes the Agent Table row from it.
+    assert seen == [("conv-sec", "security", "s-old")]
 
 
 def test_status_shows_model_and_remote_control(dirs, tmp_path, monkeypatch, capsys):  # noqa: F811
@@ -250,3 +251,12 @@ def test_a_claude_started_in_the_repeated_dst_hour_still_gets_its_pane_token(dir
         else:
             os.environ["TZ"] = tz
         time.tzset()
+
+
+def test_a_review_agent_starts_as_its_row_with_its_angle_for_its_role_files(dirs, monkeypatch):  # noqa: F811
+    effort = Effort.create("conv", "default")
+    monkeypatch.setattr(herdr, "start_agent", lambda name, pane, kind, args: None)
+    cli.start_in_pane(effort, "conv-sec", "w3:p1", "claude", "security")
+    assert bus.read(["agents", "conv-sec", "role"]) == "review"
+    hooks = json.loads((effort.dir / "agents" / "conv-sec.settings.json").read_text())["hooks"]["SessionStart"]
+    assert any(h["hooks"][0]["command"].endswith('coordinator.roles part 1 "security"') for h in hooks)

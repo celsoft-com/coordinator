@@ -40,7 +40,7 @@ fi
 # Its own settings' hooks claim its ID and run its Launch Check; here it only gets its role for the Guard.
 if [[ "${COORD_ROLE:-}" == architect ]]; then
   print architect > "$role_file"
-  print "You are the Architect. Follow roles/architect.md; the Design Document is DESIGN.md, the one file you edit."
+  print "You are the Architect. Your role is roles/architect.md, given below; the Design Document is DESIGN.md, the one file you edit."
   exit 0
 fi
 
@@ -48,7 +48,7 @@ if [[ -n "${COORD_PLAN:-}" ]]; then
   print planner > "$role_file"
   print "$COORD_PLAN" > "${role_file:r}.plan"
   [[ -n "${CLAUDE_ENV_FILE:-}" ]] && print "export COORD_PLAN=$COORD_PLAN" >> "$CLAUDE_ENV_FILE"
-  print "You are the Planning Agent for Plan \"$COORD_PLAN\". Follow roles/planner.md; your Plan is tmp/plans/$COORD_PLAN/plan.json."
+  print "You are the Planning Agent for Plan \"$COORD_PLAN\". Your role is roles/planner.md, given below; your Plan is tmp/plans/$COORD_PLAN/plan.json."
   identify planner "plan:$COORD_PLAN"
   [[ -n $restored && -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" "plan:$COORD_PLAN" &>/dev/null
   check planner "$COORD_PLAN"
@@ -60,7 +60,7 @@ if [[ -n "${COORD_EFFORT:-}" ]]; then
   # hook.py and guard.py read the Effort from here when the env lost it; Bash commands get it from CLAUDE_ENV_FILE.
   print "$COORD_EFFORT" > "${role_file:r}.effort"
   [[ -n "${CLAUDE_ENV_FILE:-}" ]] && print "export COORD_EFFORT=$COORD_EFFORT" >> "$CLAUDE_ENV_FILE"
-  print "You are the Coordinator for Effort \"$COORD_EFFORT\". Load the \`coordinate\` skill now and follow it."
+  print "You are the Coordinator for Effort \"$COORD_EFFORT\". Your role is roles/coordinator.md, given below."
   identify coordinator "$COORD_EFFORT"
   [[ -n $restored && -n "${HERDR_TAB_ID:-}" ]] && herdr tab rename "$HERDR_TAB_ID" "coord:$COORD_EFFORT" &>/dev/null
   check coordinator "$COORD_EFFORT"
@@ -68,7 +68,7 @@ if [[ -n "${COORD_EFFORT:-}" ]]; then
 fi
 
 print overwatch > "$role_file"
-print "You are the Overwatcher. Load the \`overwatch\` skill now and follow it."
+print "You are the Overwatcher. Your role is roles/overwatch.md, given below."
 identify overwatch ""
 # The Tool Contract (tools.toml): anything missing is named here, and the Guard refuses the Overwatcher's tool calls until it is there.
 print -r -- "$input" | python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py" contract-start 2>/dev/null

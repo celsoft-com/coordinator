@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import with_tools
-from coordinator import actions, architect, bus, cli, committer, herdr, identity, launch, recall, routing, setup, system
+from coordinator import actions, architect, bus, cli, committer, herdr, identity, launch, recall, roles, routing, setup, system
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 from test_core import dirs  # noqa: F401
 from test_hook import run_role_hook
@@ -49,8 +49,11 @@ def test_every_architect_session_rereads_the_design_document_at_start_and_after_
 
     assert "One core server." in said(ARCHITECT_TOKEN, ARCHITECT_AGENT, "--start")
     Effort.architect().enlist(ARCHITECT_AGENT, pane_id="w1:p9", cwd=str(ROOT), role="architect", brief=architect.BRIEF)
-    after = said(ARCHITECT_TOKEN, ARCHITECT_AGENT)
-    assert "One core server." in after and "You are the Architect" in after
+    after = said(ARCHITECT_TOKEN, ARCHITECT_AGENT, recall.PARTS)
+    # Its role file comes from its own part hooks (roles.py), never twice through recall.
+    assert "One core server." in after and "You are the Architect" not in after and "You are the Architect" in roles.parts("architect")[0]
+    # A Session whose settings predate the part hooks still gets it through recall.
+    assert "You are the Architect" in said(ARCHITECT_TOKEN, ARCHITECT_AGENT)
     Effort.create("conv", "default")
     assert "One core server." not in said("conv", "conv-repo", "--start")
 
