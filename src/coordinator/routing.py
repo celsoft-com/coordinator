@@ -42,13 +42,19 @@ def silent(agent: dict) -> bool:
     return agent["role"] == "planner" and not agent.get("cleared")
 
 
+def still_led(me: dict, other: dict) -> bool:
+    # A released worker may still be running in its pane, so the lead that started it keeps talking to it until it is
+    # retired; the worker reaches its lead as before, since the lead is still running.
+    return other.get("lead") == me["id"] and other.get("lifecycle") == "released"
+
+
 def related(state: dict, agent_id: str) -> dict[str, str]:
     """Every agent this one may talk to, each with how they are related: lead, agent, or open."""
     agents = state.get("agents", {})
     me = agents.get(agent_id)
     if not me or silent(me):
         return {}
-    reachable = {i: a for i, a in agents.items() if i != agent_id and a.get("lifecycle") not in GONE and not silent(a)}
+    reachable = {i: a for i, a in agents.items() if i != agent_id and not silent(a) and (a.get("lifecycle") not in GONE or still_led(me, a))}
     found = {}
     if me.get("lead") in reachable:
         found[me["lead"]] = "lead"

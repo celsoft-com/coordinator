@@ -12,7 +12,8 @@ from coordinator.bus import Refused, op
 
 ACK_SECONDS = 45
 RETRY_SECONDS = 120
-WAKEABLE = ("starting", "running")
+# A released worker can still be running in its pane, so a message from its lead still wakes it.
+WAKEABLE = ("starting", "running", "released")
 
 
 def stamp() -> str:

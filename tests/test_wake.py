@@ -60,3 +60,9 @@ def test_agents_out_of_their_lifecycle_are_never_woken(panes):
     bus.call("send", to="conv-api", text="x")
     bus.call("agent.state", id="conv-api", to="retired")
     assert wake.step()["woken"] == [] and panes["typed"] == []
+
+
+def test_a_released_worker_still_running_is_woken_for_its_leads_message(panes):
+    bus.call("agent.state", id="conv-api", to="released")
+    bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-api", text="review notes")
+    assert wake.step()["woken"] == ["conv-api"]

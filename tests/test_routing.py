@@ -74,3 +74,16 @@ def test_each_change_is_routed_by_its_type_to_exactly_the_agents_it_concerns():
     assert bus.call("publish", type="decision", agent="conv-web", text="q3: no")["to"] == []
     with pytest.raises(bus.Refused, match="no route"):
         bus.call("publish", type="gossip", text="x")
+
+
+def test_a_lead_keeps_talking_to_a_released_worker_it_started_until_it_retires():
+    # The Maintainer had to re-attach a released worker to send it a review: released agents had dropped out of talks_to.
+    team()
+    bus.call("agent.state", id="conv-web", to="released")
+    assert "conv-web" in bus.call("talks_to", id="coord-conv")["talks_to"]
+    assert "conv-web" not in bus.call("talks_to", id="conv-api")["talks_to"]
+    bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-web", text="review notes")
+    bus.call("agent.state", id="conv-web", to="retired")
+    assert "conv-web" not in bus.call("talks_to", id="coord-conv")["talks_to"]
+    with pytest.raises(bus.Refused, match="does not talk to conv-web"):
+        bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-web", text="x")
