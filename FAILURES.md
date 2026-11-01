@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Work Queue note spread one word per character
+
+- **What broke:** at 12:17 the Maintainer found k41's note reading "s e r v e r - s t a t u s ...": `mcp__bus__work_note`'s `text` was declared an array of words (from the CLI's `nargs="+"`), and a plain string sent to it was walked one character at a time into the command's words.
+- **Impact:** one garbled note on k41, carried into any worker started from it; `work_close`'s `note`, `work_hold`'s `reason`, `label`'s `text`, `architect_save`'s `message`, and `architect_start`'s `task` had the same shape.
+- **Root cause:** the MCP server took a tool's arguments as sent, never checking them against the schema it declared, and free text was declared as a list because the CLI took it as words.
+- **Fix:** every free-text argument is one string, and every `tools/call` is checked against its tool's schema before anything runs, refused naming each argument and the type it wants ([toolargs.py](src/coordinator/toolargs.py)); `work_note` gains `replaces` so the k41 note is corrected through the bus. Plan bus-repair, piece mcp-arg-types (rollouts/bus-repair-mcp-arg-types.md).
+- **Lasting change:** tests/test_toolargs.py walks every tool in `busserver.TOOLS`, `repair.TOOLS`, `architect.TOOLS`, and `actions.ACTIONS`: an array is allowed only where each item is a separate thing (a fixed list), and a wrong-typed value for every argument is refused by the server naming it, with nothing run.
+
 ## 2026-11-01: a web restart cut off a land
 
 - **What broke:** at 12:18 the Maintainer checked `run_list` (no live run), then ran `coord web restart` seconds later; the Overwatcher's land r41 started in between, the restart cut its `main.change` call, and r41 was refused `[unknown]` although its committer child went on to land.
