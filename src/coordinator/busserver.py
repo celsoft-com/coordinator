@@ -5,7 +5,7 @@ import threading
 import uuid
 from http.server import ThreadingHTTPServer
 
-from coordinator import actions, architect, bus, handoff, registry, repair, runs, serving
+from coordinator import actions, architect, bus, handoff, registry, repair, runs, serving, toolargs
 from coordinator import server as server_status
 
 MAX_BODY = 1 << 20
@@ -189,7 +189,7 @@ class BusHandler(serving.Handler):
             result = {"tools": listed()}
         elif method == "tools/call":
             params = message.get("params") or {}
-            result = self.call_tool(params.get("name", ""), params.get("arguments") or {}, token)
+            result = self.call_tool(params.get("name", ""), {} if params.get("arguments") is None else params.get("arguments"), token)
         else:
             return self.reply(200, {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}})
         self.reply(200, {"jsonrpc": "2.0", "id": mid, "result": result})
@@ -198,6 +198,8 @@ class BusHandler(serving.Handler):
         if name not in TOOLS and name not in LOCAL:
             return {"content": [{"type": "text", "text": f"no tool {name}"}], "isError": True}
         try:
+            # Nothing runs on arguments that do not fit the tool's schema: a mismatch is refused, never spread or coerced.
+            toolargs.check(name, (LOCAL.get(name) or TOOLS[name])[1], arguments)
             if name in LOCAL:
                 caller = bus.get().call("identify", (token, None))
                 caller = caller and {**caller, "token": token}

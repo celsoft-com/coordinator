@@ -136,7 +136,7 @@ def test_an_action_past_its_timeout_says_it_may_have_partly_run(monkeypatch):
 def test_the_architect_acts_on_the_architect_page_and_saves_the_design():
     me = caller("architect", "architect:", "architect")
     assert actions.command("hold", me, {"reason": "waiting on Sean"}, lookup({}))[0] == ["--effort", "architect:", "hold", "waiting on Sean"]
-    assert actions.command("architect_save", me, {"message": ["gap", "7"]}, lookup({}))[0] == ["architect", "save", "gap", "7"]
+    assert actions.command("architect_save", me, {"message": "gap 7"}, lookup({}))[0] == ["architect", "save", "gap 7"]
     with pytest.raises(bus.Refused, match="not for a architect"):
         actions.command("land", me, {"agent": "x"}, lookup({}))
 

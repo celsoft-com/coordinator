@@ -104,7 +104,7 @@ ACTIONS: dict[str, Action] = {
     "rotate": Action(("rotate",), LEAD_ROLES, "Replace an idle agent's long-running Session with a fresh one, briefed from a Handoff Note.", (
         AGENT, P("force", type="boolean", flag="--force")), "lead"),
     "release": Action(("release",), LEAD_ROLES, "Take an agent off the Roster.", (AGENT,), "lead"),
-    "label": Action(("label",), LEAD_ROLES, "Set an agent's Herdr tab to '<name> · <focus>'; empty text resets it.", (AGENT, P("text", type="list")), "lead"),
+    "label": Action(("label",), LEAD_ROLES, "Set an agent's Herdr tab to '<name> · <focus>'; empty text resets it.", (AGENT, P("text", "3-5 words; empty resets it to the bare name")), "lead"),
     "discover": Action(("discover",), LEAD_ROLES, "Live agents no Effort or the Overwatcher has claimed, one line each.", (), "effort"),
     "rehome": Action(("rehome",), LEAD_ROLES, "Move an agent's pane into the Herdr workspace that holds its checkout; it keeps running.", (AGENT,), "lead"),
     "close_pane": Action(("close-pane",), LEAD_ROLES, "Close a leftover bare-shell pane on your Roster or released from it; refuses while anything runs in it.", (
@@ -124,17 +124,17 @@ ACTIONS: dict[str, Action] = {
     "work_move": Action(("work", "move"), LEAD_ROLES, "Move a Work Queue item to a position inside its priority band, or change its priority (it goes to the end of the new band).", (
         P("id", "k<N>", required=True), P("to", "its position, 1 first", type="integer", flag="--to"), P("priority", "bus, web, or other", flag="--priority"))),
     "work_hold": Action(("work", "hold"), LEAD_ROLES, "Hold a Work Queue item for a named reason, or clear its Hold so it is queued again.", (
-        P("id", "k<N>", required=True), P("reason", type="list"), P("clear", type="boolean", flag="--clear"))),
+        P("id", "k<N>", required=True), P("reason", "why it waits"), P("clear", type="boolean", flag="--clear"))),
     "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance.", (
         P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"))),
     "work_close": Action(("work", "close"), LEAD_ROLES, "Close an open Work Queue item that ends without a land (nothing to fix, work no longer wanted), with why.", (
-        P("id", "k<N>", required=True), P("note", "why it closes", type="list", required=True))),
-    "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item.", (P("id", "k<N>", required=True), P("text", type="list", required=True))),
+        P("id", "k<N>", required=True), P("note", "why it closes", required=True))),
+    "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item.", (P("id", "k<N>", required=True), TEXT)),
     # Every agent's own card.
     "doing": Action(("doing",), EVERYONE, "Set your own short status, shown after your Herdr state on your Web Page card.", (TEXT,)),
     # The Architect's Design Document.
     "architect_save": Action(("architect", "save"), ("architect",), "Commit DESIGN.md alone on main and push it, clearing open Diagram Debt; message says what changed.", (
-        P("message", "what changed in the design", type="list", required=True),)),
+        P("message", "what changed in the design", required=True),)),
     # Planners and their Plans.
     "plan_check": Action(("plan", "check"), ("planner", "architect", "overwatch"), "Validate a Plan and say what blocks its handoff.", (PLAN,), "plan"),
     "plan_review": Action(("plan", "review"), ("architect",), "Record your verdict on a Plan as it stands now: accepted, or changes "
@@ -162,7 +162,7 @@ ACTIONS: dict[str, Action] = {
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
     "architect_start": Action(("architect", "start"), ("overwatch",), "Queue a Task for the Architect on the Architect Queue; a fresh Architect runs it without Remote Control. "
-                              "Refused with no Task: to open a meeting when Sean asks, use architect_meet.", (P("task", "what the Architect is to do", type="list"),)),
+                              "Refused with no Task: to open a meeting when Sean asks, use architect_meet.", (P("task", "what the Architect is to do"),)),
     "architect_stop": Action(("architect", "stop"), ("overwatch",), "Exit the Architect's Session cleanly; the next start is a fresh one."),
     "new": Action(("new",), ("overwatch",), "Create an Effort and launch its Coordinator.", (
         P("slug", required=True), P("archetype", flag="--archetype"), P("brief", "Sean's opening words", flag="--brief")), None),
@@ -176,7 +176,7 @@ ACTIONS: dict[str, Action] = {
         P("slug", "the Effort, or maintenance:<slug>", required=True), P("id", required=True), P("reason", flag="--reason", required=True))),
     "maintainer": Action(("maintainer",), ("overwatch",), "Make sure the Maintainer is running in its worktree, briefed."),
     "harness": Action(("harness",), ("overwatch",), "The Harness Agent: start <slug> <task>, audit, check, settle, or close <agent>.", (
-        P("action", "start, audit, check, settle, or close", required=True), P("args", "start: slug then task words; close: the agent", type="list"))),
+        P("action", "start, audit, check, settle, or close", required=True), P("args", "start: [slug, task]; close: [agent]", type="list"))),
 }
 
 
