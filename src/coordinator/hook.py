@@ -3,7 +3,7 @@ import os
 import sys
 import time
 
-from coordinator import bus, decisions, heartbeat, reporting, web
+from coordinator import bus, decisions, heartbeat, reporting, server
 from coordinator.effort import ROOT, Effort, now
 
 HOOKS = ROOT / "tmp" / "hooks"
@@ -20,7 +20,7 @@ def watchers(role: str, slug: str | None) -> list[tuple[str, str]]:
         return []
     if role == "coordinator":
         return [(f"watch-{slug}", "mise run coord -- watch")]
-    follow = [("web-follow", "mise run coord -- web follow")] if not web.down() else []
+    follow = [("web-follow", "mise run coord -- web follow")] if not server.status().down else []
     return [("overwatch", "mise run coord -- overwatch"), *follow]
 
 
@@ -32,11 +32,11 @@ def stopped_watchers(role: str, slug: str | None) -> str | None:
 
 
 def server_down() -> str | None:
-    if not web.down():
+    now = server.status()
+    if not now.down:
         return None
-    pane = web.server().get("pane")
-    where = f" in Herdr pane {pane}" if pane else ""
-    return f"The web server is down, so no agent can start and the Web Page is dark. Start it again{where} now: `{web.RESTART}`."
+    where = f" in Herdr pane {now.pane}" if now.pane else ""
+    return f"The web server is down, so no agent can start and the Web Page is dark. Start it again{where} now: `{server.RESTART}`."
 
 
 def stop(role: str, slug: str | None, event: dict) -> dict | None:

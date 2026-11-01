@@ -13,12 +13,11 @@ from urllib.parse import urlencode
 import pytest
 
 import chrome
-from conftest import inbox, register
-from coordinator import agents, bus, busserver, cli, effort as effort_mod, herdr, messages, plans, system, web
+from conftest import REAL_STATUS, inbox, register
+from coordinator import agents, bus, cli, effort as effort_mod, herdr, messages, plans, server, system, web
 from coordinator.effort import Effort
 
-# The real check, taken before conftest's web_server_up stands in for it in every test.
-RUNNING = web.running
+STUB = Path(__file__).with_name("stub_server.py")
 
 HOST = "mac.example.ts.net:8443"
 ORIGIN = "https://mac.example.ts.net:8443"
@@ -178,60 +177,79 @@ def free_port():
         return s.getsockname()[1]
 
 
-def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, monkeypatch):
-    import subprocess
+def stub_started(port, pids):
+    """run_in for a stub server: started by a shell that exits, as in a pane, so it is never this test's own child left a zombie."""
     import sys
 
+    def run_in(pane, command):
+        assert f"web serve --port {port} --local" in command and "| tee -a" in command and "events.log" in command
+        out = subprocess.run(["sh", "-c", f'"{sys.executable}" "$0" {port} "$1" >/dev/null 2>&1 & echo $!', str(STUB), str(bus.DIR)],
+                             capture_output=True, text=True, check=True)
+        pids.append(int(out.stdout))
+        run_in.panes.add(pane)
+    run_in.panes = set()
+    return run_in
+
+
+def gone(pid):
+    for _ in range(40):
+        if not server.alive(pid):
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def kill_all(pids, port):
+    import signal
+    for pid in pids:
+        if server.alive(pid):
+            os.kill(pid, signal.SIGKILL)
+    for _ in range(40):
+        if not web.listening(port):
+            break
+        time.sleep(0.25)
+
+
+def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
     monkeypatch.setattr(web, "public_url", lambda port: f"http://127.0.0.1:{port}/")
-    stub = "import http.server,sys; http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
-    port, procs, tabs, shells = free_port(), [], [], set()
+    port, pids, tabs, shells = free_port(), [], [], set()
 
     def create_tab(workspace, cwd, label, env):
         tabs.append((workspace, label))
+        shells.add(f"{workspace}:p{len(tabs)}")
         return f"{workspace}:t{len(tabs)}", f"{workspace}:p{len(tabs)}"
 
     def bare_shell(pane):
         if pane not in shells:
             raise herdr.HerdrError(f"no pane {pane}")
-        return True
-
-    def run_in(pane, command):
-        # The command the pane runs: the server in the foreground, its lines kept in events.log.
-        assert f"web serve --port {port} --local" in command and "| tee -a" in command and "events.log" in command
-        shells.discard(pane)
-        procs.append(subprocess.Popen([sys.executable, "-c", stub, str(port), "coord", "web"]))
-
-    def stopped():
-        procs[-1].wait(10)
-        shells.update(p["pane"] for p in [web.server()])
+        return not any(server.alive(p) for p in pids)
 
     monkeypatch.setattr(herdr, "create_tab", create_tab)
     monkeypatch.setattr(herdr, "bare_shell", bare_shell)
-    monkeypatch.setattr(herdr, "run_in", run_in)
+    monkeypatch.setattr(herdr, "run_in", stub_started(port, pids))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
     try:
         first = web.start(port, local=True)
         assert first["web"] == "started" and first["pane"] == "w9:p1" and web.listening(port)
-        assert web.server() == {"pane": "w9:p1", "port": port, "local": True, "at": web.server()["at"]}
-        assert web.start(port, local=True)["web"] == "already running" and len(procs) == 1
-        assert web.stop(port) == {"web": "stopped", "pid": procs[0].pid, "pane": "w9:p1"}
-        stopped()
+        assert server.place() == {"pane": "w9:p1", "port": port, "local": True, "at": server.place()["at"]}
+        assert web.start(port, local=True)["web"] == "already running" and len(pids) == 1
+        assert web.stop(port) == {"web": "stopped", "pid": pids[0], "pane": "w9:p1"}
+        assert gone(pids[0]) and not bus.SERVER.exists()
         # Started again, it goes back into the pane it ran in, now a bare shell, and no new tab opens.
         assert web.start(port, local=True)["pane"] == "w9:p1" and len(tabs) == 1
         web.stop(port)
-        stopped()
+        assert gone(pids[-1])
         # With that pane gone, it opens a new tab in the Overwatcher's workspace, found from its pane on the bus,
         # even when someone else (the Maintainer, in its own workspace) starts it.
         shells.clear()
         register(("overwatch", "overwatch", "overwatch", None, "w4:p1"))
         monkeypatch.setattr(herdr, "workspace_of", lambda pane: pane.split(":")[0])
-        assert web.start(port, local=True)["pane"] == "w4:p2" and tabs[-1] == ("w4", "web") and web.server()["pane"] == "w4:p2"
+        assert web.start(port, local=True)["pane"] == "w4:p2" and tabs[-1] == ("w4", "web") and server.place()["pane"] == "w4:p2"
         web.stop(port)
-        procs[-1].wait(10)
+        assert gone(pids[-1])
     finally:
-        for proc in procs:
-            proc.kill()
+        kill_all(pids, port)
     assert web.stop(port) == {"web": "not running"}
 
     import socket
@@ -243,33 +261,20 @@ def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, mo
         assert web.stop(port) == {"web": "not running"}
 
 
-def test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported(tmp_path, monkeypatch):
-    import signal
-    import subprocess
-    import sys
-
+def test_a_restart_holds_the_start_lock_so_no_outage_is_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
     monkeypatch.setattr(web, "public_url", lambda port: f"http://127.0.0.1:{port}/")
-    stub = "import http.server,sys; http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
-    monkeypatch.setattr(web, "running", RUNNING)
-    # The restart checks the new server's bus answers; this stub serves only the page.
-    monkeypatch.setattr(busserver, "answers", lambda port=None: None)
-    port, pids, shells, seen = free_port(), [], set(), []
+    monkeypatch.setattr(server, "status", REAL_STATUS)
+    port, pids, seen = free_port(), [], []
+    started = stub_started(port, pids)
 
     def run_in(pane, command):
-        # Each step of the restart, as the Watchers and the Stop hook would see it: never down.
-        seen.append((web.restarting() is not None, web.down()))
-        shells.discard(pane)
-        # Started by a shell that exits, as in a pane, so the server is never this test's own child left a zombie.
-        out = subprocess.run(["sh", "-c", f'"{sys.executable}" -c "$0" {port} coord web >/dev/null 2>&1 & echo $!', stub],
-                             capture_output=True, text=True, check=True)
-        pids.append(int(out.stdout))
-
-    def bare_shell(pane):
-        return pane in shells or not any(bus.alive(p) for p in pids)
+        # Each start, as the Watchers and the Stop hook would see it: never down.
+        seen.append(server.status().state)
+        started(pane, command)
 
     monkeypatch.setattr(herdr, "create_tab", lambda workspace, cwd, label, env: ("w9:t1", "w9:p1"))
-    monkeypatch.setattr(herdr, "bare_shell", bare_shell)
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: not any(server.alive(p) for p in pids))
     monkeypatch.setattr(herdr, "run_in", run_in)
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
     try:
@@ -277,41 +282,22 @@ def test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported(tmp_pat
         first = pids[0]
         result = web.restart()
         assert result["web"] == "restarted" and result["stopped"] == first and result["pane"] == "w9:p1"
-        assert not bus.alive(first) and web.listening(port) and len(pids) == 2 and web.server()["pane"] == "w9:p1"
-        # Marked on the bus while it ran, and cleared once the new server answers.
-        assert seen == [(False, True), (True, False)] and web.restarting() is None and not web.down()
+        assert not server.alive(first) and web.listening(port) and len(pids) == 2 and server.place()["pane"] == "w9:p1"
+        assert seen == [server.STARTING, server.RESTARTING] and server.status().state == server.UP
     finally:
-        for pid in pids:
-            if bus.alive(pid):
-                os.kill(pid, signal.SIGKILL)
-        for _ in range(40):
-            if not web.listening(port):
-                break
-            time.sleep(0.25)
-    assert web.down()
-
-
-def test_a_restart_mark_lasts_only_while_its_process_lives_and_is_not_overdue(monkeypatch):
-    monkeypatch.setattr(web, "running", lambda: None)
-    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time()})
-    assert web.restarting()["pid"] == os.getpid() and not web.down()
-    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time() - web.RESTART_SECONDS - 1})
-    assert web.restarting() is None and web.down()
-    gone = subprocess.Popen(["true"])
-    gone.wait()
-    bus.write(["server_restart"], {"pid": gone.pid, "started": time.time()})
-    assert web.restarting() is None and web.down()
+        kill_all(pids, port)
+    assert server.status().down
 
 
 def test_a_start_during_a_restart_waits_for_it_and_never_opens_a_second_server(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
-    monkeypatch.setattr(web, "LOCK_WAIT", 0.6)
+    monkeypatch.setattr(server, "RESTART_SECONDS", 0.6)
     port, started = free_port(), []
     monkeypatch.setattr(web, "start_held", lambda port, local: started.append(port) or {"web": "started"})
     held, release = threading.Event(), threading.Event()
 
     def restarting():
-        with web.starting("a web restart"):
+        with server.starting("a web restart"):
             held.set()
             release.wait(5)
 
@@ -326,18 +312,6 @@ def test_a_start_during_a_restart_waits_for_it_and_never_opens_a_second_server(t
         release.set()
         other.join(5)
     assert web.start(port, local=True) == {"web": "started"} and started == [port]
-
-
-def test_running_is_decided_by_the_recorded_port(monkeypatch):
-    monkeypatch.setattr(web, "running", RUNNING)
-    port = free_port()
-    bus.write(["server"], {"pane": "w9:p1", "port": port, "local": True})
-    assert web.running() is None
-    import socket
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", port))
-        s.listen()
-        assert web.running() == {"pane": "w9:p1", "port": port, "local": True}
 
 
 def test_tail_returns_only_complete_new_lines(tmp_path):
@@ -626,20 +600,12 @@ def test_every_plan_details_item_renders_whatever_its_shape(item, tmp_path, monk
     assert f"<li>{web.escape(item)}</li><li>the last item</li>" in html
 
 
-def test_stop_reads_the_servers_record_before_killing_the_server_that_holds_the_bus(monkeypatch):
-    bus.write(["server"], {"pane": "w9:p1", "port": 1, "local": True})
+def test_stop_signals_the_pid_server_json_names_and_reads_no_bus(monkeypatch):
+    server.record("w9:p1", 1, True, "t")
+    monkeypatch.setattr(server, "published", lambda: {"pid": 4242, "port": 1})
+    monkeypatch.setattr(bus, "read", lambda *a, **k: pytest.fail("stop read the bus, which a dying server holds"))
     killed = []
-    monkeypatch.setattr(web, "holder", lambda port: 4242)
-
-    def kill(pid, sig):
-        killed.append(pid)
-
-        def down(*a, **k):
-            raise bus.Refused("the bus is busy: its lock was not free within 10 seconds")
-
-        monkeypatch.setattr(bus, "read", down)
-
-    monkeypatch.setattr(web.os, "kill", kill)
+    monkeypatch.setattr(web.os, "kill", lambda pid, sig: killed.append(pid))
     assert web.stop(1) == {"web": "stopped", "pid": 4242, "pane": "w9:p1"} and killed == [4242]
 
 
@@ -658,32 +624,28 @@ def test_web_stop_is_a_clean_exit_that_logs_no_error(capsys):
 def test_web_follow_runs_and_reports_only_a_real_outage(tmp_path, monkeypatch, capsys):
     # 07:39: restart-quiet landed with a local `down` hiding web.down(), so every web follow crashed on its first pass.
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
-    restart = {"pid": os.getpid(), "started": time.time()}
-    # Up, then a planned restart (port closed, marked), then up again, then a real outage, then up.
-    marks = iter([(True, None), (False, restart), (True, None), (False, None), (False, None), (True, None)])
-    state = {}
+    # Up, then a planned restart, then up again, then a real outage, then up.
+    states = iter([server.RESTARTING, server.UP, server.DOWN, server.DOWN, server.UP])
+    now = {"state": server.UP}
 
     def step(seconds):
         try:
-            state["up"], mark = next(marks)
+            now["state"] = next(states)
         except StopIteration:
             raise KeyboardInterrupt
-        bus.write(["server_restart"], mark)
 
-    state["up"] = True
-    monkeypatch.setattr(web, "running", lambda: {"port": web.PORT} if state["up"] else None)
+    monkeypatch.setattr(server, "status", lambda: server.Status(now["state"], "test"))
     monkeypatch.setattr(web.time, "sleep", step)
     with pytest.raises(KeyboardInterrupt):
         web.follow()
     lines = capsys.readouterr().out.splitlines()
-    assert [line for line in lines if "web=" in line] == [web.fmt(web="down", hint=web.RESTART), web.fmt(web="up")]
+    assert [line for line in lines if "web=" in line] == [web.fmt(web="down", hint=server.RESTART), web.fmt(web="up")]
     assert not any("error=" in line for line in lines)
 
 
 def test_web_follow_with_seconds_stops_by_itself(tmp_path, monkeypatch, capsys):
     # 07:50: the Maintainer checked a follow by killing every "coord web follow" by pattern, the Overwatcher's own included.
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
-    monkeypatch.setattr(web, "running", lambda: {"port": web.PORT})
     clock = [0.0]
     monkeypatch.setattr(web.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
     monkeypatch.setattr(web.time, "monotonic", lambda: clock[0])
@@ -691,71 +653,6 @@ def test_web_follow_with_seconds_stops_by_itself(tmp_path, monkeypatch, capsys):
     assert 5 <= clock[0] < 7 and "error=" not in capsys.readouterr().out
     args = cli.parser().parse_args(["web", "follow", "--seconds", "2"])
     assert args.seconds == 2
-
-
-# Taken at import, before conftest's autouse fixture puts a server that is always up in its place.
-REAL_RUNNING = web.running
-
-# What a real `web restart` shows a reader, phase by phase: (page port listening, restart mark on the bus).
-RESTART_PHASES = [
-    (True, "none"),    # before it
-    (True, "on"),      # mark written
-    (True, "on"),      # old server draining, page port still open
-    (False, "on"),     # page port closed, bus between servers
-    (False, "on"),     # new server holds the bus, page port not bound yet
-    (True, "on"),      # page port bound, mark not yet ended
-    (True, "ended"),   # mark ended
-]
-
-
-def readings(phases, count):
-    """Every way down()'s reads can land on phases: each read lands in the same phase as the one before it or a later
-    one, since a read made mid-restart may wait (for the bus lock, or the held port) until the restart has moved on."""
-    if count == 0:
-        yield ()
-        return
-    for start in range(len(phases)):
-        for rest in readings(phases[start:], count - 1):
-            yield (phases[start], *rest)
-
-
-def down_landing(monkeypatch, landing):
-    landing = iter(landing)
-    now = {}
-    # The restart's mark in each state, started now, since a whole test run can outlast RESTART_SECONDS.
-    on = {"pid": os.getpid(), "started": time.time()}
-    marks = {"none": None, "on": on, "ended": {**on, "ended": "t"}}
-
-    def land():
-        now["phase"] = next(landing)
-
-    def read(path, default=None):
-        land()
-        return marks[now["phase"][1]] if path == ["server_restart"] else {"port": web.PORT}
-
-    def listening(port):
-        land()
-        return now["phase"][0]
-
-    monkeypatch.setattr(bus, "read", read)
-    monkeypatch.setattr(web, "listening", listening)
-    monkeypatch.setattr(web, "running", REAL_RUNNING)
-    return web.down()
-
-
-def test_a_planned_restart_is_never_down_however_the_reads_land(monkeypatch):
-    # 07:56: web follow read the page port closed, then its read of the mark waited for the new server, which answered
-    # after the restart had cleared it, so a stale "port closed" met "no restart" and follow printed web=down.
-    # down() makes at most four reads: the mark, the server's record, the page port, the mark again.
-    for landing in readings(RESTART_PHASES, 4):
-        assert down_landing(monkeypatch, landing) is False, landing
-
-
-def test_a_real_outage_is_down_however_the_reads_land(monkeypatch):
-    # Down with no restart, and down after a restart that ended without bringing the server back.
-    for mark in ("none", "ended"):
-        for landing in readings([(False, mark)] * 4, 4):
-            assert down_landing(monkeypatch, landing) is True
 
 
 def test_pause_and_unpause_an_effort_from_its_page_through_the_bus_op(site):

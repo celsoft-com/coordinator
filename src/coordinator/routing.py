@@ -22,7 +22,7 @@ IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "
 # including every module that registers a bus op (a test keeps them here). This is the one list; a landing that changes
 # any of them leaves the Design Document's diagram behind (diagram.py).
 BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
-    "bus", "busserver", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
+    "bus", "busserver", "server", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
     "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr", "workqueue", "runs", "plangate", "committer", "usage", "readiness", "pages")) + (".mcp.json",)
 # Roles that run a Watcher, told to restart it when scripts land.
 WATCHERS = ("overwatch", "coordinator")

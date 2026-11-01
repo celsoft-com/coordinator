@@ -129,11 +129,8 @@ def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force
         return _start(name, pane_id, kind, agent_args)
     try:
         outcome = bus.call("agent.start", agent=name, pane=pane_id, kind=kind, args=agent_args)
-    except bus.ServerDown:
-        raise StartRefused(SERVER_DOWN)
-    except bus.Busy as e:
-        # A server on its way up is waited for (bus.Client); one still not serving after that wait refuses, and nothing ran.
-        raise StartRefused(f"{e}; nothing started, so start it again once the web server serves")
+    except (bus.Busy, bus.ServerDown) as e:
+        raise StartRefused(not_served(e))
     if "refused" in outcome:
         raise StartRefused(outcome["refused"])
     if "error" in outcome:
@@ -153,10 +150,16 @@ def start_refusal() -> str | None:
     (Rotation ending the old Session), by the same rule agent.start applies."""
     try:
         return bus.call("agent.may_start").get("refused")
-    except bus.ServerDown:
+    except (bus.Busy, bus.ServerDown) as e:
+        return not_served(e)
+
+
+def not_served(e: bus.Refused) -> str:
+    """Why a start was not served, the same for start_agent and start_refusal: the server down (bus.Client raises ServerDown
+    only when server.status() says so), or one on its way up still not serving after the Client's wait; nothing ran either way."""
+    if isinstance(e, bus.ServerDown):
         return SERVER_DOWN
-    except bus.Busy as e:
-        return str(e)
+    return f"{e}; nothing started, so start it again once the web server serves"
 
 
 @bus.server_op("agent.may_start", timeout=START_SECONDS + 30)

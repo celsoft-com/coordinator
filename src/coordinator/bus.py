@@ -61,7 +61,7 @@ class Unanswered(OSError):
 
 
 class ServerDown(Refused):
-    """A server op was asked for while no web server holds the bus."""
+    """A server op could not run while server.status() says DOWN; raised by Client.call alone."""
 
 
 OPS: dict[str, tuple] = {}
@@ -272,22 +272,6 @@ class Local:
         draft.replace(self.path)
         self.mtime = self.path.stat().st_mtime_ns
 
-    def coming_up(self) -> bool:
-        """A server is on its way: one holds the lock but has not published its port yet, or a planned `web restart`
-        (its `server_restart` mark, not yet ended, while that process lives) is between stopping the old server and starting the new."""
-        if self.held:
-            return False
-        f = self._acquire(0)
-        if f is None:
-            return True
-        try:
-            mark = json.loads(self.path.read_text()).get("server_restart") if self.path.exists() else None
-        except ValueError:
-            mark = None
-        finally:
-            f.close()
-        return bool(mark) and not mark.get("ended") and alive(mark.get("pid", 0))
-
     def may_create(self) -> bool:
         # A new bus imports the old files in its tmp/, so only landed code in that same checkout may create it:
         # never a linked worktree, whose branch code would otherwise move the live main checkout's state.
@@ -300,11 +284,9 @@ class Local:
             from coordinator import committer, context, launch, limits, workqueue  # noqa: F401
         if name in SERVER_OPS:
             # Only the process the bus belongs to (the web server, or a test's own bus) runs these; any other means no server
-            # is serving, which a server on its way up (or a planned restart) makes a wait rather than a refusal.
+            # served this call, and the Client decides, by server.status(), whether that is a wait or the server down.
             if self is not _bus:
-                if self.coming_up():
-                    raise Busy("the web server is starting or restarting and not serving yet")
-                raise ServerDown(SERVER_DOWN)
+                raise Busy("no web server served the call")
             return plain(SERVER_OPS[name][0](**args))
         if name not in OPS:
             raise Refused(f"the bus has no op {name}")
@@ -330,9 +312,9 @@ class Local:
 class Remote:
     """Sends ops to the server that holds the bus."""
 
-    def __init__(self, port: int, token: str | None = None, session: str | None = None):
+    def __init__(self, port: int, token: str | None = None, session: str | None = None, timeout: float | None = None):
         self.url = f"http://127.0.0.1:{port}/bus"
-        self.token, self.session = token, session
+        self.token, self.session, self.timeout = token, session, timeout
 
     def call(self, name: str, auth: tuple | None = None, **args):
         token, session = auth or (self.token, self.session)
@@ -343,20 +325,22 @@ class Remote:
             headers["X-Coord-Session"] = session
         body = json.dumps({"op": name, "args": args}).encode()
         request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
-        timeout = SERVER_OPS[name][1] if name in SERVER_OPS else TIMEOUT
+        timeout = self.timeout or (SERVER_OPS[name][1] if name in SERVER_OPS else TIMEOUT)
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 reply = json.loads(response.read())
         except urllib.error.HTTPError as e:
-            reply = json.loads(e.read() or b"{}")
+            # The server answered, so the op's outcome is its answer: an error it gave, else a refusal naming the status.
+            try:
+                reply = json.loads(e.read() or b"{}")
+            except (ValueError, OSError, http.client.HTTPException):
+                reply = {}
+            reply.setdefault("error", f"the bus server answered HTTP {e.code} for {name}")
         except urllib.error.URLError as e:
-            # urllib raises this only while connecting and sending, before the server has the whole request, so nothing ran.
-            if isinstance(e.reason, ConnectionRefusedError):
-                # Nothing listens: the server is stopping or not serving yet, and the op never reached it.
-                raise Busy("the bus server refused the connection")
-            if name in SERVER_OPS:
-                raise ServerDown(SERVER_DOWN)
-            raise
+            # urllib raises this only while connecting and sending, before the server has the whole request, so nothing ran:
+            # a refused connection (nothing listens) or one reset before the request was sent (a port that resets).
+            reason = "refused the connection" if isinstance(e.reason, ConnectionRefusedError) else f"did not take the request ({e.reason})"
+            raise Busy(f"the bus server {reason}") from None
         except (TimeoutError, ConnectionError, http.client.HTTPException, ValueError) as e:
             # Waiting for or reading the reply: the server may have run the op.
             raise Unanswered(f"no reply from the bus for {name} ({type(e).__name__}: {e}); it may have run, so it was not asked again") from None
@@ -369,15 +353,19 @@ class Client:
     """The bus for every process but the server. Each call goes to the server while one is published, else to the file
     under its lock, and rides out a server restart: while the old server stops and the new one takes the lock (holding it
     for life) before it publishes its port, a call that could not run is asked again, routed afresh, until RESTART_WAIT.
-    Only Busy is asked again, since only Busy means nothing ran; an op that may have run raises Unanswered, never asked twice."""
+
+    Every outcome is one of three: Busy (nothing ran; asked again until the wait runs out), Unanswered (it may have run, so
+    never asked twice), or Refused (the op said no). ServerDown is raised here alone: a server op that could not run while
+    server.status() says DOWN, at once rather than after the wait."""
 
     def __init__(self, session: str | None = None, wait: float = RESTART_WAIT):
         self.session, self.wait = session, wait
 
     def route(self):
-        server = running()
-        if server:
-            return Remote(server["port"], os.environ.get("COORD_AGENT_TOKEN"), self.session)
+        from coordinator import server
+        found = server.published()
+        if found:
+            return Remote(found["port"], os.environ.get("COORD_AGENT_TOKEN"), self.session)
         global _local
         _local = _local or Local(wait=LOCK_STEP)
         return _local
@@ -388,6 +376,10 @@ class Client:
             try:
                 return self.route().call(name, auth, **args)
             except Busy as e:
+                if name in SERVER_OPS:
+                    from coordinator import server
+                    if (now := server.status()).down:
+                        raise ServerDown(f"{SERVER_DOWN}: {now.why}") from None
                 if time.monotonic() >= deadline:
                     raise Busy(f"{e}, for {self.wait:g} seconds") from None
                 time.sleep(0.2)
@@ -395,24 +387,6 @@ class Client:
 
 _bus: Local | None = None
 _local: Local | None = None
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-
-
-def running() -> dict | None:
-    try:
-        info = json.loads(SERVER.read_text())
-    except (FileNotFoundError, ValueError):
-        return None
-    return info if alive(info.get("pid", 0)) else None
 
 
 def get(session: str | None = None):
@@ -475,6 +449,15 @@ def become_server() -> Local:
 def publish(port: int) -> None:
     SERVER.parent.mkdir(parents=True, exist_ok=True)
     SERVER.write_text(json.dumps({"pid": os.getpid(), "port": port}) + "\n")
+
+
+def unpublish() -> None:
+    """Remove server.json as the server stops, while it still names this process, so no later process routes to its pid."""
+    try:
+        if json.loads(SERVER.read_text()).get("pid") == os.getpid():
+            SERVER.unlink()
+    except (FileNotFoundError, ValueError):
+        pass
 
 
 def snapshot() -> dict:

@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import bus, busserver, handoff, herdr, web
+from conftest import REAL_STATUS
+from coordinator import bus, handoff, herdr, server, web
 
 RESTARTS = 20
 # Longer than a stopping server takes to exit once it has given its socket away.
@@ -43,6 +44,7 @@ def sandbox(tmp_path, monkeypatch):
     page, bus_port, sock = free_port(), free_port(), handoff.where()
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
     monkeypatch.setattr(web, "PORT", page)
+    monkeypatch.setattr(server, "status", REAL_STATUS)
     # This process is a client of the sandbox server, as `coord web restart` is of the live one.
     monkeypatch.setattr(bus, "_bus", None)
     monkeypatch.setattr(bus, "_local", None)
@@ -52,16 +54,16 @@ def sandbox(tmp_path, monkeypatch):
 
     def run_in(pane, command):
         # Started by a shell that exits, as in a pane, so the server is never this test's own child left a zombie.
-        out = subprocess.run(["sh", "-c", f'"{sys.executable}" "$0" {page} {bus_port} "$1" "$2" coord web >> "$1/events.log" 2>&1 & echo $!',
+        out = subprocess.run(["sh", "-c", f'"{sys.executable}" "$0" {page} {bus_port} "$1" "$2" >> "$1/events.log" 2>&1 & echo $!',
                               str(SERVER), str(web.WEB), str(sock)], capture_output=True, text=True, check=True)
         pids.append(int(out.stdout))
 
     monkeypatch.setattr(herdr, "run_in", run_in)
     monkeypatch.setattr(herdr, "bare_shell", lambda pane: True)
-    bus.Local(bus.STATE, seed=False).call("write", path=["server"], value={"pane": "sandbox", "port": page, "local": True})
+    server.record("sandbox", page, True, "t")
     yield page
     for pid in pids:
-        if bus.alive(pid):
+        if server.alive(pid):
             subprocess.run(["kill", "-KILL", str(pid)])
 
 
@@ -79,29 +81,38 @@ def collect(done: threading.Event) -> None:
 def test_every_restart_brings_up_a_server_whose_bus_answers(sandbox):
     page = sandbox
     web.start(page, local=True)
-    errors, done = [], threading.Event()
+    errors, downs, done = [], [], threading.Event()
 
     def caller():
         # A Watcher's reads through the restarts: each waits for the next server, and is never reset.
         while not done.is_set():
             try:
-                bus.read(["server"])
+                bus.read(["version"])
             except (OSError, bus.Refused) as e:
                 errors.append(f"{type(e).__name__}: {e}")
             time.sleep(0.02)
 
-    threads = [threading.Thread(target=caller, daemon=True), threading.Thread(target=collect, args=(done,), daemon=True)]
+    def watcher():
+        # What every Watcher and the Stop hook ask: never down while restarts run.
+        while not done.is_set():
+            if (now := server.status()).down:
+                downs.append(now.why)
+            time.sleep(0.05)
+
+    threads = [threading.Thread(target=t, daemon=True) for t in (caller, watcher)]
+    threads.append(threading.Thread(target=collect, args=(done,), daemon=True))
     for thread in threads:
         thread.start()
     try:
         for n in range(RESTARTS):
             assert web.restart()["web"] == "restarted", f"restart {n + 1}"
-            assert busserver.answers() is None, f"restart {n + 1}: the new server's bus does not answer"
+            assert server.status().state == server.UP, f"restart {n + 1}: the new server's bus does not answer"
     finally:
         done.set()
         for thread in threads:
             thread.join(5)
         web.stop(page)
     assert errors == [], f"{len(errors)} bus calls failed across {RESTARTS} restarts, first: {errors[0]}"
+    assert downs == [], f"status read down {len(downs)} times across {RESTARTS} restarts, first: {downs[0]}"
     events = (web.WEB / "events.log").read_text()
     assert events.count("web=serving") == RESTARTS + 1 and "handoff-flushed" not in events

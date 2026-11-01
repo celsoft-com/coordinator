@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import architect, bus, busserver, committer, identity, mainlock
+from conftest import REAL_STATUS
+from coordinator import architect, bus, busserver, committer, identity, mainlock, server
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, Effort
 
 GIT = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
@@ -57,6 +58,7 @@ def test_only_the_servers_op_runs_a_change(main):
 def test_with_the_server_down_nothing_changes_main(main, monkeypatch):
     (main / "DESIGN.md").write_text("edit")
     monkeypatch.setattr(bus, "_bus", None)
+    monkeypatch.setattr(server, "status", REAL_STATUS)
     with pytest.raises(bus.ServerDown):
         committer.change("design-save", message="no server")
     assert (main / "DESIGN.md").read_text() == "edit" and git(main, "log", "-1", "--format=%s") == "base"

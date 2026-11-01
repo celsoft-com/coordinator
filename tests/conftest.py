@@ -100,6 +100,11 @@ def private_bus(tmp_path, monkeypatch):
     monkeypatch.setattr(bus, "DIR", tmp_path / "bus")
     # A test's own subprocesses inherit this, so they too reach only the test's bus, never the live one.
     monkeypatch.setenv("COORD_BUS_DIR", str(tmp_path / "bus"))
+    # The server's start lock and its recorded place are per test too, so no test sees another's.
+    from coordinator import server
+    monkeypatch.setattr(server, "WEB", tmp_path / "web")
+    monkeypatch.setattr(server, "START_LOCK", tmp_path / "web" / "start.lock")
+    monkeypatch.setattr(server, "PLACE", tmp_path / "web" / "place.json")
     # A Unix socket path is capped near 104 bytes, longer than tmp_path, so the restart's port holder gets a short one.
     from coordinator import handoff
     short = Path(tempfile.mkdtemp(prefix="hand", dir="/tmp"))
@@ -136,9 +141,14 @@ def inbox(agent_id):
 
 @pytest.fixture(autouse=True)
 def web_server_up(monkeypatch):
-    # The live web server holds port 8787 on Sean's Mac, so no test may read its state from the port; it is up unless a test says otherwise.
-    from coordinator import web
-    monkeypatch.setattr(web, "running", lambda: {"port": web.PORT})
+    # The live web server holds port 8787 on Sean's Mac, so no test may read its state from the port; it is up unless a test
+    # says otherwise. A test of status() itself puts back REAL_STATUS.
+    from coordinator import server
+    monkeypatch.setattr(server, "status", lambda: server.Status(server.UP, "a test's server is always up", pane=(server.place() or {}).get("pane")))
+
+
+from coordinator import server as _server  # noqa: E402
+REAL_STATUS = _server.status
 
 
 @pytest.fixture(autouse=True)

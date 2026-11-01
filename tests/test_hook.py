@@ -12,6 +12,10 @@ from coordinator.effort import Effort
 PAYLOAD = json.loads((Path(__file__).parent / "data" / "post-ask-user-question.json").read_text())
 
 
+UP = hook.server.Status(hook.server.UP, "test")
+DOWN = hook.server.Status(hook.server.DOWN, "test")
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     (tmp_path / "archetypes" / "default").mkdir(parents=True)
@@ -19,7 +23,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
     monkeypatch.setattr(hook, "HOOKS", tmp_path / "tmp" / "hooks")
-    monkeypatch.setattr(hook.web, "running", lambda: None)
+    monkeypatch.setattr(hook.server, "status", lambda: DOWN)
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
     # The Status Report check has its own tests; here it would only add a reason to every stop.
     monkeypatch.setattr(hook.reporting, "stale", lambda effort, scope="": None)
@@ -65,7 +69,7 @@ def test_coordinator_without_a_live_watcher_is_told_to_start_it(env, monkeypatch
 
 
 def test_overwatch_is_told_which_of_its_watchers_to_start(env, monkeypatch, capsys):
-    monkeypatch.setattr(hook.web, "running", lambda: {"pid": 1})
+    monkeypatch.setattr(hook.server, "status", lambda: UP)
     reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
     assert "`mise run coord -- overwatch`" in reason and "`mise run coord -- web follow`" in reason
     heartbeat.beat("overwatch")
@@ -76,7 +80,7 @@ def test_overwatch_is_told_which_of_its_watchers_to_start(env, monkeypatch, caps
 
 
 def test_web_follow_is_required_only_while_the_web_server_runs(env, monkeypatch, capsys):
-    monkeypatch.setattr(hook.web, "running", lambda: None)
+    monkeypatch.setattr(hook.server, "status", lambda: DOWN)
     reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
     assert "`mise run coord -- overwatch`" in reason and "web follow" not in reason
     heartbeat.beat("overwatch")
@@ -85,25 +89,24 @@ def test_web_follow_is_required_only_while_the_web_server_runs(env, monkeypatch,
 
 def test_the_overwatcher_is_told_to_start_a_down_web_server_in_its_own_pane(env, monkeypatch, capsys):
     heartbeat.beat("overwatch")
-    bus.write(["server"], {"pane": "w1:p4", "port": 8787, "local": False})
+    monkeypatch.setattr(hook.server, "status", lambda: hook.server.Status(hook.server.DOWN, "test", pane="w1:p4"))
     reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
     assert reason == "Before ending the turn: The web server is down, so no agent can start and the Web Page is dark. Start it again in Herdr pane w1:p4 now: `mise run coord -- web start`."
     # Once per stop, like every other reason, and never to anyone but the Overwatcher.
     assert run(monkeypatch, capsys, "overwatch", stop(stop_hook_active=True), slug=None) is None
     heartbeat.beat("watch-conv")
     assert "web server" not in (run(monkeypatch, capsys, "coordinator", stop()) or {}).get("reason", "")
-    monkeypatch.setattr(hook.web, "running", lambda: {"port": 8787})
+    monkeypatch.setattr(hook.server, "status", lambda: UP)
     heartbeat.beat("web-follow")
     assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
 
 
 def test_a_planned_web_restart_is_never_reported_as_down(env, monkeypatch, capsys):
-    import os
     heartbeat.beat("overwatch")
     heartbeat.beat("web-follow")
-    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time()})
+    monkeypatch.setattr(hook.server, "status", lambda: hook.server.Status(hook.server.RESTARTING, "test"))
     assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
-    bus.write(["server_restart"], None)
+    monkeypatch.setattr(hook.server, "status", lambda: DOWN)
     assert "The web server is down" in run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
 
 

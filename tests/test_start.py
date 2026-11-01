@@ -1,10 +1,11 @@
-import os
 import threading
 from datetime import datetime, timezone
 
 import pytest
 
+from conftest import REAL_STATUS
 from coordinator import bus, busserver, herdr
+from coordinator import server as server_status
 
 
 @pytest.fixture
@@ -30,6 +31,7 @@ def herdr_calls(monkeypatch):
 
 
 def test_with_the_server_down_no_agent_starts_and_the_refusal_says_how_to_bring_it_back(monkeypatch, herdr_calls):
+    monkeypatch.setattr(server_status, "status", REAL_STATUS)
     monkeypatch.setattr(bus, "_bus", None)
     monkeypatch.setattr(bus, "_local", None)
     with pytest.raises(herdr.StartRefused, match=r"web server is down.*`coord start`"):
@@ -39,6 +41,7 @@ def test_with_the_server_down_no_agent_starts_and_the_refusal_says_how_to_bring_
 
 def test_a_server_that_died_after_it_was_found_refuses_too(monkeypatch, herdr_calls):
     # A refused connection means nothing ran, so the client asks again, routed afresh; with no server coming it is down.
+    monkeypatch.setattr(server_status, "status", REAL_STATUS)
     with pytest.raises(bus.Busy):
         bus.Remote(1).call("agent.start", agent="dev-1", pane="p1", kind="claude", args=[])
     monkeypatch.setattr(bus, "_bus", None)
@@ -50,23 +53,23 @@ def test_a_server_that_died_after_it_was_found_refuses_too(monkeypatch, herdr_ca
 
 def test_a_start_while_the_server_comes_up_waits_rather_than_calling_it_down(monkeypatch, herdr_calls):
     """2026-11-01: a server op asked between a restart's stop and the new server publishing its port was refused at once."""
+    monkeypatch.setattr(server_status, "status", REAL_STATUS)
     monkeypatch.setattr(bus, "_bus", None)
     monkeypatch.setattr(bus, "_local", None)
-    client = bus.Local(seed=False, wait=0.1)
+    client = bus.Client(wait=0.3)
     # A new server holds the lock before it publishes its port.
-    server = bus.Local()
-    server.hold()
-    with pytest.raises(bus.Busy, match="starting or restarting"):
+    holder = bus.Local()
+    holder.hold()
+    with pytest.raises(bus.Busy, match="no web server served"):
         client.call("agent.start", agent="dev-1", pane="p1", kind="claude", args=[])
-    server.held.close()
-    # A planned restart's mark, while its process lives, covers the gap before the new server takes the lock.
-    client.call("write", path=["server_restart"], value={"pid": os.getpid(), "started": 0})
-    with pytest.raises(bus.Busy):
-        client.call("agent.start", agent="dev-1", pane="p1", kind="claude", args=[])
-    monkeypatch.setattr(bus.Client.__init__, "__defaults__", (None, 0.5))
-    with pytest.raises(herdr.StartRefused, match="starting or restarting.*nothing started"):
-        herdr.start_agent("dev-1", "p1", "claude", [])
-    client.call("write", path=["server_restart"], value=None)
+    holder.held.close()
+    # A planned restart holds the start lock across the gap before the new server takes the bus lock.
+    with server_status.starting("a web restart"):
+        with pytest.raises(bus.Busy):
+            client.call("agent.start", agent="dev-1", pane="p1", kind="claude", args=[])
+        monkeypatch.setattr(bus.Client.__init__, "__defaults__", (None, 0.3))
+        with pytest.raises(herdr.StartRefused, match="nothing started"):
+            herdr.start_agent("dev-1", "p1", "claude", [])
     with pytest.raises(bus.ServerDown):
         client.call("agent.start", agent="dev-1", pane="p1", kind="claude", args=[])
     assert herdr_calls == []

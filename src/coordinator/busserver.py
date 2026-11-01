@@ -6,6 +6,7 @@ import uuid
 from http.server import ThreadingHTTPServer
 
 from coordinator import actions, architect, bus, handoff, registry, repair, runs, serving
+from coordinator import server as server_status
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -325,27 +326,13 @@ def make(port: int = bus.PORT) -> BusServer:
     return BusServer(port)
 
 
-def answers(port: int | None = None) -> str | None:
-    """None once a bus op asked on this port (else the published server's) gets its answer, else why it did not."""
-    if port is None:
-        published = bus.running()
-        if not published:
-            return "no bus server is published"
-        port = published["port"]
-    try:
-        bus.Remote(port).call("read", path=["version"])
-    except (OSError, bus.Refused) as e:
-        return f"{type(e).__name__}: {e}"
-    return None
-
-
 def start(port: int = bus.PORT) -> BusServer:
     """Take the bus for this process, then serve it to everyone else; refused loudly, before anything else starts, when its
     own port does not answer a bus op, so no server ever serves the page while its bus port turns every caller away."""
     bus.become_server()
     server = make(port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    if why := answers(server.server_address[1]):
+    if why := server_status.answers(server.server_address[1]):
         server.shutdown()
         server.server_close()
         raise SystemExit(f"the bus server on port {server.server_address[1]} does not answer its own bus op ({why}); not serving")

@@ -208,29 +208,25 @@ def test_overwatch_restart_skips_seen_coordinator_states(dirs, monkeypatch, caps
 
 
 def test_overwatch_prints_server_down_once_per_outage(dirs, monkeypatch, capsys):
-    from coordinator import bus, watch, web
+    from coordinator import server, watch
 
     own = Effort.overwatch()
     monkeypatch.setattr(watch, "coordinator_snapshot", lambda: ({}, {}))
     monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
-    bus.write(["server"], {"pane": "w1:p4", "port": 8787, "local": False})
-    up = {"now": True}
-    monkeypatch.setattr(web, "running", lambda: {"port": 8787} if up["now"] else None)
+    up = {"now": server.UP}
+    monkeypatch.setattr(server, "status", lambda: server.Status(up["now"], "test", pane="w1:p4"))
     watch.overwatch_step(own, {}, {}, set())
     assert capsys.readouterr().out == ""
     for outage in range(2):
-        up["now"] = False
+        up["now"] = server.DOWN
         for _ in range(3):
             watch.overwatch_step(own, {}, {}, set())
         assert capsys.readouterr().out.splitlines() == ['server=down pane=w1:p4 run="mise run coord -- web start"']
-        up["now"] = True
+        up["now"] = server.UP
         watch.overwatch_step(own, {}, {}, set())
         assert capsys.readouterr().out == ""
-    # A planned restart is no outage: nothing is printed while it is marked on the bus.
-    import os
-    import time
-    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time()})
-    up["now"] = False
+    # A planned restart is no outage: nothing is printed while the restart holds the start lock.
+    up["now"] = server.RESTARTING
     watch.overwatch_step(own, {}, {}, set())
     assert capsys.readouterr().out == ""
 

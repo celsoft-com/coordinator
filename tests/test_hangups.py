@@ -19,15 +19,17 @@ def serve(server):
 
 @pytest.fixture
 def bus_server(monkeypatch):
+    # Holding the bus and published as the live server is, so bus.Client routes to it over HTTP.
+    bus._bus.hold()
     server = busserver.make(0)
     port = serve(server)
-    # Published as the live server is, so bus.Client routes to it over HTTP.
     bus.SERVER.parent.mkdir(parents=True, exist_ok=True)
     bus.SERVER.write_text(json.dumps({"pid": os.getpid(), "port": port}))
     monkeypatch.setattr(bus, "_local", None)
     yield port
     server.shutdown()
     server.server_close()
+    bus._bus.held.close()
 
 
 @pytest.fixture

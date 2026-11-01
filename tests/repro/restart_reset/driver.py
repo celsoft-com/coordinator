@@ -8,11 +8,12 @@ from pathlib import Path
 SANDBOX = Path(os.environ["COORD_BUS_DIR"]).parent
 PAGE, BUSPORT = int(os.environ["EXP_PAGE"]), int(os.environ["EXP_BUS"])
 
-from coordinator import bus, busserver, jobs, status, wake, web  # noqa: E402
+from coordinator import bus, jobs, server, status, wake, web  # noqa: E402
 
 bus.PORT = BUSPORT
 web.PORT = PAGE
 web.WEB = SANDBOX / "web"
+server.WEB, server.START_LOCK, server.PLACE = web.WEB, web.WEB / "start.lock", web.WEB / "place.json"
 jobs.start = lambda: None
 wake.loop = lambda: None
 status.loop = lambda: None
@@ -28,7 +29,6 @@ def serve():
 def restart():
     web.server_pane = lambda: "sandbox"
     web.settle = lambda pane: None
-    web.holder = lambda port: int(subprocess.run(["lsof","-nP","-t",f"-iTCP:{port}","-sTCP:LISTEN"],capture_output=True,text=True).stdout.split()[0])
     web.herdr.run_in = lambda pane, cmd: subprocess.Popen(
         ["sh", "-c", f"{sys.executable} {here} serve &"], stdout=open(web.WEB / "events.log", "a"), stderr=subprocess.STDOUT)
     log("restart begin")
@@ -42,7 +42,7 @@ def probe():
     while time.time() < end:
         t = time.time()
         try:
-            r = {"down": web.down()}
+            r = {"status": server.status().state}
         except Exception as e:
             r = {"error": f"{type(e).__name__}: {e}"}
         if r != last:
