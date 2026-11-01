@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 
+from coordinator import bus
 from coordinator.effort import ROOT, agent_name, now
 
 PLANS = ROOT / "tmp" / "plans"
@@ -70,17 +71,19 @@ def write(slug: str, plan: dict) -> None:
 
 
 def session(slug: str) -> dict:
-    path = folder(slug) / "session.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+    return bus.read(["plans", slug, "session"], {})
 
 
 def update_session(slug: str, **changes) -> None:
-    (folder(slug) / "session.json").write_text(json.dumps({**session(slug), **changes}, indent=2) + "\n")
+    bus.merge(["plans", slug, "session"], changes)
 
 
 def log(slug: str, event: str, **data) -> None:
-    with (folder(slug) / "log.jsonl").open("a") as f:
-        f.write(json.dumps({"at": now(), "event": event, **data}, ensure_ascii=False) + "\n")
+    bus.append(["plans", slug, "log"], {"at": now(), "event": event, **data})
+
+
+def history(slug: str, limit: int = 10**6) -> list[dict]:
+    return bus.tail(["plans", slug, "log"], limit)
 
 
 def problems(plan: dict) -> list[str]:

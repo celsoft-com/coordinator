@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from coordinator import agents, herdr, launch, system
-from coordinator.effort import EFFORTS, ROOT, Effort, now
+from coordinator.effort import ROOT, Effort, now
 
 LIMITS = ROOT / "throttle.toml"
 STATE = ROOT / "tmp" / "throttle"
@@ -130,7 +130,7 @@ def priorities(sample_agents: list[dict]) -> dict[tuple[str, str], tuple]:
             seen[work] = max(seen.get(work, 0), last_sean(a.get("session")))
     keys = {}
     for work in {w for a in sample_agents if (w := work_of(a))}:
-        deadline = Effort(work[1]).settings.get("deadline") if work[0] == "effort" and (EFFORTS / work[1]).is_dir() else None
+        deadline = Effort(work[1]).settings.get("deadline") if work[0] == "effort" and work[1] in Effort.all() else None
         due = datetime.fromisoformat(deadline).astimezone().timestamp() if deadline else None
         keys[work] = (1, -due) if due else (0, seen.get(work, 0))
     return keys
@@ -297,7 +297,7 @@ def enforce(entry: dict, limits: dict | None = None) -> dict:
         ep["overwatcher_pane"] = victim.get("pane")
     save_episode(ep)
     path = write_incident(ep)
-    if victim.get("effort") and victim["effort"] != "overwatch" and (EFFORTS / victim["effort"]).is_dir():
+    if victim.get("effort") and victim["effort"] != "overwatch" and victim["effort"] in Effort.all():
         effort = Effort(victim["effort"])
         effort.update_settings(hold={"reason": f"the Throttle exited agents at the Hard Limit; see {path.with_suffix('.md')}", "at": now()})
         effort.log("hold", reason="Throttle exited agents at the Hard Limit")

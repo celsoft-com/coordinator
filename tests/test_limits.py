@@ -16,7 +16,6 @@ def agent(name, role, rss, effort=None, plan=None, session=None, pane=None, pid=
 def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
     monkeypatch.setattr(limits, "HOOKS", tmp_path / "hooks")
-    monkeypatch.setattr(limits, "EFFORTS", dirs / "efforts")
     (tmp_path / "hooks").mkdir()
     for slug, sean_at in (("old", 100), ("recent", 900), ("due", 50)):
         Effort.create(slug, "default")

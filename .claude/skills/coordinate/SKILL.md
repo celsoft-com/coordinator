@@ -15,24 +15,27 @@ Every command is `mise run coord -- <command>`. Never call `herdr` directly; the
 
 ## Files
 
-Your Effort lives in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `archetypes/`, and `roles/`.
+Your Effort's files live in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `archetypes/`, and `roles/`.
 
 1. **`CLAUDE.md`.** Lessons for this Effort only; Claude Code loads it at launch.
 2. **`orders.md`.** What this Effort is for. You own it; keep it current.
 3. **`policy.md`.** What you may do without Sean. Change it only when Sean agrees.
-4. **`roster.json`.** Your agents; managed by `attach`, `spawn`, `release`.
-5. **`pending.json`.** Questions waiting on Sean; managed by `reply` and `resolve`.
-6. **`precedents.jsonl`.** How Sean answered each escalation: your track record.
-7. **`journal.jsonl`.** Everything that happened; `journal` shows the tail.
-8. **`lineup.json`.** Agents the Archetype suggests starting.
-9. **`reports.jsonl`.** Every Status Report; managed by `report set`.
+
+Everything else about your Effort is state in the bus, changed only through `coord` commands, never by hand:
+
+1. **Roster.** Your agents; managed by `attach`, `spawn`, `release`.
+2. **Decisions.** Questions waiting on Sean; managed by `reply` and `resolve`.
+3. **Precedents.** How Sean answered each escalation: your track record.
+4. **Journal.** Everything that happened; `journal` shows the tail.
+5. **Lineup.** Agents the Archetype suggests starting.
+6. **Status Reports.** Every one so far; managed by `report set`.
 
 ## Start up
 
 1. **Orient.** Read `tmp/efforts/$COORD_EFFORT/CLAUDE.md`, then run `status`, `pending`, and `journal`. If there is history, you are resuming.
 2. **Catch up.** `checkin <agent>` every live Roster agent before anything else.
 3. **Orders.** If `orders.md` still says "(unknown: ask Sean)": when you were handed Sessions to take over, draft it from their check-ins and ask Sean what to tune; otherwise interview Sean one question at a time.
-4. **Team.** Offer Sean the `lineup.json` agents, `discover` results, or new agents; for existing Sessions, see Choosing Sessions. Ask main or worktree for each new one.
+4. **Team.** Offer Sean the Lineup agents, `discover` results, or new agents; for existing Sessions, see Choosing Sessions. Ask main or worktree for each new one.
 5. **Watch.** Start `mise run coord -- watch` under the Monitor tool with `timeout_ms` 1800000; each line it prints is an event. Monitor ends it within 30 minutes, so re-arm it every time: the Watcher records a Heartbeat, and a Stop hook tells you to start it, with the command, whenever the Heartbeat is stale.
 
 ## Building the team

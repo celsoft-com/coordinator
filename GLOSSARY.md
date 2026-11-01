@@ -81,11 +81,11 @@ _Code_: `policy.md`
 
 **Lineup**:
 The agents an Archetype starts an Effort with.
-_Code_: `lineup.json`
+_Code_: `lineup` in the Effort's bus state
 
 **Roster**:
 The agents an Effort currently leads, with each one's pane, checkout, role, and Session.
-_Code_: `roster.json`; `Effort.roster`, `enlist`, `discharge`
+_Code_: `roster` in the Effort's bus state; `Effort.roster`, `enlist`, `discharge`
 _Avoid_: team, agent list
 
 **Task**:
@@ -95,7 +95,7 @@ _Avoid_: focus, job
 
 **Journal**:
 The Effort's append-only log of everything its Coordinator Agent and Watchers did.
-_Code_: `journal.jsonl`; `Effort.log`, `Effort.journal`
+_Code_: `journal` in the Effort's bus state; `Effort.log`, `Effort.journal`
 
 **Lessons**:
 Effort-specific instructions a Coordinator Agent loads as its own CLAUDE.md.
@@ -126,12 +126,12 @@ _Code_: `lessons[]` in `plan.json`; `coord plan lesson`; prefix `OW>PLAN:`
 
 **Decision**:
 A question for Sean, open until his answer is recorded and Resolved.
-_Code_: pending item in `pending.json`, id `q<N>`; `coord decide`, `note`, `resolve`
+_Code_: item in the Effort's bus `pending`, id `q<N>`; `coord decide`, `note`, `resolve`
 _Avoid_: pending item, question, ask
 
 **Precedent**:
 A past answer of Sean's that the Decision Gate may follow for a similar question.
-_Code_: `precedents.jsonl`
+_Code_: `precedents` in the Effort's bus state
 
 **Decision Gate**:
 The check that asks Jev whether a drafted reply may go out without Sean.
@@ -140,12 +140,12 @@ _Avoid_: gate, router
 
 **Follow-Up**:
 A side finding unrelated to an Effort's goal, kept per repo so it outlives the Effort.
-_Code_: `tmp/issues/<repo>.jsonl`; `coord issue`; `issues.py`
+_Code_: `issues` in the bus, per repo; `coord issue`; `issues.py`
 _Avoid_: issue, side finding
 
 **Status Report**:
 A Coordinator Agent's (or the Maintainer's) account of an Effort at a milestone: state, results, and summary. Every Effort ends with a final one, done with its results or abandoned with why and what was left. The Web Page shows it as labeled text beside the agents' Herdr states, never as a status chip; reports are for milestones and the end, and the Stop hook requires one when the last no longer matches.
-_Code_: `reports.jsonl`; `coord report`
+_Code_: `reports` in the Effort's bus state; `coord report`
 _Avoid_: report, status update
 
 **Quality Review**:
@@ -223,6 +223,11 @@ The Throttle's continuous, crash-safe record of machine and per-agent resource u
 _Code_: `tmp/throttle/history/<date>.jsonl`; `coord throttle timeline`
 _Avoid_: metrics, logs
 
+**Bus**:
+The one authority on system state, held by the web server in memory and saved on every change; every other process reaches it through the server, or under its lock when no server runs.
+_Code_: `bus.py`, `busserver.py`; `tmp/bus/state.json`; 127.0.0.1:8788
+_Avoid_: database, store, message queue
+
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.
 _Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`
@@ -234,7 +239,7 @@ _Code_: `tmp/heartbeats/`; `heartbeat.py`
 
 **Hold**:
 A named reason one Effort is waiting, such as missing protection or a design Sean has open; it keeps the Effort from reading as stalled until cleared.
-_Code_: `hold` in `effort.json`; `coord hold`, `coord hold --clear`
+_Code_: `hold` in the Effort's bus settings; `coord hold`, `coord hold --clear`
 _Avoid_: wait, block
 
 **Stalled Effort**:

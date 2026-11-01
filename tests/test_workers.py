@@ -84,13 +84,9 @@ def test_a_workers_card_shows_its_real_herdr_state_and_its_own_short_status(mac,
     assert [a["name"] for a in e["agents"]] == ["maintainer", "sc-p2"]
 
 
-def test_a_worker_in_a_linked_worktree_reaches_its_card_in_the_main_checkout(tmp_path, monkeypatch, capsys):
-    main = tmp_path / "main"
-    work = Effort("self-contained", main / "tmp" / "maintenance" / "self-contained")
-    work.dir.mkdir(parents=True)
-    work.write_json("roster.json", {})
+def test_a_worker_in_a_linked_worktree_reaches_its_card_on_the_one_bus(tmp_path, monkeypatch, capsys):
+    work = Effort.maintenance("self-contained")
     work.enlist("sc-p2", pane_id="w9:p1", cwd="/w", role="maintenance")
-    monkeypatch.setattr(cli, "main_tmp", lambda: main / "tmp")
     monkeypatch.setenv("HERDR_PANE_ID", "w9:p1")
     cli.cmd_doing(argparse.Namespace(text="Tests passing, ready"))
     assert json.loads(capsys.readouterr().out)["agent"] == "sc-p2"

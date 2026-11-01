@@ -21,14 +21,14 @@ check() {
 }
 
 # Herdr restores panes after a reboot as a bare `claude --resume <id>`, without the env and flags
-# they were started with, so a Coordinator or Planner is also recognised by its recorded session id.
-owner() { grep -l "\"session_id\": \"$session\"" "$tmp"/$1/*/$2 2>/dev/null | head -1 }
+# they were started with, so a Coordinator or Planner is also recognised by its recorded session id, which the bus keeps.
 restored=
 if [[ -z "${COORD_EFFORT:-}${COORD_PLAN:-}" && $session != none ]]; then
-  if found=$(owner efforts effort.json) && [[ -n $found ]]; then
-    COORD_EFFORT=${found:h:t} restored=1
-  elif found=$(owner plans session.json) && [[ -n $found ]]; then
-    COORD_PLAN=${found:h:t} restored=1
+  found=$("$CLAUDE_PROJECT_DIR/.venv/bin/python" -m coordinator.bus owner "{\"session\": \"$session\"}" 2>/dev/null)
+  if [[ $found == '{"effort": "'* ]]; then
+    COORD_EFFORT=${${found#*: \"}%\"\}} restored=1
+  elif [[ $found == '{"plan": "'* ]]; then
+    COORD_PLAN=${${found#*: \"}%\"\}} restored=1
   fi
 fi
 

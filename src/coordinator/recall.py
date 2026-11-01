@@ -26,9 +26,9 @@ def context(effort: Effort, name: str) -> str:
 
 def settings_file(effort: Effort, name: str, role: str) -> Path:
     python = ROOT / ".venv" / "bin" / "python"
-    command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.slug)} {json.dumps(str(effort.dir))} {json.dumps(name)}"
+    command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.token)} {json.dumps(name)}"
     path = effort.dir / "agents" / f"{name}.settings.json"
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
     # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
     hooks = {"SessionStart": [hook, launch.hook_entry(role, None)]}
@@ -50,8 +50,8 @@ def agents_md_unimported(repo: str) -> bool:
 
 
 def main() -> None:
-    slug, folder, name = sys.argv[1:4]
-    text = context(Effort(slug, Path(folder)), name)
+    token, name = sys.argv[1:3]
+    text = context(Effort.current(token), name)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
 
 

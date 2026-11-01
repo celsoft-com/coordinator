@@ -59,17 +59,17 @@ def test_confidence_and_archetype_round_trip(dirs):
 
     fresh = Effort.create("next", "api-team")
     assert fresh.confidence()["naming"]["seen"] == 2
-    assert fresh.read_json("lineup.json") == lineup
+    assert fresh.get("lineup") == lineup
 
 
 def test_discharge_ignores_unknown_agent(dirs):
     e = Effort.create("demo", "default")
     e.enlist("demo-api", pane_id="w1:p1")
     before = e.journal(100)
-    roster_mtime = (e.dir / "roster.json").stat().st_mtime_ns
+    roster = e.roster
     e.discharge("nobody")
     assert e.journal(100) == before
-    assert (e.dir / "roster.json").stat().st_mtime_ns == roster_mtime
+    assert e.roster == roster
     e.discharge("demo-api")
     assert e.roster == {}
     assert e.journal(1)[0]["event"] == "discharged"
@@ -210,9 +210,7 @@ def test_watch_restart_emits_only_changes_and_carries_blocked(dirs, monkeypatch,
 def test_overwatch_restart_skips_seen_coordinator_states(dirs, monkeypatch, capsys):
     from coordinator import watch
 
-    own = Effort("overwatch", dirs / "ow")
-    own.dir.mkdir()
-    own.write_json("roster.json", {})
+    own = Effort.overwatch()
     states = {"conv": "running", "ops": "blocked"}
     monkeypatch.setattr(watch, "coordinator_snapshot", lambda: (dict(states), {"conv": "s/coordinator"}))
     monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
@@ -279,9 +277,7 @@ def test_watch_reemits_stuck_agent_with_its_screen(dirs, monkeypatch, capsys):
 def test_overwatch_reemits_stuck_coordinator(dirs, monkeypatch, capsys):
     from coordinator import agents, watch
 
-    own = Effort("overwatch", dirs / "ow")
-    own.dir.mkdir()
-    own.write_json("roster.json", {})
+    own = Effort.overwatch()
     Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
     clock = {"now": 0.0}
     monkeypatch.setattr(watch.time, "time", lambda: clock["now"])
@@ -299,9 +295,7 @@ def test_overwatch_reemits_stuck_coordinator(dirs, monkeypatch, capsys):
 def test_overwatch_leaves_a_coordinator_asking_sean_alone(dirs, monkeypatch, capsys):
     from coordinator import agents, watch
 
-    own = Effort("overwatch", dirs / "ow")
-    own.dir.mkdir()
-    own.write_json("roster.json", {})
+    own = Effort.overwatch()
     Effort.create("conv", "default").update_settings(coordinator_pane="w2:p1")
     Effort.create("ops", "default").update_settings(coordinator_pane="w2:p2")
     clock = {"now": 0.0}

@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from coordinator import activity, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, bus, busserver, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import HARNESS_TOKEN, ROOT, Effort, headline
 from coordinator.watch import fmt
@@ -880,6 +880,8 @@ def serve(port: int, local: bool = False) -> None:
         if proc.returncode != 0:
             print(fmt(web="tailscale-serve-failed", error=(proc.stderr or proc.stdout).strip()[:200]), flush=True)
     server = make_server(port, name)
+    # The web server is the bus: it holds the state in memory and serves it to every other process.
+    busserver.start(bus.PORT if port == PORT else 0)
     # Agent status lines are written in the background, so a page poll only ever reads them.
     threading.Thread(target=status.loop, daemon=True).start()
     print(fmt(web="serving", url=public_url(port)), flush=True)

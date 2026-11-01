@@ -1,7 +1,7 @@
 import json
 import time
 
-from coordinator import agents, heartbeat, herdr
+from coordinator import agents, bus, heartbeat, herdr
 from coordinator.effort import Effort
 
 READY = {"idle", "done"}
@@ -91,14 +91,11 @@ def roster_snapshot(effort: Effort) -> tuple[dict[str, str], dict[str, str], dic
 
 
 def seen(effort: Effort, key: str) -> dict[str, str]:
-    path = effort.dir / "watch.json"
-    return json.loads(path.read_text()).get(key, {}) if path.exists() else {}
+    return effort.get("watch", {}).get(key, {})
 
 
 def remember(effort: Effort, key: str, states: dict[str, str]) -> None:
-    path = effort.dir / "watch.json"
-    data = json.loads(path.read_text()) if path.exists() else {}
-    path.write_text(json.dumps({**data, key: states}, indent=2) + "\n")
+    bus.merge([*effort.key, "watch"], {key: states})
 
 
 def roster_step(effort: Effort, before: dict[str, str], carried: set[str] = frozenset()) -> dict[str, str]:
@@ -179,7 +176,7 @@ def coordinator_lines(before: dict[str, str], after: dict[str, str], spaces: dic
         prev = before.get(slug, "new")
         if prev == "new" or (state != prev and "stopped" in (state, prev)):
             space = {"space": spaces[slug]} if slug in spaces else {}
-            requested = {"requested": "yes"} if state == "stopped" and Effort(slug).dir.is_dir() and Effort(slug).settings.get("stopped") else {}
+            requested = {"requested": "yes"} if state == "stopped" and Effort(slug).settings.get("stopped") else {}
             lines.append(fmt(effort=slug, **space, coordinator=state, was=prev, **requested))
     return lines
 

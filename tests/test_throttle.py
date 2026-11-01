@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from coordinator import herdr, throttle
+from coordinator import bus, herdr, throttle
 
 VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                              64.
@@ -33,13 +33,11 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(throttle, "STATE", tmp_path / "throttle")
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
     monkeypatch.setattr(throttle, "HOOKS", tmp_path / "hooks")
-    monkeypatch.setattr(throttle, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(throttle, "ROOT", tmp_path)
     monkeypatch.setattr(throttle, "launch_agent", lambda: False)
     (tmp_path / "hooks").mkdir()
     (tmp_path / "hooks" / "s-ow.role").write_text("overwatch\n")
-    (tmp_path / "efforts" / "conv").mkdir(parents=True)
-    (tmp_path / "efforts" / "conv" / "roster.json").write_text(json.dumps({"conv-pages": {"pane_id": "w2:p3", "role": "dev"}}))
+    bus.write(["efforts", "conv"], {"settings": {"slug": "conv"}, "roster": {"conv-pages": {"pane_id": "w2:p3", "role": "dev"}}})
     outputs = {
         ("sysctl", "-n", "kern.memorystatus_vm_pressure_level"): "2\n",
         ("sysctl", "-n", "vm.loadavg"): "{ 3.50 2.00 1.00 }\n",

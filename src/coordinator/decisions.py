@@ -1,6 +1,6 @@
 import re
 
-from coordinator import agents, herdr
+from coordinator import agents, bus, herdr
 from coordinator.effort import Effort
 from coordinator.screen import plain
 
@@ -85,9 +85,7 @@ def pre_tool(effort: Effort, event: dict) -> dict | None:
         if pid:
             item = effort.pending[pid]
             if item.get("asked_in_chat") and (item.get("context") != q["question"] or item.get("choices") != labels):
-                pending = effort.pending
-                pending[pid] = {**item, "context": q["question"], "choices": labels}
-                effort.write_json("pending.json", pending)
+                bus.merge([*effort.key, "pending", pid], {"context": q["question"], "choices": labels})
         else:
             pid = effort.add_pending(about=" ".join(q.get("question", "").split())[:80], context=q.get("question", ""), choices=labels, thread=[], asked_in_chat=True)
         if not re.search(rf"\b{pid}\b", q.get("question", "")):

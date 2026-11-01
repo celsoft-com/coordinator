@@ -1,6 +1,6 @@
 import pytest
 
-from coordinator import cli, effort as effort_mod, heartbeat, install, limits, status, throttle
+from coordinator import bus, cli, effort as effort_mod, heartbeat, install, limits, status, throttle
 
 
 @pytest.fixture(autouse=True)
@@ -9,8 +9,6 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "MAINTENANCE", tmp_path / "maintenance")
     monkeypatch.setattr(effort_mod, "OVERWATCH", tmp_path / "overwatch")
     monkeypatch.setattr(effort_mod, "HARNESS", tmp_path / "harness")
-    # From a linked worktree, coord doing also searches the main checkout's tmp/, so no test may reach the real one.
-    monkeypatch.setattr(cli, "main_tmp", lambda: None)
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
     monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "heartbeats")
     monkeypatch.setattr(status, "STATUS", tmp_path / "status")
@@ -25,3 +23,10 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "launchctl", lambda *args: pytest.fail(f"a test ran launchctl {' '.join(args)} for real"))
     # The Hard Limit is live in throttle.toml, so a test that reaches a real exit fails instead of signalling a process.
     monkeypatch.setattr(limits, "exit_agent", lambda agent: pytest.fail(f"a test tried to exit {agent.get('name')} for real"))
+
+
+@pytest.fixture(autouse=True)
+def private_bus(tmp_path, monkeypatch):
+    # Every test gets its own empty bus; nothing may reach the live one in the main checkout.
+    monkeypatch.setattr(bus, "_bus", bus.Local(tmp_path / "bus" / "state.json", seed=False))
+    monkeypatch.setattr(bus, "SERVER", tmp_path / "bus" / "server.json")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, cli, effort as effort_mod, heartbeat, hook
+from coordinator import agents, bus, cli, effort as effort_mod, heartbeat, hook
 from coordinator.effort import Effort
 
 PAYLOAD = json.loads((Path(__file__).parent / "data" / "post-ask-user-question.json").read_text())
@@ -187,17 +187,17 @@ def run_role_hook(tmp_path, session, env_extra=None):
     (project / ".claude" / "hooks").mkdir(parents=True, exist_ok=True)
     shutil.copy(Path(__file__).parent.parent / ".claude" / "hooks" / "role", project / ".claude" / "hooks" / "role")
     subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+    if not (project / ".venv").exists():
+        (project / ".venv").symlink_to(Path(__file__).parent.parent / ".venv")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("COORD_", "HERDR_"))}
-    env |= {"CLAUDE_PROJECT_DIR": str(project), "CLAUDE_ENV_FILE": str(tmp_path / "env")} | (env_extra or {})
+    env |= {"CLAUDE_PROJECT_DIR": str(project), "CLAUDE_ENV_FILE": str(tmp_path / "env"), "COORD_BUS_DIR": str(bus.get().path.parent)} | (env_extra or {})
     out = subprocess.run([str(project / ".claude" / "hooks" / "role")], input=json.dumps({"session_id": session, "source": "resume"}),
                          capture_output=True, text=True, env=env, check=True).stdout
     return project, out
 
 
 def test_a_coordinator_restored_without_its_env_is_still_a_coordinator(tmp_path):
-    efforts = tmp_path / "project" / "tmp" / "efforts" / "conv"
-    efforts.mkdir(parents=True)
-    (efforts / "effort.json").write_text(json.dumps({"slug": "conv", "session_id": "s-coord"}, indent=2))
+    bus.write(["efforts", "conv"], {"settings": {"slug": "conv", "session_id": "s-coord"}})
     project, out = run_role_hook(tmp_path, "s-coord")
     hooks = project / "tmp" / "hooks"
     assert (hooks / "s-coord.role").read_text().strip() == "coordinator" and (hooks / "s-coord.effort").read_text().strip() == "conv"

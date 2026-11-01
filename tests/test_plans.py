@@ -210,9 +210,7 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
 def test_a_planner_restored_without_its_env_is_still_a_planner(tmp_path):
     from test_hook import run_role_hook
 
-    plan_dir = tmp_path / "project" / "tmp" / "plans" / "reaper"
-    plan_dir.mkdir(parents=True)
-    (plan_dir / "session.json").write_text(json.dumps({"session_id": "s-plan"}, indent=2))
+    plans.update_session("reaper", session_id="s-plan")
     project, out = run_role_hook(tmp_path, "s-plan")
     hooks = project / "tmp" / "hooks"
     assert (hooks / "s-plan.role").read_text().strip() == "planner" and (hooks / "s-plan.plan").read_text().strip() == "reaper"

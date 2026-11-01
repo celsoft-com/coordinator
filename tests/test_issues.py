@@ -4,15 +4,9 @@ import subprocess
 
 import pytest
 
-from coordinator import cli, issues, web
+from coordinator import bus, cli, issues, web
 
 from test_web import pair, request, site  # noqa: F401
-
-
-@pytest.fixture(autouse=True)
-def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(issues, "ISSUES", tmp_path / "issues")
-    return tmp_path / "issues"
 
 
 def run(capsys, *argv):
@@ -23,7 +17,7 @@ def run(capsys, *argv):
     return json.loads(capsys.readouterr().out)
 
 
-def test_log_list_close_outlive_efforts(store, tmp_path, monkeypatch, capsys):
+def test_log_list_close_outlive_efforts(tmp_path, monkeypatch, capsys):
     from coordinator import effort as effort_mod
     from coordinator.effort import Effort
 
@@ -39,7 +33,7 @@ def test_log_list_close_outlive_efforts(store, tmp_path, monkeypatch, capsys):
                 "--details", "Five screens exceed the lookup budget on PR 142 but not on PR 139.")
     assert (first["id"], first["repo"], first["effort"], first["agent"], first["branch"], first["pr"]) == ("platform-1", "platform", "conv", "conv-platform", "preview-budget", "142")
     second = run(capsys, "--effort", "conv", "issue", "log", "--repo", "/r/cc/platform", "--title", "Rate limit never answers 429", "--details", "Hammered login 500 times, never limited.")
-    assert second["id"] == "platform-2" and "agent" not in second and (store / "platform.jsonl").exists()
+    assert second["id"] == "platform-2" and "agent" not in second and len(bus.read(["issues", "platform"])) == 2
     with pytest.raises(SystemExit, match="pass --repo"):
         run(capsys, "--effort", "conv", "issue", "log", "--title", "t", "--details", "d")
 

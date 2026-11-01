@@ -10,8 +10,8 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from coordinator import herdr, limits
-from coordinator.effort import EFFORTS, ROOT, now
+from coordinator import bus, herdr, limits
+from coordinator.effort import ROOT, now
 
 STATE = ROOT / "tmp" / "throttle"
 HISTORY = STATE / "history"
@@ -115,15 +115,13 @@ def roles() -> dict[str, dict]:
             if (extra := path.with_suffix(suffix)).exists():
                 found[key] = extra.read_text().strip()
         by_session[path.stem] = found
-    for roster in EFFORTS.glob("*/roster.json") if EFFORTS.is_dir() else []:
-        for name, member in json.loads(roster.read_text()).items():
+    state = bus.snapshot()
+    rosters = [(slug, e.get("roster", {})) for slug, e in state.get("efforts", {}).items()]
+    rosters.append(("overwatch", state.get("overwatch", {}).get("roster", {})))
+    for slug, roster in rosters:
+        for name, member in roster.items():
             if member.get("pane_id"):
-                by_pane[member["pane_id"]] = {"name": name, "effort": roster.parent.name, "role": member.get("role") or "dev"}
-    overwatch = ROOT / "tmp" / "overwatch" / "roster.json"
-    if overwatch.exists():
-        for name, member in json.loads(overwatch.read_text()).items():
-            if member.get("pane_id"):
-                by_pane[member["pane_id"]] = {"name": name, "effort": "overwatch", "role": member.get("role") or "dev"}
+                by_pane[member["pane_id"]] = {"name": name, "effort": slug, "role": member.get("role") or "dev"}
     return {"pane": by_pane, "session": by_session}
 
 

@@ -145,7 +145,7 @@ def test_recall_reinjects_orders_task_and_handoff(dirs, tmp_path, monkeypatch, c
     handoff.write_text("Task: previews\nDecisions made: previews live under /draft (AGENTS.md)")
     effort.enlist("conv-pages", focus="draft previews", handoff=str(handoff))
     (effort.dir / "orders.md").write_text("Goal: ship draft previews.")
-    monkeypatch.setattr(recall.sys, "argv", ["recall", "conv", str(effort.dir), "conv-pages"])
+    monkeypatch.setattr(recall.sys, "argv", ["recall", "conv", "conv-pages"])
     recall.main()
     out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert out["hookEventName"] == "SessionStart"

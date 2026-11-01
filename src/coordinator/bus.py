@@ -1,0 +1,364 @@
+"""The bus: the one authority on system state.
+
+Every piece of state lives in one JSON document. Ops run under a lock and every change is saved before the op returns.
+The web server holds the lock for its whole life and serves the ops to every other process on 127.0.0.1:PORT; with no
+server running, a process takes the lock for each op itself, so there is only ever one writer.
+"""
+import copy
+import fcntl
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main_checkout(root: Path) -> Path:
+    # Code run from a linked worktree still uses the one bus, which lives in the main checkout's tmp/.
+    dotgit = root / ".git"
+    if dotgit.is_file():
+        gitdir = Path(dotgit.read_text().split("gitdir:", 1)[1].strip())
+        return (root / gitdir).resolve().parents[2]
+    return root
+
+
+MAIN = main_checkout(ROOT)
+# COORD_BUS_DIR lets a test run a hook script in its own process against a bus of its own.
+DIR = Path(os.environ.get("COORD_BUS_DIR") or MAIN / "tmp" / "bus")
+STATE = DIR / "state.json"
+SERVER = DIR / "server.json"
+PORT = 8788
+LOCK_WAIT = 10
+
+
+class Refused(SystemExit):
+    """An op that cannot be done; its message goes back to the caller as the reason."""
+
+
+OPS: dict[str, tuple] = {}
+
+
+def op(name: str, writes: bool = True):
+    def register(fn):
+        OPS[name] = (fn, writes)
+        return fn
+    return register
+
+
+def node(state: dict, path: list[str], create: bool = False):
+    here = state
+    for key in path:
+        if not isinstance(here, dict):
+            raise Refused(f"bus path {'/'.join(path)} runs through a value")
+        if key not in here:
+            if not create:
+                return None
+            here[key] = {}
+        here = here[key]
+    return here
+
+
+def parent(state: dict, path: list[str], create: bool = True) -> tuple[dict | None, str]:
+    if not path:
+        raise Refused("a bus path needs at least one key")
+    holder = node(state, path[:-1], create)
+    if holder is not None and not isinstance(holder, dict):
+        raise Refused(f"bus path {'/'.join(path)} runs through a value")
+    return holder, path[-1]
+
+
+@op("read", writes=False)
+def _read(state, caller, path, default=None):
+    found = node(state, path)
+    return default if found is None else found
+
+
+@op("write")
+def _write(state, caller, path, value):
+    holder, key = parent(state, path)
+    holder[key] = value
+    return value
+
+
+@op("ensure")
+def _ensure(state, caller, path, value):
+    holder, key = parent(state, path)
+    if key in holder:
+        return {"created": False}
+    holder[key] = value
+    return {"created": True}
+
+
+@op("merge")
+def _merge(state, caller, path, changes, exists=False):
+    holder, key = parent(state, path, create=not exists)
+    if exists and (holder is None or key not in holder):
+        raise Refused(f"nothing at {'/'.join(path)} to update")
+    holder.setdefault(key, {}).update(changes)
+    return holder[key]
+
+
+@op("append")
+def _append(state, caller, path, entry, exists=False):
+    holder, key = parent(state, path, create=not exists)
+    if exists and holder is None:
+        raise Refused(f"nothing at {'/'.join(path[:-1])}")
+    holder.setdefault(key, []).append(entry)
+    return entry
+
+
+@op("tail", writes=False)
+def _tail(state, caller, path, limit):
+    found = node(state, path) or []
+    return found[-limit:] if limit else []
+
+
+@op("remove")
+def _remove(state, caller, path, key):
+    found = node(state, path)
+    return found.pop(key, None) if isinstance(found, dict) else None
+
+
+@op("keys", writes=False)
+def _keys(state, caller, path):
+    found = node(state, path)
+    return sorted(found) if isinstance(found, dict) else []
+
+
+@op("counter")
+def _counter(state, caller, path):
+    holder, key = parent(state, path)
+    holder[key] = holder.get(key, 0) + 1
+    return holder[key]
+
+
+@op("owner", writes=False)
+def _owner(state, caller, session):
+    # Which Coordinator or Planner a Session belongs to, for a pane Herdr restored without its env.
+    for slug, effort in state.get("efforts", {}).items():
+        if effort.get("settings", {}).get("session_id") == session:
+            return {"effort": slug}
+    for slug, plan in state.get("plans", {}).items():
+        if plan.get("session", {}).get("session_id") == session:
+            return {"plan": slug}
+    return {}
+
+
+def plain(value):
+    # Every result crosses a process boundary as JSON on a server, so local results are made the same shape.
+    return json.loads(json.dumps(value))
+
+
+class Local:
+    """Runs ops on the state file under its lock: the server's own bus, and every process's when no server is up."""
+
+    def __init__(self, path: Path = STATE, seed: bool = True):
+        self.path = path
+        self.lock_path = path.with_name("lock")
+        self.seed = seed
+        self.state: dict | None = None
+        self.mtime: int | None = None
+        self.mutex = threading.RLock()
+        self.held = None
+
+    def hold(self, wait: float = LOCK_WAIT) -> None:
+        self.held = self._acquire(wait)
+        if self.held is None:
+            raise Refused(f"another process holds the bus at {self.path}")
+
+    def _acquire(self, wait: float):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        f = self.lock_path.open("w")
+        deadline = time.time() + wait
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except BlockingIOError:
+                if time.time() >= deadline:
+                    f.close()
+                    return None
+                time.sleep(0.02)
+
+    @contextmanager
+    def _locked(self):
+        if self.held:
+            yield
+            return
+        f = self._acquire(LOCK_WAIT)
+        if f is None:
+            raise Refused("the bus is busy: its lock was not free within 10 seconds")
+        try:
+            yield
+        finally:
+            f.close()
+
+    def _load(self) -> None:
+        if self.held and self.state is not None:
+            return
+        try:
+            mtime = self.path.stat().st_mtime_ns
+        except FileNotFoundError:
+            self.state = {"version": 1}
+            if self.seed:
+                from coordinator import legacy
+                legacy.load(self.state)
+            self._save()
+            return
+        if mtime != self.mtime or self.state is None:
+            self.state = json.loads(self.path.read_text())
+            self.mtime = mtime
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        draft = self.path.with_name(f".{self.path.name}.{os.getpid()}")
+        with draft.open("w") as f:
+            json.dump(self.state, f, ensure_ascii=False, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        draft.replace(self.path)
+        self.mtime = self.path.stat().st_mtime_ns
+
+    def call(self, name: str, caller: dict | None = None, **args):
+        if name not in OPS:
+            raise Refused(f"the bus has no op {name}")
+        fn, writes = OPS[name]
+        with self.mutex, self._locked():
+            self._load()
+            try:
+                result = plain(fn(self.state, caller, **args))
+            except BaseException:
+                # The file holds the last good state; a failed op must not leave a half change in memory.
+                self.state = self.mtime = None
+                raise
+            if writes:
+                self._save()
+            return result
+
+
+class Remote:
+    """Sends ops to the server that holds the bus."""
+
+    def __init__(self, port: int, token: str | None = None, session: str | None = None):
+        self.url = f"http://127.0.0.1:{port}/bus"
+        self.token, self.session = token, session
+
+    def call(self, name: str, caller: dict | None = None, **args):
+        headers = {"Content-Type": "application/json"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        if self.session:
+            headers["X-Coord-Session"] = self.session
+        body = json.dumps({"op": name, "args": args}).encode()
+        request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                reply = json.loads(response.read())
+        except urllib.error.HTTPError as e:
+            reply = json.loads(e.read() or b"{}")
+        if "error" in reply:
+            raise Refused(reply["error"])
+        return reply["result"]
+
+
+_bus: Local | None = None
+_local: Local | None = None
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def running() -> dict | None:
+    try:
+        info = json.loads(SERVER.read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+    return info if alive(info.get("pid", 0)) else None
+
+
+def get(session: str | None = None):
+    """The bus for this process: its own when it is the server (or a test), else the server's, else the file under its lock."""
+    if _bus is not None:
+        return _bus
+    server = running()
+    if server:
+        return Remote(server["port"], os.environ.get("COORD_AGENT_TOKEN"), session)
+    global _local
+    _local = _local or Local()
+    return _local
+
+
+def call(name: str, **args):
+    return get().call(name, **args)
+
+
+def read(path: list[str], default=None):
+    return call("read", path=path, default=default)
+
+
+def write(path: list[str], value) -> None:
+    call("write", path=path, value=value)
+
+
+def merge(path: list[str], changes: dict, exists: bool = False) -> dict:
+    return call("merge", path=path, changes=changes, exists=exists)
+
+
+def append(path: list[str], entry, exists: bool = False) -> None:
+    call("append", path=path, entry=entry, exists=exists)
+
+
+def tail(path: list[str], limit: int) -> list:
+    return call("tail", path=path, limit=limit)
+
+
+def remove(path: list[str], key: str):
+    return call("remove", path=path, key=key)
+
+
+def keys(path: list[str]) -> list[str]:
+    return call("keys", path=path)
+
+
+def ensure(path: list[str], value) -> bool:
+    return call("ensure", path=path, value=value)["created"]
+
+
+def counter(path: list[str]) -> int:
+    return call("counter", path=path)
+
+
+def become_server() -> Local:
+    """Called once by the web server: it holds the bus from here on, keeping state in memory."""
+    global _bus
+    holder = Local()
+    holder.hold()
+    holder.call("read", path=[])
+    _bus = holder
+    return holder
+
+
+def publish(port: int) -> None:
+    SERVER.parent.mkdir(parents=True, exist_ok=True)
+    SERVER.write_text(json.dumps({"pid": os.getpid(), "port": port}) + "\n")
+
+
+def snapshot() -> dict:
+    return copy.deepcopy(read([], {}))
+
+
+if __name__ == "__main__":
+    print(json.dumps(call(sys.argv[1], **json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}")), separators=(", ", ": ")))

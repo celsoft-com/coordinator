@@ -15,12 +15,11 @@ FIELDS = ("id", "rating", "title", "example", "files", "refactor")
 
 
 def state(effort: Effort) -> dict:
-    path = effort.dir / "quality.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+    return effort.get("quality", {})
 
 
 def save(effort: Effort, data: dict) -> None:
-    effort.write_json("quality.json", data)
+    effort.put("quality", data)
 
 
 def merged(effort: Effort, repo: str, cwd: str) -> dict:

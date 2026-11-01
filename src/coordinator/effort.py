@@ -2,23 +2,23 @@ import json
 import os
 import re
 import shutil
-import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from coordinator import bus
+
 ROOT = Path(__file__).resolve().parents[2]
-EFFORTS = ROOT / "tmp" / "efforts"
+# Effort state lives in the bus; these folders keep only an Effort's files (Orders, Policy, Lessons, Handoff Notes), in the main checkout.
+EFFORTS = bus.MAIN / "tmp" / "efforts"
 # A Maintenance Effort is system work the Maintainer builds, one per system Plan; it keeps the same state as an Effort.
-MAINTENANCE = ROOT / "tmp" / "maintenance"
+MAINTENANCE = bus.MAIN / "tmp" / "maintenance"
 MAINTENANCE_PREFIX = "maintenance:"
-OVERWATCH = ROOT / "tmp" / "overwatch"
+OVERWATCH = bus.MAIN / "tmp" / "overwatch"
 # The one Harness page: every Harness Agent task the Overwatcher starts keeps its state here. Its token never collides with an Effort slug.
-HARNESS = ROOT / "tmp" / "harness"
+HARNESS = bus.MAIN / "tmp" / "harness"
 HARNESS_TOKEN = "harness:"
 ARCHETYPES = ROOT / "archetypes"
-CARRIED = ["orders.md", "policy.md", "precedents.jsonl"]
-
 DEFAULTS = {"gate_model": "typesafe/jev-router", "threshold": 0.85}
 REPORT_STATES = ("working", "blocked", "done", "abandoned")
 FINAL_STATES = ("done", "abandoned")
@@ -43,54 +43,57 @@ def headline(item: dict) -> str:
     return f"{who}: {about}" if who and about else who or about
 
 
+def fresh(settings: dict, **extra) -> dict:
+    return {"settings": settings, "roster": {}, "pending": {}, "ids": 0, **extra}
+
+
 class Effort:
-    def __init__(self, slug: str, dir: Path | None = None):
+    def __init__(self, slug: str, dir: Path | None = None, key: list[str] | None = None):
         self.slug = slug
         self.dir = dir or EFFORTS / slug
+        # Where this Effort's state sits in the bus.
+        self.key = key or ["efforts", slug]
+
+    @property
+    def token(self) -> str:
+        # What Effort.current takes back: the slug, or the prefixed form for a Maintenance Effort or the Harness page.
+        return {"maintenance": MAINTENANCE_PREFIX + self.slug, "harness": HARNESS_TOKEN, "overwatch": ""}.get(self.key[0], self.slug)
+
+    def _ensure(self, settings: dict) -> bool:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        # Every /state request reaches here, often at once, so creating the state is one op that only the first caller wins.
+        return bus.ensure(self.key, fresh(settings))
 
     @classmethod
     def overwatch(cls) -> "Effort":
-        effort = cls("overwatch", OVERWATCH)
-        if not effort.dir.is_dir():
-            effort.dir.mkdir(parents=True)
-            effort.write_json("roster.json", {})
-            effort.write_json("effort.json", {"slug": "overwatch", "created": now(), **DEFAULTS})
+        effort = cls("overwatch", OVERWATCH, ["overwatch"])
+        effort._ensure({"slug": "overwatch", "created": now(), **DEFAULTS})
         return effort
 
     @classmethod
     def harness(cls) -> "Effort":
-        effort = cls("harness", HARNESS)
-        if not effort.dir.is_dir():
-            # Every /state request reaches here, often at once: the page is built aside and renamed into place in one step,
-            # so a concurrent caller sees either the whole page or none, and the loser of the race just uses the winner's.
-            effort.dir.parent.mkdir(parents=True, exist_ok=True)
-            draft = cls("harness", Path(tempfile.mkdtemp(prefix=".harness-", dir=effort.dir.parent)))
-            draft.write_json("roster.json", {})
-            draft.write_json("effort.json", {"slug": "harness", "kind": "harness", "created": now(), **DEFAULTS})
-            draft.log("created", kind="harness")
-            try:
-                draft.dir.rename(effort.dir)
-            except OSError:
-                shutil.rmtree(draft.dir, ignore_errors=True)
-                if not effort.dir.is_dir():
-                    raise
+        effort = cls("harness", HARNESS, ["harness"])
+        if effort._ensure({"slug": "harness", "kind": "harness", "created": now(), **DEFAULTS}):
+            effort.log("created", kind="harness")
         return effort
 
     @classmethod
     def maintenance(cls, slug: str) -> "Effort":
-        effort = cls(slug, MAINTENANCE / slug)
-        if not effort.dir.is_dir():
+        effort = cls(slug, MAINTENANCE / slug, ["maintenance", slug])
+        if not effort.exists:
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
                 raise SystemExit(f"Maintenance Effort {slug!r} must be lowercase letters, digits, and dashes")
-            effort.dir.mkdir(parents=True)
-            effort.write_json("roster.json", {})
-            effort.write_json("effort.json", {"slug": slug, "kind": "maintenance", "created": now(), **DEFAULTS})
-            effort.log("created", kind="maintenance")
+            if effort._ensure({"slug": slug, "kind": "maintenance", "created": now(), **DEFAULTS}):
+                effort.log("created", kind="maintenance")
         return effort
 
     @staticmethod
     def maintenance_all() -> list[str]:
-        return sorted(p.name for p in MAINTENANCE.iterdir() if p.is_dir()) if MAINTENANCE.is_dir() else []
+        return bus.keys(["maintenance"])
+
+    @property
+    def exists(self) -> bool:
+        return bus.read([*self.key, "settings"]) is not None
 
     @property
     def is_maintenance(self) -> bool:
@@ -106,27 +109,31 @@ class Effort:
         if slug.startswith(MAINTENANCE_PREFIX):
             return cls.maintenance(slug[len(MAINTENANCE_PREFIX):])
         effort = cls(slug)
-        if not effort.dir.is_dir():
-            raise SystemExit(f"no Effort named {slug} in {EFFORTS}")
+        if not effort.exists:
+            raise SystemExit(f"no Effort named {slug}")
         return effort
 
     @classmethod
     def create(cls, slug: str, archetype: str) -> "Effort":
         effort = cls(slug)
-        if effort.dir.exists():
+        if effort.exists:
             raise SystemExit(f"Effort {slug} already exists")
         source = ARCHETYPES / archetype
         if not source.is_dir():
             raise SystemExit(f"no Archetype named {archetype} in {ARCHETYPES}")
-        effort.dir.mkdir(parents=True)
-        for name in CARRIED:
+        effort.dir.mkdir(parents=True, exist_ok=True)
+        for name in ("orders.md", "policy.md"):
             if (source / name).exists():
                 shutil.copy(source / name, effort.dir / name)
         lineup = source / "lineup.json"
-        effort.write_json("lineup.json", json.loads(lineup.read_text()) if lineup.exists() else [])
-        effort.write_json("roster.json", {})
+        precedents = source / "precedents.jsonl"
+        if not bus.ensure(effort.key, fresh(
+            {"slug": slug, "archetype": archetype, "created": now(), **DEFAULTS},
+            lineup=json.loads(lineup.read_text()) if lineup.exists() else [],
+            precedents=[json.loads(line) for line in precedents.read_text().splitlines() if line.strip()] if precedents.exists() else [],
+        )):
+            raise SystemExit(f"Effort {slug} already exists")
         effort.lessons_file()
-        effort.write_json("effort.json", {"slug": slug, "archetype": archetype, "created": now(), **DEFAULTS})
         effort.log("created", archetype=archetype)
         return effort
 
@@ -138,52 +145,46 @@ class Effort:
 
     @staticmethod
     def all() -> list[str]:
-        return sorted(p.name for p in EFFORTS.iterdir() if p.is_dir()) if EFFORTS.is_dir() else []
+        return bus.keys(["efforts"])
 
-    def read_json(self, name: str):
-        return json.loads((self.dir / name).read_text())
+    def get(self, name: str, default=None):
+        return bus.read([*self.key, name], default)
 
-    def write_json(self, name: str, data) -> None:
-        (self.dir / name).write_text(json.dumps(data, indent=2) + "\n")
+    def put(self, name: str, value) -> None:
+        bus.write([*self.key, name], value)
 
     @property
     def settings(self) -> dict:
-        return self.read_json("effort.json")
+        return self.get("settings", {})
 
     def update_settings(self, **changes) -> None:
-        self.write_json("effort.json", {**self.settings, **changes})
+        bus.merge([*self.key, "settings"], changes)
 
     @property
     def roster(self) -> dict[str, dict]:
-        return self.read_json("roster.json")
+        return self.get("roster", {})
 
     def enlist(self, name: str, **entry) -> None:
-        roster = self.roster
-        roster[name] = {**roster.get(name, {}), **entry, "joined": now()}
-        self.write_json("roster.json", roster)
+        bus.merge([*self.key, "roster", name], {**entry, "joined": now()})
         self.log("enlisted", agent=name, **entry)
 
     def update_member(self, name: str, **changes) -> None:
-        roster = self.roster
-        roster[name].update(changes)
-        self.write_json("roster.json", roster)
+        try:
+            bus.merge([*self.key, "roster", name], changes, exists=True)
+        except bus.Refused:
+            raise KeyError(name) from None
 
     def discharge(self, name: str) -> None:
-        roster = self.roster
-        entry = roster.pop(name, None)
+        entry = bus.remove([*self.key, "roster"], name)
         if entry is None:
             return
-        self.write_json("roster.json", roster)
         self.log("discharged", agent=name, pane_id=entry.get("pane_id"))
 
     def log(self, event: str, **data) -> None:
-        with (self.dir / "journal.jsonl").open("a") as f:
-            f.write(json.dumps({"at": now(), "event": event, **data}) + "\n")
+        bus.append([*self.key, "journal"], {"at": now(), "event": event, **data})
 
     def journal(self, limit: int) -> list[dict]:
-        path = self.dir / "journal.jsonl"
-        lines = path.read_text().splitlines() if path.exists() else []
-        return [json.loads(line) for line in lines[-limit:]]
+        return bus.tail([*self.key, "journal"], limit)
 
     def progress(self) -> dict:
         report = (self.reports(1) or [{}])[0]
@@ -196,58 +197,44 @@ class Effort:
         return {"state": state or "no report", "active": active, **({"hold": hold["reason"]} if hold else {}), **({"stalled_hours": int(hours)} if stalled else {})}
 
     def precedents(self) -> list[dict]:
-        path = self.dir / "precedents.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return self.get("precedents", [])
 
     def add_precedent(self, category: str, request: str, draft: str, answer: str, agreed: bool) -> None:
         entry = {"at": now(), "category": category, "request": request, "draft": draft, "answer": answer, "agreed": agreed}
-        with (self.dir / "precedents.jsonl").open("a") as f:
-            f.write(json.dumps(entry) + "\n")
+        bus.append([*self.key, "precedents"], entry)
         self.log("precedent", category=category, agreed=agreed)
 
     @property
     def pending(self) -> dict[str, dict]:
-        path = self.dir / "pending.json"
-        return json.loads(path.read_text()) if path.exists() else {}
+        return self.get("pending", {})
 
     def add_pending(self, **item) -> str:
-        pending = self.pending
         # Ids never repeat within an effort, since chat questions name their decision by id.
-        used = [*pending, *(r["id"] for r in self.resolved(10**6))]
-        pid = f"q{max((int(k[1:]) for k in used), default=0) + 1}"
-        pending[pid] = {"at": now(), **item}
-        self.write_json("pending.json", pending)
+        pid = f"q{bus.counter([*self.key, 'ids'])}"
+        bus.write([*self.key, "pending", pid], {"at": now(), **item})
         self.log("escalated", id=pid, **item)
         return pid
 
     def add_to_thread(self, pid: str, sender: str, text: str) -> dict:
-        pending = self.pending
-        if pid not in pending:
-            raise SystemExit(f"no pending question {pid}")
-        pending[pid].setdefault("thread", []).append({"at": now(), "from": sender, "text": text})
-        self.write_json("pending.json", pending)
+        try:
+            bus.append([*self.key, "pending", pid, "thread"], {"at": now(), "from": sender, "text": text}, exists=True)
+        except bus.Refused:
+            raise SystemExit(f"no pending question {pid}") from None
         self.log("thread", id=pid, sender=sender, text=text)
-        return pending[pid]
+        return self.pending[pid]
 
     def pop_pending(self, pid: str, outcome: str | None = None) -> dict:
-        pending = self.pending
-        if pid not in pending:
+        item = bus.remove([*self.key, "pending"], pid)
+        if item is None:
             raise SystemExit(f"no pending question {pid}")
-        item = pending.pop(pid)
-        self.write_json("pending.json", pending)
-        with (self.dir / "resolved.jsonl").open("a") as f:
-            f.write(json.dumps({"id": pid, **item, "resolved": now(), "outcome": outcome}) + "\n")
+        bus.append([*self.key, "resolved"], {"id": pid, **item, "resolved": now(), "outcome": outcome})
         return item
 
     def resolved(self, limit: int) -> list[dict]:
-        path = self.dir / "resolved.jsonl"
-        lines = path.read_text().splitlines() if path.exists() else []
-        return [json.loads(line) for line in lines[-limit:]]
+        return bus.tail([*self.key, "resolved"], limit)
 
     def reports(self, limit: int) -> list[dict]:
-        path = self.dir / "reports.jsonl"
-        lines = path.read_text().splitlines() if path.exists() else []
-        return [json.loads(line) for line in lines[-limit:]]
+        return bus.tail([*self.key, "reports"], limit)
 
     def report(self, state: str, summary: str, results: list[dict], drop: list[str], short: str | None = None) -> dict:
         if state not in REPORT_STATES:
@@ -260,8 +247,7 @@ class Effort:
         new = {r["label"] for r in results}
         kept = [r for r in (last[0]["results"] if last else []) if r["label"] not in new and r["label"] not in drop]
         entry = {"at": now(), "state": state, "summary": summary, "results": kept + results, **({"short": short} if short else {})}
-        with (self.dir / "reports.jsonl").open("a") as f:
-            f.write(json.dumps(entry) + "\n")
+        bus.append([*self.key, "reports"], entry)
         self.log("report", state=state)
         return entry
 
@@ -275,9 +261,10 @@ class Effort:
     def save_archetype(self, name: str) -> Path:
         target = ARCHETYPES / name
         target.mkdir(parents=True, exist_ok=True)
-        for file in CARRIED:
+        for file in ("orders.md", "policy.md"):
             if (self.dir / file).exists():
                 shutil.copy(self.dir / file, target / file)
+        (target / "precedents.jsonl").write_text("".join(json.dumps(p) + "\n" for p in self.precedents()))
         keep = ("repo", "mode", "role", "kind", "brief")
         lineup = [{"name": n, **{k: v for k, v in e.items() if k in keep}} for n, e in self.roster.items()]
         (target / "lineup.json").write_text(json.dumps(lineup, indent=2) + "\n")
