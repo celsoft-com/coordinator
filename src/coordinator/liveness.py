@@ -13,7 +13,7 @@ from coordinator.bus import op
 # Seconds of silence allowed per role while the agent should be working: a few minutes, since every tool call and
 # transcript change is a sign of life (f4 came 34 minutes after its agent stopped, when the limit was 20).
 DEFAULT_LIMIT = 300
-LIMITS = {"overwatch": 900, "coordinator": 900, "planner": 900, "maintainer": 600}
+LIMITS = {"overwatch": 900, "coordinator": 900, "planner": 900, "architect": 900, "maintainer": 600}
 # Herdr states in which silence is expected: the agent is waiting at its prompt, on a Dialog, or between turns.
 QUIET = ("idle", "done", "blocked")
 

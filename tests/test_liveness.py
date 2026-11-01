@@ -40,3 +40,14 @@ def test_any_bus_call_from_the_agent_is_a_sign_of_life(monkeypatch):
 def test_silence_while_herdr_shows_it_waiting_is_expected():
     team(status="idle")
     assert liveness.step(time.time() + 10 * liveness.DEFAULT_LIMIT) == []
+
+
+def test_the_architect_gets_the_long_limit_of_a_session_sean_talks_to():
+    # f8 and f10: the Architect fell to the five-minute default during long design turns.
+    register(("architect", "architect", "architect:", "overwatch", "w9:p1"))
+    bus.write(["herdr"], {"at": time.time(), "agents": [{"pane_id": "w9:p1", "agent_status": "working"}]})
+    now = time.time()
+    assert liveness.LIMITS["architect"] == liveness.LIMITS["planner"]
+    assert liveness.step(now + liveness.DEFAULT_LIMIT + 5) == []
+    assert liveness.step(now + liveness.LIMITS["architect"] + 5) == ["architect"]
+
