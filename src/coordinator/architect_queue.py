@@ -13,7 +13,7 @@ meeting with Sean, so the queue waits for it to end. Sean asks for a meeting fro
 running review is put back to wait, and the queue takes nothing while the meeting starts. Messages belong to their item, so
 they wait with it, unseen and unwoken, until it runs.
 """
-from coordinator.bus import Refused, op
+from coordinator.bus import Refused, node, op
 from coordinator.lifecycle import holding
 
 AGENT = "architect"
@@ -304,6 +304,42 @@ def _requeue(state, caller, why):
     if item := running(state):
         put_back(state, item, why)
     return {"requeued": item["id"] if item else None}
+
+
+@op("architect.queue_drop")
+def _drop(state, caller, id, why):
+    """The Overwatcher removes an item waiting or filed, never a running one (DESIGN.md gap 15): its messages are marked read
+    as dropped, so no Architect ever sees them, any reply their sender waits for is closed, the sender is told, and the
+    Architect page's Journal logs it."""
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only the Overwatcher drops Architect Queue work")
+    if id == "debt":
+        raise Refused("diagram debt is not stored in the queue; clear it with diagram_clear")
+    item = next((i for i in items(state) if i["id"] == id), None)
+    if not item:
+        raise Refused(f"no Architect Queue item {id}")
+    if item["state"] not in ("waiting", "filed"):
+        raise Refused(f"only waiting or filed work is dropped; {id} is {item['state']}")
+    queued(state)["items"].remove(item)
+    at, note = stamp(), f"dropped from the Architect Queue: {why}"
+    gone = [m for m in state.get("inbox", {}).get(AGENT, []) if m.get("review") == id]
+    for m in gone:
+        m.update(read=m.get("read") or at, dropped=note)
+        if e := state.get("expected", {}).get(str(m["id"])):
+            e.update(open=False, dropped=note)
+    page = node(state, ["architect"], create=True)
+    page.setdefault("journal", []).append({"at": at, "event": "queue-dropped", "id": id, "item": describe(item), "why": why,
+                                           "by": (caller or {}).get("id") or "system", "messages": len(gone)})
+    senders = {m["from"] for m in gone} - {"system", "sean"}
+    from coordinator import routing
+    for sender in sorted(s for s in senders if s in state.get("agents", {})):
+        try:
+            routing.post(state, None, sender, f"The Overwatcher dropped your work for the Architect ({describe(item)}, {id}) from its queue, "
+                                              f"so no Architect will read it: {why}")
+        except Refused:
+            # A sender paused or stopped is not routed to; the drop stands and the Journal keeps it.
+            pass
+    return {"dropped": id, "item": describe(item), "messages": len(gone), "told": sorted(senders)}
 
 
 @op("architect.started")

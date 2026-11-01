@@ -166,6 +166,54 @@ def test_architect_ask_is_an_mcp_tool():
     assert "architect.ask" in busserver.TOOLS and busserver.TOOLS["architect.ask"][1]["required"] == ["text"]
 
 
+def test_the_overwatcher_drops_waiting_or_filed_work_and_the_architect_never_sees_it(started):
+    team()
+    architect_runs()
+    architect_left()
+    bus.call("architect.ask", text="still relevant?", expect=600, auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
+    bus.call("send", to=ARCHITECT_AGENT, text="receipt", auth=overwatcher())
+    q = bus.call("architect.queue")
+    asked, filed = q["waiting"][0]["id"], q["filed"][0]["id"]
+    with pytest.raises(bus.Refused, match="only the Overwatcher"):
+        bus.call("architect.queue_drop", id=asked, why="x", auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
+    done = bus.call("architect.queue_drop", id=asked, why="answered in a meeting", auth=overwatcher())
+    assert done == {"dropped": asked, "item": "Messages from maintainer", "messages": 1, "told": ["maintainer"]}
+    bus.call("architect.queue_drop", id=filed, why="only a receipt", auth=overwatcher())
+    q = bus.call("architect.queue")
+    assert q["waiting"] == [] and q["filed"] == []
+    assert architect_queue.step() is None and started == []
+    # Its messages are never read by an Architect or woken for, and the asker no longer waits for a reply.
+    assert bus.call("inbox", id=ARCHITECT_AGENT) == []
+    assert ARCHITECT_AGENT not in [d["agent"] for d in bus.call("wake.plan", now=0)["due"]]
+    assert all(not e["open"] for e in bus.read(["expected"]).values())
+    told = [m for m in bus.read(["inbox", "maintainer"]) if "dropped your work" in m["text"]]
+    assert len(told) == 1 and "answered in a meeting" in told[0]["text"]
+    journal = [e for e in bus.read(["architect", "journal"]) if e["event"] == "queue-dropped"]
+    assert [(e["id"], e["by"], e["why"]) for e in journal] == [(asked, "overwatch", "answered in a meeting"), (filed, "overwatch", "only a receipt")]
+    from coordinator import activity
+    assert activity.LINES["queue-dropped"](journal[0]) == f"overwatch dropped Messages from maintainer ({asked}) from the Architect Queue: answered in a meeting"
+
+
+def test_a_running_item_debt_or_unknown_id_is_never_dropped(started):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    item = architect_queue.step()
+    with pytest.raises(bus.Refused, match="running"):
+        bus.call("architect.queue_drop", id=item["id"], why="x", auth=overwatcher())
+    with pytest.raises(bus.Refused, match="diagram_clear"):
+        bus.call("architect.queue_drop", id="debt", why="x", auth=overwatcher())
+    with pytest.raises(bus.Refused, match="no Architect Queue item w99"):
+        bus.call("architect.queue_drop", id="w99", why="x", auth=overwatcher())
+    assert bus.call("architect.queue")["running"]["id"] == item["id"]
+
+
+def test_architect_queue_drop_is_an_mcp_tool():
+    from coordinator import busserver
+    assert busserver.TOOLS["architect.queue_drop"][1]["required"] == ["id", "why"]
+
+
 def test_a_landing_notice_reaches_only_a_running_review():
     team()
     architect_runs()

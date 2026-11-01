@@ -40,6 +40,11 @@ TOOLS = {
     "instruct": ("Overwatcher only: give an agent an instruction it can trust as yours (or as Sean's words you pass on). The bus marks it "
                  "type instruction, verified, from you; it reaches any agent.",
                  {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}}, "required": ["to", "text"], "additionalProperties": False}),
+    "architect.queue_drop": ("Overwatcher only: remove an item waiting or filed on the Architect Queue (its id, w<N>, from the Architect page), "
+                             "never a running one, saying why. Its messages are never read by an Architect, any reply their sender waits for "
+                             "is closed, the sender is told, and the Architect page's Journal logs it.",
+                             {"type": "object", "properties": {"id": {"type": "string"}, "why": {"type": "string"}}, "required": ["id", "why"],
+                              "additionalProperties": False}),
     "diagram.debt": ("Architect: every landed bus change DESIGN.md's diagram does not show yet, oldest first, each with its commits and bus files.", NO_ARGS),
     "diagram.clear": ("Architect: clear diagram debt once DESIGN.md shows a landed bus change as built (architect save clears all of it), or "
                       "confirm a landing needs no diagram change; give its id, or none for every open one, and a note saying why.",

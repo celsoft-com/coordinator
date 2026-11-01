@@ -14,6 +14,7 @@ LINES = {
     "escalated": lambda e: f"Asked Sean ({e['id']}): {first(e.get('context') or e.get('request') or '')}",
     "decision": lambda e: f"Asked Sean ({e['id']}): {first(e.get('context') or '')}",
     "resolved": lambda e: f"Settled {e['id']}" + (f": {first(e['outcome'])}" if e.get("outcome") else ""),
+    "queue-dropped": lambda e: f"{e.get('by')} dropped {e.get('item')} ({e['id']}) from the Architect Queue: {first(e.get('why') or '')}",
     "force-closed": lambda e: f"Overwatcher closed {e['id']}: {first(e.get('reason') or '')}",
     "decided": lambda e: f"Decided without Sean: {first(e.get('text') or '')}",
     "issue": lambda e: f"Logged a Follow-Up: {first(e.get('text') or e.get('title') or '')}",
