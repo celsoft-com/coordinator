@@ -102,6 +102,13 @@ def private_bus(tmp_path, monkeypatch):
     monkeypatch.setenv("COORD_BUS_DIR", str(tmp_path / "bus"))
 
 
+def with_tools(agent_id, role, effort="", session="s1", mcp=True):
+    """A Session the Guard sees as its agent's claimed current one, with the bus MCP connection on its record unless mcp is False."""
+    from coordinator import identity
+    identity.launch(agent_id, role, effort, None if role == "overwatch" else "overwatch", mcp=mcp)
+    identity.claim(agent_id, session)
+
+
 def register(*specs):
     """Put agents on the test's bus as if launched: (id, role, effort, lead) each, claimed by a Session s-<id>."""
     from coordinator import identity

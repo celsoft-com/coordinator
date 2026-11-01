@@ -112,6 +112,19 @@ def check(session: str | None) -> str | None:
     return None
 
 
+def has_tools(session: str | None) -> bool:
+    """Whether this Session is its agent's claimed current Session with the bus MCP connection on its record. Only then may
+    the Guard refuse it the coord CLI: a Session with no tools keeps the CLI, so it is never locked out of every action."""
+    if not session:
+        return False
+    try:
+        me = bus.get().call("identify", auth=(None, session))
+        record = me and bus.get().call("agent.get", id=me["id"])
+    except Exception:
+        return False
+    return bool(record and record.get("mcp") and record.get("session") == session)
+
+
 def start_role(role: str, effort: str, event: dict, env_file: str | None) -> str:
     """SessionStart for the Sessions this repo's role hook knows (Overwatcher, Coordinators, Planners): register the ID
     if needed, claim it, and give the Session's Bash commands a fresh token. Returns a line for the Session."""

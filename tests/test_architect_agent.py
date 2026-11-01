@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from conftest import with_tools
 from coordinator import architect, bus, cli, herdr, launch, recall, routing, setup, system
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 from test_core import dirs  # noqa: F401
@@ -153,6 +154,7 @@ def verdict(guard, capsys, tool, **tool_input):
 def test_the_guard_lets_the_architect_edit_only_the_design_document(tmp_path, monkeypatch, capsys):
     guard = load_guard(monkeypatch, tmp_path)
     monkeypatch.setenv("COORD_ROLE", "architect")
+    with_tools(ARCHITECT_AGENT, "architect", "architect:")
     assert guard.role({"session_id": "s1"}) == "architect" and guard.ARCHITECT_PATH == architect.DESIGN
     assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "DESIGN.md")) == "allow"
     for path in ("src/coordinator/cli.py", "CLAUDE.md", "roles/architect.md", "tmp/plans/x/plan.json", "docs/DESIGN.md"):

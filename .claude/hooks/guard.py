@@ -34,6 +34,10 @@ DESIGN_SKILLS = {"artifact-design", "artifact-diagramming", "artifact-capabiliti
 # The Architect owns the Design Document and writes nothing else (architect.DESIGN).
 ARCHITECT_PATH = "DESIGN.md"
 ARCHITECT_SKILLS = DESIGN_SKILLS | {"improve-codebase-architecture", "grilling", "code-quality", "writing-style"}
+# A coord command as the Guard lets a Session without bus tools keep running it (keeps_cli).
+COORD = re.compile(r"^(mise\s+(-C\s+\S+\s+)?run\s+(-q\s+)?coord\s+--\s)")
+MISSING = ("If that tool is not in your list, the bus's change notice did not reach your Session: tell your lead with mcp__bus__send "
+           "so it is logged as a Failure and repaired; never work around it.")
 WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
 
 
@@ -55,10 +59,25 @@ def plan_slug(event: dict) -> str:
     return os.environ.get("COORD_PLAN") or (path.read_text().strip() if path.exists() else "")
 
 
+def keeps_cli(event: dict, cmd: str) -> bool:
+    """A single coord command from a Session the bus does not show with a working MCP connection (an `mcp` record and its
+    claimed current Session): it keeps the CLI, since refusing it would lock it out of every action."""
+    if not COORD.match(cmd) or re.search(r"[;&|`\n<>]|\$\(", cmd):
+        return False
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    try:
+        from coordinator import identity
+    except ImportError:
+        return True
+    return not identity.has_tools(event.get("session_id"))
+
+
 def guard_planner(event: dict) -> None:
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()
+        if keeps_cli(event, cmd):
+            return
         if WRITES.search(cmd) or not READ_ONLY.match(cmd):
             deny("A Planner's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
                  "Use Read, Grep, and Glob for the rest, and the bus MCP tools (mcp__bus__plan_check, plan_ask, plan_guidance, plan_handoff) for your Plan.")
@@ -110,10 +129,11 @@ def guard_architect(event: dict) -> None:
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()
+        if keeps_cli(event, cmd):
+            return
         if found := CLI.search(cmd):
             deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names; "
-                 "your page's report_set, hold, decide, note, resolve, and journal act on the Architect page). "
-                 "If that tool is not in your list, your Session started before it existed: ask the Overwatcher with mcp__bus__send to restart you.")
+                 "your page's report_set, hold, decide, note, resolve, and journal act on the Architect page). " + MISSING)
         if WRITES.search(cmd) or not READ_ONLY.match(cmd):
             deny("The Architect's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
                  "Every action is a bus MCP tool: mcp__bus__architect_save, doing, report_set, hold, decide, plan_list, plan_check, efforts, link.")
@@ -153,9 +173,8 @@ def guard(event: dict, who: str) -> None:
                 deny("Overwatch only runs `mise run coord -- ...`; changes to this system go through the maintainer agent.")
         elif re.search(r"(^|[;&|(]\s*)herdr\s", cmd):
             deny("Coordinators drive agents through the bus MCP tools, not raw herdr: mcp__bus__brief, tell, approve, choose; read and keys are the last resort.")
-        elif found := CLI.search(cmd):
-            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command. "
-                 "If that tool is not in your list, your Session started before it existed: ask the Overwatcher with mcp__bus__send to restart you.")
+        elif (found := CLI.search(cmd)) and not keeps_cli(event, cmd):
+            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command. " + MISSING)
     elif tool in ("Edit", "Write", "NotebookEdit"):
         if who == "overwatch":
             deny("Overwatch does not edit files.")

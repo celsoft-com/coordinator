@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import with_tools
 from coordinator import agents, bus, cli, herdr, messages, plans, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
@@ -219,6 +220,9 @@ def test_guard_lets_a_planner_only_read_and_write_its_plan(tmp_path, monkeypatch
     assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / "src" / "x.py")) == "deny"
     for cmd in ("git -C ~/Development/repos/x log --oneline -5", "rg herdr src", "ls tmp/plans"):
         assert verdict(guard, capsys, "Bash", command=cmd) == "allow", cmd
+    # No bus MCP connection on its record: it keeps the coord CLI rather than losing every action.
+    assert verdict(guard, capsys, "Bash", command="mise run coord -- plan check reaper") == "allow"
+    with_tools("planner-reaper", "planner", "plan:reaper")
     for cmd in ("git commit -m x", "rm -rf tmp", "cat a > b", "ls | xargs rm", "find . -delete", "mise run coord -- spawn x", "mise run coord -- plan check reaper", "echo $(rm x)"):
         assert verdict(guard, capsys, "Bash", command=cmd) == "deny", cmd
 

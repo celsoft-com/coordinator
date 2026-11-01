@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 
 import pytest
 
-from conftest import register
+from conftest import register, with_tools
 from coordinator import actions, bus, busserver
 from coordinator.effort import Effort
 
@@ -178,6 +178,7 @@ def test_the_guard_sends_a_coordinator_to_the_mcp_tool_and_keeps_only_its_watche
     guard = load_guard(monkeypatch, tmp_path)
     (tmp_path / "tmp" / "hooks").mkdir(parents=True)
     (tmp_path / "tmp" / "hooks" / "s1.role").write_text("coordinator")
+    with_tools("coord-conv", "coordinator", "conv")
 
     def said(command):
         try:
@@ -208,7 +209,33 @@ def test_the_architect_shell_only_reads_and_every_action_is_its_mcp_tool(tmp_pat
         out = capsys.readouterr().out
         return js.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else "allow"
 
+    with_tools("architect", "architect", "architect:")
     assert "use mcp__bus__architect_save (" in said('mise run coord -- architect save "gap 7"')
     assert "use mcp__bus__report_set (" in said("mise run coord -- --architect report set --state working --summary x")
     assert "use mcp__bus__doing (" in said('mise run coord -- doing "reading"')
     assert said("git log --oneline") == "allow" and "only reads" in said("rm DESIGN.md")
+
+
+@pytest.mark.parametrize("role,agent_id,effort", [("coordinator", "coord-conv", "conv"), ("architect", "architect", "architect:"), ("planner", "planner-x", "plan:x")])
+def test_a_session_without_a_working_bus_connection_keeps_the_coord_cli(role, agent_id, effort, tmp_path, monkeypatch, capsys):
+    from test_plans import load_guard
+    guard = load_guard(monkeypatch, tmp_path)
+    (tmp_path / "tmp" / "hooks").mkdir(parents=True)
+    (tmp_path / "tmp" / "hooks" / "s1.plan").write_text("x")
+
+    def denied(command):
+        try:
+            guard.guard({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": command}}, role)
+        except SystemExit:
+            pass
+        return bool(capsys.readouterr().out)
+
+    hold = 'mise run coord -- hold "waiting"'
+    # Unknown to the bus, or known without its MCP connection, or not the claimed current Session: never locked out.
+    assert not denied(hold)
+    with_tools(agent_id, role, effort, session="s0")
+    assert not denied(hold) and denied("mise run coord -- hold x; rm -rf src")
+    with_tools(agent_id, role, effort, session="s1")
+    assert denied(hold)
+    with_tools(agent_id, role, effort, session="s1", mcp=False)
+    assert not denied(hold)
