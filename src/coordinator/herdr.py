@@ -1,6 +1,8 @@
 import json
 import subprocess
 
+from coordinator import bus
+
 
 class HerdrError(RuntimeError):
     pass
@@ -103,17 +105,46 @@ class StartRefused(HerdrError):
     pass
 
 
-def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force: bool = False) -> dict:
-    # Every agent start comes through here, so this is where the Throttle's Soft Limit refuses new ones.
-    from coordinator import limits
+START_SECONDS = 60
 
-    level = limits.current()
-    if not force and level["level"] != "ok":
-        raise StartRefused(f"the {level['level']} memory limit is reached ({', '.join(level['why'])}); no agent starts until memory recovers")
-    args = ["agent", "start", name, "--kind", kind, "--pane", pane_id, "--timeout", "60000"]
+
+def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force: bool = False) -> dict:
+    """Start an agent in a pane, always through the web server, which refuses it at the Soft Limit; with the server down nothing starts.
+
+    force is the Throttle's restart of the Overwatcher alone: it starts here, needing neither the server nor memory under the limit.
+    """
+    if force:
+        return _start(name, pane_id, kind, agent_args)
+    try:
+        outcome = bus.call("agent.start", agent=name, pane=pane_id, kind=kind, args=agent_args)
+    except bus.ServerDown:
+        raise StartRefused("the web server is down, so no agent may start; the Overwatcher brings it back with `coord start`, then try again")
+    if "refused" in outcome:
+        raise StartRefused(outcome["refused"])
+    if "error" in outcome:
+        raise HerdrError(outcome["error"])
+    return outcome["started"]
+
+
+def _start(name: str, pane_id: str, kind: str, agent_args: list[str]) -> dict:
+    args = ["agent", "start", name, "--kind", kind, "--pane", pane_id, "--timeout", str(START_SECONDS * 1000)]
     if agent_args:
         args += ["--", *agent_args]
     return call(*args)
+
+
+@bus.server_op("agent.start", timeout=START_SECONDS + 30)
+def _serve_start(agent: str, pane: str, kind: str, args: list[str]) -> dict:
+    # Runs in the web server: every agent start but the Overwatcher's forced restart comes through here.
+    from coordinator import limits
+
+    level = limits.current()
+    if level["level"] != "ok":
+        return {"refused": f"the {level['level']} memory limit is reached ({', '.join(level['why'])}); no agent starts until memory recovers"}
+    try:
+        return {"started": _start(agent, pane, kind, args)}
+    except HerdrError as e:
+        return {"error": str(e)}
 
 
 def rename_agent(target: str, name: str) -> None:

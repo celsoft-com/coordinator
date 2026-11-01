@@ -950,9 +950,10 @@ def serve(port: int, local: bool = False) -> None:
         proc = subprocess.run(["tailscale", "serve", "--bg", f"--https={SERVE_PORT}", f"http://127.0.0.1:{port}"], capture_output=True, text=True)
         if proc.returncode != 0:
             print(fmt(web="tailscale-serve-failed", error=(proc.stderr or proc.stdout).strip()[:200]), flush=True)
-    server = make_server(port, name)
-    # The web server is the bus: it holds the state in memory and serves it to every other process.
+    # The web server is the bus: it holds the state in memory and serves it to every other process. The bus is up before
+    # the page's port, so `start`, which waits on that port, never restores an agent before the server can start it.
     busserver.start(bus.PORT if port == PORT else 0)
+    server = make_server(port, name)
     # Agent status lines are written in the background, so a page poll only ever reads them.
     threading.Thread(target=status.loop, daemon=True).start()
     print(fmt(web="serving", url=public_url(port)), flush=True)

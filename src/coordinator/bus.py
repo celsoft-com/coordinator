@@ -45,12 +45,26 @@ class NoBus(Refused):
     """There is no bus state yet and this process may not create it."""
 
 
+class ServerDown(Refused):
+    """A server op was asked for while no web server holds the bus."""
+
+
 OPS: dict[str, tuple] = {}
+# Ops only the web server may run, outside the bus lock since they act on the machine and may take a while: fn(**args), timeout.
+SERVER_OPS: dict[str, tuple] = {}
+SERVER_DOWN = "the web server is down"
 
 
 def op(name: str, writes: bool = True):
     def register(fn):
         OPS[name] = (fn, writes)
+        return fn
+    return register
+
+
+def server_op(name: str, timeout: float):
+    def register(fn):
+        SERVER_OPS[name] = (fn, timeout)
         return fn
     return register
 
@@ -248,9 +262,14 @@ class Local:
 
     def call(self, name: str, auth: tuple | None = None, **args):
         """Run one op. auth is (token, session) naming the agent the call comes from; a client process sends its own token."""
-        if name not in OPS:
+        if name not in OPS and name not in SERVER_OPS:
             # Ops registered by modules a plain client may not have imported yet.
             from coordinator import context, launch, limits  # noqa: F401
+        if name in SERVER_OPS:
+            # Only the process the bus belongs to (the web server, or a test's own bus) runs these; any other means no server is up.
+            if self is not _bus:
+                raise ServerDown(SERVER_DOWN)
+            return plain(SERVER_OPS[name][0](**args))
         if name not in OPS:
             raise Refused(f"the bus has no op {name}")
         if not self.held and not self.path.exists() and not self.may_create():
@@ -288,11 +307,16 @@ class Remote:
             headers["X-Coord-Session"] = session
         body = json.dumps({"op": name, "args": args}).encode()
         request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+        timeout = SERVER_OPS[name][1] if name in SERVER_OPS else 30
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 reply = json.loads(response.read())
         except urllib.error.HTTPError as e:
             reply = json.loads(e.read() or b"{}")
+        except urllib.error.URLError:
+            if name in SERVER_OPS:
+                raise ServerDown(SERVER_DOWN)
+            raise
         if "error" in reply:
             raise Refused(reply["error"])
         return reply["result"]
