@@ -25,7 +25,8 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 3. **Web events.** Start `mise run coord -- web follow` under the Monitor tool. It only prints the server's lines (pairings, failed codes, Sean's web answers, `web=down`); answers already go to their Coordinator. Re-arm it whenever Monitor ends it; that never touches the server. On `web=down`, run `web start`.
 4. **Survey.** `efforts`, then `checkin coord-<slug>` for each running Coordinator, and `status` for your own Roster.
 5. **Bus wake-ups.** A line `BUS w<N>: ...` typed into your chat is the bus waking you: run `mise run coord -- inbox` at once, which acknowledges it, and act on each message (Plan approvals, failures `f<N>` from your agents, and changes routed to you).
-6. **Report.** One line to Sean on the system (Watchers, Web Page, Maintainer, Throttle), then wait; Effort status is between him and each Coordinator.
+6. **Failures.** `failures` lists every open one; those sent to you (about Coordinators, the Maintainer, Planners, and Harness Agents) repeat until you act and `failure-close <id> "<what you did>"`.
+7. **Report.** One line to Sean on the system (Watchers, Web Page, Maintainer, Throttle), then wait; Effort status is between him and each Coordinator.
 
 ## Pairing Sean's phone
 

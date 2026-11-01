@@ -135,7 +135,7 @@ def _talks_to(state, caller, id=None):
 
 
 @op("send")
-def _send(state, caller, to, text, kind="message", ref=None, sean=False):
+def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=None):
     """One agent's message to another it is related to; the system's own processes may reach anyone, and the web
     server sends Sean's own answers marked as his."""
     if sean and caller:
@@ -148,7 +148,15 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False):
         raise Refused(f"no agent {to} on the bus")
     if sender and to not in related(state, sender):
         raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
-    return deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
+    from coordinator import failures
+    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
+    if sender:
+        failures.answered(state, entry)
+        if expect:
+            # The sender waits for a reply: overdue, it is raised to the sender as a Failure (failures.py).
+            failures.expect(state, entry, failures.REPLY_SECONDS if expect is True else float(expect))
+            entry["expects"] = True
+    return entry
 
 
 @op("publish")

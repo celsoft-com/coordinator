@@ -41,6 +41,7 @@ def settle_gone(agent_id: str) -> None:
     agent = bus.call("agent.get", id=agent_id)
     if agent and agent.get("lifecycle") in ("starting", "running", "stopping") and not herdr.agent_by_pane(agent.get("pane") or ""):
         bus.call("agent.state", id=agent_id, to="exited", why="Herdr shows no agent in its pane")
+        bus.call("failure.raise", agent=agent_id, kind="exited", text=f"{agent_id} exited without being stopped: Herdr shows no agent in its pane")
 
 
 def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: str | None = None, base: str | None = None,
@@ -67,6 +68,7 @@ def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: 
                 _, pane_id = open_checkout(repo, label)
     except Exception as e:
         bus.call("agent.state", id=name, to="failed", why=f"setup failed: {e}")
+        bus.call("failure.raise", agent=name, kind="setup", text=f"setting up {name} failed: {e}")
         raise
     bus.call("agent.update", id=name, pane=pane_id, cwd=cwd, repo=repo, workspace=workspace, **({"worktree": cwd, "branch": worktree} if worktree else {}))
     return {"repo": repo, "cwd": cwd, "mode": mode, "pane_id": pane_id, "workspace": workspace}
@@ -93,6 +95,7 @@ def tab(name: str, role: str, effort: str, lead: str, label: str, env: dict[str,
         tab_id, pane_id = herdr.create_tab(workspace, str(ROOT), label, env)
     except Exception as e:
         bus.call("agent.state", id=name, to="failed", why=f"setup failed: {e}")
+        bus.call("failure.raise", agent=name, kind="setup", text=f"setting up {name} failed: {e}")
         raise
     bus.call("agent.update", id=name, pane=pane_id, tab=tab_id)
     return tab_id, pane_id

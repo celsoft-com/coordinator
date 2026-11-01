@@ -23,7 +23,7 @@ def reaped(dirs, tmp_path, monkeypatch):  # noqa: F811
     def start(name, pane_id, kind, args):
         state.update(live=True, started=(name, pane_id, args))
 
-    def send(target, text):
+    def send(target, text, expect=None):
         state["sent"].append((target, text, state["live"]))
         return {"sent": 1, "to": target}
 
@@ -37,7 +37,7 @@ def reaped(dirs, tmp_path, monkeypatch):  # noqa: F811
 
 def test_tell_resumes_a_reaped_agent_before_sending(reaped, capsys):
     state, effort = reaped
-    cli.cmd_tell(argparse.Namespace(effort="conv", agent="conv-pages", text=["continue"]))
+    cli.cmd_tell(argparse.Namespace(effort="conv", agent="conv-pages", text=["continue"], expect=None))
     name, pane, args = state["started"]
     assert (name, pane) == ("conv-pages", "w2:p3") and args[args.index("--resume") + 1] == "s-old"
     assert state["sent"] == [("conv-pages", "continue", True)]

@@ -179,6 +179,7 @@ def overview() -> list[dict]:
                 "resolved": effort.resolved(3),
                 "report": next(iter(effort.reports(1)), None),
                 "activity": activity.lines(effort.journal(300), effort.resolved(20)),
+                "failures": bus.call("failures", effort=effort.token),
                 "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
             })
     return found
@@ -511,6 +512,9 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
         + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
         + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}' + (f'<div class="dim" style="color:var(--warn)">Stale: {escape(e["hold_stale"])}</div>' if e.get("hold_stale") else "") + "</div>" if e.get("hold") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
+        + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(
+            f'<div class="row"><b>{escape(f["id"])}</b> {escape(f["text"])}<div class="facts">to {escape(f["to"])} · {escape(activity.stamp(f["at"]))}</div></div>'
+            for f in e["failures"]) + "</div>" if e.get("failures") else "")
         + (f'<h3 class="dim">Waiting on you ({len(open_items)})</h3>{asks}' if open_items else "")
         + f'<h3 class="dim">Agents ({len(e["agents"])})</h3>' + (f'<div class="agents">{agents}</div>' if agents else '<div class="card dim">No agents yet.</div>')
         + (f'<div class="card panel"><h3>Activity</h3>{acting}<div class="log">{log}</div></div>' if acting or log else "")

@@ -136,6 +136,7 @@ def restore() -> dict:
         except (SystemExit, Exception) as e:
             errors[agent_id] = str(e)
             setup.end(agent_id, "failed", f"restart failed: {e}")
+            bus.call("failure.raise", agent=agent_id, kind="restart", text=f"bringing {agent_id} back after a restart failed: {e}")
         bus.call("agent.mark", id=agent_id, restore=False)
     return {"back": back, **({"errors": errors} if errors else {})}
 

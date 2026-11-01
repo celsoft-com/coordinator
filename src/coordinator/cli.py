@@ -619,7 +619,7 @@ def cmd_tell(args):
     effort = Effort.current(args.effort)
     text = " ".join(args.text)
     resumed = revive(effort, args.agent)
-    result = {**messages.send(args.agent, text), **({"resumed": resumed} if resumed else {})}
+    result = {**messages.send(args.agent, text, expect=args.expect * 60 if args.expect else None), **({"resumed": resumed} if resumed else {})}
     effort.log("told", agent=args.agent, **result)
     out(result)
 
@@ -939,7 +939,15 @@ def cmd_talks_to(args):
 
 
 def cmd_send(args):
-    out(bus.call("send", to=args.to, text=" ".join(args.text)))
+    out(bus.call("send", to=args.to, text=" ".join(args.text), **({"expect": args.expect * 60} if args.expect else {})))
+
+
+def cmd_failures(args):
+    out(bus.call("failures", open_only=not args.all))
+
+
+def cmd_failure_close(args):
+    out(bus.call("failure.close", id=args.id, note=" ".join(args.note)))
 
 
 def cmd_inbox(args):
@@ -1202,7 +1210,8 @@ def main():
     s.add_argument("text")
     s = add("talks-to", cmd_talks_to, "the agents an agent may talk to on the bus (default: this one), each with how they are related")
     s.add_argument("agent", nargs="?")
-    s = add("send", cmd_send, "send a message on the bus to an agent you talk to (an agent ID, or lead)")
+    s = add("send", cmd_send, "send a message on the bus to an agent you talk to (an agent ID, or lead); --expect MINUTES waits for a reply")
+    s.add_argument("--expect", type=float)
     s.add_argument("to")
     s.add_argument("text", nargs="+")
     s = add("inbox", cmd_inbox, "this agent's unread messages on the bus, marked read as shown; --all for read ones too")
@@ -1213,6 +1222,11 @@ def main():
     add("shutdown", cmd_shutdown, "shut the whole system down: mark every running agent to come back, end its Session, stop the web server")
     s = add("start", cmd_start, "start the whole system: the web server and bus, then every agent back at work, resuming its Session")
     s.add_argument("--port", type=int, default=web.PORT)
+    s = add("failures", cmd_failures, "open Failures on the bus: what went wrong with an agent, or an overdue reply; --all for closed ones too")
+    s.add_argument("--all", action="store_true")
+    s = add("failure-close", cmd_failure_close, "close a Failure sent to you, saying what you did about it")
+    s.add_argument("id")
+    s.add_argument("note", nargs="+")
     add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
     add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")
@@ -1231,7 +1245,8 @@ def main():
     s = add("checkin", cmd_checkin, "ask an agent for a short check-in and return it")
     s.add_argument("agent")
 
-    s = add("tell", cmd_tell, "send a message to an agent; held while it shows a Dialog (answer those with choose); resumes a reaped agent first")
+    s = add("tell", cmd_tell, "send a message to an agent through the bus, which wakes it; resumes a reaped agent first; --expect MINUTES waits for a reply")
+    s.add_argument("--expect", type=float)
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
 

@@ -72,8 +72,10 @@ def _claim(state, caller, id, session, source="startup"):
     if not agent:
         raise Refused(f"no agent {id} on the bus")
     if session in replaced(agent):
-        # Kept as a conflict rather than raised, so the record of the fight is saved.
+        # Kept as a conflict rather than raised, so the record of the fight is saved, and raised to its lead as a Failure.
         agent.setdefault("conflicts", []).append({"at": stamp(), "session": session})
+        from coordinator import failures
+        failures.raise_failure(state, id, "session-conflict", f"replaced Session {session} tried to take {id} back; it was refused and must stop")
         return {"id": id, "refused": f"Session {session} was replaced as {id} and may not claim it again; stop now"}
     if agent.get("session") == session:
         move(agent, "running")

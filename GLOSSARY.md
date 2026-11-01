@@ -254,8 +254,8 @@ _Code_: `BUS w<N>:`; `wake.py`; `wakes` in the bus; `coord ack`, `coord wake`
 _Avoid_: nudge, ping
 
 **Failure**:
-Something the bus caught going wrong with an agent, such as a missed Wake-Up; it goes to the agent's lead and stays open on the bus until acted on.
-_Code_: `failures` in the bus, id `f<N>`; `failures.py`
+Something the bus caught going wrong with an agent (a missed Wake-Up, an unasked exit, a failed setup or restart, a Session conflict) or an overdue reply; it goes to the right agent and stays open on the bus, repeated, until that agent closes it with what it did.
+_Code_: `failures` in the bus, id `f<N>`; `failures.py`; `coord failures`, `coord failure-close`; `send --expect`
 _Avoid_: error, alert
 
 **Watcher**:
