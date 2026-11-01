@@ -191,3 +191,19 @@ def test_the_shared_maintainers_live_state_shows_only_on_the_maintenance_effort_
     own.update_member("maintainer", focus="")
     assert all(e["coordinator"] is None for e in web.overview() if e["kind"] == "maintenance")
     assert web.chip_text(None, None) == "No report"
+
+
+def test_every_page_time_is_seans_local_time_in_one_format():
+    # Naive local times, given their own offset, so a day that changes DST still lands on 09:05.
+    local = lambda **ago: (datetime.now() - timedelta(**ago)).replace(hour=9, minute=5).astimezone()
+    today, week, old = local(), local(days=3), local(days=40)
+    assert activity.stamp(today.astimezone(timezone.utc).isoformat()) == "09:05"
+    assert activity.stamp(week.isoformat()) == week.strftime("%a 09:05")
+    assert activity.stamp(old.isoformat()) == f"{old:%b} {old.day} 09:05"
+    assert activity.stamp("not a time") == ""
+
+
+def test_the_report_card_shows_when_it_was_updated_in_local_time():
+    at = datetime.now().replace(hour=9, minute=5).astimezone()
+    card = web._report({"state": "working", "summary": "s", "results": [], "at": at.astimezone(timezone.utc).isoformat()})
+    assert "updated 09:05" in card and "UTC" not in card

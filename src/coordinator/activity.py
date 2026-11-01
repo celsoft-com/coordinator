@@ -80,4 +80,6 @@ def stamp(at: str) -> str:
         t = datetime.fromisoformat(at).astimezone()
     except ValueError:
         return ""
-    return t.strftime("%H:%M") if t.date() == datetime.now().astimezone().date() else t.strftime("%a %H:%M")
+    # Every time on the Web Page goes through here: Sean's local zone, one format, more of the date only as it gets older.
+    days = (datetime.now().astimezone().date() - t.date()).days
+    return t.strftime("%H:%M") if days == 0 else t.strftime("%a %H:%M") if 0 < days < 7 else f"{t:%b} {t.day} {t:%H:%M}"

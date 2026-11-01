@@ -61,4 +61,4 @@ def test_web_lists_open_follow_ups_by_repo(site):  # noqa: F811
     assert "<h1>Follow-Ups</h1><span class=\"pill\">2 open</span>" in body and "Old flake" not in body
     assert body.index("<h2>pages</h2>") < body.index("<h2>platform</h2>")
     assert "&lt;b&gt;times out&lt;/b&gt;" in body and "<b>times out" not in body
-    assert re.search(r"platform-1 · \d{4}-\d\d-\d\d · conv-platform", body)
+    assert re.search(r"platform-1 · \d\d:\d\d · conv-platform", body)

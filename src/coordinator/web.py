@@ -320,12 +320,13 @@ aside{position:fixed;left:0;top:0;bottom:0;z-index:20;transform:translateX(-100%
 .app main{padding:16px 16px 40px}}
 """
 
-# Polls /state and patches only changed blocks in place: never a reload, never touching a block Sean is typing in or focused on,
+# Polls /state and patches only changed blocks in place: never a reload, never touching a block Sean is typing in (a focused
+# field, or one holding text; a tapped link keeps focus, so a focused link must not freeze the sidebar's chips),
 # and holding the first visible block still so content changing above it does not move the page.
 UPDATE = """
 (function(){
 var version=document.body.dataset.version;
-function busy(el){var a=document.activeElement;if(a&&a!==document.body&&el.contains(a))return true;
+function busy(el){var a=document.activeElement;if(a&&a.matches&&a.matches('textarea,input,select')&&el.contains(a))return true;
 // Only what Sean typed holds a block: hidden inputs (the csrf token, the Decision id) always carry a value.
 var t=el.querySelectorAll('textarea,input');for(var i=0;i<t.length;i++){if(t[i].type!=='hidden'&&t[i].value!==t[i].defaultValue)return true}return false}
 function anchor(){var bs=document.querySelectorAll('.block');for(var i=0;i<bs.length;i++){var r=bs[i].getBoundingClientRect();if(r.bottom>0)return{el:bs[i],top:r.top}}return null}
@@ -447,7 +448,7 @@ def _report(report: dict | None) -> str:
     results = f'<ul class="results">{results}</ul>' if results else ""
     return (
         f'<div class="status {escape(report["state"])}"><span class="who">{escape(STATE_NAMES.get(report["state"], report["state"]))}</span>'
-        f' <span class="dim">updated {escape(report["at"][:16].replace("T", " "))} UTC</span>'
+        f' <span class="dim">updated {escape(activity.stamp(report["at"]))}</span>'
         f'{results}<div class="ctx">{escape(report["summary"])}</div></div>'
     )
 
@@ -719,7 +720,7 @@ def _plan(plan: dict) -> str:
     ]
     standing = plans.gate(plan["slug"], plan)
     parts.append(("Architect reviews", items(standing["reviews"][::-1], lambda r: (
-        f'<span class="who">{escape(r["id"])}: {escape(REVIEW_WORDS[r["verdict"]])}</span> <span class="dim">{escape(r["at"][:16].replace("T", " "))}</span>'
+        f'<span class="who">{escape(r["id"])}: {escape(REVIEW_WORDS[r["verdict"]])}</span> <span class="dim">{escape(activity.stamp(r["at"]))}</span>'
         f'<div class="ctx">{escape(r["note"])}</div>'))))
     body = "".join(f"<h3>{name}</h3>{html}" for name, html in parts if html)
     went = " · ".join(f'<a href="#b-{"m" if kind == "maintenance" else "e"}-{escape(slug)}">{escape(slug)}</a>' for kind, slug in plans.targets(plan))
@@ -751,7 +752,7 @@ def _issues(found: list[dict]) -> list[tuple[str, str]]:
     for repo in sorted({i["repo"] for i in found}):
         rows = "".join(
             f'<div class="row"><span class="who">{escape(i["title"])}</span><div class="ctx">{escape(i["details"])}</div>'
-            f'<div class="dim">{escape(" · ".join(filter(None, [i["id"], i["at"][:10], i.get("effort"), i.get("agent"), i.get("branch"), i.get("pr") and "PR " + i["pr"]])))}</div></div>'
+            f'<div class="dim">{escape(" · ".join(filter(None, [i["id"], activity.stamp(i["at"]), i.get("effort"), i.get("agent"), i.get("branch"), i.get("pr") and "PR " + i["pr"]])))}</div></div>'
             for i in found if i["repo"] == repo
         )
         cards.append((f"i-{repo}", f'<div class="card"><h2>{escape(repo)}</h2>{rows}</div>'))
@@ -783,7 +784,7 @@ REPORT_CSP = (
 def _quality_section() -> str:
     rows = "".join(
         f'<div class="row"><a class="who" href="/quality/{escape(r["slug"])}/{escape(r["repo"])}">{escape(r["repo"])}</a> '
-        f'<span class="dim">{escape(r["reviewed_at"][:10])} · {r.get("count", 0)} recommendations'
+        f'<span class="dim">{escape(activity.stamp(r["reviewed_at"]))} · {r.get("count", 0)} recommendations'
         f'{" · <a href=" + chr(34) + "/quality/" + escape(r["slug"]) + "/" + escape(r["repo"]) + "/architecture" + chr(34) + ">architecture report</a>" if r["html"] else ""}</span></div>'
         for r in quality.reports()
     )

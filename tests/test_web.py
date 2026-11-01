@@ -502,11 +502,11 @@ def test_a_coordinator_cannot_force_close(site, monkeypatch):
     assert "q1" in Effort("conv").pending
 
 
-def run_poll(tmp_path, before, after, typed=()):
+def run_poll(tmp_path, before, after, typed=(), focused=None):
     node = shutil.which("node")
     assert node, "node is pinned in mise.toml; run the tests with mise run test"
     states = tmp_path / "states.json"
-    states.write_text(json.dumps({"before": before, "after": after, "typed": list(typed)}))
+    states.write_text(json.dumps({"before": before, "after": after, "typed": list(typed), "focused": focused}))
     script = tmp_path / "update.js"
     script.write_text(web.UPDATE)
     done = subprocess.run([node, str(Path(__file__).parent / "poll_dom.js"), str(script), str(states)], capture_output=True, text=True, check=True)
@@ -531,6 +531,9 @@ def test_a_closed_decision_leaves_the_live_page_without_a_reload(site, tmp_path)
     effort.pop_pending("q2", outcome="closed")
     assert typing in held(run_poll(tmp_path, after, state(), typed=[typing]))
     assert typing not in held(run_poll(tmp_path, after, state()))
+    # A focused field holds its block; a tapped link keeps focus too, but must never freeze the block it sits in.
+    assert typing in held(run_poll(tmp_path, after, state(), focused={"block": typing, "tag": "textarea"}))
+    assert typing not in held(run_poll(tmp_path, after, state(), focused={"block": typing, "tag": "a"}))
 
 
 def test_your_next_step_lists_only_what_truly_needs_sean_oldest_first_above_every_view(site):
