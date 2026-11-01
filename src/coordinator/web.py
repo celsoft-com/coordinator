@@ -1000,23 +1000,27 @@ def starting(who: str):
         raise SystemExit(f"{busy}; run it again once that ends") from None
 
 
+def planned(mark: dict | None) -> bool:
+    """A restart mark whose restart is under way: not ended, its process alive, and not overdue."""
+    if not mark or mark.get("ended") or time.time() - mark.get("started", 0) > RESTART_SECONDS:
+        return False
+    return bus.alive(mark["pid"])
+
+
 def restarting() -> dict | None:
-    """The planned restart in progress, as `restart` marked it on the bus, while its process lives and is not overdue."""
+    """The planned restart in progress, as `restart` marked it on the bus."""
     mark = bus.read(["server_restart"])
-    if not mark or time.time() - mark.get("started", 0) > RESTART_SECONDS:
-        return None
-    try:
-        os.kill(mark["pid"], 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        pass
-    return mark
+    return mark if planned(mark) else None
 
 
 def down() -> bool:
-    """The web server is down and no planned restart is bringing it back: the one test every report of an outage makes."""
-    return running() is None and restarting() is None
+    """The web server is down and no planned restart is bringing it back: the one test every report of an outage makes.
+    A read mid-restart can wait seconds for the next server, so the port is read between two reads of the mark, and a
+    closed port counts only when no restart began or ended across it (a restart keeps its mark, marked ended)."""
+    before = bus.read(["server_restart"])
+    if planned(before) or running():
+        return False
+    return bus.read(["server_restart"]) == before
 
 
 def start(port: int, local: bool = False) -> dict:
@@ -1058,7 +1062,8 @@ def restart(port: int | None = None, local: bool | None = None) -> dict:
     port = port or record.get("port", PORT)
     local = record.get("local", False) if local is None else local
     with starting("a web restart"), handoff.hold():
-        bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time(), "at": now()})
+        mark = {"pid": os.getpid(), "started": time.time(), "at": now()}
+        bus.write(["server_restart"], mark)
         try:
             stopped = stop(port)
             for _ in range(int(START_SECONDS / 0.25)):
@@ -1070,7 +1075,8 @@ def restart(port: int | None = None, local: bool | None = None) -> dict:
             settle(record.get("pane"))
             started = start_held(port, local)
         finally:
-            bus.write(["server_restart"], None)
+            # Kept, marked ended, so a reader whose reads straddled the restart sees that one ran (down()).
+            bus.write(["server_restart"], {**mark, "ended": now()})
     return {**started, "web": "restarted", "stopped": stopped.get("pid")}
 
 

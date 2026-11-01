@@ -274,7 +274,7 @@ class Local:
 
     def coming_up(self) -> bool:
         """A server is on its way: one holds the lock but has not published its port yet, or a planned `web restart`
-        (its `server_restart` mark, while that process lives) is between stopping the old server and starting the new."""
+        (its `server_restart` mark, not yet ended, while that process lives) is between stopping the old server and starting the new."""
         if self.held:
             return False
         f = self._acquire(0)
@@ -286,7 +286,7 @@ class Local:
             mark = None
         finally:
             f.close()
-        return bool(mark) and alive(mark.get("pid", 0))
+        return bool(mark) and not mark.get("ended") and alive(mark.get("pid", 0))
 
     def may_create(self) -> bool:
         # A new bus imports the old files in its tmp/, so only landed code in that same checkout may create it:

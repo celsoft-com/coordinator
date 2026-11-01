@@ -673,3 +673,67 @@ def test_web_follow_with_seconds_stops_by_itself(tmp_path, monkeypatch, capsys):
     assert 5 <= clock[0] < 7 and "error=" not in capsys.readouterr().out
     args = cli.parser().parse_args(["web", "follow", "--seconds", "2"])
     assert args.seconds == 2
+
+
+# Taken at import, before conftest's autouse fixture puts a server that is always up in its place.
+REAL_RUNNING = web.running
+STARTED = time.time()
+MARKS = {"none": None, "on": {"pid": os.getpid(), "started": STARTED}, "ended": {"pid": os.getpid(), "started": STARTED, "ended": "t"}}
+
+# What a real `web restart` shows a reader, phase by phase: (page port listening, restart mark on the bus).
+RESTART_PHASES = [
+    (True, "none"),    # before it
+    (True, "on"),      # mark written
+    (True, "on"),      # old server draining, page port still open
+    (False, "on"),     # page port closed, bus between servers
+    (False, "on"),     # new server holds the bus, page port not bound yet
+    (True, "on"),      # page port bound, mark not yet ended
+    (True, "ended"),   # mark ended
+]
+
+
+def readings(phases, count):
+    """Every way down()'s reads can land on phases: each read lands in the same phase as the one before it or a later
+    one, since a read made mid-restart may wait (for the bus lock, or the held port) until the restart has moved on."""
+    if count == 0:
+        yield ()
+        return
+    for start in range(len(phases)):
+        for rest in readings(phases[start:], count - 1):
+            yield (phases[start], *rest)
+
+
+def down_landing(monkeypatch, landing):
+    landing = iter(landing)
+    now = {}
+
+    def land():
+        now["phase"] = next(landing)
+
+    def read(path, default=None):
+        land()
+        return MARKS[now["phase"][1]] if path == ["server_restart"] else {"port": web.PORT}
+
+    def listening(port):
+        land()
+        return now["phase"][0]
+
+    monkeypatch.setattr(bus, "read", read)
+    monkeypatch.setattr(web, "listening", listening)
+    monkeypatch.setattr(web, "running", REAL_RUNNING)
+    return web.down()
+
+
+def test_a_planned_restart_is_never_down_however_the_reads_land(monkeypatch):
+    # 07:56: web follow read the page port closed, then its read of the mark waited for the new server, which answered
+    # after the restart had cleared it, so a stale "port closed" met "no restart" and follow printed web=down.
+    # down() makes at most four reads: the mark, the server's record, the page port, the mark again.
+    for landing in readings(RESTART_PHASES, 4):
+        assert down_landing(monkeypatch, landing) is False, landing
+
+
+def test_a_real_outage_is_down_however_the_reads_land(monkeypatch):
+    # Down with no restart, and down after a restart that ended without bringing the server back.
+    for mark in ("none", "ended"):
+        for landing in readings([(False, mark)] * 4, 4):
+            assert down_landing(monkeypatch, landing) is True
