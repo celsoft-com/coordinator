@@ -193,3 +193,14 @@ def test_a_long_status_wraps_inside_the_sidebar(server, tmp_path):
         wide = tab.run("""(() => { const right = document.querySelector('nav').getBoundingClientRect().right;
             return [...document.querySelectorAll('nav *')].filter(e => e.getBoundingClientRect().right > right + 1).map(e => e.className); })()""")
         assert wide == []
+
+
+def test_an_agent_stuck_before_claude_says_where_to_answer(server, tmp_path):
+    server.system.bus.add_session("free-9", kind="agent", type="free", parent="sean", task="x", herdr="starting", pane="w1:p7",
+                                  started="2020-01-01T00:00:00+00:00")
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        select(tab, "free-9")
+        assert "pane w1:p7" in tab.run("document.querySelector('[data-test=waiting]').textContent")
+        select(tab, "free-1")
+        assert tab.run("document.querySelector('[data-test=waiting]')") is None

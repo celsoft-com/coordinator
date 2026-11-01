@@ -50,6 +50,7 @@ const when = t => t ? new Date(t).toLocaleTimeString([], {hour: "numeric", minut
 const selected = () => decodeURIComponent((location.hash.match(/^#s=(.+)$/) || [])[1] || "");
 const stateOf = s => s.ended ? (s.herdr === "stopped" ? "stopped" : "gone") : (s.herdr || "unknown");
 const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}${s.status ? " : " + esc(s.status) : ""}</span>`;
+const waiting = s => !s.ended && s.herdr === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
 const label = s => s.kind === "user" ? (s.title || s.id) : s.id;
 const flat = (nodes, out = {}) => { nodes.forEach(n => { out[n.id] = n; flat(n.children, out); }); return out; };
 
@@ -75,6 +76,7 @@ function detail(s) {
     <div class="row"><h2 style="margin:8px 0">${esc(label(s))}</h2>${chip(s)}</div>
     <div class="mute">${kind} · ${esc(s.id)}${s.parent ? " · started by " + esc(s.parent) : ""}</div>
     <div class="mute">started ${when(s.started)}${s.ended ? " · ended " + when(s.ended) : ""}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
+    ${waiting(s) ? `<div class="card" data-test="waiting">Waiting in its Herdr tab${s.pane ? " (pane " + esc(s.pane) + ")" : ""}, likely on Claude's folder trust screen. Answer it there.</div>` : ""}
     <div class="row" style="margin:8px 0">${msg}${stop}</div>
     ${s.task ? `<h2>Task</h2><div class="card" data-test="task">${esc(s.task)}</div>` : ""}
     ${s.children.length ? `<h2>Agents it started</h2>${s.children.map(c => `<div><a href="#s=${encodeURIComponent(c.id)}">${esc(c.id)}</a> ${chip(c)}</div>`).join("")}` : ""}

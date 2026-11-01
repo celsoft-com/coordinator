@@ -39,7 +39,7 @@ One process (`python -m coordinator serve`, `mise run serve`) is the whole syste
 - `remote_control`: on or off.
 - `sandbox`: run against a Sandbox bus (set aside for v1; see Not yet built).
 
-Launch: a new tab in the starting Session's workspace (else the server's), `claude --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
+Launch: a new tab in the starting Session's workspace (else the server's), `claude --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. An agent started in a folder Claude does not trust yet waits at Claude's trust screen until Sean answers it in Herdr; the page says so once it has been starting for 20 seconds. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
 
 ## Messages, the Port, and Wake-Ups
 
