@@ -32,3 +32,10 @@ def test_every_role_file_routes_to_exactly_its_own_role():
         if reached != {role}:
             wrong[path.name] = sorted(reached)
     assert not wrong, f"role files not routed to exactly their own role: {wrong}"
+
+
+def test_folded_role_files_match_their_skills_until_the_skills_go():
+    # Until piece C of the Roles gap removes the coordinate and overwatch skills, a change to one must reach its role file too.
+    for role, skill in (("coordinator", "coordinate"), ("overwatch", "overwatch")):
+        body = (ROOT / f".claude/skills/{skill}/SKILL.md").read_text().split("\n---\n", 1)[1].split("\n", 3)[3]
+        assert body.replace("If your own skill", "If this role file") in (ROLES / f"{role}.md").read_text(), f"roles/{role}.md differs from the {skill} skill"
