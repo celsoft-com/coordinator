@@ -70,6 +70,7 @@ flowchart TB
   aqueue -- next Plan review, then Diagram Debt, when the Slot is free: fresh Architect with its Task --> herdr
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
   bus -- agent.start, refused at Soft Limit or server down --> herdr
+  page -- Start meeting: interrupt review, back in queue, fresh Architect --> herdr
   ow -- restart server on server=down --> srvpane
   srvpane --- server
 ```
@@ -97,7 +98,7 @@ flowchart LR
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end` |
-| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
+| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`) |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue |
 
@@ -126,7 +127,7 @@ Settled with Sean on 2026-11-01.
 - **A review can become a meeting.** Mid-review, the Architect asks for a meeting through a bus MCP tool naming the architecture issue; the system types `/remote-control architect` into its pane (Session control, the existing path) and posts the issue as a Decision with a push to Sean. Same Session and Slot, so still one Architect. If Sean does not join within the quiet time, the review finishes or ends and the Decision stays open.
 - **Ending uses the shared op.** The Architect's end-yourself tool uses the one way to end a Session, which landed with the Reaper job. The quiet timeout is a registered server job.
 - **Order.** One fresh Architect (Slot of one) first, then ending itself and the work queue, then the quiet timeout and the meeting button.
-- **Built so far.** One fresh Architect, a Slot of one never resumed, and ending itself through `architect_end`, refused while DESIGN.md has unsaved edits (2026-11-01). The quiet timeout is built as the `quiet-meeting` server job: an Architect idle at its prompt and silent 10 minutes is ended the same way, never with unsaved DESIGN.md edits and never during a Plan review (2026-11-01). The work queue is built as the Architect Queue (2026-11-01): a Planner's send to the Architect queues one review of its Plan, open Diagram Debt is one item built when asked, and the `architect` server job starts one fresh Architect with that item as its Task, Plan reviews oldest first, only when the Slot is free and nothing is paused; the Architect ends itself with `architect_end` once its item is done, and a debt run that leaves its debt open is raised to the Overwatcher once. A fresh start closes the last Architect's pane, so one pane is left. The meeting button and reviews that become meetings are not built yet.
+- **Built so far.** One fresh Architect, a Slot of one never resumed, and ending itself through `architect_end`, refused while DESIGN.md has unsaved edits (2026-11-01). The quiet timeout is built as the `quiet-meeting` server job: an Architect idle at its prompt and silent 10 minutes is ended the same way, never with unsaved DESIGN.md edits and never during a Plan review (2026-11-01). The work queue is built as the Architect Queue (2026-11-01): a Planner's send to the Architect queues one review of its Plan, open Diagram Debt is one item built when asked, and the `architect` server job starts one fresh Architect with that item as its Task, Plan reviews oldest first, only when the Slot is free and nothing is paused; the Architect ends itself with `architect_end` once its item is done, and a debt run that leaves its debt open is raised to the Overwatcher once. A fresh start closes the last Architect's pane, so one pane is left. The meeting button is built (2026-11-01): Start meeting on the Architect page calls the bus op `architect.meeting` (web server only, refused while Sean's pause holds the page); during a review it offers to interrupt, puts the review back in the queue, holds the queue for up to 5 minutes, ends the review through the one way to end a Session, sets aside unsaved DESIGN.md edits as a diff and resets the file, then starts a fresh Architect with the meeting Task. Reviews that become meetings are not built yet.
 - **Nothing is lost by ending.** The Design Document is the Architect's only memory, so every Session starts from it and nothing rides on keeping one alive. What a meeting settles is written into it before the meeting ends.
 
 ## Server jobs (Maintenance Effort server-jobs)
@@ -152,6 +153,15 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 - **The web server runs in its own Herdr pane.** It is recorded on the bus like an agent's pane, so the Overwatcher always knows where to start it again; it is no longer a detached process.
 - **Server down is detected in code.** The Overwatcher's Watcher prints `server=down` once per outage and its Stop hook names the exact command to run; the Overwatcher does not judge whether the server is up.
 
+## Status Reports and Decisions
+
+Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the web page marked Complete but that still have questions open. That's a system design flaw that needs to be impossible." Not built yet (gap 11).
+
+- **One invariant, in the bus.** No page (Effort, Maintenance Effort, Harness, Architect) has a done report and an open Decision at once; the report and decide ops share one check, never each caller.
+- **Both orders are guarded.** A done report is refused while a Decision on the page is open, naming them; a new Decision is refused on a page whose latest report is done or abandoned, until a working report reopens it.
+- **Abandoning closes its Decisions.** An abandoned report closes every open Decision on the page in the same op, each recorded with the abandon reason in the Journal and the report, so nothing is dropped silently and no question about dropped work reaches Sean.
+- **Caught after the fact by the repair tool.** `effort_check` reports any done or abandoned page with an open Decision and its fix, so state from before the rule is found the same way as any later drift.
+
 ## Gaps and safe order
 
 1. **Closed 2026-11-01: agent starts need the server.** Every start runs as the server op `agent.start` and is refused when the server is down; only the Throttle's forced restart of the Overwatcher starts outside it.
@@ -164,6 +174,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
+11. **A page can show done with Decisions open.** Close with the invariant in Status Reports and Decisions. Order: the `effort_check` finding first, so today's pages are found and settled; then the shared check in the report and decide ops, with abandon closing its Decisions.
 
 ## Not yet reviewed
 
