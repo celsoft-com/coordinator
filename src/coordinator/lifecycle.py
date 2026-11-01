@@ -18,7 +18,7 @@ MOVES = {
     "exited": {"starting", "retired", "setting-up", "running"},
     "reaped": {"starting", "running", "exited", "retired"},
     "failed": {"setting-up", "starting", "retired", "running"},
-    "released": {"setting-up", "starting", "running"},
+    "released": {"setting-up", "starting", "running", "retired"},
     "retired": {"setting-up", "starting", "running"},
 }
 HISTORY_KEPT = 50

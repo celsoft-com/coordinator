@@ -98,3 +98,20 @@ def test_land_closes_a_worker_whose_branch_is_already_on_main(live, capsys):
 def test_land_refuses_a_since_that_is_not_on_main(live):
     with pytest.raises(system.LandError, match="is not on main"):
         system.land(str(live["wt"]), git(live["wt"], "rev-parse", "HEAD"))
+
+
+def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
+    from coordinator import bus, setup
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    live["work"].discharge("demo-p1")
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1")
+    setup.end("demo-p1", "released", "released from the Roster")
+    result = land(capsys, since=live["base"])
+    assert result["retired"] == {"exited": True, "worktree": "removed", "branch": "deleted"} and not live["wt"].exists()
+    assert bus.call("agent.get", id="demo-p1")["lifecycle"] == "retired"
+    assert any(e.get("piece") == "p1" for e in live["work"].journal(10))
+
+
+def test_land_refuses_an_agent_neither_on_the_roster_nor_on_the_bus_there(live, capsys):
+    with pytest.raises(SystemExit, match="not on maintenance:demo's Roster"):
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="nobody", since=None))

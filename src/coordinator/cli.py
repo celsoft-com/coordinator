@@ -662,9 +662,20 @@ def cmd_checkin(args):
     out(result)
 
 
+def worker(effort: Effort, name: str) -> dict:
+    # A worker released from the Roster before its landing finished is still known to the bus, so it can still be landed and retired.
+    if name in effort.roster:
+        return effort.roster[name]
+    rec = bus.call("agent.get", id=name)
+    if not rec or rec.get("effort") != effort.token or not rec.get("cwd"):
+        raise SystemExit(f"{name} is not on {effort.token or 'the Overwatcher'}'s Roster or known to the bus there")
+    return {"pane_id": rec.get("pane"), "cwd": rec["cwd"], "workspace": rec.get("workspace"), "role": rec.get("role"),
+            "mode": f"worktree:{rec['branch']}" if rec.get("branch") else None}
+
+
 def cmd_land(args):
     effort = Effort.current(args.effort)
-    member = effort.roster[args.agent]
+    member = worker(effort, args.agent)
     if member.get("role") == "harness":
         # Bash can write anywhere, so the Guard is not the last word: a Harness Agent's branch lands only if it stayed in its paths.
         main = system.git(ROOT, "branch", "--show-current")
@@ -684,8 +695,8 @@ def cmd_land(args):
     if result["changed"]:
         result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"])["to"]
     effort.log("landed", agent=args.agent, **result)
-    if effort.roster.get(args.agent, {}).get("role") in ("maintenance", "harness"):
-        result["retired"] = retire(effort, args.agent)
+    if member.get("role") in ("maintenance", "harness"):
+        result["retired"] = retire(effort, args.agent, {**member, "mode": member.get("mode") or f"worktree:{result.get('landed', '')}"})
     out(result)
 
 
@@ -704,16 +715,19 @@ def cmd_install(args):
     out(install.run(check=args.check))
 
 
-def retire(effort: Effort, name: str) -> dict:
+def retire(effort: Effort, name: str, member: dict | None = None) -> dict:
     # A Maintenance or Harness Agent's work is on main now, so it closes: Claude exits, then its worktree and workspace go.
-    member = effort.roster[name]
+    member = member or effort.roster[name]
     done = {}
     try:
-        if herdr.agent_by_pane(member["pane_id"]):
+        if member.get("pane_id") and herdr.agent_by_pane(member["pane_id"]):
             agents.end(name, member["pane_id"])
         done["exited"] = True
         if member.get("workspace"):
             herdr.call("worktree", "remove", "--workspace", member["workspace"], "--force")
+            done["worktree"] = "removed"
+        elif member.get("cwd") and subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", member["cwd"]], capture_output=True).returncode == 0:
+            # No Herdr workspace on record, so git removes the worktree, and refuses if it holds uncommitted work.
             done["worktree"] = "removed"
     except (agents.AgentError, herdr.HerdrError) as e:
         done["error"] = str(e)
