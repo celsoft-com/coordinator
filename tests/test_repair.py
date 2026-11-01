@@ -124,6 +124,13 @@ def test_effort_check_finds_and_restores_what_the_bus_and_roster_disagree_on(dir
     restored = repair.effort_check({"id": "coord-conv", "role": "coordinator", "effort": "conv"}, "conv", restore=True)
     assert len(restored["fixed"]) == 3 and repair.effort_check(None, "conv")["ok"]
     assert conv.roster["conv-api"]["pane_id"] == "w2:p1" and conv.roster["conv-api"]["role"] == "dev" and "conv-old" not in conv.roster
+    conv.enlist("conv-new", pane_id="w2:p4", role="dev")
+    conv.enlist("conv-reaped", pane_id="w2:p5", role="dev", session="s5")
+    bus.write(["herdr"], {"at": 0, "agents": [{"pane_id": "w2:p4", "agent_status": "idle"}]})
+    assert repair.effort_check(None, "conv", restore=True)["problems"] == [
+        "conv-new is on the Roster and running but unknown to the bus (adopt conv-new)",
+        "conv-reaped is on the Roster but neither on the bus nor running; resume it with tell, or release it"]
+    assert "conv-reaped" in conv.roster
 
 
 def test_effort_check_imports_state_the_bus_lost_from_its_legacy_files(dirs):  # noqa: F811

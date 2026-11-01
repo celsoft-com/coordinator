@@ -208,11 +208,15 @@ def effort_check(caller: dict | None, effort: str, restore: bool = False) -> dic
             bus.write(work.key, legacy.effort_state(kept, []))
             fixed.append(f"state imported from {kept}")
     known = bus.read(["agents"], {})
+    running = {a["pane_id"] for a in bus.read(["herdr", "agents"], [])}
     roster = work.roster
     for name, member in roster.items():
         rec = known.get(name)
-        if not rec:
-            problems.append(f"{name} is on the Roster but unknown to the bus (adopt {name})")
+        if not rec and member.get("pane_id") in running:
+            problems.append(f"{name} is on the Roster and running but unknown to the bus (adopt {name})")
+        elif not rec:
+            # A reaped agent can still be resumed from its Session, so it is never discharged here.
+            problems.append(f"{name} is on the Roster but neither on the bus nor running; resume it with tell, or release it")
         elif rec.get("lifecycle") in ("retired", "released"):
             problems.append(f"{name} is {rec['lifecycle']} but still on the Roster")
             if restore:
