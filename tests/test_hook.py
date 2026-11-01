@@ -213,3 +213,28 @@ def test_hooks_read_the_effort_saved_by_the_role_hook(env, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({**stop(), "session_id": "s1"})))
     hook.main()
     assert "mise run coord -- watch" in json.loads(capsys.readouterr().out)["reason"]
+
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def test_every_hook_runs_through_the_wrapper_which_uses_the_main_checkouts_landed_code(tmp_path):
+    import subprocess
+    commands = [h["command"] for groups in json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"].values()
+                for g in groups for h in g["hooks"]]
+    assert not [c for c in commands if "coordinator.hook" in c]
+    main = tmp_path / "main"
+    git = lambda *a, cwd=main: subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True)
+    main.mkdir()
+    git("init", "-q", "-b", "main")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", str(tmp_path / "wt"), "-b", "w")
+    python = main / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text(f"#!/bin/sh\necho \"$0 $*\" > {tmp_path / 'ran'}\n")
+    python.chmod(0o755)
+    # A worker's worktree has an empty .venv (mise creates it), where coordinator.hook was not found (bus-repair p3, item 12).
+    (tmp_path / "wt" / ".venv" / "bin").mkdir(parents=True)
+    run = subprocess.run([str(REPO / ".claude" / "hooks" / "hook")], input="{}", text=True, capture_output=True,
+                         env={"CLAUDE_PROJECT_DIR": str(tmp_path / "wt"), "PATH": "/usr/bin:/bin"})
+    assert run.returncode == 0 and (tmp_path / "ran").read_text().split() == [str(python), "-m", "coordinator.hook"]

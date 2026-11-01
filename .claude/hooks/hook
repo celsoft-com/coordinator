@@ -1,0 +1,7 @@
+#!/usr/bin/env zsh
+# Runs coordinator.hook with the main checkout's own environment and landed code. A Session in a linked worktree has a
+# .venv that mise creates empty, where coordinator.hook is not found; and branch code must never run against live tmp/.
+common=$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+python="${common:h}/.venv/bin/python"
+[[ -x $python ]] || exit 0
+exec "$python" -m coordinator.hook "$@"
