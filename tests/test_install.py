@@ -66,6 +66,20 @@ def test_the_old_launchagents_in_the_record_are_booted_out_and_their_plists_remo
     assert [c for c in repo.calls if c[0] == "bootstrap"] == []
 
 
+def test_a_launchagent_the_gui_domain_will_not_boot_out_is_booted_out_of_the_user_domain(repo, monkeypatch):
+    # From a Herdr Session `launchctl bootout gui/<uid>/...` fails with 125 though the gui domain exists.
+    label = LIVE_LAUNCHAGENTS["reaper"]
+    plist = install.expand(f"~/Library/LaunchAgents/{label}.plist")
+    plist.parent.mkdir(parents=True, exist_ok=True)
+    plist.write_bytes(plistlib.dumps({"Label": label}))
+    install.save_record({"reaper": {"method": "launchagent", "source": "x", "path": str(plist), "hash": install.digest(plist.read_bytes()), "label": label}})
+    calls = []
+    monkeypatch.setattr(install, "launchctl", lambda *a: (calls.append(a), subprocess.CompletedProcess(a, 125 if a[1].startswith("gui/") else 0, "", ""))[1])
+    install.run(root=repo.root)
+    uid = os.getuid()
+    assert calls == [("bootout", f"gui/{uid}/{label}"), ("bootout", f"user/{uid}/{label}")] and not plist.exists()
+
+
 def test_check_reports_without_touching_anything(repo):
     result = install.run(check=True, root=repo.root)
     assert result["installed"] == ALL

@@ -271,18 +271,15 @@ def uninstall(name: str, entry: dict, result: dict) -> None:
         return
     if entry["method"] == "launchagent":
         # No item installs a LaunchAgent any more; one still in the record (the old Reaper and Throttle) is booted out before its plist goes.
-        launchctl("bootout", f"{domain()}/{entry['label']}")
+        # From a Herdr Session the gui domain refuses bootout (125) though it exists, so the user domain is tried next.
+        for domain in ("gui", "user"):
+            if launchctl("bootout", f"{domain}/{os.getuid()}/{entry['label']}").returncode == 0:
+                break
     path = Path(entry["path"])
     if path.is_file():
         if digest(path.read_bytes()) != entry.get("hash"):
             result["drift"].append(name)
         path.unlink()
-
-
-def domain() -> str:
-    # A desktop login has a gui domain; a Mac reached only over SSH has just the user domain.
-    uid = os.getuid()
-    return f"gui/{uid}" if launchctl("print", f"gui/{uid}").returncode == 0 else f"user/{uid}"
 
 
 def launchctl(*args: str) -> subprocess.CompletedProcess:

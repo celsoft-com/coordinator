@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Rollout Plan's launchctl commands failed from the Session that ran them
+
+- **What broke:** step 1 of rollouts/server-jobs-p5.md, `launchctl bootout gui/$(id -u)/com.seanodell.claude-reaper`, failed for the Maintainer with "125: Domain does not support specified action"; `user/$(id -u)` worked.
+- **Impact:** the pre-land steps stopped until the Maintainer found the working domain; the Landing's own install would have hit the same refusal, since `install.domain` picks `gui` whenever that domain exists, leaving both LaunchAgents loaded with their plists deleted.
+- **Root cause:** the Maintenance Agent wrote the commands from install.py's domain rule without checking them from a Herdr Session, the only place they run; it may not run launchctl, and the plan did not say the commands were unchecked.
+- **Fix:** install's uninstall boots a recorded LaunchAgent out of `gui`, then `user`, stopping at the first that succeeds, and every launchctl command in the Rollout Plan does the same (maint/server-jobs-p5).
+- **Lasting change:** test `test_a_launchagent_the_gui_domain_will_not_boot_out_is_booted_out_of_the_user_domain` (tests/test_install.py); roles/maintenance.md now says a Rollout Plan command the worker could not run from a Session like the one that will run it is marked unchecked, so the Maintainer tries it first.
+
 ## 2026-11-01: a worker Landing retired read as reaped in its Watcher
 
 - **What broke:** at 05:07 the server-jobs Watcher printed `agent=server-jobs-p4 status=reaped note="exited for idling..."` while `coord land` was retiring it, then `status=gone`.
