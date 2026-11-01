@@ -10,6 +10,7 @@ Areas not yet reviewed against this document are listed at the end; until they a
 - **Logic over judgment.** Anything rules can decide is enforced in code; agents reason only about design, drafting, and judging answers.
 - **One owner per piece of state.** The bus owns system state; nothing keeps a second copy that can disagree.
 - **One way to do each thing.** A second path to the same effect is a defect, even when both work.
+- **An agent starts with its Task.** Every launch delivers the brief and the Task as one opening message, and a launch without a Task is refused; a Task sent after the start is a race the agent can lose.
 - **The system is the risk.** The danger to the Mac is the system starting too many agents, not Sean's own work, so the guard sits on agent starts.
 
 ## Layers and owners
@@ -50,6 +51,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 3. **The Throttle as a server job.** Keep the Throttle's pid lock while both run, so the server's Throttle waits while the LaunchAgent holds it and takes over when the LaunchAgent is gone; there is never a moment with no Throttle and never two.
 4. **The Reaper as a server job, on the bus,** with reaping as a Lifecycle move and the one way to end a Session. Same overlap rule: the server's Reaper does not act while the LaunchAgent's runs.
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
+6. **The Architect is unreachable on the bus.** The Maintainer and Planners must reach the Architect directly (Plans to judge, design questions), and it them; today they go through the Overwatcher. Independent of 1 to 5.
 
 ## Not yet reviewed
 
