@@ -138,5 +138,28 @@ def _where(state, caller):
     return {a["id"]: {k: a.get(k) for k in ("role", "effort", "lead", "lifecycle", "pane", "cwd", "session")} for a in state.get("agents", {}).values()}
 
 
+@op("agent.streamed")
+def _streamed(state, caller, token_digest):
+    """The calling agent's Session opened the bus MCP stream, so it registered Claude Code's list_changed handler and gets
+    every changed tool list without a restart. Kept by the launch token it opened with, since each launch issues a fresh one."""
+    if not caller:
+        return None
+    agent = state["agents"][caller["id"]]
+    if token_digest not in agent.get("tokens", []):
+        raise Refused("that token is not this agent's")
+    agent["streamed"] = {"token": token_digest, "at": stamp()}
+    return {"id": caller["id"], "streamed": True}
+
+
+@op("agent.tools", writes=False)
+def _tools(state, caller, session):
+    """Whether this Session has the bus tools for certain: its agent's claimed current Session, with the bus MCP connection
+    on its record, and the stream open under its newest launch token. Only then may the Guard refuse it the coord CLI."""
+    found = next((a for a in state.get("agents", {}).values() if session in sessions_of(a)), None)
+    if not found or not found.get("mcp") or found.get("session") != session or not found.get("tokens"):
+        return False
+    return (found.get("streamed") or {}).get("token") == found["tokens"][-1]
+
+
 def public(agent: dict) -> dict:
     return {k: v for k, v in agent.items() if k != "tokens"}

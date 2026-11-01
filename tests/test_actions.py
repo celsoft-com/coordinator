@@ -239,3 +239,22 @@ def test_a_session_without_a_working_bus_connection_keeps_the_coord_cli(role, ag
     assert denied(hold)
     with_tools(agent_id, role, effort, session="s1", mcp=False)
     assert not denied(hold)
+    # Connected before the stream existed: its tool list never changes, so it keeps the CLI until its next start.
+    with_tools(agent_id, role, effort, session="s1", streamed=False)
+    assert not denied(hold)
+
+
+def test_only_a_session_that_opened_the_bus_stream_under_its_launch_token_is_held_to_the_tools(served):  # noqa: F811
+    import http.client
+    from coordinator import identity
+    from test_identity import next_event
+    tokens = register(("coord-conv", "coordinator", "conv", "overwatch"))
+    assert not bus.call("agent.tools", session="s-coord-conv")
+    conn = http.client.HTTPConnection("127.0.0.1", served, timeout=5)
+    conn.request("GET", "/mcp", headers={"Accept": "text/event-stream", "Authorization": f"Bearer {tokens['coord-conv']}"})
+    next_event(conn.getresponse())
+    assert bus.call("agent.tools", session="s-coord-conv") and identity.has_tools("s-coord-conv")
+    # A new launch issues a fresh token; until its Session opens the stream with it, the CLI stays.
+    identity.launch("coord-conv", "coordinator", "conv", "overwatch")
+    assert not bus.call("agent.tools", session="s-coord-conv")
+    conn.close()

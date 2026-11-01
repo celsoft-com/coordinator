@@ -18,11 +18,11 @@ Entry shape:
 
 ## 2026-11-01: a Guard change could lock an agent with no MCP connection out of every action
 
-- **What broke:** caught in review before landing: bus-repair p4's Guard refused the `coord` CLI to every Coordinator, Planner, and the Architect by role alone, while the Overwatcher's own Session had no bus MCP connection (it started before .mcp.json existed).
+- **What broke:** caught in review before landing, twice: bus-repair p4's Guard refused the `coord` CLI to every Coordinator, Planner, and the Architect by role alone, while the Overwatcher's own Session had no bus MCP connection (it started before .mcp.json existed); then, narrowed to Sessions with `mcp` on their record, it would still have refused a Session connected before list_changed landed, which never registered Claude Code's list_changed handler and so keeps its old tool list, without the action tools.
 - **Impact:** none live; landed as built, any agent whose Session had no bus tools would have lost every action, and the same rule applied to the Overwatcher would have taken land and restart_overwatcher with it.
 - **Root cause:** the Guard decided by role what only the bus record can say: whether this Session actually has the bus tools.
-- **Fix:** the Guard refuses the CLI only while the bus shows the Session as its agent's claimed current one with `mcp` on its record (`identity.has_tools`); otherwise a single `coord` command passes.
-- **Lasting change:** test `test_a_session_without_a_working_bus_connection_keeps_the_coord_cli` (tests/test_actions.py); CLAUDE.md (Agent actions) states the rule; the Rollout Plan restarts the Overwatcher through the CLI and checks `mcp__bus__whoami` before anything else.
+- **Fix:** the Guard refuses the CLI only while the bus shows the Session has the tools for certain (`agent.tools`): its agent's claimed current Session, `mcp` on its record, and the bus MCP stream opened under its newest launch token, which the server records as the stream opens (`agent.streamed`) and only a Session started since list_changed does; otherwise a single `coord` command passes.
+- **Lasting change:** tests `test_a_session_without_a_working_bus_connection_keeps_the_coord_cli` and `test_only_a_session_that_opened_the_bus_stream_under_its_launch_token_is_held_to_the_tools` (tests/test_actions.py); CLAUDE.md (Agent actions) states the rule; the Rollout Plan restarts the Overwatcher through the CLI and checks `mcp__bus__whoami` before anything else.
 
 ## 2026-11-01: a worker's test wrote an Effort folder into the live main checkout
 

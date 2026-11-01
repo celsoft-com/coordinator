@@ -5,7 +5,7 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from coordinator import actions, architect, bus, repair
+from coordinator import actions, architect, bus, registry, repair
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -110,6 +110,7 @@ class BusHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        self.opened()
         seen = tools_hash()
         try:
             self.event(seen, None, RETRY_MS)
@@ -124,6 +125,15 @@ class BusHandler(BaseHTTPRequestHandler):
                 self.event(seen, LIST_CHANGED)
         except OSError:
             pass
+
+    def opened(self) -> None:
+        # Only a Session that opens this stream gets changed tools by notice, so the Guard holds only it to the tools (agent.tools).
+        token, _ = self.auth()
+        if token:
+            try:
+                bus.get().call("agent.streamed", (token, None), token_digest=registry.digest(token))
+            except Exception:
+                pass
 
     def event(self, hashed: str, message: dict | None, retry: int | None = None) -> None:
         lines = [f"id: {hashed}.{uuid.uuid4().hex[:12]}"]

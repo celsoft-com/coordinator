@@ -113,16 +113,16 @@ def check(session: str | None) -> str | None:
 
 
 def has_tools(session: str | None) -> bool:
-    """Whether this Session is its agent's claimed current Session with the bus MCP connection on its record. Only then may
-    the Guard refuse it the coord CLI: a Session with no tools keeps the CLI, so it is never locked out of every action."""
+    """Whether this Session has the bus tools for certain (agent.tools): its agent's claimed current Session, `mcp` on its
+    record, and the bus MCP stream opened under its newest launch token, which only a Session started since the server
+    streamed list_changed does. Only then may the Guard refuse it the coord CLI: any other Session keeps the CLI, so it is
+    never locked out of every action, even one connected before the stream existed, whose tool list never changes."""
     if not session:
         return False
     try:
-        me = bus.get().call("identify", auth=(None, session))
-        record = me and bus.get().call("agent.get", id=me["id"])
+        return bool(bus.get().call("agent.tools", session=session))
     except Exception:
         return False
-    return bool(record and record.get("mcp") and record.get("session") == session)
 
 
 def start_role(role: str, effort: str, event: dict, env_file: str | None) -> str:

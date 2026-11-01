@@ -102,11 +102,14 @@ def private_bus(tmp_path, monkeypatch):
     monkeypatch.setenv("COORD_BUS_DIR", str(tmp_path / "bus"))
 
 
-def with_tools(agent_id, role, effort="", session="s1", mcp=True):
-    """A Session the Guard sees as its agent's claimed current one, with the bus MCP connection on its record unless mcp is False."""
-    from coordinator import identity
-    identity.launch(agent_id, role, effort, None if role == "overwatch" else "overwatch", mcp=mcp)
+def with_tools(agent_id, role, effort="", session="s1", mcp=True, streamed=True):
+    """A Session the Guard sees as its agent's claimed current one, with the bus MCP connection on its record unless mcp is
+    False, and the bus MCP stream opened under its launch token unless streamed is False."""
+    from coordinator import identity, registry
+    token = identity.launch(agent_id, role, effort, None if role == "overwatch" else "overwatch", mcp=mcp)["token"]
     identity.claim(agent_id, session)
+    if streamed:
+        bus.call("agent.streamed", auth=(token, None), token_digest=registry.digest(token))
 
 
 def register(*specs):
