@@ -16,6 +16,38 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Rollout Plan's bring-up was run twice
+
+- **What broke:** after bus-repair-p1 landed, the Overwatcher ran its Rollout Plan's steps 3 to 5, and the Maintainer also restarted the web server and retried step 4, which failed harmlessly on the removed worktree.
+- **Impact:** a duplicate web server restart and a failed retry; a less forgiving step could have done damage twice.
+- **Root cause:** the Rollout Plan never said which agent runs each step, and both read the bring-up as theirs.
+- **Fix:** nothing to put back; the second run changed nothing.
+- **Lasting change:** this piece's commit `docs: the Maintainer confirms each Task, keeps its Watcher running, and every Rollout Plan step names who runs it`: roles/maintainer.md, roles/maintenance.md, and the overwatch skill say every Rollout Plan names one agent for each step (the Overwatcher the land commands, the Maintainer everything after, including git checks), and the Maintainer runs no step assigned to another.
+
+## 2026-11-01: the Maintainer reported workers working without checking their Task
+
+- **What broke:** the Maintainer reported bus-repair-p1 and p2 as working without checking either had its Task, and ran no Watcher.
+- **Impact:** both workers sat blocked about 15 minutes unnoticed.
+- **Root cause:** roles/maintainer.md never said to confirm a Task arrived, and only asked for `watch` loosely.
+- **Fix:** the Maintainer answered both workers' Dialogs and they started.
+- **Lasting change:** this piece's commit `docs: the Maintainer confirms each Task, keeps its Watcher running, and every Rollout Plan step names who runs it`: roles/maintainer.md says the Maintainer confirms with `brief` that a worker is working on its Task, and keeps `watch` running under Monitor while any worker runs.
+
+## 2026-11-01: worker Sessions showed a UserPromptSubmit hook error
+
+- **What broke:** bus-repair-p1 and p2 both showed a UserPromptSubmit hook error: the worktree's `.venv` cannot find `coordinator.hook`.
+- **Impact:** a hook error on every prompt in a worker Session, and the hook's work skipped there.
+- **Root cause:** pending, bus-repair piece p3.
+- **Fix:** pending, bus-repair piece p3.
+- **Lasting change:** pending, bus-repair piece p3.
+
+## 2026-11-01: a Task held behind a question Dialog left workers blocked
+
+- **What broke:** bus-repair-p1's and p2's Tasks reached their Inboxes only after each had read its Inbox once and opened a question Dialog to the Maintainer; the wake-up was held behind the Dialog.
+- **Impact:** both workers sat blocked about 15 minutes, with no Failure raised and no event reaching the Maintainer.
+- **Root cause:** pending, bus-repair piece p3: the waker skips an agent showing a Dialog without limit, and nothing raises a wake-up held that long.
+- **Fix:** the Maintainer answered both Dialogs.
+- **Lasting change:** pending, bus-repair piece p3.
+
 ## 2026-11-01: the bus raised an exit Failure for a Planner still starting
 
 - **What broke:** the bus raised Failure f3, "planner-architect exited without being stopped", while the Planner was still starting up and fine.
