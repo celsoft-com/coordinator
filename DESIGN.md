@@ -65,7 +65,8 @@ flowchart TB
   page --> bus
   bus -- save every change --> disk
   throttle -- History fsync --> disk
-  waker -- Wake-Up line at the prompt; urgent from a lead also into a working agent; Dialog read --> herdr
+  waker -- Wake-Up line at the prompt; urgent from a lead also into a working agent; Dialog read; usage limit read --> herdr
+  waker -- usage limit on screen: hold the agent, one Failure to its lead, cleared when the screen clears; a repeated Failure counts on the open one --> bus
   ow & maint & coord -- work_add, work_move, work_hold, work_close: the lead's Work Queue, piece text word for word --> bus
   maint -- work_start: bus checks the item, then spawns its worker with the item text and notes as its Task --> bus
   waker -- mirror of pane states --> bus
@@ -81,7 +82,7 @@ flowchart TB
   arch -- architect_call_meeting: review becomes a meeting, Decision posted, Remote Control on --> bus
   arch -- plan_review: verdict on the Plan as it stands, kept with its digest --> bus
   plan & ow -- plan handoff, plan route: refused by the Plan gate unless the latest review accepts the Plan as it stands --> bus
-  mcp -- land: rebase, test, fast-forward, install; unowned DESIGN.md edits set aside first --> committer
+  mcp -- land: rebase, test the branch's own code, fast-forward, install; unowned DESIGN.md edits set aside first --> committer
   arch -- architect_save: commit DESIGN.md alone and push --> committer
   page -- Start meeting: unsaved DESIGN.md edits set aside as a diff --> committer
   ow -- architect_orphans: set aside or commit an absent Architect's edits --> committer
@@ -112,14 +113,14 @@ flowchart LR
 
 | For | Through | Capabilities |
 |---|---|---|
-| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart |
+| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close` (one id, `ids` with ranges, or `agent` and `kind`), `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem (Landing names the same reasons); `instruct`, `architect_meet`, and `architect_orphans` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting`, `plan_review` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
-| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue, Outbox |
+| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, usage-limit holds, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue, Outbox |
 | Changes to main | server op `main.change` | a Landing, an `architect save`, or setting DESIGN.md edits aside, each in a process of its own holding the main lock, one at a time; a change waits for one already holding main up to its kind's wait, then is refused naming it |
 
 ## The Architect
@@ -210,6 +211,16 @@ Built 2026-11-01, after `land` calls were cut off by Claude Code's 60-second MCP
 - **A run is never silent (built 2026-11-01, piece run-progress).** A run still going after 2 minutes, and every 5 after, tells its caller it is still running and the step its command last reported on the bus; past 20 minutes it is marked overdue and raised to its caller as a Failure naming that step.
 - **Overdue is never killed.** A Landing stopped midway could leave main half landed, so an overdue run keeps going, its result still comes, and the same call stays refused until it ends.
 - **Runs are readable.** `run_list` lists runs (id, tool, key, caller, state, last step, age), an agent's own or every one for the Overwatcher; a planned web restart checks for live runs first, since a restart marks a running run lost.
+
+## Usage limits and Failures (Plan bus-repair, piece usage-limit)
+
+Built 2026-11-01, after the account's usage limit froze every Session for 38 minutes and the waker raised 55 Failures for it.
+
+- **A usage limit is a hold, not silence.** The waker reads each live agent's screen at most every 30 seconds; Claude's limit on it holds the agent on the bus, drops its pending Wake-Up, and raises one `usage-limit` Failure to its lead naming the reset time.
+- **One rule for unreachable.** Sean's hold and a usage limit are the same check (`holds.unreachable`), so a held agent gets no Wake-Ups, missed-wake or silent Failures, reminders, Dialog reads, or Rotation, while messages still reach its Inbox.
+- **The hold clears itself.** Once the screen no longer shows the limit, the hold clears, the bus closes its Failure, and the clearing counts as a sign of life.
+- **One cause is one Failure.** The same kind about the same agent to the same agent, raised while one is open, counts on that one with no new message.
+- **Many close at once.** `failure.close` takes one id, `ids` with ranges, or `agent` and `kind`, closing each the caller may and naming each it may not.
 
 ## Status Reports and Decisions
 
