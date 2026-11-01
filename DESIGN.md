@@ -13,6 +13,30 @@ Areas not yet reviewed against this document are listed at the end; until they a
 - **One way to do each thing.** A second path to the same effect is a defect, even when both work.
 - **An agent starts with its Task.** Every launch delivers the brief and the Task as one opening message, and a launch without a Task is refused; a Task sent after the start is a race the agent can lose.
 - **The system is the risk.** The danger to the Mac is the system starting too many agents, not Sean's own work, so the guard sits on agent starts.
+- **Measured, not assumed.** Whatever matters (what Sean sees, what an agent was given, what work costs in tokens and time) is checked against what was meant, in code; sending something is never proof it arrived.
+- **Tokens are the budget.** Sean's Claude usage is the system's scarcest resource; every Session, turn, and loaded file must earn its tokens.
+
+## Quality and cost first (gap 17)
+
+Settled with Sean on 2026-11-01, after a weekend of running gave too little progress, ran out his tokens, and left the Web Page too buggy to trust. Sean's order: page quality and performance, measured in tokens and time, come before everything else, the bus included; new features are frozen until the meter and the page truth check exist.
+
+**Behavior**
+
+- **Sean can trust the page.** What the Web Page shows matches the bus and Herdr; a mismatch is caught by the system before Sean sees it, and one he sees he reports with a tap.
+- **Sean sees the cost of work.** Tokens and time per agent, per Work Queue item, and per Landing are on the page, slowest and costliest first.
+- **The same budget lands more work.** Fewer Sessions per change, smaller Sessions, cheaper models where reasoning is mechanical, and no turns that do nothing.
+- **Every agent gets all it was given.** An agent that started without its full role, Task, or recall is caught in code.
+
+**Design**
+
+- **Priority bands.** The Work Queue's bands become `quality` (this gap's work: the page, tokens, time), then `bus`, `web`, `other`. During the freeze `work.startable` refuses an `other` item, so the freeze is a rule, not a reminder.
+- **The meter.** Each Session's token usage (input, output, cache read, cache write, from the usage its transcript already records) and wall time are read by the context loop that already reads transcripts, and summed on the bus per agent, per Work Queue item (through the item's worker), and per Landing phase. The Web Page's Performance view shows them; the Maintainer's standing loop takes the costliest or slowest item each time and makes it cheaper, measured before and after.
+- **The page truth check.** A server job renders each view's state and checks every claim (each chip's two halves, Status Reports, Decisions, counts, Work Queue) against the bus and the mirror of Herdr; a mismatch is a Failure to the Maintainer and a `quality` Work Queue item. Every block has a "this is wrong" button that saves what the page showed and what the bus held at that moment and files it the same way.
+- **Start-hook output fits.** All start-hook text (role files, recall, the Design Document) goes through the one splitter roles already use, under Claude Code's preview limit, and a test fails on any part over it; on 2026-11-01 the Architect's 43 KB DESIGN.md recall reached it as a 2 KB preview.
+- **Small loaded context.** CLAUDE.md (113 KB on 2026-11-01, loaded into every Session in this repo every turn) becomes a short index of shared facts, about 10 KB; module detail lives in the code's docstrings and design in this document, read only by the agents that need them. A test caps its size, and role files get caps too.
+- **Models by role.** Workers (Maintenance, Repo, Review, Harness, and Quality Agents) run on Sonnet in the Agent Table; the Sessions Sean talks to and the leads (Overwatcher, Coordinators, Planners, Maintainer, Architect) stay on Opus. Sean can still change any role from the Models view.
+- **Fewer Sessions per change.** A small fix needs no Planner or Architect review: the Maintainer queues it directly. Diagram Debt is cleared by the Architect Queue in batches, never one Architect run per Landing.
+- **No turns that do nothing.** A Failure reminder, acknowledgement, or close that needs no reasoning is settled in code; an agent is woken only for something it must decide or do.
 
 ## Layers and owners
 
@@ -191,7 +215,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which lived in a scratchpad no new Session could find.
 
 - **A lead's work is bus state.** Each lead's pending pieces live on the bus, word for word as routed, owned by `workqueue.py` alone, so a fresh Session, the Web Page, and Landing all read the same list.
-- **Order is a rule, not judgment.** Items sit in priority bands (bus, then Web Page, then other), Sean's standing order; a lead moves an item only within its band or by changing its priority.
+- **Order is a rule, not judgment.** Items sit in priority bands (quality, then bus, then Web Page, then other; quality added 2026-11-01, gap 17), Sean's standing order; a lead moves an item only within its band or by changing its priority.
 - **One path from item to worker.** `work_start` checks the item on the bus, then spawns its worker with the item's text as its Task in one call, so the Task is never retyped and never arrives late. The Task is the item's text then every note added to it, each with its time and author (`workqueue.task`, built 2026-11-01), so nothing said about a piece after routing is lost or sent by hand.
 - **The queue closes itself.** `plan route` adds each system piece and Landing marks the landed worker's item landed; no one updates it by hand.
 - **Every item ends on record (built 2026-11-01).** An item is queued, held with a reason, running with its worker, landed, or closed with why; work that ends without a land is closed by `work_close`, or by `retire`, which refuses a worker still running an item unless given why and closes the item with it, so no item is left running for a worker that is gone.
@@ -300,6 +324,8 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
 15. **Closed 2026-11-01: only a question starts an Architect run.** `architect_ask` and filing landed together, with the briefs and the overwatch skill naming `architect_ask`; `architect_queue_drop` landed after, on its own.
 16. **Closed 2026-11-01: a Landing has one owner.** In order: the one fit-to-land judge, approval on the bus read by `land`, then the Landing record, run phase by phase by the committer and finished by the next server past its fast-forward, which retired `--since`.
+
+17. **Open: quality and cost first** (section above), ahead of every other gap and all other work, with new features frozen until steps 1 to 4 land. Safe order: (1) the `quality` band and the freeze in `work.startable`, so the rest is ordered by rule; (2) start-hook output through the one splitter, and workers to Sonnet in the Agent Table, both small and safe while agents run; (3) the page truth check and the "this is wrong" button, first of all real work since Sean cannot tell what is going on without a page he trusts; (4) the meter, built beside step 3 in the second Maintenance Slot, so every later step is measured before and after; (5) CLAUDE.md slimmed to an index, after the meter so its saving shows; (6) fewer Sessions per change and no turns that do nothing, each judged by the meter. Each step lands alone; none needs a restart of running agents beyond the usual Landing notice.
 
 ## Not yet reviewed
 
