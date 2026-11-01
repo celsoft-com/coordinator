@@ -16,6 +16,13 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: bare Sessions started in the repeated DST hour got no bus token
+
+- **What broke:** the headersHelper [.claude/hooks/bus-token](.claude/hooks/bus-token) read its Claude's start from `ps -o lstart` and parsed it with `time.mktime`; on 2026-11-01, when 01:00 to 02:00 local happens twice, a Claude started in that hour was read as standard time, about an hour in the future (+3261 s measured at 08:5x UTC), so `pane_token` wanted a token file written after that and returned none.
+- **Impact:** any bare Session (the Overwatcher, a pane Herdr restored) whose Claude started in that hour sent its bus MCP calls with no identity until the hour had passed in real time; `tests/test_launch.py::test_the_headers_helper_gives_a_session_its_token` failed in every worker's own test run that night (Work Queue item k13), since it walked up to the real Claude above the test.
+- **Root cause:** a process's start time was taken from local wall-clock text, which does not name one instant in a repeated hour; the test reached past the helper's interface into its caller's process tree.
+- **Fix:** the helper reads the start as now less `ps -o etime=` (`claude_started`, `elapsed`), with no local time in it; the headers test fakes the start, so it passes in any pane. Commit `1e8865d`. No other code parses process or file times from local text (searched every lstart, mktime, strptime, etime, and naive `fromisoformat` in `src/`, `.claude/hooks`, `harness/`, `mise-tasks/`; the Reaper, Throttle, liveness, and context read timezone-aware ISO times or file mtimes).
+- **Lasting change:** `test_a_claude_started_in_the_repeated_dst_hour_still_gets_its_pane_token` (Los Angeles time, a Claude started at the first 01:41:16) and `test_ps_elapsed_time_reads_every_form` (tests/test_launch.py); CLAUDE.md (Agent identity) says how the start is read. Lesson: an instant is read as an instant (epoch, elapsed, or an ISO time with its offset), never from local wall-clock text.
 ## 2026-11-01: web follow still reported a planned web restart as down
 
 - **What broke:** at 07:56, during the Maintainer's planned `coord web restart` on main `a72c90f` (the bus port held, 40 of 40 pings answered), the Overwatcher's `coord web follow`, started after the 07:50 follow fix, printed `web=down` before `web=stopped`, `web=serving`, and `web=up`.
