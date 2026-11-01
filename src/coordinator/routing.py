@@ -118,11 +118,15 @@ def bus_files(files: list[str]) -> list[str]:
     return [f for f in files if matches(f, BUS_FILES)]
 
 
-def landing_text(files: list[str], commits: list[str], role: str = "") -> str:
-    reread = sorted(f for f in files if f.endswith(".md"))
+def landing_text(files: list[str], commits: list[str], role: str = "", deleted: list[str] = ()) -> str:
+    # A file the landing deleted is gone, so it is named as gone and never as one to re-read.
+    gone = sorted(f for f in files if f in deleted)
+    reread = sorted(f for f in files if f.endswith(".md") and f not in deleted)
     lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}."]
     if reread:
         lines.append(f"Re-read now: {', '.join(reread)}.")
+    if gone:
+        lines.append(f"Deleted, so no longer read: {', '.join(gone)}.")
     if role in WATCHERS and any(f.startswith("src/") for f in files):
         lines.append("Restart your Watcher now (scripts changed).")
     if any(f.startswith((".claude/hooks/", ".claude/settings")) for f in files):
@@ -142,7 +146,7 @@ def recipients(state: dict, change: dict) -> dict[str, str]:
         found = {}
         for i, a in agents.items():
             if mine := files_for(a["role"], change["files"]):
-                found[i] = landing_text(mine, change.get("commits", []), a["role"])
+                found[i] = landing_text(mine, change.get("commits", []), a["role"], change.get("deleted", []))
         return found
     target = change.get("agent")
     if kind in ("lifecycle", "report", "failure"):
@@ -273,9 +277,9 @@ def _instruct(state, caller, to, text, sean=False):
 
 
 @op("publish")
-def _publish(state, caller, type, text="", agent=None, files=None, commits=None, about=None):
-    """A change, routed by its type to exactly the agents it concerns."""
-    change = {"type": type, "text": text, "agent": agent, "files": files or [], "commits": commits or []}
+def _publish(state, caller, type, text="", agent=None, files=None, commits=None, about=None, deleted=None):
+    """A change, routed by its type to exactly the agents it concerns; a files change names which of its files were deleted."""
+    change = {"type": type, "text": text, "agent": agent, "files": files or [], "commits": commits or [], "deleted": deleted or []}
     if caller and type == "brief" and not started_by(state, caller, agent):
         raise Refused(f"{caller['id']} did not start {agent}, so it may not brief it")
     if type == "plan" and agent in state.get("agents", {}):

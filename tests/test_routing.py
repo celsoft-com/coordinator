@@ -68,6 +68,12 @@ def test_each_change_is_routed_by_its_type_to_exactly_the_agents_it_concerns():
     assert sorted(told["to"]) == ["coord-conv", "maintainer", "overwatch", "planner-reaper"]
     coord = bus.call("inbox", id="coord-conv")[0]["text"]
     assert "Re-read now: CLAUDE.md, roles/coordinator.md." in coord and "roles/planner.md" not in coord
+    # A file the landing deleted is named as gone, never as one to re-read.
+    bus.call("publish", type="files", files=["roles/coordinator.md", "harness/skills/coordinate/SKILL.md", "CLAUDE.md"],
+             commits=["def refactor: y"], deleted=["roles/coordinator.md", "harness/skills/coordinate/SKILL.md"])
+    coord = bus.call("inbox", id="coord-conv")[-1]["text"]
+    assert "Re-read now: CLAUDE.md." in coord
+    assert "Deleted, so no longer read: harness/skills/coordinate/SKILL.md, roles/coordinator.md." in coord
     assert bus.call("publish", type="lifecycle", agent="conv-api", text="conv-api exited")["to"] == ["coord-conv"]
     assert bus.call("publish", type="decision", agent="conv-web", text="q2: yes")["to"] == ["conv-web"]
     bus.call("agent.state", id="conv-web", to="retired")

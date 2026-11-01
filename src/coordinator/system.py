@@ -136,10 +136,12 @@ def landing(root: Path, worktree: str, since: str | None = None, head: str | Non
         git(root, "merge", "--ff-only", "-q", tested)
     base = git(root, "rev-parse", since) if since else before
     commits, changed = git(root, "log", "--oneline", f"{base}..HEAD").splitlines(), git(root, "diff", "--name-only", f"{base}..HEAD").splitlines()
+    deleted = git(root, "diff", "--name-only", "--diff-filter=D", f"{base}..HEAD").splitlines()
     runs.step("running the Install Manifest")
     install = run_install(root)
     runs.step(f"pushing {main}")
-    return {"landed": branch, "into": main, "from": base, "commits": commits, "rebase": moved, "changed": changed, "install": install,
+    return {"landed": branch, "into": main, "from": base, "commits": commits, "rebase": moved, "changed": changed, "deleted": deleted,
+            "install": install,
             **push(root, main)}
 
 

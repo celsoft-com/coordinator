@@ -310,3 +310,22 @@ def test_lands_tests_run_without_the_committers_pythonpath_so_they_import_the_br
     monkeypatch.setattr(system.subprocess, "run", run)
     land(live, capsys)
     assert envs and all(e is not None and "PYTHONPATH" not in e and "VIRTUAL_ENV" not in e for e in envs)
+
+
+def test_land_names_a_deleted_role_file_and_skill_as_gone_never_as_ones_to_re_read(live, capsys):
+    # The roles-c landing told the Overwatcher to re-read a skill that same landing deleted (FAILURES.md, 2026-11-01).
+    main, wt = live["main"], live["wt"]
+    gone = ["harness/skills/coordinate/SKILL.md", "roles/coordinator.md"]
+    for f in gone:
+        (main / f).parent.mkdir(parents=True, exist_ok=True)
+        (main / f).write_text("old")
+    git(main, "add", *gone)
+    git(main, "commit", "-q", "-m", "old briefs")
+    git(wt, "rebase", "-q", "main")
+    git(wt, "rm", "-q", *gone)
+    git(wt, "commit", "-q", "-m", "refactor: drop the old briefs")
+    result = land(live, capsys)
+    assert result["deleted"] == gone and "coord-x" in result["told"]
+    text = inbox("coord-x")[-1]
+    assert "Re-read now: CLAUDE.md." in text
+    assert f"Deleted, so no longer read: {', '.join(gone)}." in text

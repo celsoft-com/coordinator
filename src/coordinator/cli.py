@@ -801,7 +801,8 @@ def cmd_land(args):
     # The bus tells exactly the agents each changed file concerns (routing.FILE_RULES), each with only its own files.
     if result["changed"]:
         runs.step("telling the agents the landed files concern")
-        result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"])["to"]
+        result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"],
+                                  deleted=result.get("deleted", []))["to"]
     effort.log("landed", agent=args.agent, **result)
     out(result)
 
