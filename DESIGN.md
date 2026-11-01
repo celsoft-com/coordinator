@@ -49,6 +49,7 @@ flowchart TB
       reaper[Reaper]
       quiet[quiet meeting]
       aqueue[Architect Queue]
+      outbox[Outbox]
     end
     committer[main committer, one at a time *(gap 13)*]
   end
@@ -69,6 +70,7 @@ flowchart TB
   quiet -- end Architect meeting quiet 10 min, Lifecycle stopped --> herdr
   plan -- send to Architect queues its Plan review --> bus
   aqueue -- next Plan review, then Diagram Debt, when the Slot is free: fresh Architect with its Task --> herdr
+  outbox -- Session control at the prompt, for the Session it was queued for, else dropped --> herdr
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
   bus -- agent.start, refused at Soft Limit or server down --> herdr
   page -- Start meeting: interrupt review, back in queue, fresh Architect --> herdr
@@ -104,7 +106,7 @@ flowchart LR
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
-| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue |
+| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue, Outbox |
 
 ## The Architect
 
@@ -151,6 +153,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 
 - **A job is a thread of the web server, never part of the waker loop.** The Throttle calls `ps` and Herdr and may take seconds to exit an agent; the waker must never wait on it, nor it on the waker. Each job owns its thread and its errors, and one job failing never stops another.
 - **One registry of server jobs.** The web server starts every job from one list, so adding a job is one entry, and the Web Page's health box shows each job's last run from the bus.
+- **The Outbox is bus state with one typist (built 2026-11-01).** Session control held for a pane (`/exit`, `/model`, `/remote-control`) is queued on the bus for the Session then in that pane, and only the `outbox` server job types it, at the prompt with no Dialog; Watchers no longer flush it, and an entry whose Session has left the pane is dropped, never typed to the next one.
 - **The Throttle keeps its History files.** Day files in `tmp/throttle/history/` stay, fsynced per sample, because they must survive a crash of the server itself. The newest sample, the level, and events stay on the bus, where the panel reads them.
 - **The Reaper reads the bus, not the machine.** It takes idle state from the bus's mirror of Herdr and each agent's role from its bus record, instead of calling Herdr, scanning process environments, or reading keep files. Which roles are never reaped is a rule in code, beside the Lifecycle.
 - **Reaping is a Lifecycle move.** A reaped agent moves to `reaped` on the bus with why; the Reaper's own state (`~/.local/state/claude-reaper`) goes away.
