@@ -39,6 +39,6 @@ No job moved. The Throttle check on every start (`agent.start` in the server, `l
 
 ## Rollback
 
-1. **Maintainer:** in a worktree off main, `git revert --no-edit 9bdfe57 aef20d6 b52702f` (the Work Queue change, the docs commit, then the fix; the docs-only commits after them need no revert), then ask the Overwatcher to land it.
+1. **Maintainer:** in a worktree off main, revert this piece's commits, newest first: `git revert --no-edit $(git log --format=%h --grep="piece failed-start" main)` (they carry the `Plan bus-repair, piece failed-start` line, so the hashes need not be known ahead), then ask the Overwatcher to land it.
 2. **Overwatcher:** `mcp__bus__land` that worker.
 3. **Maintainer:** `mise -C $MAIN run coord -- web restart`. A closed item stays closed after the revert (the old code only lists open states); reopen one by adding its piece again with `mcp__bus__work_add`. No other state to restore: agents this change moved to `failed` stay there, which the old code also allows to start again.
