@@ -83,6 +83,7 @@ flowchart TB
   committer -- role changed: reread roles/role.md, routed by FILE_RULES *(gap 12)* --> bus
   ow -- restart server on server=down --> srvpane
   srvpane --- server
+  server -- planned web restart: listening socket handed to the new server, calls meanwhile wait in the kernel queue --> server
 ```
 
 **Who talks to whom** (enforced by the bus on every `send`)
@@ -165,6 +166,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 - **Reaping is a Lifecycle move.** A reaped agent moves to `reaped` on the bus with why; the Reaper's own state (`~/.local/state/claude-reaper`) goes away.
 - **One way to end a Session.** The Reaper, the Throttle's Hard Limit, `coord stop`, and `retire` end a Session through one operation (exit, wait, fall back, record the Lifecycle move), not three copies.
 - **The web server runs in its own Herdr pane.** It is recorded on the bus like an agent's pane, so the Overwatcher always knows where to start it again; it is no longer a detached process.
+- **A planned restart is not an outage (built 2026-11-01).** `web restart` keeps the bus port open across the gap: the stopping server stops accepting, hands its listening socket to the new one, and finishes the requests it took, so an MCP tool call made meanwhile waits and the new server answers it. Only the server holding the bus lock accepts, so the bus keeps one writer; a plain `web stop` hands nothing over. Watchers and clients ride out what is left of the gap rather than reporting it.
 - **Server down is detected in code.** The Overwatcher's Watcher prints `server=down` once per outage and its Stop hook names the exact command to run; the Overwatcher does not judge whether the server is up.
 
 ## Work Queue and urgent messages (Plan bus-repair, piece queue)
