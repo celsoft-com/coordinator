@@ -46,7 +46,7 @@ flowchart TB
       waker[waker + mirror + failures + liveness + context]
       status[status lines]
       throttle[Throttle]
-      reaper[Reaper *gap 4*]
+      reaper[Reaper]
     end
   end
   disk[(tmp/bus/state.json, History day files)]
@@ -90,7 +90,7 @@ flowchart LR
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
-| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper *(gap 4)* |
+| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper |
 
 ## The Architect
 
@@ -115,7 +115,7 @@ Settled with Sean on 2026-11-01.
 - **One queue of Architect work.** Plan reviews and diagram debt are both Architect work waiting on the bus; when no meeting holds the Slot, the same mechanism starts one fresh Architect for whatever waits. Debt never waits for Sean to hold a meeting.
 - **Meetings (Plan architect-meetings, accepted 2026-11-01).** Sean starts one with a button on the Architect page; if a review holds the Slot, the button offers to interrupt it and the review goes back in the queue. An interrupted review saves or discards its DESIGN.md edits before it ends, and a meeting starts only on a clean DESIGN.md, since an unsaved edit blocks every Landing.
 - **A review can become a meeting.** Mid-review, the Architect asks for a meeting through a bus MCP tool naming the architecture issue; the system types `/remote-control architect` into its pane (Session control, the existing path) and posts the issue as a Decision with a push to Sean. Same Session and Slot, so still one Architect. If Sean does not join within the quiet time, the review finishes or ends and the Decision stays open.
-- **Ending uses the shared op.** The Architect's end-yourself tool and the Reaper (server-jobs gap 4) use the one way to end a Session; whichever lands first builds it. The quiet timeout is a registered server job.
+- **Ending uses the shared op.** The Architect's end-yourself tool uses the one way to end a Session, which landed with the Reaper job. The quiet timeout is a registered server job.
 - **Order.** One fresh Architect (Slot of one) first, then ending itself and the work queue, then the quiet timeout and the meeting button.
 - **Nothing is lost by ending.** The Design Document is the Architect's only memory, so every Session starts from it and nothing rides on keeping one alive. What a meeting settles is written into it before the meeting ends.
 
@@ -147,7 +147,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 1. **Closed 2026-11-01: agent starts need the server.** Every start runs as the server op `agent.start` and is refused when the server is down; only the Throttle's forced restart of the Overwatcher starts outside it.
 2. **Closed 2026-11-01: the web server runs in its own Herdr pane, and a down server is caught in code.**
 3. **Closed 2026-11-01: the Throttle is a server job,** waiting on its pid lock while the LaunchAgent holds it, and a stale level refuses starts.
-4. **The Reaper as a server job, on the bus,** with reaping as a Lifecycle move and the one way to end a Session. Same overlap rule: the server's Reaper does not act while the LaunchAgent's runs.
+4. **Closed 2026-11-01: the Reaper is a server job reading only the bus,** reaping is a Lifecycle move, and stop, retire, the Throttle, and the Reaper share one way to end a Session. It now reaps only the system's own agents; Sean's own Sessions are his, as with the Throttle.
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
 6. **Closed 2026-11-01: the Architect, the Maintainer, and every Planner reach each other on the bus,** a Planner from its start, before approval; nothing relays through the Overwatcher.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
