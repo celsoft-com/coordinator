@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a start right after a web restart failed with no reason shown and left its agent stuck starting
+
+- **What broke:** at 07:19 the Maintainer's `coord work start k5`, run just after a planned `web restart`, failed with only `[coord] ERROR task failed` once setup had made the worktree and pane (w44:p1); agent `bus-repair-land-async` stayed `starting` with its pane at a shell, Work Queue item k5 stayed `queued`, and a second start was refused as "already starting".
+- **Impact:** k5 needed a manual `retire` before it could start; the Maintainer could not tell why it failed and queued this repair.
+- **Root cause:** three gaps. (1) `herdr agent start` needs the pane at its shell prompt, and a fresh worktree's shell first runs mise's `.venv` creation; the pane's prompt appeared at 07:19:14, the second the start failed (its screen showed `mise creating venv` above the prompt), so the start raced the shell, not the restart. (2) A start that failed after setup left the agent in its Lifecycle, holding its Slot. (3) The reason was printed, but the command was piped through `tail -1`, and mise's `task failed` is the last line. A server op asked while a new server held the lock unpublished was also refused at once as the server down instead of waiting like any other op, a gap the restart made possible.
+- **Fix:** `setup.ready` waits for the new pane's prompt (naming what runs if it never comes); `setup.undo` moves a start that failed after setup to `failed` with the reason, raises a `start` Failure, and removes an unused worktree and branch (else closes a bare pane), so the Slot is free and a retry works; `spawn` exits with that one line; a server op waits while a server is coming up or a restart is marked (`Local.coming_up`). Commit `39b7770`.
+- **Lasting change:** roles/maintainer.md rule 29 (never cut a command's output to its last line; prefer the MCP tool); CLAUDE.md (An agent starts with its Task, Bus); tests `test_a_new_pane_is_ready_only_once_its_shell_is_at_its_prompt`, `test_a_start_that_fails_after_setup_fails_the_agent_frees_its_slot_and_clears_an_unused_worktree`, `test_a_failed_start_keeps_a_worktree_that_holds_work` (tests/test_lifecycle.py), `test_a_spawn_whose_start_fails_says_why_and_a_retry_needs_no_retire` (tests/test_workers.py), `test_a_start_while_the_server_comes_up_waits_rather_than_calling_it_down` (tests/test_start.py).
+
 ## 2026-11-01: the Overwatcher's Watcher crashed at start during a web restart
 
 - **What broke:** at 07:38, during a planned `coord web restart`, the Overwatcher's `coord overwatch` exited at start with `bus.Unanswered` (read, ConnectionResetError) from `watch.run_overwatch`.
