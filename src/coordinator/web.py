@@ -78,6 +78,7 @@ function detail(s) {
   return `<div data-detail="${esc(s.id)}">
     <div class="row"><h2 style="margin:8px 0">${esc(label(s))}</h2>${chip(s)}</div>
     <div class="mute">${kind} · ${esc(s.id)}${s.parent ? " · started by " + esc(s.parent) : ""}</div>
+    ${s.repo ? `<div class="mute" data-test="repo">repo ${esc(s.repo)}</div>` : ""}
     <div class="mute">started ${when(s.started)}${s.ended ? " · ended " + when(s.ended) : ""}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
     ${waiting(s) ? `<div class="card" data-test="waiting">Waiting in its Herdr tab${s.pane ? " (pane " + esc(s.pane) + ")" : ""}, likely on Claude's folder trust screen. Answer it there.</div>` : ""}
     <div class="row" style="margin:8px 0">${msg}${stop}</div>
@@ -97,6 +98,12 @@ function render() {
   $("view").innerHTML = s ? detail(s) : home();
   $("home").className = "item" + (s ? "" : " sel");
   if ($("type").options.length !== st.types.length) $("type").innerHTML = st.types.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
+  if ($("repo").dataset.list !== st.repos.join(",")) {
+    const keep = $("repo").value;
+    $("repo").innerHTML = `<option value="">Repo</option>` + st.repos.map(r => `<option>${esc(r)}</option>`).join("");
+    if (st.repos.includes(keep)) $("repo").value = keep;
+    $("repo").dataset.list = st.repos.join(",");
+  }
   const desc = st.types.find(t => t.name === $("type").value);
   $("type-desc").textContent = desc ? desc.description : "";
   const want = st.live.join(",");
@@ -165,7 +172,7 @@ $("send").addEventListener("submit", async e => {
 $("start").addEventListener("submit", async e => {
   e.preventDefault();
   const body = {type: $("type").value, task: $("task").value};
-  if ($("cwd").value.trim()) body.cwd = $("cwd").value.trim();
+  body.repo = $("repo").value;
   const out = await act({type: "start", body});
   if (out.error) { $("start-note").textContent = out.error; return; }
   $("task").value = ""; $("start-dialog").close(); location.hash = "#s=" + encodeURIComponent(out.started);
@@ -200,7 +207,7 @@ def page(csrf: str) -> str:
 <dialog id="start-dialog"><h2>Start an agent</h2><div id="start-note" class="mute"></div>
 <form id="start"><select id="type" aria-label="agent type"></select><div id="type-desc" class="mute"></div>
 <textarea id="task" rows="4" required placeholder="Task" aria-label="task"></textarea>
-<input id="cwd" placeholder="Folder (default: your home)" aria-label="folder">
+<select id="repo" aria-label="repo" required></select>
 <div class="actions"><button type="button" class="quiet" data-close="start-dialog">Cancel</button><button>Start</button></div></form></dialog>
 """
     return shell(body, csrf=csrf, script=SCRIPT)

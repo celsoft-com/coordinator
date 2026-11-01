@@ -17,6 +17,18 @@ def isolated(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+def dev_root(tmp_path):
+    """A development folder like Sean's: one clone, one plain folder, and one linked worktree (its .git is a file)."""
+    root = tmp_path / "Development"
+    (root / "repos" / "acme" / "api" / ".git").mkdir(parents=True)
+    (root / "repos" / "acme" / "notes").mkdir(parents=True)
+    (root / "repos" / "acme" / "wt").mkdir(parents=True)
+    (root / "repos" / "acme" / "wt" / ".git").write_text("gitdir: elsewhere\n")
+    return root
+
+
 @pytest.fixture
 def system(tmp_path):
-    return System(Bus(tmp_path / "state" / "bus.json"), tmp_path / "state", "http://127.0.0.1:1", launches=False)
+    s = System(Bus(tmp_path / "state" / "bus.json"), tmp_path / "state", "http://127.0.0.1:1", launches=False)
+    s.change_settings({"development_root": str(dev_root(tmp_path))})
+    return s

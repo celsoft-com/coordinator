@@ -109,7 +109,7 @@ class BusHandler(Handler):
         try:
             data = self.json_body()
             if path == "/api/wire":
-                launch = self.system.wire_here(data.get("type") or "free", data.get("pane"), data.get("workspace"), data.get("cwd") or str(Path(self.system.setting("default_folder")).expanduser()))
+                launch = self.system.wire_here(data.get("type") or "free", data.get("pane"), data.get("workspace"), data.get("cwd") or str(Path.home()))
                 return self.reply(200, {"argv": launch.argv})
             me = self.caller()
             if not me:
@@ -146,6 +146,7 @@ class WebHandler(Handler):
         if path == "/state.json":
             model = view.model(self.system.bus.snapshot(), [t.catalog() for t in self.system.types.values()])
             model["settings"] = settings.describe(self.system.bus.stored_settings())
+            model["repos"] = self.system.repo_list()
             return self.reply(200, model)
         self.reply(404, "not found", "text/plain")
 

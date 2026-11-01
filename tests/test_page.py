@@ -6,6 +6,7 @@ import json
 import pytest
 
 from coordinator.bus import SEAN, token_hash
+from conftest import dev_root
 from coordinator.server import Config, Server
 
 
@@ -13,6 +14,7 @@ from coordinator.server import Config, Server
 def server(tmp_path):
     s = Server(Config(tmp_path / "state", 0, 0, track=False, launches=False))
     bus = s.system.bus
+    s.system.change_settings({"development_root": str(dev_root(tmp_path))})
     bus.add_session("user-aaaa1111", kind="user", title="pages: backups", herdr="working", claude_session="aaaa1111-x", wired=False,
                     cwd=str(tmp_path), pane="w1:p1")
     bus.add_session("sean-1", kind="user", type="free", title="planning", herdr="idle", wired=True, token=token_hash("t-sean"), cwd=str(tmp_path))
@@ -164,11 +166,13 @@ def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path, page):
         signed_in(tab, server)
         tab.run("document.getElementById('open-start').click()")
         assert tab.run("document.getElementById('start-dialog').open") is True
-        tab.run(f"document.getElementById('task').value = 'survey the repo'; document.getElementById('cwd').value = {json.dumps(str(tmp_path))};"
+        assert tab.run("[...document.getElementById('repo').options].map(o => o.value)") == ["", "acme/api"]
+        tab.run("document.getElementById('task').value = 'survey the repo'; document.getElementById('repo').value = 'acme/api';"
                 "document.getElementById('start').requestSubmit()")
         wait(tab, "document.querySelector('[data-detail=\"free-4\"]')")
         rec = server.system.bus.session("free-4")
-        assert (rec["parent"], rec["task"], rec["cwd"]) == (SEAN, "survey the repo", str(tmp_path))
+        assert (rec["parent"], rec["task"], rec["repo"]) == (SEAN, "survey the repo", "acme/api")
+        assert "repo acme/api" in tab.run("document.querySelector('[data-test=repo]').textContent")
         tab.run("document.querySelector('[data-stop=\"free-4\"]').click()")
         wait(tab, "!document.querySelector('nav [data-session=\"free-4\"]')")
         assert server.system.bus.session("free-4")["ended"]
@@ -178,9 +182,10 @@ def test_a_refused_action_says_why(server, tmp_path, page):
     with opened(page) as tab:
         signed_in(tab, server)
         tab.run("document.getElementById('open-start').click()")
-        tab.run("document.getElementById('task').value = 'x'; document.getElementById('cwd').value = '/no/such/folder';"
+        tab.run("document.getElementById('repo').add(new Option('acme/gone')); document.getElementById('repo').value = 'acme/gone';"
+                "document.getElementById('task').value = 'x';"
                 "document.getElementById('start').requestSubmit()")
-        wait(tab, "document.getElementById('start-note').textContent.includes('no folder')")
+        wait(tab, "document.getElementById('start-note').textContent.includes('no repo acme/gone')")
         assert tab.run("document.getElementById('start-dialog').open") is True
 
 
@@ -252,13 +257,14 @@ def test_settings_are_changed_in_a_popup(server, tmp_path, page):
         tab.run("document.getElementById('open-settings').click()")
         assert tab.run("document.getElementById('settings-dialog').open") is True
         assert tab.run("document.getElementById('set-wake_retry_seconds').value") == "60"
-        tab.run("document.getElementById('set-default_folder').value = '/no/such'; document.getElementById('settings').requestSubmit()")
-        wait(tab, "document.getElementById('settings-note').textContent.includes('no folder')")
-        tab.run(f"document.getElementById('set-default_folder').value = {json.dumps(str(tmp_path))};"
+        tab.run("document.getElementById('set-development_root').value = '/no/such'; document.getElementById('settings').requestSubmit()")
+        wait(tab, "document.getElementById('settings-note').textContent.includes('no repos folder')")
+        tab.run(f"document.getElementById('set-development_root').value = {json.dumps(str(tmp_path / 'Development'))};"
                 "document.getElementById('set-wake_retry_seconds').value = '30';"
                 "document.getElementById('set-remote_control_for_sean').checked = false;"
                 "document.getElementById('settings').requestSubmit()")
         wait(tab, "!document.getElementById('settings-dialog').open")
-        assert server.system.bus.stored_settings() == {"default_folder": str(tmp_path), "wake_retry_seconds": 30, "remote_control_for_sean": False}
+        assert server.system.bus.stored_settings() == {"development_root": str(tmp_path / "Development"), "wake_retry_seconds": 30,
+                                                       "remote_control_for_sean": False}
         tab.run("document.getElementById('open-settings').click()")
         assert tab.run("document.getElementById('set-wake_retry_seconds').value") == "30"

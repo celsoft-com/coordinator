@@ -33,7 +33,7 @@ TYPES = {t.name: t for t in (
     MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task. The reply names the new agent; "
                          "it reports back to you by message.",
                 {"type": _s("an Agent Type's name"), "task": _s("everything the agent needs to do its work"),
-                 "cwd": _s("an absolute folder to start it in; default is your own")}, ("type", "task")),
+                 "repo": _s("the repo to start it in, as org/repo from the catalog's repos; default is your own")}, ("type", "task")),
     MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", {"to": _s("the agent's name")}, ("to",)),
     MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", {"text": _s("the status")}, ("text",)),
     MessageType("read", "Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are "
@@ -58,4 +58,5 @@ def render_catalog(catalog: dict, changed: bool = True) -> str:
         fields = ", ".join(f"{k}{'' if k in t['body']['required'] else '?'}" for k in t["body"]["properties"])
         lines.append(f"- {t['name']} ({fields}): {t['description']}")
     lines.append("Sessions on the bus now: " + (", ".join(catalog.get("sessions", [])) or "none") + ".")
+    lines.append("Repos an agent can start in: " + (", ".join(catalog.get("repos", [])) or "none") + ".")
     return "\n".join(lines)

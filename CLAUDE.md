@@ -13,6 +13,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 
 ## Terms
 
+- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout; agents start only in one ([repos.py](src/coordinator/repos.py)).
 - **Session:** one Claude conversation in a Herdr pane. A **User Session** is one Sean started himself; an **Agent** is one the bus started.
 - **Agent Type:** a definition in `agents/<name>.md`: TOML front matter between `+++` lines (description, model, permission mode, skills, MCP servers, settings, files) and the text the agent is given at start.
 - **Message:** a typed record on the bus, from one Session to another or to the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.

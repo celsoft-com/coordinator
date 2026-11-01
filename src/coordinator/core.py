@@ -8,6 +8,7 @@ from pathlib import Path
 
 from coordinator import agents as agent_types
 from coordinator import messages, settings
+from coordinator.repos import Repos
 from coordinator.bus import SEAN, Bus, Unknown, token_hash
 from coordinator.herdr import Herdr, HerdrError
 from coordinator.paths import now
@@ -36,13 +37,17 @@ class System:
     def __post_init__(self):
         self.types = agent_types.load(self.types_folder) if self.types_folder else agent_types.load()
         self.woken: dict[str, float] = {}
+        self.repos = Repos()
 
     # The catalog
 
     def catalog(self) -> dict:
         return {"kind": "catalog", "agents": [t.catalog() for t in self.types.values()],
                 "messages": [t.catalog() for t in messages.TYPES.values()],
-                "sessions": sorted(s["id"] for s in self.bus.sessions() if not s["ended"])}
+                "sessions": sorted(s["id"] for s in self.bus.sessions() if not s["ended"]), "repos": self.repo_list()}
+
+    def repo_list(self) -> list[str]:
+        return self.repos.list(self.setting("development_root"))
 
     def reload_types(self) -> None:
         self.types = agent_types.load(self.types_folder) if self.types_folder else agent_types.load()
@@ -73,7 +78,7 @@ class System:
             self.bus.record(sender, "bus", "status", body)
             return {"status": body["text"]}
         if kind.name == "start":
-            name = self.start(body["type"], body["task"], parent=sender, cwd=body.get("cwd"))
+            name = self.start(body["type"], body["task"], parent=sender, repo=body.get("repo"))
             self.bus.record(sender, "bus", "start", body, started=name)
             return {"started": name}
         if kind.name == "stop":
@@ -117,14 +122,20 @@ class System:
 
     # Starting and stopping
 
-    def start(self, type_name: str, task: str, parent: str | None, cwd: str | None = None) -> str:
+    def start(self, type_name: str, task: str, parent: str | None, repo: str | None = None) -> str:
         kind = self.types.get(type_name)
         if not kind:
             raise Refused(f"unknown Agent Type {type_name!r}; known: {', '.join(self.types)}")
         parent_rec = self.bus.session(parent) if parent and parent != SEAN else {}
-        cwd = str(Path(cwd or parent_rec.get("cwd") or self.setting("default_folder")).expanduser())
-        if not Path(cwd).is_dir():
-            raise Refused(f"no folder {cwd}")
+        if repo:
+            known = self.repo_list()
+            if repo not in known:
+                raise Refused(f"no repo {repo}; known: {', '.join(known) or 'none'}")
+            cwd = str(self.repos.path(self.setting("development_root"), repo))
+        elif parent_rec.get("cwd"):
+            repo, cwd = parent_rec.get("repo"), parent_rec["cwd"]
+        else:
+            raise Refused("name the repo to start it in, as org/repo")
         name = self.bus.next_name(kind.name)
         token = secrets.token_urlsafe(32)
         version = self.bus.catalog_version()
@@ -132,7 +143,7 @@ class System:
         launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, messages.render_catalog(self.catalog(), changed=False),
                                      remote_control=parent == SEAN and self.setting("remote_control_for_sean"))
         workspace = parent_rec.get("workspace") or self.workspace
-        self.bus.add_session(name, kind="agent", type=kind.name, parent=parent, task=task, cwd=cwd,
+        self.bus.add_session(name, kind="agent", type=kind.name, parent=parent, task=task, cwd=cwd, repo=repo,
                              claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=None,
                              catalog_seen=version)
         if self.launches:

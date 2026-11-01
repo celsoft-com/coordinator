@@ -96,11 +96,11 @@ def test_a_message_to_sean_is_kept_for_the_page(system):
 
 
 def test_start_records_the_agent_under_its_parent(system, tmp_path):
-    system.bus.add_session("a", kind="agent", cwd=str(tmp_path))
+    system.bus.add_session("a", kind="agent", cwd=str(tmp_path), repo="acme/api")
     out = system.send("a", "start", {"type": "free", "task": "look around"})
     assert out == {"started": "free-1"}
     rec = system.bus.session("free-1")
-    assert (rec["parent"], rec["task"], rec["cwd"], rec["kind"]) == ("a", "look around", str(tmp_path), "agent")
+    assert (rec["parent"], rec["task"], rec["cwd"], rec["repo"], rec["kind"]) == ("a", "look around", str(tmp_path), "acme/api", "agent")
     assert system.send("a", "start", {"type": "free", "task": "again"}) == {"started": "free-2"}
     with pytest.raises(Refused, match="unknown Agent Type"):
         system.send("a", "start", {"type": "boss", "task": "x"})
@@ -154,7 +154,7 @@ def test_a_new_agent_gets_the_catalog_in_its_prompt_not_as_a_push(system, tmp_pa
     system.bus.add_session("a", kind="agent", cwd=str(tmp_path))
     name = system.send("a", "start", {"type": "free", "task": "x"})["started"]
     prompt = (system.state / "agents" / name / "prompt.md").read_text()
-    assert "The bus catalog." in prompt and "- free:" in prompt and "- start (type, task, cwd?)" in prompt
+    assert "The bus catalog." in prompt and "- free:" in prompt and "- start (type, task, repo?)" in prompt and "Repos an agent can start in: acme/api." in prompt
     assert system.next_events(name, 0) == {"events": [], "catalog": False}
     system.bus.bump_catalog()
     assert system.next_events(name, 0)["catalog"] is True
@@ -208,7 +208,7 @@ def test_an_agent_whose_tab_is_open_but_shows_no_claude_is_never_gone(system):
 
 def test_agents_sean_starts_and_his_wired_sessions_get_remote_control(system, tmp_path):
     system.bus.add_session("a", kind="agent", cwd=str(tmp_path))
-    mine = system.send("sean", "start", {"type": "free", "task": "x", "cwd": str(tmp_path)})["started"]
+    mine = system.send("sean", "start", {"type": "free", "task": "x", "repo": "acme/api"})["started"]
     theirs = system.send("a", "start", {"type": "free", "task": "x"})["started"]
     argv = lambda n: json.loads((system.state / "agents" / n / "launch.json").read_text())
     assert argv(mine)[argv(mine).index("--remote-control") + 1] == mine
@@ -221,21 +221,25 @@ def test_settings_have_defaults_are_checked_and_take_effect_at_once(system, tmp_
     assert system.setting("wake_retry_seconds") == 60
     with pytest.raises(settings.Invalid, match="is not of type 'integer'"):
         system.change_settings({"wake_retry_seconds": "soon"})
-    with pytest.raises(settings.Invalid, match="no folder"):
-        system.change_settings({"default_folder": "/no/such"})
+    with pytest.raises(settings.Invalid, match="no repos folder"):
+        system.change_settings({"development_root": "/no/such"})
     with pytest.raises(settings.Invalid, match="'colour' was unexpected"):
         system.change_settings({"colour": "red"})
-    system.change_settings({"default_folder": str(tmp_path), "remote_control_for_sean": False})
-    name = system.send("sean", "start", {"type": "free", "task": "x"})["started"]
-    assert system.bus.session(name)["cwd"] == str(tmp_path)
+    system.change_settings({"remote_control_for_sean": False})
+    name = system.send("sean", "start", {"type": "free", "task": "x", "repo": "acme/api"})["started"]
     assert "--remote-control" not in json.loads((system.state / "agents" / name / "launch.json").read_text())
 
 
-def test_a_tilde_in_a_folder_means_home(system, monkeypatch, tmp_path):
+def test_only_real_clones_are_repos_and_a_start_must_name_one(system, tmp_path, monkeypatch):
+    assert system.repo_list() == ["acme/api"]
+    name = system.send("sean", "start", {"type": "free", "task": "x", "repo": "acme/api"})["started"]
+    rec = system.bus.session(name)
+    assert (rec["repo"], rec["cwd"]) == ("acme/api", str(tmp_path / "Development" / "repos" / "acme" / "api"))
+    for bad in ("acme/notes", "acme/wt", "../etc"):
+        with pytest.raises(Refused, match="no repo"):
+            system.send("sean", "start", {"type": "free", "task": "x", "repo": bad})
+    with pytest.raises(Refused, match="name the repo"):
+        system.send("sean", "start", {"type": "free", "task": "x"})
     monkeypatch.setenv("HOME", str(tmp_path))
-    (tmp_path / "work").mkdir()
-    name = system.send("sean", "start", {"type": "free", "task": "x", "cwd": "~/work"})["started"]
-    assert system.bus.session(name)["cwd"] == str(tmp_path / "work")
-    system.change_settings({"default_folder": "~/work"})
-    name = system.send("sean", "start", {"type": "free", "task": "x"})["started"]
-    assert system.bus.session(name)["cwd"] == str(tmp_path / "work")
+    system.change_settings({"development_root": "~/Development"})
+    assert system.repo_list() == ["acme/api"]

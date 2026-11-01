@@ -48,7 +48,8 @@ Launch: a new tab in the starting Session's workspace (else the server's), `clau
 - **The catalog:** the list of Agent Types and Message Types, each with its description and body. A new Session gets it in its start prompt; `read` returns it again when it has changed.
 - **Message Types (v1):**
   - `message` (to, text): a message to any Session.
-  - `start` (type, task, cwd?): start an agent; the bus answers with its name.
+  - `start` (type, task, repo?): start an agent in a repo, as `org/repo`; the bus answers with its name. Without a repo it starts where its starter is.
+- **Repos:** agents start only in git clones at `<development folder>/repos/<org>/<repo>`, the git-workflow skill's layout, listed by that skill's own `repo-list` task (a plain folder or a worktree is never a repo). The development folder is a server setting, `~/Development` by default; the catalog and the Start dialog list the repos.
   - `stop` (to): end an agent's Session.
   - `status` (text): what this Session is doing, for the page.
   - `read`: unread Messages, and the catalog if it changed.

@@ -10,7 +10,8 @@ def text_of(m: dict) -> str:
     if m["type"] == "message":
         return body.get("text", "")
     if m["type"] == "start":
-        return f"start {body.get('type')} ({m.get('started', '?')}): {body.get('task', '')}"
+        where = f" in {body['repo']}" if body.get("repo") else ""
+        return f"start {body.get('type')} ({m.get('started', '?')}){where}: {body.get('task', '')}"
     if m["type"] == "stop":
         return f"stop {body.get('to')}"
     if m["type"] == "status":
@@ -25,7 +26,7 @@ def model(snapshot: dict, types: list[dict]) -> dict:
     nodes = {sid: {"id": sid, "kind": s.get("kind"), "type": s.get("type"), "title": s.get("title"), "herdr": s.get("herdr"),
                    "task": s.get("task"), "status": s.get("status"), "status_at": s.get("status_at"), "started": s.get("started"),
                    "ended": s.get("ended"), "parent": s.get("parent"), "wired": s.get("kind") == "agent" or bool(s.get("wired")),
-                   "pane": s.get("pane"), "children": []}
+                   "pane": s.get("pane"), "repo": s.get("repo"), "children": []}
              for sid, s in shown.items()}
     roots = []
     for sid, node in sorted(nodes.items(), key=lambda kv: kv[1]["started"] or ""):
