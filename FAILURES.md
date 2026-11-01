@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a rebased land could not be matched to the approved commits by hash
+
+- **What broke:** at 08:09 r6 landed bus-repair-land-named with 5 commits whose subjects matched the ready-to-land but whose hashes all differed (head 4bb1602, not the approved 31d0312), since main had moved to 8a8c66c and land rebased the branch; the Overwatcher could not confirm by hash that what landed was what was approved.
+- **Impact:** the Overwatcher had to trust subjects alone for that Landing; any rebased land had the same gap.
+- **Root cause:** land checked the approved head before rebasing (right), but its result, run message, and Journal entry named only the commits on main after the rebase, never how they map to the approved ones.
+- **Fix:** land's result carries `rebase`: the approved head, the rebased head, the main head it went onto, and each approved commit as old and new hash with its subject (`system.rehashed`, paired by patch id, else subject; none for one main already had); with no rebase, `rebased` false and why. The run message and the `landed` Journal entry carry it, since both are the result. Branch maint/bus-repair-land-hashes.
+- **Lasting change:** the overwatch skill's Land step says to match `rebase.commits` against the ready-to-land; CLAUDE.md (Landing); tests `test_land_that_rebases_names_each_approved_commit_old_to_new_hash_in_its_result_and_journal`, `test_land_that_needs_no_rebase_says_so`, `test_land_of_a_branch_already_on_main_says_it_needed_no_rebase` (tests/test_land.py).
+
 ## 2026-11-01: worker_diff answered in one 86 KB line the Overwatcher could not read
 
 - **What broke:** at 07:55 `mcp__bus__worker_diff` returned a whole branch's diff, 86 KB in one line; the Overwatcher's Guard blocks slicing a tool result, so it could not read the branch head or commit list it was checking.
