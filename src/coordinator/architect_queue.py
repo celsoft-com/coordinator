@@ -4,7 +4,9 @@ Two kinds of work wait here. A Plan review enters when a Planner sends the Archi
 item per Plan while it waits or runs. Diagram debt is never copied in: open debt (diagram.py owns it) no run has covered
 yet is one item, built when asked. The `architect` server job takes the next item whenever the Slot is free and starts it
 through architect.start, the one way an Architect starts; a running item is done once the Architect leaves its Lifecycle.
-The Slot held with no running item is a meeting with Sean, so the queue waits for it to end.
+The Slot held with no running item is a meeting with Sean, so the queue waits for it to end. Sean asks for a meeting from
+the Web Page (`architect.meeting`): a running review is put back to wait, and the queue takes nothing while the meeting
+starts. A Planner's messages belong to its review, so they wait with it, unseen and unwoken, until it runs.
 """
 from coordinator.bus import Refused, op
 from coordinator.lifecycle import holding
@@ -36,14 +38,26 @@ def reaches(agent: dict) -> bool:
 
 
 def enqueue(state: dict, sender: dict) -> dict | None:
-    """Queue a review of the sending Planner's Plan, unless one waits or runs for it already; None for any other sender."""
+    """The review of the sending Planner's Plan its message belongs to, queued unless one waits or runs for it already;
+    None for any other sender."""
     if sender.get("role") != "planner":
         return None
     plan = sender.get("effort", "").removeprefix("plan:")
     q = queued(state)
-    if any(i["kind"] == "plan" and i["plan"] == plan and i["state"] in ("waiting", "running") for i in q["items"]):
-        return None
+    if found := next((i for i in q["items"] if i["kind"] == "plan" and i["plan"] == plan and i["state"] in ("waiting", "running")), None):
+        return found
     return add(q, kind="plan", plan=plan, planner=sender["id"])
+
+
+def standin(agent_id: str) -> dict | None:
+    """The Architect as work sent to it is routed before any Architect ever ran, so a Plan can queue with no record yet."""
+    from coordinator.effort import ARCHITECT_TOKEN
+    return {"id": AGENT, "role": AGENT, "effort": ARCHITECT_TOKEN} if agent_id == AGENT else None
+
+
+def waits(state: dict, message: dict) -> bool:
+    """Whether a message waits with its review: sent for a Plan review that has not started, so no Architect sees it yet."""
+    return bool(message.get("review")) and any(i["id"] == message["review"] and i["state"] == "waiting" for i in items(state))
 
 
 def add(q: dict, **item) -> dict:
@@ -99,6 +113,10 @@ def put_back(state: dict, item: dict, why: str) -> None:
     else:
         item.update(state="waiting", why=why)
         item.pop("started", None)
+        # Its next run starts from nothing, so what its Planner sent is new to it again.
+        for m in state.get("inbox", {}).get(AGENT, []):
+            if m.get("review") == item["id"]:
+                m.pop("read", None)
 
 
 def paused(state: dict) -> str | None:
@@ -108,13 +126,58 @@ def paused(state: dict) -> str | None:
     return holds.held(state, {"id": AGENT, "role": AGENT, "effort": ARCHITECT_TOKEN})
 
 
+# How long a meeting Sean asked for keeps the queue waiting while it starts; past it, a start that never finished frees it.
+MEETING_SECONDS = 300
+
+
+def starting(state: dict) -> bool:
+    """Whether a meeting Sean asked for is still starting, so the queue takes nothing meanwhile."""
+    from datetime import datetime, timezone
+    at = queued(state).get("meeting") if "architect_queue" in state else None
+    return bool(at) and (datetime.now(timezone.utc) - datetime.fromisoformat(at)).total_seconds() < MEETING_SECONDS
+
+
+def mode(state: dict, panes: list[str]) -> str:
+    held = holding(state, AGENT, panes)
+    return "starting" if starting(state) else "review" if running(state) and held else "meeting" if held else "off"
+
+
 @op("architect.queue", writes=False)
 def _queue(state, caller, panes=None):
-    """What the Architect is doing (meeting, review, or off), the item running, and the work waiting."""
+    """What the Architect is doing (starting a meeting, meeting, review, or off), the item running, and the work waiting."""
+    now = mode(state, panes or [])
+    return {"mode": now, "running": running(state) if now == "review" else None, "waiting": waiting(state)}
+
+
+@op("architect.meeting")
+def _meeting(state, caller, interrupt=False, panes=None):
+    """Sean asks for a meeting: `start` when the Slot is free (with the review `pane` to end first when one was interrupted),
+    else `on` (a meeting runs), `starting` (one is on its way), or `review` (one runs; ask again with interrupt to put it back)."""
+    if caller:
+        raise Refused("only Sean's Web Page starts a meeting with the Architect")
+    if why := paused(state):
+        raise Refused(f"no meeting starts: {why}")
+    now = mode(state, panes or [])
+    if now in ("starting", "meeting"):
+        return {"meeting": "starting" if now == "starting" else "on"}
     item = running(state)
-    held = holding(state, AGENT, panes or [])
-    mode = "review" if item and held else "meeting" if held else "off"
-    return {"mode": mode, "running": item if mode == "review" else None, "waiting": waiting(state)}
+    if now == "review" and not interrupt:
+        return {"meeting": "review", "review": item}
+    found = {"meeting": "start"}
+    if item:
+        put_back(state, item, "interrupted for a meeting with Sean")
+        found.update(interrupted=item["id"], pane=state.get("agents", {}).get(AGENT, {}).get("pane"))
+    queued(state)["meeting"] = stamp()
+    return found
+
+
+@op("architect.met")
+def _met(state, caller):
+    """The meeting Sean asked for has started, or failed to: the queue goes back to its work once the Slot is free."""
+    if caller:
+        raise Refused("only Sean's Web Page starts a meeting with the Architect")
+    queued(state).pop("meeting", None)
+    return {"meeting": "settled"}
 
 
 @op("architect.next")
@@ -124,7 +187,7 @@ def _next(state, caller, panes=None):
         raise Refused("only the server's architect job takes Architect work")
     panes = panes or []
     settle(state, panes)
-    if running(state) or holding(state, AGENT, panes) or paused(state):
+    if running(state) or holding(state, AGENT, panes) or paused(state) or starting(state):
         return None
     if not (ready := waiting(state)):
         return None

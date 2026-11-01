@@ -42,9 +42,10 @@ def test_a_planners_message_queues_one_review_of_its_plan_even_while_the_archite
     architect_left()
     planner_says()
     planner_says("one more thing")
-    assert [m["text"] for m in bus.call("inbox", id=ARCHITECT_AGENT)] == ["Please judge my Plan", "one more thing"]
     [item] = bus.call("architect.queue")["waiting"]
     assert item["kind"] == "plan" and item["plan"] == "reaper" and item["planner"] == "planner-reaper"
+    box = bus.read(["inbox", ARCHITECT_AGENT])
+    assert [m["text"] for m in box] == ["Please judge my Plan", "one more thing"] and {m["review"] for m in box} == {item["id"]}
 
 
 def test_only_a_planners_message_queues_work():

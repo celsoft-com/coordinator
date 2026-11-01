@@ -133,6 +133,53 @@ def working(pane: str) -> bool:
         return False
 
 
+MEETING = ("Meeting with Sean: he joins you by Remote Control as architect. Wait for him; once your work is saved and he says ok, "
+           "bye, or done, end your Session with mcp__bus__architect_end.")
+
+
+def meet(interrupt: bool = False, root: Path = ROOT) -> dict:
+    """Sean's Start meeting button: a fresh Architect for a meeting with Sean, started in the background.
+
+    Returns at once with `meeting`: `starting` once asked for, `on` while one runs, or `review` while a Plan review runs, which
+    starts nothing unless asked again with interrupt: the review then goes back in the Architect Queue and its Session is ended
+    before the meeting starts. Refused (bus.Refused) while Sean's pause holds the Architect page. A meeting always starts on a
+    clean DESIGN.md: edits no one saved are set aside in a file the meeting is told about, never committed or lost.
+    """
+    from coordinator import setup
+    got = bus.call("architect.meeting", interrupt=interrupt, panes=setup.running(ARCHITECT_AGENT))
+    if got["meeting"] != "start":
+        return got
+    background(convene, got.get("pane"), root)
+    return {"meeting": "starting", **({"interrupted": got["interrupted"]} if got.get("interrupted") else {})}
+
+
+def convene(pane: str | None, root: Path = ROOT) -> None:
+    page = Effort.architect()
+    try:
+        if pane:
+            page.log("review-interrupted", agent=ARCHITECT_AGENT, why="Sean started a meeting; the review waits in the queue again")
+            ending.end(pane, ARCHITECT_AGENT, "stopped", "interrupted for a meeting with Sean", interrupt=True)
+        kept = set_aside(root)
+        note = f" Unsaved {DESIGN} edits from an earlier Session were set aside in {kept}; go over them with Sean." if kept else ""
+        started = start(task=MEETING + note)
+        page.log("meeting-started", agent=ARCHITECT_AGENT, pane=started.get("pane"), **({"set_aside": str(kept)} if kept else {}))
+    except (Exception, SystemExit) as e:
+        page.log("meeting-failed", agent=ARCHITECT_AGENT, error=f"{type(e).__name__}: {e}"[:300])
+    finally:
+        bus.call("architect.met")
+
+
+def set_aside(root: Path = ROOT) -> Path | None:
+    """Put DESIGN.md back to its last save, keeping any unsaved edits as a diff under the Architect page; the diff's path, or None."""
+    if not git(root, "status", "--porcelain", "--", DESIGN):
+        return None
+    kept = Effort.architect().dir / "set-aside" / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.diff"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(git(root, "diff", "HEAD", "--", DESIGN) + "\n")
+    git(root, "checkout", "HEAD", "--", DESIGN)
+    return kept
+
+
 # How long a meeting may sit waiting on Sean before the server ends it; shorter than the Reaper's hour (reaper.IDLE_SECONDS).
 QUIET_SECONDS = 600
 QUIET_EVERY = 60

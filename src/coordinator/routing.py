@@ -201,19 +201,21 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
     agents = state.get("agents", {})
     if to == "lead" and sender:
         to = agents.get(sender, {}).get("lead")
-    if to not in agents:
+    target = agents.get(to) or architect_queue.standin(to)
+    if not target:
         raise Refused(f"no agent {to} on the bus")
-    if sender and to not in related(state, sender):
+    if sender and to not in related(state, sender) and not (to not in agents and relation(agents[sender], target)):
         raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
     from coordinator import holds
-    target = agents[to]
     if why := holds.held(state, {**target, "lifecycle": None} if architect_queue.reaches(target) else target):
         raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
     from coordinator import failures
+    review = None
     if sender and architect_queue.reaches(target):
-        # A Planner's message is how its Plan enters the Architect Queue; it waits there for a fresh Architect.
-        architect_queue.enqueue(state, agents[sender])
-    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
+        # A Planner's message is how its Plan enters the Architect Queue; it waits there, with its review, for a fresh Architect.
+        review = architect_queue.enqueue(state, agents[sender])
+    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {}),
+                                **({"review": review["id"]} if review else {})})
     if sender:
         failures.answered(state, entry)
         if expect:
@@ -274,7 +276,8 @@ def _inbox(state, caller, all=False, id=None):
     if caller and id and id != who:
         raise Refused(f"{who} may read only its own inbox")
     box = state.get("inbox", {}).get(who, [])
-    shown = [m for m in box if all or not m.get("read")]
+    # A message for a review not yet running waits with it, so a meeting never reads it and the review finds it new.
+    shown = [m for m in box if (all or not m.get("read")) and not architect_queue.waits(state, m)]
     at = stamp()
     for m in shown:
         m.setdefault("read", at)

@@ -7,7 +7,7 @@ being typed is a missed wake-up, raised as a failure to the agent's lead; it is 
 import time
 from datetime import datetime, timezone
 
-from coordinator import holds
+from coordinator import architect_queue, holds
 from coordinator.bus import Refused, op
 
 ACK_SECONDS = 45
@@ -26,7 +26,7 @@ def age(at: str | None, now: float) -> float:
 
 
 def unread(state: dict, agent_id: str) -> list[dict]:
-    return [m for m in state.get("inbox", {}).get(agent_id, []) if not m.get("read")]
+    return [m for m in state.get("inbox", {}).get(agent_id, []) if not m.get("read") and not architect_queue.waits(state, m)]
 
 
 def text(agent: dict, wake_id: str, messages: list[dict]) -> str:

@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, architect, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -162,14 +162,26 @@ def queue_item(item: dict) -> str:
     return f"Plan {item['plan']} for {item['planner']}" if item["kind"] == "plan" else f"Diagram debt {', '.join(item['debts'])}"
 
 
-def _architect_queue(q: dict) -> str:
+def _meeting_button(mode: str, csrf: str) -> str:
+    # Off, it starts a meeting; on a review, it offers to interrupt it (the review waits in the queue again); in or starting a
+    # meeting there is nothing to press, so a second never starts.
+    label = {"off": "Start meeting", "review": "Interrupt the review and start a meeting"}.get(mode)
+    if not label:
+        return ""
+    interrupt = '<input type="hidden" name="interrupt" value="1">' if mode == "review" else ""
+    return (f'<form method="post" action="/architect/meeting"><input type="hidden" name="csrf" value="{csrf}">{interrupt}'
+            f'<button class="primary">{label}</button></form>')
+
+
+def _architect_queue(q: dict, csrf: str) -> str:
     # What the Architect is doing and the Architect Queue, from the bus alone (architect_queue.py).
-    now_doing = {"meeting": "In a meeting with Sean; queued work waits until it ends",
+    now_doing = {"starting": "Starting a meeting with Sean; open architect in the Claude app once it is on",
+                 "meeting": "In a meeting with Sean: open architect in the Claude app; queued work waits until it ends",
                  "review": f"Reviewing: {queue_item(q['running'])}" if q.get("running") else "",
                  "off": "Off; queued work starts a fresh Architect"}[q["mode"]]
     rows = "".join(f'<div class="row">{escape(queue_item(i))}' + (f' · since {escape(activity.stamp(i["at"]))}' if i.get("at") else "") + "</div>"
                    for i in q["waiting"])
-    return (f'<div class="card"><h3 class="dim">Architect</h3><div>{escape(now_doing)}</div>'
+    return (f'<div class="card"><h3 class="dim">Architect</h3><div>{escape(now_doing)}</div>{_meeting_button(q["mode"], csrf)}'
             + (f'<h3 class="dim">Queue ({len(q["waiting"])})</h3>{rows}' if q["waiting"] else '<div class="dim">Nothing queued</div>') + "</div>")
 
 
@@ -571,7 +583,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
             f'<div class="row"><b>{escape(d["id"])}</b> Landed {escape(activity.stamp(d["at"]))}: {escape(diagram.landing(d))}</div>'
             for d in e["diagram_debt"]) + '<div class="dim">DESIGN.md does not show these bus changes yet; architect save or the Architect confirming no change clears them.</div></div>'
            if e.get("diagram_debt") else "")
-        + (_architect_queue(e["architect_queue"]) if e.get("architect_queue") else "")
+        + (_architect_queue(e["architect_queue"], csrf) if e.get("architect_queue") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(
             f'<div class="row"><b>{escape(f["id"])}</b> {escape(f["text"])}<div class="facts">to {escape(f["to"])} · {escape(activity.stamp(f["at"]))}</div></div>'
@@ -860,6 +872,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, str(e))
             print(fmt(web="model", role=result["role"], model=result["model"]), flush=True)
             return self._send(303, "", (("Location", "/#models"),))
+        if path == "/architect/meeting":
+            try:
+                result = architect.meet(interrupt=form.get("interrupt") == "1")
+            except bus.Refused as e:
+                return self._send(409, str(e))
+            print(fmt(web="meeting", **{k: v for k, v in result.items() if isinstance(v, str)}), flush=True)
+            return self._send(303, "", (("Location", f"/#b-{view_id({'kind': 'architect', 'slug': 'architect'})}"),))
         if path != "/answer":
             return self._send(404, "not found")
         slug, pid, text = form.get("effort", ""), form.get("id", ""), form.get("text", "").strip()
