@@ -57,6 +57,7 @@ flowchart TB
   sean -- answers, Models, Pause --> page
   ow & arch & coord & plan & maint & workers -- MCP tools only --> mcp
   mcp --> bus
+  mcp -- action tools: landed coord CLI run as the caller, outside the bus lock --> bus
   mcp -- tools/list_changed on an open stream when the tool list changes --> herdr
   page --> bus
   bus -- save every change --> disk
@@ -93,6 +94,7 @@ flowchart LR
 | For | Through | Capabilities |
 |---|---|---|
 | Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`; a changed tool list arrives by `tools/list_changed` without a restart |
+| Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
@@ -161,6 +163,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
 8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
+10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
 
 ## Not yet reviewed
 
