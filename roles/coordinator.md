@@ -77,7 +77,7 @@ Long Sessions compact, and after compaction an agent keeps a summary, the root C
 
 The Watcher prints one line per event and has already done the mechanical part:
 
-1. **`approved=...`.** It approved a permission or folder-trust prompt (Sean's standing order). Nothing to do unless the command looks outward-facing; then tell Sean.
+1. **`approved=...`.** It approved a permission or folder-trust prompt: Sean's standing order is that you approve every tool permission prompt. Nothing to do unless the command looks outward-facing; then tell Sean.
 2. **`need=question`.** The agent asked a multiple-choice question; the line has the question and options, plus `part="1 of 2"` and `questions=` when one Dialog holds several. Handle it as a Decision (below); `choose <agent> <option number or label>` answers it.
 3. **`need=review`.** A multi-question Dialog is on its review screen: `answers=` shows what was picked. If they match what was decided, `choose <agent> "Submit answers"`; if not, `read <agent>` to see the screen itself before `choose <agent> Cancel`, and `tell-overwatch` when the screen was right and the parse was wrong.
 4. **`need=unknown`.** Blocked on something unparsed. Run `brief`, then `screen` if needed: the agent's visible screen whatever its state, with any side panel removed.
