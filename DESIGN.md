@@ -110,6 +110,8 @@ Settled with Sean on 2026-11-01.
 - **Ending is a tool, not a keystroke.** The Architect ends its own Session through a bus MCP tool that uses the one way to end a Session, recording why on its Lifecycle.
 - **The silence timeout is in code.** A server job ends an Architect meeting left waiting on Sean past a set quiet time (default 10 minutes), shorter than the Reaper's hour.
 - **Fresh every time.** Every Architect start is a new Session briefed from the Design Document; no Architect Session is ever resumed, not after the Reaper, a stop, a crash, or a restart. `coord architect start` stops resuming, and restarts and Rotation never resume one.
+- **Diagram debt (Plan bus-diagram).** A landed bus change (bus state, ops, routing, MCP tools, or server jobs) messages the Architect, naming its commits, and is recorded on the bus as debt shown on the Architect page until `architect save` or a confirmed no-change clears it. Which files count as the bus is one entry in `routing.FILE_RULES`, the same table Landing already routes by, never a second list. Not-built marks at Plan approval are optional; the update after Landing is required.
+- **One queue of Architect work.** Plan reviews and diagram debt are both Architect work waiting on the bus; when no meeting holds the Slot, the same mechanism starts one fresh Architect for whatever waits. Debt never waits for Sean to hold a meeting.
 - **Nothing is lost by ending.** The Design Document is the Architect's only memory, so every Session starts from it and nothing rides on keeping one alive. What a meeting settles is written into it before the meeting ends.
 
 ## Server jobs (Maintenance Effort server-jobs)
@@ -144,7 +146,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
 6. **The Architect is unreachable on the bus.** The Maintainer and Planners must reach the Architect directly (Plans to judge, design questions), and it them; today they go through the Overwatcher. Worse for Planners: the bus cuts a Planner off from every agent until Sean approves or rejects its Plan (`routing.silent`), yet the Architect must judge the Plan before then. Target: from its start, the bus links every Planner to the Architect, so judging happens before approval, and nothing relays by hand. Independent of 1 to 5.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
-8. **The diagram is kept current by hand.** Nothing tells the Architect when the bus design changes. A Planner is designing the trigger.
+8. **The diagram is kept current by hand.** Plan bus-diagram, accepted 2026-11-01, closes it: see "Diagram debt" under The Architect.
 
 ## Not yet reviewed
 
