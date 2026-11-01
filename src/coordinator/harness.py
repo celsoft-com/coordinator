@@ -36,7 +36,7 @@ def kickoff(task: str) -> str:
         f"Your Task from the Overwatcher: {task}\n\n"
         "Keep the Harness page current with the bus MCP tools `mcp__bus__report_set`, `mcp__bus__hold`, and `mcp__bus__doing`. "
         "A question for Sean goes on the page with `mcp__bus__decide`; his answer arrives here as WEB>HARNESS:. "
-        "When the change is ready, rebase onto local main, run `mise run test`, and reply \"ready to land\" with every commit."
+        "When the change is ready, rebase onto local main, run `mise run test`, and reply \"ready to land\" with every commit and the branch head (`git rev-parse HEAD`), adding no commit after it without a new report."
     )
 
 
