@@ -23,7 +23,7 @@ None needed; every change is additive. New `message` items and an `asked` list s
 
 ## How it was tested without live state
 
-- `mise run test` in this worktree: 649 passed.
+- `mise run test` in this worktree, rebased onto main 1629cab: 670 passed.
 - New tests in [tests/test_architect_queue.py](../tests/test_architect_queue.py):
   - every agent's message queues, one item per sender, and never reaches a meeting;
   - only Sean, its brief, and its own Decisions reach a meeting;
