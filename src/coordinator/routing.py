@@ -164,6 +164,9 @@ def _inbox(state, caller, all=False, id=None):
     at = stamp()
     for m in shown:
         m.setdefault("read", at)
+    # Reading the inbox is how an agent acknowledges the wake-up that sent it here.
+    from coordinator import wake
+    wake.acknowledge(state, who)
     return shown
 
 

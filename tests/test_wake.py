@@ -1,0 +1,61 @@
+import time
+
+import pytest
+
+from coordinator import agents, bus, herdr, identity, wake
+
+
+@pytest.fixture
+def panes(monkeypatch):
+    state = {"status": {}, "typed": []}
+    monkeypatch.setattr(agents, "status", lambda pane: state["status"].get(pane, "idle"))
+    monkeypatch.setattr(agents, "at_prompt", lambda pane: state["status"].get(pane, "idle") != "blocked")
+    monkeypatch.setattr(herdr, "prompt", lambda pane, text: state["typed"].append((pane, text)))
+    for agent_id, role, lead, pane, mcp in (("coord-conv", "coordinator", "overwatch", "w1:p1", False), ("conv-api", "repo", "coord-conv", "w2:p1", True)):
+        identity.launch(agent_id, role, "conv", lead, mcp=mcp, pane=pane)
+        identity.claim(agent_id, f"s-{agent_id}")
+    return state
+
+
+def test_an_agent_with_unread_messages_is_woken_at_its_prompt_and_reading_acknowledges(panes):
+    bus.call("send", to="conv-api", text="rebase onto main")
+    now = time.time()
+    assert wake.step(now) == {"woken": ["conv-api"], "waiting": [], "missed": []}
+    pane, text = panes["typed"][0]
+    assert pane == "w2:p1" and text.startswith("BUS w1: 1 new on the bus from system.") and "mcp__bus__inbox" in text
+    assert wake.step(now + 1)["woken"] == []
+    bus.call("inbox", id="conv-api")
+    assert bus.read(["wakes", "conv-api"])["acked"]
+    assert wake.step(now + wake.ACK_SECONDS + 5) == {"woken": [], "waiting": [], "missed": []}
+
+
+def test_a_busy_or_blocked_agent_is_woken_only_once_back_at_its_prompt(panes):
+    bus.call("send", to="coord-conv", text="x")
+    panes["status"]["w1:p1"] = "working"
+    assert wake.step()["waiting"] == ["coord-conv"]
+    panes["status"]["w1:p1"] = "blocked"
+    assert wake.step()["waiting"] == ["coord-conv"] and panes["typed"] == []
+    panes["status"]["w1:p1"] = "done"
+    assert wake.step()["woken"] == ["coord-conv"]
+    assert "mise -C" in panes["typed"][0][1] and "mcp__bus" not in panes["typed"][0][1]
+
+
+def test_a_wake_up_not_acknowledged_in_seconds_is_raised_to_the_lead_and_tried_again_later(panes):
+    bus.call("send", to="conv-api", text="rebase")
+    now = time.time()
+    wake.step(now)
+    assert wake.step(now + wake.ACK_SECONDS - 1)["missed"] == []
+    assert wake.step(now + wake.ACK_SECONDS + 1)["missed"] == ["conv-api"]
+    failure = bus.call("failures")[0]
+    assert failure["agent"] == "conv-api" and failure["kind"] == "missed-wake" and failure["to"] == "coord-conv" and failure["open"]
+    told = bus.call("inbox", id="coord-conv")
+    assert told[0]["type"] == "failure" and "did not acknowledge wake-up w1" in told[0]["text"]
+    assert wake.step(time.time() + wake.ACK_SECONDS + 2)["woken"] == []
+    assert wake.step(time.time() + wake.RETRY_SECONDS + 5)["woken"] == ["conv-api"] and panes["typed"][-1][1].startswith("BUS w2:")
+    assert bus.read(["wakes", "conv-api"])["tries"] == 2
+
+
+def test_agents_out_of_their_lifecycle_are_never_woken(panes):
+    bus.call("send", to="conv-api", text="x")
+    bus.call("agent.state", id="conv-api", to="retired")
+    assert wake.step()["woken"] == [] and panes["typed"] == []

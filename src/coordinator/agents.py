@@ -45,7 +45,9 @@ AGENT_RULES = (
     "never guess and never leave an interactive prompt for Sean in a terminal. Before asking a design question, check your repo's AGENTS.md, CLAUDE.md, and docs, "
     "and the Orders below, for a settled answer, and follow it when there is one. Do not start background waits, pollers, watchers, Monitors, or background shells; "
     "when you need to wait on something, say what and stop. Never use Claude auto memory; Effort guidance stays out of the repo's files, docs, and memory. "
-    "Ask Sean before every push, showing what would be pushed; no standing push approval covers this repo."
+    "Ask Sean before every push, showing what would be pushed; no standing push approval covers this repo. "
+    "When a line starting `BUS w<N>:` appears, read your bus inbox at once with the bus inbox tool (mcp__bus__inbox); reading it acknowledges the wake-up, "
+    "and one left unacknowledged is raised to your Coordinator as a failure. Then act on what the inbox says."
     "\n\n" + TERMS
 )
 

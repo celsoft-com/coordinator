@@ -51,9 +51,9 @@ def hooks() -> dict:
     return {"SessionStart": [claim], "PreToolUse": [guard]}
 
 
-def launch(agent_id: str, role: str, effort: str, lead: str | None, **where) -> dict:
+def launch(agent_id: str, role: str, effort: str, lead: str | None, mcp: bool = True, **where) -> dict:
     """Register an agent the bus is about to start; returns its env, the extra claude args, and its token."""
-    token = bus.call("agent.launch", id=agent_id, role=role, effort=effort, lead=lead, **where)["token"]
+    token = bus.call("agent.launch", id=agent_id, role=role, effort=effort, lead=lead, mcp=mcp, **where)["token"]
     return {"id": agent_id, "token": token, "env": env(agent_id, token),
             "args": ["--mcp-config", str(mcp_config(agent_id, token)), "--allowedTools", "mcp__bus"]}
 
@@ -92,7 +92,8 @@ def start_role(role: str, effort: str, event: dict, env_file: str | None) -> str
     if needed, claim it, and give the Session's Bash commands a fresh token. Returns a line for the Session."""
     agent_id = {"overwatch": "overwatch", "coordinator": agent_name("coord", effort)}.get(role) or agent_name("planner", effort.removeprefix("plan:"))
     session = event.get("session_id")
-    launched = launch(agent_id, role, effort, None if role == "overwatch" else "overwatch", pane=os.environ.get("HERDR_PANE_ID"), cwd=os.getcwd())
+    # Sean starts these Sessions, or Herdr restores them bare, so no --mcp-config reached them: they use the CLI.
+    launched = launch(agent_id, role, effort, None if role == "overwatch" else "overwatch", mcp=False, pane=os.environ.get("HERDR_PANE_ID"), cwd=os.getcwd())
     result = claim(agent_id, session, event.get("source", "startup"))
     if "refused" in result:
         return f"STOP: {result['refused']}. Another Session holds this agent's ID; do nothing more."

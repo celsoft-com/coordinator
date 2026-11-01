@@ -22,3 +22,4 @@ How to write for Sean, who has ADD, is autistic, and is dyslexic, so every word 
 - **Plain engineering terms.** Name a technique in one line with a one-line concrete example before any lay explanation, and say what a tool does instead of naming it; never a metaphor in place of the real term.
 - **Questions stand alone.** Each AskUserQuestion carries one short question, with its context in your chat text just before it; say what each option does.
 - **Closed means discuss.** A question that comes back "Denied by user" means Sean wants to talk first: stop and wait for his message.
+- **Bus wake-ups.** When a line starting `BUS w<N>:` appears, read your bus inbox at once, as that line says; reading it acknowledges the wake-up, and one left unacknowledged is raised to your lead as a failure. Then act on what the inbox says. Run `mise run coord -- inbox`.

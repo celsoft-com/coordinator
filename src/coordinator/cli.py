@@ -952,6 +952,16 @@ def cmd_inbox(args):
     out(bus.call("inbox", all=args.all))
 
 
+def cmd_ack(args):
+    out(bus.call("ack", wake=args.wake))
+
+
+def cmd_wake(args):
+    # One pass of the waker the web server runs every few seconds; for when the server is down.
+    from coordinator import wake
+    out(wake.step())
+
+
 def cmd_where(args):
     # Who runs where, by the bus: every agent it launched, with its role, Effort, lead, pane, checkout, and Session.
     out(bus.call("where"))
@@ -1191,6 +1201,9 @@ def main():
     s.add_argument("text", nargs="+")
     s = add("inbox", cmd_inbox, "this agent's unread messages on the bus, marked read as shown; --all for read ones too")
     s.add_argument("--all", action="store_true")
+    s = add("ack", cmd_ack, "acknowledge a wake-up from the bus (reading the inbox acknowledges it too)")
+    s.add_argument("wake", nargs="?")
+    add("wake", cmd_wake, "one pass of the bus's waker: wake agents with unread messages, raise missed wake-ups")
     add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
     add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")

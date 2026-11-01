@@ -248,6 +248,16 @@ The messages waiting on the bus for one agent: changes routed to it by type and 
 _Code_: `inbox` in the bus; `routing.py`; `coord inbox`, `coord send`, `coord talks-to`; MCP `inbox`, `send`, `talks_to`
 _Avoid_: mailbox, queue
 
+**Wake-Up**:
+The line the bus types into an agent's pane when its Inbox has unread messages; the agent must acknowledge it by reading the Inbox, or it is raised as a Failure.
+_Code_: `BUS w<N>:`; `wake.py`; `wakes` in the bus; `coord ack`, `coord wake`
+_Avoid_: nudge, ping
+
+**Failure**:
+Something the bus caught going wrong with an agent, such as a missed Wake-Up; it goes to the agent's lead and stays open on the bus until acted on.
+_Code_: `failures` in the bus, id `f<N>`; `failures.py`
+_Avoid_: error, alert
+
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.
 _Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`

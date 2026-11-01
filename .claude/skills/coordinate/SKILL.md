@@ -83,7 +83,8 @@ The Watcher prints one line per event and has already done the mechanical part:
 5. **`status=done said=...`.** It finished a turn. If `said` is cut off and you need more, run `brief`. Then nudge, relay, or decide.
 6. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
 7. **`carried=yes`.** After a Watcher restart, the Watcher prints only real changes; an agent still blocked from before is repeated once with `carried=yes`. Handle it if it is not already in hand.
-8. **`stuck=MINUTES`.** An agent has been blocked that long; the line repeats at growing intervals with what its screen shows. It always needs action: answer it, or find out why your answer did not take.
+8. **`BUS w<N>:` typed into your own chat.** A wake-up from the bus: run `mise run coord -- inbox` at once, which acknowledges it (unacknowledged, it is raised to the Overwatcher as a failure), then act on each message: changes routed to you, messages from your agents, and failures (`f<N>`) about them.
+9. **`stuck=MINUTES`.** An agent has been blocked that long; the line repeats at growing intervals with what its screen shows. It always needs action: answer it, or find out why your answer did not take.
 
 ## The Throttle
 

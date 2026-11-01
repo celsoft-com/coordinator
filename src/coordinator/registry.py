@@ -10,7 +10,7 @@ import secrets
 from coordinator.bus import Refused, op
 from coordinator.lifecycle import move
 
-FIELDS = ("pane", "tab", "workspace", "cwd", "repo", "kind", "lead", "name", "worktree", "branch")
+FIELDS = ("pane", "tab", "workspace", "cwd", "repo", "kind", "lead", "name", "worktree", "branch", "mcp")
 TOKENS_KEPT = 4
 
 

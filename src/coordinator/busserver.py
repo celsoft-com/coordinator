@@ -16,7 +16,9 @@ TOOLS = {
     "send": ("Send a message to an agent you talk to (see talks_to); to may be an agent ID or 'lead'.",
              {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}, "ref": {"type": "string"}},
               "required": ["to", "text"], "additionalProperties": False}),
-    "inbox": ("Your unread messages from the bus, oldest first; reading them marks them read. Pass all to see read ones too.",
+    "ack": ("Acknowledge a wake-up by its id (reading your inbox acknowledges it too).",
+            {"type": "object", "properties": {"wake": {"type": "string"}}, "additionalProperties": False}),
+    "inbox": ("Your unread messages from the bus, oldest first; reading them marks them read and acknowledges the wake-up. Pass all to see read ones too.",
               {"type": "object", "properties": {"all": {"type": "boolean"}}, "additionalProperties": False}),
 }
 
@@ -125,5 +127,8 @@ def start(port: int = bus.PORT) -> ThreadingHTTPServer:
     bus.become_server()
     server = make(port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    # The bus wakes agents itself: one waker, here, beside the state it reads.
+    from coordinator import wake
+    threading.Thread(target=wake.loop, daemon=True).start()
     bus.publish(server.server_address[1])
     return server
