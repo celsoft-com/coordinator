@@ -138,16 +138,16 @@ def test_effort_check_imports_state_the_bus_lost_from_its_legacy_files(dirs):  #
         repair.effort_check(None, "maintenance:none")
 
 
-def test_an_order_is_verified_as_the_overwatchers_and_only_it_or_sean_may_give_one():
+def test_an_instruction_is_verified_as_the_overwatchers_and_only_it_or_sean_may_give_one():
     tokens = register(("overwatch", "overwatch", "", None), ("maintainer", "maintainer", "", "overwatch"), ("bus-p1", "maintenance", "maintenance:bus", "maintainer"))
-    sent = bus.get().call("order", auth=(tokens["overwatch"], None), to="bus-p1", text="stop and rebase")
-    assert sent["type"] == "order" and sent["verified"] and sent["from"] == "overwatch"
-    assert inbox("bus-p1")[-1] == "ORDER from the Overwatcher, verified by the bus: stop and rebase"
-    with pytest.raises(bus.Refused, match="only the Overwatcher or Sean gives an order"):
-        bus.get().call("order", auth=(tokens["maintainer"], None), to="bus-p1", text="x")
-    with pytest.raises(bus.Refused, match="carries the Overwatcher's token or comes from Sean's Web Page"):
-        bus.get().call("order", auth=(None, None), to="bus-p1", text="x")
-    assert bus.get().call("order", auth=(None, None), to="bus-p1", text="x", sean=True)["from"] == "sean"
+    sent = bus.get().call("instruct", auth=(tokens["overwatch"], None), to="bus-p1", text="stop and rebase")
+    assert sent["type"] == "instruction" and sent["verified"] and sent["from"] == "overwatch"
+    assert inbox("bus-p1")[-1] == "INSTRUCTION from the Overwatcher, verified by the bus: stop and rebase"
+    with pytest.raises(bus.Refused, match="only the Overwatcher or Sean gives an instruction"):
+        bus.get().call("instruct", auth=(tokens["maintainer"], None), to="bus-p1", text="x")
+    with pytest.raises(bus.Refused, match="an instruction carries the Overwatcher's token or comes from Sean's Web Page"):
+        bus.get().call("instruct", auth=(None, None), to="bus-p1", text="x")
+    assert bus.get().call("instruct", auth=(None, None), to="bus-p1", text="x", sean=True)["from"] == "sean"
 
 
 def test_paused_shows_the_system_and_every_paused_or_stopped_effort(dirs):  # noqa: F811
@@ -172,7 +172,7 @@ def test_the_repair_tools_are_bus_mcp_tools_run_as_the_caller(dirs, snap):  # no
             with urllib.request.urlopen(request, timeout=10) as reply:
                 return json.loads(reply.read())["result"]
         names = {t["name"] for t in mcp("tools/list")["tools"]}
-        assert {"agents_check", "adopt", "retire", "settle", "effort_check", "worker_diff", "order", "pause.show"} <= names
+        assert {"agents_check", "adopt", "retire", "settle", "effort_check", "worker_diff", "instruct", "pause.show"} <= names
         assert json.loads(mcp("tools/call", {"name": "agents_check", "arguments": {}})["content"][0]["text"]) == []
         refused = mcp("tools/call", {"name": "settle", "arguments": {"agent": "overwatch"}}, token=tokens["maintainer"])
         assert refused["isError"] and "only the Overwatcher or Sean settles" in refused["content"][0]["text"]

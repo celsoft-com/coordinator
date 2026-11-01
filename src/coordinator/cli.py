@@ -1024,8 +1024,8 @@ def cmd_repair(args):
     out(repair.run(args.tool, repair.caller(), **fields))
 
 
-def cmd_order(args):
-    out(bus.call("order", to=args.agent, text=" ".join(args.text)))
+def cmd_instruct(args):
+    out(bus.call("instruct", to=args.agent, text=" ".join(args.text)))
 
 
 def cmd_paused(args):
@@ -1301,7 +1301,7 @@ def main():
     r = rsub.add_parser("effort_check", help="check an Effort's state (slug, maintenance:<slug>, harness:, architect:, or overwatch); --restore puts back what it can")
     r.add_argument("effort_token", metavar="effort")
     r.add_argument("--restore", action="store_true", default=None)
-    s = add("order", cmd_order, "Overwatcher: an instruction the agent can trust as yours or Sean's; the bus marks it verified, from you")
+    s = add("instruct", cmd_instruct, "Overwatcher: an instruction the agent can trust as yours or Sean's; the bus marks it verified, from you")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")
     add("paused", cmd_paused, "whether the whole system is paused, and every Effort Sean has paused or stopped")

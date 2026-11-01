@@ -25,9 +25,9 @@ TOOLS = {
             {"type": "object", "properties": {"wake": {"type": "string"}}, "additionalProperties": False}),
     "inbox": ("Your unread messages from the bus, oldest first; reading them marks them read and acknowledges the wake-up. Pass all to see read ones too.",
               {"type": "object", "properties": {"all": {"type": "boolean"}}, "additionalProperties": False}),
-    "order": ("Overwatcher only: give an agent an instruction it can trust as yours (or as Sean's words you pass on). The bus marks it type order, "
-              "verified, from you; it reaches any agent.",
-              {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}}, "required": ["to", "text"], "additionalProperties": False}),
+    "instruct": ("Overwatcher only: give an agent an instruction it can trust as yours (or as Sean's words you pass on). The bus marks it "
+                 "type instruction, verified, from you; it reaches any agent.",
+                 {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}}, "required": ["to", "text"], "additionalProperties": False}),
     "pause.show": ("Whether the whole system is paused, and every Effort Sean has paused or stopped.", NO_ARGS),
 }
 

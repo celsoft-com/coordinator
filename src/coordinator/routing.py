@@ -163,26 +163,26 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
     return entry
 
 
-@op("order")
-def _order(state, caller, to, text, sean=False):
+@op("instruct")
+def _instruct(state, caller, to, text, sean=False):
     """An instruction an agent can trust as Sean's or the Overwatcher's: only they may send one, and the bus, not the
     text, says who it is from. It reaches any agent, whatever their relationship."""
     if caller and caller["role"] != "overwatch":
-        raise Refused("only the Overwatcher or Sean gives an order")
+        raise Refused("only the Overwatcher or Sean gives an instruction")
     if sean and caller:
         raise Refused("only the Web Page sends as Sean")
     if not caller and not sean:
-        raise Refused("an order carries the Overwatcher's token or comes from Sean's Web Page")
+        raise Refused("an instruction carries the Overwatcher's token or comes from Sean's Web Page")
     agents = state.get("agents", {})
     if to not in agents or agents[to].get("lifecycle") in GONE:
-        raise Refused(f"no agent {to} on the bus to order")
+        raise Refused(f"no agent {to} on the bus to instruct")
     from coordinator import failures, holds
     if why := holds.held(state, agents[to]):
         raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
     sender = caller["id"] if caller else "sean"
     who = "Sean" if sender == "sean" else "the Overwatcher"
-    entry = deliver(state, to, {"from": sender, "type": "order", "verified": True,
-                                "text": f"ORDER from {who}, verified by the bus: {text}"})
+    entry = deliver(state, to, {"from": sender, "type": "instruction", "verified": True,
+                                "text": f"INSTRUCTION from {who}, verified by the bus: {text}"})
     failures.answered(state, entry)
     return entry
 
