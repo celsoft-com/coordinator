@@ -111,11 +111,6 @@ def test_read_uses_visible_screen_when_blocked_and_strips_panel(monkeypatch, cap
     assert "Do you prefer red or blue?" in capsys.readouterr().out
 
 
-def test_coordinate_skill_gives_agents_the_same_terms_as_the_code():
-    from pathlib import Path
-    skill = (Path(__file__).parent.parent / ".claude" / "skills" / "coordinate" / "SKILL.md").read_text()
-    assert agents.TERMS in skill and agents.TERMS in agents.AGENT_RULES
-
-
 def test_repo_agents_are_told_to_ask_before_every_push():
-    assert "Ask Sean before every push" in agents.AGENT_RULES
+    from pathlib import Path
+    assert "Ask Sean before every push" in (Path(__file__).parent.parent / "roles" / "repo.md").read_text()

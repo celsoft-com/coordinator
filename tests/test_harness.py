@@ -93,10 +93,9 @@ def test_the_overwatcher_starts_one_harness_agent_at_a_time_with_its_task(mac, m
     work = Effort.harness()
     member = work.roster["harness-add-serve"]
     assert mac["started"] == [("harness-add-serve", "harness")] and member["role"] == "harness" and member["mode"] == "worktree:harness/add-serve"
-    # The brief and the Task arrive as one message, so the agent never asks for work that has not reached it yet.
-    assert len(mac["prompts"]) == 1 and "Harness Agent" in mac["prompts"][0]
-    assert "Your Task from the Overwatcher: add the serve skill" in mac["prompts"][0] and "`mcp__bus__report_set`" in mac["prompts"][0]
-    assert member["brief"] == "roles/harness.md"
+    # The opening message is the Task alone; the role file comes from the start hooks (roles.py).
+    assert len(mac["prompts"]) == 1 and mac["prompts"][0].startswith("Your Task from the Overwatcher: add the serve skill")
+    assert "`mcp__bus__report_set`" in mac["prompts"][0] and "brief" not in member
     with pytest.raises(SystemExit, match="already running \\(harness-add-serve\\)"):
         cli.cmd_harness_audit(argparse.Namespace())
 

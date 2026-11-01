@@ -14,7 +14,6 @@ from coordinator import architect_queue, bus, ending, herdr
 from coordinator.agents import AgentError
 from coordinator.effort import ARCHITECT_AGENT, FINAL_STATES, ROOT, Effort
 
-BRIEF = "roles/architect.md"
 # Relative to the checkout: the one file the Architect may edit (the Guard's ARCHITECT_PATH says the same).
 DESIGN = "DESIGN.md"
 
@@ -60,7 +59,7 @@ def start(task: str, remote_control: bool = True) -> dict:
     setup.settle_gone(ARCHITECT_AGENT)
     if (bus.call("agent.get", id=ARCHITECT_AGENT) or {}).get("lifecycle") == "reaped":
         setup.end(ARCHITECT_AGENT, "exited", "reaped; the Architect starts fresh")
-    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task, remote_control=remote_control)
+    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), task=task, remote_control=remote_control)
     return {"architect": "started", "pane": started["pane"], "session": started["session"], "remote_control": ARCHITECT_AGENT if remote_control else None}
 
 

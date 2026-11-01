@@ -83,11 +83,11 @@ ACTIONS: dict[str, Action] = {
     "spawn": Action(("spawn",), LEAD_ROLES, "Start a new agent in a repo, on main or a new worktree, with its Task; refused without a Task, at a full slot, or at the Soft Limit.", (
         P("repo", "the repo checkout", required=True), P("worktree", "a new branch for its worktree", flag="--worktree"), P("base", flag="--base"),
         P("role", flag="--role"), P("for", "Review Agent: share this agent's checkout", flag="--for"), P("name", flag="--name"),
-        P("brief", "a role brief, e.g. roles/maintenance.md", flag="--brief"), P("kind", flag="--kind"),
-        P("task", "the agent's Task, delivered with its brief as one message; this or task_file is required", flag="--task"),
+        P("kind", flag="--kind"),
+        P("task", "the agent's Task, its opening message; this or task_file is required", flag="--task"),
         P("task_file", "an absolute path to a file holding the Task", flag="--task-file")), "effort"),
     "attach": Action(("attach",), LEAD_ROLES, "Put existing Herdr agents on the Roster and check in with each.", (
-        P("targets", "pane ids or agent names", type="list", required=True), P("role", flag="--role"), P("name", flag="--name"), P("brief", flag="--brief")), "effort"),
+        P("targets", "pane ids or agent names", type="list", required=True), P("role", flag="--role"), P("name", flag="--name")), "effort"),
     "tell": Action(("tell",), LEAD_ROLES, "Send an agent you lead a Task or message through the bus (resumes a Reaped Agent first); expect is minutes to wait for a reply.", (
         AGENT, TEXT, P("expect", type="number", flag="--expect")), "lead"),
     "brief": Action(("brief",), LEAD_ROLES, "An agent's compact state: its open Dialog, or its last message.", (AGENT, P("limit", type="integer", flag="--limit")), "lead"),
@@ -125,8 +125,8 @@ ACTIONS: dict[str, Action] = {
         P("id", "k<N>", required=True), P("to", "its position, 1 first", type="integer", flag="--to"), P("priority", "bus, web, or other", flag="--priority"))),
     "work_hold": Action(("work", "hold"), LEAD_ROLES, "Hold a Work Queue item for a named reason, or clear its Hold so it is queued again.", (
         P("id", "k<N>", required=True), P("reason", type="list"), P("clear", type="boolean", flag="--clear"))),
-    "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance, roles/maintenance.md.", (
-        P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"), P("brief", flag="--brief"))),
+    "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance.", (
+        P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"))),
     "work_close": Action(("work", "close"), LEAD_ROLES, "Close an open Work Queue item that ends without a land (nothing to fix, work no longer wanted), with why.", (
         P("id", "k<N>", required=True), P("note", "why it closes", type="list", required=True))),
     "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item.", (P("id", "k<N>", required=True), P("text", type="list", required=True))),

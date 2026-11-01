@@ -63,11 +63,11 @@ def test_messages_reach_only_related_agents_and_inboxes_mark_them_read():
 
 def test_each_change_is_routed_by_its_type_to_exactly_the_agents_it_concerns():
     team()
-    told = bus.call("publish", type="files", files=["roles/planner.md", ".claude/skills/coordinate/SKILL.md", "CLAUDE.md", "tests/x.py"],
+    told = bus.call("publish", type="files", files=["roles/planner.md", "roles/coordinator.md", "CLAUDE.md", "tests/x.py"],
                     commits=["abc docs: x"])
     assert sorted(told["to"]) == ["coord-conv", "maintainer", "overwatch", "planner-reaper"]
     coord = bus.call("inbox", id="coord-conv")[0]["text"]
-    assert "Re-read now: .claude/skills/coordinate/SKILL.md, CLAUDE.md." in coord and "roles/planner.md" not in coord
+    assert "Re-read now: CLAUDE.md, roles/coordinator.md." in coord and "roles/planner.md" not in coord
     assert bus.call("publish", type="lifecycle", agent="conv-api", text="conv-api exited")["to"] == ["coord-conv"]
     assert bus.call("publish", type="decision", agent="conv-web", text="q2: yes")["to"] == ["conv-web"]
     bus.call("agent.state", id="conv-web", to="retired")

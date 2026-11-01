@@ -88,14 +88,14 @@ def test_work_start_spawns_the_items_text_as_its_task_in_one_call(leads, monkeyp
     Effort.maintenance("bus-repair")
     as_("s-maintainer", "work.add", effort="bus-repair", piece="Planned restart", text="Piece text, word for word.", priority="bus")
     spawned = []
-    monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, brief=None, task="", worktree=None, **kw:
-                        spawned.append((effort.token, name, role, repo, brief, task, worktree)) or {"spawned": name})
+    monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, task="", worktree=None, **kw:
+                        spawned.append((effort.token, name, role, repo, task, worktree)) or {"spawned": name})
     monkeypatch.setenv("COORD_AGENT_TOKEN", identity.launch("maintainer", "maintainer", "", "overwatch")["token"])
     identity.claim("maintainer", "s-maintainer-2")
     sys.argv = ["coord", "work", "start", "k1"]
     cli.main()
     started = json.loads(capsys.readouterr().out)
-    assert spawned == [("maintenance:bus-repair", "bus-repair-planned-restart", "maintenance", str(cli.ROOT), "roles/maintenance.md",
+    assert spawned == [("maintenance:bus-repair", "bus-repair-planned-restart", "maintenance", str(cli.ROOT),
                         "Piece text, word for word.", "maint/bus-repair-planned-restart")]
     assert started["item"] == "k1" and started["state"] == "running"
     assert bus.call("work.list", lead="maintainer")[0]["worker"] == "bus-repair-planned-restart"
@@ -112,7 +112,7 @@ def test_work_start_carries_the_items_notes_into_its_task_with_their_times(leads
     as_("s-maintainer", "work.add", effort="bus-repair", piece="queue", text="Build the queue.", priority="bus", note="routed by plan")
     noted = as_("s-maintainer", "work.note", id="k1", text="also add worker_diff file")
     tasks = []
-    monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, brief=None, task="", worktree=None, **kw:
+    monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, task="", worktree=None, **kw:
                         tasks.append(task) or {"spawned": name})
     sys.argv = ["coord", "work", "start", "k1"]
     cli.main()

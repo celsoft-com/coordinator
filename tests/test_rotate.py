@@ -88,7 +88,8 @@ def test_rotate_hands_off_and_restarts_in_place(pane, capsys):
     assert state["started"] == ("conv-pages", "w2:p3", "claude") and state["label"] == "conv-pages · draft previews"
     assert state["prompts"][0] == "/exit"
     brief = state["prompts"][1]
-    assert "orders" in brief and "Next step: open PR" in brief and "AGENTS.md" in brief and "AskUserQuestion" in brief and "Never use Claude auto memory" in brief
+    # The role comes from the start hooks (roles.py); the brief carries only the Orders and Handoff Note.
+    assert "orders" in brief and "Next step: open PR" in brief and "AGENTS.md" in brief and "AskUserQuestion" not in brief
     assert any(c[:3] == ("agent", "prompt", "w2:p3") and c[3] == agents.HANDOFF for c in state["calls"])
     saved = effort.dir / "handoffs"
     assert Path(result["handoff"]).read_text().startswith("Task: draft previews")

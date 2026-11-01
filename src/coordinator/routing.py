@@ -27,8 +27,6 @@ BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
 # Roles that run a Watcher, told to restart it when scripts land.
 WATCHERS = ("overwatch", "coordinator")
 FILE_RULES = (
-    (".claude/skills/coordinate/*", ("coordinator",)),
-    (".claude/skills/overwatch/*", ("overwatch",)),
     ("roles/overwatch.md", ("overwatch",)),
     ("roles/coordinator.md", ("coordinator",)),
     ("roles/repo.md", ("repo",)),
@@ -39,8 +37,6 @@ FILE_RULES = (
     ("roles/architect.md", ("architect",)),
     ("roles/quality.md", ("quality",)),
     ("roles/review*.md", ("review",)),
-    # The Review Agents' old briefs, still what they start with until piece C of the Roles gap retires them.
-    (("roles/code-quality.md", "roles/security.md"), ("review",)),
     ("CLAUDE.md", IN_REPO),
     ("GLOSSARY.md", IN_REPO),
     ("harness/skills/*", ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "architect", "repo", "review", "quality")),

@@ -85,7 +85,6 @@ def cmd_stop(args):
     out({"stopped": effort.slug, "pane": pane, "launch": f"coord launch {effort.slug}"})
 
 
-PLANNER_BRIEF = ROOT / "roles" / "planner.md"
 
 
 def planner_live(slug: str) -> dict | None:
@@ -147,7 +146,6 @@ def plan_new(args):
     plan = plans.create(args.slug, args.title or args.slug)
     pane = start_planner(args.slug)
     opening = "\n\n".join(filter(None, [
-        PLANNER_BRIEF.read_text(),
         f"Your Plan is {args.slug}: {plan['title']}. Write it in tmp/plans/{args.slug}/plan.json; the bus MCP tool `mcp__bus__plan_check` validates it.",
         args.brief and f"Sean's opening words: {args.brief}",
     ]))
@@ -162,7 +160,7 @@ def plan_resume(args):
         return out({**plan_link(args.slug), "plan": args.slug, "running": live["pane_id"]})
     session = plans.session(args.slug).get("session_id")
     pane = start_planner(args.slug, resume=session)
-    messages.brief(plans.name(args.slug), f"You were reopened. Re-read roles/planner.md and tmp/plans/{args.slug}/plan.json, including any new answers and lessons, then tell Sean where the Plan stands.")
+    messages.brief(plans.name(args.slug), f"You were reopened. Re-read tmp/plans/{args.slug}/plan.json, including any new answers and lessons, then tell Sean where the Plan stands.")
     plans.log(args.slug, "resumed", pane=pane)
     out({**plan_link(args.slug), "plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug), "resumed": bool(session)})
 
@@ -371,7 +369,7 @@ def cmd_attach(args):
         herdr.rename_agent(agent["pane_id"], name)
         pane_id, origin = herdr.isolate(agent["pane_id"], name)
         origin["name"] = agent.get("name")
-        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], brief=args.brief, origin=origin)
+        effort.enlist(name, pane_id=pane_id, repo=repo, cwd=agent["cwd"], mode="attached", role=args.role, kind=agent["agent"], origin=origin)
         role = launch.role_of({"role": args.role})
         recall.settings_file(effort, name, args.role)
         # An attached Session was started by hand, so hold it to the table now rather than at its first rotate.
@@ -510,10 +508,9 @@ def cmd_rotate(args):
     path.write_text(note + "\n")
     orders = effort.dir / "orders.md"
     orders = f"# Orders\n{orders.read_text()}\n\n" if orders.exists() else ""
-    role = (ROOT / member["brief"]).read_text() + "\n\n" if member.get("brief") else ""
     brief = (
         f"You are {args.agent}, continuing an Effort in {cwd} after a Session Rotation; your old Session's context was cleared on purpose.\n\n"
-        f"{role}{agents.AGENT_RULES}\n\n{orders}"
+        f"{orders}"
         "Settled answers live in your repo's AGENTS.md, CLAUDE.md, and docs" + (", and in the Orders above" if orders else "") + "; read them before asking anything.\n\n"
         f"# Handoff Note from your previous Session\n{note}\n\n"
         "Check git status and your branch, then reply with three bullets on where you are and your next step, and continue."
@@ -552,7 +549,7 @@ def start_harness(slug: str, task: str) -> None:
         raise SystemExit(f"a Harness Agent is already running ({', '.join(busy)}); land or close it first")
     name = f"harness-{slug}"
     effort = Effort.harness()
-    out(spawn(effort, name, "harness", str(ROOT), brief=harness.BRIEF, task=harness.kickoff(task), worktree=f"harness/{slug}"))
+    out(spawn(effort, name, "harness", str(ROOT), task=harness.kickoff(task), worktree=f"harness/{slug}"))
     effort.update_member(name, focus=task[:120])
     effort.log("harness-task", agent=name, task=task)
 
@@ -651,20 +648,20 @@ def cmd_spawn(args):
     if task and task_file:
         raise SystemExit("pass --task or --task-file, not both")
     task = Path(task_file).read_text() if task_file else task or ""
-    out(spawn(effort, args.name, args.role or effort.worker_role, args.repo, args.kind, args.brief, task=task, worktree=args.worktree, base=args.base,
+    out(spawn(effort, args.name, args.role or effort.worker_role, args.repo, args.kind, task=task, worktree=args.worktree, base=args.base,
               for_agent=args.for_agent))
 
 
-def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "claude", brief: str | None = None, task: str = "",
+def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "claude", task: str = "",
           worktree: str | None = None, base: str | None = None, for_agent: str | None = None, remote_control: bool = True) -> dict:
-    """Start one agent on an Effort's Roster in a place the bus sets up, and brief it with its brief and Task as one message;
-    remote_control False keeps Remote Control off whatever the Agent Table says (launch.expected).
+    """Start one agent on an Effort's Roster in a place the bus sets up, its opening message the Task alone (its role file comes
+    from its start hooks, roles.py); remote_control False keeps Remote Control off whatever the Agent Table says (launch.expected).
 
     Refused without a Task: one sent after the start is a race the agent can lose, asking for its work before it arrives.
     """
     if not task.strip():
         raise SystemExit("an agent starts with its Task: pass --task TEXT or --task-file PATH (the spawn tool's task), "
-                         "so the brief and the Task reach it as one message")
+                         "so it reaches the agent as its opening message")
     roster = effort.roster
     if role == "maintenance" and not effort.is_maintenance:
         raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
@@ -682,14 +679,12 @@ def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "c
     except (Exception, SystemExit) as e:
         # A bus refusal is a SystemExit, and it fails the start as surely as a Herdr error.
         raise SystemExit(f"error: {setup.undo(name, placed, e)}") from e
-    effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=role, kind=kind, brief=brief, lead=for_agent,
+    effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=role, kind=kind, lead=for_agent,
                   **({"workspace": workspace} if workspace else {}))
     session = record_session(effort, name)
     herdr.label_tab(pane_id, name)
-    text = "\n\n".join(t for t in ((ROOT / brief).read_text() if brief else "", task) if t)
-    if text:
-        messages.brief(name, text)
-    return {"spawned": name, "pane": pane_id, "cwd": cwd, "session": session, "briefed": bool(text), **follow_up(repo)}
+    messages.brief(name, task)
+    return {"spawned": name, "pane": pane_id, "cwd": cwd, "session": session, "briefed": True, **follow_up(repo)}
 
 
 def cmd_label(args):
@@ -719,7 +714,7 @@ def cmd_maintainer(args):
         system.git(ROOT, "branch", branch, "HEAD")
     cmd_spawn(argparse.Namespace(
         effort=args.effort, repo=str(ROOT), worktree=branch, base=None, role="maintainer",
-        for_agent=None, name="maintainer", kind="claude", brief="roles/maintainer.md", task=MAINTAINER_TASK,
+        for_agent=None, name="maintainer", kind="claude", task=MAINTAINER_TASK,
     ))
 
 
@@ -1242,14 +1237,14 @@ def cmd_work_start(args):
     piece = workqueue.name(item["piece"])
     if effort.is_maintenance:
         # The Maintainer's convention (roles/maintainer.md): this repo, worktree maint/<slug>-<piece>, named <slug>-<piece>.
-        defaults = {"repo": str(ROOT), "worktree": f"maint/{effort.slug}-{piece}", "name": f"{effort.slug}-{piece}", "role": "maintenance", "brief": "roles/maintenance.md"}
+        defaults = {"repo": str(ROOT), "worktree": f"maint/{effort.slug}-{piece}", "name": f"{effort.slug}-{piece}", "role": "maintenance"}
     else:
-        defaults = {"repo": None, "worktree": None, "name": None, "role": effort.worker_role, "brief": None}
+        defaults = {"repo": None, "worktree": None, "name": None, "role": effort.worker_role}
     chosen = {k: getattr(args, k) or v for k, v in defaults.items()}
     if not chosen["repo"]:
         raise SystemExit("pass --repo: the checkout the worker builds in")
     try:
-        started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], brief=chosen["brief"], task=workqueue.task(item), worktree=chosen["worktree"])
+        started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], task=workqueue.task(item), worktree=chosen["worktree"])
     except SystemExit as e:
         # The item never left queued; it keeps why its start failed, so the next start (or the lead) can see it.
         bus.call("work.note", id=args.id, text=f"start failed: {e}")
@@ -1284,8 +1279,8 @@ def cmd_quality_review(args):
         effort.discharge(name)
         pane = herdr.split(lead["pane_id"], lead["cwd"])
         start_in_pane(effort, name, pane, "claude", "quality", lead=args.agent, cwd=lead["cwd"])
-        effort.enlist(name, pane_id=pane, repo=lead["repo"], cwd=lead["cwd"], mode=lead.get("mode"), role="quality", kind="claude", brief="roles/quality.md", lead=args.agent)
-    messages.brief(name, "Run the improve-codebase-architecture skill now (Skill tool) with these instructions:\n\n" + (ROOT / "roles" / "quality.md").read_text())
+        effort.enlist(name, pane_id=pane, repo=lead["repo"], cwd=lead["cwd"], mode=lead.get("mode"), role="quality", kind="claude", lead=args.agent)
+    messages.brief(name, "Run the improve-codebase-architecture skill now (Skill tool) with the instructions in your role file, roles/quality.md.")
     effort.log("quality_review", agent=args.agent, reviewer=name)
     out({"reviewer": name, "pane": pane, "repo": issues.repo_key(lead["repo"]), "writes": str(Path(lead["cwd"]) / quality.REVIEW_JSON)})
 
@@ -1424,7 +1419,6 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("targets", nargs="+", help="pane ids or agent names")
     s.add_argument("--role", help="Roster role; dev by default, harness on the Harness page")
     s.add_argument("--name")
-    s.add_argument("--brief", help="path to a role brief, e.g. roles/security.md")
 
     s = add("spawn", cmd_spawn, "start a new agent in a repo, on main or a worktree")
     s.add_argument("repo", nargs="?", default=".")
@@ -1434,8 +1428,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--for", dest="for_agent", metavar="AGENT", help="Review Agent: share this agent's checkout")
     s.add_argument("--name")
     s.add_argument("--kind", default="claude")
-    s.add_argument("--brief")
-    s.add_argument("--task", help="the agent's Task, delivered with its brief as one message (required, or --task-file)")
+    s.add_argument("--task", help="the agent's Task, its opening message (required, or --task-file)")
     s.add_argument("--task-file", metavar="PATH", help="a file holding the agent's Task")
 
     s = add("brief", cmd_brief, "compact state of an agent: its open Dialog, or its last message")
@@ -1670,7 +1663,6 @@ def parser() -> argparse.ArgumentParser:
     w.add_argument("--worktree", help="default for the Maintainer: maint/<slug>-<piece>")
     w.add_argument("--name", help="default for the Maintainer: <slug>-<piece>")
     w.add_argument("--role")
-    w.add_argument("--brief", help="default for the Maintainer: roles/maintenance.md")
     w = wsub.add_parser("close", help="close an open item that ends without a land, with why")
     w.set_defaults(fn=cmd_work_close)
     w.add_argument("id")

@@ -10,37 +10,37 @@ Each entry gives the official term, its accepted short name where one exists, a 
 
 **Overwatch Agent** (short: Overwatcher):
 The single session in the main checkout that runs Coordinator Agents and owns changes to this system through the Maintainer Agent.
-_Code_: role `overwatch` in `tmp/hooks/<session>.role`; `Effort.overwatch()`; skill `overwatch`
+_Code_: role `overwatch` in `tmp/hooks/<session>.role`; `Effort.overwatch()`; role file `roles/overwatch.md`
 _Avoid_: Overwatch session, supervisor
 
 **Maintainer Agent** (short: Maintainer):
 A permanent kind of Coordinator Agent for the coordinator system's own work: it never builds changes itself, but starts a Maintenance Agent for each change or Plan piece, reviews its work and Rollout Plan, asks the Overwatch Agent to land it, brings the live system into place, owns whatever the change breaks until the system is back to 100 percent, and keeps each Maintenance Effort and the Failure Record current.
-_Code_: roster name `maintainer`, role `maintainer`; `coord maintainer`; brief `roles/maintainer.md`
+_Code_: roster name `maintainer`, role `maintainer`; `coord maintainer`; role file `roles/maintainer.md`
 _Avoid_: maint agent, dev session
 
 **Coordinator Agent** (short: Coordinator):
 The session that runs one Effort, leading its Repo Agents and Review Agents and escalating to Sean.
-_Code_: role `coordinator`, env `COORD_EFFORT`, Herdr name `coord-<slug>`; skill `coordinate`
+_Code_: role `coordinator`, env `COORD_EFFORT`, Herdr name `coord-<slug>`; role file `roles/coordinator.md`
 _Avoid_: coord session, lead
 
 **Planning Agent** (short: Planner):
 The Session Sean talks to directly through Remote Control to design one thing; it researches and writes a Plan and changes nothing else.
-_Code_: role `planner`, env `COORD_PLAN`, Remote Control name `planner-<slug>`; `coord plan`; brief `roles/planner.md`
+_Code_: role `planner`, env `COORD_PLAN`, Remote Control name `planner-<slug>`; `coord plan`; role file `roles/planner.md`
 _Avoid_: designer, planning session
 
 **Maintenance Agent**:
 A fresh worker the Maintainer starts for one change or Plan piece of the coordinator system, in its own worktree, at most two at once; it builds the piece and its Rollout Plan without touching live state, and closes once the piece lands.
-_Code_: role `maintenance` on a Maintenance Effort's Roster; `coord --maintenance <slug> spawn ... --role maintenance`; brief `roles/maintenance.md`; `cli.retire`
+_Code_: role `maintenance` on a Maintenance Effort's Roster; `coord --maintenance <slug> spawn ... --role maintenance`; role file `roles/maintenance.md`; `cli.retire`
 _Avoid_: worker agent, maintainer helper
 
 **Harness Agent**:
 A fresh worker the Overwatcher starts, one at a time in its own worktree, to add or change skills and config (everything under `harness/` and `install.toml`) or to write a full audit report; its work shows on the Harness page and closes once landed.
-_Code_: role `harness`; `coord harness start|audit|close`, `coord --harness land`; brief `roles/harness.md`, checks `roles/harness-audit.md`; `harness.py`; the Harness page (`Effort.harness()`, `tmp/harness/`)
+_Code_: role `harness`; `coord harness start|audit|close`, `coord --harness land`; role file `roles/harness.md`, checks `roles/harness-audit.md`; `harness.py`; the Harness page (`Effort.harness()`, `tmp/harness/`)
 _Avoid_: config agent, skills agent
 
 **Architect Agent** (short: Architect):
 The agent Sean talks to directly about how the system should work; it owns the Design Document, defends the design against weaknesses, judges every Plan against it, pushes back, and never writes code.
-_Code_: role `architect`, Roster name `architect` on the Architect page (`Effort.architect()`), Remote Control name `architect`; `coord architect start|meet|stop|save`; brief `roles/architect.md`; `architect.py`
+_Code_: role `architect`, Roster name `architect` on the Architect page (`Effort.architect()`), Remote Control name `architect`; `coord architect start|meet|stop|save`; role file `roles/architect.md`; `architect.py`
 _Avoid_: designer, design agent
 
 **Repo Agent**:
@@ -50,12 +50,12 @@ _Avoid_: dev agent, worker
 
 **Review Agent**:
 An agent spawned beside a Repo Agent to review its work from one angle.
-_Code_: Roster member with a non-`dev` role and a `lead`; `coord spawn --for`; briefs in `roles/*.md`
+_Code_: Roster member with a non-`dev` role and a `lead`; `coord spawn --for`; role files `roles/review.md` and `roles/review-<angle>.md`
 _Avoid_: Reviewer, reviewer agent
 
 **Quality Agent**:
 The agent that runs a Quality Review of a whole repo.
-_Code_: `quality.py`; brief `roles/quality.md`
+_Code_: `quality.py`; role file `roles/quality.md`
 _Avoid_: quality reviewer
 
 ## Efforts
@@ -297,7 +297,7 @@ _Code_: `system.paused` and an Effort's `paused` on the bus; `holds.py`; `coord 
 
 **Rollout Plan**:
 The written plan, committed on a change's branch, for bringing it into the live system safely: what it does to the live system, how live state migrates (idempotent, dry-run on a copy), exact bring-up commands for every running agent and the Web Page, how it was tested without live state, and exact rollback commands; a docs-only change says so in one line.
-_Code_: `rollouts/<slug>-<piece>.md`; briefs `roles/maintainer.md`, `roles/maintenance.md`
+_Code_: `rollouts/<slug>-<piece>.md`; role files `roles/maintainer.md`, `roles/maintenance.md`
 _Avoid_: deploy plan, migration notes
 
 **Repair Tool**:

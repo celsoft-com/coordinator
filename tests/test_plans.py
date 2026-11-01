@@ -90,7 +90,8 @@ def test_new_opens_a_planner_tab_with_its_remote_control_name_and_brief(world, c
     assert name == "planner-reaper" and args[args.index("--remote-control") + 1] == "planner-reaper" and args[args.index("--model") + 1] == "opus"
     assert result["remote_control"] == "planner-reaper" and plans.session("reaper")["session_id"] == "s-plan"
     brief = world["prompts"][0][1]
-    assert "Planning Agent" in brief and "No em or en dashes" in brief and "Reap idle sessions after an hour." in brief
+    # The opening message is the Task alone; the role file comes from the start hooks (roles.py).
+    assert brief.startswith("Your Plan is reaper") and "Reap idle sessions after an hour." in brief and "Planning Agent" not in brief
     # Failure f3: a Planner still starting was raised as exited; it is set up before it launches, and starting never counts as exited.
     assert bus.call("failures") == [] and bus.call("agent.get", id="planner-reaper")["lifecycle"] == "running"
 

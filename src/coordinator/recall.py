@@ -18,10 +18,12 @@ def context(effort: Effort, name: str, parts_hooked: bool = True) -> str:
         parts.append(f"Current Task: {member['focus']}")
     if member.get("handoff") and Path(member["handoff"]).exists():
         parts.append("# Handoff Note from your previous Session\n" + Path(member["handoff"]).read_text().strip())
-    # The role files come from their own hooks (roles.py); a brief that is not one of them still comes here, and so does
-    # every brief for a Session started before its settings had those hooks (no PARTS flag in this command).
-    if member.get("brief") and (not parts_hooked or ROOT / member["brief"] not in roles.files(member.get("role"))):
-        parts.append("# Your brief\n" + (ROOT / member["brief"]).read_text().strip())
+    # Starts no longer record a brief (the opening message is the Task alone); a Roster entry from before that keeps its
+    # brief here only while its Session predates the role part hooks (no PARTS flag in this command), and a retired one
+    # (roles/security.md, roles/code-quality.md) is gone from disk and skipped.
+    brief = ROOT / member["brief"] if member.get("brief") else None
+    if brief and brief.is_file() and (not parts_hooked or brief not in roles.files(member.get("role"))):
+        parts.append("# Your brief\n" + brief.read_text().strip())
     orders = effort.dir / "orders.md"
     if orders.exists():
         parts.append("# Orders\n" + orders.read_text().strip())

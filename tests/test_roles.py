@@ -1,4 +1,8 @@
-from coordinator import launch, routing
+import inspect
+
+import pytest
+
+from coordinator import actions, cli, launch, routing
 from coordinator.effort import ROOT
 
 ROLES = ROOT / "roles"
@@ -18,15 +22,9 @@ def test_role_files_are_not_empty():
     assert not empty, f"empty role files: {empty}"
 
 
-# The Review Agents' old briefs, routed to review until piece C retires them.
-OLD_BRIEFS = ("code-quality.md", "security.md")
-
-
 def test_every_role_file_routes_to_exactly_its_own_role():
     wrong = {}
     for path in sorted(ROLES.glob("*.md")):
-        if path.name in OLD_BRIEFS:
-            continue
         role = path.stem.split("-")[0]
         reached = {r for r in launch.table() if routing.files_for(r, [f"roles/{path.name}"])}
         if reached != {role}:
@@ -34,11 +32,15 @@ def test_every_role_file_routes_to_exactly_its_own_role():
     assert not wrong, f"role files not routed to exactly their own role: {wrong}"
 
 
-def test_folded_role_files_match_their_skills_until_the_skills_go():
-    # Until piece C of the Roles gap removes the coordinate and overwatch skills, a change to one must reach its role file too.
-    for role, skill in (("coordinator", "coordinate"), ("overwatch", "overwatch")):
-        body = (ROOT / f".claude/skills/{skill}/SKILL.md").read_text().split("\n---\n", 1)[1].split("\n", 3)[3]
-        assert body.replace("If your own skill", "If this role file") in (ROLES / f"{role}.md").read_text(), f"roles/{role}.md differs from the {skill} skill"
+def test_the_role_files_are_the_only_role_and_no_brief_carries_one():
+    # Piece C: the coordinate and overwatch skills and the old review briefs are gone, and nothing starts an agent with a brief.
+    gone = [p for p in (".claude/skills/coordinate", ".claude/skills/overwatch", "roles/code-quality.md", "roles/security.md") if (ROOT / p).exists()]
+    assert not gone, f"retired role carriers still on disk: {gone}"
+    assert "brief" not in inspect.signature(cli.spawn).parameters
+    for argv in (["spawn", ".", "--task", "t", "--brief", "roles/repo.md"], ["attach", "w1:p1", "--brief", "roles/repo.md"], ["work", "start", "k1", "--brief", "x"]):
+        with pytest.raises(SystemExit):
+            cli.parser().parse_args(argv)
+    assert not any(p.name == "brief" for name in ("spawn", "attach", "work_start") for p in actions.ACTIONS[name].params)
 
 
 # Piece B: the start hooks inject the role files at start, resume, and compaction (roles.py).

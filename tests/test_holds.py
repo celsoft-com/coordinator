@@ -31,7 +31,7 @@ def test_a_paused_effort_is_neither_woken_nor_routed_to_until_resumed(team, caps
     assert wake.step()["woken"] == []
     with pytest.raises(bus.Refused, match="Sean paused Effort conv; nothing paused or stopped is routed to"):
         bus.call("send", to="coord-conv", text="x", auth=(tokens["overwatch"], None))
-    assert bus.call("publish", type="files", files=[".claude/skills/coordinate/SKILL.md"], commits=["a b"])["to"] == ["coord-ops"]
+    assert bus.call("publish", type="files", files=["roles/coordinator.md"], commits=["a b"])["to"] == ["coord-ops"]
     flagged = liveness.step(time.time() + 10 * liveness.LIMITS["coordinator"])
     assert "coord-ops" in flagged and not {"coord-conv", "conv-api"} & set(flagged)
     cli.cmd_resume(argparse.Namespace(slug="conv"))

@@ -48,7 +48,7 @@ def test_every_architect_session_rereads_the_design_document_at_start_and_after_
         return json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
 
     assert "One core server." in said(ARCHITECT_TOKEN, ARCHITECT_AGENT, "--start")
-    Effort.architect().enlist(ARCHITECT_AGENT, pane_id="w1:p9", cwd=str(ROOT), role="architect", brief=architect.BRIEF)
+    Effort.architect().enlist(ARCHITECT_AGENT, pane_id="w1:p9", cwd=str(ROOT), role="architect", brief="roles/architect.md")
     after = said(ARCHITECT_TOKEN, ARCHITECT_AGENT, recall.PARTS)
     # Its role file comes from its own part hooks (roles.py), never twice through recall.
     assert "One core server." in after and "You are the Architect" not in after and "You are the Architect" in roles.parts("architect")[0]
@@ -68,9 +68,8 @@ def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkey
     cli.out(architect.start(architect.MEETING))
     member = Effort.architect().roster[ARCHITECT_AGENT]
     assert mac["started"] == [(ARCHITECT_AGENT, "architect")] and member["role"] == "architect" and member["mode"] == "main"
-    assert member["brief"] == "roles/architect.md" and "You are the Architect" in mac["prompts"][0]
-    # With no other Task, the Overwatcher's start is a meeting with Sean, delivered with the brief as one message.
-    assert len(mac["prompts"]) == 1 and mac["prompts"][0].endswith(architect.MEETING)
+    # With no other Task, the Overwatcher's start is a meeting with Sean, its opening message the Task alone.
+    assert "brief" not in member and len(mac["prompts"]) == 1 and mac["prompts"][0] == architect.MEETING
     assert bus.call("agent.get", id=ARCHITECT_AGENT)["slot"] == "architect"
     capsys.readouterr()
     cli.out(architect.start(architect.MEETING))
@@ -82,12 +81,12 @@ def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkey
     assert ARCHITECT_AGENT in Effort.architect().roster and Effort.architect().journal(1)[-1]["event"] == "stopped"
     cli.cmd_architect_stop(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)["architect"] == "not running"
-    # Started again: a fresh Session in a new tab, its old shell pane closed, briefed only from its brief, never resumed.
+    # Started again: a fresh Session in a new tab, its old shell pane closed, given only its Task, never resumed.
     cli.out(architect.start(architect.MEETING))
     result = json.loads(capsys.readouterr().out)
     assert result == {"architect": "started", "pane": "w1:p6", "session": "s-w1:p6", "remote_control": ARCHITECT_AGENT}
     assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
-    assert mac["prompts"][-1].startswith("You are the Architect") and "resumed" not in mac["prompts"][-1]
+    assert mac["prompts"][-1] == architect.MEETING
 
 
 def test_architect_start_queues_a_task_and_never_opens_a_meeting(capsys):

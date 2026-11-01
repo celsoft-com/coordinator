@@ -91,7 +91,7 @@ def test_review_starts_a_fresh_reviewer_with_the_slash_command(dirs, checkout, m
     cli.cmd_quality_review(argparse.Namespace(effort="conv", agent="conv-qr"))
     assert not (checkout / "tmp" / "quality-review.json").exists(), "a stale review must never be posted again"
     assert calls[:2] == [("split", "w2:p1"), ("start", "conv-qr-quality", "w2:p2")]
-    assert calls[2][2].startswith("Run the improve-codebase-architecture skill now (Skill tool) with these instructions:\n\nYou are a Quality Agent") and "tmp/quality-review.json" in calls[2][2]
+    assert calls[2][2] == "Run the improve-codebase-architecture skill now (Skill tool) with the instructions in your role file, roles/quality.md."
     assert effort.roster["conv-qr-quality"]["role"] == "quality"
 
     calls.clear()

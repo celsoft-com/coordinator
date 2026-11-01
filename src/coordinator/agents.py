@@ -36,21 +36,8 @@ TERMS = (
     "(a question for Sean, asked with AskUserQuestion), Follow-Up (a side finding unrelated to the Effort's goal, which the Coordinator logs instead of fixing now)."
 )
 
-# Sean's code design convention: every worker is told at start, in its rules and in the recall at every Session start.
+# Sean's code design convention: every worker is told at start, in its role file and in the recall at every Session start.
 DESIGN = "Design and change code following the codebase-design skill; load it before your first design decision."
-
-AGENT_RULES = (
-    "Rules from your Coordinator: when you need a Decision, ask it with AskUserQuestion, one Decision per question, each option saying what it does; "
-    "never guess and never leave an interactive prompt for Sean in a terminal. Before asking a design question, check your repo's AGENTS.md, CLAUDE.md, and docs, "
-    "and the Orders below, for a settled answer, and follow it when there is one. Do not start background waits, pollers, watchers, Monitors, or background shells; "
-    "when you need to wait on something, say what and stop. Never use Claude auto memory; Effort guidance stays out of the repo's files, docs, and memory. "
-    "Ask Sean before every push, showing what would be pushed; no standing push approval covers this repo. "
-    "When a line starting `BUS w<N>:` appears, read your bus inbox at once with the bus inbox tool (mcp__bus__inbox); reading it acknowledges the wake-up, "
-    "and one left unacknowledged is raised to your Coordinator as a failure. Then act on what the inbox says. "
-    "Reach the bus only through its MCP tools (mcp__bus__*), never the coord CLI or the bus's HTTP endpoint. "
-    "When you cannot do something yourself, a bus MCP tool is missing or broken: tell your Coordinator so it is logged and repaired, never hand it to Sean. "
-    + DESIGN + "\n\n" + TERMS
-)
 
 
 class AgentError(RuntimeError):
