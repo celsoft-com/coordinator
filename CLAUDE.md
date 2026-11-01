@@ -22,7 +22,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 
 ## Layout
 
-- [src/coordinator/](src/coordinator): the package. `server.py` (the one process), `bus.py` (state), `herdr.py` (Herdr's socket API and events), `agents.py` (Agent Types and launching), `port.py` (the per-Session MCP server), `messages.py` (Message Types), `web.py` (the Web Page).
+- [src/coordinator/](src/coordinator): the package. `server.py` (the one process), `bus.py` (state), `herdr.py` (Herdr's socket API and events), `agents.py` (Agent Types and launching), `port.py` (the per-Session MCP server, on the `mcp` SDK), `messages.py` (Message Types), `web.py` (the Web Page).
 - [agents/](agents): Agent Type definitions.
 - [harness/](harness) and [install.toml](install.toml): Sean's skills and Claude config, placed by the Install Manifest ([install.py](src/coordinator/install.py)).
 - `tmp/bus/`: live bus state (git-ignored).
@@ -39,11 +39,11 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 
 ## Code conventions
 
-- **Python:** stdlib only at runtime; pytest for tests.
+- **Python:** well-known libraries are welcome (`jsonschema`, the `mcp` SDK, `httpx`); pytest and Playwright for tests.
 - **Use libraries:** never hand-code what a standard library does better.
 - **Design:** follow the `codebase-design` skill: deep modules, small interfaces.
 - **Tests as you go:** write a test with each change, and while working run only the tests you just wrote.
-- **Tests:** every Web Page behavior is tested in a real browser ([tests/chrome.py](tests/chrome.py)) against a real server loaded with realistic bus state, not only by string checks on rendered HTML.
+- **Tests:** every Web Page behavior is tested in real Google Chrome through Playwright ([tests/test_page.py](tests/test_page.py)) against a real server loaded with realistic bus state, not only by string checks on rendered HTML.
 - **Isolation:** tests and sandboxes never touch `tmp/bus/`; the server refuses the live state folder unless started with `--live`.
 - **Commits:** commit each finished change as you go, without asking.
 - **Tools:** pin tool versions in `mise.toml`; write automation as mise file tasks under `mise-tasks/`. Never run `mise exec`.

@@ -1,11 +1,10 @@
 """The Web Page in real Chrome against a real server: every fact shown is checked against the bus, and every action end to end."""
 
+import contextlib
 import json
-import time
 
 import pytest
 
-from chrome import page
 from coordinator.bus import SEAN, token_hash
 from coordinator.server import Config, Server
 
@@ -32,21 +31,50 @@ def url(server, path=""):
     return f"http://127.0.0.1:{server.ports[1]}/{path}"
 
 
+class Tab:
+    """Playwright's page behind the few calls these tests make; run evaluates a script and gives its last value."""
+
+    def __init__(self, page):
+        self.page = page
+
+    def run(self, js):
+        return self.page.evaluate("js => eval(js)", js)
+
+    def open(self, address):
+        self.page.goto(address)
+        return True
+
+    def viewport(self, width, height=900):
+        self.page.set_viewport_size({"width": width, "height": height})
+
+
+@contextlib.contextmanager
+def opened(page):
+    yield Tab(page)
+
+
+@pytest.fixture
+def page(browser_type, browser_type_launch_args):
+    # Installed Google Chrome quits once its last context closes, so each test gets its own browser rather than one shared.
+    browser = browser_type.launch(**browser_type_launch_args)
+    try:
+        yield browser.new_context().new_page()
+    finally:
+        browser.close()
+
+
 def signed_in(tab, server):
     token = server.auth.redeem(server.auth.new_code())
-    tab.call("Network.enable")
-    tab.call("Network.setCookie", name="coord_session", value=token, url=url(server), secure=True, httpOnly=True)
-    assert tab.open(url(server))
+    tab.page.context.add_cookies([{"name": "coord_session", "value": token, "url": url(server), "secure": True, "httpOnly": True}])
+    tab.open(url(server))
     wait(tab, "document.querySelectorAll('nav [data-session]').length > 0")
 
 
 def wait(tab, condition, seconds=8):
-    end = time.time() + seconds
-    while time.time() < end:
-        if tab.run(f"!!({condition})"):
-            return
-        time.sleep(0.2)
-    raise AssertionError(f"page never showed: {condition}")
+    try:
+        tab.page.wait_for_function(f"() => !!({condition})", timeout=seconds * 1000)
+    except Exception as e:
+        raise AssertionError(f"page never showed: {condition}") from e
 
 
 def cards(tab):
@@ -60,8 +88,8 @@ def select(tab, sid):
     wait(tab, f"document.querySelector('[data-detail=\"{sid}\"]')")
 
 
-def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(server, tmp_path, page):
+    with opened(page) as tab:
         assert tab.open(url(server))
         wait(tab, "location.pathname.endsWith('/pair')")
         tab.run("document.querySelector('[name=code]').value = 'WRONGWRO'; document.querySelector('form').submit()")
@@ -71,8 +99,8 @@ def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(server, tmp_p
         wait(tab, "document.querySelectorAll('nav [data-session]').length > 0")
 
 
-def test_every_session_shown_matches_the_bus(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_every_session_shown_matches_the_bus(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         shown = {c["id"]: c for c in cards(tab)}
         bus = {s["id"]: s for s in server.system.bus.sessions()}
@@ -83,8 +111,8 @@ def test_every_session_shown_matches_the_bus(server, tmp_path):
             assert shown[sid]["parent"] == s.get("parent"), sid
 
 
-def test_selecting_a_session_shows_its_task_and_only_its_messages(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_selecting_a_session_shows_its_task_and_only_its_messages(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         for s in server.system.bus.sessions():
             if s["ended"]:
@@ -98,8 +126,8 @@ def test_selecting_a_session_shows_its_task_and_only_its_messages(server, tmp_pa
             assert tab.run("document.querySelector('nav .item.sel').textContent").strip().startswith(s.get("title") or s["id"])
 
 
-def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         inbox = tab.run("[...document.querySelectorAll('#inbox [data-msg]')].map(m => +m.dataset.msg)")
         log = tab.run("[...document.querySelectorAll('#log [data-msg]')].map(m => +m.dataset.msg)")
@@ -109,16 +137,16 @@ def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path):
         assert "keep v1 routes?" in tab.run("document.querySelector('#inbox').textContent")
 
 
-def test_task_text_is_shown_as_text_never_html(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_task_text_is_shown_as_text_never_html(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         select(tab, "free-1")
         assert tab.run("document.querySelectorAll('[data-detail] b').length") == 0
         assert "<b>API</b>" in tab.run("document.querySelector('[data-test=task]').textContent")
 
 
-def test_sean_sends_a_message_from_the_page(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_sean_sends_a_message_from_the_page(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         select(tab, "free-1")
         tab.run("document.querySelector('[data-to=\"free-1\"]').click()")
@@ -131,8 +159,8 @@ def test_sean_sends_a_message_from_the_page(server, tmp_path):
         wait(tab, "document.querySelector('#thread').textContent.includes('carry on')")
 
 
-def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         tab.run("document.getElementById('open-start').click()")
         assert tab.run("document.getElementById('start-dialog').open") is True
@@ -146,8 +174,8 @@ def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path):
         assert server.system.bus.session("free-4")["ended"]
 
 
-def test_a_refused_action_says_why(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_a_refused_action_says_why(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         tab.run("document.getElementById('open-start').click()")
         tab.run("document.getElementById('task').value = 'x'; document.getElementById('cwd').value = '/no/such/folder';"
@@ -156,8 +184,8 @@ def test_a_refused_action_says_why(server, tmp_path):
         assert tab.run("document.getElementById('start-dialog').open") is True
 
 
-def test_the_page_follows_the_bus_as_it_changes(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_the_page_follows_the_bus_as_it_changes(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         server.system.bus.update_session("free-1", herdr="idle", status="done reading")
         server.system.send("free-1", "message", {"to": SEAN, "text": "all done"})
@@ -165,15 +193,15 @@ def test_the_page_follows_the_bus_as_it_changes(server, tmp_path):
         wait(tab, "document.querySelector('#inbox').textContent.includes('all done')")
 
 
-def test_posts_need_the_csrf_token(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_posts_need_the_csrf_token(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         status = tab.run("fetch('act', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(r => r.status)")
         assert status == 403
 
 
-def test_nothing_overflows_at_phone_width(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_nothing_overflows_at_phone_width(server, tmp_path, page):
+    with opened(page) as tab:
         tab.viewport(390)
         signed_in(tab, server)
         for view in ("", "free-1", "user-aaaa1111"):
@@ -189,9 +217,9 @@ def test_nothing_overflows_at_phone_width(server, tmp_path):
         wait(tab, "document.querySelector('[data-detail=\"free-2\"]') && !document.body.classList.contains('open')")
 
 
-def test_a_long_status_wraps_inside_the_sidebar(server, tmp_path):
+def test_a_long_status_wraps_inside_the_sidebar(server, tmp_path, page):
     server.system.bus.update_session("free-1", status="did not get past Claude's start screens; see its pane " * 2)
-    with page(tmp_path) as tab:
+    with opened(page) as tab:
         tab.viewport(1200)
         signed_in(tab, server)
         wide = tab.run("""(() => { const right = document.querySelector('nav').getBoundingClientRect().right;
@@ -199,10 +227,10 @@ def test_a_long_status_wraps_inside_the_sidebar(server, tmp_path):
         assert wide == []
 
 
-def test_an_agent_stuck_before_claude_says_where_to_answer(server, tmp_path):
+def test_an_agent_stuck_before_claude_says_where_to_answer(server, tmp_path, page):
     server.system.bus.add_session("free-9", kind="agent", type="free", parent="sean", task="x", herdr="starting", pane="w1:p7",
                                   started="2020-01-01T00:00:00+00:00")
-    with page(tmp_path) as tab:
+    with opened(page) as tab:
         signed_in(tab, server)
         select(tab, "free-9")
         assert "pane w1:p7" in tab.run("document.querySelector('[data-test=waiting]').textContent")
@@ -210,16 +238,16 @@ def test_an_agent_stuck_before_claude_says_where_to_answer(server, tmp_path):
         assert tab.run("document.querySelector('[data-test=waiting]')") is None
 
 
-def test_a_session_whose_pane_closes_leaves_the_sidebar(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_a_session_whose_pane_closes_leaves_the_sidebar(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         assert tab.run("!!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
         server.system.sync([])
         wait(tab, "!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
 
 
-def test_settings_are_changed_in_a_popup(server, tmp_path):
-    with page(tmp_path) as tab:
+def test_settings_are_changed_in_a_popup(server, tmp_path, page):
+    with opened(page) as tab:
         signed_in(tab, server)
         tab.run("document.getElementById('open-settings').click()")
         assert tab.run("document.getElementById('settings-dialog').open") is True

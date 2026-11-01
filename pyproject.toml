@@ -24,3 +24,5 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Playwright drives the Google Chrome already on this Mac, so no browser is downloaded.
+addopts = "--browser-channel chrome"
