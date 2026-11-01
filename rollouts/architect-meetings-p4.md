@@ -15,9 +15,11 @@ Plan review queue: Architect work waits on the bus, and each item runs in a fres
   - when the Slot is free and nothing is paused, takes the next item (Plan reviews oldest first, then debt) and starts it with `architect.start(task=...)`; a refused start (Soft Limit, server op error, Slot full) puts it back with why.
 - **Meetings.** The Slot held with no running item is a meeting: queued work waits until it ends.
 - **Task text** names the Plan, the Planner, and `mcp__bus__architect_end` (landed with p2) to end once done. roles/architect.md says a Task-started Session does its one item and ends without asking Sean; roles/planner.md says its message queues a review.
+- **One pane per Architect.** `architect.start` now closes every pane the last Architect had, by its Roster entry or its bus record, once no agent runs there, without waiting for Herdr to show a bare shell; a start right after a stop left the old pane as an empty tab (FAILURES.md, 2026-11-01). One still running by its bus record, even off the Roster, is reported `running`.
+- **p3's quiet-meeting job** asks `architect.queue` whether the Architect is on queued work (`mode` `review`) instead of reading `architect_queue` raw, so the queue module stays its one owner; a review is never ended as a quiet meeting.
 - **Web Page.** The Architect page gets an Architect card: Off, In a meeting with Sean, or Reviewing: <item>, and the queue.
 - **Diagram Debt.** `routing.py`, `jobs.py`, and the new `architect_queue.py` (added to `routing.BUS_FILES`) are bus files, so this Landing records a debt and messages the Architect. That debt is itself the queue's first item once no meeting holds the Slot.
-- **Docs.** CLAUDE.md (Architect Queue bullet), GLOSSARY.md (Architect Queue), roles/architect.md, roles/planner.md.
+- **Docs.** CLAUDE.md (Architect Queue bullet), GLOSSARY.md (Architect Queue), roles/architect.md, roles/planner.md, FAILURES.md.
 
 ## Live state migration
 
@@ -36,13 +38,14 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 2. **Restart the web server so the new ops and job run (Maintainer).** `mise -C $MAIN run coord -- web stop`, then, once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, `mise -C $MAIN run coord -- web start`. Agent starts are refused for the few seconds it is down.
 3. **Check (Maintainer).**
    1. `mise -C $MAIN run coord -- jobs` lists `architect` as `running`, with a recent `last` and `ok`.
-   2. The Architect page (`mise -C $MAIN run coord -- link`, then `#b-a-architect`): its Architect card shows In a meeting with Sean while the current Architect runs, and the queue lists the debt this Landing recorded. There is no CLI read of `architect_queue`; the page is the check.
+   2. `herdr tab list` (or the Overwatcher's workspace) shows no shell tab left by an earlier Architect; after the next Architect start, still exactly one Architect pane.
+   3. The Architect page (`mise -C $MAIN run coord -- link`, then `#b-a-architect`): its Architect card shows In a meeting with Sean while the current Architect runs, and the queue lists the debt this Landing recorded. There is no CLI read of `architect_queue`; the page is the check.
 4. **Check a run (Maintainer, once the running Architect has ended).** Within 15 seconds the Architect page shows Reviewing: Diagram debt d<N>, and `mise -C $MAIN run coord -- where architect` shows a new Session `starting` or `running`. When it ends itself with `architect_end`, the card shows Off.
 5. **Tell the Overwatcher (Maintainer, through the bus).** Architect work now starts by itself when no meeting runs; a `debt-open` Failure means a debt run ended with debt still open, to be cleared with `diagram_clear` or a new `architect start`.
 
 ## How it was tested without live state
 
-- `mise run test`: 513 passed after rebasing onto main with p2 landed, on a private bus (conftest), with no real Herdr call; `architect.start` is replaced in the job tests.
+- `mise run test`: 516 passed after rebasing onto main with p2 and p3 landed, on a private bus (conftest), with no real Herdr call; `architect.start` is replaced in the job tests.
 - **tests/test_architect_queue.py.**
   - A Planner's messages queue one review even while the Architect is stopped, and are delivered; a Maintainer's message queues nothing.
   - The job starts one item, holds the rest while it runs, and starts the next once the Architect leaves its Lifecycle; Plan reviews run before debt.
@@ -50,7 +53,8 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
   - Debt is one item run once; still open after its run raises `debt-open` to the Overwatcher; newer debt is a new item.
   - A refused start puts the item back with why; an item taken but never started is taken again; a paused system starts nothing; agents may not call the job's ops.
   - The page shows Off, In a meeting, and Reviewing, and the queue.
-- tests/test_jobs.py: the registry now lists `throttle`, `reaper`, `architect`.
+- tests/test_jobs.py: the registry now lists `throttle`, `reaper`, `quiet-meeting`, `architect`.
+- tests/test_architect_agent.py: a start right after a stop closes the old pane though it is not yet a bare shell, and closes the bus record's pane when the Roster entry is already gone, leaving one pane each time.
 
 ## Rollback
 
