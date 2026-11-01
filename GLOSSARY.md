@@ -332,7 +332,7 @@ _Avoid_: stale diagram, design drift
 
 **Architect Queue**:
 Architect work waiting on the bus (a Planner's message as the review of its Plan, a design question asked with `architect_ask`, and open Diagram Debt), each item run by one fresh Architect Agent without Remote Control when no meeting holds its Slot, so a meeting with Sean never gets queue work; any other message to the Architect is filed, starts nothing, and rides as context with the next run.
-_Code_: `architect_queue` in the bus; `architect_queue.py`; job `architect` in `jobs.registry`; `architect.queue`, `architect.next`
+_Code_: `architect_queue` in the bus; `architect_queue.py`; job `architect` in `jobs.registry`; `architect.queue`, `architect.next`; MCP `architect_queue_drop` (Overwatcher only)
 _Avoid_: review queue, backlog
 
 **Install Manifest**:
