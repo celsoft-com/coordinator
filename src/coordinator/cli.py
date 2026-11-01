@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, recall, runs, screen, system, watch, web, workqueue
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, readiness, recall, runs, screen, system, watch, web, workqueue
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
@@ -767,16 +767,23 @@ def worker(effort: Effort, name: str) -> dict:
 def cmd_land(args):
     effort = Effort.current(args.effort)
     member = worker(effort, args.agent)
+    since, head = getattr(args, "since", None), getattr(args, "head", None)
+    if not head and not since:
+        raise SystemExit("pass --head: the branch head the Maintainer's ready-to-land approves (worker_diff shows the branch's head)")
     if member.get("role") == "harness":
         # Bash can write anywhere, so the Guard is not the last word: a Harness Agent's branch lands only if it stayed in its paths.
         main = system.git(ROOT, "branch", "--show-current")
         changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
         if strays := harness.outside(changed):
-            raise SystemExit(f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back")
-    since, head = getattr(args, "since", None), getattr(args, "head", None)
-    if not head and not since:
-        raise SystemExit("pass --head: the branch head the Maintainer's ready-to-land approves (worker_diff shows the branch's head)")
-    result = system.land(member["cwd"], since, head)
+            why = f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back"
+            readiness.clear(args.agent, f"the land was refused: {why}")
+            raise SystemExit(why)
+    try:
+        result = system.land(member["cwd"], since, head)
+    except system.LandError as e:
+        # The worker must fix what the land found, so its worktree is no longer frozen at the head it reported (readiness.py).
+        readiness.clear(args.agent, f"the land was refused: {e}")
+        raise
     for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
         if slug in plans.all_slugs():
             work = Effort.maintenance(slug)

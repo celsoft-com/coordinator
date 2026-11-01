@@ -11,7 +11,7 @@ its ops.
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, effort as efforts, ending, herdr, legacy, reports, restart, system
+from coordinator import agents, bus, effort as efforts, ending, herdr, legacy, readiness, reports, restart, system
 from coordinator.bus import Refused
 from coordinator.effort import MAINTENANCE_PREFIX, Effort, agent_name
 from coordinator.lifecycle import LIVE
@@ -295,9 +295,19 @@ def ready_check(caller: dict | None, agent: str | None = None) -> dict:
     if not cwd or not Path(cwd).is_dir():
         raise Refused(f"{agent} has no checkout on disk ({cwd})")
     try:
-        return {"agent": agent, **system.ready(cwd)}
+        found = system.ready(cwd)
     except system.LandError as e:
         raise Refused(str(e)) from None
+    if caller and caller["id"] == agent:
+        # Reporting ready freezes the worktree at this head until its land runs (readiness.py).
+        found["frozen"] = readiness.mark(agent, found["head"])["ready"]
+    return {"agent": agent, **found}
+
+
+def ready_clear(caller: dict | None, agent: str, why: str) -> dict:
+    """Lift a worker's ready mark so its worktree may change again, telling it why."""
+    may(caller, record(agent), f"clear {agent}'s ready mark")
+    return readiness.clear(agent, why) or {"id": agent, "cleared": None, "why": f"{agent} had no ready mark"}
 
 
 NAME = {"type": "object", "properties": {"agent": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}
@@ -326,8 +336,13 @@ TOOLS = {
                      "additionalProperties": False}, worker_diff),
     "ready_check": ("Run before reporting ready to land: refused, naming each problem and its fix, unless your worktree is clean, on its "
                     "branch, not mid-rebase, with commits of its own, and on top of local main; else your branch, head, and commits, with "
-                    "a report block to paste into the ready-to-land. Checks your own worktree; the Overwatcher or a worker's lead may name agent.",
+                    "a report block to paste into the ready-to-land. Passing on your own worktree marks you ready at that head: your worktree is then "
+                    "frozen (no git changes, no edits) until your land runs or your lead clears it. The Overwatcher or a worker's lead may name agent.",
                     {"type": "object", "properties": {"agent": {"type": "string"}}, "additionalProperties": False}, ready_check),
+    "ready_clear": ("Clear a worker's ready mark, which its own passing ready_check set and which freezes its worktree (no git changes, no edits) "
+                    "until its land runs; name why, which the worker is told. A refused land clears it by itself. The Overwatcher or the worker's lead.",
+                    {"type": "object", "properties": {"agent": {"type": "string"}, "why": {"type": "string"}}, "required": ["agent", "why"],
+                     "additionalProperties": False}, ready_clear),
 }
 
 

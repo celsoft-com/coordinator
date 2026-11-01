@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-from coordinator import bus
+from coordinator import bus, readiness
 from coordinator.effort import ROOT, Effort, agent_name
 
 PYTHON = ROOT / ".venv" / "bin" / "python"
@@ -22,10 +22,11 @@ OUTSIDE_BUS = ("Messages between agents go through the bus MCP tools only: mcp__
 
 
 def refusal(event: dict) -> str | None:
-    """Why this tool call may not run: a replaced Session, or a message typed into a pane instead of sent on the bus."""
+    """Why this tool call may not run: a replaced Session, a message typed into a pane instead of sent on the bus, or a change
+    to the worktree of a worker that reported ready to land (readiness.py)."""
     if event.get("tool_name") == "Bash" and TYPING.search((event.get("tool_input") or {}).get("command", "")):
         return OUTSIDE_BUS
-    return check(event.get("session_id"))
+    return check(event.get("session_id")) or readiness.refusal(event, os.environ.get("COORD_AGENT_ID"))
 
 
 def agents_dir() -> Path:
