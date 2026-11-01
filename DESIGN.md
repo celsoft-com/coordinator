@@ -78,7 +78,7 @@ flowchart TB
   ow -- architect_queue_drop: remove a waiting or filed item, its messages read as dropped, senders told --> bus
   outbox -- Session control at the prompt, for the Session it was queued for, else dropped --> herdr
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
-  bus -- agent.start at the pane's prompt, refused at Soft Limit or server down; a failed start is Lifecycle failed, a start Failure to its lead, its setup undone --> herdr
+  bus -- agent.start at the pane's prompt, refused at Soft Limit or server down; a pane Herdr closes within 10 s is started once more in a new pane; a failed start is Lifecycle failed, a start Failure to its lead, its setup undone --> herdr
   page -- Start meeting: interrupt review, back in queue, fresh Architect --> herdr
   arch -- architect_call_meeting: review becomes a meeting, Decision posted, Remote Control on --> bus
   arch -- plan_review: verdict on the Plan as it stands, kept with its digest --> bus
@@ -199,12 +199,14 @@ Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which
 - **A note is corrected, never lost (built 2026-11-01).** `work_note` with `replaces` corrects a note by its number and keeps what it said, so a Task never carries a wrong note and the record keeps both.
 - **Urgent reaches a working agent.** Only an agent's lead, its lead's lead, the Overwatcher, or Sean may mark a send urgent; the waker types that Wake-Up into a working agent too, never into a Dialog, and allows longer before it counts as missed.
 
-## Agent starts (Plan bus-repair, pieces launchtask and failed-start)
+## Agent starts (Plan bus-repair, pieces launchtask, failed-start, and spawn-pane-loss)
 
 Built 2026-11-01, after fresh workers asked for a Task that had not yet arrived, and a failed start held its Slot until someone retired it by hand.
 
 - **A start waits for its pane.** Herdr starts an agent only at a shell prompt, so every start waits for its new pane's prompt (a fresh worktree's shell first builds its environment) before starting Claude.
 - **A failed start settles itself.** A start that fails after setup moves the agent to `failed` with the reason, raises a `start` Failure to its lead, and undoes its setup (worktree and branch removed when they hold nothing of their own, else its bare pane closed), so its Slot is free and a retry needs no retire.
+- **A lost pane gets one more start (built 2026-11-01).** A start watches its pane for `setup.STAY_SECONDS` (10); if Herdr closes it, the agent is started once more in a new pane in its checkout (`setup.repane`), and a second loss fails the start as above. `tell` and `checkin` resume an agent whose pane is gone the same way.
+- **Only the Reaper records reaped.** An agent whose Claude left for any other reason is settled as `exited` (`cli.left`, `setup.settle_gone`), and the Watcher shows a gone pane as `status=exited pane=gone`, so a lost pane is never mistaken for an idle reap.
 - **A name is checked before anything is made (built 2026-11-01).** Every start checks the agent's name against Herdr's rule (`effort.check_name`) before setup, since Herdr refuses a bad name only once the pane exists; `work_start` fits a long default name to Herdr's 32 characters.
 - **One line back.** The failing call answers with that reason in one line, which the MCP tools return as is, so the caller never reads a traceback to learn why.
 
