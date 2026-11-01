@@ -21,7 +21,7 @@ None. New fields (`usage_limit` on an agent record; `count`, `last`, `wake` on a
 Dry run of the bulk close against a copy of the live bus, run twice:
 
 - Copied `$MAIN/tmp/bus/state.json` (sha1 `19f0221b...`, 2026-11-01 ~10:20 UTC) alone, without `server.json`, to `/private/tmp/claude-501/-Users-seanodell-Development-worktrees-maint-bus-repair-usage-limit-seanodell-coordinator/d6ce0d55-0b56-4505-918c-b7f9ac57990e/scratchpad/bus-copy/`.
-- On the live copy f12 to f66 are already all closed (14 missed-wake each for bus-repair-committer, overwatch, and maintainer, 12 for architect, 1 silent for overwatch), so the copy reopened all 55 first.
+- On the live copy f12 to f66 are already all closed (14 missed-wake each for bus-repair-committer, overwatch, and maintainer, 12 for architect, 1 silent for overwatch), so the copy reopened all 55 first. The Overwatcher closed them one by one, so bring-up does not close them; the bulk close is for the next time.
 - `env -u COORD_AGENT_TOKEN -u COORD_AGENT_ID COORD_BUS_DIR=<copy> mise run -q coord -- failure-close f12-f66 the usage limit froze every Session 09:12 to 09:50 UTC`: first run closed 55, f12 to f66, refused 0; second run refused `closed none: no open Failure matches` and changed nothing.
 
 ## Bring-up
@@ -32,8 +32,7 @@ Dry run of the bulk close against a copy of the live bus, run twice:
 2. **Check no run is live (Maintainer).** `mcp__bus__run_list` with `live: true` (the Maintainer sees its own; ask the Overwatcher for every one) shows none, since a restart marks a running run `lost`.
 3. **Restart the web server (Maintainer).** `mise -C $MAIN run coord -- web restart`. The waker and every op run in the server, so this brings in the hold, the collapse, and the bulk close, and sends every open Session `notifications/tools/list_changed` for the changed `failure_close`. No agent is started, restarted, or resumed.
 4. **Check the tool reached an open Session (Maintainer).** In its own Session, load `mcp__bus__failure_close` with ToolSearch: its schema lists `ids`, `agent`, and `kind`, and only `note` is required.
-5. **Close the old Failures (Overwatcher).** `mcp__bus__failure_close` with `ids: ["f12-f66"]` and note `usage limit 09:12 to 09:50 UTC froze every Session; one cause (bus-repair, piece usage-limit)`. As of this plan they are already closed, so the expected answer is `closed none: no open Failure matches`; any it does close are listed under `closed`.
-6. **Check the waker is not holding anyone falsely (Maintainer), a minute after step 3.** `mise -C $MAIN run coord -- failures` lists no `usage-limit` Failure while no pane shows the limit, and `mise -C $MAIN run coord -- where` shows no agent carrying `usage_limit`. `tail -20 $MAIN/tmp/web/events.log` shows the server serving with no tracebacks. A false hold is the rollback trigger.
+5. **Check the waker is not holding anyone falsely (Maintainer), a minute after step 3.** `mise -C $MAIN run coord -- failures` lists no `usage-limit` Failure while no pane shows the limit, and `mise -C $MAIN run coord -- where` shows no agent carrying `usage_limit`. `tail -20 $MAIN/tmp/web/events.log` shows the server serving with no tracebacks. A false hold is the rollback trigger.
 
 ## Tested without live state
 
