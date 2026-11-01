@@ -118,6 +118,7 @@ Settled with Sean on 2026-11-01.
 - **A review can become a meeting.** Mid-review, the Architect asks for a meeting through a bus MCP tool naming the architecture issue; the system types `/remote-control architect` into its pane (Session control, the existing path) and posts the issue as a Decision with a push to Sean. Same Session and Slot, so still one Architect. If Sean does not join within the quiet time, the review finishes or ends and the Decision stays open.
 - **Ending uses the shared op.** The Architect's end-yourself tool uses the one way to end a Session, which landed with the Reaper job. The quiet timeout is a registered server job.
 - **Order.** One fresh Architect (Slot of one) first, then ending itself and the work queue, then the quiet timeout and the meeting button.
+- **Built so far.** One fresh Architect, a Slot of one never resumed (2026-11-01). Ending itself, the work queue, the quiet timeout, the meeting button, and reviews that become meetings are not built yet.
 - **Nothing is lost by ending.** The Design Document is the Architect's only memory, so every Session starts from it and nothing rides on keeping one alive. What a meeting settles is written into it before the meeting ends.
 
 ## Server jobs (Maintenance Effort server-jobs)
