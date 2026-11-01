@@ -37,12 +37,12 @@ Dry run on a copy, never the live `tmp/` (Maintenance Agent, done):
 Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`.
 
 1. **Land (Overwatcher).** `mise run coord -- --maintenance architect-meetings land architect-meetings-p5`.
-2. **Restart the web server so the new route and ops run (Maintainer).** `mise -C $MAIN run coord -- web stop`, then, once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, `mise -C $MAIN run coord -- web start`. Agent starts are refused for the few seconds it is down. No bus MCP tool changed, so no Session needs new tools.
-3. **Check the page (Maintainer).** `mise -C $MAIN run coord -- link`, then open `#b-a-architect`:
+2. **Restart the web server so the new route and ops run (Maintainer; no bus MCP tool restarts the server, so this stays on the CLI, as in bus-repair p4).** `mise -C $MAIN run coord -- web stop`, then, once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, `mise -C $MAIN run coord -- web start`. Agent starts are refused for the few seconds it is down. No bus MCP tool changed, so no Session needs new tools.
+3. **Check the page (Maintainer).** `mcp__bus__link` gives the page's URL; open `#b-a-architect`:
    1. With an Architect in a meeting, the card says In a meeting and shows no button.
    2. With none running, it shows Start meeting.
    3. With a review running, it shows Interrupt the review and start a meeting.
-4. **Check a press (Sean, from the page; unchecked from a Session, since only a paired browser posts with Sean's cookie).** Press Start meeting with no Architect running. Within seconds the card says Starting, then In a meeting, the Journal logs `meeting-started`, and `architect` shows in the Claude app. `mise -C $MAIN run coord -- where architect` (Maintainer) shows a new Session.
+4. **Check a press (Sean, from the page; unchecked from a Session, since only a paired browser posts with Sean's cookie).** Press Start meeting with no Architect running. Within seconds the card says Starting, then In a meeting, the Journal logs `meeting-started`, and `architect` shows in the Claude app. `mcp__bus__where` (Maintainer) shows `architect` with a new Session.
 5. **Check DESIGN.md (Maintainer).** `git -C $MAIN status --porcelain -- DESIGN.md` prints nothing after a meeting starts. `ls $MAIN/tmp/architect/set-aside/` lists a diff only if edits were set aside.
 6. **Tell the Overwatcher (Maintainer, through the bus).** Sean can start a meeting from the Architect page; an interrupted review waits in the queue again, and set-aside DESIGN.md edits are in `tmp/architect/set-aside/`.
 
