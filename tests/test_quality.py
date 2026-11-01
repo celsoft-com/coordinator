@@ -58,6 +58,7 @@ def test_post_puts_every_recommendation_on_the_page_by_rating(dirs, checkout, ca
     assert first["context"].startswith("[Strong] Declare the test runner and a single test task\nExample: python3 -m pytest fails")
     assert (first["agent"], first["repo"], first["choices"]) == ("conv-qr", "qr", ["Do it", "Skip"])
     assert "rerun the full test suite before opening the PR" in first["draft"]
+    assert first["background"].startswith("A Quality Agent reviewed the whole of qr at commit 335812d and rated this refactor Strong.")
     entry = quality.state(effort)["qr"]
     assert (entry["merged_since"], entry["commit"], entry["count"]) == (0, "335812d", 3)
     assert (effort.dir / "quality" / "qr.html").exists() and "follow_up" not in result

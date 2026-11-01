@@ -16,8 +16,8 @@ def conv(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
     effort = Effort.create("conv", "default")
     effort.update_settings(coordinator_pane="w2:p1")
-    effort.add_pending(agent="conv-platform", repo="platform", about="login fix", context="Push it?", choices=["Push and open PR", "Wait"], thread=[])
-    effort.add_pending(agent="conv-pages", repo="pages", about="tables", context="Create them?", choices=["Yes", "No"], thread=[])
+    effort.add_pending(agent="conv-platform", repo="platform", about="login fix", context="Push it?", choices=["Push and open PR", "Wait"], thread=[], background="b")
+    effort.add_pending(agent="conv-pages", repo="pages", about="tables", context="Create them?", choices=["Yes", "No"], thread=[], background="b")
     return effort
 
 
@@ -40,7 +40,7 @@ def test_matching_by_id_or_unique_choices(conv):
     assert decisions.matching(pending, "q2 · pages · conv-pages: create the tables?", ["Yes", "No"]) == "q2"
     assert decisions.matching(pending, "platform · conv-platform: push?", ["Push and open PR (Recommended)", "Wait"]) == "q1"
     assert decisions.matching(pending, "Ship it?", ["Yes", "No", "Later"]) == "q2"
-    conv.add_pending(agent="conv-pages", context="Other?", choices=["Yes", "No"], thread=[])
+    conv.add_pending(agent="conv-pages", context="Other?", choices=["Yes", "No"], thread=[], background="b")
     assert decisions.matching(conv.pending, "Ship it?", ["Yes", "No"]) is None
 
 
@@ -57,7 +57,7 @@ def test_post_tool_records_the_chat_answer_and_says_what_to_run(conv, monkeypatc
     monkeypatch.setattr(agents, "current_dialog", lambda agent: {"kind": "question", "question": "Create?", "options": [{"n": 1, "label": "Yes (Recommended)"}, {"n": 2, "label": "No"}]})
     assert 'with id q2 and answer "Yes (Recommended)"' in decisions.post_tool(conv, answered_in_chat("q2 pages: create the tables?", "Yes"))["hookSpecificOutput"]["additionalContext"]
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
-    conv.add_pending(agent="conv-pages", context="Rename?", choices=["Rename", "Keep"], thread=[])
+    conv.add_pending(agent="conv-pages", context="Rename?", choices=["Rename", "Keep"], thread=[], background="b")
     assert "it tells conv-pages" in decisions.post_tool(conv, answered_in_chat("q3: rename it?", "Rename"))["hookSpecificOutput"]["additionalContext"]
     assert decisions.post_tool(conv, answered_in_chat("Unrelated question?", "Sure")) is None
 
@@ -79,7 +79,7 @@ def test_unresolved_names_answered_decisions_until_resolved_or_noted(conv, monke
 def test_decision_ids_never_repeat(conv):
     conv.pop_pending("q1", "done")
     conv.pop_pending("q2", "done")
-    assert conv.add_pending(context="Next?", choices=[], thread=[]) == "q3"
+    assert conv.add_pending(context="Next?", choices=[], thread=[], background="b") == "q3"
 
 
 def test_web_answer_answers_the_coordinators_matching_dialog(conv, monkeypatch):
@@ -106,11 +106,12 @@ def test_a_question_asked_only_in_chat_becomes_a_decision_and_waits_on_sean(conv
 
     event = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [
         {"question": "When is this Effort done?", "header": "Done", "multiSelect": False,
-         "options": [{"label": "When pages ships", "description": "x"}, {"label": "Now", "description": "y"}]}]}}
+         "options": [{"label": "When pages ships", "description": "it waits for the pages release"}, {"label": "Now", "description": "it ends today"}]}]}}
     result = decisions.pre_tool(effort, event)
     (pid,) = [p for p, item in effort.pending.items() if item.get("asked_in_chat")]
     asked = result["hookSpecificOutput"]["updatedInput"]["questions"][0]
     assert result["hookSpecificOutput"]["permissionDecision"] == "allow" and asked["question"] == f"{pid} · When is this Effort done?"
+    assert effort.pending[pid]["background"] == "Asked in chat: Done.\nWhen pages ships: it waits for the pages release\nNow: it ends today"
     assert effort.pending[pid]["choices"] == ["When pages ships", "Now"] and asked["options"] == event["tool_input"]["questions"][0]["options"]
     assert decisions.pre_tool(effort, {**event, "tool_input": {"questions": [asked]}}) is None and len(effort.pending) == len([*effort.pending])
     e = {"slug": effort.slug, "kind": "effort", "pending": effort.pending, "agents": [], "resolved": [], "activity": [], "coordinator": "blocked",
@@ -120,3 +121,14 @@ def test_a_question_asked_only_in_chat_becomes_a_decision_and_waits_on_sean(conv
               "tool_response": {"questions": [asked], "answers": {asked["question"]: "When pages ships"}}}
     context = decisions.post_tool(effort, answer)["hookSpecificOutput"]["additionalContext"]
     assert f"`mcp__bus__resolve` with id {pid}" in context and decisions.answered(effort.pending)[pid] == "When pages ships"
+
+
+def test_every_decision_carries_its_background_and_older_ones_get_one_built(conv):
+    before = dict(conv.pending)
+    with pytest.raises(SystemExit, match="a Decision needs its background"):
+        conv.add_pending(about="a", context="Pick?", choices=[], thread=[], background=" ")
+    assert conv.pending == before
+    pid = conv.add_pending(about="a", context="Pick?", choices=[], thread=[], background="Two pieces are ready.")
+    assert decisions.background(conv.pending[pid]) == "Two pieces are ready."
+    older = {"agent": "ops-api", "repo": "api", "change": "Deploys api 2.1"}
+    assert decisions.background(older) == "Asked by ops-api in api.\nThe change: Deploys api 2.1"

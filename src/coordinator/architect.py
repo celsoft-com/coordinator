@@ -259,7 +259,10 @@ def call_meeting(caller: dict | None, issue: str) -> dict:
                            context=(f"The Architect, reviewing {work} ({item['id']}), asks for a meeting about: {issue}. Join it in the "
                                     f"Claude app as {ARCHITECT_AGENT}. If you do not join within {QUIET_SECONDS // 60} quiet minutes, the "
                                     f"review finishes or ends without you and this stays open."),
-                           choices=["Joining now", "Not now: finish the review without me"], thread=[])
+                           choices=["Joining now", "Not now: finish the review without me"], thread=[],
+                           background=(f"The Architect was running {work} from the Architect Queue, with no Remote Control, and met an "
+                                       f"architecture-level issue it cannot settle alone: {issue}. It has turned that run into a "
+                                       f"meeting and keeps reviewing while it waits for you."))
     page.log("meeting-called", agent=ARCHITECT_AGENT, item=item["id"], issue=issue, decision=pid, **({"typed": typed} if typed else {}))
     return {"meeting": item["id"], "decision": pid, "remote_control": ARCHITECT_AGENT, **({"typed": typed} if typed else {}),
             "next": (f"Send Sean a PushNotification now, one line naming {pid} and the issue. Then go on with the review while you "

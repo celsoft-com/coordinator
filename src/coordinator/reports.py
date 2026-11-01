@@ -4,11 +4,14 @@ Sean: "I have a lot of items in the web page marked Complete but that still have
 flaw that needs to be impossible." Both orders are guarded under the bus lock (DESIGN.md, Status Reports and
 Decisions): `report.add`, the one way a Status Report is recorded, refuses a done report while a Decision is open and
 closes every open Decision with an abandoned one; `decision.add`, the one way a Decision is posted, refuses a page whose
-latest report is done or abandoned until a working report reopens it.
+latest report is done or abandoned until a working report reopens it, and refuses a Decision with no background, since
+Sean answers from the Web Page with only what the Decision carries.
 """
 from coordinator.bus import Refused, node, op
 
 FINAL_STATES = ("done", "abandoned")
+BACKGROUND_MISSING = ("a Decision needs its background: in plain words, what led to this question and what Sean needs to know "
+                      "to answer it from the Web Page (decide's background)")
 
 
 def open_decisions(pending: dict) -> list[dict]:
@@ -70,6 +73,8 @@ def _decide(state, caller, key, item):
     page = node(state, key)
     if page is None:
         raise Refused(f"no page at {'/'.join(key)}")
+    if not str(item.get("background") or "").strip():
+        raise Refused(BACKGROUND_MISSING)
     if done := final(page):
         raise Refused(f"a new Decision is refused on this page while its latest report is {done}: record a working report first, then ask.")
     page["ids"] = page.get("ids", 0) + 1

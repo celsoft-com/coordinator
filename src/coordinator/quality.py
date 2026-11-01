@@ -66,6 +66,12 @@ def context(rec: dict) -> str:
     return "\n".join(lines)
 
 
+def background(key: str, review: dict, rec: dict) -> str:
+    at = f" at commit {review['commit']}" if review.get("commit") else ""
+    return (f"A Quality Agent reviewed the whole of {key}{at} and rated this refactor {rec['rating']}. Do it hands it to "
+            f"{key}'s Repo Agent on its own branch with behavior kept the same; Skip drops it.")
+
+
 def post(effort: Effort, repo: str, cwd: str, dev_agent: str) -> dict:
     review = load(cwd)
     key = repo_key(repo)
@@ -81,7 +87,7 @@ def post(effort: Effort, repo: str, cwd: str, dev_agent: str) -> dict:
     for rec in review["recommendations"]:
         pid = effort.add_pending(
             agent=dev_agent, repo=key, about=f"quality review of {key}, recommendation {rec['id']}",
-            context=context(rec), choices=["Do it", "Skip"], thread=[], rating=rec["rating"],
+            context=context(rec), choices=["Do it", "Skip"], thread=[], rating=rec["rating"], background=background(key, review, rec),
             draft=f"Sean accepted this refactor from the quality review of {key} (tmp/quality-review.json, {rec['id']}): {rec['title']}. "
                   f"{rec['refactor']} Do it on its own branch, keep behavior the same, and rerun the full test suite before opening the PR.",
         )

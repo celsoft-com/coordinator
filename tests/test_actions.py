@@ -55,8 +55,10 @@ def test_arguments_become_the_cli_words_the_command_takes():
         "effort": "web", "state": "working", "summary": "Building p2", "short": "p2", "link": [["PR", "https://x/1"]], "drop": ["old"]}, lookup({}))
     assert words == ["--effort", "maintenance:web", "report", "set", "--state", "working", "--summary", "Building p2", "--short", "p2",
                      "--link", "PR", "https://x/1", "--drop", "old"]
-    words, _ = actions.command("decide", caller("coordinator", "conv"), {"about": "a", "context": "c", "choice": ["Yes", "No"]}, lookup({}))
+    words, _ = actions.command("decide", caller("coordinator", "conv"), {"about": "a", "context": "c", "background": "b", "choice": ["Yes", "No"]}, lookup({}))
     assert words[-4:] == ["--choice", "Yes", "--choice", "No"]
+    with pytest.raises(TypeError, match="missing: background"):
+        actions.command("decide", caller("coordinator", "conv"), {"about": "a", "context": "c"}, lookup({}))
     with pytest.raises(TypeError, match="missing: summary"):
         actions.command("report_set", caller("coordinator", "conv"), {"state": "done"}, lookup({}))
     with pytest.raises(TypeError, match="unknown arguments: color"):

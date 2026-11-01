@@ -45,7 +45,7 @@ def test_the_harness_page_shows_its_agent_chip_report_hold_decisions_and_activit
     assert e["coordinator"] == "working" and [a["name"] for a in e["agents"]] == ["harness-skills"]
     assert web.chip_text(e["coordinator"], web.reported(e)) == "working: Adding serve"
     cli.cmd_hold(argparse.Namespace(effort=HARNESS_TOKEN, reason="waiting for Sean on the plugin", clear=False))
-    work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[])
+    work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[], background="b")
     capsys.readouterr()
     e = harness_page()
     assert e["hold"].startswith("waiting") and web.chip_text(e["coordinator"], web.reported(e)) == "working: Waiting on Sean"
@@ -59,7 +59,7 @@ def test_seans_answer_goes_straight_to_the_running_harness_agent(page, monkeypat
     Effort.create("harness", "default")  # an Effort that happens to share the name stays separate
     work = Effort.harness()
     work.enlist("harness-skills", pane_id="w5:p1", cwd="/wt", role="harness", session="s-h")
-    work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[])
+    work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[], background="b")
     sent = []
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append((to, text)) or {"sent": 1, "to": to})
     assert web.page_effort(HARNESS_TOKEN).dir == work.dir and web.page_effort("harness").dir == Effort("harness").dir
@@ -199,7 +199,7 @@ def test_landing_refuses_a_harness_branch_that_strays_and_names_the_paths(dirs, 
 def test_seans_answer_tells_the_agent_to_resolve_on_the_main_checkouts_page(page, monkeypatch):
     work = Effort.harness()
     work.enlist("harness-skills", pane_id="w5:p1", cwd="/wt", role="harness", session="s-h")
-    work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt it?", choices=["Adopt"], thread=[])
+    work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt it?", choices=["Adopt"], thread=[], background="b")
     page["live"] = [live("w5:p1", "idle", "s-h", "/wt")]
     sent = []
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append(text) or {"sent": 1, "to": to})

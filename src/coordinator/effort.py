@@ -239,11 +239,11 @@ class Effort:
     def pending(self) -> dict[str, dict]:
         return self.get("pending", {})
 
-    def add_pending(self, **item) -> str:
+    def add_pending(self, background: str, **item) -> str:
         # Ids never repeat within an effort, since chat questions name their decision by id.
-        # Refused on a page whose latest report is done or abandoned (reports.py).
+        # Refused without a background, or on a page whose latest report is done or abandoned (reports.py).
         try:
-            pid = bus.call("decision.add", key=self.key, item={"at": now(), **item})
+            pid = bus.call("decision.add", key=self.key, item={"at": now(), "background": background, **item})
         except bus.Refused as e:
             raise SystemExit(str(e)) from None
         self.log("escalated", id=pid, **item)

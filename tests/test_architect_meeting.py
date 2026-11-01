@@ -202,6 +202,7 @@ def test_a_review_becomes_a_meeting_in_the_same_session_and_slot(page, started, 
     decision = page_.pending[got["decision"]]
     assert decision["about"] == "Architecture meeting" and "Should the bus own the Outbox?" in decision["context"]
     assert "Plan reaper for planner-reaper" in decision["context"] and decision["agent"] == ARCHITECT_AGENT
+    assert "met an architecture-level issue it cannot settle alone: Should the bus own the Outbox?" in decision["background"]
     [called] = [e for e in page_.journal(10) if e["event"] == "meeting-called"]
     assert called["decision"] == got["decision"] and called["item"] == item["id"]
     html = web._effort_view(architect_page(), "csrf")

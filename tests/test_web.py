@@ -139,7 +139,7 @@ def test_decision_round_trip(site):
 
 
 def decision(**fields):
-    base = dict(effort="conv", agent="conv-pages", repo="pages", about="moving the pages tables to the new database", change=None, choice=None)
+    base = dict(effort="conv", agent="conv-pages", repo="pages", about="moving the pages tables to the new database", change=None, choice=None, background="The pages tables still live in the old database.")
     return argparse.Namespace(**{**base, **fields})
 
 
@@ -160,7 +160,7 @@ def test_decide_names_repo_agent_and_the_change(site, capsys):
 def test_answers_need_known_decision_and_escape_html(site):
     port, delivered = site
     Effort.create("conv", "default")
-    Effort("conv").add_pending(context="<script>alert(1)</script>", choices=[], thread=[])
+    Effort("conv").add_pending(context="<script>alert(1)</script>", choices=[], thread=[], background="b")
     cookie = pair(port)
     _, _, body = request(port, "GET", "/", cookie=cookie)
     assert "<script>alert(1)</script>" not in body and "&lt;script&gt;" in body
@@ -380,7 +380,7 @@ def test_state_is_stable_and_changes_only_what_changed(site):
     assert f'data-version="{before["version"]}"' in page_html and "location.reload" not in page_html
     assert [s["id"] for s in before["sections"]] == ["nav", "next", "efforts", "plans", "models", "quality", "issues"]
 
-    Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Pick one.", choices=["A"], thread=[])
+    Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Pick one.", choices=["A"], thread=[], background="b")
     after = json.loads(request(port, "GET", "/state", cookie=cookie)[2])
     assert after["version"] != before["version"]
     blocks = lambda d, sid: {b["id"]: b["hash"] for s in d["sections"] if s["id"] == sid for b in s["blocks"]}
@@ -420,7 +420,7 @@ def test_report_keeps_history_carries_results_and_shows_first_on_the_page(site, 
 def test_answered_decisions_leave_waiting_and_show_as_acting(site):
     port, _ = site
     Effort.create("conv", "default")
-    Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push and open PR", "Wait"], thread=[])
+    Effort("conv").add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push and open PR", "Wait"], thread=[], background="b")
     cookie = pair(port)
     body = request(port, "GET", "/", cookie=cookie)[2]
     assert 'id="b-n-conv-q1"' in body and "Waiting on you (1)" in body
@@ -434,7 +434,7 @@ def test_design_a_has_a_sidebar_and_one_view_per_link(site):
     Effort.create("conv", "default")
     Effort.create("ops", "default")
     Effort("conv").update_settings(hold={"reason": "waiting for the Throttle", "at": "x"})
-    Effort("ops").add_pending(agent="ops-api", repo="api", about="x", context="Ship it?", choices=["Ship"], thread=[])
+    Effort("ops").add_pending(agent="ops-api", repo="api", about="x", context="Ship it?", choices=["Ship"], thread=[], background="b")
     cookie = pair(port)
     body = request(port, "GET", "/", cookie=cookie)[2]
     side = body[body.index('<aside'):body.index('</aside>')]
@@ -456,6 +456,13 @@ def test_a_coordinator_owned_decision_needs_no_agent_and_its_answer_goes_to_the_
     with pytest.raises(SystemExit):
         cli.main()
     assert "--about" in capsys.readouterr().err and Effort("conv").pending == {}
+    monkeypatch.setattr("sys.argv", ["coord", "--effort", "conv", "decide", "--about", "a", "--context", "Pick one.", "--choice", "A"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert "--background" in capsys.readouterr().err and Effort("conv").pending == {}
+    with pytest.raises(SystemExit, match="a Decision needs its background"):
+        cli.cmd_decide(decision(agent=None, repo=None, about="a", context="Pick one.", background="  "))
+    assert Effort("conv").pending == {}
     cli.cmd_decide(decision(agent=None, repo=None, about="choosing how commits are attributed", context="Keep or drop the trailer?", choice=["Keep", "Drop"]))
     assert '"headline":"choosing how commits are attributed"' in capsys.readouterr().out
     assert "agent" not in Effort("conv").pending["q1"]
@@ -470,7 +477,7 @@ def test_a_coordinator_owned_decision_needs_no_agent_and_its_answer_goes_to_the_
 @pytest.mark.parametrize("agent", [None, "self"])
 def test_resolve_records_and_closes_a_decision_no_roster_agent_waits_on(site, monkeypatch, capsys, agent):
     effort = Effort.create("conv", "default")
-    effort.add_pending(**({"agent": agent} if agent else {}), about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[])
+    effort.add_pending(**({"agent": agent} if agent else {}), about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[], background="b")
     monkeypatch.setattr(messages, "answer", lambda target, pane, text: pytest.fail(f"delivered to {target}"))
     cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Drop", agreed=False))
     assert json.loads(capsys.readouterr().out) == {"resolved": "q1", "sent": None}
@@ -481,8 +488,8 @@ def test_resolve_records_and_closes_a_decision_no_roster_agent_waits_on(site, mo
 def test_the_overwatcher_force_closes_a_stuck_decision_in_any_effort(site, monkeypatch, capsys, slug, agent):
     monkeypatch.delenv("COORD_EFFORT", raising=False)
     effort = Effort.create(slug, "default")
-    effort.add_pending(agent=agent, about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[])
-    effort.add_pending(about="another", context="Still open?", choices=["Yes"], thread=[])
+    effort.add_pending(agent=agent, about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[], background="b")
+    effort.add_pending(about="another", context="Still open?", choices=["Yes"], thread=[], background="b")
     monkeypatch.setattr(messages, "answer", lambda target, pane, text: pytest.fail(f"delivered to {target}"))
     cli.cmd_force_close(argparse.Namespace(slug=slug, id="q1", reason="Settled in chat; posted with a stand-in agent"))
     assert json.loads(capsys.readouterr().out)["closed"] == "q1"
@@ -495,7 +502,7 @@ def test_the_overwatcher_force_closes_a_stuck_decision_in_any_effort(site, monke
 
 
 def test_a_coordinator_cannot_force_close(site, monkeypatch):
-    Effort.create("conv", "default").add_pending(about="x", context="y", choices=[], thread=[])
+    Effort.create("conv", "default").add_pending(about="x", context="y", choices=[], thread=[], background="b")
     monkeypatch.setenv("COORD_EFFORT", "conv")
     with pytest.raises(SystemExit, match="resolve"):
         cli.cmd_force_close(argparse.Namespace(slug="conv", id="q1", reason="r"))
@@ -516,8 +523,8 @@ def run_poll(tmp_path, before, after, typed=(), focused=None):
 def test_a_closed_decision_leaves_the_live_page_without_a_reload(site, tmp_path):
     port, _ = site
     effort = Effort.create("conv", "default")
-    effort.add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push", "Wait"], thread=[])
-    effort.add_pending(agent="conv-pages", repo="pages", about="y", context="Tag it?", choices=["Tag"], thread=[])
+    effort.add_pending(agent="conv-pages", repo="pages", about="x", context="Push it?", choices=["Push", "Wait"], thread=[], background="b")
+    effort.add_pending(agent="conv-pages", repo="pages", about="y", context="Tag it?", choices=["Tag"], thread=[], background="b")
     cookie = pair(port)
     state = lambda: json.loads(request(port, "GET", "/state", cookie=cookie)[2])
     before = state()
@@ -545,13 +552,13 @@ def test_your_next_step_lists_only_what_truly_needs_sean_oldest_first_above_ever
     conv, ops, gone = Effort.create("conv", "default"), Effort.create("ops", "default"), Effort.create("gone", "default")
     effort_mod.now, real_now = (lambda: "2026-10-31T10:00:00+00:00"), effort_mod.now
     try:
-        ops.add_pending(agent="ops-api", repo="api", about="shipping the api", context="Ship it?", change="Deploys api 2.1", choices=["Ship", "Wait"], thread=[])
+        ops.add_pending(agent="ops-api", repo="api", about="shipping the api", context="Ship it?", change="Deploys api 2.1", choices=["Ship", "Wait"], thread=[], background="api 2.1 passed staging overnight.")
         effort_mod.now = lambda: "2026-10-31T11:00:00+00:00"
-        conv.add_pending(agent="conv-pages", repo="pages", about="moving the tables", context="Old ask?", choices=["A"], thread=[])
-        conv.add_pending(agent="conv-pages", repo="pages", about="Moving the  tables", context="Create new tables?", choices=["Create", "Wait"], thread=[])
-        conv.add_pending(agent="conv-pages", repo="pages", about="pushing", context="Push?", choices=["Push"], thread=[])
+        conv.add_pending(agent="conv-pages", repo="pages", about="moving the tables", context="Old ask?", choices=["A"], thread=[], background="b")
+        conv.add_pending(agent="conv-pages", repo="pages", about="Moving the  tables", context="Create new tables?", choices=["Create", "Wait"], thread=[], background="b")
+        conv.add_pending(agent="conv-pages", repo="pages", about="pushing", context="Push?", choices=["Push"], thread=[], background="b")
         conv.add_to_thread("q3", "sean", "Push")
-        gone.add_pending(agent="gone-x", repo="x", about="anything", context="Still there?", choices=["Yes"], thread=[])
+        gone.add_pending(agent="gone-x", repo="x", about="anything", context="Still there?", choices=["Yes"], thread=[], background="b")
         gone.update_settings(stopped="2026-10-31T09:00:00+00:00")
         conv.add_pending(agent=None, repo=None, about="my own ask", context="Which order?", choices=["Mine"], thread=[], background="Two pieces are ready.")
     finally:
@@ -569,7 +576,7 @@ def test_your_next_step_lists_only_what_truly_needs_sean_oldest_first_above_ever
     assert "s.id==='s-next'" in body
     step = main[main.index('id="b-n-ops-q1"'):main.index('id="b-n-conv-q2"')]
     assert 'href="#b-e-ops">ops</a>' in step and "shipping the api" in step
-    assert "Background:</span> Asked by ops-api in api.\nThe change: Deploys api 2.1" in step and "Question:</span> Ship it?" in step
+    assert "Background:</span> api 2.1 passed staging overnight." in step and "Question:</span> Ship it?" in step
     assert 'name="text" value="Ship"' in step and 'name="text" value="Wait"' in step and "<textarea" in step
     own = main[main.index('id="b-n-conv-q4"'):]
     assert "Background:</span> Two pieces are ready." in own and "Question:</span> Which order?" in own

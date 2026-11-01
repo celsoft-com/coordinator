@@ -63,6 +63,7 @@ ACTIONS: dict[str, Action] = {
     "hold": Action(("hold",), EFFORT_ROLES, "Hold the Effort for a named reason to wait, or clear its Hold.", (P("reason"), P("clear", type="boolean", flag="--clear")), "effort"),
     "decide": Action(("decide",), EFFORT_ROLES, "Post a Decision for Sean to the Web Page; returns its id q<N>.", (
         P("about", "plain words: what is being worked on", flag="--about", required=True), P("context", "what this is and what each choice does", flag="--context", required=True),
+        P("background", "plain words: what led to this question and what Sean needs to know to answer it from the Web Page", flag="--background", required=True),
         P("choice", "one per choice", type="list", flag="--choice"), P("agent", "the agent it is about, which gets the answer", flag="--agent"),
         P("repo", flag="--repo"), P("change", "for a PR, merge, or push: what it contains and where it goes", flag="--change")), "effort"),
     "note": Action(("note",), EFFORT_ROLES, "Reply to Sean on a Decision's web thread.", (P("id", "q<N>", required=True), TEXT), "effort"),

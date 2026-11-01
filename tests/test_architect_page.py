@@ -37,7 +37,7 @@ def test_the_architect_page_shows_its_chip_report_hold_decisions_and_activity(pa
     cli.cmd_hold(argparse.Namespace(effort=ARCHITECT_TOKEN, reason="waiting for the bus repair", clear=False))
     capsys.readouterr()
     assert web.chip_text(architect_page()["coordinator"], web.reported(architect_page())) == "idle: Holding"
-    work.add_pending(agent=ARCHITECT_AGENT, repo="coordinator", context="Split the core server first?", choices=["Yes", "No"], thread=[])
+    work.add_pending(agent=ARCHITECT_AGENT, repo="coordinator", context="Split the core server first?", choices=["Yes", "No"], thread=[], background="b")
     e = architect_page()
     assert web.chip_text(e["coordinator"], web.reported(e)) == "idle: Waiting on Sean"
     html = web._effort_view(e, "csrf")
@@ -58,7 +58,7 @@ def test_seans_answer_goes_straight_to_the_architect(page, monkeypatch):  # noqa
     work = Effort.architect()
     work.enlist("architect-review-x", pane_id="w6:p2", cwd="/main", role="architect", session="s-r")
     work.enlist(ARCHITECT_AGENT, pane_id="w6:p1", cwd="/main", role="architect", session="s-a")
-    work.add_pending(agent=ARCHITECT_AGENT, repo="coordinator", context="Split the core server first?", choices=["Yes", "No"], thread=[])
+    work.add_pending(agent=ARCHITECT_AGENT, repo="coordinator", context="Split the core server first?", choices=["Yes", "No"], thread=[], background="b")
     sent = []
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append((to, text)) or {"sent": 1, "to": to})
     assert web.page_effort(ARCHITECT_TOKEN).dir == work.dir and web.page_effort("architect") is None

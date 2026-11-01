@@ -73,9 +73,9 @@ def test_the_server_holds_the_bus_and_serves_it_to_other_processes(tmp_path, mon
 def test_effort_state_lives_in_the_bus_not_in_files(dirs):  # noqa: F811
     e = Effort.create("conv", "default")
     e.enlist("conv-api", pane_id="w1:p1")
-    pid = e.add_pending(about="a")
+    pid = e.add_pending(about="a", background="b")
     e.pop_pending(pid, "done")
-    assert e.add_pending(about="b") == "q2"
+    assert e.add_pending(about="b", background="b") == "q2"
     state = bus.read(["efforts", "conv"])
     assert state["roster"]["conv-api"]["pane_id"] == "w1:p1" and state["resolved"][0]["id"] == "q1"
     assert not any((e.dir / name).exists() for name in ("effort.json", "roster.json", "pending.json", "journal.jsonl"))

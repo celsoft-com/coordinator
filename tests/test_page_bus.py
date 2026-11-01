@@ -55,7 +55,7 @@ def test_seans_web_answer_goes_in_through_the_bus_as_his(dirs, monkeypatch):  # 
     from coordinator import agents
     Effort.create("conv", "default").update_settings(coordinator_pane="w1:p1")
     register(("coord-conv", "coordinator", "conv", "overwatch", "w1:p1"))
-    pid = Effort("conv").add_pending(about="tables", context="Create them?", choices=["Yes", "No"], thread=[])
+    pid = Effort("conv").add_pending(about="tables", context="Create them?", choices=["Yes", "No"], thread=[], background="b")
     monkeypatch.setattr(agents, "current_dialog", lambda pane: None)
     assert web.answer("conv", pid, "Yes") == {"sent": 1, "to": "coord-conv"}
     message = bus.get().call("inbox", auth=(None, None), id="coord-conv")[0]

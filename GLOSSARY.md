@@ -135,7 +135,7 @@ _Code_: `lessons[]` in `plan.json`; `coord plan lesson`; prefix `OW>PLAN:`
 ## Decisions
 
 **Decision**:
-A question for Sean, open until his answer is recorded and Resolved.
+A question for Sean, with the background he needs to answer it from the Web Page, open until his answer is recorded and Resolved.
 _Code_: item in the Effort's bus `pending`, id `q<N>`; `coord decide`, `note`, `resolve`
 _Avoid_: pending item, question, ask
 

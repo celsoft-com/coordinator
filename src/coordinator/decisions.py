@@ -71,6 +71,13 @@ def post_tool(effort: Effort, event: dict) -> dict | None:
     return {"hookSpecificOutput": {"hookEventName": event.get("hook_event_name", "PostToolUse"), "additionalContext": " ".join(lines)}}
 
 
+def chat_background(q: dict) -> str:
+    """A chat question's background, from what the Coordinator wrote into it: its header and what each option does."""
+    lines = [f"Asked in chat{': ' + q['header'] if q.get('header') else ''}."]
+    lines += [f"{o.get('label', '')}: {o['description']}" for o in q.get("options", []) if o.get("description")]
+    return "\n".join(lines)
+
+
 def pre_tool(effort: Effort, event: dict) -> dict | None:
     """Every question a Coordinator asks Sean in chat becomes a Decision, so it shows in Your next step and can be answered from the page."""
     tool_input = dict(event.get("tool_input") or {})
@@ -88,7 +95,8 @@ def pre_tool(effort: Effort, event: dict) -> dict | None:
                 bus.merge([*effort.key, "pending", pid], {"context": q["question"], "choices": labels})
         else:
             try:
-                pid = effort.add_pending(about=" ".join(q.get("question", "").split())[:80], context=q.get("question", ""), choices=labels, thread=[], asked_in_chat=True)
+                pid = effort.add_pending(about=" ".join(q.get("question", "").split())[:80], context=q.get("question", ""), choices=labels, thread=[], asked_in_chat=True,
+                                         background=chat_background(q))
             except SystemExit as refused:
                 return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": str(refused)}}
         if not re.search(rf"\b{pid}\b", q.get("question", "")):
@@ -138,7 +146,7 @@ def question(item: dict) -> str:
 
 
 def background(item: dict) -> str:
-    # A Decision's own background field comes first once decide records one; until then it is built from what the Decision already carries.
+    # Every Decision posted now carries its own background (decision.add refuses one without); older ones get one built from what they carry.
     if item.get("background"):
         return item["background"]
     if item.get("request"):

@@ -24,7 +24,7 @@ def env(tmp_path, monkeypatch):
     # The Status Report check has its own tests; here it would only add a reason to every stop.
     monkeypatch.setattr(hook.reporting, "stale", lambda effort, scope="": None)
     effort = Effort.create("conv", "default")
-    effort.add_pending(agent="conv-platform", repo="platform", about="login fix", context="Push it?", choices=["Push, open PR", "Wait"], thread=[])
+    effort.add_pending(agent="conv-platform", repo="platform", about="login fix", context="Push it?", choices=["Push, open PR", "Wait"], thread=[], background="b")
     return tmp_path
 
 
@@ -243,7 +243,7 @@ def test_every_invocation_is_logged_with_the_state_it_read(env, monkeypatch, cap
 @pytest.mark.parametrize("payload, event", [("post-ask-user-question-message-instead.json", "PostToolUse"), ("post-ask-user-question-denied.json", "PostToolUse"), ("post-ask-user-question-denied.json", "PostToolUseFailure")])
 def test_a_message_instead_or_a_denial_means_discuss_not_an_answer(env, monkeypatch, capsys, payload, event):
     heartbeat.beat("watch-conv")
-    Effort("conv").add_pending(agent="conv-platform", repo="platform", about="push", context="Push it?", choices=["Push, open PR", "Don't push"], thread=[])
+    Effort("conv").add_pending(agent="conv-platform", repo="platform", about="push", context="Push it?", choices=["Push, open PR", "Don't push"], thread=[], background="b")
     data = json.loads((Path(__file__).parent / "data" / payload).read_text()) | {"hook_event_name": event}
     data = json.loads(json.dumps(data).replace("q7 platform repo", "q2 platform repo"))
     context = run(monkeypatch, capsys, "coordinator", data)["hookSpecificOutput"]

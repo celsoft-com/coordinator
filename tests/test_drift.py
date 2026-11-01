@@ -60,6 +60,7 @@ def test_a_check_resets_drift_and_asks_once_per_new_item(mac):
     assert [d["name"] for d in result["decisions"]] == ["homemade", "stray", "shiny@market"]
     item = page.pending[result["decisions"][0]["id"]]
     assert item["choices"] == ["Adopt", "Allow", "Remove"] and "homemade" in item["context"] and item["found"]["kind"] == "skill"
+    assert "found this skill there although install.toml does not place it" in item["background"]
     events = [j["event"] for j in page.journal(50)]
     assert events.count("drift-found") == 3 and "drift-reset" in events
     again = drift.check(mac.root)

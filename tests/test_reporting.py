@@ -46,7 +46,7 @@ def test_a_coordinator_cannot_stop_with_a_working_report_once_its_agents_are_don
     world.clear()
     why = reporting.stale(effort)
     assert "says working, but no agent is working" in why and "mcp__bus__report_set with state done" in why
-    effort.add_pending(agent="conv-pages", context="Push?", choices=["Yes"], thread=[])
+    effort.add_pending(agent="conv-pages", context="Push?", choices=["Yes"], thread=[], background="b")
     assert reporting.stale(effort) is None
     report(effort, "blocked")
     effort.pop_pending("q1", "yes")
@@ -139,7 +139,7 @@ def test_a_day_old_hold_with_activity_since_is_stale_on_the_page_and_reported_on
 
 def test_a_page_never_reports_done_while_a_decision_is_open(world):
     for effort in (Effort.create("conv", "default"), Effort.maintenance("throttle"), Effort.harness(), Effort.architect()):
-        pid = effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[])
+        pid = effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[], background="b")
         effort.add_to_thread(pid, "sean", "Yes")
         with pytest.raises(SystemExit) as refused:
             report(effort, "done")
@@ -153,8 +153,8 @@ def test_a_page_never_reports_done_while_a_decision_is_open(world):
 
 def test_abandoning_closes_every_open_decision_with_the_reason(world):
     effort = Effort.maintenance("throttle")
-    effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[])
-    effort.add_pending(about="Which way?", context="c", choices=["A"], thread=[])
+    effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[], background="b")
+    effort.add_pending(about="Which way?", context="c", choices=["A"], thread=[], background="b")
     effort.report("abandoned", "Sean dropped the Plan", [], [])
     assert effort.pending == {}
     assert effort.reports(1)[0]["closed"] == ["q1", "q2"]
@@ -167,10 +167,10 @@ def test_a_new_decision_is_refused_on_a_done_or_abandoned_page_until_a_working_r
     for state in ("done", "abandoned"):
         report(effort, state)
         with pytest.raises(SystemExit, match=f"latest report is {state}: record a working report first"):
-            effort.add_pending(about="Late", context="c", choices=[], thread=[])
+            effort.add_pending(about="Late", context="c", choices=[], thread=[], background="b")
         assert effort.pending == {}
     report(effort, "working")
-    assert effort.add_pending(about="Now", context="c", choices=[], thread=[]) == "q1"
+    assert effort.add_pending(about="Now", context="c", choices=[], thread=[], background="b") == "q1"
 
 
 def test_a_chat_question_on_a_done_page_is_denied_with_why(world):
@@ -192,7 +192,7 @@ def test_effort_check_finds_a_page_done_over_an_open_decision_from_before_the_ru
 
 def test_the_cli_and_its_tool_get_the_refusal_from_the_report_op(world, capsys):
     effort = Effort.create("conv", "default")
-    effort.add_pending(about="Push?", context="c", choices=["Yes"], thread=[])
+    effort.add_pending(about="Push?", context="c", choices=["Yes"], thread=[], background="b")
     args = cli.parser().parse_args(["--effort", "conv", "report", "set", "--state", "done", "--summary", "s"])
     with pytest.raises(SystemExit, match="q1: Push"):
         args.fn(args)
@@ -207,7 +207,7 @@ def test_the_maintainer_is_never_told_to_report_done_over_an_open_decision(world
     plans.write("throttle", plan)
     work = Effort.maintenance("throttle")
     report(work, "working")
-    work.add_pending(about="Which way?", context="c", choices=["A"], thread=[])
+    work.add_pending(about="Which way?", context="c", choices=["A"], thread=[], background="b")
     work.log("landed", piece="p1", commit="abc")
     (why,) = reporting.maintainer_reasons()
     assert "q1: Which way?" in why and "state done" not in why
@@ -219,7 +219,7 @@ def test_the_maintainer_is_never_told_to_report_done_over_an_open_decision(world
 def test_the_coordinator_is_not_told_to_report_done_over_an_answered_unresolved_decision(world):
     effort = Effort.create("conv", "default")
     report(effort, "working")
-    effort.add_pending(about="Push?", context="c", choices=["Yes"], thread=[])
+    effort.add_pending(about="Push?", context="c", choices=["Yes"], thread=[], background="b")
     effort.add_to_thread("q1", "sean", "Yes")
     effort.log("told", agent="x", told="y")
     assert reporting.stale(effort) is None

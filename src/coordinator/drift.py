@@ -48,6 +48,12 @@ def describe(item: dict) -> str:
             f"exception. Adopt it into harness/skills, allow it as an exception in {EXCEPTIONS}, or remove it?")
 
 
+def found_background(item: dict) -> str:
+    return (f"The on-request harness check scanned ~/.claude/skills, ~/.agents/skills, and the installed plugins, and found this "
+            f"{item['kind']} there although install.toml does not place it and {EXCEPTIONS} does not name it. Adopt makes it the "
+            f"repo's own, Allow leaves it installed as a committed exception, Remove deletes it now.")
+
+
 def check(root: Path = ROOT) -> dict:
     """The on-request run: reset what drifted from the manifest, then ask Sean about everything new. Every step is logged."""
     page = Effort.harness()
@@ -63,7 +69,7 @@ def check(root: Path = ROOT) -> dict:
             open_already.append(item["name"])
             continue
         pid = page.add_pending(agent="harness check", repo="coordinator", about=f"{item['kind']} {item['name']}", context=describe(item),
-                               choices=CHOICES, thread=[], found=item)
+                               choices=CHOICES, thread=[], found=item, background=found_background(item))
         page.log("drift-found", id=pid, kind=item["kind"], name=item["name"], paths=item["paths"])
         asked.append({"id": pid, "kind": item["kind"], "name": item["name"]})
     return {"reset": reset, "decisions": asked, **({"already_open": open_already} if open_already else {})}

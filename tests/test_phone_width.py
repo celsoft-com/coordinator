@@ -39,7 +39,7 @@ def test_no_block_overflows_a_390px_phone(site, tmp_path, monkeypatch):  # noqa:
     effort = Effort.create("claude-attribution", "default")
     effort.update_settings(hold={"reason": LONG, "at": "2026-10-31T10:00:00+00:00"})
     effort.enlist("conv-" + "p" * 60, repo="/r/" + WORD)
-    effort.add_pending(agent="conv-pages", repo=WORD, about=LONG, context=LONG, change=LONG, choices=[WORD, "Wait"], thread=[])
+    effort.add_pending(agent="conv-pages", repo=WORD, about=LONG, context=LONG, change=LONG, choices=[WORD, "Wait"], thread=[], background="b")
     effort.add_to_thread("q1", "coordinator", LONG)
     effort.add_pending(agent=None, repo=None, about=WORD, context=LONG, choices=[LONG], thread=[], background=LONG)
     effort.report("working", LONG, [{"label": WORD, "url": URL}, {"label": WORD + "-fact", "value": LONG}], [], short=WORD)
