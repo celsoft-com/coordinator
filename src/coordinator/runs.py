@@ -12,12 +12,22 @@ long it has run and its last step, which the command itself reports with `step` 
 rebasing, testing, installing, pushing). Past HARD_SECONDS it is marked overdue and raised as a Failure to its caller
 naming that step, but never killed: a land stopped midway could leave main half landed, so its result still comes if it
 finishes, and the same call stays refused while it runs.
+
+A run's command outlives the server that started it (FAILURES.md, 2026-11-01, r28): `process` starts it in a session of
+its own with its output and exit code in files beside its steps, and its pid on the run. A server that starts while a run
+is still marked running keeps it when its process lives or its result is already written, and gives the result when it
+comes; only a run whose process is gone with no result is lost. A run ends once: whichever server answers first gives
+the result, and any later answer is dropped.
 """
 import json
 import os
+import signal
+import subprocess
 import threading
 import time
 import uuid
+from datetime import datetime
+from pathlib import Path
 
 from coordinator import bus
 from coordinator.bus import Refused, op
@@ -39,16 +49,27 @@ HARD_SECONDS = 1200
 STEPS = bus.MAIN / "tmp" / "runs"
 STEP_ENV = "COORD_RUN_STEPS"
 LIVE = ("running", "overdue")
+# How often a server that adopted a run looks for its process's end.
+POLL_SECONDS = 1.0
+# Runs the command and writes its exit code beside its output, so a server that did not start it can still read how it ended.
+WRAP = '"$@"; c=$?; echo $c > "$0.part" && mv "$0.part" "$0"; exit $c'
+FILES = ("jsonl", "out", "err", "code")
 
 
 class Run:
-    def __init__(self, tool: str, key: str, caller: str, effort: str | None) -> None:
+    def __init__(self, tool: str, key: str, caller: str, effort: str | None, base: Path | None = None) -> None:
         self.tool, self.key, self.caller, self.effort = tool, key, caller, effort
         self.id: str | None = None
+        self.pid: int | None = None
         self.done = threading.Event()
         self.value = self.error = None
         self.began = time.monotonic()
-        self.steps = STEPS / f"{uuid.uuid4().hex}.jsonl"
+        # Its steps, its command's output, and the command's exit code: base.jsonl, .out, .err, .code.
+        self.base = base or STEPS / uuid.uuid4().hex
+        self.steps = self.file("jsonl")
+
+    def file(self, kind: str) -> Path:
+        return self.base.with_name(f"{self.base.name}.{kind}")
 
     def label(self) -> str:
         return f"{self.tool} {self.key}".strip()
@@ -86,6 +107,83 @@ def step(text: str) -> None:
             pass
 
 
+def process(argv: list[str], cwd, env: dict, timeout: float | None = None) -> subprocess.CompletedProcess:
+    """Run a command to its end, as subprocess.run with captured text output would. Inside a run it runs in a session of its
+    own with its output and exit code in the run's files and its pid on the run, so it outlives a server restart and the
+    next server can still give its result; on a timeout its whole session is killed and TimeoutExpired raised."""
+    run = getattr(_local, "run", None)
+    if run is None:
+        return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
+    STEPS.mkdir(parents=True, exist_ok=True)
+    with open(run.file("out"), "w") as out, open(run.file("err"), "w") as err:
+        child = subprocess.Popen(["/bin/sh", "-c", WRAP, str(run.file("code")), *argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=err, start_new_session=True)
+    _started(run, child.pid)
+    try:
+        child.wait(timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.wait()
+        raise
+    return _collect(run) or subprocess.CompletedProcess(argv, child.returncode, *_output(run))
+
+
+def result(done: subprocess.CompletedProcess, failed: str):
+    """A finished command's answer: its output, parsed when it is JSON; Refused with what it said when it failed."""
+    if done.returncode:
+        raise Refused((done.stderr or done.stdout).strip() or failed)
+    out = done.stdout.strip()
+    try:
+        return json.loads(out)
+    except ValueError:
+        return out
+
+
+def _started(run: Run, pid: int) -> None:
+    with _lock:
+        run.pid = pid
+        detached = run.id
+    if detached:
+        bus.call("run.pid", id=detached, pid=pid)
+
+
+def _output(run: Run) -> tuple[str, str]:
+    def read(kind):
+        try:
+            return run.file(kind).read_text()
+        except OSError:
+            return ""
+    return read("out"), read("err")
+
+
+def _collect(run: Run) -> subprocess.CompletedProcess | None:
+    """How the run's command ended, from its files; None until it has ended."""
+    try:
+        code = int(run.file("code").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return subprocess.CompletedProcess([], code, *_output(run))
+
+
+def _alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def outlived(run: dict) -> bool:
+    """Whether a run a stopped server left behind can still answer: its command's process lives, or it already wrote its result."""
+    if run.get("files") and Run("", "", "", None, Path(run["files"])).file("code").exists():
+        return True
+    return _alive(run.get("pid"))
+
+
 def key(tool: str, arguments: dict) -> str:
     names = KEYS.get(tool)
     picked = {n: arguments.get(n) for n in names} if names else arguments
@@ -119,18 +217,24 @@ def _work(run: Run, fn, caller, arguments) -> None:
         run.value = fn(caller, **arguments)
     except BaseException as e:  # noqa: BLE001  a SystemExit (Refused) is the answer too
         run.error = e
-    run.steps.unlink(missing_ok=True)
+    _end(run)
+
+
+def _end(run: Run) -> None:
     with _lock:
         _running.pop((run.tool, run.key), None)
         run.done.set()
         detached = run.id is not None
     if detached:
         _finish(run)
+    # Only once its result is on the bus: until then a server that adopted the run may still be reading it.
+    for kind in FILES:
+        run.file(kind).unlink(missing_ok=True)
 
 
 def _detach(run: Run) -> None:
-    # Called under _lock, so the worker sees the id the moment it finishes.
-    run.id = bus.call("run.detach", tool=run.tool, key=run.key, to=run.caller, effort=run.effort)["id"]
+    # Called under _lock, so the worker sees the id the moment it finishes, and process sees it before it records a pid.
+    run.id = bus.call("run.detach", tool=run.tool, key=run.key, to=run.caller, effort=run.effort, pid=run.pid, files=str(run.base))["id"]
     _journal(run.effort, f"{run.tool}-started", run=run.id, key=run.key)
     threading.Thread(target=_watch, args=(run,), daemon=True, name=f"run-watch-{run.id}").start()
 
@@ -153,8 +257,9 @@ def _watch(run: Run) -> None:
 def _finish(run: Run) -> None:
     outcome = "refused" if run.error else "done"
     text = message(run.error) if run.error else json.dumps(run.value, ensure_ascii=False, default=str)
-    bus.call("run.end", id=run.id, outcome=outcome, text=text)
-    _journal(run.effort, f"{run.tool}-{outcome}", run=run.id, key=run.key, **({"why": text} if run.error else {}))
+    # None when another server already gave this run's result: one run, one result.
+    if bus.call("run.end", id=run.id, outcome=outcome, text=text):
+        _journal(run.effort, f"{run.tool}-{outcome}", run=run.id, key=run.key, **({"why": text} if run.error else {}))
 
 
 def message(error: BaseException) -> str:
@@ -177,9 +282,38 @@ def _journal(token: str | None, event: str, **data) -> None:
 
 
 def restarted() -> None:
-    """At web server start: a run still marked running belonged to a server that is gone, so its result never comes; each caller is told."""
-    for run in bus.call("run.restarted") or []:
+    """At web server start: a run still marked running belonged to a server that is gone. One whose command still runs, or
+    already wrote its result, is adopted here and its result given when it comes; any other is lost, and its caller told."""
+    found = bus.call("run.restarted") or {}
+    for run in found.get("lost", []):
         _journal(run.get("effort"), f"{run['tool']}-lost", run=run["id"], key=run["key"])
+    for run in found.get("kept", []):
+        adopt(run)
+
+
+def adopt(record: dict) -> None:
+    """Give the result of a run a stopped server started, once its command ends, telling its caller it is still going meanwhile."""
+    run = Run(record["tool"], record["key"], record["to"], record.get("effort"), Path(record["files"]) if record.get("files") else None)
+    run.id, run.pid = record["id"], record.get("pid")
+    run.began = time.monotonic() - (time.time() - datetime.fromisoformat(record["at"]).timestamp())
+    with _lock:
+        _running[(run.tool, run.key)] = run
+    threading.Thread(target=_await, args=(run,), daemon=True, name=f"run-await-{run.id}").start()
+    threading.Thread(target=_watch, args=(run,), daemon=True, name=f"run-watch-{run.id}").start()
+
+
+def _await(run: Run) -> None:
+    while not run.file("code").exists() and _alive(run.pid):
+        time.sleep(POLL_SECONDS)
+    if (done := _collect(run)) is None:
+        run.error = Refused("its process ended without leaving its result (killed, or the machine restarted); it may have partly run, "
+                            "so check what it changed (the Journal, worker_diff) before running it again")
+    else:
+        try:
+            run.value = result(done, f"{run.tool} failed")
+        except Refused as e:
+            run.error = e
+    _end(run)
 
 
 def wait(seconds: float) -> None:
@@ -209,10 +343,10 @@ def _tell(state: dict, run: dict, text: str) -> None:
 
 
 @op("run.detach")
-def _run_detach(state, caller, tool, key, to, effort=None):
+def _run_detach(state, caller, tool, key, to, effort=None, pid=None, files=None):
     _system_only(caller)
     n = state["run_ids"] = state.get("run_ids", 0) + 1
-    run = {"id": f"r{n}", "tool": tool, "key": key, "to": to, "effort": effort, "state": "running", "at": _stamp()}
+    run = {"id": f"r{n}", "tool": tool, "key": key, "to": to, "effort": effort, "state": "running", "at": _stamp(), "pid": pid, "files": files}
     runs = state.setdefault("runs", [])
     runs.append(run)
     # Finished runs beyond the newest KEPT go; running ones always stay.
@@ -221,11 +355,21 @@ def _run_detach(state, caller, tool, key, to, effort=None):
     return run
 
 
+@op("run.pid")
+def _run_pid(state, caller, id, pid):
+    """The process running a detached run's command, so a server that starts while it runs can tell it is still going."""
+    _system_only(caller)
+    if (run := _find(state, id)) and run["state"] in LIVE:
+        run["pid"] = pid
+    return run
+
+
 @op("run.end")
 def _run_end(state, caller, id, outcome, text):
+    """A run's one result; None, telling no one, when it already has one (another server gave it, or it was lost)."""
     _system_only(caller)
     run = _find(state, id)
-    if not run:
+    if not run or run["state"] not in LIVE:
         return None
     short = text if len(text) <= RESULT_CHARS else text[:RESULT_CHARS] + " ..."
     late = f" (after it was marked overdue as {run['failure']}, which you may now close)" if run["state"] == "overdue" else ""
@@ -269,22 +413,24 @@ def _run_overdue(state, caller, id, minutes, doing):
 
 @op("run.restarted")
 def _run_restarted(state, caller):
+    """At server start: each run still marked running is kept when it outlived the last server, else lost and its caller told."""
     _system_only(caller)
-    lost = []
+    lost, kept = [], []
     for run in state.get("runs", []):
-        if run["state"] in LIVE:
+        if run["state"] in LIVE and outlived(run):
+            kept.append(dict(run))
+        elif run["state"] in LIVE:
             run.update(state="lost", ended=_stamp())
             _tell(state, run, f"{run['id']} {run['tool']} {run['key']}: lost: the web server restarted while it ran, so its result "
                               "never came; it may have finished or partly run, so check what it changed (the Journal, worker_diff) before running it again")
             lost.append(run)
-    return lost
+    return {"lost": lost, "kept": kept}
 
 
 @op("run.list", writes=False)
 def _run_list(state, caller, live=False):
     """Every run kept (only those still running or overdue with live), newest last: the Overwatcher and the system see all,
     any other agent its own. Each carries its step (live from this server while it runs) and its age in seconds."""
-    from datetime import datetime
     mine = None if not caller or caller["role"] == "overwatch" else caller["id"]
     # Never _lock here: _detach holds it while it calls the bus, so taking it under the bus lock could deadlock.
     steps = {run.id: run.doing() for run in tuple(_running.values()) if run.id}

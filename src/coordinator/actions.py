@@ -4,7 +4,6 @@ Each tool runs one `coord` command as the agent that called it: the bus server c
 then runs the landed CLI from the main checkout with the caller's own token, pane, and Effort, so every check the CLI
 and the bus already make (routing, leads, slots, Holds) applies unchanged. A tool is one row in ACTIONS.
 """
-import json
 import os
 import subprocess
 import sys
@@ -296,9 +295,9 @@ def environment(record: dict, token: str, extra: dict) -> dict:
 
 
 def execute(words: list[str], env: dict, timeout: float | None = TIMEOUT) -> subprocess.CompletedProcess:
-    # The landed CLI in the main checkout, in its own process, so a long command never holds the bus.
-    return subprocess.run([sys.executable, "-c", "from coordinator.cli import main; main()", *words], cwd=MAIN, env=env,
-                          capture_output=True, text=True, timeout=timeout)
+    # The landed CLI in the main checkout, in its own process, so a long command never holds the bus; inside a run, one that
+    # outlives a server restart (runs.process).
+    return runs.process([sys.executable, "-c", "from coordinator.cli import main; main()", *words], MAIN, env, timeout)
 
 
 def run(name: str, caller: dict | None, **arguments):
@@ -314,13 +313,7 @@ def run(name: str, caller: dict | None, **arguments):
         # Killed mid-run, it may already have changed the bus or the machine: running it again blindly could do it twice.
         raise Refused(f"{name} for {caller['id']} took over {TIMEOUT} seconds and was killed; it may have partly run, "
                       "so check what it changed before running it again")
-    if done.returncode:
-        raise Refused((done.stderr or done.stdout).strip() or f"coord {' '.join(words[:2])} failed")
-    out = done.stdout.strip()
-    try:
-        return json.loads(out)
-    except ValueError:
-        return out
+    return runs.result(done, f"coord {' '.join(words[:2])} failed")
 
 
 # MCP tools that run in the web server outside the bus lock, like repair.TOOLS: name -> (description, schema, function).

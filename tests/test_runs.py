@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import threading
 import time
@@ -231,3 +232,85 @@ def test_coord_runs_lists_them_for_sean(dirs, capsys):  # noqa: F811
     finally:
         sys.argv = argv
     assert json.loads(capsys.readouterr().out)[0]["key"] == "agent=w1"
+
+
+def test_a_command_in_a_run_runs_in_its_own_session_with_its_pid_on_the_run_and_its_files_cleaned_after(dirs, monkeypatch):  # noqa: F811
+    register(("overwatch", "overwatch", "", None))
+    seen = {}
+
+    def land(caller, **arguments):
+        done = runs.process(["/bin/sh", "-c", 'echo \'{"landed": "abc"}\'; echo $$ >&2'], ".", dict(os.environ))
+        seen["run"] = runs._local.run
+        return runs.result(done, "land failed")
+
+    value = runs.call("land", None, land, {"agent": "w1"})
+    runs.wait(5)
+    listed = bus.call("run.list")[-1]
+    assert listed["id"] == value["run"] and listed["state"] == "done" and '"landed": "abc"' in listed["result"]
+    assert listed["pid"] == seen["run"].pid and listed["files"] == str(seen["run"].base)
+    assert not any(seen["run"].file(kind).exists() for kind in runs.FILES)
+
+
+def test_a_failing_command_in_a_run_is_refused_with_what_it_said(dirs):  # noqa: F811
+    register(("overwatch", "overwatch", "", None))
+    runs.call("land", None, lambda caller, **a: runs.result(runs.process(["/bin/sh", "-c", "echo no main lock >&2; exit 3"], ".", dict(os.environ)), "land failed"),
+              {"agent": "w1"})
+    runs.wait(5)
+    assert bus.call("run.list")[-1]["state"] == "refused" and "no main lock" in bus.call("run.list")[-1]["result"]
+
+
+def leftover(tmp_path, code=None, out="", err=""):
+    """A run's files as a stopped server's command left them."""
+    base = tmp_path / "r"
+    for kind, text in (("out", out), ("err", err)):
+        base.with_name(f"r.{kind}").write_text(text)
+    if code is not None:
+        base.with_name("r.code").write_text(f"{code}\n")
+    return base
+
+
+def test_a_run_whose_process_outlived_the_server_is_kept_and_its_one_result_given_when_it_ends(dirs, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(runs, "POLL_SECONDS", 0.02)
+    register(("overwatch", "overwatch", "", None))
+    sleeper = subprocess.Popen(["sleep", "30"])
+    base = leftover(tmp_path)
+    try:
+        run = bus.call("run.detach", tool="land", key="agent=w1", to="overwatch", effort="maintenance:fix", pid=sleeper.pid, files=str(base))
+        runs.restarted()
+        assert bus.call("run.list")[-1]["state"] == "running"
+        assert not any("lost" in m for m in inbox("overwatch"))
+        # The same land while the adopted one runs is still refused.
+        with pytest.raises(bus.Refused, match="already running"):
+            runs.call("land", None, lambda caller, **a: None, {"agent": "w1"})
+        base.with_name("r.out").write_text('{"landed": "abc"}')
+        base.with_name("r.code").write_text("0\n")
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    runs.wait(5)
+    told = [m for m in inbox("overwatch") if m.startswith(run["id"])]
+    assert len(told) == 1 and "done" in told[0] and '"landed": "abc"' in told[0], told
+    assert [e["event"] for e in Effort.maintenance("fix").journal(5)].count("land-done") == 1
+    assert not base.with_name("r.code").exists()
+    # The stopped server's own answer, arriving late, is dropped: one run, one result.
+    assert bus.call("run.end", id=run["id"], outcome="refused", text="late") is None
+    assert len([m for m in inbox("overwatch") if m.startswith(run["id"])]) == 1
+
+
+def test_a_run_whose_result_was_written_before_the_server_started_is_given_not_lost(dirs, tmp_path):  # noqa: F811
+    register(("overwatch", "overwatch", "", None))
+    base = leftover(tmp_path, code=1, err="main moved while the tests ran")
+    run = bus.call("run.detach", tool="land", key="agent=w1", to="overwatch", pid=None, files=str(base))
+    runs.restarted()
+    runs.wait(5)
+    told = [m for m in inbox("overwatch") if m.startswith(run["id"])]
+    assert len(told) == 1 and "refused" in told[0] and "main moved" in told[0], told
+
+
+def test_a_run_whose_process_is_gone_without_a_result_is_lost(dirs, tmp_path):  # noqa: F811
+    register(("overwatch", "overwatch", "", None))
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    bus.call("run.detach", tool="land", key="agent=w1", to="overwatch", pid=gone.pid, files=str(leftover(tmp_path)))
+    runs.restarted()
+    assert bus.call("run.list")[-1]["state"] == "lost"
