@@ -229,3 +229,13 @@ def test_settings_have_defaults_are_checked_and_take_effect_at_once(system, tmp_
     name = system.send("sean", "start", {"type": "free", "task": "x"})["started"]
     assert system.bus.session(name)["cwd"] == str(tmp_path)
     assert "--remote-control" not in json.loads((system.state / "agents" / name / "launch.json").read_text())
+
+
+def test_a_tilde_in_a_folder_means_home(system, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "work").mkdir()
+    name = system.send("sean", "start", {"type": "free", "task": "x", "cwd": "~/work"})["started"]
+    assert system.bus.session(name)["cwd"] == str(tmp_path / "work")
+    system.change_settings({"default_folder": "~/work"})
+    name = system.send("sean", "start", {"type": "free", "task": "x"})["started"]
+    assert system.bus.session(name)["cwd"] == str(tmp_path / "work")

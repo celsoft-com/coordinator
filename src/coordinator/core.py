@@ -123,7 +123,7 @@ class System:
         if not kind:
             raise Refused(f"unknown Agent Type {type_name!r}; known: {', '.join(self.types)}")
         parent_rec = self.bus.session(parent) if parent and parent != SEAN else {}
-        cwd = cwd or parent_rec.get("cwd") or str(Path(self.setting("default_folder")).expanduser())
+        cwd = str(Path(cwd or parent_rec.get("cwd") or self.setting("default_folder")).expanduser())
         if not Path(cwd).is_dir():
             raise Refused(f"no folder {cwd}")
         name = self.bus.next_name(kind.name)
