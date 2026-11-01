@@ -36,7 +36,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test`: 472 passed, on the private bus `tests/conftest.py` gives every test.
+- `mise run test`: 475 passed, on the private bus `tests/conftest.py` gives every test.
 - **tests/test_routing.py:** the Architect, Maintainer, and an unapproved Planner reach each other and send; the Maintainer gains no route to the Planner; the Overwatcher tells an unapproved Planner it opened, which may not answer; a stopped Planner drops out of `talks_to` while an exited Coordinator stays; every earlier route unchanged.
 - **tests/test_lifecycle.py:** a stopping agent and a running handed-off Planner with empty panes settle as stopped; a starting Planner and an unasked exit do not; a stale or failed mirror settles nothing.
 - **tests/test_plans.py:** `plan handoff` leaves the Planner `stopping`, and `lifecycle.step` settles it `stopped` once its pane is gone.
@@ -44,6 +44,6 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## Rollback
 
-1. **Code and docs (a Maintenance Agent's revert branch, landed by the Overwatcher).** `git revert --no-edit 41b5f04 b19d745 7d551e9 80ce96d` (newest first; use the landed hashes if Landing rebased them), then `mise run test`; the Overwatcher runs `mise run coord -- --maintenance bus-repair land <revert worker>`.
+1. **Code and docs (a Maintenance Agent's revert branch, landed by the Overwatcher).** `git revert --no-edit aa11a38 86475fd 8a3cb4c 7b26e2e` and this Rollout Plan's commit (newest first; use the landed hashes if Landing rebased them), then `mise run test`; the Overwatcher runs `mise run coord -- --maintenance bus-repair land <revert worker>`.
 2. **Web server (Maintainer).** Step 2 of Bring-up again, so the server runs the reverted code.
 3. **State (none needed).** The Planners settled as `stopped` really exited, and old code reads `stopped` as it always has: it lists them in `talks_to` again and `holds` refuses a send to them. Nothing else was written.
