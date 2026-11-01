@@ -258,9 +258,14 @@ The messages waiting on the bus for one agent: changes routed to it by type and 
 _Code_: `inbox` in the bus; `routing.py`; MCP `inbox`, `send`, `talks_to`, the only way agents reach it (`coord inbox`, `coord send`, `coord talks-to` are for Sean and the system's own processes)
 _Avoid_: mailbox, queue
 
+**Work Queue**:
+A lead's pieces of work waiting on the bus, each word for word as routed, in priority order (bus, then the Web Page, then the rest), and each queued, held with a reason, running with its worker, or landed; a fresh Session and the Web Page read it there.
+_Code_: `work` in the bus, id `k<N>`; `workqueue.py`; `coord work add|list|move|hold|start|note`; MCP `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_note`
+_Avoid_: backlog, todo list
+
 **Wake-Up**:
 The line the bus types into an agent's pane when its Inbox has unread messages; the agent must acknowledge it by reading the Inbox, or it is raised as a Failure.
-_Code_: `BUS w<N>:`; `wake.py`; `wakes` in the bus; MCP `ack` and `inbox` for agents; `coord ack`, `coord wake` for Sean and the system
+_Code_: `BUS w<N>:` (`BUS w<N>: URGENT from ...` for an urgent message, which wakes a working agent too); `wake.py`; `wakes` in the bus; MCP `ack` and `inbox` for agents; `coord ack`, `coord wake` for Sean and the system
 _Avoid_: nudge, ping
 
 **Failure**:
