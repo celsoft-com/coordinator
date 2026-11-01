@@ -175,15 +175,78 @@ def test_every_role_in_the_agent_table_launches_with_the_bus_mcp_tools(dirs, mon
         assert bus.read(["agents", {"overwatch": "overwatch", "coordinator": "coord-conv", "planner": plans.name("arch")}[role], "mcp"]) is True
 
 
-def test_the_headers_helper_gives_a_session_its_token(dirs, monkeypatch, tmp_path):  # noqa: F811
+def headers_helper():
+    import importlib.machinery
+    import importlib.util
+    from coordinator.effort import ROOT
+    loader = importlib.machinery.SourceFileLoader("bus_token", str(ROOT / ".claude" / "hooks" / "bus-token"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("bus_token", loader))
+    loader.exec_module(module)
+    return module
+
+
+def test_the_headers_helper_gives_a_session_its_token(dirs, monkeypatch, capsys):  # noqa: F811
     import os
     import subprocess
+    import time
     from coordinator import identity
     from coordinator.effort import ROOT
-    helper = ROOT / ".claude" / "hooks" / "bus-token"
-    env = {**os.environ, "COORD_BUS_DIR": str(bus.DIR), "HERDR_PANE_ID": "w5:p1"}
-    env.pop("COORD_AGENT_TOKEN", None)
+    helper = headers_helper()
+    monkeypatch.setenv("COORD_BUS_DIR", str(bus.DIR))
+    monkeypatch.setenv("HERDR_PANE_ID", "w5:p1")
+    monkeypatch.delenv("COORD_AGENT_TOKEN", raising=False)
+    # The Claude above the test, if any, is not this Session's: fake its start so the result never hangs on who runs it.
+    monkeypatch.setattr(helper, "claude_started", lambda: time.time())
     identity.pane_token("w5:p1", "pane-token")
-    run = lambda e: json.loads(subprocess.run([str(helper)], env=e, capture_output=True, text=True, check=True).stdout)
-    assert run(env) == {"Authorization": "Bearer pane-token"}
-    assert run({**env, "COORD_AGENT_TOKEN": "env-token"}) == {"Authorization": "Bearer env-token"}
+    helper.main()
+    assert json.loads(capsys.readouterr().out) == {"Authorization": "Bearer pane-token"}
+    env = {**os.environ, "COORD_AGENT_TOKEN": "env-token"}
+    out = subprocess.run([str(ROOT / ".claude" / "hooks" / "bus-token")], env=env, capture_output=True, text=True, check=True).stdout
+    assert json.loads(out) == {"Authorization": "Bearer env-token"}
+
+
+def test_the_headers_helper_refuses_a_pane_token_older_than_its_session(dirs, monkeypatch):  # noqa: F811
+    import time
+    from coordinator import identity
+    helper = headers_helper()
+    monkeypatch.setenv("COORD_BUS_DIR", str(bus.DIR))
+    monkeypatch.setattr(helper.time, "sleep", lambda _: None)
+    identity.pane_token("w5:p2", "old-token")
+    assert helper.pane_token("w5:p2", started=lambda: time.time() + helper.EARLY + 60) is None
+
+
+def test_ps_elapsed_time_reads_every_form():
+    elapsed = headers_helper().elapsed
+    assert elapsed("00:07") == 7
+    assert elapsed("13:44") == 13 * 60 + 44
+    assert elapsed("07:20:00") == 7 * 3600 + 20 * 60
+    assert elapsed("2-01:00:05") == 2 * 86400 + 3605
+
+
+def test_a_claude_started_in_the_repeated_dst_hour_still_gets_its_pane_token(dirs, monkeypatch):  # noqa: F811
+    import os
+    import time
+    from datetime import datetime, timezone
+    from coordinator import identity
+    helper = headers_helper()
+    monkeypatch.setenv("COORD_BUS_DIR", str(bus.DIR))
+    monkeypatch.setattr(helper.time, "sleep", lambda _: None)
+    tz = os.environ.get("TZ")
+    os.environ["TZ"] = "America/Los_Angeles"
+    time.tzset()
+    try:
+        # 01:41:16 local on 2026-11-01 happens twice in Los Angeles; this Claude started in the first one (PDT).
+        started = datetime(2026, 11, 1, 8, 41, 16, tzinfo=timezone.utc).timestamp()
+        now = started + 13 * 60 + 44
+        rows = {100: "200  00:01 /bin/zsh", 200: "1  13:44 /Users/x/.local/bin/claude"}
+        assert helper.claude_started(100, read=lambda pid: rows[pid], now=lambda: now) == started
+        identity.pane_token("w5:p3", "dst-token")
+        path = bus.DIR / "agents" / "panes" / "w5:p3.token"
+        os.utime(path, (started + 30, started + 30))
+        assert helper.pane_token("w5:p3", started=lambda: helper.claude_started(100, read=lambda pid: rows[pid], now=lambda: now)) == "dst-token"
+    finally:
+        if tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = tz
+        time.tzset()

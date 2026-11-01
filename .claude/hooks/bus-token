@@ -28,22 +28,39 @@ def bus_dir() -> Path:
     return (Path(common).parent if common else here) / "tmp" / "bus"
 
 
-def claude_started() -> float:
-    """When the nearest claude process above this one started, or now when there is none."""
-    pid = os.getppid()
+def elapsed(etime: str) -> int:
+    """Seconds in ps's etime, [[dd-]hh:]mm:ss."""
+    days, _, clock = etime.rpartition("-")
+    seconds = 0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds + int(days or 0) * 86400
+
+
+def ps(pid: int) -> str:
+    return subprocess.run(["ps", "-o", "ppid=,etime=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout
+
+
+def claude_started(pid: int | None = None, read=ps, now=time.time) -> float:
+    """When the nearest claude process at or above pid (default this one's parent) started, or now when there is none.
+
+    Read as now less its elapsed time, never by parsing its local start time, which is ambiguous in the hour daylight
+    saving time repeats (FAILURES.md, 2026-11-01).
+    """
+    pid = os.getppid() if pid is None else pid
     for _ in range(8):
-        row = subprocess.run(["ps", "-o", "ppid=,lstart=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
-        if len(row) < 7:
+        row = read(pid).split(None, 2)
+        if len(row) < 3:
             break
-        if row[6].rsplit("/", 1)[-1] == "claude":
-            return time.mktime(time.strptime(" ".join(row[1:6]), "%a %b %d %H:%M:%S %Y"))
+        if row[2].strip().rsplit("/", 1)[-1] == "claude":
+            return now() - elapsed(row[1])
         pid = int(row[0])
-    return time.time()
+    return now()
 
 
-def pane_token(pane: str) -> str | None:
+def pane_token(pane: str, started=claude_started) -> str | None:
     path = bus_dir() / "agents" / "panes" / f"{pane}.token"
-    since = claude_started() - EARLY
+    since = started() - EARLY
     for _ in range(WAIT * 2):
         if path.exists() and path.stat().st_mtime >= since:
             return path.read_text().strip() or None
