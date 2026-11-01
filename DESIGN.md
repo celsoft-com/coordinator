@@ -60,6 +60,7 @@ flowchart TB
   ow & arch & coord & plan & maint & workers -- MCP tools only --> mcp
   mcp --> bus
   mcp -- action tools: landed coord CLI run as the caller, outside the bus lock --> bus
+  mcp -- long call: land at once, others after 40 s, answer a run id r<N>; result later as a run message and Journal entry --> bus
   mcp -- tools/list_changed on an open stream when the tool list changes --> herdr
   page --> bus
   bus -- save every change --> disk
@@ -175,6 +176,15 @@ Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which
 - **One path from item to worker.** `work_start` checks the item on the bus, then spawns its worker with the item's text as its Task in one call, so the Task is never retyped and never arrives late.
 - **The queue closes itself.** `plan route` adds each system piece and Landing marks the landed worker's item landed; no one updates it by hand.
 - **Urgent reaches a working agent.** Only an agent's lead, its lead's lead, the Overwatcher, or Sean may mark a send urgent; the waker types that Wake-Up into a working agent too, never into a Dialog, and allows longer before it counts as missed.
+
+## Long tool calls (Plan bus-repair, piece land-async)
+
+Built 2026-11-01, after `land` calls were cut off by Claude Code's 60-second MCP limit while the tests still ran.
+
+- **No tool call outlives the client's cut.** Every tool the server runs outside the bus lock answers within 40 seconds; `land` answers at once, and any other still running then answers with a run id `r<N>`. Raising the client timeout is not relied on, since its budget is capped below a Landing's length.
+- **The result is bus state.** A run is recorded on the bus (`runs`), and its end reaches the caller as a `run` message in its Inbox and, for an Effort's tool, a Journal entry, so no result rides on a held connection.
+- **One run per key.** A second `land` of the same worker while one runs is refused naming the run, never started twice.
+- **A restart loses nothing silently.** A run still marked running when the server starts again is marked lost and its caller told.
 
 ## Status Reports and Decisions
 
