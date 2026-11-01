@@ -4,6 +4,7 @@ Each tool runs one `coord` command as the agent that called it: the bus server c
 then runs the landed CLI from the main checkout with the caller's own token, pane, and Effort, so every check the CLI
 and the bus already make (routing, leads, slots, Holds) applies unchanged. A tool is one row in ACTIONS.
 """
+import json
 import os
 import subprocess
 import sys
@@ -12,14 +13,14 @@ from functools import partial
 
 from coordinator import bus
 from coordinator.bus import MAIN, Refused
-from coordinator.effort import HARNESS_TOKEN
+from coordinator.effort import ARCHITECT_TOKEN, HARNESS_TOKEN
 
 TIMEOUT = 900
-EFFORT_ROLES = ("coordinator", "maintainer", "harness", "overwatch")
+EFFORT_ROLES = ("coordinator", "maintainer", "harness", "architect", "overwatch")
 LEAD_ROLES = ("coordinator", "maintainer", "overwatch")
-EVERYONE = ("coordinator", "maintainer", "harness", "overwatch", "planner", "maintenance", "dev", "review", "quality")
+EVERYONE = ("coordinator", "maintainer", "harness", "architect", "overwatch", "planner", "maintenance", "repo", "review", "quality")
 SCOPE_HELP = ("Whose Effort: the Maintainer names its Maintenance Effort's slug; the Overwatcher may name any Effort token "
-              "(a slug, maintenance:<slug>, or harness:); everyone else always acts on their own")
+              "(a slug, maintenance:<slug>, harness:, or architect:); everyone else always acts on their own")
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,9 @@ ACTIONS: dict[str, Action] = {
         P("action", "review, merged, due, or post", required=True), P("agent")), "effort"),
     # Every agent's own card.
     "doing": Action(("doing",), EVERYONE, "Set your own short status, shown after your Herdr state on your Web Page card.", (TEXT,)),
+    # The Architect's Design Document.
+    "architect_save": Action(("architect", "save"), ("architect",), "Commit DESIGN.md alone on main and push it, clearing open Diagram Debt; message says what changed.", (
+        P("message", "what changed in the design", type="list", required=True),)),
     # Planners and their Plans.
     "plan_check": Action(("plan", "check"), ("planner", "overwatch"), "Validate a Plan and say what blocks its handoff.", (PLAN,), "plan"),
     "plan_ask": Action(("plan", "ask"), ("planner",), "Ask the Overwatcher a question about the system; the answer comes back as OW>PLAN.", (PLAN, TEXT), "plan"),
@@ -129,6 +133,8 @@ ACTIONS: dict[str, Action] = {
         AGENT, P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("overwatch",), "Every Effort and whether its Coordinator is running."),
+    "architect_start": Action(("architect", "start"), ("overwatch",), "Start a fresh Architect Session beside you in the main checkout; Sean opens it by Remote Control as architect."),
+    "architect_stop": Action(("architect", "stop"), ("overwatch",), "Exit the Architect's Session cleanly; the next start is a fresh one."),
     "new": Action(("new",), ("overwatch",), "Create an Effort and launch its Coordinator.", (
         P("slug", required=True), P("archetype", flag="--archetype"), P("brief", "Sean's opening words", flag="--brief")), None),
     "launch": Action(("launch",), ("overwatch",), "Start or resume an Effort's Coordinator.", (P("slug", required=True), P("brief", flag="--brief"))),
@@ -143,11 +149,6 @@ ACTIONS: dict[str, Action] = {
     "harness": Action(("harness",), ("overwatch",), "The Harness Agent: start <slug> <task>, audit, check, settle, or close <agent>.", (
         P("action", "start, audit, check, settle, or close", required=True), P("args", "start: slug then task words; close: the agent", type="list"))),
 }
-
-
-def tools() -> dict[str, tuple[str, dict]]:
-    """The MCP tools, as (description, input schema) like busserver.TOOLS."""
-    return {name: (a.help, schema(a)) for name, a in ACTIONS.items()}
 
 
 def schema(action: Action) -> dict:
@@ -175,6 +176,8 @@ def scope(caller: dict, arguments: dict) -> str:
         return caller["effort"]
     if role == "harness":
         return HARNESS_TOKEN
+    if role == "architect":
+        return ARCHITECT_TOKEN
     if role == "maintainer":
         if not named:
             raise Refused("the Maintainer names the Maintenance Effort it acts on: pass effort=<slug>")
@@ -260,27 +263,25 @@ def execute(words: list[str], env: dict) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, timeout=TIMEOUT)
 
 
-def run(name: str, arguments: dict, token: str | None, bus_call, runner=execute) -> str:
-    """Run one action tool as the agent whose token the call carries; returns the command's output, or raises Refused."""
-    if not token:
+def run(name: str, caller: dict | None, **arguments):
+    """Run one action tool as its caller (the agent the bus server found by its token, with that token): returns the
+    command's output, parsed when it is JSON, or raises Refused with what the command said."""
+    if not caller or not caller.get("token"):
         raise Refused("every action tool call carries its agent's token")
-    record = bus_call("whoami", (token, None))
-    caller = {"id": record["id"], "role": record["role"], "effort": record.get("effort", "")}
-    words, extra = command(name, caller, arguments, lambda agent_id: bus_call("agent.get", (token, None), id=agent_id) if agent_id else None)
-    done = runner(words, environment(record, token, extra))
-    if done.returncode:
-        raise Refused((done.stderr or done.stdout).strip() or f"coord {' '.join(words[:2])} failed")
-    return done.stdout.strip()
-
-
-def call(name: str, caller: dict | None, **arguments):
-    """One action tool call from the bus server: caller is the agent its token names, with that token."""
+    record = bus.call("agent.get", id=caller["id"]) or {"id": caller["id"]}
+    words, extra = command(name, caller, arguments, lambda agent_id: bus.call("agent.get", id=agent_id) if agent_id else None)
     try:
-        out = run(name, arguments, (caller or {}).get("token"), lambda op, auth, **kw: bus.call(op, **kw) if op != "whoami" else bus.call("agent.get", id=caller["id"]))
+        done = execute(words, environment(record, caller["token"], extra))
     except subprocess.TimeoutExpired:
         raise Refused(f"{name} took over {TIMEOUT} seconds and was stopped")
-    return out
+    if done.returncode:
+        raise Refused((done.stderr or done.stdout).strip() or f"coord {' '.join(words[:2])} failed")
+    out = done.stdout.strip()
+    try:
+        return json.loads(out)
+    except ValueError:
+        return out
 
 
-# name -> (description, input schema, function taking the caller first), like repair.TOOLS.
-TOOLS = {name: (description, schema_, partial(call, name)) for name, (description, schema_) in tools().items()}
+# MCP tools that run in the web server outside the bus lock, like repair.TOOLS: name -> (description, schema, function).
+TOOLS = {name: (action.help, schema(action), partial(run, name)) for name, action in ACTIONS.items()}

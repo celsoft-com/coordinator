@@ -1,5 +1,8 @@
+import io
 import json
 import subprocess
+import sys
+from contextlib import redirect_stdout
 
 import pytest
 
@@ -20,13 +23,12 @@ def lookup(agents):
 
 
 def test_every_action_is_listed_with_a_schema_the_bus_server_offers():
-    listed = busserver.tools()
-    for name, (description, schema) in actions.tools().items():
-        assert listed[name] == (description, schema)
+    for name, (description, schema, _) in actions.TOOLS.items():
+        assert busserver.LOCAL[name][:2] == (description, schema) and name not in busserver.TOOLS
         assert set(schema.get("required", [])) <= set(schema["properties"]), name
     # Every action Sean's briefs name has a tool.
     assert {"plan_ask", "plan_handoff", "plan_answer", "plan_tell", "report_set", "report_show", "hold", "decide", "note", "resolve", "doing",
-            "spawn", "tell", "brief", "choose", "approve", "land", "restart_overwatcher"} <= set(listed)
+            "spawn", "tell", "brief", "choose", "approve", "land", "restart_overwatcher", "architect_save"} <= set(busserver.LOCAL)
 
 
 @pytest.mark.parametrize("name,role", [("land", "maintainer"), ("land", "coordinator"), ("tell", "maintenance"), ("hold", "planner"),
@@ -92,25 +94,55 @@ def test_a_planner_acts_only_on_its_own_plan_and_the_overwatcher_names_one():
         actions.command("plan_tell", caller("overwatch"), {"text": "landed"}, lookup({}))
 
 
-def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort():
+def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort(monkeypatch):
     tokens = register(("coord-conv", "coordinator", "conv", "overwatch", "w2:p1"))
+    me = {**bus.call("identify", auth=(tokens["coord-conv"], None)), "token": tokens["coord-conv"]}
     seen = {}
 
     def runner(words, env):
         seen.update(words=words, env=env)
         return subprocess.CompletedProcess(words, 0, '{"held":"conv"}\n', "")
 
-    out = actions.run("hold", {"reason": "bus first"}, tokens["coord-conv"], bus.get().call, runner)
-    assert out == '{"held":"conv"}' and seen["words"] == ["--effort", "conv", "hold", "bus first"]
+    monkeypatch.setattr(actions, "execute", runner)
+    assert actions.run("hold", me, reason="bus first") == {"held": "conv"} and seen["words"] == ["--effort", "conv", "hold", "bus first"]
     assert seen["env"]["COORD_AGENT_TOKEN"] == tokens["coord-conv"] and seen["env"]["HERDR_PANE_ID"] == "w2:p1" and seen["env"]["COORD_AGENT_ID"] == "coord-conv"
-    failed = lambda words, env: subprocess.CompletedProcess(words, 1, "", "no Effort named conv\n")  # noqa: E731
+    monkeypatch.setattr(actions, "execute", lambda words, env: subprocess.CompletedProcess(words, 1, "", "no Effort named conv\n"))
     with pytest.raises(bus.Refused, match="no Effort named conv"):
-        actions.run("hold", {"clear": True}, tokens["coord-conv"], bus.get().call, failed)
+        actions.run("hold", me, clear=True)
     with pytest.raises(bus.Refused, match="carries its agent's token"):
-        actions.run("hold", {"clear": True}, None, bus.get().call, runner)
+        actions.run("hold", None, clear=True)
 
 
-def test_a_coordinator_holds_its_effort_through_the_bus_mcp_tool(served, dirs):  # noqa: F811
+def test_the_architect_acts_on_the_architect_page_and_saves_the_design():
+    me = caller("architect", "architect:", "architect")
+    assert actions.command("hold", me, {"reason": "waiting on Sean"}, lookup({}))[0] == ["--effort", "architect:", "hold", "waiting on Sean"]
+    assert actions.command("architect_save", me, {"message": ["gap", "7"]}, lookup({}))[0] == ["architect", "save", "gap", "7"]
+    with pytest.raises(bus.Refused, match="not for a architect"):
+        actions.command("land", me, {"agent": "x"}, lookup({}))
+
+
+def in_process(monkeypatch):
+    """Runs the CLI here, under this test's isolation, never as a process that would write the main checkout's tmp/."""
+    from coordinator import cli
+
+    def runner(words, env):
+        out = io.StringIO()
+        with monkeypatch.context() as m, redirect_stdout(out):
+            for key, value in env.items():
+                m.setenv(key, value)
+            m.setattr(sys, "argv", ["coord", *words])
+            try:
+                cli.main()
+            except SystemExit as e:
+                if e.code not in (None, 0):
+                    return subprocess.CompletedProcess(words, 1, out.getvalue(), str(e))
+        return subprocess.CompletedProcess(words, 0, out.getvalue(), "")
+
+    return runner
+
+
+def test_a_coordinator_holds_its_effort_through_the_bus_mcp_tool(served, dirs, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(actions, "execute", in_process(monkeypatch))
     Effort.create("conv", "default")
     tokens = register(("coord-conv", "coordinator", "conv", "overwatch"))
     call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hold", "arguments": {"reason": "bus first: p4"}}}
@@ -132,10 +164,10 @@ SAMPLES = {"string": "x", "integer": 3, "number": 1.5, "boolean": True, "list": 
 def test_every_tool_runs_a_command_the_cli_takes(name):
     from coordinator import cli
     action = actions.ACTIONS[name]
-    role = next(r for r in ("overwatch", "coordinator", "planner", "maintenance") if r in action.roles)
+    role = next(r for r in ("overwatch", "coordinator", "planner", "architect", "maintenance") if r in action.roles)
     full = {p.name: SAMPLES[p.type] for p in action.params}
     full.update({"report_set": {"state": "working"}, "harness": {"action": "close", "args": ["harness-x"]}, "quality": {"action": "post"}}.get(name, {}))
-    words, _ = actions.command(name, caller(role, {"coordinator": "conv", "planner": "plan:x"}.get(role, "")), full, lookup({"x": {}}))
+    words, _ = actions.command(name, caller(role, {"coordinator": "conv", "planner": "plan:x", "architect": "architect:"}.get(role, "")), full, lookup({"x": {}}))
     args = cli.parser().parse_args(words)
     assert callable(args.fn), words
 

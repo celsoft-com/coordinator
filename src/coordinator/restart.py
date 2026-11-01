@@ -189,7 +189,7 @@ def overwatcher_now(pane: str, session: str, wait: float = TURN_SECONDS, sleep=t
             if time.time() > deadline:
                 raise agents.AgentError(f"its turn did not end within {wait / 60:.0f} minutes")
             sleep(2)
-        agents.end(pane, pane)
+        ending.end(pane)
         herdr.start_agent("overwatch", pane, "claude", launch.claude_args("overwatch", resume=session), force=True)
         messages.brief("overwatch", RESTARTED)
         return pane

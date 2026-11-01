@@ -16,7 +16,7 @@ os.environ["COORD_BUS_DIR"] = str(SANDBOX / "bus")
 import pytest  # noqa: E402
 
 import coordinator  # noqa: E402
-from coordinator import bus, cli, effort as effort_mod, ending, herdr, heartbeat, install, limits, status, throttle  # noqa: E402
+from coordinator import actions, bus, cli, effort as effort_mod, ending, herdr, heartbeat, install, limits, status, throttle  # noqa: E402
 
 LIVE_TMP = (bus.ROOT / "tmp", bus.MAIN / "tmp")
 
@@ -75,6 +75,8 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(ending, "signal_pid", lambda pid, sig: pytest.fail(f"a test tried to signal pid {pid} for real"))
     # Herdr runs Sean's live agents, so a test that reaches the real herdr CLI fails instead of touching them.
     monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
+    # An action tool runs the CLI from the main checkout in its own process, outside this isolation, so a test runs it in process.
+    monkeypatch.setattr(actions, "execute", lambda words, env: pytest.fail(f"a test ran coord {' '.join(words)} as a process from the main checkout"))
 
 
 @pytest.fixture(autouse=True)

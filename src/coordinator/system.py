@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, decisions, harness, herdr, messages
+from coordinator import agents, architect, decisions, herdr, messages
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -148,8 +148,7 @@ def answer_page(page: Effort, pid: str, text: str) -> dict | str:
     if not running:
         return f"no {who} running; it will see the answer on the {kind.title()} page when one starts"
     try:
-        return messages.send(running[0], sean=True, text=f"{prefix}: {pid}: {text}
-Act on it and call `mcp__bus__resolve` with id {pid}, or reply on the page with `mcp__bus__note`.")
+        return messages.send(running[0], sean=True, text=f"{prefix}: {pid}: {text}\nAct on it and call `mcp__bus__resolve` with id {pid}, or reply on the page with `mcp__bus__note`.")
     except SystemExit as e:
         return f"not delivered: {e}"
 
