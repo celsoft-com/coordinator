@@ -182,7 +182,7 @@ def test_landing_refuses_a_harness_branch_that_strays_and_names_the_paths(dirs, 
     monkeypatch.setattr(cli, "ROOT", repo)
     landed = []
     monkeypatch.setattr(system, "land", lambda cwd, since=None: landed.append(cwd) or {"changed": [], "commits": []})
-    monkeypatch.setattr(cli, "retire", lambda effort, name: {"exited": True})
+    monkeypatch.setattr(cli, "retire", lambda effort, name, member=None: {"exited": True})
     cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
     assert landed == [str(wt)]
     (wt / "src").mkdir()
