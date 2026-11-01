@@ -113,10 +113,3 @@ Each of these cost real time to find. Re-verify them against the installed versi
   [--focus|--no-focus]`; `--cwd` names the *source* checkout, `--path` the worktree. Fixing an
   already-open mismatched workspace means closing it and reopening it this way: there is no
   in-place retag.
-
-## Idle Claude reaper
-
-The coordinator's web server runs the Reaper as one of its jobs (`src/coordinator/reaper.py` in the
-coordinator repo): it exits the system's own agents that have sat at the prompt for an hour, leaving
-the pane at a shell, and records each as reaped on the bus. It never touches a Session the bus does
-not know, so Sessions you start yourself are never reaped. `coord jobs` shows its last run.

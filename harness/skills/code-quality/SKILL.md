@@ -40,7 +40,7 @@ axis only, unless the repo's owner has chosen that setup.
 
 ## Install
 
-The coordinator repo's Install Manifest installs these skills on every Landing, each as a
+The coordinator repo's Install Manifest installs these skills (`mise run install`), each as a
 `symlink` item linking `~/.claude/skills/<name>` to `harness/skills/<name>`. Never install
 them any other way, and never with `npx skills add`.
 

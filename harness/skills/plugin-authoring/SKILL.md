@@ -14,7 +14,7 @@ Companion: **`skill-maintenance`** owns the format and lifecycle of an individua
 `SKILL.md`. This skill owns everything around it.
 
 Sean's own skills are not a distributed collection: they live in the coordinator repo's
-`harness/skills` and are installed by its Install Manifest on Landing. For them, follow
+`harness/skills` and are installed by its Install Manifest (`mise run install`). For them, follow
 `skill-maintenance`, not the install or local-development steps here.
 
 ## Pick a distribution model first

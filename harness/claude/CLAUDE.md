@@ -39,7 +39,7 @@ The user is Sean O'Dell, software engineer, working primarily in Python and Type
 ## Memory
 
 - **Repo CLAUDE.md:** keep the local repo's `CLAUDE.md` updated as the source of truth for anything repo-specific or team-relevant. Update it proactively when something is learned that future sessions should know.
-- **Global CLAUDE.md:** for personal preferences and cross-project behavior, update the global CLAUDE.md. It is `{{repo}}/harness/claude/CLAUDE.md` in the coordinator repo, installed to `~/.claude/CLAUDE.md` on Landing; edit it there, never in `~/.claude` and never with chezmoi.
+- **Global CLAUDE.md:** for personal preferences and cross-project behavior, update the global CLAUDE.md. It is `{{repo}}/harness/claude/CLAUDE.md` in the coordinator repo, installed to `~/.claude/CLAUDE.md` by `mise run install`; edit it there, never in `~/.claude` and never with chezmoi.
 - **What goes where:** repo CLAUDE.md for project conventions, architecture, team decisions; global for personal style, identity, communication needs.
 
 ## Asking questions

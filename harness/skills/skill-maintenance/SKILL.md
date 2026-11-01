@@ -28,7 +28,7 @@ Two kinds, and the difference decides what you must do after editing:
 - **Project-local:** `.claude/skills/<name>/SKILL.md` in the repo being worked on. Loads from the working copy.
 - **Shared:** `harness/skills/<name>/SKILL.md` in the coordinator repo. Each one is a `symlink` item in that repo's `install.toml`, so `~/.claude/skills/<name>` links to its directory in the coordinator's **main checkout**, not to a worktree or branch.
 
-Editing a shared skill changes nothing until the change lands on the coordinator's main checkout. See [After every change](#after-every-change): that step is mandatory.
+Editing a shared skill changes nothing until the change is on the coordinator's main checkout and installed. See [After every change](#after-every-change): that step is mandatory.
 
 ## Skill file format
 
@@ -85,17 +85,17 @@ no plain value a strict YAML reader would reject).
 
 ## After every change
 
-Any edit to a shared skill (new skill, reworded description, one-word typo fix) is coordinator system work: it is not live until it lands. Do all three steps, every time, without being asked:
+Any edit to a shared skill (new skill, reworded description, one-word typo fix) is not live until it is on main and installed. Do all three steps, every time, without being asked:
 
 1. **Commit it.** Never end a skill edit with the work sitting uncommitted:
    - Stage the edited skill files: specific paths only, never `git add .`.
    - Follow the coordinator repo's `CLAUDE.md` and the `git-workflow` skill for the rest: conventional message, committed without asking.
    - Commit even a one-line fix, and even if the user didn't mention git.
 
-2. **Land it.** The change reaches `~/.claude/skills` only through a Landing: `coord land` fast-forwards the coordinator's main checkout and runs its Install Manifest, which links any new skill and retires what its `replaces` names. A new skill also needs its own `symlink` item in `install.toml`. Never install a shared skill any other way: no `npx skills add`, and no copy or link made by hand in `~/.claude/skills` or `~/.agents/skills`.
+2. **Install it.** The change reaches `~/.claude/skills` only from the coordinator's main checkout: once it is on main, `mise run install` there runs the Install Manifest, which links any new skill and retires what its `replaces` names. A new skill also needs its own `symlink` item in `install.toml`. Never install a shared skill any other way: no `npx skills add`, and no copy or link made by hand in `~/.claude/skills` or `~/.agents/skills`.
 
 3. **Tell the user to restart Claude Code.** Say it explicitly as the last thing in the response, e.g. *"Restart Claude Code to load the change."* Do not restart it yourself, and do not claim the change is in effect before the restart: the running session still holds the old copy.
 
-Order matters: commit as soon as the edits are written, land next, restart reminder last.
+Order matters: commit as soon as the edits are written, install next, restart reminder last.
 
-Project-local skills in `.claude/skills/` need no Landing (they load from the working copy at session start), but they still get a commit and a restart reminder.
+Project-local skills in `.claude/skills/` need no install (they load from the working copy at session start), but they still get a commit and a restart reminder.
