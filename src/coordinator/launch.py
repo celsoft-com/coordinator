@@ -77,7 +77,13 @@ def _launch_state(state, caller, session):
     return state.get("launch", {}).get(session) or {}
 
 
+# Roles whose every start is a new Session: never resumed, never rotated (the Architect's only memory is the Design Document).
+FRESH_ONLY = frozenset({"architect"})
+
+
 def claude_args(role: str, slug: str | None = None, resume: str | None = None) -> list[str]:
+    if resume and role in FRESH_ONLY:
+        raise ValueError(f"a {role} Session is never resumed; start a fresh one")
     want = expected(role, slug)
     rc = ["--remote-control", want["remote_control"], "-n", want["remote_control"]] if want["remote_control"] else []
     return ["--model", want["model"], *rc, *(["--resume", resume] if resume else [])]

@@ -16,7 +16,7 @@ WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", ROOT / "harness" / "skills" / "git-workflow" / "mise-tasks" / "worktree-add")
 ).expanduser()
 # Roles that share a slot: at most CAPACITY in lifecycle at once (lifecycle.CAPACITY), the rest one each.
-SLOTS = {"maintenance": "maintenance", "harness": "harness", "maintainer": "maintainer"}
+SLOTS = {"maintenance": "maintenance", "harness": "harness", "maintainer": "maintainer", "architect": "architect"}
 # How long a start may take to show an agent in its pane before it counts as never having come up.
 START_SECONDS = 300
 

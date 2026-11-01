@@ -1,21 +1,51 @@
 """The Architect: the agent Sean talks to directly about how the system should work, owner of the Design Document.
 
 It runs in the main checkout, on the Architect page's Roster (Effort.architect()), and may edit only the Design Document,
-which it commits with `save`, so its edits never leave the live checkout dirty for a Landing.
+which it commits with `save`, so its edits never leave the live checkout dirty for a Landing. Every Architect is a fresh
+Session started by `start`, never a resumed one, and the bus's architect Slot holds one at a time.
 """
 import subprocess
 from pathlib import Path
 
-from coordinator import bus
-from coordinator.effort import ROOT, Effort
+from coordinator import bus, herdr
+from coordinator.effort import ARCHITECT_AGENT, ROOT, Effort
 
 BRIEF = "roles/architect.md"
 # Relative to the checkout: the one file the Architect may edit (the Guard's ARCHITECT_PATH says the same).
 DESIGN = "DESIGN.md"
 
 
+RESTARTED = "The whole system was restarted; any meeting or review before it ended. Wait for Sean or your next Task."
+
+
 class SaveError(RuntimeError):
     pass
+
+
+def start(task: str = "") -> dict:
+    """The one way an Architect starts: a fresh Session in the main checkout, briefed with its brief and task as one message.
+
+    It is never resumed, so the Design Document is all it knows. One already running is reported, not started again; the
+    bus's architect Slot refuses a second start any other way (bus.Refused). A pane left at a shell by the last one is
+    closed first, so the Architect never leaves a trail of empty tabs.
+    """
+    from coordinator import cli, setup
+    effort = Effort.architect()
+    if old := effort.roster.get(ARCHITECT_AGENT):
+        if herdr.agent_by_pane(old["pane_id"]):
+            return {"architect": "running", "pane": old["pane_id"], "remote_control": ARCHITECT_AGENT}
+        try:
+            if herdr.bare_shell(old["pane_id"]):
+                herdr.call("pane", "close", old["pane_id"])
+        except herdr.HerdrError:
+            pass
+        effort.discharge(ARCHITECT_AGENT)
+    # An exit nobody asked for is still raised as a Failure; one reaped (by tell or checkin) is moved on so it can start again.
+    setup.settle_gone(ARCHITECT_AGENT)
+    if (bus.call("agent.get", id=ARCHITECT_AGENT) or {}).get("lifecycle") == "reaped":
+        setup.end(ARCHITECT_AGENT, "exited", "reaped; the Architect starts fresh")
+    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task)
+    return {"architect": "started", "pane": started["pane"], "session": started["session"], "remote_control": ARCHITECT_AGENT}
 
 
 def recall(root: Path = ROOT) -> str:

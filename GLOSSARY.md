@@ -249,7 +249,7 @@ _Code_: `lifecycle` on the agent's bus record; `lifecycle.py`, `MOVES`; `agent.s
 _Avoid_: status, agent state
 
 **Slot**:
-A place only a set number of agents may hold at once: two Maintenance Agents, one Harness Agent, one Maintainer; an agent that leaves its Lifecycle frees its place.
+A place only a set number of agents may hold at once: two Maintenance Agents, one Harness Agent, one Maintainer, one Architect; an agent that leaves its Lifecycle frees its place.
 _Code_: `slots` in the bus; `lifecycle.CAPACITY`; `agent.request --slot`, `slot.show`; `setup.SLOTS`
 _Avoid_: lock, quota
 

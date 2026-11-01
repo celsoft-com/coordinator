@@ -4,7 +4,7 @@ import pytest
 
 from conftest import register
 from coordinator import agents, bus, cli, ending, herdr, launch, messages, restart, web
-from coordinator.effort import Effort
+from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 
 from test_core import dirs  # noqa: F401
 
@@ -99,3 +99,16 @@ def test_agents_adopted_from_before_the_bus_are_never_restarted_for_lacking_its_
     system["panes"].add("w3:p1")
     assert restart.adopt() == ["conv-web"]
     assert "conv-web" not in restart.restore()["back"] and "w3:p1" not in system["ended"]
+
+
+def test_a_restart_brings_the_architect_back_as_a_fresh_session_never_resumed(system, monkeypatch):
+    monkeypatch.setattr(cli, "follow_up", lambda repo: {})
+    monkeypatch.setattr(herdr, "label_tab", lambda pane, label: True)
+    Effort.architect().enlist(ARCHITECT_AGENT, pane_id="w1:p3", cwd=str(ROOT), repo=str(ROOT), role="architect", brief="roles/architect.md")
+    register((ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch", "w1:p3"))
+    # A reboot ended its Session: the bus still has it running, its pane gone.
+    back = restart.restore()
+    assert back["back"][ARCHITECT_AGENT] == "w9:p1" and not back.get("errors")
+    assert (ARCHITECT_AGENT, "w9:p1", None) in system["started"] and ARCHITECT_AGENT in system["briefs"]
+    history = [h["state"] for h in bus.call("agent.get", id=ARCHITECT_AGENT)["history"]]
+    assert history[-2:] == ["exited", "setting-up"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w9:p1"

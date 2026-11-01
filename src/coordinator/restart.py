@@ -99,6 +99,11 @@ def bring_back(agent: dict, live: dict, brief: str = RESUMED, workspace: str | N
         effort.update_settings(session_id=session or effort.settings.get("session_id"))
         cli.cmd_launch(_ns(slug=effort.slug, effort=None, brief=brief, workspace=workspace))
         return (bus.call("agent.get", id=agent_id) or {}).get("pane")
+    if agent["role"] == "architect":
+        # Never resumed: whatever it was doing ended with the restart, and a fresh one starts from the Design Document.
+        setup.end(agent_id, "exited", "the system restarted; an Architect is never resumed")
+        from coordinator import architect
+        return architect.start(task=architect.RESTARTED)["pane"]
     if agent["role"] == "planner":
         slug = agent["effort"].removeprefix("plan:")
         where = cli.start_planner(slug, resume=session, workspace=workspace)

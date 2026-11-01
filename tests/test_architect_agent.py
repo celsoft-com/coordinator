@@ -52,26 +52,70 @@ def test_every_architect_session_rereads_the_design_document_at_start_and_after_
 
 
 def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, monkeypatch, capsys):  # noqa: F811
-    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: ("w1:t5", "w1:p5"))
+    tabs = iter(range(5, 99))
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: (f"w1:t{(n := next(tabs))}", f"w1:p{n}"))
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: pane not in mac["live"])
+    started = cli.start_in_pane
+    # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
+    monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
     cli.cmd_architect_start(argparse.Namespace())
     member = Effort.architect().roster[ARCHITECT_AGENT]
     assert mac["started"] == [(ARCHITECT_AGENT, "architect")] and member["role"] == "architect" and member["mode"] == "main"
     assert member["brief"] == "roles/architect.md" and "You are the Architect" in mac["prompts"][0]
+    assert bus.call("agent.get", id=ARCHITECT_AGENT)["slot"] == "architect"
     capsys.readouterr()
     cli.cmd_architect_start(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)["architect"] == "running" and len(mac["started"]) == 1
-    # The Reaper left its pane at a shell: the same Session is resumed there and told to reread the Design Document.
-    mac["live"].discard("w1:p5")
-    cli.cmd_architect_start(argparse.Namespace())
-    assert json.loads(capsys.readouterr().out)["architect"] == "resumed" and mac["started"][-1] == (ARCHITECT_AGENT, "architect")
-    assert "Reread the Design Document" in mac["prompts"][-1]
     ended = []
     monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: ended.append(pane) or mac["live"].discard(pane) or "exited")
     cli.cmd_architect_stop(argparse.Namespace())
-    assert json.loads(capsys.readouterr().out)["architect"] == "stopped" and ended == [Effort.architect().roster[ARCHITECT_AGENT]["pane_id"]]
+    assert json.loads(capsys.readouterr().out)["architect"] == "stopped" and ended == ["w1:p5"]
     assert ARCHITECT_AGENT in Effort.architect().roster and Effort.architect().journal(1)[-1]["event"] == "stopped"
     cli.cmd_architect_stop(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)["architect"] == "not running"
+    # Started again: a fresh Session in a new tab, its old shell pane closed, briefed only from its brief, never resumed.
+    cli.cmd_architect_start(argparse.Namespace())
+    result = json.loads(capsys.readouterr().out)
+    assert result == {"architect": "started", "pane": "w1:p6", "session": "s-w1:p6", "remote_control": ARCHITECT_AGENT}
+    assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
+    assert mac["prompts"][-1].startswith("You are the Architect") and "resumed" not in mac["prompts"][-1]
+
+
+def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused_by_the_bus(mac, monkeypatch, capsys):  # noqa: F811
+    tabs = iter(range(5, 99))
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: (f"w1:t{(n := next(tabs))}", f"w1:p{n}"))
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: pane not in mac["live"])
+    started = cli.start_in_pane
+    # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
+    monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
+    architect.start()
+    # tell found its pane at a shell: the Architect is started fresh, never resumed (cli.revive).
+    mac["live"].discard("w1:p5")
+    session = cli.revive(Effort.architect(), ARCHITECT_AGENT)
+    record = bus.call("agent.get", id=ARCHITECT_AGENT)
+    assert session == "s-w1:p6" and record["lifecycle"] == "running" and record["session"] == "s-w1:p6"
+    assert [h["state"] for h in record["history"]][-5:-2] == ["reaped", "exited", "setting-up"]
+    # A crash nobody asked for is still raised as a Failure before the fresh start.
+    mac["live"].discard("w1:p6")
+    assert architect.start()["pane"] == "w1:p7"
+    assert [f["kind"] for f in bus.call("failures") if f["agent"] == ARCHITECT_AGENT] == ["exited"]
+    # Rotation would carry a Handoff Note, which is memory beyond the Design Document.
+    with pytest.raises(SystemExit, match="never rotated"):
+        cli.cmd_rotate(argparse.Namespace(effort=ARCHITECT_TOKEN, agent=ARCHITECT_AGENT, force=False))
+    # Out of its Lifecycle while its Claude still runs in its pane, it still holds the Slot: a second start is refused.
+    bus.call("agent.state", id=ARCHITECT_AGENT, to="released")
+    Effort.architect().discharge(ARCHITECT_AGENT)
+    with pytest.raises(bus.Refused, match="architect still runs in its pane w1:p7"):
+        architect.start()
+    # Another Agent ID of the role cannot take the Slot either.
+    with pytest.raises(bus.Refused, match="the architect slot is full \\(architect\\)"):
+        bus.call("agent.request", id="architect-2", role="architect", effort=ARCHITECT_TOKEN, slot="architect", running=["w1:p7"])
+
+
+def test_an_architect_session_is_never_resumed_by_any_launch():
+    with pytest.raises(ValueError, match="never resumed"):
+        launch.claude_args("architect", resume="s-old")
+    assert launch.claude_args("maintenance", resume="s-old")[-2:] == ["--resume", "s-old"]
 
 
 def verdict(guard, capsys, tool, **tool_input):

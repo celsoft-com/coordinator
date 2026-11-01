@@ -415,6 +415,8 @@ def revive(effort: Effort, name: str) -> str | None:
     member = reaped(effort, name)
     if not member:
         return None
+    if launch.role_of(member) in launch.FRESH_ONLY:
+        return architect.start()["session"]
     start_in_pane(effort, name, member["pane_id"], "claude", launch.role_of(member), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
     session = record_session(effort, name)
     effort.log("revived", agent=name, session=session)
@@ -465,6 +467,8 @@ def cmd_rotate(args):
     member = effort.roster.get(args.agent)
     if not member:
         raise SystemExit(f"{args.agent} is not on the Roster")
+    if launch.role_of(member) in launch.FRESH_ONLY:
+        raise SystemExit(f"{args.agent} is never rotated: it ends, and the next one starts fresh from the Design Document")
     pane, cwd = member["pane_id"], member["cwd"]
     old = herdr.call("agent", "get", pane)["agent"]
     if old["agent_status"] not in ("idle", "done"):
@@ -573,22 +577,12 @@ def cmd_harness_close(args):
 
 
 def cmd_architect_start(args):
-    # The one long design Session Sean opens by Remote Control: in the main checkout, beside the Overwatcher, on the Architect page.
-    effort = Effort.architect()
-    member = effort.roster.get(ARCHITECT_AGENT)
-    if member and herdr.agent_by_pane(member["pane_id"]):
-        return out({"architect": "running", "pane": member["pane_id"], "remote_control": ARCHITECT_AGENT})
-    if member and (session := revive(effort, ARCHITECT_AGENT)):
-        messages.brief(ARCHITECT_AGENT, "You were resumed. Reread the Design Document before anything else, then carry on.")
-        return out({"architect": "resumed", "pane": member["pane_id"], "session": session, "remote_control": ARCHITECT_AGENT})
-    if member:
-        effort.discharge(ARCHITECT_AGENT)
-    cmd_spawn(argparse.Namespace(effort=ARCHITECT_TOKEN, repo=str(ROOT), worktree=None, base=None, role="architect", for_agent=None,
-                                 name=ARCHITECT_AGENT, kind="claude", brief=architect.BRIEF))
+    # Always a fresh Session in the main checkout, beside the Overwatcher, on the Architect page; never a resumed one.
+    out(architect.start())
 
 
 def cmd_architect_stop(args):
-    # Its Session exits cleanly and stays on the Roster, so `architect start` resumes it in the same pane.
+    # Its Session exits cleanly; the next `architect start` is a fresh Session briefed from the Design Document.
     effort = Effort.architect()
     member = effort.roster.get(ARCHITECT_AGENT)
     if not member or not herdr.agent_by_pane(member["pane_id"]):
@@ -614,26 +608,33 @@ def live_workers() -> list[str]:
 
 def cmd_spawn(args):
     effort = Effort.current(args.effort)
-    args.role = args.role or effort.worker_role
+    out(spawn(effort, args.name, args.role or effort.worker_role, args.repo, args.kind, args.brief, worktree=args.worktree, base=args.base,
+              for_agent=args.for_agent))
+
+
+def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "claude", brief: str | None = None, task: str = "",
+          worktree: str | None = None, base: str | None = None, for_agent: str | None = None) -> dict:
+    """Start one agent on an Effort's Roster in a place the bus sets up, and brief it with its brief and Task as one message."""
     roster = effort.roster
-    if args.role == "maintenance" and not effort.is_maintenance:
+    if role == "maintenance" and not effort.is_maintenance:
         raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
-    beside = roster[args.for_agent] if args.role != "dev" and args.for_agent else None
-    repo = beside["repo"] if beside else setup.git_root(args.repo)
-    name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
+    beside = roster[for_agent] if role != "dev" and for_agent else None
+    repo = beside["repo"] if beside else setup.git_root(repo)
+    name = name or agent_name(effort.slug, Path(repo).name, *([role] if role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the Roster; pass --name")
-    # The bus takes the agent's slot (two Maintenance Agents, one Harness Agent or Maintainer) and makes its space and worktree.
-    placed = setup.space(effort, name, args.role, identity.lead_of(effort, args.for_agent), repo, args.worktree, args.base, beside)
+    # The bus takes the agent's slot (two Maintenance Agents, one Harness Agent, Maintainer, or Architect) and makes its space and worktree.
+    placed = setup.space(effort, name, role, identity.lead_of(effort, for_agent), repo, worktree, base, beside)
     repo, cwd, mode, pane_id, workspace = placed["repo"], placed["cwd"], placed["mode"], placed["pane_id"], placed["workspace"]
-    start_in_pane(effort, name, pane_id, args.kind, launch.role_of({"role": args.role}), lead=args.for_agent, cwd=cwd)
-    effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent,
+    start_in_pane(effort, name, pane_id, kind, launch.role_of({"role": role}), lead=for_agent, cwd=cwd)
+    effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=role, kind=kind, brief=brief, lead=for_agent,
                   **({"workspace": workspace} if workspace else {}))
-    record_session(effort, name)
+    session = record_session(effort, name)
     herdr.label_tab(pane_id, name)
-    if args.brief:
-        messages.brief(name, (ROOT / args.brief).read_text())
-    out({"spawned": name, "pane": pane_id, "cwd": cwd, "briefed": bool(args.brief), **follow_up(repo)})
+    text = "\n\n".join(t for t in ((ROOT / brief).read_text() if brief else "", task) if t)
+    if text:
+        messages.brief(name, text)
+    return {"spawned": name, "pane": pane_id, "cwd": cwd, "session": session, "briefed": bool(text), **follow_up(repo)}
 
 
 def cmd_label(args):
@@ -1441,9 +1442,9 @@ def main():
 
     s = add("architect", None, "Overwatcher: the Architect, which Sean talks to by Remote Control about the system's design; it owns the Design Document")
     asub = s.add_subparsers(required=True)
-    a = asub.add_parser("start", help="start or resume the Architect's design Session in the main checkout; Sean opens it by Remote Control as architect")
+    a = asub.add_parser("start", help="start a fresh Architect Session in the main checkout, never a resumed one; Sean opens it by Remote Control as architect")
     a.set_defaults(fn=cmd_architect_start)
-    a = asub.add_parser("stop", help="exit the Architect's design Session cleanly; `architect start` resumes it")
+    a = asub.add_parser("stop", help="exit the Architect's Session cleanly; the next `architect start` is a fresh one")
     a.set_defaults(fn=cmd_architect_stop)
     a = asub.add_parser("save", help="the Architect: commit DESIGN.md alone on main and push it, so a Landing never meets it unsaved")
     a.set_defaults(fn=cmd_architect_save)
