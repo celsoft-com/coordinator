@@ -660,3 +660,16 @@ def test_web_follow_runs_and_reports_only_a_real_outage(tmp_path, monkeypatch, c
     lines = capsys.readouterr().out.splitlines()
     assert [line for line in lines if "web=" in line] == [web.fmt(web="down", hint=web.RESTART), web.fmt(web="up")]
     assert not any("error=" in line for line in lines)
+
+
+def test_web_follow_with_seconds_stops_by_itself(tmp_path, monkeypatch, capsys):
+    # 07:50: the Maintainer checked a follow by killing every "coord web follow" by pattern, the Overwatcher's own included.
+    monkeypatch.setattr(web, "WEB", tmp_path / "web")
+    monkeypatch.setattr(web, "running", lambda: {"port": web.PORT})
+    clock = [0.0]
+    monkeypatch.setattr(web.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(web.time, "monotonic", lambda: clock[0])
+    web.follow(seconds=5)
+    assert 5 <= clock[0] < 7 and "error=" not in capsys.readouterr().out
+    args = cli.parser().parse_args(["web", "follow", "--seconds", "2"])
+    assert args.seconds == 2

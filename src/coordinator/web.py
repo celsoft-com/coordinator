@@ -1100,12 +1100,17 @@ def tail(path, offset: int) -> tuple[list[str], int]:
     return complete.splitlines(), offset + len(complete.encode())
 
 
-def follow(interval: float = 1) -> None:
+def follow(interval: float = 1, seconds: float | None = None) -> None:
+    """Print events.log lines and web=down/up as they happen; with seconds, stop once they have passed, so a check of the
+    follow ends by itself and never needs a kill (FAILURES.md, 2026-11-01: a pattern kill took the Overwatcher's own)."""
     path = WEB / "events.log"
     offset = path.stat().st_size if path.exists() else 0
+    until = None if seconds is None else time.monotonic() + seconds
     # Named so, never `down`, which would hide web.down() and crash the loop on its first pass.
     reported_down = False
     while True:
+        if until is not None and time.monotonic() >= until:
+            return
         try:
             heartbeat.beat("web-follow")
             lines, offset = tail(path, offset)

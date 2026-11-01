@@ -1301,7 +1301,7 @@ def cmd_web(args):
     if args.action == "serve":
         return web.serve(args.port, args.local)
     if args.action == "follow":
-        return web.follow()
+        return web.follow(seconds=args.seconds)
     if args.action == "restart":
         return out(web.restart())
     out(web.start(args.port, args.local) if args.action == "start" else web.stop(args.port))
@@ -1670,6 +1670,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("action", nargs="?", choices=["start", "stop", "restart", "follow", "pair", "revoke", "serve"], default="start")
     s.add_argument("--port", type=int, default=web.PORT)
     s.add_argument("--local", action="store_true", help="localhost only, leave the tailscale serve rule alone (testing)")
+    s.add_argument("--seconds", type=float, help="follow: stop after this many seconds, so a check of it ends by itself")
 
     s = add("read", cmd_read, "raw recent output of an agent; last resort when brief is not enough")
     s.add_argument("agent")
