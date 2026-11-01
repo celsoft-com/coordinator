@@ -11,7 +11,7 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, architect_queue, bus, context, decisions, diagram, jobs, mirror, heartbeat, issues, launch, limits, plans, quality, reporting, roles, routing, server, serving, status, system, throttle
+from coordinator import activity, architect, architect_queue, bus, context, decisions, diagram, jobs, mirror, heartbeat, issues, launch, limits, plans, quality, reporting, roles, routing, server, serving, status, system, throttle, workqueue
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -189,13 +189,18 @@ def _architect_queue(q: dict, csrf: str) -> str:
             + (f'<h3 class="dim">Filed ({len(filed)}), read with the next run</h3>{rows(filed)}' if filed else "") + "</div>")
 
 
-def _work(items: list[dict]) -> str:
-    # The page's pieces in its lead's Work Queue, in queue order (workqueue.py), from the bus alone.
+def _work(items: list[dict], frozen: dict | None = None) -> str:
+    # The page's pieces in its lead's Work Queue, in queue order (workqueue.py), from the bus alone. While Sean's freeze holds,
+    # a queued item in the frozen band says it cannot start.
     def row(i: dict) -> str:
         state = {"held": f"Held: {i.get('reason', '')}", "running": f"Running: {i.get('worker', '')}"}.get(i["state"], i["state"].capitalize())
+        if frozen and i["state"] == "queued" and i["priority"] == workqueue.FROZEN:
+            state = "Frozen: waits for the freeze to lift"
         return (f'<div class="row"><b>{i.get("position", "")}. {escape(i["piece"])}</b> · {escape(state)}'
                 f'<div class="facts">{escape(i["id"])} · {escape(i["priority"])} priority · {escape(i["lead"])}\'s queue · added {escape(activity.stamp(i["added"]))}</div></div>')
-    return f'<div class="card"><h3 class="dim">Work Queue ({len(items)})</h3>{"".join(row(i) for i in items)}</div>'
+    note = (f'<div class="dim">New features frozen since {escape(activity.stamp(frozen["at"]))}: {escape(frozen["why"])}</div>'
+            if frozen and any(i["priority"] == workqueue.FROZEN for i in items) else "")
+    return f'<div class="card"><h3 class="dim">Work Queue ({len(items)})</h3>{note}{"".join(row(i) for i in items)}</div>'
 
 
 def page_lead(roster: dict, live: dict) -> str | None:
@@ -214,6 +219,7 @@ def overview() -> list[dict]:
     latest = throttle.latest() or {}
     sample = {a["pane"]: a for a in latest.get("agents", []) if a.get("pane")}
     records = bus.read(["agents"], {})
+    frozen = bus.call("work.frozen")
     found = []
     # The Harness and Architect pages are permanent: each is there before its agent has run.
     for kind, slugs in (("effort", Effort.all()), ("maintenance", Effort.maintenance_all()), ("harness", ["harness"]), ("architect", ["architect"])):
@@ -246,6 +252,7 @@ def overview() -> list[dict]:
                 "diagram_debt": bus.call("diagram.debt") if kind == "architect" else [],
                 "architect_queue": bus.call("architect.queue") if kind == "architect" else None,
                 "work": bus.call("work.list", effort=effort.token),
+                "work_freeze": frozen,
                 "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
                 "standing": reporting.standing(effort),
             })
@@ -648,7 +655,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
             for d in e["diagram_debt"]) + '<div class="dim">DESIGN.md does not show these bus changes yet; architect save or the Architect confirming no change clears them.</div></div>'
            if e.get("diagram_debt") else "")
         + (_architect_queue(e["architect_queue"], csrf) if e.get("architect_queue") else "")
-        + (_work(e["work"]) if e.get("work") else "")
+        + (_work(e["work"], e.get("work_freeze")) if e.get("work") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(
             f'<div class="row"><b>{escape(f["id"])}</b> {escape(f["text"])}<div class="facts">to {escape(f["to"])} · {escape(activity.stamp(f["at"]))}</div></div>'

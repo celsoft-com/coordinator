@@ -43,6 +43,36 @@ def test_items_keep_priority_bands_bus_first_then_web_then_the_rest(leads):
         add("x", "urgent")
 
 
+def test_quality_is_the_first_band_above_bus(leads):
+    add("restart-quiet")
+    add("gap14", "bus")
+    add("page-truth", "quality")
+    assert order() == ["page-truth", "gap14", "restart-quiet"]
+    as_("s-maintainer", "work.move", id="k1", priority="quality")
+    assert order() == ["page-truth", "restart-quiet", "gap14"]
+
+
+def test_the_freeze_keeps_new_features_from_starting_until_lifted(leads):
+    identity.launch("overwatch", "overwatch", "", None)
+    identity.claim("overwatch", "s-overwatch")
+    add("feature")
+    add("page-truth", "quality")
+    with pytest.raises(SystemExit, match="only Sean or the Overwatcher"):
+        as_("s-maintainer", "work.freeze", why="mine")
+    with pytest.raises(SystemExit, match="names why"):
+        as_("s-overwatch", "work.freeze")
+    frozen = as_("s-overwatch", "work.freeze", why="Sean: quality first until gap 17 steps 1 to 4 land")
+    assert frozen["frozen"] and frozen["by"] == "overwatch" and bus.call("work.frozen")["why"].startswith("Sean")
+    with pytest.raises(SystemExit, match="new features are frozen .* by overwatch: Sean: quality first"):
+        as_("s-maintainer", "work.startable", id="k1")
+    with pytest.raises(SystemExit, match="new features are frozen"):
+        as_("s-maintainer", "work.running", id="k1", worker="w")
+    assert as_("s-maintainer", "work.startable", id="k2")["id"] == "k2"
+    # Sean (no identity) lifts it, and the item starts.
+    assert bus.call("work.freeze", on=False)["frozen"] is False and bus.call("work.frozen") is None
+    assert as_("s-maintainer", "work.startable", id="k1")["id"] == "k1"
+
+
 def test_a_move_stays_inside_its_band_and_a_priority_change_goes_to_the_end_of_the_new_band(leads):
     for piece, priority in (("a", "bus"), ("b", "bus"), ("c", "web"), ("d", "other"), ("e", "other")):
         add(piece, priority)
@@ -135,6 +165,12 @@ def test_a_maintenance_page_shows_its_queued_items_in_order(leads, monkeypatch):
     html = web._effort_view(page, "csrf")
     assert "Work Queue (2)" in html and "1. queue" in html and "3. restart-quiet" in html and "Held: bus first" in html
     assert html.index("1. queue") < html.index("3. restart-quiet")
+    assert "frozen" not in html.lower()
+    bus.call("work.freeze", why="Sean: quality first")
+    as_("s-maintainer", "work.hold", id="k3", clear=True)
+    page = next(e for e in web.overview() if e["slug"] == "bus-repair")
+    html = web._effort_view(page, "csrf")
+    assert "New features frozen since" in html and "Sean: quality first" in html and "Frozen: waits for the freeze to lift" in html
 
 
 def test_an_item_that_ends_without_a_land_is_closed_with_why(leads):

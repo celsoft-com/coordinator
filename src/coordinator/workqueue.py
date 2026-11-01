@@ -2,8 +2,10 @@
 
 The queue lived in a Maintainer's scratchpad until 2026-11-01, where a fresh Session could not find it (FAILURES.md). Here it is
 bus state, so a fresh Session and the Web Page read the same thing. One list holds every lead's items; a lead's queue is its
-items in list order. Order is kept in priority bands, bus first, the Web Page second, then the rest (Sean's standing
-order): a new item goes to the end of its band, and a move never crosses a band, so a change of priority is its own step.
+items in list order. Order is kept in priority bands: quality (the Web Page's truth and the cost of work in tokens and
+time, DESIGN.md gap 17), then the bus, then the rest of the Web Page, then everything else (Sean's standing order): a new
+item goes to the end of its band, and a move never crosses a band, so a change of priority is its own step. While Sean's
+freeze holds (bus state, `work_freeze`), an item in the last band, new features, never starts.
 An item is queued, held with a reason, running with its worker, landed once its worker's branch lands, or closed with why
 when it ends without a land (nothing to fix, a retired worker, work no longer wanted).
 """
@@ -13,7 +15,8 @@ from coordinator.bus import Refused, op
 from coordinator.effort import MAINTENANCE_PREFIX, NAME_LIMIT, fitted_name
 from coordinator.pages import require
 
-PRIORITIES = ("bus", "web", "other")
+PRIORITIES = ("quality", "bus", "web", "other")
+FROZEN = "other"
 STATES = ("queued", "held", "running", "landed", "closed")
 OPEN = ("queued", "held", "running")
 
@@ -192,25 +195,52 @@ def task(item: dict) -> str:
     return f"{item['text']}\n\nNotes on this piece, oldest first:\n{notes}"
 
 
-def startable(caller: dict | None, item: dict) -> None:
+def freeze(state: dict) -> dict | None:
+    """Sean's freeze on new features, while it holds: when, by whom, and why."""
+    return state.get("work_freeze")
+
+
+def startable(state: dict, caller: dict | None, item: dict) -> None:
     may(caller, item)
     if item["state"] != "queued":
         raise Refused(f"{item['id']} is {item['state']}; only a queued item starts" + (": clear its Hold first" if item["state"] == "held" else ""))
+    if item["priority"] == FROZEN and (frozen := freeze(state)):
+        raise Refused(f"{item['id']} is {FROZEN} priority, and new features are frozen since {frozen['at']} by {frozen['by']}: "
+                      f"{frozen['why']}; only quality, bus, and web items start until Sean or the Overwatcher lifts the freeze")
 
 
 @op("work.startable", writes=False)
 def _startable(state, caller, id):
     """The item, if the caller may start it now; asked before its worker is spawned, so a refused start sets nothing up."""
     item = find(state, id)
-    startable(caller, item)
+    startable(state, caller, item)
     return shown(state, item)
+
+
+@op("work.freeze")
+def _freeze(state, caller, on=True, why=None):
+    """Freeze new features (the other band), with why, or with on false lift the freeze; Sean or the Overwatcher only."""
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only Sean or the Overwatcher freezes or lifts the freeze on new features")
+    if not on:
+        lifted = state.pop("work_freeze", None)
+        return {"frozen": False, **({"lifted": lifted} if lifted else {})}
+    if not (why or "").strip():
+        raise Refused("a freeze names why")
+    state["work_freeze"] = {"at": stamp(), "by": (caller or {}).get("id") or "sean", "why": why}
+    return {"frozen": True, **state["work_freeze"]}
+
+
+@op("work.frozen", writes=False)
+def _frozen(state, caller):
+    return freeze(state)
 
 
 @op("work.running")
 def _running(state, caller, id, worker):
     """The item's worker started with its text as its Task."""
     item = find(state, id)
-    startable(caller, item)
+    startable(state, caller, item)
     item.update(state="running", worker=worker, started=stamp())
     return shown(state, item)
 

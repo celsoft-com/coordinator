@@ -1223,6 +1223,10 @@ def cmd_work_hold(args):
     out(bus.call("work.hold", id=args.id, reason=" ".join(args.reason) or None, clear=args.clear))
 
 
+def cmd_work_freeze(args):
+    out(bus.call("work.freeze", on=not args.lift, why=" ".join(args.why) or None))
+
+
 def cmd_work_close(args):
     out(bus.call("work.close", id=args.id, note=" ".join(args.note)))
 
@@ -1405,7 +1409,7 @@ def parser() -> argparse.ArgumentParser:
     pp.add_argument("slug")
     pp.add_argument("piece")
     pp.add_argument("--to", required=True, help="maintainer, an Effort slug, or new:SLUG for a new Effort")
-    pp.add_argument("--priority", default="other", help="its band in the Maintainer's Work Queue: bus, web, or other")
+    pp.add_argument("--priority", default="other", help="its band in the Maintainer's Work Queue: quality, bus, web, or other")
     s = add("stop", cmd_stop, "Overwatcher: exit an Effort's Coordinator cleanly (held while it shows a Dialog); its Effort stays for launch")
     s.add_argument("slug")
     s = add("launch", cmd_launch, "start or resume an Effort's Coordinator")
@@ -1644,7 +1648,7 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("id")
     i.add_argument("--note", required=True, help="what was found or done")
 
-    s = add("work", None, "a lead's Work Queue on the bus: pieces to build in priority order (bus, web, other), each queued, held, running, landed, or closed")
+    s = add("work", None, "a lead's Work Queue on the bus: pieces to build in priority order (quality, bus, web, other), each queued, held, running, landed, or closed")
     wsub = s.add_subparsers(required=True)
     w = wsub.add_parser("add", help="add a piece to a queue, word for word, at the end of its priority band; an open duplicate is returned as it is")
     w.set_defaults(fn=cmd_work_add)
@@ -1652,7 +1656,7 @@ def parser() -> argparse.ArgumentParser:
     w.add_argument("piece", help="the piece's short name, used for its worker's name and worktree")
     w.add_argument("--text", help="the piece's text, word for word as routed")
     w.add_argument("--text-file", help="a file holding the piece's text")
-    w.add_argument("--priority", default="other", help="bus, web, or other")
+    w.add_argument("--priority", default="other", help="quality, bus, web, or other")
     w.add_argument("--lead", help="whose queue (default: yours; the Overwatcher names any lead)")
     w.add_argument("--note")
     w = wsub.add_parser("list", help="a queue in order: yours by default, every lead's for Sean")
@@ -1664,7 +1668,7 @@ def parser() -> argparse.ArgumentParser:
     w.set_defaults(fn=cmd_work_move)
     w.add_argument("id")
     w.add_argument("--to", type=int, help="its position in the queue, 1 first")
-    w.add_argument("--priority", help="bus, web, or other")
+    w.add_argument("--priority", help="quality, bus, web, or other")
     w = wsub.add_parser("hold", help="hold an item for a named reason, or --clear its Hold")
     w.set_defaults(fn=cmd_work_hold)
     w.add_argument("id")
@@ -1677,6 +1681,10 @@ def parser() -> argparse.ArgumentParser:
     w.add_argument("--worktree", help="default for the Maintainer: maint/<slug>-<piece>")
     w.add_argument("--name", help="default for the Maintainer: <slug>-<piece>")
     w.add_argument("--role")
+    w = wsub.add_parser("freeze", help="freeze new features (other priority) so work start refuses them, or --lift the freeze; Sean or the Overwatcher")
+    w.set_defaults(fn=cmd_work_freeze)
+    w.add_argument("why", nargs="*", help="why, quoting Sean's order")
+    w.add_argument("--lift", action="store_true")
     w = wsub.add_parser("close", help="close an open item that ends without a land, with why")
     w.set_defaults(fn=cmd_work_close)
     w.add_argument("id")
