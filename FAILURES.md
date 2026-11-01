@@ -16,6 +16,18 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: queue work reached a meeting with Sean
+
+- **What broke:** only a Planner's send went onto the Architect Queue. Diagram Debt notices from Landing and messages from the Maintainer and the Overwatcher went straight to the Architect's Inbox and woke whatever Architect was running. A restart or a `tell` also brought an Architect back with Remote Control on, which made it a meeting no one had asked for (DESIGN.md gap 14).
+- **Impact:** a meeting with Sean picked up queue work and reported it to him in chat. Sean: "The architect should not be opened to me just to tell me something is done. That's the bus's job."
+- **Root cause:** the queue owned only one way in (`send` from a Planner). Every other route to the Architect went through `deliver` untouched, and launch always built Remote Control from the Agent Table row, which says on.
+- **Fix:**
+  - Every message to the Architect passes `architect_queue.admit`, called from `routing.deliver`. Agents' messages and Diagram Debt are queue items. Only Sean's input, its brief, and its own Decisions, Failures, and Dialogs reach a meeting.
+  - Queue runs start with `remote_control=False` through launch and the Launch Check hook.
+  - The Outbox refuses `/remote-control` for a queue run.
+  - Restart and revive never bring an Architect back as a meeting.
+- **Lasting change:** `09230e9` (fix: every message to the Architect and every Diagram Debt is Architect Queue work) and its tests (`tests/test_architect_queue.py`, `tests/test_launch.py`, `tests/test_diagram.py`, `tests/test_restart.py`). CLAUDE.md (Architect, Architect Queue), GLOSSARY.md (Architect Queue, Diagram Debt), and roles/architect.md state that the queue is the one path in, and that only Sean's button and `architect_call_meeting` open an Architect to Sean.
+
 ## 2026-11-01: a fresh Maintenance Agent asked for its piece before its Task arrived (twice)
 
 - **What broke:** twice on 2026-11-01 a freshly spawned Maintenance Agent finished reading its generic brief and asked the Maintainer for its piece, because `spawn` sent the brief and the Task followed as a separate `tell`.
