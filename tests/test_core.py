@@ -243,3 +243,10 @@ def test_only_real_clones_are_repos_and_a_start_must_name_one(system, tmp_path, 
     monkeypatch.setenv("HOME", str(tmp_path))
     system.change_settings({"development_root": "~/Development"})
     assert system.repo_list() == ["acme/api"]
+
+
+def test_repos_are_listed_in_case_insensitive_order(system, tmp_path):
+    for repo in ("Zeta/b", "alpha/a"):
+        (tmp_path / "Development" / "repos" / repo / ".git").mkdir(parents=True)
+    system.repos = type(system.repos)()
+    assert system.repo_list() == ["acme/api", "alpha/a", "Zeta/b"]

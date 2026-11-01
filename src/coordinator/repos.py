@@ -22,7 +22,7 @@ class Repos:
             return self._cache[2]
         proc = subprocess.run(["mise", "run", "-q", str(REPO_LIST)], capture_output=True, text=True, timeout=30, cwd="/",
                               env={**os.environ, "DEVELOPMENT_ROOT": root})
-        found = sorted(line.strip() for line in proc.stdout.splitlines() if line.strip().count("/") == 1)
+        found = sorted((line.strip() for line in proc.stdout.splitlines() if line.strip().count("/") == 1), key=str.lower)
         self._cache = (root, time.time(), found)
         return found
 
