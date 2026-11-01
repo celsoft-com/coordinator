@@ -24,6 +24,14 @@ Entry shape:
 - **Fix:** each side of the handoff keeps its own reference until the other says it has the socket (`kept`, `took`); `take` refuses a flushed listener and binds the port afresh; a stopping server counts a request from accept, so its drain never lets it exit under one; the bus server checks its own port answers before the page opens, else exits loudly; `restart` waits for the old process to exit and reports restarted only once the new server answers a bus op. Commits on branch `maint/bus-repair-reset`: `fix(bus): a handed-off bus port is never shut by the kernel mid-flight` and `fix(web): restart waits for the old server to exit and checks the new bus answers`.
 - **Lasting change:** `tests/test_restart_repeat.py` runs 20 real restarts against a sandbox bus with a caller reading throughout, the holder slow to accept and descriptors passed all the while; main's code failed it on the first restart, the fix passes every time. `tests/test_handoff.py` covers a giver that exits at once and a listener the kernel shut. The repro is kept in `tests/repro/restart_reset/`. CLAUDE.md (Web Page) says why each side waits for the other. Lesson for any descriptor passed over a Unix socket on macOS: the sender keeps its own reference until the receiver says it has one, never send and exit.
 
+## 2026-11-01: a tapped sidebar link froze the sidebar's chips
+
+- **What broke:** the Web Page's poll skipped any block holding the focused element, and a tapped link keeps focus, so after Sean tapped a sidebar link the whole sidebar, every Effort's chip with it, stopped updating.
+- **Impact:** Sean saw stale Herdr states in the sidebar until he tapped outside it; found 2026-10-31 and fixed then on branch `maint/web-page-chip-herdr` (806edad), which never landed, so main kept the bug until this piece.
+- **Root cause:** "Sean is typing here" was approximated by "anything here has focus", which links and buttons satisfy without any typing.
+- **Fix:** web-page piece chip-herdr: `busy` holds a block only for a focused `textarea`, `input`, or `select`, or a field holding typed text.
+- **Lasting change:** `tests/poll_dom.js` takes a focused element, and `test_a_closed_decision_leaves_the_live_page_without_a_reload` (tests/test_web.py) proves a focused link never holds a block; CLAUDE.md (Web Page) says so.
+
 ## 2026-11-01: bare Sessions started in the repeated DST hour got no bus token
 
 - **What broke:** the headersHelper [.claude/hooks/bus-token](.claude/hooks/bus-token) read its Claude's start from `ps -o lstart` and parsed it with `time.mktime`; on 2026-11-01, when 01:00 to 02:00 local happens twice, a Claude started in that hour was read as standard time, about an hour in the future (+3261 s measured at 08:5x UTC), so `pane_token` wanted a token file written after that and returned none.
