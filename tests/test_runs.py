@@ -202,3 +202,32 @@ def test_a_step_outside_a_run_writes_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv(runs.STEP_ENV, str(path))
     runs.step("pushing main")
     assert json.loads(path.read_text())["step"] == "pushing main"
+
+
+def test_run_list_shows_each_agent_its_own_runs_and_the_overwatcher_all_with_their_live_step(served, dirs, held):  # noqa: F811
+    release, answer, _ = held
+    answer["steps"] = ["running the tests in /w"]
+    tokens = register(("overwatch", "overwatch", "", None), ("maintainer", "maintainer", "maintenance:fix", "overwatch"))
+    run = tool(served, tokens["overwatch"], "land", {"agent": "w1", "effort": "maintenance:fix"})[1]["run"]
+    error, listed = tool(served, tokens["overwatch"], "run.list", {"live": True})
+    assert not error and [r["id"] for r in listed] == [run], listed
+    assert listed[0]["state"] == "running" and listed[0]["step"].startswith("running the tests in /w") and listed[0]["age"] >= 0
+    assert listed[0]["to"] == "overwatch" and listed[0]["tool"] == "land" and listed[0]["key"] == "agent=w1"
+    assert tool(served, tokens["maintainer"], "run.list", {})[1] == []
+    release.set()
+    runs.wait(5)
+    assert tool(served, tokens["overwatch"], "run.list", {"live": True})[1] == []
+    assert tool(served, tokens["overwatch"], "run.list", {})[1][-1]["state"] == "done"
+
+
+def test_coord_runs_lists_them_for_sean(dirs, capsys):  # noqa: F811
+    from coordinator import cli
+    register(("overwatch", "overwatch", "", None))
+    bus.call("run.detach", tool="land", key="agent=w1", to="overwatch")
+    import sys
+    argv, sys.argv = sys.argv, ["coord", "runs", "--live"]
+    try:
+        cli.main()
+    finally:
+        sys.argv = argv
+    assert json.loads(capsys.readouterr().out)[0]["key"] == "agent=w1"

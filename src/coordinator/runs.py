@@ -281,5 +281,13 @@ def _run_restarted(state, caller):
 
 
 @op("run.list", writes=False)
-def _run_list(state, caller):
-    return state.get("runs", [])
+def _run_list(state, caller, live=False):
+    """Every run kept (only those still running or overdue with live), newest last: the Overwatcher and the system see all,
+    any other agent its own. Each carries its step (live from this server while it runs) and its age in seconds."""
+    from datetime import datetime
+    mine = None if not caller or caller["role"] == "overwatch" else caller["id"]
+    # Never _lock here: _detach holds it while it calls the bus, so taking it under the bus lock could deadlock.
+    steps = {run.id: run.doing() for run in tuple(_running.values()) if run.id}
+    now = time.time()
+    return [{**run, "step": steps.get(run["id"]) or run.get("doing"), "age": round(now - datetime.fromisoformat(run["at"]).timestamp())}
+            for run in state.get("runs", []) if (mine is None or run["to"] == mine) and (not live or run["state"] in LIVE)]
