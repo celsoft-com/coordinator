@@ -76,7 +76,7 @@ def test_the_stop_hook_blocks_once_with_the_command(world, monkeypatch, capsys):
 def test_the_maintainer_owes_a_done_report_when_its_plan_lands_or_is_marked_done(world, monkeypatch, capsys):
     plans.create("throttle", "t")
     plan = plans.read("throttle")
-    plan.update(problem="p", behavior="b", approach="a", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
+    plan.update(problem="p", behavior="b", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
     plans.write("throttle", plan)
     work = Effort.maintenance("throttle")
     report(work, "working")
@@ -203,7 +203,7 @@ def test_the_cli_and_its_tool_get_the_refusal_from_the_report_op(world, capsys):
 def test_the_maintainer_is_never_told_to_report_done_over_an_open_decision(world):
     plans.create("throttle", "t")
     plan = plans.read("throttle")
-    plan.update(problem="p", behavior="b", approach="a", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
+    plan.update(problem="p", behavior="b", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
     plans.write("throttle", plan)
     work = Effort.maintenance("throttle")
     report(work, "working")
@@ -230,7 +230,7 @@ def test_a_done_page_shows_what_it_rests_on_and_what_is_still_open(world, monkey
     monkeypatch.setattr(mirror, "view", lambda *a, **k: {"agents": [], "spaces": {}})
     plans.create("throttle", "t")
     plan = plans.read("throttle")
-    plan.update(problem="p", behavior="b", approach="a", status="executing", pieces=[
+    plan.update(problem="p", behavior="b", status="executing", pieces=[
         {"id": "p1", "title": "x", "kind": "system", "delivers": "y"}, {"id": "p2", "title": "x", "kind": "system", "delivers": "y"}])
     plans.write("throttle", plan)
     work = Effort.maintenance("throttle")

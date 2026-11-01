@@ -122,7 +122,7 @@ def guard_planner(event: dict) -> None:
 
 
 def plan_refusal(path: Path, tool: str, args: dict) -> str:
-    # The length cap is enforced on the text the save would leave, so a Plan over it is never written.
+    # The length cap and behavior-only rule are enforced on the text the save would leave, so a Plan breaking either is never written.
     if tool == "Write":
         text = args.get("content", "")
     else:
@@ -134,7 +134,7 @@ def plan_refusal(path: Path, tool: str, args: dict) -> str:
     try:
         from coordinator import plans
     except ImportError as e:
-        return f"The Plan length cap cannot be checked ({e}); python3 on PATH must be 3.11 or newer."
+        return f"The Plan rules cannot be checked ({e}); python3 on PATH must be 3.11 or newer."
     return plans.save_refusal(text)
 
 

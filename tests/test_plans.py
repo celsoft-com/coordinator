@@ -19,7 +19,7 @@ def full_plan(slug="reaper"):
     plan = plans.read(slug)
     plan.update(
         problem="Idle Sessions hold memory.", behavior="Idle Sessions exit on their own and come back when needed.",
-        approach="A background Reaper polls Herdr.", limitations=["Herdr restores panes without their env"], details=["Never reap a busy Session"],
+        failures=["A busy Session is never reaped"], constraints=["Herdr restores panes without their env"], non_goals=["Reaping Sean's own Sessions"],
         designs=[{"title": "Reaper status mockup", "url": "https://claude.ai/artifact/abc"}],
         pieces=[
             {"id": "p1", "title": "Resume reaped agents", "kind": "system", "delivers": "tell resumes a reaped agent."},
@@ -180,8 +180,9 @@ def test_web_page_renders_plans_from_their_data(world):
     plans.create("reaper", "Idle Session reaper")
     full_plan()
     html = web._plan(dict(web.plan_data())["reaper"])
-    assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "Never reap a busy Session" in html
-    assert "How Sean wants it to work" in html and "Current limitations" in html and "Herdr restores panes without their env" in html
+    assert "Idle Session reaper" in html and "p2: Reaper script" in html and "repo · common-skills" in html and "A busy Session is never reaped" in html
+    assert "How Sean wants it to work" in html and "When things go wrong" in html and "Sean's constraints" in html and "Non-goals" in html
+    assert "Herdr restores panes without their env" in html and "Approach" not in html
     assert '<a href="https://claude.ai/artifact/abc" target="_blank" rel="noopener">Reaper status mockup</a>' in html
     plan = plans.read("reaper")
     plan["pieces"] = "broken"
@@ -301,8 +302,7 @@ def test_a_plan_in_the_old_shape_reads_as_a_brief_prd(world):
     plans.create("old", "t")
     path = plans.folder("old") / "plan.json"
     old = json.loads(path.read_text())
-    for key in ("behavior", "approach", "details", "limitations"):
-        old.pop(key)
+    old.pop("behavior")
     old.update(goals=["Free memory"], design="Poll Herdr.", risks=["Reaping a busy Session"],
                pieces=[{"id": "p1", "title": "x", "kind": "system", "detail": "y"}])
     path.write_text(json.dumps(old))
@@ -368,12 +368,12 @@ def test_the_guard_refuses_a_planner_save_over_the_cap(tmp_path, monkeypatch, ca
     assert why.startswith("Plan over the hard cap") and "nothing was saved" in why and why.count("words, cut") == 4
     assert 'behavior bullet 1 ("The bus is the one ...") has 42 words, cut 22 to fit 20' in why
     assert "valid JSON" in reason(guard, capsys, "Write", file_path=str(path), content="{not json")
-    short = {**VERBOSE, "problem": "Agents and the Web Page drift out of sync.", "behavior": "- One bus holds all state.\n- Agents resume after a restart.",
-             "approach": "The web server holds the bus.", "details": ["Agent identity never changes."]}
+    short = {"problem": "Agents and the Web Page drift out of sync.", "behavior": "- One bus holds all state.\n- Agents resume after a restart.",
+             "constraints": ["Agent identity never changes."], "pieces": VERBOSE["pieces"]}
     assert reason(guard, capsys, "Write", file_path=str(path), content=json.dumps(short)) == ""
     path.write_text(json.dumps(short, indent=2))
-    assert reason(guard, capsys, "Edit", file_path=str(path), old_string="The web server holds the bus.", new_string="It holds the bus.") == ""
-    assert "approach bullet 1" in reason(guard, capsys, "Edit", file_path=str(path), old_string="The web server holds the bus.", new_string="It holds it. It saves it.")
+    assert reason(guard, capsys, "Edit", file_path=str(path), old_string="One bus holds all state.", new_string="One bus holds it.") == ""
+    assert "behavior bullet 1" in reason(guard, capsys, "Edit", file_path=str(path), old_string="One bus holds all state.", new_string="It holds it. It saves it.")
     assert "has 30 words" in reason(guard, capsys, "Edit", file_path=str(path), old_string="Agent identity never changes.", new_string="x " * 30)
     assert reason(guard, capsys, "Edit", file_path=str(path), old_string="not in the file", new_string="x " * 30) == ""
 
@@ -465,3 +465,36 @@ def test_the_plans_page_shows_where_it_stands_with_the_architect_and_every_revie
     html = web._plan(dict(web.plan_data())["reaper"])
     assert "Accepted" in html and "accepted by the Architect in review v2: one owner now" in html
     assert html.index("v2: accepted") < html.index("v1: changes asked") and "two owners for one state" in html
+
+
+def test_the_guard_refuses_a_planner_save_with_design_in_it(tmp_path, monkeypatch, capsys):
+    guard = load_guard(monkeypatch, tmp_path)
+    monkeypatch.setenv("COORD_PLAN", "reaper")
+    path = tmp_path / "tmp" / "plans" / "reaper" / "plan.json"
+    path.parent.mkdir(parents=True)
+    plan = {"problem": "Idle Sessions hold memory.", "behavior": "Idle Sessions exit on their own.", "failures": ["A busy Session is never reaped."],
+            "constraints": ["No LaunchAgent."], "non_goals": ["Sean's own Sessions."], "approach": "", "limitations": [],
+            "pieces": [{"id": "p1", "title": "t", "kind": "system", "delivers": "Idle Sessions exit."}]}
+    assert reason(guard, capsys, "Write", file_path=str(path), content=json.dumps(plan)) == ""
+    why = reason(guard, capsys, "Write", file_path=str(path), content=json.dumps(
+        {**plan, "approach": "A Reaper polls Herdr.", "details": ["Use a thread."], "schema": {}, "pieces": [{**plan["pieces"][0], "files": ["reaper.py"]}]}))
+    assert why.startswith("A Plan states behavior only") and "nothing was saved" in why.lower()
+    assert "approach (design is the Architect's)" in why and "details (design is the Architect's)" in why and "schema (not a Plan field)" in why
+    assert "piece p1: files" in why and "limitations" not in why
+
+
+def test_a_plan_with_design_in_it_is_not_handed_off_but_still_shows(world):
+    plans.create("reaper", "t")
+    assert set(plans.read("reaper")) >= {"failures", "constraints", "non_goals"} and "approach" not in plans.read("reaper")
+    full_plan()
+    assert plans.ready(plans.read("reaper")) == []
+    plans.write("reaper", {**plans.read("reaper"), "approach": "Poll Herdr.", "limitations": ["Herdr is slow."]})
+    plan = plans.read("reaper")
+    assert plans.ready(plan) == ["not behavior: approach (design is the Architect's)", "not behavior: limitations (design is the Architect's)"]
+    with pytest.raises(plans.PlanError, match="not behavior: approach"):
+        plans.handoff("reaper")
+    html = web._plan(plan)
+    assert "Approach (older Plan)" in html and "Herdr is slow." in html
+    orders = plans.orders("reaper", "p1")
+    assert "## When things go wrong\n- A busy Session is never reaped" in orders and "## Approach (older Plan)\nPoll Herdr." in orders
+    assert "## Non-goals\n- Reaping Sean's own Sessions" in orders and "the design is the Architect's, in DESIGN.md" in orders

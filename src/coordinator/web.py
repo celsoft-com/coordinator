@@ -711,11 +711,7 @@ def _plan(plan: dict) -> str:
         return f'<div class="ctx">{escape(value)}</div>' if value else ""
 
     parts = [
-        ("Problem", text(plan["problem"])),
-        ("How Sean wants it to work", text(plan["behavior"])),
-        ("Approach", text(plan["approach"])),
-        ("Current limitations", items(plan["limitations"], escape)),
-        ("Key details and constraints", items(plan["details"], escape)),
+        *((heading, text(value) if isinstance(value, str) else items(value, escape)) for heading, value in plans.sections(plan)),
         ("Designs", items(plan["designs"], lambda d: f'<a href="{escape(d["url"])}" target="_blank" rel="noopener">{escape(d["title"])}</a>')),
         ("Pieces", items(plan["pieces"], piece)),
         ("Questions", items(plan["questions"], question)),

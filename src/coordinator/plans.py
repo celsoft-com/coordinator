@@ -8,8 +8,15 @@ from coordinator.effort import ROOT, agent_name, now
 PLANS = ROOT / "tmp" / "plans"
 STATUSES = ("draft", "handed-off", "executing", "done")
 KINDS = ("system", "repo")
-TEXTS = ("title", "problem", "behavior", "approach")
-LISTS = ("limitations", "details", "designs", "pieces", "questions", "lessons")
+TEXTS = ("title", "problem", "behavior")
+LISTS = ("designs", "pieces", "questions", "lessons")
+# Sean (Plan architect, q5): a Plan is behavior only; the Architect decides layers, owners, roles, state, and interfaces.
+# Outcomes are `behavior`; these lists of text are optional, so a Plan written before them reads unchanged.
+BEHAVIOR = ("failures", "constraints", "non_goals")
+# The design fields older Plans held; they still load and show, but a Planner never saves one with text in it.
+DESIGN = ("approach", "limitations", "details")
+KEYS = {"slug", "status", "created", "handed_off", *TEXTS, *LISTS, *BEHAVIOR, *DESIGN}
+PIECE_KEYS = {"id", "title", "kind", "repo", "delivers", "status", "routed_to", "routed"}
 TO_OW = "PLAN>OW: "
 FROM_OW = "OW>PLAN: "
 
@@ -36,7 +43,7 @@ def create(slug: str, title: str) -> dict:
     if (folder(slug) / "plan.json").exists():
         raise PlanError(f"Plan {slug} already exists; `coord plan resume {slug}` reopens it")
     folder(slug).mkdir(parents=True)
-    plan = {"slug": slug, "title": title, "status": "draft", "created": now(), "problem": "", "behavior": "", "approach": "", **{k: [] for k in LISTS}}
+    plan = {"slug": slug, "title": title, "status": "draft", "created": now(), "problem": "", "behavior": "", **{k: [] for k in BEHAVIOR + LISTS}}
     write(slug, plan)
     return plan
 
@@ -98,8 +105,11 @@ def problems(plan: dict) -> list[str]:
             found.append(f"{key} must be a list")
     if found:
         return found
-    if not all(isinstance(d, str) for d in plan["details"] + plan["limitations"]):
-        found.append("limitations and details are lists of text")
+    for key in BEHAVIOR + DESIGN[1:]:
+        if not isinstance(plan.get(key, []), list) or not all(isinstance(d, str) for d in plan.get(key, [])):
+            found.append(f"{key} is a list of text")
+    if not isinstance(plan.get("approach", ""), str):
+        found.append("approach must be text")
     ids = [p.get("id") for p in plan["pieces"] if isinstance(p, dict)]
     if len(ids) != len(plan["pieces"]) or len(set(ids)) != len(ids) or not all(isinstance(i, str) and i for i in ids):
         found.append("every piece is an object with a unique text id")
@@ -124,7 +134,7 @@ def problems(plan: dict) -> list[str]:
 # Sean: "the plan is way too verbose." A hard cap, refused when a Planner saves plan.json and at handoff; Plans saved before it still load and show.
 CAP_BULLETS = 5
 CAP_WORDS = 20
-SECTIONS = ("problem", "behavior", "approach", "limitations", "details")
+SECTIONS = ("problem", "behavior", *BEHAVIOR, *DESIGN)
 MARKER = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+")
 SENTENCE_END = re.compile(r"[.!?][\"')\]]*\s+(?=[A-Z0-9\"'(])")
 
@@ -171,15 +181,29 @@ def save_refusal(text: str) -> str:
     if found := too_long(plan):
         return (f"Plan over the hard cap ({CAP_BULLETS} bullets per section, one sentence of at most {CAP_WORDS} words each, "
                 "one line per piece); nothing was saved. Cut: " + "; ".join(found))
+    if found := design_fields(plan):
+        return ("A Plan states behavior only: outcomes (behavior), failures, constraints, non_goals, and questions; "
+                "the Architect decides the design. Nothing was saved. Remove: " + "; ".join(found))
     return ""
+
+
+def design_fields(plan: dict) -> list[str]:
+    """What in the Plan is design or implementation rather than behavior: a design field with text, or a field no Plan has."""
+    found = [f"{key} (design is the Architect's)" for key in DESIGN if plan.get(key)]
+    found += [f"{key} (not a Plan field)" for key in sorted(set(plan) - KEYS)]
+    for p in plan.get("pieces") or []:
+        if isinstance(p, dict) and (extra := sorted(set(p) - PIECE_KEYS)):
+            found.append(f"piece {p.get('id')}: {', '.join(extra)} (a piece is a title, a kind, a repo, and what it delivers)")
+    return found
 
 
 def ready(plan: dict) -> list[str]:
     found = problems(plan)
     if found:
         return found
-    if not plan["problem"] or not plan["behavior"] or not plan["approach"] or not plan["pieces"]:
-        found.append("a Plan ready for handoff has a problem, how Sean wants it to work, an approach, and at least one piece")
+    if not plan["problem"] or not plan["behavior"] or not plan["pieces"]:
+        found.append("a Plan ready for handoff has a problem, its outcomes (behavior), and at least one piece")
+    found += [f"not behavior: {c}" for c in design_fields(plan)]
     open_qs = [q["id"] for q in plan["questions"] if not q.get("answer")]
     if open_qs:
         found.append(f"open questions must be answered first: {', '.join(open_qs)}")
@@ -262,19 +286,30 @@ def piece(slug: str, pid: str) -> dict:
     return found
 
 
+# Each section of a Plan with its heading, in the order the Web Page and Orders show them; an older Plan's design fields last.
+HEADINGS = (
+    ("problem", "Why"), ("behavior", "How Sean wants it to work"), ("failures", "When things go wrong"),
+    ("constraints", "Sean's constraints"), ("non_goals", "Non-goals"),
+    ("approach", "Approach (older Plan)"), ("limitations", "Current limitations (older Plan)"), ("details", "Key details (older Plan)"),
+)
+
+
+def sections(plan: dict) -> list[tuple[str, str | list[str]]]:
+    """The Plan's non-empty sections as (heading, text or list of text)."""
+    return [(heading, plan[key]) for key, heading in HEADINGS if plan.get(key)]
+
+
 def orders(slug: str, pid: str) -> str:
     plan, p = read(slug), piece(slug, pid)
-    details = "".join(f"\n- {d}" for d in plan["details"])
-    limits = "".join(f"\n- {x}" for x in plan["limitations"])
+    body = "".join(f"\n\n## {heading}\n" + (value if isinstance(value, str) else "\n".join(f"- {v}" for v in value))
+                   for heading, value in sections(plan))
     return (
         f"# {p['title']}\n\nFrom Plan {slug} ({plan['title']}), piece {pid}"
         + (f", in repo {p['repo']}" if p.get("repo") else "")
-        + f".\n\n## What it delivers\n{p['delivers']}\n\n## Why\n{plan['problem']}\n\n## How Sean wants it to work\n{plan['behavior']}"
-        + f"\n\n## Approach\n{plan['approach']}"
-        + (f"\n\n## Current limitations that may need to change{limits}" if limits else "")
-        + (f"\n\n## Key details and constraints{details}" if details else "")
+        + f".\n\n## What it delivers\n{p['delivers']}" + body
         + ("\n\n## Designs" + "".join(f"\n- {d['title']}: {d['url']}" for d in plan["designs"]) if plan["designs"] else "")
-        + "\n\nThe Plan sets what and why, not how: work out the implementation yourself, within the approach and constraints above."
+        + "\n\nThe Plan states behavior, not design: the design is the Architect's, in DESIGN.md; work out the implementation "
+        + "yourself, within it and Sean's constraints above."
         + f"\nThe full Plan is tmp/plans/{slug}/plan.json in the coordinator repo."
     )
 
