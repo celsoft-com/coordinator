@@ -76,10 +76,44 @@ def test_only_the_worker_marks_itself_ready(dirs):  # noqa: F811
 def test_a_refused_land_clears_the_mark_and_tells_the_worker_why(live, capsys):  # noqa: F811
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
     repair.ready_check(WORKER)
-    with pytest.raises(system.LandError):
+    with pytest.raises(system.LandError, match=r"^\[worker\] head 0+ is not a commit"):
         cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head="0" * 40))
     assert "ready" not in bus.call("agent.get", id="demo-p1")
     assert any("the land was refused" in m for m in inbox("demo-p1"))
+
+
+def test_only_a_refusal_of_the_workers_own_branch_lifts_the_mark(live, capsys, monkeypatch):  # noqa: F811
+    from coordinator import committer, mainlock
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    head = repair.ready_check(WORKER)["head"]
+    land = argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=head)
+    monkeypatch.setitem(committer.CHANGES, "land", (committer.CHANGES["land"][0], 0, committer.CHANGES["land"][2]))
+    with mainlock.hold(live["main"], "an architect save", 0):
+        with pytest.raises(system.LandError, match=r"^\[busy\] main is held by an architect save") as busy:
+            cli.cmd_land(land)
+    (live["main"] / "a.txt").write_text("dirty")
+    with pytest.raises(system.LandError, match=r"^\[system\] live checkout has uncommitted changes") as dirty:
+        cli.cmd_land(land)
+    git(live["main"], "checkout", "a.txt")
+
+    def lost(*a, **k):
+        raise bus.Unanswered("timed out")
+
+    monkeypatch.setattr(committer, "change", lost)
+    with pytest.raises(system.LandError, match=r"^\[unknown\] the Landing's reply was lost") as unknown:
+        cli.cmd_land(land)
+    assert (busy.value.kind, dirty.value.kind, unknown.value.kind) == ("busy", "system", "unknown")
+    assert bus.call("agent.get", id="demo-p1")["ready"]["head"] == head
+    assert not any("the land was refused" in m for m in inbox("demo-p1"))
+
+
+def test_a_refused_land_keeps_its_kind_through_the_committers_process(live):  # noqa: F811
+    from coordinator import committer
+    (live["main"] / "a.txt").write_text("dirty")
+    with pytest.raises(bus.Refused, match=r"^\[system\] live checkout") as e:
+        committer.in_child(live["main"], "land", {"worktree": str(live["wt"])}, None)
+    assert system.LandError.of(str(e.value)).kind == "system"
+    assert system.LandError.of("the committer's land exited 1").kind == "system"
 
 
 def test_coord_repair_ready_clear_lifts_the_mark_for_sean(live, monkeypatch, capsys):  # noqa: F811

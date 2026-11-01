@@ -75,7 +75,9 @@ def perform(root: Path, kind: str, args: dict, wait: float):
                 return roles.commit(root, **args)
             return architect.set_aside(root, args["into"])
     except mainlock.Busy as busy:
-        raise bus.Refused(f"{busy}; {again}") from None
+        why = f"{busy}; {again}"
+        # A Landing's refusal names its kind (system.LandError), so a held main never lifts the worker's ready mark.
+        raise bus.Refused(str(system.LandError(why, "busy")) if kind == "land" else why) from None
     except (system.LandError, architect.SaveError, roles.SaveError) as e:
         raise bus.Refused(str(e)) from None
 

@@ -770,19 +770,19 @@ def cmd_land(args):
     since, head = getattr(args, "since", None), getattr(args, "head", None)
     if not head and not since:
         raise SystemExit("pass --head: the branch head the Maintainer's ready-to-land approves (worker_diff shows the branch's head)")
-    if member.get("role") == "harness":
-        # Bash can write anywhere, so the Guard is not the last word: a Harness Agent's branch lands only if it stayed in its paths.
-        main = system.git(ROOT, "branch", "--show-current")
-        changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
-        if strays := harness.outside(changed):
-            why = f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back"
-            readiness.clear(args.agent, f"the land was refused: {why}")
-            raise SystemExit(why)
     try:
+        if member.get("role") == "harness":
+            # Bash can write anywhere, so the Guard is not the last word: a Harness Agent's branch lands only if it stayed in its paths.
+            main = system.git(ROOT, "branch", "--show-current")
+            changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
+            if strays := harness.outside(changed):
+                raise system.LandError(f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back", "worker")
         result = system.land(member["cwd"], since, head)
     except system.LandError as e:
-        # The worker must fix what the land found, so its worktree is no longer frozen at the head it reported (readiness.py).
-        readiness.clear(args.agent, f"the land was refused: {e}")
+        # Only a refusal of the worker's own branch or worktree means it must change them, so only that lifts the freeze at the head
+        # it reported (readiness.py); main held, the live system, or a lost reply leaves a fit worktree frozen for the retry.
+        if e.kind == "worker":
+            readiness.clear(args.agent, f"the land was refused: {e}")
         raise
     for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
         # Only a Plan routed to the Maintainer has a Maintenance Effort; a land never makes one (pages.py).

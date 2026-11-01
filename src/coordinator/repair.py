@@ -299,7 +299,7 @@ def ready_check(caller: dict | None, agent: str | None = None) -> dict:
     try:
         found = system.ready(cwd)
     except system.LandError as e:
-        raise Refused(str(e)) from None
+        raise Refused(e.why) from None
     if caller and caller["id"] == agent:
         # Reporting ready freezes the worktree at this head until its land runs (readiness.py).
         found["frozen"] = readiness.mark(agent, found["head"])["ready"]

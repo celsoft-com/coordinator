@@ -191,7 +191,7 @@ def test_landing_refuses_a_harness_branch_that_strays_and_names_the_paths(dirs, 
     git(wt, "add", "-A")
     git(wt, "commit", "-q", "-m", "stray")
     Effort.harness().enlist("harness-x", pane_id="w9:p1", cwd=str(wt), role="harness")
-    with pytest.raises(SystemExit, match="harness-x changed paths a Harness Agent may not: src/x.py"):
+    with pytest.raises(system.LandError, match=r"^\[worker\] harness-x changed paths a Harness Agent may not: src/x.py"):
         cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x", head="abc"))
     assert landed == [str(wt)]
 

@@ -169,21 +169,31 @@ def test_land_that_rebases_names_each_approved_commit_old_to_new_hash_in_its_res
     result = land(live, capsys, head=head)
     landed = git(live["main"], "log", "--reverse", "--format=%H", f"{onto}..HEAD").splitlines()
     rebase = result["rebase"]
-    assert rebase["rebased"] and rebase["approved"] == rebase["from"] == head and rebase["onto"] == onto and rebase["to"] == landed[-1]
+    assert rebase["rebased"] and rebase["approved"] == head and rebase["onto"] == onto and rebase["landed_head"] == landed[-1]
+    assert set(rebase) == SHAPE
     assert rebase["commits"] == [{"old": approved[0], "new": landed[0], "subject": "docs: a rule"},
                                  {"old": approved[1], "new": landed[1], "subject": "feat: b"},
                                  {"old": approved[2], "new": None, "subject": "feat: c"}]
     assert next(e for e in live["work"].journal(20) if e["event"] == "landed" and e.get("agent"))["rebase"] == rebase
 
 
+# Every land answers its rebase in this one shape, old and new equal for each commit when nothing moved.
+SHAPE = {"rebased", "why", "approved", "landed_head", "onto", "commits"}
+
+
 def test_land_that_needs_no_rebase_says_so(live, capsys):
-    head = git(live["wt"], "rev-parse", "HEAD")
-    assert land(live, capsys)["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on top of main", "head": head}
+    head, onto = git(live["wt"], "rev-parse", "HEAD"), live["base"]
+    assert land(live, capsys)["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on top of main", "approved": head,
+                                            "landed_head": head, "onto": onto,
+                                            "commits": [{"old": head, "new": head, "subject": "docs: a rule"}]}
 
 
 def test_land_of_a_branch_already_on_main_says_it_needed_no_rebase(live, capsys):
+    head = git(live["wt"], "rev-parse", "HEAD")
     git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
-    assert land(live, capsys, since=live["base"])["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on main"}
+    assert land(live, capsys, since=live["base"])["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on main", "approved": head,
+                                                                "landed_head": head, "onto": head,
+                                                                "commits": [{"old": head, "new": head, "subject": "docs: a rule"}]}
 
 
 def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_worktree_clean(live):
@@ -228,8 +238,9 @@ def test_land_waits_for_a_save_holding_main_then_refuses_naming_it(live, monkeyp
     from coordinator import mainlock
     monkeypatch.setitem(committer.CHANGES, "land", (*committer.CHANGES["land"][:1], 0, committer.CHANGES["land"][2]))
     with mainlock.hold(live["main"], "an architect save", 0):
-        with pytest.raises(system.LandError, match="main is held by an architect save since .*land again once it is done"):
+        with pytest.raises(system.LandError, match=r"^\[busy\] main is held by an architect save since .*land again once it is done") as e:
             system.land(str(live["wt"]))
+    assert e.value.kind == "busy"
     assert ["run", "test"] not in live["mise"]
 
 

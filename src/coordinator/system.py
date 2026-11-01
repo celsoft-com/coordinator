@@ -8,8 +8,26 @@ from coordinator import agents, architect, decisions, herdr, messages, runs
 from coordinator.effort import ROOT, Effort, agent_name
 
 
+# Whose a refused Landing is: the worker's branch or worktree (it must change them, so its ready mark is lifted), main held by
+# another change, the live system or anything outside the branch, or a reply lost on the way back (the land may have run on).
+KINDS = ("worker", "busy", "system", "unknown")
+
+
 class LandError(RuntimeError):
-    pass
+    """A refused Landing and its kind, one of KINDS. Its text starts with the kind in brackets, so the kind crosses every hop that
+    carries only text (the committer's process, the bus reply, the CLI's exit, a run message) unchanged; `of` reads it back."""
+
+    def __init__(self, why: str, kind: str = "system"):
+        assert kind in KINDS, kind
+        self.why, self.kind = why, kind
+        super().__init__(f"[{kind}] {why}")
+
+    @classmethod
+    def of(cls, text: str, kind: str = "system") -> "LandError":
+        """The refusal a text carries: its own kind when it names one, else kind."""
+        if m := re.match(rf"\[({'|'.join(KINDS)})\] (.*)", text, re.S):
+            return cls(m[2], m[1])
+        return cls(text, kind)
 
 
 # The committer's child runs with PYTHONPATH on the main checkout's src (committer.in_child), so a branch's tests run without
@@ -36,23 +54,26 @@ def land(worktree: str, since: str | None = None, head: str | None = None) -> di
     try:
         return committer.change("land", worktree=worktree, since=since, head=head)
     except bus.Refused as e:
-        raise LandError(str(e)) from None
+        raise LandError.of(str(e)) from None
+    except bus.Unanswered as e:
+        raise LandError(f"the Landing's reply was lost ({e}); it may have run on, so check main and the worker's branch before landing again",
+                        "unknown") from None
 
 
 def approved(root: Path, worktree: str, branch: str, head: str) -> None:
     """Refuse a branch whose head is not the one approved, naming what differs."""
     proc = subprocess.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
     if proc.returncode != 0:
-        raise LandError(f"head {head} is not a commit in {branch}'s repo; pass the head the ready-to-land names")
+        raise LandError(f"head {head} is not a commit in {branch}'s repo; pass the head the ready-to-land names", "worker")
     want, have = proc.stdout.strip(), git(worktree, "rev-parse", "HEAD")
     if want == have:
         return
     if ancestor(root, want, have):
         extra = git(worktree, "log", "--oneline", f"{want}..{have}").splitlines()
         raise LandError(f"{branch} has {len(extra)} commit(s) past the approved head {head[:12]}: {'; '.join(extra)}; "
-                        f"the Maintainer reviews them and names the new head ({have[:12]}) before it lands")
+                        f"the Maintainer reviews them and names the new head ({have[:12]}) before it lands", "worker")
     raise LandError(f"{branch}'s head is {have[:12]}, not the approved {head[:12]}, which is not on the branch (rebased or reset since); "
-                    f"the Maintainer reviews it again and names the new head")
+                    f"the Maintainer reviews it again and names the new head", "worker")
 
 
 # Operations git can leave half done in a worktree, by the file it keeps while one is under way.
@@ -85,7 +106,7 @@ def ready(worktree: str | Path) -> dict:
     if not commits:
         problems.append(f"it has no commits of its own past {main}")
     if problems:
-        raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}")
+        raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}", "worker")
     branch = git(worktree, "branch", "--show-current")
     report = "\n".join([f"Branch {branch}, head {head}, on {main} {base[:12]}, worktree clean.", "Commits:", *(f"- {c}" for c in commits)])
     return {"ready": True, "branch": branch, "head": head, "base": main, "base_head": base, "commits": commits, "report": report}
@@ -96,42 +117,44 @@ def landing(root: Path, worktree: str, since: str | None = None, head: str | Non
     branch = git(worktree, "branch", "--show-current")
     runs.step("checking the worktree and the live checkout")
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
-        raise LandError(f"{worktree} is not a linked worktree")
+        raise LandError(f"{worktree} is not a linked worktree", "worker")
     if problems := unclean(worktree):
-        raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}; the worker runs ready_check before it reports ready")
+        raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}; the worker runs ready_check before it reports ready", "worker")
     if files := git(root, "diff", "--name-only", "HEAD").splitlines():
         if files == [architect.DESIGN]:
-            raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again")
-        raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}")
+            raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again", "system")
+        raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}", "system")
     main = git(root, "branch", "--show-current")
     before = git(root, "rev-parse", "HEAD")
     if since and not ancestor(root, since, before):
-        raise LandError(f"{since} is not on {main}")
+        raise LandError(f"{since} is not on {main}", "system")
     if head:
         approved(root, worktree, branch, head)
+    old = git(worktree, "rev-parse", "HEAD")
+    # One shape however the branch stood, so the caller always matches what landed to the approved list by `commits` (old to new).
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
-    moved = {"rebased": False, "why": f"{branch} was already on {main}"}
+    moved = {"rebased": False, "why": f"{branch} was already on {main}", "approved": head or old, "landed_head": old, "onto": before,
+             "commits": rehashed(worktree, since or before, old, since or before, old)}
     if not ancestor(root, branch, before):
-        old = git(worktree, "rev-parse", "HEAD")
-        moved = {"rebased": False, "why": f"{branch} was already on top of {main}", "head": old}
+        moved.update(why=f"{branch} was already on top of {main}", commits=rehashed(worktree, before, old, before, old))
         if not ancestor(root, before, branch):
             fork = git(worktree, "merge-base", old, before)
             runs.step(f"rebasing {branch} onto {main}")
             rebase(worktree, main)
             clear_leftovers(worktree, old, "HEAD")
             new = git(worktree, "rev-parse", "HEAD")
-            # The rebase gives every commit a new hash, so the caller matches what landed to the approved list by this map.
-            moved = {"rebased": True, "approved": head, "from": old, "to": new, "onto": before,
-                     "commits": rehashed(worktree, fork, old, before, new)}
+            # The rebase gives every commit a new hash.
+            moved.update(rebased=True, why=f"{main} had moved past {branch}'s base {fork[:12]}", landed_head=new,
+                         commits=rehashed(worktree, fork, old, before, new))
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
         tested = git(worktree, "rev-parse", "HEAD")
         runs.step(f"running the tests in {worktree}")
         tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True, env=own_code_env())
         if tests.returncode != 0:
-            raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
+            raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]), "worker")
         # Only the commit the tests ran on lands: one the worker added meanwhile was neither tested nor approved.
         if (now := git(worktree, "rev-parse", "HEAD")) != tested:
-            raise LandError(f"{branch} moved from {tested[:12]} to {now[:12]} while its tests ran; the Maintainer reviews it and names the new head")
+            raise LandError(f"{branch} moved from {tested[:12]} to {now[:12]} while its tests ran; the Maintainer reviews it and names the new head", "worker")
         runs.step(f"fast-forwarding {main}")
         git(root, "merge", "--ff-only", "-q", tested)
     base = git(root, "rev-parse", since) if since else before
@@ -153,8 +176,8 @@ def rebase(worktree: str, onto: str) -> None:
     conflicts = subprocess.run(["git", "-C", worktree, "diff", "--name-only", "--diff-filter=U"], capture_output=True, text=True).stdout.split()
     subprocess.run(["git", "-C", worktree, "rebase", "--abort"], capture_output=True)
     if conflicts:
-        raise LandError(f"rebasing onto {onto} conflicts in {', '.join(conflicts)}; have the Maintainer rebase and resolve them")
-    raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}")
+        raise LandError(f"rebasing onto {onto} conflicts in {', '.join(conflicts)}; have the Maintainer rebase and resolve them", "worker")
+    raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}", "worker")
 
 
 def rehashed(checkout: str | Path, old_base: str, old: str, new_base: str, new: str) -> list[dict]:
