@@ -20,8 +20,10 @@ None: the `runs` list on the bus keeps its shape; only the answer is cut.
 `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`.
 
 1. **Land (Overwatcher).** `mcp__bus__land` with agent `bus-repair-run-list-size`, effort `maintenance:bus-repair`, and the approved `head`.
-2. **Restart the web server so every open Session gets the changed tool by notice (Maintainer).** `mise -C $MAIN run coord -- web restart`. No agent is started, restarted, or resumed.
-3. **Check (Maintainer).** `mise -C $MAIN run coord -- runs | wc -c` is a few KB at most, newest run first; `mise -C $MAIN run coord -- runs --id <the first id it lists>` shows that run's `result`. Then ask the Overwatcher to call `mcp__bus__run_list` and confirm the answer is short and its tool description mentions `id` (an open Session got the tool by `tools/list_changed`).
+2. **Restart the web server so it serves the new answer and schema (Maintainer).** `mise -C $MAIN run coord -- web restart`. No agent is started, restarted, or resumed.
+3. **Check (Maintainer).** `mise -C $MAIN run coord -- runs | wc -c` is a few KB at most, newest run first; `mise -C $MAIN run coord -- runs --id <the first id it lists>` shows that run's `result`.
+4. **Check an open Session (Overwatcher, asked by the Maintainer).** Call `mcp__bus__run_list` and confirm the answer is short, newest first, with no `result`: that is server-side, so every Session gets it at once. Note whether the tool's schema offers `id`, but its absence is not a failure: tools/list_changed did not refresh the schema of a tool a Session had already loaded (work queue item k55, from mcp-arg-types), so an open Session may not offer `id` until its next start; meanwhile `coord runs --id r<N>` reads a full record.
+5. **Give open Sessions `id` (Overwatcher).** The Overwatcher schedules a Rotation of each Session that needs `id` at a quiet point (no land running, its Inbox read); a fresh Session loads the new schema. Nothing is started, restarted, or resumed just for this.
 
 ## How it was tested without live state
 
@@ -30,6 +32,6 @@ None: the `runs` list on the bus keeps its shape; only the answer is cut.
 
 ## Rollback
 
-1. **Overwatcher:** none; the Maintainer reverts.
-2. **Maintainer:** `git -C $MAIN revert --no-edit <landed commits, newest first>`, ask the Overwatcher to land the revert, then `mise -C $MAIN run coord -- web restart`.
+1. **Revert (Maintainer, in a fresh Maintenance Agent's worktree, landed by the Overwatcher).** `git revert <the piece's commits, newest first>` on a branch from main, `mise run test`, then `mcp__bus__land` as in step 1.
+2. **Restart (Maintainer).** `mise -C $MAIN run coord -- web restart`. A Session that saw `id` in the schema gets a refusal naming the unknown argument if it passes it, until its next start.
 3. **State:** none to undo.
