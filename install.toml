@@ -9,7 +9,7 @@
 #   note         anything a reader should know
 #
 # Methods:
-#   in-place     used straight from the main checkout; nothing is placed, the item only records it
+#   in-place     used straight from the main checkout (a file or a directory); nothing is placed, the item only records it
 #   launchagent  render the plist template ({{home}}, {{repo}}), write it to destination, reload with launchctl
 #   json-keys    the source is a JSON object of owned top-level keys ({{home}} and {{repo}} filled in string values);
 #                write exactly those keys into the destination JSON (created 600 if missing), keep every other key,
@@ -52,6 +52,13 @@ method = "launchagent"
 source = "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl"
 destination = "~/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist"
 note = "Runs coordinator.throttle from the main checkout's .venv; replaces the dotfiles copy at the same path."
+
+[[item]]
+name = "throttle-code"
+method = "in-place"
+source = "src/coordinator"
+reload = "throttle"
+note = "The code the Throttle recorder runs; a Landing that changes it reloads the LaunchAgent, so the recorder never keeps running code from before."
 
 [[item]]
 name = "claude-style-reminder"

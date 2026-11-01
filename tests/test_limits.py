@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from coordinator import herdr, limits, system
+from coordinator import bus, herdr, limits, system
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -168,3 +168,29 @@ def test_priorities_rank_work_most_important_first(mac):
         {"kind": "plan", "slug": "idea", "deadline": False},
         {"kind": "effort", "slug": "old", "deadline": False},
     ]
+
+
+def test_a_recorder_outside_the_server_writes_a_level_the_server_reads(tmp_path, monkeypatch):
+    # The LaunchAgent's recorder is its own process; its level must reach the bus the server holds, or every start is refused as stale.
+    import subprocess
+    import sys
+    import threading
+
+    from coordinator import busserver
+    holder = bus.Local(tmp_path / "bus" / "state.json", seed=False)
+    holder.hold()
+    monkeypatch.setattr(bus, "_bus", holder)
+    server = busserver.make(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        bus.publish(server.server_address[1])
+        code = ("from coordinator import bus, limits\n"
+                "assert isinstance(bus.get(), bus.Remote), bus.get()\n"
+                "limits.track({}, 'soft', ['swap 9.0 GB'], [], True)\n")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        level = limits.current()
+        assert level["level"] == "soft" and level["why"] == ["swap 9.0 GB"] and not level.get("stale")
+        assert limits.refusal(wait=0).startswith("the soft memory limit is reached")
+    finally:
+        server.shutdown()

@@ -20,6 +20,7 @@ def repo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     for part in ("jobs", "claude", "skills"):
         shutil.copytree(ROOT / "harness" / part, root / "harness" / part)
+    shutil.copytree(ROOT / "src" / "coordinator", root / "src" / "coordinator", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(ROOT / "install.toml", root / "install.toml")
     shutil.copy(ROOT / "harness" / "exceptions.toml", root / "harness" / "exceptions.toml")
     calls = []
@@ -65,6 +66,15 @@ def test_a_changed_script_reloads_its_launchagent(repo):
     script.write_text(script.read_text() + "\n")
     result = install.run(root=repo.root)
     assert result["changed"] == ["reaper-script"] and result["reloaded"] == ["reaper"]
+
+
+def test_a_landing_that_changes_the_throttles_code_reloads_its_recorder(repo):
+    # A recorder kept running code from before the bus landed and wrote its level where nothing read it.
+    install.run(root=repo.root)
+    module = repo.root / "src/coordinator/limits.py"
+    module.write_text(module.read_text() + "\n")
+    result = install.run(root=repo.root)
+    assert result["changed"] == ["throttle-code"] and result["reloaded"] == ["throttle"]
 
 
 def test_a_config_change_needs_no_reload(repo):

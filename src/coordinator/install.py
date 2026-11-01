@@ -75,7 +75,7 @@ def manifest(root: Path) -> list[dict]:
         if item["method"] not in METHODS:
             raise InstallError(f"{item['name']}: unknown method {item['method']!r}")
         source = root / item["source"]
-        if not (source.exists() if item["method"] == "symlink" else source.is_file()):
+        if not (source.exists() if item["method"] in ("symlink", "in-place") else source.is_file()):
             raise InstallError(f"{item['name']}: source {item['source']} is missing")
         if item["method"] != "in-place" and "destination" not in item:
             raise InstallError(f"{item['name']}: a {item['method']} item needs a destination")
