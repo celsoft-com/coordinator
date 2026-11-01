@@ -2,7 +2,7 @@ import json
 import sys
 from pathlib import Path
 
-from coordinator import launch
+from coordinator import identity, launch
 from coordinator.agents import TERMS
 from coordinator.effort import ROOT, Effort
 
@@ -24,23 +24,24 @@ def context(effort: Effort, name: str) -> str:
     return "\n\n".join(parts)
 
 
-def settings_file(effort: Effort, name: str, role: str) -> Path:
+def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | None = None) -> Path:
     python = ROOT / ".venv" / "bin" / "python"
     command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.token)} {json.dumps(name)}"
     path = effort.dir / "agents" / f"{name}.settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     hook = {"matcher": "compact", "hooks": [{"type": "command", "command": command}]}
     # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
-    hooks = {"SessionStart": [hook, launch.hook_entry(role, None)]}
+    own = identity.hooks()
+    hooks = {"SessionStart": [hook, launch.hook_entry(role, None), *own["SessionStart"]], "PreToolUse": own["PreToolUse"]}
     if role == "maintainer":
         # Its Maintenance Efforts' Status Reports are checked whenever it stops, as a Coordinator's are.
         hooks["Stop"] = [{"hooks": [{"type": "command", "command": f"{json.dumps(str(python))} -m coordinator.hook --role maintainer"}]}]
-    settings = {"autoMemoryEnabled": False, "hooks": hooks}
+    settings = {"autoMemoryEnabled": False, "hooks": hooks, "env": dict(env or {})}
     if role == "harness":
         # A worktree Session gets no role file, so the Guard knows a Harness Agent by this, which survives a resume.
-        settings["env"] = {"COORD_ROLE": "harness"}
-    path.write_text(json.dumps(settings, indent=2) + "\n")
-    return path
+        settings["env"]["COORD_ROLE"] = "harness"
+    # The env carries the agent's bus token, so only Sean's user may read the file.
+    return identity.private(path, settings)
 
 
 def agents_md_unimported(repo: str) -> bool:

@@ -6,6 +6,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from coordinator import bus
 
 MAX_BODY = 1 << 20
+PROTOCOL = "2025-06-18"
+NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
+# The bus's MCP tools: each is one op, called as the agent whose token the request carries.
+TOOLS = {
+    "whoami": ("Your own record on the bus: agent ID, role, Effort, lead, pane, checkout, and Session.", NO_ARGS),
+    "where": ("Who runs where: every agent the bus knows, with its role, Effort, lead, pane, checkout, and Session.", NO_ARGS),
+}
 
 
 class BusHandler(BaseHTTPRequestHandler):
@@ -41,11 +48,58 @@ class BusHandler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "the request body must be JSON under 1 MB"})
         if self.path == "/bus":
             return self.handle_op(data)
+        if self.path == "/mcp":
+            return self.handle_mcp(data)
         self.reply(404, {"error": "not found"})
+
+    def do_GET(self) -> None:
+        # No server-to-client stream: tools answer within their own request.
+        self.send_response(405)
+        self.send_header("Allow", "POST")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def handle_mcp(self, message: dict) -> None:
+        token, _ = self.auth()
+        if not token:
+            return self.reply(401, {"error": "every bus MCP call carries the token its agent was launched with"})
+        method, mid = message.get("method", ""), message.get("id")
+        if mid is None:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if method == "initialize":
+            requested = (message.get("params") or {}).get("protocolVersion") or PROTOCOL
+            result = {"protocolVersion": requested, "capabilities": {"tools": {}}, "serverInfo": {"name": "coordinator-bus", "version": "1"}}
+        elif method == "ping":
+            result = {}
+        elif method == "tools/list":
+            result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s) in TOOLS.items()]}
+        elif method == "tools/call":
+            params = message.get("params") or {}
+            result = self.call_tool(params.get("name", ""), params.get("arguments") or {}, token)
+        else:
+            return self.reply(200, {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}})
+        self.reply(200, {"jsonrpc": "2.0", "id": mid, "result": result})
+
+    def call_tool(self, name: str, arguments: dict, token: str) -> dict:
+        if name not in TOOLS:
+            return {"content": [{"type": "text", "text": f"no tool {name}"}], "isError": True}
+        try:
+            value = bus.get().call(name, (token, None), **arguments)
+        except SystemExit as e:
+            return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+        except TypeError as e:
+            return {"content": [{"type": "text", "text": f"bad arguments: {e}"}], "isError": True}
+        return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}], "isError": False}
+
+    def auth(self) -> tuple:
+        header = self.headers.get("Authorization", "")
+        return (header[7:] if header.startswith("Bearer ") else None, self.headers.get("X-Coord-Session"))
 
     def handle_op(self, data: dict) -> None:
         try:
-            result = bus.get().call(data.get("op", ""), None, **(data.get("args") or {}))
+            result = bus.get().call(data.get("op", ""), self.auth(), **(data.get("args") or {}))
         except SystemExit as e:
             return self.reply(409, {"error": str(e)})
         except Exception as e:

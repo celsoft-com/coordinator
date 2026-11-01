@@ -85,7 +85,7 @@ def test_the_harness_agent_is_a_role_in_the_agent_table():
 def test_its_settings_mark_it_for_the_guard_even_after_a_resume(dirs):  # noqa: F811
     path = recall.settings_file(Effort.harness(), "harness-skills", "harness")
     assert json.loads(path.read_text())["env"] == {"COORD_ROLE": "harness"}
-    assert "env" not in json.loads(recall.settings_file(Effort.harness(), "other", "maintenance").read_text())
+    assert json.loads(recall.settings_file(Effort.harness(), "other", "maintenance").read_text())["env"] == {}
 
 
 def test_the_overwatcher_starts_one_harness_agent_at_a_time_with_its_task(mac, monkeypatch, capsys):  # noqa: F811

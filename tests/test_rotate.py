@@ -96,7 +96,8 @@ def test_rotate_hands_off_and_restarts_in_place(pane, capsys):
     assert loaded["autoMemoryEnabled"] is False
     hook = loaded["hooks"]["SessionStart"][0]
     assert hook["matcher"] == "compact" and "coordinator.recall" in hook["hooks"][0]["command"]
-    assert state["args"][-2:] == ["--model", "opus"]
+    args = state["args"]
+    assert args[args.index("--model") + 1] == "opus" and args[args.index("--allowedTools") + 1] == "mcp__bus"
 
 
 def test_rotate_works_without_orders(pane, capsys):

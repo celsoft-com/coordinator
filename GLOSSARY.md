@@ -228,6 +228,11 @@ The one authority on system state, held by the web server in memory and saved on
 _Code_: `bus.py`, `busserver.py`; `tmp/bus/state.json`; 127.0.0.1:8788
 _Avoid_: database, store, message queue
 
+**Agent ID**:
+The name the bus knows an agent by from its launch on; its role and Effort never change, a new Session may claim it, and a Session it replaced never may again.
+_Code_: `agents` in the bus; `registry.py`, `identity.py`; env `COORD_AGENT_ID`, `COORD_AGENT_TOKEN`; `coord where`, `coord whoami`
+_Avoid_: agent name, handle
+
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.
 _Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`

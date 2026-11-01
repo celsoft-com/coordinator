@@ -133,7 +133,19 @@ def contract_rules():
     return tools
 
 
+def replaced(event: dict) -> None:
+    # PreToolUse, every tool: a Session that another Session has replaced as its agent may not act for it again.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    try:
+        from coordinator import identity
+    except ImportError:
+        return
+    if why := identity.check(event.get("session_id")):
+        deny(why)
+
+
 def contract(event: dict, who: str) -> None:
+    replaced(event)
     # PreToolUse: the Tool Contract binds only the Overwatcher, which may not work while anything in tools.toml is missing.
     if who == "overwatch" and (why := contract_rules().gate(ROOT, contract_state(event))):
         deny(why)

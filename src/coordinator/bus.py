@@ -41,6 +41,10 @@ class Refused(SystemExit):
     """An op that cannot be done; its message goes back to the caller as the reason."""
 
 
+class NoBus(Refused):
+    """There is no bus state yet and this process may not create it."""
+
+
 OPS: dict[str, tuple] = {}
 
 
@@ -136,6 +140,11 @@ def _counter(state, caller, path):
     holder, key = parent(state, path)
     holder[key] = holder.get(key, 0) + 1
     return holder[key]
+
+
+@op("identify", writes=False)
+def _identify(state, caller):
+    return caller
 
 
 @op("owner", writes=False)
@@ -234,15 +243,19 @@ class Local:
         # never a linked worktree, whose branch code would otherwise move the live main checkout's state.
         return not self.seed or (not (ROOT / ".git").is_file() and self.path.parent.parent == ROOT / "tmp")
 
-    def call(self, name: str, caller: dict | None = None, **args):
+    def call(self, name: str, auth: tuple | None = None, **args):
+        """Run one op. auth is (token, session) naming the agent the call comes from; a client process sends its own token."""
         if name not in OPS:
             raise Refused(f"the bus has no op {name}")
         if not self.held and not self.path.exists() and not self.may_create():
-            raise Refused(f"there is no bus at {self.path} yet; only landed code run in that checkout creates it")
+            raise NoBus(f"there is no bus at {self.path} yet; only landed code run in that checkout creates it")
+        if auth is None and not self.held:
+            auth = (os.environ.get("COORD_AGENT_TOKEN"), None)
         fn, writes = OPS[name]
         with self.mutex, self._locked():
             self._load()
             try:
+                caller = registry.identify(self.state, *(auth or (None, None)))
                 result = plain(fn(self.state, caller, **args))
             except BaseException:
                 # The file holds the last good state; a failed op must not leave a half change in memory.
@@ -260,12 +273,13 @@ class Remote:
         self.url = f"http://127.0.0.1:{port}/bus"
         self.token, self.session = token, session
 
-    def call(self, name: str, caller: dict | None = None, **args):
+    def call(self, name: str, auth: tuple | None = None, **args):
+        token, session = auth or (self.token, self.session)
         headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        if self.session:
-            headers["X-Coord-Session"] = self.session
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if session:
+            headers["X-Coord-Session"] = session
         body = json.dumps({"op": name, "args": args}).encode()
         request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
         try:
@@ -369,6 +383,9 @@ def publish(port: int) -> None:
 
 def snapshot() -> dict:
     return copy.deepcopy(read([], {}))
+
+
+from coordinator import registry  # noqa: E402  registers the agent ops; it imports op and Refused from here
 
 
 if __name__ == "__main__":

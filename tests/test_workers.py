@@ -19,7 +19,7 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cli, "git_root", lambda path: str(tmp_path))
     monkeypatch.setattr(cli, "follow_up", lambda repo: {})
 
-    def start(effort, name, pane, kind, role, resume=None):
+    def start(effort, name, pane, kind, role, resume=None, **where):
         state["started"].append((name, role))
         state["live"].add(pane)
 

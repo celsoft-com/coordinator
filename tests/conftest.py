@@ -14,7 +14,7 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(status, "STATUS", tmp_path / "status")
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
     # Tests run from inside Coordinator, Planner, and Herdr Sessions, whose env would otherwise pick the Effort, pane, or LLM key.
-    for name in ("COORD_EFFORT", "COORD_PLAN", "COORD_ROLE", "COORD_WORKTREE_ADD", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID",
+    for name in ("COORD_AGENT_ID", "COORD_AGENT_TOKEN", "COORD_EFFORT", "COORD_PLAN", "COORD_ROLE", "COORD_WORKTREE_ADD", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID",
                  "HERDR_WORKSPACE_ID", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     # The install writes to ~/Library and drives launchctl, so tests get a temp home and fail on a real launchctl call.
@@ -30,3 +30,4 @@ def private_bus(tmp_path, monkeypatch):
     # Every test gets its own empty bus; nothing may reach the live one in the main checkout.
     monkeypatch.setattr(bus, "_bus", bus.Local(tmp_path / "bus" / "state.json", seed=False))
     monkeypatch.setattr(bus, "SERVER", tmp_path / "bus" / "server.json")
+    monkeypatch.setattr(bus, "DIR", tmp_path / "bus")

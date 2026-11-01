@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, contract, drift, gate, harness, herdr, hook, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, bus, contract, drift, gate, harness, herdr, hook, identity, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
@@ -49,17 +49,17 @@ def cmd_launch(args):
     if "HERDR_WORKSPACE_ID" not in os.environ:
         raise SystemExit("launch from a Session running inside Herdr")
     env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+    me = identity.launch(name, "coordinator", effort.slug, "overwatch", cwd=str(ROOT))
     tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", env)
     session = effort.settings.get("session_id")
-    claude_args = [*launch.claude_args("coordinator", effort.slug, resume=session), "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent)]
+    claude_args = [*launch.claude_args("coordinator", effort.slug, resume=session), "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent),
+                   "--settings", str(identity.settings(name, me)), *me["args"]]
     herdr.start_agent(name, pane_id, "claude", claude_args)
     agent = herdr.agent_by_pane(pane_id) or {}
-    effort.update_settings(
-        coordinator_pane=pane_id,
-        tab_id=tab_id,
-        session_id=agent.get("agent_session", {}).get("value") or session,
-        stopped=None,
-    )
+    session = agent.get("agent_session", {}).get("value") or session
+    effort.update_settings(coordinator_pane=pane_id, tab_id=tab_id, session_id=session, stopped=None)
+    bus.call("agent.update", id=name, pane=pane_id, tab=tab_id)
+    identity.claim(name, session)
     opening = args.brief or ("You were restarted; pick up where the Journal leaves off." if session else "Start up.")
     herdr.prompt(name, opening)
     effort.log("launched", pane_id=pane_id, resumed=bool(session), brief=args.brief)
@@ -94,7 +94,8 @@ def planner_live(slug: str) -> dict | None:
 
 def start_planner(slug: str, resume: str | None = None) -> str:
     name, saved = plans.name(slug), plans.session(slug)
-    args = [*launch.claude_args("planner", slug, resume=resume), "--permission-mode", "auto"]
+    me = identity.launch(name, "planner", f"plan:{slug}", "overwatch", cwd=str(ROOT))
+    args = [*launch.claude_args("planner", slug, resume=resume), "--permission-mode", "auto", "--settings", str(identity.settings(name, me)), *me["args"]]
     pane = saved.get("pane_id")
     try:
         reuse = pane and not herdr.agent_by_pane(pane) and herdr.call("pane", "get", pane)
@@ -109,6 +110,8 @@ def start_planner(slug: str, resume: str | None = None) -> str:
     herdr.start_agent(name, pane, "claude", args)
     session = ((herdr.agent_by_pane(pane) or {}).get("agent_session") or {}).get("value") or resume
     plans.update_session(slug, pane_id=pane, session_id=session, name=name)
+    bus.call("agent.update", id=name, pane=pane)
+    identity.claim(name, session)
     return pane
 
 
@@ -361,6 +364,9 @@ def cmd_attach(args):
         recall.settings_file(effort, name, role)
         # An attached Session was started by hand, so hold it to the table now rather than at its first rotate.
         session = (agent.get("agent_session") or {}).get("value")
+        # Sean started it, so the bus adopts it: registered under its Roster name, with the Session it already has.
+        identity.launch(name, role, effort.token, identity.lead_of(effort), pane=pane_id, cwd=agent["cwd"], kind=agent["agent"])
+        identity.claim(name, session)
         checked = launch.check(role, None, session or "none", pane_id, None) if kind_is_claude(agent) else {}
         report = {**agents.checkin(name), **({"launch": {k: checked[k] for k in ("ok", "problems", "typed")}} if checked else {}), "space": spaces.get(agent["pane_id"]), **follow_up(repo)}
         effort.log("checkin", **report)
@@ -372,12 +378,14 @@ def follow_up(repo: str) -> dict:
     return {"follow_up": "CLAUDE.md does not import AGENTS.md, so the agent never loads AGENTS.md; log it with issue log"} if recall.agents_md_unimported(repo) else {}
 
 
-def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, role: str, resume: str | None = None) -> None:
+def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, role: str, resume: str | None = None, lead: str | None = None,
+                  cwd: str | None = None) -> None:
     try:
         base = launch.without_overrides(effort.settings.get("agent_args", ["--permission-mode", "auto"]))
         extra = []
+        me = identity.launch(name, role, effort.token, identity.lead_of(effort, lead), pane=pane_id, cwd=cwd, kind=kind)
         if kind == "claude":
-            extra = ["--settings", str(recall.settings_file(effort, name, role)), *launch.claude_args(role, resume=resume)]
+            extra = ["--settings", str(recall.settings_file(effort, name, role, me["env"])), *launch.claude_args(role, resume=resume), *me["args"]]
         herdr.start_agent(name, pane_id, kind, [*base, *extra])
     except herdr.HerdrError as e:
         if "agent_not_ready" not in str(e):
@@ -392,6 +400,7 @@ def record_session(effort: Effort, name: str) -> str | None:
     session = ((herdr.agent_by_pane(member["pane_id"]) or {}).get("agent_session") or {}).get("value")
     if session:
         effort.update_member(name, session=session)
+        identity.claim(name, session)
         # The idle reaper (harness/jobs/reaper/claude-reaper) never exits a session with a role file in tmp/keep.
         if member.get("role") == "maintainer":
             KEEP.mkdir(parents=True, exist_ok=True)
@@ -416,7 +425,7 @@ def revive(effort: Effort, name: str) -> str | None:
     member = reaped(effort, name)
     if not member:
         return None
-    start_in_pane(effort, name, member["pane_id"], "claude", launch.role_of(member), resume=member["session"])
+    start_in_pane(effort, name, member["pane_id"], "claude", launch.role_of(member), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
     session = record_session(effort, name)
     effort.log("revived", agent=name, session=session)
     return session
@@ -487,7 +496,7 @@ def cmd_rotate(args):
     brief_path = path.with_suffix(".brief.md")
     brief_path.write_text(brief)
     agents.end(args.agent, pane)
-    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), launch.role_of(member))
+    start_in_pane(effort, args.agent, pane, member.get("kind", "claude"), launch.role_of(member), lead=member.get("lead"), cwd=cwd)
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
     try:
@@ -603,7 +612,7 @@ def cmd_spawn(args):
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the Roster; pass --name")
-    start_in_pane(effort, name, pane_id, args.kind, launch.role_of({"role": args.role}))
+    start_in_pane(effort, name, pane_id, args.kind, launch.role_of({"role": args.role}), lead=args.for_agent, cwd=cwd)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent,
                   **({"workspace": workspace} if workspace else {}))
     record_session(effort, name)
@@ -959,6 +968,15 @@ def cmd_doing(args):
     raise SystemExit("this pane is on no Roster, so there is no card to update")
 
 
+def cmd_where(args):
+    # Who runs where, by the bus: every agent it launched, with its role, Effort, lead, pane, checkout, and Session.
+    out(bus.call("where"))
+
+
+def cmd_whoami(args):
+    out(bus.call("whoami"))
+
+
 def cmd_bus_import_check(args):
     # Reads only: what the bus's one-time import would do to the main checkout's tmp/ as it is now.
     from coordinator import legacy
@@ -1015,11 +1033,11 @@ def cmd_quality_review(args):
             raise SystemExit(f"{name} is still {agents.status(name)}; let it finish first")
         pane = member["pane_id"]
         agents.end(name, pane)
-        start_in_pane(effort, name, pane, "claude", "quality")
+        start_in_pane(effort, name, pane, "claude", "quality", lead=args.agent, cwd=lead["cwd"])
     else:
         effort.discharge(name)
         pane = herdr.split(lead["pane_id"], lead["cwd"])
-        start_in_pane(effort, name, pane, "claude", "quality")
+        start_in_pane(effort, name, pane, "claude", "quality", lead=args.agent, cwd=lead["cwd"])
         effort.enlist(name, pane_id=pane, repo=lead["repo"], cwd=lead["cwd"], mode=lead.get("mode"), role="quality", kind="claude", brief="roles/quality.md", lead=args.agent)
     herdr.prompt(name, "/improve-codebase-architecture " + (ROOT / "roles" / "quality.md").read_text())
     effort.log("quality_review", agent=args.agent, reviewer=name)
@@ -1182,6 +1200,8 @@ def main():
     s.add_argument("--every", type=int, default=5, help="minutes per timeline line")
     s = add("doing", cmd_doing, "an agent sets its own short status, shown after its Herdr state on its Web Page card")
     s.add_argument("text")
+    add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
+    add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")
     s.add_argument("--tmp", help="another tmp/ folder to check")
     s = add("link", cmd_link, "the Web Page link to this Effort's card, or with --plan to a Plan; share it whenever pointing Sean at the page")

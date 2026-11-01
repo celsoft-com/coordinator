@@ -187,6 +187,7 @@ def run_role_hook(tmp_path, session, env_extra=None):
     (project / ".claude" / "hooks").mkdir(parents=True, exist_ok=True)
     shutil.copy(Path(__file__).parent.parent / ".claude" / "hooks" / "role", project / ".claude" / "hooks" / "role")
     subprocess.run(["git", "init", "-q", str(project)], check=True, capture_output=True)
+    bus.read([])  # the hook runs in its own process, which may use this test's bus but never create one
     if not (project / ".venv").exists():
         (project / ".venv").symlink_to(Path(__file__).parent.parent / ".venv")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("COORD_", "HERDR_"))}
