@@ -38,6 +38,7 @@ class Request:
     parent: str | None
     catalog: str
     remote_control: bool = False
+    resume: bool = False
 
 
 def prepare(kind: AgentType, req: Request) -> Launch:
@@ -65,8 +66,8 @@ def prepare(kind: AgentType, req: Request) -> Launch:
                         ("--setting-sources", SETTING_SOURCES), ("--plugin-dir", str(PLUGIN))):
         if value:
             argv += [flag, value]
-    argv += ["--settings", str(settings), "--append-system-prompt-file", str(prompt), "--session-id", req.id, "--name", req.key]
-    if req.task:
+    argv += ["--settings", str(settings), "--append-system-prompt-file", str(prompt), "--resume" if req.resume else "--session-id", req.id, "--name", req.key]
+    if req.task and not req.resume:
         argv.append(req.task)
     (folder / "launch.json").write_text(json.dumps(argv, indent=1))
     return Launch(argv, folder)

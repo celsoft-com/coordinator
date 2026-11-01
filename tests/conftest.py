@@ -41,7 +41,7 @@ class FakeHerdr:
     def panes(self) -> list[Pane]:
         return self.panes_now
 
-    def launch_in_worktree(self, checkout, repo, branch, path, argv):
+    def launch_in_worktree(self, checkout, repo, branch, path, argv, ours=frozenset()):
         self.launched.append((checkout, repo, branch, path, argv))
         return f"w1:p{len(self.launched) + 10}"
 
@@ -50,6 +50,9 @@ class FakeHerdr:
             return False
         self.woken.append((pane, text))
         return True
+
+    def running(self, claude_session):
+        return next((p for p in self.panes_now if p.claude_session == claude_session), None)
 
     def end(self, pane, seconds=0):
         self.ended.append(pane)

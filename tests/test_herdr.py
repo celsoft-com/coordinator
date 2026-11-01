@@ -169,3 +169,14 @@ def test_a_worktree_another_session_is_working_in_is_refused(fake, tmp_path):
         herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/new/place", ["claude"])
     assert caught.value.sessions == ["someone-else"]
     assert not any(m in ("tab.create", "pane.send_input") for m, _ in f.requests)
+
+
+def test_a_worktree_with_only_our_own_session_in_it_is_taken_back(fake, tmp_path):
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    ours = {**PANES[0], "cwd": str(worktree), "agent_session": {"value": "mine"}}
+    f = fake(answers={"pane.list": {"panes": [ours]}, "worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+                          {"path": str(worktree), "branch": "k", "is_linked_worktree": True, "open_workspace_id": "w7"}]},
+                      "tab.create": {"root_pane": {"pane_id": "w7:p9"}}})
+    assert herdr_for(f).launch_in_worktree("/r", "acme/api", "k", "/x", ["claude"], ours=frozenset({"mine"})) == "w7:p9"
+    assert herdr_for(f).running("mine").id == "w1:p1" and herdr_for(f).running("nobody") is None

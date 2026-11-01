@@ -28,30 +28,54 @@ class Launcher:
         starter = self.bus.session(parent) if parent and parent != SEAN else None
         repo = self._repo(repo, starter)
         self._key_free(key, repo)
-        development = self.config.current().development_path
-        checkout, cwd = self.catalogs.repos.path(development, repo), self.catalogs.repos.worktree(development, key, repo)
-        sid = str(uuid.uuid4())
-        parent_label = SEAN if parent == SEAN else f"{starter.key} (Session {starter.id})" if starter else None
-        # Sean answers the agents he starts himself from his phone, so they run with Remote Control when his setting says so.
-        launch, token = self._prepare(kind, sid, key, task, parent_label, remote_control=parent == SEAN and self.config.current().remote_control_for_sean)
-        self.bus.add_session(Session(id=sid, key=key, kind=SessionKind.AGENT, type=kind.name, parent=parent, task=task, repo=repo, cwd=str(cwd),
-                                     token=token, catalog_seen=self.bus.catalog_version()))
-        if self.launches:
-            try:
-                # Its own worktree, branch named by its key, made by Herdr from the repo's default-branch workspace.
-                self.bus.update_session(sid, pane=self.herdr.launch_in_worktree(str(checkout), repo, key, str(cwd), launch.argv))
-            except HerdrError as e:
-                self.bus.update_session(sid, ended=now(), state=SessionState.FAILED, status=f"start failed: {e}")
-                raise Refused(f"could not start {key}: {e}") from e
-        return sid
+        session = Session(id=str(uuid.uuid4()), key=key, kind=SessionKind.AGENT, type=kind.name, parent=parent, task=task, repo=repo,
+                          cwd=str(self._worktree(key, repo)), catalog_seen=self.bus.catalog_version())
+        launch, token = self._prepare(kind, session, resume=False)
+        self.bus.add_session(session.model_copy(update={"token": token}))
+        self._launch(session, launch)
+        return session.id
 
-    def stop(self, sid: str) -> None:
+    def resume(self, sid: str) -> None:
+        """Bring one of our ended agents back: its own Claude session resumed in its own worktree, as its Agent Type defines it.
+        If Herdr shows its Claude still running, it is simply ours again."""
+        target = self._agent(sid)
+        if target.is_live:
+            raise Refused(f"{target.key} is running")
+        self._key_free(target.key, target.repo)
+        if self.launches and self.herdr.running(sid):
+            self.bus.update_session(sid, ended=None, state=SessionState.STARTING)
+            return
+        launch, token = self._prepare(self._type(target.type), target, resume=True)
+        self.bus.update_session(sid, token=token, ended=None, state=SessionState.STARTING, status=None)
+        self._launch(target, launch)
+
+    def _launch(self, session: Session, launch: Launch) -> None:
+        if not self.launches:
+            return
+        checkout = self.catalogs.repos.path(self.config.current().development_path, session.repo)
+        try:
+            # Its own worktree, branch named by its key, made by Herdr from the repo's default-branch workspace; a Session
+            # of our own already there may be taken back, any other refuses it.
+            pane = self.herdr.launch_in_worktree(str(checkout), session.repo, session.key, session.cwd, launch.argv, ours=frozenset({session.id}))
+            self.bus.update_session(session.id, pane=pane)
+        except HerdrError as e:
+            self.bus.update_session(session.id, ended=now(), state=SessionState.FAILED, status=f"start failed: {e}")
+            raise Refused(f"could not start {session.key}: {e}") from e
+
+    def _worktree(self, key: str, repo: str) -> Path:
+        return self.catalogs.repos.worktree(self.config.current().development_path, key, repo)
+
+    def _agent(self, sid: str) -> Session:
         try:
             target = self.bus.session(sid)
         except Unknown as e:
             raise Refused(str(e)) from e
         if target.kind != SessionKind.AGENT:
-            raise Refused(f"{target.key} is a User Session; only agents are stopped through the bus")
+            raise Refused(f"{target.key} is a User Session; only agents are stopped or resumed through the bus")
+        return target
+
+    def stop(self, sid: str) -> None:
+        target = self._agent(sid)
         if not target.is_live:
             raise Refused(f"{target.key} ended at {target.ended}")
         if not self.launches or not target.pane:
@@ -63,10 +87,10 @@ class Launcher:
         """A Session Sean starts himself in his own pane, wired to the bus as an Agent Type with no parent."""
         kind = self._type(type_name)
         key = self._key(key)
-        sid = str(uuid.uuid4())
-        launch, token = self._prepare(kind, sid, key, None, None, remote_control=True)
-        self.bus.add_session(Session(id=sid, key=key, kind=SessionKind.USER, type=kind.name, cwd=cwd, wired=True, pane=pane,
-                                     workspace=workspace, token=token, catalog_seen=self.bus.catalog_version()))
+        session = Session(id=str(uuid.uuid4()), key=key, kind=SessionKind.USER, type=kind.name, cwd=cwd, wired=True, pane=pane,
+                          workspace=workspace, catalog_seen=self.bus.catalog_version())
+        launch, token = self._prepare(kind, session, resume=False)
+        self.bus.add_session(session.model_copy(update={"token": token}))
         return launch
 
     @staticmethod
@@ -98,10 +122,14 @@ class Launcher:
             raise Refused(f"no repo {repo}; known: {', '.join(known) or 'none'}")
         return repo
 
-    def _prepare(self, kind: AgentType, sid: str, key: str, task: str | None, parent: str | None, remote_control: bool) -> tuple[Launch, str]:
+    def _prepare(self, kind: AgentType, session: Session, resume: bool) -> tuple[Launch, str]:
         token = secrets.token_urlsafe(32)
-        launch = prepare(kind, Request(sid, key, token, self.bus_url, self.state, task, parent, self.catalogs.current().render(changed=False),
-                                       remote_control))
+        starter = self.bus.find(id=session.parent) if session.parent and session.parent != SEAN else None
+        parent = f"{starter.key} (Session {starter.id})" if starter else session.parent
+        # Sean answers the agents he starts himself from his phone, so they run with Remote Control when his setting says so.
+        remote = session.kind == SessionKind.USER or (session.parent == SEAN and self.config.current().remote_control_for_sean)
+        launch = prepare(kind, Request(session.id, session.key, token, self.bus_url, self.state, session.task, parent,
+                                       self.catalogs.current().render(changed=False), remote, resume))
         return launch, token_hash(token)
 
     def _end(self, sid: str, pane: str) -> None:

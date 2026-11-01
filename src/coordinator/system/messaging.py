@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from coordinator import messages
 from coordinator.bus import Bus, Unknown
-from coordinator.messages import Body, ReadBody, SendBody, StartBody, StatusBody, StopBody
+from coordinator.messages import Body, ReadBody, ResumeBody, SendBody, StartBody, StatusBody, StopBody
 from coordinator.model import BUS, SEAN, now
 from coordinator.system.catalog import Catalogs
 from coordinator.system.errors import Refused
@@ -16,7 +16,7 @@ class Messaging:
     def __init__(self, bus: Bus, launcher: Launcher, catalogs: Catalogs, waker: Waker):
         self.bus, self.launcher, self.catalogs, self.waker = bus, launcher, catalogs, waker
         self.handlers: dict[type[Body], Callable[[str, Body], dict]] = {
-            SendBody: self._message, StartBody: self._start, StopBody: self._stop, StatusBody: self._status, ReadBody: self._read}
+            SendBody: self._message, StartBody: self._start, StopBody: self._stop, ResumeBody: self._resume, StatusBody: self._status, ReadBody: self._read}
 
     def send(self, sender: str, type_name: str, body: dict) -> dict:
         """Act on one typed Message from a Session (or sean) and return the bus's answer."""
@@ -38,6 +38,11 @@ class Messaging:
         self.launcher.stop(body.to)
         self.bus.record(sender, BUS, "stop", body.model_dump())
         return {"stopping": body.to}
+
+    def _resume(self, sender: str, body: ResumeBody) -> dict:
+        self.launcher.resume(body.to)
+        self.bus.record(sender, BUS, "resume", body.model_dump())
+        return {"resuming": body.to}
 
     def _status(self, sender: str, body: StatusBody) -> dict:
         self.bus.update_session(sender, status=body.text, status_at=now())

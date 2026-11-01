@@ -36,6 +36,10 @@ class StopBody(Body):
     to: text("the agent's id")
 
 
+class ResumeBody(Body):
+    to: text("the ended agent's id")
+
+
 class StatusBody(Body):
     text: text("the status")
 
@@ -66,6 +70,7 @@ TYPES = {t.name: t for t in (
     MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task and a short key. The reply gives "
                          "its id; it reports back to you by message. A key may repeat, but not twice in one repo.", StartBody),
     MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", StopBody),
+    MessageType("resume", "Bring back an agent that ended, in its own worktree with its own conversation, to carry on its work.", ResumeBody),
     MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
     MessageType("read", "Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are "
                         "waiting, and between steps of long work.", ReadBody),

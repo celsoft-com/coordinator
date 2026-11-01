@@ -31,14 +31,14 @@ class Herdr:
     def panes(self) -> list[Pane]:
         return self.api.panes()
 
-    def launch_in_worktree(self, checkout: str, repo: str, branch: str, path: str, argv: list[str]) -> str:
-        """Run the command in the repo's worktree for branch, made by Herdr from the repo's own workspace so Herdr groups them;
-        the worktree is reused when the branch already has one. Returns the pane the command runs in."""
+    def launch_in_worktree(self, checkout: str, repo: str, branch: str, path: str, argv: list[str], ours: frozenset[str] = frozenset()) -> str:
+        """Run the command in the repo's worktree for branch, made by Herdr from the repo's own workspace so Herdr groups them.
+        A worktree the branch already has is reused unless a Claude Session not in ours is running in it. Returns the pane."""
         repo_workspace = self.repo_workspace(checkout, repo)
         existing = self.api.worktrees(workspace=repo_workspace).branch(branch)
         if existing:
             path = existing.path
-            busy = self.sessions_in(path)
+            busy = [s for s in self.sessions_in(path) if s not in ours]
             if busy:
                 raise WorktreeBusy(branch, path, busy)
             workspace = existing.workspace or self.api.open_worktree(repo_workspace, path, branch)
@@ -48,6 +48,10 @@ class Herdr:
         pane = self.api.create_tab(workspace, path, branch)
         self.run(pane, path, argv)
         return pane
+
+    def running(self, claude_session: str) -> Pane | None:
+        """The pane a Claude Session is running in, if it is running anywhere in Herdr."""
+        return next((p for p in self.panes() if p.claude_session == claude_session), None)
 
     def sessions_in(self, folder: str) -> list[str]:
         """The Claude Sessions running in any pane inside folder."""

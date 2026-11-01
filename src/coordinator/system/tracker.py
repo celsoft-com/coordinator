@@ -30,7 +30,8 @@ class Tracker:
         fields = {"pane": p.id, "workspace": p.workspace, "state": SessionState(p.state.value), "title": p.title}
         known = self.bus.find(id=p.claude_session)
         if known:
-            if not known.is_live and known.kind == SessionKind.USER:
+            # Running again in Herdr means live again: Sean resumed his own, or one of our agents was brought back.
+            if not known.is_live:
                 fields["ended"] = None
             self.bus.update_session(known.id, **fields)
         else:

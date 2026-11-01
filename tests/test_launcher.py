@@ -116,10 +116,52 @@ def test_a_worktree_another_session_works_in_refuses_the_start_and_says_why(syst
     from coordinator.herdr import WorktreeBusy
     system.launcher.launches = True
 
-    def busy(*args):
+    def busy(*args, **kwargs):
         raise WorktreeBusy("web/login", "/w", ["someone-else"])
     herdr.launch_in_worktree = busy
     with pytest.raises(Refused, match="could not start web/login: a Claude Session is already working on branch web/login"):
         system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
     failed = system.bus.find(key="web/login")
     assert failed.state is SessionState.FAILED and not failed.is_live
+
+
+def test_an_ended_agent_of_ours_resumes_its_own_session_in_its_own_worktree(system, herdr, tmp_path):
+    system.launcher.launches = True
+    sid = system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+    system.launcher.stop(sid)
+    system.bus.update_session(sid, ended="2026-01-01T00:00:00+00:00")
+    old_token = system.bus.session(sid).token
+    system.launcher.resume(sid)
+    rec = system.bus.session(sid)
+    assert rec.is_live and rec.state is SessionState.STARTING and rec.token != old_token
+    resumed = argv(system, sid)
+    assert resumed[resumed.index("--resume") + 1] == sid and "--session-id" not in resumed and resumed[-1] != "x"
+    assert herdr.launched[-1][2:4] == ("web/login", rec.cwd)
+    with pytest.raises(Refused, match="is running"):
+        system.launcher.resume(sid)
+
+
+def test_resuming_an_agent_whose_claude_still_runs_takes_it_back_without_a_second(system, herdr):
+    from coordinator.herdr import Pane
+    system.launcher.launches = True
+    sid = system.launcher.start("free", "k", "x", parent=SEAN, repo="acme/api")
+    system.bus.update_session(sid, ended="2026-01-01T00:00:00+00:00", state=SessionState.GONE)
+    herdr.panes_now = [Pane("w1:p30", claude_session=sid)]
+    system.launcher.resume(sid)
+    assert system.bus.session(sid).is_live and len(herdr.launched) == 1
+
+
+def test_resume_is_refused_while_another_session_holds_its_key_in_that_repo(system):
+    sid = system.launcher.start("free", "k", "x", parent=SEAN, repo="acme/api")
+    system.launcher.stop(sid)
+    system.launcher.start("free", "k", "y", parent=SEAN, repo="acme/api")
+    with pytest.raises(Refused, match="k is already working in acme/api"):
+        system.launcher.resume(sid)
+
+
+def test_our_agent_seen_running_again_is_live_again(system):
+    from coordinator.herdr import Pane
+    sid = system.launcher.start("free", "k", "x", parent=SEAN, repo="acme/api")
+    system.launcher.stop(sid)
+    system.tracker.sync([Pane("w1:p9", claude_session=sid)])
+    assert system.bus.session(sid).is_live
