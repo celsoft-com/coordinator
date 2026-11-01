@@ -146,7 +146,8 @@ def guard(event: dict, who: str) -> None:
             deny("Coordinators drive agents through the bus MCP tools, not raw herdr: mcp__bus__brief, tell, approve, choose; read and keys are the last resort.")
         elif found := CLI.search(cmd):
             tool = "mcp__bus__" + re.sub(r"[\s-]+", "_", found["command"])
-            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command.")
+            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command. "
+                 "If that tool is not in your list, your Session started before it existed: ask the Overwatcher with mcp__bus__send to restart you.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
         if who == "overwatch":
             deny("Overwatch does not edit files.")
