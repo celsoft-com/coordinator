@@ -1071,7 +1071,8 @@ def cmd_failures(args):
 
 
 def cmd_runs(args):
-    out(bus.call("run.list", live=args.live))
+    # live only when asked, so plain `coord runs` also reads a server from before the flag.
+    out(bus.call("run.list", **({"live": True} if args.live else {})))
 
 
 def cmd_failure_close(args):
