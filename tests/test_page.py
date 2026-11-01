@@ -37,7 +37,7 @@ def signed_in(tab, server):
     tab.call("Network.enable")
     tab.call("Network.setCookie", name="coord_session", value=token, url=url(server), secure=True, httpOnly=True)
     assert tab.open(url(server))
-    wait(tab, "document.querySelectorAll('[data-session]').length > 0")
+    wait(tab, "document.querySelectorAll('nav [data-session]').length > 0")
 
 
 def wait(tab, condition, seconds=8):
@@ -50,10 +50,14 @@ def wait(tab, condition, seconds=8):
 
 
 def cards(tab):
-    return tab.run("""[...document.querySelectorAll('[data-session]')].map(c => ({id: c.dataset.session,
+    return tab.run("""[...document.querySelectorAll('nav [data-session]')].map(c => ({id: c.dataset.session,
         chip: c.querySelector('[data-test=chip]').textContent,
-        parent: c.parentElement.closest('[data-session]')?.dataset.session || null,
-        task: c.querySelector(':scope > details [data-test=task]')?.textContent || null}))""")
+        parent: c.parentElement.closest('[data-session]')?.dataset.session || null}))""")
+
+
+def select(tab, sid):
+    tab.run(f"location.hash = '#s=' + encodeURIComponent({json.dumps(sid)})")
+    wait(tab, f"document.querySelector('[data-detail=\"{sid}\"]')")
 
 
 def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(server, tmp_path):
@@ -64,7 +68,7 @@ def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(server, tmp_p
         wait(tab, "document.body.textContent.includes('did not work')")
         code = server.auth.new_code()
         tab.run(f"document.querySelector('[name=code]').value = '{code}'; document.querySelector('form').submit()")
-        wait(tab, "document.querySelectorAll('[data-session]').length > 0")
+        wait(tab, "document.querySelectorAll('nav [data-session]').length > 0")
 
 
 def test_every_session_shown_matches_the_bus(server, tmp_path):
@@ -77,7 +81,19 @@ def test_every_session_shown_matches_the_bus(server, tmp_path):
             state = ("stopped" if s["herdr"] == "stopped" else "gone") if s["ended"] else s["herdr"]
             assert shown[sid]["chip"] == state + (f" : {s['status']}" if s.get("status") else ""), sid
             assert shown[sid]["parent"] == s.get("parent"), sid
-            assert shown[sid]["task"] == s.get("task"), sid
+
+
+def test_selecting_a_session_shows_its_task_and_only_its_messages(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        for s in server.system.bus.sessions():
+            select(tab, s["id"])
+            task = tab.run("document.querySelector('[data-detail] [data-test=task]')?.textContent ?? null")
+            assert task == s.get("task"), s["id"]
+            shown = tab.run("[...document.querySelectorAll('#thread [data-msg]')].map(m => +m.dataset.msg)")
+            want = [m["id"] for m in server.system.bus.snapshot()["messages"] if s["id"] in (m["from"], m["to"])][::-1]
+            assert shown == want, s["id"]
+        assert tab.run("document.querySelector('nav .item.sel').textContent").strip().startswith(s.get("title") or s["id"])
 
 
 def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path):
@@ -94,40 +110,48 @@ def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path):
 def test_task_text_is_shown_as_text_never_html(server, tmp_path):
     with page(tmp_path) as tab:
         signed_in(tab, server)
-        assert tab.run("document.querySelectorAll('[data-session] b').length") == 0
+        select(tab, "free-1")
+        assert tab.run("document.querySelectorAll('[data-detail] b').length") == 0
+        assert "<b>API</b>" in tab.run("document.querySelector('[data-test=task]').textContent")
 
 
 def test_sean_sends_a_message_from_the_page(server, tmp_path):
     with page(tmp_path) as tab:
         signed_in(tab, server)
+        select(tab, "free-1")
         tab.run("document.querySelector('[data-to=\"free-1\"]').click()")
+        assert tab.run("document.getElementById('send-dialog').open") is True
         assert tab.run("document.getElementById('to').value") == "free-1"
         tab.run("document.getElementById('text').value = 'carry on'; document.getElementById('send').requestSubmit()")
-        wait(tab, "document.getElementById('text').value === ''")
+        wait(tab, "!document.getElementById('send-dialog').open")
         last = server.system.bus.snapshot()["messages"][-1]
         assert (last["from"], last["to"], last["body"]["text"]) == (SEAN, "free-1", "carry on")
-        wait(tab, "document.querySelector('#log').textContent.includes('carry on')")
+        wait(tab, "document.querySelector('#thread').textContent.includes('carry on')")
 
 
 def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path):
     with page(tmp_path) as tab:
         signed_in(tab, server)
+        tab.run("document.getElementById('open-start').click()")
+        assert tab.run("document.getElementById('start-dialog').open") is True
         tab.run(f"document.getElementById('task').value = 'survey the repo'; document.getElementById('cwd').value = {json.dumps(str(tmp_path))};"
                 "document.getElementById('start').requestSubmit()")
-        wait(tab, "document.querySelector('[data-session=\"free-4\"]')")
+        wait(tab, "document.querySelector('[data-detail=\"free-4\"]')")
         rec = server.system.bus.session("free-4")
         assert (rec["parent"], rec["task"], rec["cwd"]) == (SEAN, "survey the repo", str(tmp_path))
         tab.run("document.querySelector('[data-stop=\"free-4\"]').click()")
-        wait(tab, "document.querySelector('[data-session=\"free-4\"]').classList.contains('ended')")
+        wait(tab, "document.querySelector('nav [data-session=\"free-4\"]').classList.contains('ended')")
         assert server.system.bus.session("free-4")["ended"]
 
 
 def test_a_refused_action_says_why(server, tmp_path):
     with page(tmp_path) as tab:
         signed_in(tab, server)
+        tab.run("document.getElementById('open-start').click()")
         tab.run("document.getElementById('task').value = 'x'; document.getElementById('cwd').value = '/no/such/folder';"
                 "document.getElementById('start').requestSubmit()")
-        wait(tab, "document.getElementById('note').textContent.includes('no folder')")
+        wait(tab, "document.getElementById('start-note').textContent.includes('no folder')")
+        assert tab.run("document.getElementById('start-dialog').open") is True
 
 
 def test_the_page_follows_the_bus_as_it_changes(server, tmp_path):
@@ -135,7 +159,7 @@ def test_the_page_follows_the_bus_as_it_changes(server, tmp_path):
         signed_in(tab, server)
         server.system.bus.update_session("free-1", herdr="idle", status="done reading")
         server.system.send("free-1", "message", {"to": SEAN, "text": "all done"})
-        wait(tab, "document.querySelector('[data-session=\"free-1\"] [data-test=chip]').textContent === 'idle : done reading'")
+        wait(tab, "document.querySelector('nav [data-session=\"free-1\"] [data-test=chip]').textContent === 'idle : done reading'")
         wait(tab, "document.querySelector('#inbox').textContent.includes('all done')")
 
 
@@ -150,6 +174,12 @@ def test_nothing_overflows_at_phone_width(server, tmp_path):
     with page(tmp_path) as tab:
         tab.viewport(390)
         signed_in(tab, server)
-        tab.run("document.querySelectorAll('details').forEach(d => d.open = true)")
-        wide = tab.run("[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > 391).map(e => e.tagName + '#' + e.id)")
-        assert wide == []
+        for view in ("", "free-1", "user-aaaa1111"):
+            if view:
+                select(tab, view)
+            wide = tab.run("[...document.querySelectorAll('main *')].filter(e => e.getBoundingClientRect().right > 391).map(e => e.tagName + '#' + e.id)")
+            assert wide == [], view
+        tab.run("document.getElementById('menu').click()")
+        wait(tab, "document.querySelector('nav').getBoundingClientRect().left >= 0")
+        tab.run("document.querySelector('nav [data-session=\"free-2\"] a').click()")
+        wait(tab, "document.querySelector('[data-detail=\"free-2\"]') && !document.body.classList.contains('open')")
