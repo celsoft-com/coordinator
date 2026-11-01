@@ -10,9 +10,10 @@ from datetime import datetime
 from coordinator import holds
 from coordinator.bus import op
 
-DEFAULT_LIMIT = 1200
-# Seconds of silence allowed per role while the agent should be working.
-LIMITS = {"overwatch": 3600, "coordinator": 3600, "planner": 3600, "maintainer": 2400}
+# Seconds of silence allowed per role while the agent should be working: a few minutes, since every tool call and
+# transcript change is a sign of life (f4 came 34 minutes after its agent stopped, when the limit was 20).
+DEFAULT_LIMIT = 300
+LIMITS = {"overwatch": 900, "coordinator": 900, "planner": 900, "maintainer": 600}
 # Herdr states in which silence is expected: the agent is waiting at its prompt, on a Dialog, or between turns.
 QUIET = ("idle", "done", "blocked")
 
@@ -44,7 +45,8 @@ def herdr_status(state: dict, pane: str | None) -> str | None:
 def _plan(state, caller, now):
     silent = []
     for agent in state.get("agents", {}).values():
-        if agent.get("lifecycle") != "running" or agent.get("kind", "claude") != "claude" or agent.get("silent"):
+        # An agent on a Dialog is waiting, not silent: blocked.py has already told its lead.
+        if agent.get("lifecycle") != "running" or agent.get("kind", "claude") != "claude" or agent.get("silent") or agent.get("dialog"):
             continue
         if herdr_status(state, agent.get("pane")) in QUIET or holds.held(state, agent):
             continue
