@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from coordinator import messages
 from coordinator.bus import Bus
-from coordinator.messages import (Body, IssueAskBody, IssueAssignBody, IssueCloseBody, IssueCommentBody, IssueHandOverBody, IssueKeepBody, IssueOpenBody,
+from coordinator.messages import (AdoptBody, Body, IssueAskBody, IssueAssignBody, IssueCloseBody, IssueCommentBody, IssueHandOverBody, IssueKeepBody, IssueOpenBody,
                                   IssueReleaseBody, IssuesBody, IssueTakeBody, ReadBody, ResumeBody, SendBody, StartBody, StatusBody, StopBody)
 from coordinator.model import BUS, SEAN, Issue, now
 from coordinator.system.catalog import Catalogs
@@ -21,7 +21,7 @@ class Messaging:
     def __init__(self, bus: Bus, launcher: Launcher, lanes: Lanes, issues: Issues, catalogs: Catalogs, waker: Waker):
         self.bus, self.launcher, self.lanes, self.issues, self.catalogs, self.waker = bus, launcher, lanes, issues, catalogs, waker
         self.handlers: dict[type[Body], Callable[[str, Body], dict]] = {
-            SendBody: self._message, StartBody: self._start, StopBody: self._stop, ResumeBody: self._resume, StatusBody: self._status,
+            AdoptBody: self._adopt, SendBody: self._message, StartBody: self._start, StopBody: self._stop, ResumeBody: self._resume, StatusBody: self._status,
             ReadBody: self._read, IssueOpenBody: self._issue_open, IssueTakeBody: self._issue_take, IssueAssignBody: self._issue_assign, IssueAskBody: self._issue_ask,
             IssueHandOverBody: self._issue_hand_over, IssueKeepBody: self._issue_keep, IssueReleaseBody: self._issue_release,
             IssueCommentBody: self._issue_comment, IssueCloseBody: self._issue_close, IssuesBody: self._issues}
@@ -54,6 +54,11 @@ class Messaging:
         session = self.launcher.start(body.type, body.key, body.task, parent=sender, repo=body.repo)
         self.bus.record(sender, BUS, "start", body.model_dump(exclude_none=True), started=session.address)
         return {"started": session.address, "session": session.id}
+
+    def _adopt(self, sender: str, body: AdoptBody) -> dict:
+        session = self.launcher.adopt(body.type, body.key, body.task, parent=sender, repo=body.repo)
+        self.bus.record(sender, BUS, "adopt", body.model_dump())
+        return {"adopted": session.address}
 
     def _stop(self, sender: str, body: StopBody) -> dict:
         self.launcher.stop(body.to)

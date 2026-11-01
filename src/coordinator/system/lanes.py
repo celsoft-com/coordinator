@@ -13,6 +13,8 @@ from coordinator.system.errors import Refused
 from coordinator.system.launcher import Launcher
 
 LOG = log.get("lanes")
+ADOPTED = ("You were given this lane: its worktree and branch already existed before the bus knew it, and no agent has worked it on "
+           "the bus. Work out where things stand from the branch, its commits, and the worktree, then carry on.")
 RESTARTED = ("You were restarted in your lane: the agent before you in this worktree ended and its conversation could not be "
              "resumed. Work out where things stand from the branch, its commits, and the worktree, then carry on.")
 
@@ -69,7 +71,9 @@ class Lanes:
         return bool(pane)
 
     def resume(self, last: Session) -> bool:
-        """Its own conversation, resumed in its worktree: an empty pane there, else a new tab."""
+        """Its own conversation, resumed in its worktree: an empty pane there, else a new tab. An adopted lane has none."""
+        if last.adopted:
+            return False
         launch, token = self.launcher.prepare(self.launcher.type_of(last), last, resume=True)
         self.bus.update_session(last.id, token=token, ended=None, state=SessionState.STARTING, status=None)
         return self._started(last, launch.command, last.id)
@@ -82,9 +86,11 @@ class Lanes:
             self.launcher.catalogs.repos.clone(development, last.repo)
         if self.bus.session(last.id).is_live:
             self.bus.update_session(last.id, ended=now(), state=SessionState.GONE)
+        if last.adopted:
+            self.bus.forget({last.id}, None)
         session = last.model_copy(update={"id": str(uuid.uuid4()), "ended": None, "state": SessionState.STARTING, "status": None,
-                                          "pane": None, "started": now()})
-        launch, token = self.launcher.prepare(self.launcher.type_of(session), session, resume=False, note=RESTARTED)
+                                          "pane": None, "started": now(), "adopted": False})
+        launch, token = self.launcher.prepare(self.launcher.type_of(session), session, resume=False, note=ADOPTED if last.adopted else RESTARTED)
         self.bus.add_session(session.model_copy(update={"token": token}))
         return self._started(session, launch.command, session.id)
 

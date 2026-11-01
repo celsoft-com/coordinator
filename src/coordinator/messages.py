@@ -48,6 +48,13 @@ class ResumeBody(Body):
     to: Annotated[Address, Field(description="the lane address to bring back up")]
 
 
+class AdoptBody(Body):
+    type: text("the Agent Type that works the lane once it is brought up")
+    key: Annotated[Key, Field(description="the lane: the branch the worktree has checked out")]
+    repo: text("the repo, as org/repo from the catalog's repos")
+    task: text("what the lane is for, given to its agent when it is brought up")
+
+
 def issue_field(description: str = "the issue, org/repo#slug"):
     return Annotated[IssueAddress, Field(description=description)]
 
@@ -141,6 +148,8 @@ TYPES = {t.name: t for t in (
                          "its id; it reports back to you by message. A key may repeat, but not twice in one repo.", StartBody),
     MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", StopBody),
     MessageType("resume", "Bring a lane whose agent ended back up, in its own worktree, resuming its conversation where it can.", ResumeBody),
+    MessageType("adopt", "Make a worktree that already exists at its lane's place a lane the bus knows, with no agent running; "
+                         "a message to it later brings it up with a fresh agent there.", AdoptBody),
     MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
     MessageType("issue_open", "Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it "
                               "to a lane of that repo at once: your own, as a note of work to come back to, or one you work with.", IssueOpenBody),

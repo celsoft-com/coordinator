@@ -106,6 +106,7 @@ class Session(BaseModel):
     status_at: str | None = None
     started: str = Field(default_factory=now)
     ended: str | None = None
+    adopted: bool = False
 
     @property
     def is_wired(self) -> bool:

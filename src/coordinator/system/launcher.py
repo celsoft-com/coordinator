@@ -2,6 +2,7 @@
 its Agent Type defines it."""
 
 import secrets
+import subprocess
 import threading
 import uuid
 from pathlib import Path
@@ -43,6 +44,19 @@ class Launcher:
             except HerdrError as e:
                 self.failed(session, e)
         return self.bus.session(session.id)
+
+    def adopt(self, type_name: str, lane: str, task: str, parent: str, repo: str) -> Session:
+        """Record a worktree already at its lane's place, on its lane's branch, as a lane with no agent running."""
+        kind, lane, repo = self._type(type_name), self._lane(lane), self._repo(repo)
+        lane_address = address(repo, lane)
+        if self.bus.lane(lane_address):
+            raise Refused(f"the bus already knows {lane_address}")
+        path = self.worktree(repo, lane)
+        branch = subprocess.run(["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+        if branch.returncode or branch.stdout.strip() != lane:
+            raise Refused(f"no worktree of {repo} on branch {lane} at {path}")
+        return self.bus.add_session(Session(id=str(uuid.uuid4()), key=lane, kind=SessionKind.AGENT, type=kind.name, parent=parent, task=task,
+                                            repo=repo, cwd=str(path), state=SessionState.STOPPED, ended=now(), adopted=True))
 
     def stop(self, lane_address: str) -> None:
         target = self.bus.live_at(lane_address)

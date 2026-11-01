@@ -88,3 +88,26 @@ def test_resume_brings_a_lane_back_up_and_is_refused_while_it_runs(system, herdr
         time.sleep(0.05)
     with pytest.raises(Refused, match="already has an agent running"):
         system.messaging.send(SEAN, "resume", {"to": ended.address})
+
+
+def test_an_existing_worktree_is_adopted_as_a_lane_and_comes_up_fresh_when_messaged(system, herdr, tmp_path):
+    import subprocess
+    checkout = system.launcher.checkout(API)
+    path = system.launcher.worktree(API, "old/work")
+    subprocess.run(["git", "-C", str(checkout), "worktree", "add", "-q", "-b", "old/work", str(path)], check=True)
+    out = system.messaging.send(SEAN, "adopt", {"type": "free", "key": "old/work", "repo": API, "task": "finish the old work"})
+    assert out == {"adopted": "acme/api@old/work"}
+    rec = system.bus.lane("acme/api@old/work")
+    assert rec.adopted and not rec.is_live and rec.cwd == str(path)
+    with pytest.raises(Refused, match="already knows"):
+        system.messaging.send(SEAN, "adopt", {"type": "free", "key": "old/work", "repo": API, "task": "x"})
+    system.launcher.launches = True
+    system.lanes.bring_up("acme/api@old/work", wait=True)
+    s = system.bus.live_at("acme/api@old/work")
+    assert len(herdr.relaunched) == 1 and "--resume" not in typed(herdr.relaunched[0][2])
+    assert "You were given this lane" in typed(herdr.relaunched[0][2])[-1] and system.bus.find(id=rec.id) is None and not s.adopted
+
+
+def test_adopting_needs_the_worktree_at_its_lane_place(system):
+    with pytest.raises(Refused, match="no worktree of acme/api on branch nowhere"):
+        system.messaging.send(SEAN, "adopt", {"type": "free", "key": "nowhere", "repo": API, "task": "x"})
