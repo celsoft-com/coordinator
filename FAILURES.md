@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the Overwatcher could not see a land's result through MCP
+
+- **What broke:** twice on 2026-11-01 (07:13 and 07:17) the Overwatcher's `mcp__bus__land` for bus-repair-pipe returned `The operation timed out.` after 60.1 seconds, while the land ran on and succeeded.
+- **Impact:** the Overwatcher could not see whether the land passed and had to read the Journal by CLI, against "agents should always use MCP and nothing else"; a second land could have been started on a branch already landing.
+- **Root cause:** Claude Code cuts an HTTP MCP tool call off at 60 seconds by default (a per-server `timeout` in `.mcp.json` overrides `MCP_TOOL_TIMEOUT`; a host-set request budget is capped at 5 minutes), and every bus tool answered only once its work was done, while a land with its test run takes minutes. Nothing recorded that a land was in flight.
+- **Fix:** `runs.py`: every tool the web server runs outside the bus lock answers within 40 seconds; `land` answers at once with a run id `r<N>`, and any other call still running at 40 seconds does too. Its result comes to the caller as a `run` message and to the Effort's Journal (`land-started`, `land-done`, `land-refused`); the same land while one runs is refused naming it; a run cut off by a server restart is told as `lost`. Commit `7314aa1`.
+- **Lasting change:** `tests/test_runs.py` drives the real bus server over HTTP; CLAUDE.md (Long tool calls), the overwatch skill (Land), and roles/maintainer.md (Land) say land answers with a run id and where its result comes. A new long tool needs nothing: it runs through `runs.call` because it is in `busserver.LOCAL`.
+
 ## 2026-11-01: a planned web restart read as an outage, and two starts could race
 
 - **What broke:** twice on 2026-11-01 (Overwatcher message 474) a planned web server restart during a bring-up made the Overwatcher's Stop hook and Watchers report the server down and ask for `web start`, while the restart was already starting it again.
