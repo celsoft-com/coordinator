@@ -956,6 +956,18 @@ def cmd_wake(args):
     out(wake.step())
 
 
+def cmd_shutdown(args):
+    # The whole system down: every agent marked to come back, its Session ended cleanly, the web server last.
+    from coordinator import restart
+    out(restart.shutdown())
+
+
+def cmd_start(args):
+    # The whole system up: the web server (the bus), then every agent marked at shutdown or left running by a reboot.
+    from coordinator import restart
+    out(restart.start(args.port))
+
+
 def cmd_where(args):
     # Who runs where, by the bus: every agent it launched, with its role, Effort, lead, pane, checkout, and Session.
     out(bus.call("where"))
@@ -1198,6 +1210,9 @@ def main():
     s = add("ack", cmd_ack, "acknowledge a wake-up from the bus (reading the inbox acknowledges it too)")
     s.add_argument("wake", nargs="?")
     add("wake", cmd_wake, "one pass of the bus's waker: wake agents with unread messages, raise missed wake-ups")
+    add("shutdown", cmd_shutdown, "shut the whole system down: mark every running agent to come back, end its Session, stop the web server")
+    s = add("start", cmd_start, "start the whole system: the web server and bus, then every agent back at work, resuming its Session")
+    s.add_argument("--port", type=int, default=web.PORT)
     add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
     add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")

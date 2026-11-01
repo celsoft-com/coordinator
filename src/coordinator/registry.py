@@ -97,6 +97,16 @@ def _update(state, caller, id, **where):
     return public(agent)
 
 
+@op("agent.mark")
+def _mark(state, caller, id, restore):
+    """Whether a full restart brings this agent back (set at shutdown, cleared once it is back)."""
+    agent = state.get("agents", {}).get(id)
+    if not agent:
+        raise Refused(f"no agent {id} on the bus")
+    agent["restore"] = bool(restore)
+    return {"id": id, "restore": agent["restore"]}
+
+
 @op("agent.get", writes=False)
 def _get(state, caller, id):
     agent = state.get("agents", {}).get(id)
