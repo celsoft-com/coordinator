@@ -10,6 +10,9 @@ A server that starts finds every unfinished Landing (`restarted`): one whose pro
 again once that process is gone; one past fast-forwarded is finished from its phase through the committer, since main already
 moved; one before it ended with main untouched and is refused as `system`, so its worker keeps its ready mark and approval.
 
+A Landing no process ever took (no pid, no phase) past ORPHAN_SECONDS is settled the same way by the worker's next landing.open,
+so a land CLI that died before the committer's call never blocks that worker until a restart.
+
 The `land` tool's run reads its step from here (`doing`) and its result is the Landing's, never a second record of progress.
 """
 import os
@@ -30,6 +33,9 @@ KEPT = 50
 POLL_SECONDS = 2.0
 # The roles whose worker closes once its work lands.
 RETIRED_ROLES = ("maintenance", "harness")
+# How long a new Landing may wait for the committer's process to take it (landing.start) before landing.open counts it orphaned:
+# its CLI died between landing.open and the committer call, so nothing will ever run it.
+ORPHAN_SECONDS = 60
 
 
 def land(worker: str, effort, member: dict, head: str, commits: list[dict]) -> dict:
@@ -295,6 +301,11 @@ def _open(state, caller, worker, effort, key, member, head, commits):
     _system_only(caller)
     landings = state.setdefault("landings", [])
     if same := next((r for r in landings if r["worker"] == worker and not r.get("ended")), None):
+        if _orphaned(same):
+            _end(state, caller, same["id"], kind="system",
+                 refused=f"no process took it within {ORPHAN_SECONDS} seconds of opening (its land CLI died before the committer's "
+                         "call), so main is untouched; landed again as the next Landing")
+            return _open(state, caller, worker, effort, key, member, head, commits)
         raise Refused(f"{worker} is already landing as {same['id']} ({describe(same)})")
     n = state["landing_ids"] = state.get("landing_ids", 0) + 1
     record = {"id": f"l{n}", "worker": worker, "effort": effort, "key": key, "member": member, "head": head, "commits": commits,
@@ -303,6 +314,14 @@ def _open(state, caller, worker, effort, key, member, head, commits):
     while len(landings) > KEPT and landings[0].get("ended"):
         landings.pop(0)
     return record
+
+
+def _orphaned(record: dict) -> bool:
+    """A Landing no committer's process ever took, opened over ORPHAN_SECONDS ago."""
+    from datetime import datetime, timezone
+    if record.get("pid") or record.get("phase"):
+        return False
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(record["at"])).total_seconds() > ORPHAN_SECONDS
 
 
 @op("landing.start")

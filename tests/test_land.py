@@ -206,6 +206,33 @@ def test_a_landing_whose_process_still_runs_at_server_start_is_left_to_it(live, 
     assert bus.call("landing.get", id=record["id"])["kind"] == "system"
 
 
+def test_a_landing_whose_cli_died_before_the_committer_took_it_never_blocks_the_next_land(live, capsys, monkeypatch):
+    from coordinator import bus
+    real = committer.change
+
+    def killed(kind, **args):
+        raise Crash()
+
+    monkeypatch.setattr(committer, "change", killed)
+    with pytest.raises(Crash):
+        land(live, capsys)
+    orphan = bus.call("landing.list", worker="demo-p1")[-1]
+    assert not orphan.get("ended") and orphan["pid"] is None
+    # Within the grace the committer may still take it, so a second land is refused.
+    with pytest.raises(SystemExit):
+        land(live, capsys)
+    assert not bus.call("landing.get", id=orphan["id"]).get("ended")
+    monkeypatch.setattr(committer, "change", real)
+    monkeypatch.setattr(landings, "ORPHAN_SECONDS", 0)
+    result = land(live, capsys)
+    assert result["landing"] != orphan["id"] and git(live["main"], "log", "-1", "--format=%s") == "docs: a rule"
+    settled = bus.call("landing.get", id=orphan["id"])
+    assert settled["kind"] == "system" and "main is untouched" in settled["refused"]
+    # A late committer finds it ended and runs nothing.
+    with pytest.raises(bus.Refused, match="already ended"):
+        bus.call("landing.start", id=orphan["id"], pid=1)
+
+
 def test_a_worker_is_never_landed_twice_at_once(live):
     from coordinator import bus
     args = dict(worker="demo-p1", effort="maintenance:demo", key=live["work"].key, member={}, head="h", commits=[])
