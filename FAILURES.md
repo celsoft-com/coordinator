@@ -21,8 +21,8 @@ Entry shape:
 - **What broke:** the Outbox (`tmp/outbox.json`) was typed only by Coordinator Watchers (`watch.roster_step` calling `agents.flush_all`), so a Plan Handoff's `/exit`, `coord stop`'s `/exit` behind a Dialog, and `/model` switches sat undelivered whenever no `coord watch` ran; found by architect-meetings-p6 while adding `/remote-control architect`.
 - **Impact:** two `/exit`s from 15:33 and 19:05 UTC on 2026-10-31 were never typed; their Planner or Coordinator stayed up past its asked-for exit until something else ended it, and the entries would have been typed into whatever Session later held those panes.
 - **Root cause:** the Outbox predates the bus and the server jobs, and its only flusher was a Coordinator's Watcher loop, so its delivery depended on an unrelated process running; entries named only a pane, not the Session they were for.
-- **Fix:** the Outbox is bus state with one typist, the `outbox` server job: in order, at the prompt with no Dialog, `/exit` after the turn ends, taken off the bus before typing, each entry bound to the Session in its pane and dropped once it leaves; the stale file moves to `tmp/bus/legacy/` on Landing. Commit `40707d6`.
-- **Lasting change:** `40707d6` (fix: the Outbox is bus state typed by one server job, never left waiting on a Watcher), with `tests/test_outbox.py`; CLAUDE.md (Outbox) and GLOSSARY.md (Outbox) state that the job is the one typist and Watchers never flush it.
+- **Fix:** the Outbox is bus state with one typist, the `outbox` server job: in order, at the prompt with no Dialog, `/exit` after the turn ends, taken off the bus before typing, each entry bound to the Session in its pane and dropped once it leaves; the stale file moves to `tmp/bus/legacy/` on Landing. Commit `bd04a7f`.
+- **Lasting change:** `bd04a7f` (fix: the Outbox is bus state typed by one server job, never left waiting on a Watcher), with `tests/test_outbox.py`; CLAUDE.md (Outbox) and GLOSSARY.md (Outbox) state that the job is the one typist and Watchers never flush it.
 
 ## 2026-11-01: an exit met Claude's exit Dialog over running Monitors and waited on it
 
