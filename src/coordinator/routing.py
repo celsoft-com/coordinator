@@ -135,8 +135,11 @@ def _talks_to(state, caller, id=None):
 
 
 @op("send")
-def _send(state, caller, to, text, kind="message", ref=None):
-    """One agent's message to another it is related to; the system's own processes may reach anyone."""
+def _send(state, caller, to, text, kind="message", ref=None, sean=False):
+    """One agent's message to another it is related to; the system's own processes may reach anyone, and the web
+    server sends Sean's own answers marked as his."""
+    if sean and caller:
+        raise Refused("only the Web Page sends as Sean")
     sender = (caller or {}).get("id")
     agents = state.get("agents", {})
     if to == "lead" and sender:
@@ -145,7 +148,7 @@ def _send(state, caller, to, text, kind="message", ref=None):
         raise Refused(f"no agent {to} on the bus")
     if sender and to not in related(state, sender):
         raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
-    return deliver(state, to, {"from": sender or "system", "type": kind, "text": text, **({"ref": ref} if ref else {})})
+    return deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
 
 
 @op("publish")
@@ -179,6 +182,15 @@ def _inbox(state, caller, all=False, id=None):
     from coordinator import wake
     wake.acknowledge(state, who)
     return shown
+
+
+@op("receipts", writes=False)
+def _receipts(state, caller, id):
+    """Every message to and from one agent with when it was sent and read, its Wake-Up, and its open Failures."""
+    to_it = state.get("inbox", {}).get(id, [])
+    from_it = [m for box in state.get("inbox", {}).values() for m in box if m.get("from") == id]
+    return {"agent": id, "to": to_it[-50:], "from": sorted(from_it, key=lambda m: m["id"])[-50:], "wake": state.get("wakes", {}).get(id),
+            "failures": [f for f in state.get("failures", {}).values() if f["agent"] == id and f["open"]]}
 
 
 @op("open")

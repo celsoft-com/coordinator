@@ -13,9 +13,9 @@ import time
 from html import escape
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, bus, busserver, decisions, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, bus, busserver, decisions, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import HARNESS_TOKEN, ROOT, Effort, headline
 from coordinator.watch import fmt
@@ -145,12 +145,10 @@ def current_work(member: dict) -> str | None:
 
 
 def overview() -> list[dict]:
-    try:
-        snap = herdr.snapshot()
-    except herdr.HerdrError:
-        snap = {"agents": [], "workspaces": [], "tabs": []}
-    live = {a["pane_id"]: a for a in snap["agents"]}
-    spaces = herdr.space_names(snap)
+    # Everything here is bus state: Herdr's view of the panes comes from the bus's mirror of it (mirror.py).
+    seen = mirror.view()
+    live = {a["pane_id"]: a for a in seen["agents"]}
+    spaces = seen["spaces"]
     latest = throttle.latest() or {}
     sample = {a["pane"]: a for a in latest.get("agents", []) if a.get("pane")}
     found = []
@@ -187,13 +185,9 @@ def overview() -> list[dict]:
 
 
 def health() -> dict:
-    try:
-        snap = herdr.snapshot()
-        pane = system.overwatch_pane(snap)
-        status = next((a["agent_status"] for a in snap["agents"] if a["pane_id"] == pane), None)
-    except herdr.HerdrError:
-        snap, status = {"agents": []}, None
-    live = {a["pane_id"] for a in snap["agents"]}
+    seen = mirror.view()
+    status = next((a["agent_status"] for a in seen["agents"] if a["pane_id"] == seen.get("overwatch_pane")), None)
+    live = {a["pane_id"] for a in seen["agents"]}
     expected = ["overwatch", "web-follow", *(f"watch-{slug}" for slug in Effort.all() if Effort(slug).settings.get("coordinator_pane") in live)]
     m = (throttle.latest() or {}).get("machine")
     return {
@@ -505,7 +499,8 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     asks = "".join(_decision(e.get("form", e["slug"]), pid, item, csrf, lead=lead_name(e)) for pid, item in open_items)
     agents = "".join(
         f'<div class="agent"><div class="top"><span class="nm">{escape(a["name"])}</span>{chip(a["status"], a.get("reported"))}</div><div>{escape(a["doing"][:240]) or "<span class=dim>No status yet</span>"}</div>'
-        f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div></div>'
+        f'<div class="facts">{escape(" · ".join(filter(None, [a.get("space"), a.get("model"), a.get("memory"), a.get("age") and a["age"] + " old"])))}</div>'
+        f'<div class="dim"><a href="/receipts/{quote(a["name"])}">Message receipts</a></div></div>'
         for a in e["agents"]
     )
     acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · {lead_name(e)} acting</div>' for pid, text in decisions.answered(e["pending"]).items())
@@ -660,6 +655,26 @@ def _quality_section() -> str:
     return f'<h1>Quality</h1><div class="card">{rows}</div>' if rows else ""
 
 
+def receipts_page(agent: str) -> str:
+    """Shown only when Sean asks: every message to and from one agent, with when each was sent and read."""
+    found = bus.call("receipts", id=agent)
+
+    def rows(items: list[dict], other: str) -> str:
+        return "".join(
+            f'<div class="row"><span class="dim">{escape(activity.stamp(m["at"]))}</span> {escape(m.get(other, ""))} · {escape(m.get("type", ""))}: '
+            f'{escape(m["text"][:300])}<div class="facts">{"read " + escape(activity.stamp(m["read"])) if m.get("read") else "not read yet"}</div></div>'
+            for m in reversed(items)) or '<div class="dim">None.</div>'
+    wake = found.get("wake") or {}
+    woke = " · ".join(filter(None, [wake.get("id"), wake.get("typed") and f"typed {activity.stamp(wake['typed'])}",
+                                    wake.get("acked") and f"acknowledged {activity.stamp(wake['acked'])}", wake.get("missed") and f"missed {activity.stamp(wake['missed'])}"]))
+    failures = "".join(f'<div class="row">{escape(f["id"])}: {escape(f["text"])}</div>' for f in found["failures"])
+    body = (f'<p><a href="/">Back</a></p><h1>Messages: {escape(agent)}</h1>'
+            f'<div class="card"><h2>Last Wake-Up</h2><div>{escape(woke) or "None yet."}</div>{failures}</div>'
+            f'<div class="card"><h2>To {escape(agent)}</h2>{rows(found["to"], "from")}</div>'
+            f'<div class="card"><h2>From {escape(agent)}</h2>{rows(found["from"], "to")}</div>')
+    return page(f"Messages: {agent}", body)
+
+
 def quality_page(slug: str, key: str, review: dict, has_html: bool) -> str:
     baseline = review.get("baseline_tests") or {}
     head = " · ".join(filter(None, [review.get("commit") and f"commit {review['commit']}", baseline.get("result") and f"tests: {baseline['result']}"]))
@@ -721,6 +736,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/state":
             return self._send(200, json.dumps(state(overview(), csrf_token(token))), ctype="application/json")
         parts = path.strip("/").split("/")
+        if parts[0] == "receipts" and len(parts) == 2:
+            return self._send(200, receipts_page(unquote(parts[1])))
         if parts[0] == "quality" and len(parts) in (3, 4) and (found := quality.report(parts[1], parts[2])):
             review, html = found
             if len(parts) == 3:

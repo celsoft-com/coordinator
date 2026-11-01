@@ -181,6 +181,7 @@ def append(entry: dict) -> None:
         f.write(json.dumps(entry, separators=(",", ":")) + "\n")
         f.flush()
         os.fsync(f.fileno())
+    share(entry)
 
 
 def prune(today: str) -> None:
@@ -209,7 +210,7 @@ def record(interval: float = INTERVAL_SECONDS) -> None:
         prune(entry["at"])
         try:
             limits.enforce(entry)
-        except (OSError, ValueError, KeyError, herdr.HerdrError) as e:
+        except (OSError, ValueError, KeyError, herdr.HerdrError, bus.Refused) as e:
             append({"at": now(), "error": f"limits: {e}"})
         time.sleep(interval)
 
@@ -271,23 +272,22 @@ def samples(day: str) -> list[dict]:
     return found
 
 
+def share(entry: dict) -> None:
+    # History stays in its day files; the newest full sample is bus state, which the Web Page reads with the rest.
+    if "machine" not in entry:
+        return
+    try:
+        bus.write(["throttle", "latest"], entry)
+    except (Exception, bus.Refused):
+        pass
+
+
 def latest(max_age_s: int = 120) -> dict | None:
-    # The newest sample, read from the end of today's file so the Web Page never parses a whole day.
-    path = day_file(now())
-    if not path.exists():
+    entry = bus.read(["throttle", "latest"])
+    if not entry:
         return None
-    with path.open("rb") as f:
-        f.seek(0, 2)
-        f.seek(max(0, f.tell() - 65536))
-        tail = f.read().decode(errors="replace").splitlines()
-    for line in reversed(tail):
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if "machine" in entry:
-            age = (datetime.now(timezone.utc) - datetime.fromisoformat(entry["at"])).total_seconds()
-            return entry if age <= max_age_s else None
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(entry["at"])).total_seconds()
+    return entry if age <= max_age_s else None
     return None
 
 

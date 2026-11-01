@@ -6,9 +6,9 @@ message to an agent is put in its Inbox, where the bus checks the sender talks t
 from coordinator import agents, bus, herdr
 
 
-def send(to: str, text: str) -> dict:
-    """A message from whoever runs this (its token says who) to an agent it talks to."""
-    sent = bus.call("send", to=to, text=text)
+def send(to: str, text: str, sean: bool = False) -> dict:
+    """A message from whoever runs this (its token says who) to an agent it talks to; the web server marks Sean's own."""
+    sent = bus.call("send", to=to, text=text, **({"sean": True} if sean else {}))
     return {"sent": sent["id"], "to": sent["to"]}
 
 

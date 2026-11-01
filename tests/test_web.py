@@ -28,7 +28,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
     monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "workspaces": [], "tabs": []})
     delivered = []
-    monkeypatch.setattr(system, "to_coordinator", lambda slug, text: delivered.append((slug, text)) or {"told": text})
+    monkeypatch.setattr(system, "to_coordinator", lambda slug, text, sean=False: delivered.append((slug, text)) or {"told": text})
     monkeypatch.setattr(agents, "current_dialog", lambda pane: None)
     server = web.make_server(0, "mac.example.ts.net")
     threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -79,14 +79,14 @@ def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | No
     if pane := next((by_session[s] for s in sessions if s in by_session), None):
         return pane
     tabs = {t["tab_id"] for t in snap["tabs"] if t.get("label", "").split(" · ")[0] == "overwatch"}
-    return next((a["pane_id"] for a in snap["agents"] if a["tab_id"] in tabs), None)
+    return next((a["pane_id"] for a in snap["agents"] if a.get("tab_id") in tabs), None)
 
 
 # Sean reads the coordinator's chat in the app, so anything typed into it that is not for him says so first.
 FROM_OVERWATCH = "OW>COORD: "
 
 
-def to_coordinator(slug: str, text: str) -> dict | str:
+def to_coordinator(slug: str, text: str, sean: bool = False) -> dict | str:
     settings = Effort(slug).settings
     pane = settings.get("coordinator_pane")
     if not pane:
@@ -94,7 +94,7 @@ def to_coordinator(slug: str, text: str) -> dict | str:
     if settings.get("stopped"):
         return f"stopped on request; not delivered until `coord launch {slug}`"
     try:
-        return messages.send(agent_name("coord", slug), text)
+        return messages.send(agent_name("coord", slug), text, sean)
     except SystemExit as e:
         return f"not delivered: {e}"
 
@@ -111,7 +111,7 @@ def answer_decision(slug: str, pid: str, text: str) -> dict | str:
             return agents.choose(pane, text)
     except (agents.AgentError, herdr.HerdrError) as e:
         return f"not delivered: {e}"
-    return to_coordinator(slug, f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
+    return to_coordinator(slug, sean=True, text=f"WEB>COORD: {pid}: {text}\nAct on it and `resolve {pid}`, or reply on the page with `note {pid} <message>`.")
 
 
 def answer_harness(pid: str, text: str) -> dict | str:
@@ -122,7 +122,7 @@ def answer_harness(pid: str, text: str) -> dict | str:
     try:
         # The agent works in a worktree, so the commands it is given run from the main checkout, where the Harness page lives.
         c = harness.coord()
-        return messages.send(running[0]["name"], f"WEB>HARNESS: {pid}: {text}\nAct on it and `{c} --harness resolve {pid}`, or reply on the page with `{c} --harness note {pid} <message>`.")
+        return messages.send(running[0]["name"], sean=True, text=f"WEB>HARNESS: {pid}: {text}\nAct on it and `{c} --harness resolve {pid}`, or reply on the page with `{c} --harness note {pid} <message>`.")
     except SystemExit as e:
         return f"not delivered: {e}"
 

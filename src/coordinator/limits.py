@@ -7,7 +7,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coordinator import agents, herdr, launch, system
+from coordinator import agents, bus, herdr, launch, system
 from coordinator.effort import ROOT, Effort, now
 
 LIMITS = ROOT / "throttle.toml"
@@ -232,20 +232,17 @@ def tell_overwatcher(text: str) -> None:
 
 
 def current() -> dict:
-    # The level the last sample found; a stale one (the Throttle stopped) refuses nothing.
-    path = STATE / "level.json"
-    if not path.exists():
+    # The level the last sample found, kept on the bus; a stale one (the Throttle stopped) refuses nothing.
+    data = bus.read(["throttle", "level"])
+    if not data:
         return {"level": "ok", "why": []}
-    data = json.loads(path.read_text())
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(data["at"])).total_seconds()
     return data if age <= 120 else {"level": "ok", "why": [], "stale": True}
 
 
 def track(entry: dict, name: str, why: list[str], victims: list[dict], dry_run: bool) -> None:
-    STATE.mkdir(parents=True, exist_ok=True)
-    path = STATE / "level.json"
-    prev = json.loads(path.read_text()).get("level", "ok") if path.exists() else "ok"
-    path.write_text(json.dumps({"level": name, "why": why, "at": now()}) + "\n")
+    prev = (bus.read(["throttle", "level"]) or {}).get("level", "ok")
+    bus.write(["throttle", "level"], {"level": name, "why": why, "at": now()})
     if name == prev:
         return
     if name == "soft":

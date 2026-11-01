@@ -111,7 +111,7 @@ def test_routing_a_system_piece_opens_its_maintenance_effort(dirs, tmp_path, mon
     plans.handoff("throttle")
     sent = []
     monkeypatch.setattr(cli, "revive", lambda effort, name: None)
-    monkeypatch.setattr(messages, "send", lambda to, text: sent.append(text) or {"sent": 1, "to": to})
+    monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append(text) or {"sent": 1, "to": to})
     cli.cmd_plan(argparse.Namespace(action="route", slug="throttle", piece="p1", to="maintainer"))
     assert "Effort.maintenance" not in sent[0] and "--maintenance throttle report set" in sent[0]
     assert Effort.maintenance_all() == ["throttle"] and Effort.maintenance("throttle").journal(1)[0]["event"] == "routed"
@@ -124,7 +124,7 @@ def test_efforts_and_plans_link_both_ways_and_unrouted_plans_show_in_design(dirs
     monkeypatch.setattr(herdr, "space_names", lambda s: {})
     monkeypatch.setattr(system, "overwatch_pane", lambda s: None)
     monkeypatch.setattr(cli, "revive", lambda effort, name: None)
-    monkeypatch.setattr(messages, "send", lambda to, text: {"sent": 1, "to": to})
+    monkeypatch.setattr(messages, "send", lambda to, text, sean=False: {"sent": 1, "to": to})
     monkeypatch.setattr(system, "tell_coordinator", lambda slug, text: {"told": text})
     for slug, title in (("throttle", "Protect the Mac"), ("idea", "A new idea")):
         plans.create(slug, title)

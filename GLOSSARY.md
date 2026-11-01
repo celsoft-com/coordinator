@@ -265,7 +265,7 @@ _Avoid_: monitor, poller
 
 **Heartbeat**:
 The timestamp each Watcher writes so the Stop hook can tell it is still running.
-_Code_: `tmp/heartbeats/`; `heartbeat.py`
+_Code_: `heartbeats` in the bus; `heartbeat.py`
 
 **Hold**:
 A named reason one Effort is waiting, such as missing protection or a design Sean has open; it keeps the Effort from reading as stalled until cleared.

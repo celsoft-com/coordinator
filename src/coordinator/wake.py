@@ -113,9 +113,13 @@ def step(now: float | None = None) -> dict:
 
 
 def loop(interval: float = 3) -> None:
+    from coordinator import mirror
     while True:
-        try:
-            step()
-        except Exception:
-            pass
+        # Herdr's view is refreshed first, so the Web Page and the waker read the same moment.
+        for work in (mirror.refresh, step):
+            try:
+                work()
+            except (Exception, SystemExit):
+                # A refused bus op is a SystemExit; the waker keeps going whatever one pass hit.
+                pass
         time.sleep(interval)

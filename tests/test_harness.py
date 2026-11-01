@@ -61,7 +61,7 @@ def test_seans_answer_goes_straight_to_the_running_harness_agent(page, monkeypat
     work.enlist("harness-skills", pane_id="w5:p1", cwd="/wt", role="harness", session="s-h")
     work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[])
     sent = []
-    monkeypatch.setattr(messages, "send", lambda to, text: sent.append((to, text)) or {"sent": 1, "to": to})
+    monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append((to, text)) or {"sent": 1, "to": to})
     assert web.page_effort(HARNESS_TOKEN).dir == work.dir and web.page_effort("harness").dir == Effort("harness").dir
     assert web.answer(HARNESS_TOKEN, "q1", "Adopt") == "no Harness Agent running; it will see the answer on the Harness page when one starts"
     page["live"] = [live("w5:p1", "idle", "s-h", "/wt")]
@@ -201,7 +201,7 @@ def test_seans_answer_tells_the_agent_to_resolve_on_the_main_checkouts_page(page
     work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt it?", choices=["Adopt"], thread=[])
     page["live"] = [live("w5:p1", "idle", "s-h", "/wt")]
     sent = []
-    monkeypatch.setattr(messages, "send", lambda to, text: sent.append(text) or {"sent": 1, "to": to})
+    monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append(text) or {"sent": 1, "to": to})
     web.answer(HARNESS_TOKEN, "q1", "Adopt")
     assert f"`mise -C {ROOT} run coord -- --harness resolve q1`" in sent[0] and f"`mise -C {ROOT} run coord -- --harness note q1" in sent[0]
 

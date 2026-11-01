@@ -3,10 +3,8 @@ import time
 import urllib.error
 from pathlib import Path
 
-from coordinator import agents, llm
-from coordinator.effort import ROOT, Effort, now
-
-STATUS = ROOT / "tmp" / "status"
+from coordinator import agents, bus, llm
+from coordinator.effort import Effort, now
 # A working agent writes its transcript constantly, so a line is redone at most once a minute; an idle one never.
 DEBOUNCE_SECONDS = 60
 POLL_SECONDS = 30
@@ -43,13 +41,12 @@ def recent(path: Path, entries: int = 20, limit: int = 6000) -> str:
     return "\n".join(found[-entries:])[-limit:]
 
 
-def cache_path(session: str) -> Path:
-    return STATUS / f"{session}.json"
+def save(session: str, cache: dict) -> None:
+    bus.write(["status", session], cache)
 
 
 def line(session: str | None) -> str | None:
-    path = cache_path(session) if session else None
-    return json.loads(path.read_text()).get("line") if path and path.exists() else None
+    return view(session).get("line")
 
 
 def fallback(text: str) -> str | None:
@@ -63,8 +60,8 @@ STOPPED = ("idle", "done")
 
 
 def view(session: str | None) -> dict:
-    path = cache_path(session) if session else None
-    return json.loads(path.read_text()) if path and path.exists() else {}
+    # Each agent's status line is bus state, so the Web Page reads it with the rest.
+    return bus.read(["status", session], {}) if session else {}
 
 
 def refresh(cwd: str | None, session: str | None, at: float | None = None, herdr_status: str | None = None) -> bool:
@@ -81,7 +78,7 @@ def refresh(cwd: str | None, session: str | None, at: float | None = None, herdr
     stopping = stopped and not cache.get("stopped_at")
     if not stopped and cache.get("stopped_at"):
         cache = {**cache, "stopped_at": None}
-        cache_path(session).write_text(json.dumps(cache))
+        save(session, cache)
     if not stopping and (unchanged or at - cache.get("checked", 0) < DEBOUNCE_SECONDS):
         return False
     text = recent(path)
@@ -92,9 +89,8 @@ def refresh(cwd: str | None, session: str | None, at: float | None = None, herdr
         except (urllib.error.URLError, KeyError, IndexError, TimeoutError, OSError):
             new = None
     new = new or fallback(text) or cache.get("line")
-    STATUS.mkdir(parents=True, exist_ok=True)
     marker = {"stopped_at": now() if stopping else cache.get("stopped_at")} if stopped else {}
-    cache_path(session).write_text(json.dumps({"line": new, "mtime": stat.st_mtime, "size": stat.st_size, "checked": at, "at": now(), **marker}))
+    save(session, ({"line": new, "mtime": stat.st_mtime, "size": stat.st_size, "checked": at, "at": now(), **marker}))
     return True
 
 
@@ -125,6 +121,6 @@ def loop() -> None:
     while True:
         try:
             refresh_all()
-        except (OSError, ValueError):
+        except (OSError, ValueError, bus.Refused):
             pass
         time.sleep(POLL_SECONDS)

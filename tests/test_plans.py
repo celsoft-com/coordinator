@@ -61,7 +61,7 @@ def world(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(system, "overwatch_pane", lambda snap: "w0:p1")
     monkeypatch.setattr(agents, "send", lambda target, text, hold=0: state["sent"].append((target, text)) or {"told": text})
     # Messages go through the bus, whose routing has its own tests; here they are recorded by agent ID.
-    monkeypatch.setattr(messages, "send", lambda to, text: state["sent"].append((to, text)) or {"sent": 1, "to": to})
+    monkeypatch.setattr(messages, "send", lambda to, text, sean=False: state["sent"].append((to, text)) or {"sent": 1, "to": to})
     monkeypatch.setattr(messages, "brief", lambda agent, text: state["prompts"].append((agent, text)) or {"briefed": agent})
     monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
     return state

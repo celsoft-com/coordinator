@@ -10,8 +10,8 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "OVERWATCH", tmp_path / "overwatch")
     monkeypatch.setattr(effort_mod, "HARNESS", tmp_path / "harness")
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
-    monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "heartbeats")
-    monkeypatch.setattr(status, "STATUS", tmp_path / "status")
+    monkeypatch.setattr(heartbeat, "_last", {})
+    monkeypatch.setattr(heartbeat, "BEAT_EVERY", 0)
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
     # Tests run from inside Coordinator, Planner, and Herdr Sessions, whose env would otherwise pick the Effort, pane, or LLM key.
     for name in ("COORD_AGENT_ID", "COORD_AGENT_TOKEN", "COORD_EFFORT", "COORD_PLAN", "COORD_ROLE", "COORD_WORKTREE_ADD", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID",
@@ -31,6 +31,8 @@ def private_bus(tmp_path, monkeypatch):
     monkeypatch.setattr(bus, "_bus", bus.Local(tmp_path / "bus" / "state.json", seed=False))
     monkeypatch.setattr(bus, "SERVER", tmp_path / "bus" / "server.json")
     monkeypatch.setattr(bus, "DIR", tmp_path / "bus")
+    # A test's own subprocesses inherit this, so they too reach only the test's bus, never the live one.
+    monkeypatch.setenv("COORD_BUS_DIR", str(tmp_path / "bus"))
 
 
 def register(*specs):
@@ -46,3 +48,10 @@ def register(*specs):
 def inbox(agent_id):
     from coordinator import bus
     return [m["text"] for m in bus.get().call("inbox", auth=(None, None), id=agent_id, all=True)]
+
+
+@pytest.fixture(autouse=True)
+def fresh_mirror(monkeypatch):
+    # Tests change Herdr's fake state between reads, so the bus's mirror of it is always taken fresh.
+    from coordinator import mirror
+    monkeypatch.setattr(mirror, "MAX_AGE", -1)

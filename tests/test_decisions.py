@@ -87,7 +87,7 @@ def test_web_answer_answers_the_coordinators_matching_dialog(conv, monkeypatch):
     chosen, typed = [], []
     monkeypatch.setattr(agents, "current_dialog", lambda pane: dialog)
     monkeypatch.setattr(agents, "choose", lambda pane, text: chosen.append((pane, text)) or {"chose": text, "after": {"status": "working"}})
-    monkeypatch.setattr(system, "to_coordinator", lambda slug, text: typed.append(text) or {"told": text})
+    monkeypatch.setattr(system, "to_coordinator", lambda slug, text, sean=False: typed.append(text) or {"told": text})
     result = system.answer_decision("conv", "q1", "Push and open PR")
     assert chosen == [("w2:p1", "Push and open PR")] and typed == [] and system.received(result) == "yes"
 

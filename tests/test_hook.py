@@ -18,7 +18,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
     monkeypatch.setattr(hook, "HOOKS", tmp_path / "tmp" / "hooks")
-    monkeypatch.setattr(heartbeat, "HEARTBEATS", tmp_path / "tmp" / "heartbeats")
     monkeypatch.setattr(hook, "PAUSED", tmp_path / "tmp" / "paused")
     monkeypatch.setattr(hook.web, "running", lambda: None)
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
