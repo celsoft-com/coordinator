@@ -1,4 +1,4 @@
-"""What the Web Page shows, computed from the bus alone: open Sessions grouped by their keys, every Message, and the settings."""
+"""What the Web Page shows, computed from the bus alone: every Session the bus still knows, one per lane, grouped by their keys, every Message, and the settings."""
 
 from pydantic import BaseModel, Field
 
@@ -22,7 +22,7 @@ class KeyNode(BaseModel):
 
 
 def key_tree(sessions: list[Session]) -> list[dict]:
-    """Open Sessions by key, each slash a level; Sessions sharing a key sit together under it, one per repo."""
+    """Sessions by key, each slash a level; Sessions sharing a key sit together under it, one per repo."""
     root = KeyNode(name="", path="")
     for s in sorted(sessions, key=lambda s: (s.key.lower(), s.repo or "", s.started)):
         node = root
@@ -56,10 +56,22 @@ def issue_view(i: Issue) -> dict:
     return {**i.model_dump(mode="json"), "address": i.address}
 
 
+def shown(sessions: dict[str, Session]) -> list[Session]:
+    """Every Session the bus still knows until it is forgotten: a lane's live agent, else its latest, and each of Sean's own without a lane."""
+    lanes: dict[str, Session] = {}
+    loose = []
+    for s in sessions.values():
+        if not s.address:
+            loose.append(s)
+        elif s.address not in lanes or (s.is_live, s.started) > (lanes[s.address].is_live, lanes[s.address].started):
+            lanes[s.address] = s
+    return [*lanes.values(), *loose]
+
+
 def model(system: System) -> dict:
     state = system.bus.snapshot()
     sessions = state.sessions
-    live = [s for s in sessions.values() if s.is_live]
+    live = shown(sessions)
     msgs = [{"id": m.id, "at": m.at, "from": m.sender, "to": m.to, "type": m.type, "text": text_of(m), "about": m.body.get("about") or m.body.get("issue"),
              "delivered": m.delivered} for m in state.messages[-SHOW_MESSAGES:]]
     return {"tree": key_tree(live), "sessions": {s.id: session_view(s, sessions) for s in live},

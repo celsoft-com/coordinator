@@ -7,6 +7,7 @@ import pytest
 from conftest import dev_root
 from coordinator.bus import token_hash
 from coordinator.model import SEAN, Session, SessionKind, SessionState
+from coordinator.web.view import shown
 from coordinator.web.server import Server, ServerConfig
 
 A, U = SessionKind.AGENT, SessionKind.USER
@@ -111,7 +112,7 @@ def signed(tab):
 
 
 def live(server):
-    return {s.id: s for s in server.system.bus.sessions() if s.is_live}
+    return {s.id: s for s in shown(server.system.bus.snapshot().sessions)}
 
 
 def chip(s):
@@ -136,7 +137,7 @@ def test_every_open_session_is_shown_under_its_key_with_its_chip(signed, server)
 
 
 def test_keys_nest_by_slash_and_a_shared_key_lists_one_entry_per_repo(signed):
-    assert signed.ids("#sessions > [data-key]", "key") == ["api", "pages-backups", "planning"]
+    assert signed.ids("#sessions > [data-key]", "key") == ["api", "old", "pages-backups", "planning"]
     assert signed.ids('[data-key="api"] [data-key]', "key") == ["api/review", "api/tests"]
     entries = signed.page.evaluate("""() => [...document.querySelectorAll('[data-key="api/review"] [data-session]')]
         .map(e => [e.dataset.session, e.querySelector('.name').textContent])""")
@@ -195,7 +196,7 @@ def test_sean_starts_and_stops_an_agent_from_the_page(signed, server):
     assert (rec.parent, rec.task, rec.repo) == (SEAN, "survey the repo", "acme/api")
     assert signed.text('[data-key="survey/api"] [data-test=repo]') == "acme/api"
     signed.click(f'[data-stop="{rec.address}"]')
-    signed.wait_for(f'nav [data-session="{rec.id}"]', gone=True)
+    signed.wait(f"document.querySelector('nav [data-session=\"{rec.id}\"] a.ended')")
     assert not server.system.bus.session(rec.id).is_live
 
 
@@ -217,10 +218,20 @@ def test_the_page_follows_the_bus_as_it_changes(signed, server):
     signed.wait("document.querySelector('#inbox').textContent.includes('all done')")
 
 
-def test_a_session_whose_pane_closes_leaves_the_sidebar(signed, server):
-    assert signed.exists('nav [data-session="u1"]')
+def test_a_session_whose_pane_closes_stays_in_the_sidebar_dimmed_until_forgotten(signed, server):
+    assert signed.exists('nav [data-session="u1"] a:not(.ended)')
     server.system.tracker.sync([])
-    signed.wait_for('nav [data-session="u1"]', gone=True)
+    signed.wait("document.querySelector('nav [data-session=\"u1\"] a.ended')")
+
+
+def test_a_lane_shows_once_as_its_live_agent_else_its_latest_and_an_ended_lane_can_be_messaged(signed, server):
+    assert signed.exists('nav [data-session="x1"] a.ended')
+    signed.select("x1")
+    assert signed.exists('[data-detail] [data-to="acme/api@old"]') and not signed.exists('[data-detail] [data-stop]')
+    server.system.bus.add_session(server.system.bus.session("x1").model_copy(update={"id": "x2", "ended": None, "state": SessionState.IDLE,
+                                                                                     "started": "2099-02-01T00:00:00+00:00"}))
+    signed.wait_for('nav [data-session="x2"]')
+    assert not signed.exists('nav [data-session="x1"]')
 
 
 def test_posts_need_the_csrf_token(signed):

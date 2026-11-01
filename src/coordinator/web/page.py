@@ -60,7 +60,7 @@ const waiting = s => !s.ended && s.state === "starting" && s.kind === "agent" &&
 const repoOf = s => s.repo || (s.kind === "user" ? "your Session" : "no repo");
 
 function entry(s, text) {
-  return `<div data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""}" href="#s=${encodeURIComponent(s.id)}">
+  return `<div data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""} ${s.ended ? "ended" : ""}" href="#s=${encodeURIComponent(s.id)}">
     <div class="row"><span class="name">${text}</span>${chip(s)}</div></a></div>`;
 }
 function keyNode(n) {
@@ -68,7 +68,7 @@ function keyNode(n) {
   const kids = n.children.map(keyNode).join("");
   if (sessions.length === 1 && !kids) {
     const s = sessions[0];
-    return `<div data-key="${esc(n.path)}" data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""}" href="#s=${encodeURIComponent(s.id)}">
+    return `<div data-key="${esc(n.path)}" data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""} ${s.ended ? "ended" : ""}" href="#s=${encodeURIComponent(s.id)}">
       <div class="row"><span class="name">${esc(n.name)}</span>${chip(s)}</div><div class="mute" data-test="repo">${esc(repoOf(s))}</div></a></div>`;
   }
   return `<div data-key="${esc(n.path)}"><div class="item"><span class="name">${esc(n.name)}</span></div>
@@ -85,7 +85,7 @@ const laneLink = a => st.addresses[a] ? link(st.addresses[a]) : esc(a);
 function detail(s) {
   const kind = s.kind === "user" ? (s.wired ? "your Session, wired to the bus" : "your Session") : `agent · ${esc(s.type)}`;
   const thread = s.address ? st.messages.filter(m => m.from === s.address || m.to === s.address).reverse() : [];
-  const msg = s.address && !s.ended ? `<button class="quiet" data-to="${esc(s.address)}">Message</button>` : "";
+  const msg = s.address ? `<button class="quiet" data-to="${esc(s.address)}">Message</button>` : "";
   const stop = s.kind === "agent" && !s.ended ? `<button class="quiet" data-stop="${esc(s.address)}">Stop</button>` : "";
   const by = s.parent === "sean" ? "you" : s.parent ? laneLink(s.parent) : "";
   const held = st.issues.filter(i => i.holder && i.holder === s.address && i.state === "open");
