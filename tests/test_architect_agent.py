@@ -248,3 +248,74 @@ def test_the_architect_end_tool_is_on_the_bus_for_the_architect():
     from coordinator import busserver
     assert busserver.LOCAL["architect_end"][2] is architect.end
     assert busserver.LOCAL["architect_end"][1]["required"] == ["why"]
+
+
+QUIET_NOW = 1793505600.0  # 2026-11-01T04:00:00+00:00
+
+
+def meeting(seen="2026-11-01T03:49:00+00:00", **extra):
+    return {"id": ARCHITECT_AGENT, "role": "architect", "lifecycle": "running", "lifecycle_at": "2026-11-01T03:00:00+00:00",
+            "seen": seen, "pane": "w1:p5", "session": "s-architect", **extra}
+
+
+def at_prompt(status="idle", session="s-architect", ok=True):
+    return {"ok": ok, "agents": [{"pane_id": "w1:p5", "agent_status": status, "agent_session": {"value": session}}]}
+
+
+def test_a_meeting_is_quiet_only_idle_at_its_prompt_and_silent_past_the_quiet_time():
+    assert architect.QUIET_SECONDS == 600
+    assert architect.quiet(meeting(), at_prompt(), False, QUIET_NOW) == 11
+    assert architect.quiet(meeting(), at_prompt("done"), False, QUIET_NOW) == 11
+    assert architect.quiet(meeting(seen="2026-11-01T03:51:00+00:00"), at_prompt(), False, QUIET_NOW) is None
+    assert architect.quiet(meeting(), at_prompt(), True, QUIET_NOW) is None
+    for status in ("working", "blocked"):
+        assert architect.quiet(meeting(), at_prompt(status), False, QUIET_NOW) is None
+    assert architect.quiet(meeting(dialog={"kind": "question"}), at_prompt(), False, QUIET_NOW) is None
+    assert architect.quiet(meeting(lifecycle="starting"), at_prompt(), False, QUIET_NOW) is None
+    assert architect.quiet(meeting(), at_prompt(session="s-sean"), False, QUIET_NOW) is None
+    assert architect.quiet(meeting(), at_prompt(ok=False), False, QUIET_NOW) is None
+    assert architect.quiet(meeting(), {"ok": True, "agents": []}, False, QUIET_NOW) is None
+
+
+def test_the_server_ends_a_quiet_meeting_but_never_one_with_unsaved_design_edits_or_a_review(tmp_path, monkeypatch):
+    from conftest import register
+
+    from coordinator import jobs, mirror
+    git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "DESIGN.md").write_text("# Design\n")
+    git(tmp_path, "add", "DESIGN.md")
+    git(tmp_path, "commit", "-q", "-m", "design")
+    monkeypatch.setattr(architect.subprocess, "run", RUN)
+    register((ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch", "w1:p5"))
+    bus.call("agent.state", id=ARCHITECT_AGENT, to="running")
+    for key in ("seen", "lifecycle_at"):
+        bus.write(["agents", ARCHITECT_AGENT, key], "2026-11-01T03:49:00+00:00")
+    live = {"w1:p5": "idle"}
+    monkeypatch.setattr(mirror, "view", lambda max_age=None: at_prompt(live.get("w1:p5", "idle")))
+    monkeypatch.setattr(mirror, "refresh", lambda: at_prompt(live.get("w1:p5", "idle")))
+    monkeypatch.setattr(architect.time, "time", lambda: QUIET_NOW)
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda p: {"pane_id": p, "agent_status": live[p]} if p in live else None)
+    ended = []
+    monkeypatch.setattr(architect.ending, "exit_session", lambda pane, *a: ended.append(pane) or live.pop(pane) and "exited")
+    page = Effort.architect()
+
+    (tmp_path / "DESIGN.md").write_text("# Design, edited\n")
+    for _ in range(2):
+        assert architect.quiet_step(tmp_path) == {"ended": None, "kept": "DESIGN.md has unsaved edits"}
+    assert ended == [] and bus.call("agent.get", id=ARCHITECT_AGENT)["lifecycle"] == "running"
+    kept = [e for e in page.journal(50) if e["event"] == "quiet-unsaved"]
+    assert len(kept) == 1 and "unsaved edits, so it was not ended" in kept[0]["why"]
+    git(tmp_path, "commit", "-q", "-am", "saved")
+
+    bus.write(["architect_queue"], {"ids": 1, "items": [{"id": "w1", "kind": "plan", "state": "running", "started": True}]})
+    assert architect.quiet_step(tmp_path) == {"ended": None} and ended == []
+    bus.write(["architect_queue"], {"ids": 1, "items": [{"id": "w1", "kind": "plan", "state": "done", "started": True}]})
+
+    assert architect.quiet_step(tmp_path) == {"ended": ARCHITECT_AGENT, "minutes": 11}
+    assert ended == ["w1:p5"]
+    record = bus.call("agent.get", id=ARCHITECT_AGENT)
+    assert record["lifecycle"] == "stopped" and record["history"][-1]["why"] == "quiet meeting: waited on Sean 11 minutes"
+    assert page.journal(1)[-1] | {"at": None} == {"at": None, "event": "ended", "agent": ARCHITECT_AGENT,
+                                                  "why": "quiet meeting: waited on Sean 11 minutes", "how": "exited"}
+    assert architect.quiet_step(tmp_path) == {"ended": None}
+    assert next(j for j in jobs.registry() if j.name == "quiet-meeting").step is architect.quiet_step

@@ -7,6 +7,7 @@ Session started by `start`, never a resumed one, and the bus's architect Slot ho
 import subprocess
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from coordinator import bus, ending, herdr
@@ -125,6 +126,59 @@ def working(pane: str) -> bool:
         return (herdr.agent_by_pane(pane) or {}).get("agent_status") == "working"
     except herdr.HerdrError:
         return False
+
+
+# How long a meeting may sit waiting on Sean before the server ends it; shorter than the Reaper's hour (reaper.IDLE_SECONDS).
+QUIET_SECONDS = 600
+QUIET_EVERY = 60
+
+
+def quiet(rec: dict, view: dict, review: bool, now: float) -> int | None:
+    """Minutes a meeting has waited on Sean once past QUIET_SECONDS, else None.
+
+    Waiting on Sean: the Architect is running, not on a Plan review, shown by Herdr idle at its prompt in its own pane with no
+    Dialog, and silent (the bus's `seen`, else when it entered its Lifecycle) for QUIET_SECONDS.
+    """
+    from coordinator.reaper import AT_PROMPT
+    if review or not view.get("ok") or rec.get("lifecycle") != "running" or rec.get("dialog") or not rec.get("pane"):
+        return None
+    here = next((a for a in view.get("agents", []) if a.get("pane_id") == rec["pane"]), None)
+    if not here or here.get("agent_status") not in AT_PROMPT:
+        return None
+    if rec.get("session") and (here.get("agent_session") or {}).get("value") not in (None, rec["session"]):
+        return None
+    since = max((datetime.fromisoformat(t).timestamp() for t in (rec.get("seen"), rec.get("lifecycle_at")) if t), default=now)
+    return int((now - since) // 60) if now - since >= QUIET_SECONDS else None
+
+
+def reviewing() -> bool:
+    """Whether the Architect is on a Plan review: the Architect Queue has an item running (Plan architect-meetings, piece p4)."""
+    return any(i.get("state") == "running" for i in (bus.read(["architect_queue", "items"]) or []))
+
+
+def quiet_step(root: Path = ROOT) -> dict:
+    """The quiet-meeting server job: end a meeting left waiting on Sean past QUIET_SECONDS, through finish (ending.end).
+
+    With unsaved DESIGN.md edits it is never ended, since saving is the Architect's own: why is logged on the Architect page's
+    Journal instead, once per quiet spell.
+    """
+    from coordinator import mirror
+    rec = bus.call("agent.get", id=ARCHITECT_AGENT) or {}
+    if quiet(rec, mirror.view(), reviewing(), time.time()) is None:
+        return {"ended": None}
+    rec = bus.call("agent.get", id=ARCHITECT_AGENT) or {}
+    if (minutes := quiet(rec, mirror.refresh(), reviewing(), time.time())) is None:
+        return {"ended": None}
+    if git(root, "status", "--porcelain", "--", DESIGN):
+        spell = rec.get("seen") or rec.get("lifecycle_at")
+        page = Effort.architect()
+        if not any(e.get("event") == "quiet-unsaved" and e.get("since") == spell for e in page.journal(50)):
+            page.log("quiet-unsaved", agent=ARCHITECT_AGENT, since=spell,
+                     why=f"the meeting has waited on Sean {minutes} minutes but {DESIGN} has unsaved edits, so it was not ended; "
+                         f"the Architect saves them with architect save, then ends")
+        return {"ended": None, "kept": f"{DESIGN} has unsaved edits"}
+    finish(rec["pane"], f"quiet meeting: waited on Sean {minutes} minutes")
+    return {"ended": ARCHITECT_AGENT, "minutes": minutes}
 
 
 # MCP tools that run in the web server outside the bus lock, like repair.TOOLS: name -> (description, schema, function).
