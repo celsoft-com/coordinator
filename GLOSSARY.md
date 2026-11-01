@@ -187,7 +187,7 @@ _Avoid_: restart, refresh
 
 **Reaper**:
 The web server job that exits any running agent's Session idle an hour at its prompt, leaving the pane at a shell, as the Lifecycle move to reaped; it reads only the bus.
-_Code_: `reaper.py`, job `reaper` in `jobs.registry`; `lifecycle.NEVER_REAPED`; state `reaped`; the old LaunchAgent `harness/jobs/reaper/claude-reaper` until it is dropped
+_Code_: `reaper.py`, job `reaper` in `jobs.registry`; `lifecycle.NEVER_REAPED`; state `reaped`
 _Avoid_: idle killer
 
 **Reaped Agent**:
@@ -212,8 +212,8 @@ The check at every Session start or resume that the model and Remote Control sta
 _Code_: `launch.check`; `launch` on the agent's bus record; `models` in the bus, `coord model`, the Web Page's Models view
 
 **Throttle**:
-The background process that protects the Mac from overuse: it records History and, once its limits are approved, acts at the Soft and Hard Limits.
-_Code_: `throttle.py`; `coord throttle`; item `throttle` in `install.toml`
+The web server job that protects the Mac from overuse: it records History and acts at the Soft and Hard Limits.
+_Code_: `throttle.py`, job `throttle` in `jobs.registry`; `coord throttle`
 _Avoid_: monitor, governor
 
 **Hard Limit**:

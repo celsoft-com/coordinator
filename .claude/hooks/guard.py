@@ -14,7 +14,7 @@ REMINDERS = {
     "architect": "Architect: edit only DESIGN.md and save it with `mise run coord -- architect save`; never write code; defend the design and push back.",
 }
 # The Harness Agent changes skills and config only: these, relative to its checkout, are all it may edit (harness.PATHS, which Landing checks too).
-HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/test_reaper.py", "tests/data",
+HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/data",
                  "CLAUDE.md", "GLOSSARY.md", "roles/harness.md", "roles/harness-audit.md", "tmp/harness-audit.md")
 # What would install for real, publish, or reach outside this repo for config.
 HARNESS_BASH = re.compile(r"\bgit\s+push\b|\blaunchctl\b|\bcoord\s+--\s+install\b(?!.*--check)|\bnpx\s+(-y\s+)?skills\b|\bchezmoi\b")

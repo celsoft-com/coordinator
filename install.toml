@@ -4,13 +4,11 @@
 #
 # Each [[item]]: name, method, source (in this repo), and as the method needs:
 #   destination  where a placed file goes (`~` is the home directory)
-#   reload       the name of another item to reload when this item's source changes
 #   replaces     old files from before this repo owned the item, removed on install
 #   note         anything a reader should know
 #
 # Methods:
 #   in-place     used straight from the main checkout (a file or a directory); nothing is placed, the item only records it
-#   launchagent  render the plist template ({{home}}, {{repo}}), write it to destination, reload with launchctl
 #   json-keys    the source is a JSON object of owned top-level keys ({{home}} and {{repo}} filled in string values);
 #                write exactly those keys into the destination JSON (created 600 if missing), keep every other key,
 #                and remove a key once the source stops owning it
@@ -25,40 +23,6 @@
 #
 # `replaces` entries may name a file, a symlink, or a directory, or `file.json#dotted.key` to delete one key
 # from a JSON file (used to drop retired skills from ~/.agents/.skill-lock.json).
-
-[[item]]
-name = "reaper-script"
-method = "in-place"
-source = "harness/jobs/reaper/claude-reaper"
-reload = "reaper"
-note = "The Reaper; launchd runs it from here, so a change restarts the LaunchAgent."
-
-[[item]]
-name = "reaper-config"
-method = "in-place"
-source = "harness/jobs/reaper/config.json"
-replaces = ["~/.config/claude-reaper/config.json"]
-note = "Read through CLAUDE_REAPER_CONFIG and re-read every poll, so it needs no reload; replaces the dotfiles copy."
-
-[[item]]
-name = "reaper"
-method = "launchagent"
-source = "harness/jobs/reaper/com.seanodell.claude-reaper.plist.tmpl"
-destination = "~/Library/LaunchAgents/com.seanodell.claude-reaper.plist"
-
-[[item]]
-name = "throttle"
-method = "launchagent"
-source = "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl"
-destination = "~/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist"
-note = "Runs coordinator.throttle from the main checkout's .venv; replaces the dotfiles copy at the same path."
-
-[[item]]
-name = "throttle-code"
-method = "in-place"
-source = "src/coordinator"
-reload = "throttle"
-note = "The code the Throttle recorder runs; a Landing that changes it reloads the LaunchAgent, so the recorder never keeps running code from before."
 
 [[item]]
 name = "claude-style-reminder"

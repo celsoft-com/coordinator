@@ -1,5 +1,3 @@
-import fcntl
-import threading
 import time
 
 import pytest
@@ -104,26 +102,9 @@ def test_an_agent_busy_again_by_the_fresh_check_is_left_alone(monkeypatch):
     assert reaper.step() == {"reaped": []} and bus.call("agent.get", id="api")["lifecycle"] == "running"
 
 
-def test_the_server_reaper_never_acts_while_the_launch_agents_holds_its_lock(monkeypatch):
-    monkeypatch.setattr(mirror, "view", lambda max_age=None: pytest.fail("a held lock means no pass at all"))
-    with reaper.exclusive() as mine:
-        assert mine, "with no LaunchAgent state there is no Reaper to wait for"
-    assert not reaper.LAUNCHAGENT_LOCK.exists(), "the server's Reaper never creates the LaunchAgent's state"
-    reaper.LAUNCHAGENT_LOCK.parent.mkdir(parents=True)
-    held = reaper.LAUNCHAGENT_LOCK.open("a+")
-    fcntl.flock(held, fcntl.LOCK_EX)
-    monkeypatch.setattr(reaper, "CLAIM_SECONDS", 0.05)
-    try:
-        assert reaper.step() == {"skipped": "the LaunchAgent's Reaper holds its lock"}
-        job = next(j for j in jobs.registry() if j.name == "reaper")
-        thread = threading.Thread(target=jobs.run, args=(jobs.Job("reaper", 0, lambda: None, job.claim, job.waiting), 1), daemon=True)
-        thread.start()
-        time.sleep(0.2)
-        assert jobs.runs()["reaper"]["state"] == "waiting" and "LaunchAgent's Reaper is running" in jobs.runs()["reaper"]["why"]
-    finally:
-        held.close()
-    thread.join(2)
-    assert not thread.is_alive() and jobs.runs()["reaper"]["state"] == "running" and jobs.runs()["reaper"]["ok"] is True
+def test_the_reaper_job_runs_at_once_with_nothing_to_wait_for():
+    job = next(j for j in jobs.registry() if j.name == "reaper")
+    assert job.claim is None and not hasattr(reaper, "LAUNCHAGENT_LOCK")
 
 
 def test_ending_a_session_records_the_move_only_once_it_is_gone(monkeypatch):

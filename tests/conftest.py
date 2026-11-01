@@ -16,7 +16,7 @@ os.environ["COORD_BUS_DIR"] = str(SANDBOX / "bus")
 import pytest  # noqa: E402
 
 import coordinator  # noqa: E402
-from coordinator import bus, cli, effort as effort_mod, ending, herdr, heartbeat, install, limits, reaper, status, throttle  # noqa: E402
+from coordinator import bus, cli, effort as effort_mod, ending, herdr, heartbeat, install, limits, status, throttle  # noqa: E402
 
 LIVE_TMP = (bus.ROOT / "tmp", bus.MAIN / "tmp")
 
@@ -71,8 +71,6 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(install, "launchctl", lambda *args: pytest.fail(f"a test ran launchctl {' '.join(args)} for real"))
     # The Hard Limit is live in throttle.toml, so a test that reaches a real exit fails instead of signalling a process.
     monkeypatch.setattr(ending, "signal_pid", lambda pid, sig: pytest.fail(f"a test tried to signal pid {pid} for real"))
-    # The LaunchAgent's Reaper holds its lock in Sean's real home, so a test never waits on it nor takes it.
-    monkeypatch.setattr(reaper, "LAUNCHAGENT_LOCK", tmp_path / "claude-reaper" / "pid")
     # Herdr runs Sean's live agents, so a test that reaches the real herdr CLI fails instead of touching them.
     monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
 

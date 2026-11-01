@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
@@ -12,7 +11,7 @@ from coordinator.effort import ROOT, now
 
 HOME = Path.home()
 RECORD = ROOT / "tmp" / "install" / "record.json"
-METHODS = ("in-place", "launchagent", "json-keys", "file", "symlink")
+METHODS = ("in-place", "json-keys", "file", "symlink")
 TRANSIENT = ("content", "owned", "drop", "merged", "strip")
 PLACEHOLDER = re.compile(r"{{\s*(\w+)\s*}}")
 
@@ -22,14 +21,14 @@ class InstallError(RuntimeError):
 
 
 def run(check: bool = False, root: Path = ROOT) -> dict:
-    """Apply the Install Manifest in `root`: place and reload what changed, report drift, uninstall dropped items.
+    """Apply the Install Manifest in `root`: place what changed, report drift, uninstall dropped items.
 
-    With `check`, nothing is written or reloaded; the result says what an install would do.
+    With `check`, nothing is written; the result says what an install would do.
     """
     items = manifest(root)
     record = load_record()
-    result = {key: [] for key in ("installed", "changed", "unchanged", "removed", "retired", "drift", "reloaded", "errors")}
-    entries, reloads, writes = {}, set(), []
+    result = {key: [] for key in ("installed", "changed", "unchanged", "removed", "retired", "drift", "errors")}
+    entries, writes = {}, []
     for item in items:
         entry, status, drifted = plan(item, record.get(item["name"]), root)
         entries[item["name"]] = entry
@@ -38,7 +37,6 @@ def run(check: bool = False, root: Path = ROOT) -> dict:
             result["drift"].append(item["name"])
         if status != "unchanged":
             writes.append(item["name"])
-            reloads.add(item["name"] if item["method"] == "launchagent" else item.get("reload"))
         for old in item.get("replaces", []):
             if gone := retire(old, check, keep=entry.get("target")):
                 result["retired"].append(gone)
@@ -58,12 +56,6 @@ def run(check: bool = False, root: Path = ROOT) -> dict:
                         entries[name] = record[name]
                     else:
                         del entries[name]
-        for name in sorted(n for n in reloads if n and entries[n]["method"] == "launchagent"):
-            try:
-                reload(entries[name])
-                result["reloaded"].append(name)
-            except InstallError as e:
-                result["errors"].append(f"{name}: {e}")
         save_record({name: {k: v for k, v in entry.items() if k not in TRANSIENT} for name, entry in entries.items()})
     return {"check": check, **{k: v for k, v in result.items() if v}}
 
@@ -81,8 +73,6 @@ def manifest(root: Path) -> list[dict]:
             raise InstallError(f"{item['name']}: a {item['method']} item needs a destination")
         if item.get("merge") and item["method"] != "json-keys":
             raise InstallError(f"{item['name']}: merge applies only to json-keys")
-        if item.get("reload") and item["reload"] not in names:
-            raise InstallError(f"{item['name']}: reload names unknown item {item['reload']!r}")
     if len(set(names)) != len(names):
         raise InstallError("item names repeat")
     return items
@@ -123,8 +113,6 @@ def plan(item: dict, prev: dict | None, root: Path) -> tuple[dict, str, bool]:
         return entry, "changed" if live != entry["hash"] or prev["hash"] != entry["hash"] or entry["drop"] or gone else "unchanged", drifted
     content = render(source.read_text(), root).encode()
     entry.update(path=str(dest), hash=digest(content), content=content)
-    if item["method"] == "launchagent":
-        entry["label"] = plistlib.loads(content)["Label"]
     on_disk = digest(dest.read_bytes()) if dest.is_file() else None
     drifted = prev is not None and on_disk != prev.get("hash")
     if prev is None:
@@ -254,12 +242,6 @@ def place(entry: dict) -> None:
     if entry["method"] == "json-keys":
         return write_keys(dest, entry["owned"], entry["drop"], entry["merged"], entry["strip"])
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if entry["method"] == "launchagent":
-        plist = plistlib.loads(entry["content"])
-        # launchd will not create the directories of the log paths it is given, so the job would never start.
-        for key in ("StandardErrorPath", "StandardOutPath"):
-            if key in plist:
-                Path(plist[key]).parent.mkdir(parents=True, exist_ok=True)
     # A real file replaces whatever was there, a symlink included; a regular file keeps its mode.
     mode = dest.stat().st_mode & 0o777 if dest.is_file() and not dest.is_symlink() else 0o644
     tmp = dest.with_suffix(dest.suffix + ".tmp")
@@ -288,20 +270,13 @@ def uninstall(name: str, entry: dict, result: dict) -> None:
             path.unlink()
         return
     if entry["method"] == "launchagent":
+        # No item installs a LaunchAgent any more; one still in the record (the old Reaper and Throttle) is booted out before its plist goes.
         launchctl("bootout", f"{domain()}/{entry['label']}")
     path = Path(entry["path"])
     if path.is_file():
         if digest(path.read_bytes()) != entry.get("hash"):
             result["drift"].append(name)
         path.unlink()
-
-
-def reload(entry: dict) -> None:
-    target = domain()
-    launchctl("bootout", f"{target}/{entry['label']}")
-    proc = launchctl("bootstrap", target, entry["path"])
-    if proc.returncode != 0:
-        raise InstallError(f"launchctl bootstrap: {(proc.stderr or proc.stdout).strip()}")
 
 
 def domain() -> str:

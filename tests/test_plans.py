@@ -231,9 +231,7 @@ def test_a_planner_restored_without_its_env_is_still_a_planner(tmp_path):
     hooks = project / "tmp" / "hooks"
     assert (hooks / "s-plan.role").read_text().strip() == "planner" and (hooks / "s-plan.plan").read_text().strip() == "reaper"
     assert "Planning Agent for Plan \"reaper\"" in out and "export COORD_PLAN=reaper" in (tmp_path / "env").read_text()
-    assert not (project / "tmp" / "keep" / "s-plan.role").exists()
-    run_role_hook(tmp_path, "s-ow")
-    assert (project / "tmp" / "keep" / "s-ow.role").read_text().strip() == "overwatch"
+    assert not (project / "tmp" / "keep").exists(), "nothing reads keep files since the LaunchAgent's Reaper went"
 
 
 def test_guidance_reaches_the_overwatcher_and_its_reply_reaches_the_planner(world, capsys):

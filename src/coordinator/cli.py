@@ -10,7 +10,6 @@ from coordinator import agents, architect, bus, ending, messages, contract, drif
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
-KEEP = ROOT / "tmp" / "keep"
 
 def out(data) -> None:
     print(json.dumps(data, ensure_ascii=False, separators=(",", ":")) if not isinstance(data, str) else data)
@@ -395,10 +394,6 @@ def record_session(effort: Effort, name: str) -> str | None:
     if session:
         effort.update_member(name, session=session)
         identity.claim(name, session)
-        # The idle reaper (harness/jobs/reaper/claude-reaper) never exits a session with a role file in tmp/keep.
-        if member.get("role") == "maintainer":
-            KEEP.mkdir(parents=True, exist_ok=True)
-            (KEEP / f"{session}.role").write_text("maintainer\n")
     return session
 
 

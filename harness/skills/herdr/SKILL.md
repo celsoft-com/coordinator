@@ -116,22 +116,7 @@ Each of these cost real time to find. Re-verify them against the installed versi
 
 ## Idle Claude reaper
 
-The Reaper lives in the coordinator repo at `harness/jobs/reaper/claude-reaper`: it exits Claude
-sessions in Herdr panes that have sat at the prompt for an hour, so idle sessions stop holding
-memory. The coordinator's Install Manifest runs it as one long-lived process at background
-priority (the `com.seanodell.claude-reaper` LaunchAgent), never under an agent's Monitor; a pid lock in
-`~/.local/state/claude-reaper/pid` makes a second copy exit.
-
-- **Idle** means Herdr reports `idle` or `done`, the agent's `state_change_seq` has not moved,
-  and the session transcript under `~/.claude/projects/` has not been written for
-  `idle_minutes`, so a reaper restart does not reset the clock.
-- **Never reaped:** working or blocked sessions; a Claude process with child processes; a
-  footer showing background tasks or shells; a process whose environment has `COORD_EFFORT`
-  or `COORD_ROLE`; a session with a `<session-id>.role` file in any of `protect_dirs`.
-- **Reaping** sends `/exit`, waits for the shell prompt, and makes sure the
-  `claude --resume <id>` line is on screen.
-- **Config** in `harness/jobs/reaper/config.json` in the coordinator repo (`CLAUDE_REAPER_CONFIG`): `idle_minutes`, `poll_seconds`,
-  `protect_dirs`. Every action is logged to `~/.local/state/claude-reaper/log`.
-- **Check it** by running `harness/jobs/reaper/claude-reaper --once --dry-run` from the
-  coordinator repo's main checkout, which logs what it would keep
-  and reap without touching anything.
+The coordinator's web server runs the Reaper as one of its jobs (`src/coordinator/reaper.py` in the
+coordinator repo): it exits the system's own agents that have sat at the prompt for an hour, leaving
+the pane at a shell, and records each as reaped on the bus. It never touches a Session the bus does
+not know, so Sessions you start yourself are never reaped. `coord jobs` shows its last run.

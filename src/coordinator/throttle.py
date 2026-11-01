@@ -234,14 +234,6 @@ def record(interval: float = INTERVAL_SECONDS) -> None:
         time.sleep(interval)
 
 
-LABEL = "com.seanodell.coordinator-throttle"
-
-
-def launch_agent() -> bool:
-    uid = os.getuid()
-    return any(subprocess.run(["launchctl", "print", f"{domain}/{uid}/{LABEL}"], capture_output=True).returncode == 0 for domain in ("gui", "user"))
-
-
 def holder() -> dict | None:
     """The process holding the Throttle's pid lock, and what it is: `server` for the web server's job, `recorder` otherwise."""
     path = STATE / "pid"
@@ -263,9 +255,7 @@ def running() -> int | None:
 
 def start() -> dict:
     if pid := running():
-        return {"throttle": "running", "pid": pid, "launch_agent": launch_agent()}
-    if launch_agent():
-        return {"throttle": "starting", "launch_agent": True, "note": "the LaunchAgent restarts it on its own"}
+        return {"throttle": "running", "pid": pid, "by": (holder() or {}).get("by")}
     STATE.mkdir(parents=True, exist_ok=True)
     log = (STATE / "stderr.log").open("a")
     proc = subprocess.Popen([sys.executable, "-m", "coordinator.throttle", "record"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -285,8 +275,7 @@ def stop() -> dict:
     if held["by"] == "server":
         return {"throttle": "runs in the web server", "pid": pid, "note": "it is a job of the web server and stops only with it"}
     os.kill(pid, 15)
-    note = {"note": "the LaunchAgent starts a new one within 30 seconds"} if launch_agent() else {}
-    return {"throttle": "stopped", "pid": pid, **note}
+    return {"throttle": "stopped", "pid": pid}
 
 
 def samples(day: str) -> list[dict]:
@@ -323,7 +312,7 @@ def status() -> dict:
     days = sorted(p.stem for p in HISTORY.glob("*.jsonl")) if HISTORY.is_dir() else []
     last = samples(days[-1])[-1:] if days else []
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(last[0]["at"])).total_seconds() if last else None
-    return {"running": bool(held), "pid": held.get("pid"), "by": held.get("by"), "launch_agent": launch_agent(), "days": days, "last_sample": last[0]["at"] if last else None,
+    return {"running": bool(held), "pid": held.get("pid"), "by": held.get("by"), "days": days, "last_sample": last[0]["at"] if last else None,
             **({"last_sample_age_s": int(age)} if age is not None else {})}
 
 

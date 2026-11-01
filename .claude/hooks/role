@@ -8,11 +8,8 @@ input=$(cat)
 # guard.py reads this to decide which rules apply; sessions without a file are left alone.
 [[ "$input" =~ '"session_id": *"([^"]+)"' ]] && session=$match[1] || session=none
 tmp="$CLAUDE_PROJECT_DIR/tmp"
-mkdir -p "$tmp/hooks" "$tmp/keep"
+mkdir -p "$tmp/hooks"
 role_file="$tmp/hooks/$session.role"
-
-# The idle Reaper never exits a Session with a role file in tmp/keep; Planners get none, so it may reap them.
-keep() { print "$1" > "$tmp/keep/$session.role" }
 
 # The model and Remote Control state must match agents.toml for this role; coordinator.launch checks it once the
 # prompt is ready and types /model or /remote-control from the table, or /exit on a mismatch it cannot fix.
@@ -40,10 +37,9 @@ if [[ -z "${COORD_EFFORT:-}${COORD_PLAN:-}${COORD_ROLE:-}" && $session != none ]
 fi
 
 # The Architect runs in this checkout but is not the Overwatcher: its settings mark it, or the bus knows its Session.
-# Its own settings' hooks claim its ID and run its Launch Check; here it only gets its role for the Guard and the Reaper.
+# Its own settings' hooks claim its ID and run its Launch Check; here it only gets its role for the Guard.
 if [[ "${COORD_ROLE:-}" == architect ]]; then
   print architect > "$role_file"
-  keep architect
   print "You are the Architect. Follow roles/architect.md; the Design Document is DESIGN.md, the one file you edit."
   exit 0
 fi
@@ -61,7 +57,6 @@ fi
 
 if [[ -n "${COORD_EFFORT:-}" ]]; then
   print coordinator > "$role_file"
-  keep coordinator
   # hook.py and guard.py read the Effort from here when the env lost it; Bash commands get it from CLAUDE_ENV_FILE.
   print "$COORD_EFFORT" > "${role_file:r}.effort"
   [[ -n "${CLAUDE_ENV_FILE:-}" ]] && print "export COORD_EFFORT=$COORD_EFFORT" >> "$CLAUDE_ENV_FILE"
@@ -73,7 +68,6 @@ if [[ -n "${COORD_EFFORT:-}" ]]; then
 fi
 
 print overwatch > "$role_file"
-keep overwatch
 print "You are the Overwatcher. Load the \`overwatch\` skill now and follow it."
 identify overwatch ""
 # The Tool Contract (tools.toml): anything missing is named here, and the Guard refuses the Overwatcher's tool calls until it is there.

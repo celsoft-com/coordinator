@@ -1,7 +1,0 @@
-{
-  "idle_minutes": 60,
-  "poll_seconds": 60,
-  "protect_dirs": [
-    "../../../tmp/keep"
-  ]
-}

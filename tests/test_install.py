@@ -12,15 +12,14 @@ from coordinator import install
 from coordinator.effort import ROOT
 
 ALL = [item["name"] for item in install.manifest(ROOT)]
-REAPER = "~/Library/LaunchAgents/com.seanodell.claude-reaper.plist"
+LIVE_LAUNCHAGENTS = {"reaper": "com.seanodell.claude-reaper", "throttle": "com.seanodell.coordinator-throttle"}
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
-    for part in ("jobs", "claude", "skills"):
+    for part in ("claude", "skills"):
         shutil.copytree(ROOT / "harness" / part, root / "harness" / part)
-    shutil.copytree(ROOT / "src" / "coordinator", root / "src" / "coordinator", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(ROOT / "install.toml", root / "install.toml")
     shutil.copy(ROOT / "harness" / "exceptions.toml", root / "harness" / "exceptions.toml")
     calls = []
@@ -33,114 +32,51 @@ def repo(tmp_path, monkeypatch):
     return SimpleNamespace(root=root, calls=calls)
 
 
-def placed() -> Path:
-    return install.expand(REAPER)
-
-
-def test_first_install_places_the_reaper_and_loads_it_from_the_repo(repo):
-    old = install.expand("~/.config/claude-reaper/config.json")
-    old.parent.mkdir(parents=True)
-    old.write_text("{}")
+def test_first_install_places_every_item_and_a_second_does_nothing(repo):
     result = install.run(root=repo.root)
-    assert result["installed"] == ALL
-    assert result["reloaded"] == ["reaper", "throttle"]
-    assert result["retired"] == [str(old)] and not old.exists()
-    plist = plistlib.loads(placed().read_bytes())
-    assert plist["ProgramArguments"][1] == f"{repo.root}/harness/jobs/reaper/claude-reaper"
-    assert plist["EnvironmentVariables"]["CLAUDE_REAPER_CONFIG"] == f"{repo.root}/harness/jobs/reaper/config.json"
-    assert Path(plist["StandardErrorPath"]).parent.is_dir()
-    assert any(c[0] == "bootstrap" and c[2] == str(placed()) for c in repo.calls)
-    assert install.load_record()["reaper"]["hash"] == install.digest(placed().read_bytes())
-
-
-def test_a_second_install_with_nothing_changed_does_nothing(repo):
-    install.run(root=repo.root)
-    repo.calls.clear()
+    assert result["installed"] == ALL and "errors" not in result
     assert install.run(root=repo.root) == {"check": False, "unchanged": ALL}
     assert repo.calls == []
 
 
-def test_a_changed_script_reloads_its_launchagent(repo):
-    install.run(root=repo.root)
-    script = repo.root / "harness/jobs/reaper/claude-reaper"
-    script.write_text(script.read_text() + "\n")
+def test_no_item_is_a_launchagent_now_the_web_server_runs_the_throttle_and_reaper():
+    assert all(item["method"] in install.METHODS for item in install.manifest(ROOT))
+    assert "launchagent" not in install.METHODS
+    assert not (ROOT / "harness/jobs").exists()
+
+
+def test_the_old_launchagents_in_the_record_are_booted_out_and_their_plists_removed(repo):
+    # The live record holds both LaunchAgents and the in-place items beside them; the Landing that drops them must leave nothing.
+    record = {}
+    for name, label in LIVE_LAUNCHAGENTS.items():
+        plist = install.expand(f"~/Library/LaunchAgents/{label}.plist")
+        plist.parent.mkdir(parents=True, exist_ok=True)
+        plist.write_bytes(plistlib.dumps({"Label": label}))
+        record[name] = {"method": "launchagent", "source": f"harness/jobs/{name}/{label}.plist.tmpl", "path": str(plist),
+                        "hash": install.digest(plist.read_bytes()), "label": label}
+    for name, source in (("reaper-script", "harness/jobs/reaper/claude-reaper"), ("reaper-config", "harness/jobs/reaper/config.json"), ("throttle-code", "src/coordinator")):
+        record[name] = {"method": "in-place", "source": source, "source_hash": "x"}
+    install.save_record(record)
     result = install.run(root=repo.root)
-    assert result["changed"] == ["reaper-script"] and result["reloaded"] == ["reaper"]
-
-
-def test_a_landing_that_changes_the_throttles_code_reloads_its_recorder(repo):
-    # A recorder kept running code from before the bus landed and wrote its level where nothing read it.
-    install.run(root=repo.root)
-    module = repo.root / "src/coordinator/limits.py"
-    module.write_text(module.read_text() + "\n")
-    result = install.run(root=repo.root)
-    assert result["changed"] == ["throttle-code"] and result["reloaded"] == ["throttle"]
-
-
-def test_a_config_change_needs_no_reload(repo):
-    install.run(root=repo.root)
-    config = repo.root / "harness/jobs/reaper/config.json"
-    config.write_text(config.read_text() + "\n")
-    result = install.run(root=repo.root)
-    assert result["changed"] == ["reaper-config"] and "reloaded" not in result
-
-
-def test_a_hand_edited_plist_is_drift_and_put_back(repo):
-    install.run(root=repo.root)
-    good = placed().read_bytes()
-    placed().write_bytes(good.replace(b"<integer>60</integer>", b"<integer>5</integer>"))
-    result = install.run(root=repo.root)
-    assert result["drift"] == ["reaper"] and result["changed"] == ["reaper"]
-    assert placed().read_bytes() == good
-
-
-def test_an_item_dropped_from_the_manifest_is_uninstalled(repo):
-    install.run(root=repo.root)
-    manifest = repo.root / "install.toml"
-    manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "reaper"' not in b).replace('reload = "reaper"\n', ""))
-    repo.calls.clear()
-    result = install.run(root=repo.root)
-    assert result["removed"] == ["reaper"]
-    assert not placed().exists()
-    assert any(c[0] == "bootout" and c[1].endswith("/com.seanodell.claude-reaper") for c in repo.calls)
-    assert "reaper" not in install.load_record()
+    assert result["removed"] == sorted(record) and "drift" not in result and "errors" not in result
+    for label in LIVE_LAUNCHAGENTS.values():
+        assert not install.expand(f"~/Library/LaunchAgents/{label}.plist").exists()
+        assert any(c[0] == "bootout" and c[1].endswith(f"/{label}") for c in repo.calls)
+    assert not set(record) & set(install.load_record())
+    assert [c for c in repo.calls if c[0] == "bootstrap"] == []
 
 
 def test_check_reports_without_touching_anything(repo):
     result = install.run(check=True, root=repo.root)
     assert result["installed"] == ALL
-    assert not placed().exists() and not install.RECORD.exists() and repo.calls == []
+    assert not install.RECORD.exists() and repo.calls == []
 
 
 def test_a_bad_manifest_is_refused(repo):
     manifest = repo.root / "install.toml"
-    manifest.write_text(manifest.read_text().replace('method = "in-place"', 'method = "copy"', 1))
+    manifest.write_text(manifest.read_text().replace('method = "in-place"', 'method = "launchagent"', 1))
     with pytest.raises(install.InstallError, match="unknown method"):
         install.run(root=repo.root)
-
-
-def test_a_failed_launchctl_load_is_reported_not_raised(repo, monkeypatch):
-    monkeypatch.setattr(install, "launchctl", lambda *a: subprocess.CompletedProcess(a, 5 if a[0] == "bootstrap" else 0, "", "Input/output error"))
-    result = install.run(root=repo.root)
-    assert result["errors"] == [f"{n}: launchctl bootstrap: Input/output error" for n in ("reaper", "throttle")]
-
-
-def load_reaper(monkeypatch):
-    import importlib.machinery
-    import importlib.util
-    monkeypatch.delenv("CLAUDE_REAPER_CONFIG", raising=False)
-    loader = importlib.machinery.SourceFileLoader("claude_reaper", str(ROOT / "harness/jobs/reaper/claude-reaper"))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("claude_reaper", loader))
-    loader.exec_module(module)
-    return module
-
-
-def test_the_reaper_reads_its_config_beside_it_and_protects_this_repos_keep_dir(monkeypatch):
-    reaper = load_reaper(monkeypatch)
-    assert Path(reaper.CONFIG) == ROOT / "harness/jobs/reaper/config.json"
-    config = json.loads(Path(reaper.CONFIG).read_text())
-    assert reaper.protected(config) == [str(ROOT / "tmp/keep")]
-    assert reaper.protected({"protect_dirs": ["/abs/keep"]}) == ["/abs/keep"]
 
 
 def test_land_installs_in_a_fresh_process_from_the_main_checkout(monkeypatch, tmp_path):
@@ -149,10 +85,10 @@ def test_land_installs_in_a_fresh_process_from_the_main_checkout(monkeypatch, tm
 
     def fake(cmd, cwd, **kw):
         seen.update(cmd=cmd, cwd=cwd)
-        return subprocess.CompletedProcess(cmd, 0, '[coord] noise\n{"check":false,"installed":["reaper"]}\n', "")
+        return subprocess.CompletedProcess(cmd, 0, '[coord] noise\n{"check":false,"installed":["claude-style"]}\n', "")
 
     monkeypatch.setattr(system.subprocess, "run", fake)
-    assert system.run_install(tmp_path) == {"check": False, "installed": ["reaper"]}
+    assert system.run_install(tmp_path) == {"check": False, "installed": ["claude-style"]}
     assert seen == {"cmd": ["mise", "run", "-q", "coord", "--", "install"], "cwd": tmp_path}
 
 
@@ -160,24 +96,6 @@ def test_a_failed_install_process_is_reported_not_raised(monkeypatch, tmp_path):
     from coordinator import system
     monkeypatch.setattr(system.subprocess, "run", lambda cmd, cwd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error: unknown method 'copy'"))
     assert system.run_install(tmp_path) == {"errors": ["coord install exited 1: error: unknown method 'copy'"]}
-
-
-def test_the_throttle_plist_renders_as_the_dotfiles_one_did(monkeypatch):
-    # tests/data/coordinator-throttle.plist is the plist dotfiles last placed on this Mac, kept here so the record in harness/from-dotfiles is never load-bearing.
-    home = Path("/Users/seanodell")
-    repo = home / "Development/repos/seanodell/coordinator"
-    monkeypatch.setattr(install, "HOME", home)
-    new = (ROOT / "harness/jobs/throttle/com.seanodell.coordinator-throttle.plist.tmpl").read_text()
-    assert install.render(new, repo) == (ROOT / "tests/data/coordinator-throttle.plist").read_text()
-
-
-def test_the_throttle_runs_from_the_repo_it_was_installed_from(repo):
-    install.run(root=repo.root)
-    plist = plistlib.loads(install.expand("~/Library/LaunchAgents/com.seanodell.coordinator-throttle.plist").read_bytes())
-    assert plist["ProgramArguments"][0] == f"{repo.root}/.venv/bin/python"
-    assert plist["WorkingDirectory"] == str(repo.root)
-    assert Path(plist["StandardErrorPath"]) == repo.root / "tmp/throttle/stderr.log"
-    assert Path(plist["StandardErrorPath"]).parent.is_dir()
 
 
 SETTINGS = "~/.claude/settings.json"
@@ -504,7 +422,7 @@ def test_skills_carry_no_old_names_no_reaper_and_no_dashes():
     assert not re.search(r"seanodell-(" + "|".join(SEANS) + r")(?![A-Za-z0-9_-])", text)
     assert "\u2014" not in text and "\u2013" not in text and "** - " not in seans
     assert not (ROOT / "harness/skills/herdr/scripts").exists()
-    assert "harness/jobs/reaper/claude-reaper" in (ROOT / "harness/skills/herdr/SKILL.md").read_text()
+    assert "claude-reaper" not in (ROOT / "harness/skills/herdr/SKILL.md").read_text()
 
 
 def test_no_skill_installs_from_common_skills():

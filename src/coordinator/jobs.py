@@ -28,9 +28,8 @@ def registry() -> list[Job]:
 
     return [
         Job("throttle", throttle.INTERVAL_SECONDS, throttle.step, lambda: throttle.claim("server"),
-            "another Throttle holds the lock, such as the LaunchAgent's; this one takes over when it stops"),
-        Job("reaper", reaper.INTERVAL_SECONDS, reaper.step, reaper.claim,
-            "the LaunchAgent's Reaper is running; this one takes over when it stops"),
+            "another Throttle holds the lock, such as one `coord throttle start` began; this one takes over when it stops"),
+        Job("reaper", reaper.INTERVAL_SECONDS, reaper.step),
     ]
 
 

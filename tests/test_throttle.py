@@ -34,7 +34,6 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
     monkeypatch.setattr(throttle, "HOOKS", tmp_path / "hooks")
     monkeypatch.setattr(throttle, "ROOT", tmp_path)
-    monkeypatch.setattr(throttle, "launch_agent", lambda: False)
     (tmp_path / "hooks").mkdir()
     (tmp_path / "hooks" / "s-ow.role").write_text("overwatch\n")
     bus.write(["efforts", "conv"], {"settings": {"slug": "conv"}, "roster": {"conv-pages": {"pane_id": "w2:p3", "role": "dev"}}})
@@ -131,7 +130,7 @@ def test_a_second_recorder_waits_for_the_first_then_takes_over(mac, tmp_path):
         second.kill()
 
 
-def test_the_servers_throttle_job_waits_for_the_launch_agents_then_takes_over_and_is_never_killed_by_stop(mac, tmp_path):
+def test_the_servers_throttle_job_waits_for_a_recorder_then_takes_over_and_is_never_killed_by_stop(mac, tmp_path):
     import subprocess
     import sys
     import threading

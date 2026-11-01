@@ -172,7 +172,7 @@ def test_priorities_rank_work_most_important_first(mac):
 
 
 def test_a_recorder_outside_the_server_writes_a_level_the_server_reads(tmp_path, monkeypatch):
-    # The LaunchAgent's recorder is its own process; its level must reach the bus the server holds, or every start is refused as stale.
+    # A recorder from `coord throttle start` is its own process; its level must reach the bus the server holds, or every start is refused as stale.
     import subprocess
     import sys
     import threading

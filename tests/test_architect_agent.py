@@ -103,7 +103,7 @@ def test_the_guard_lets_the_architect_edit_only_the_design_document(tmp_path, mo
 def test_the_role_hook_knows_the_architect_by_its_settings_or_its_session(tmp_path):
     project, out = run_role_hook(tmp_path, "s-arch", {"COORD_ROLE": "architect"})
     hooks = project / "tmp" / "hooks"
-    assert (hooks / "s-arch.role").read_text().strip() == "architect" and (project / "tmp" / "keep" / "s-arch.role").exists()
+    assert (hooks / "s-arch.role").read_text().strip() == "architect"
     assert "You are the Architect" in out and "Overwatcher" not in out
     # Herdr restored the pane bare, without its env: the bus knows the Session as the Architect's.
     bus.call("agent.launch", id=ARCHITECT_AGENT, role="architect", effort=ARCHITECT_TOKEN, lead="overwatch")

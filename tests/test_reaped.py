@@ -103,14 +103,3 @@ def test_watcher_shows_an_unrecorded_exit_as_exited_not_reaped(left_pane, capsys
     assert watch.roster_step(effort, {"conv-pages": "idle"}) == {"conv-pages": "exited"}
     line = capsys.readouterr().out
     assert "status=exited" in line and "reaped" not in line
-
-
-def test_the_maintainer_session_is_kept_from_the_reaper(reaped, tmp_path, monkeypatch):
-    state, effort = reaped
-    monkeypatch.setattr(cli, "KEEP", tmp_path / "keep")
-    state["live"] = True
-    effort.enlist("maintainer", pane_id="w2:p3", cwd=str(tmp_path), kind="claude", role="maintainer")
-    assert cli.record_session(effort, "maintainer") == "s-old"
-    assert (tmp_path / "keep" / "s-old.role").read_text() == "maintainer\n"
-    cli.record_session(effort, "conv-pages")
-    assert [p.name for p in (tmp_path / "keep").iterdir()] == ["s-old.role"]
