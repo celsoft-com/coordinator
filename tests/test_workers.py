@@ -65,7 +65,7 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
     cli.cmd_land(argparse.Namespace(effort="maintenance:self-contained", agent="sc-p2"))
     result = json.loads(capsys.readouterr().out)
     assert result["retired"]["exited"] and ("worktree", "remove", "--workspace", "w9", "--force") in mac["calls"]
-    assert "sc-p2" not in work.roster and work.journal(1)[0]["event"] == "retired"
+    assert "sc-p2" not in work.roster and {e["event"] for e in work.journal(2)} == {"retired", "landed"}
     assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "retired" and cli.live_workers() == []
     cli.cmd_spawn(spawn("sc-p3"))
     assert mac["started"][-1] == ("sc-p3", "maintenance") and cli.live_workers() == ["sc-p3"]

@@ -41,14 +41,15 @@ def _plan(state, caller, now):
     """What the waker must do now: agents to wake, and wake-ups that were missed."""
     due, missed = [], []
     for agent_id, agent in state.get("agents", {}).items():
+        # An agent that left its Lifecycle or is held can no longer read a wake-up, so one still pending is never missed.
+        if agent.get("lifecycle") not in WAKEABLE or not agent.get("pane") or agent.get("kind", "claude") != "claude":
+            continue
+        if holds.held(state, agent):
+            continue
         wake = state.get("wakes", {}).get(agent_id)
         if wake and wake.get("typed") and not wake.get("acked") and not wake.get("missed"):
             if age(wake["typed"], now) >= ACK_SECONDS:
                 missed.append({"agent": agent_id, "wake": wake["id"], "lead": agent.get("lead"), "pane": agent.get("pane")})
-            continue
-        if agent.get("lifecycle") not in WAKEABLE or not agent.get("pane") or agent.get("kind", "claude") != "claude":
-            continue
-        if holds.held(state, agent):
             continue
         if wake and wake.get("missed") and age(wake["missed"], now) < RETRY_SECONDS:
             continue
@@ -84,6 +85,11 @@ def _ack(state, caller, wake=None, id=None):
     if not who:
         raise Refused("this call carries no agent identity")
     return acknowledge(state, who, wake)
+
+
+def forget(state: dict, agent_id: str) -> None:
+    """An agent leaving its Lifecycle takes its pending wake-up with it, so a later start does not find it overdue."""
+    state.get("wakes", {}).pop(agent_id, None)
 
 
 def acknowledge(state: dict, agent_id: str, wake: str | None = None) -> dict:

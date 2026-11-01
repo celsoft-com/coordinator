@@ -136,7 +136,7 @@ def retire(caller: dict | None, agent: str) -> dict:
         raise Refused(f"{agent} has uncommitted work in {cwd}: {', '.join(dirty[:10])}; commit or drop it first")
     effort = Effort.current(rec["effort"])
     member = cli.worker(effort, agent)
-    done = cli.retire(effort, agent, {**member, "mode": member.get("mode") or (f"worktree:{branch}" if branch else None)})
+    done = cli.retire(effort, agent, member)
     if branch and done.get("branch") != "deleted":
         done["branch"] = "kept: it has commits not on main"
     return {"retired": agent, "why": why, **done}

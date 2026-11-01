@@ -66,3 +66,28 @@ def test_a_released_worker_still_running_is_woken_for_its_leads_message(panes):
     bus.call("agent.state", id="conv-api", to="released")
     bus.get().call("send", auth=(None, "s-coord-conv"), to="conv-api", text="review notes")
     assert wake.step()["woken"] == ["conv-api"]
+
+
+def test_a_wake_up_pending_when_its_agent_leaves_its_lifecycle_is_never_raised_as_missed(panes):
+    bus.call("publish", type="files", files=["harness/skills/herdr/SKILL.md"], commits=["abc landed"])
+    bus.call("send", to="conv-api", text="x")
+    now = time.time()
+    assert wake.step(now)["woken"] == ["coord-conv", "conv-api"]
+    bus.call("agent.state", id="conv-api", to="retired", why="its work landed")
+    bus.call("agent.state", id="coord-conv", to="stopping")
+    bus.call("agent.state", id="coord-conv", to="stopped")
+    assert wake.step(now + wake.ACK_SECONDS + 5)["missed"] == [] and bus.call("failures") == []
+    assert bus.read(["wakes"], {}) == {}
+    # Retired, its routed files change is dropped; another agent's message stays unread. Stopped, it keeps both.
+    box = {m["type"]: m for m in bus.read(["inbox", "conv-api"])}
+    assert box["files"]["dropped"] == "retired" and not box["message"].get("read")
+    assert not any(m.get("read") for m in bus.read(["inbox", "coord-conv"]))
+
+
+def test_a_stopped_agent_started_again_is_not_found_overdue_on_its_old_wake_up(panes):
+    bus.call("send", to="conv-api", text="x")
+    now = time.time()
+    wake.step(now)
+    bus.call("agent.state", id="conv-api", to="exited")
+    bus.call("agent.state", id="conv-api", to="running")
+    assert wake.step(now + wake.ACK_SECONDS + 5) == {"woken": ["conv-api"], "waiting": [], "missed": []}

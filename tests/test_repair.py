@@ -76,6 +76,15 @@ def test_retire_closes_a_landed_worker_without_land_and_refuses_unlanded_work(li
     assert git(live["main"], "branch", "--list", "maint/demo-p1") == ""
 
 
+def test_retire_deletes_the_landed_branch_of_a_worker_re_attached_since_setup(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", worktree=str(live["wt"]), branch="maint/demo-p1")
+    # Re-attaching records mode "attached" on the Roster, which names no branch; the bus still has it from setup.
+    live["work"].enlist("demo-p1", pane_id="w9:p1", cwd=str(live["wt"]), role="maintenance", mode="attached")
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    assert repair.retire(MAINTAINER, "demo-p1")["branch"] == "deleted"
+    assert git(live["main"], "branch", "--list", "maint/demo-p1") == ""
+
+
 def test_retire_keeps_the_branch_of_a_released_worker_whose_work_is_not_on_main(live):  # noqa: F811
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", branch="maint/demo-p1")
     setup.end("demo-p1", "released", "released from the Roster")

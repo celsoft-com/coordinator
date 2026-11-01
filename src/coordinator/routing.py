@@ -31,6 +31,8 @@ FILE_RULES = (
     ("archetypes/*", ("overwatch", "coordinator")),
 )
 INBOX_KEPT = 200
+# The change types publish routes; each concerns only the agent it went to, unlike a message from another agent.
+ROUTED = ("files", "lifecycle", "report", "failure", "decision", "brief", "plan")
 
 
 def stamp() -> str:
@@ -121,6 +123,17 @@ def started_by(state: dict, caller: dict, agent_id: str | None) -> bool:
     agents = state.get("agents", {})
     lead = agents.get(agent_id or "", {}).get("lead")
     return caller["role"] == "overwatch" or caller["id"] in (lead, agents.get(lead or "", {}).get("lead"))
+
+
+def drop(state: dict, agent_id: str, why: str) -> int:
+    """Unread routed changes for an agent that will never act on them are marked read, with why; messages stay."""
+    from coordinator import wake
+    at, n = stamp(), 0
+    for m in wake.unread(state, agent_id):
+        if m.get("type") in ROUTED:
+            m.update(read=at, dropped=why)
+            n += 1
+    return n
 
 
 def deliver(state: dict, to: str, message: dict) -> dict:

@@ -92,7 +92,19 @@ def _state(state, caller, id, to, why=""):
     if not agent:
         raise Refused(f"no agent {id} on the bus")
     moved = move(agent, to, why)
+    if moved:
+        leave(state, id, to)
     return {"id": id, "lifecycle": agent["lifecycle"], "moved": moved}
+
+
+def leave(state: dict, agent_id: str, to: str) -> None:
+    """An agent the waker no longer wakes drops its pending wake-up; retired, it never comes back for the changes routed to it."""
+    from coordinator import routing, wake
+    if to in wake.WAKEABLE:
+        return
+    wake.forget(state, agent_id)
+    if to == "retired":
+        routing.drop(state, agent_id, "retired")
 
 
 @op("slot.show", writes=False)

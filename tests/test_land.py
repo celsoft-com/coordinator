@@ -80,6 +80,8 @@ def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
     assert ["run", "test"] in live["mise"] and result["install"] == {"installed": [], "errors": []}
     assert result["pushed"] == git(main, "rev-parse", "--short", "HEAD") == git(live["origin"], "rev-parse", "--short", "main")
     assert result["changed"] == ["CLAUDE.md"] and "coord-x" in result["told"]
+    # The worker is retired before the files change goes out, so it is never told about a landing it will not see.
+    assert "demo-p1" not in result["told"]
     assert "CLAUDE.md" in inbox("coord-x")[-1]
     assert any(e["event"] == "landed" and e.get("piece") == "p1" for e in work.journal(10))
     assert result["retired"] == {"exited": True, "worktree": "removed", "branch": "deleted"}

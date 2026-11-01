@@ -730,12 +730,13 @@ def cmd_land(args):
             if work.settings.get("hold"):
                 work.update_settings(hold=None)
                 work.log("hold-cleared", reason=f"piece {piece} landed")
+    # The landed worker is retired first, so the files change is never routed to an agent about to close.
+    if member.get("role") in ("maintenance", "harness"):
+        result["retired"] = retire(effort, args.agent, {**member, "mode": f"worktree:{result['landed']}"} if result.get("landed") else member)
     # The bus tells exactly the agents each changed file concerns (routing.FILE_RULES), each with only its own files.
     if result["changed"]:
         result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"])["to"]
     effort.log("landed", agent=args.agent, **result)
-    if member.get("role") in ("maintenance", "harness"):
-        result["retired"] = retire(effort, args.agent, {**member, "mode": member.get("mode") or f"worktree:{result.get('landed', '')}"})
     out(result)
 
 
@@ -774,7 +775,9 @@ def retire(effort: Effort, name: str, member: dict | None = None) -> dict:
                 done["pane"] = "closed"
     except (agents.AgentError, herdr.HerdrError) as e:
         done["error"] = str(e)
-    branch = (member.get("mode") or "").removeprefix("worktree:")
+    # The bus keeps the branch from setup; a worker re-attached since has mode "attached", which names none.
+    mode = member.get("mode") or ""
+    branch = (bus.call("agent.get", id=name) or {}).get("branch") or (mode.removeprefix("worktree:") if mode.startswith("worktree:") else "")
     if branch and subprocess.run(["git", "-C", str(ROOT), "branch", "-d", branch], capture_output=True).returncode == 0:
         done["branch"] = "deleted"
     setup.end(name, "retired", "its work landed" if done.get("exited") else "retired")
