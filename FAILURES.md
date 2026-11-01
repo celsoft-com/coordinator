@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the LaunchAgent's Throttle recorder ran code from before the bus, so the bus had no level
+
+- **What broke:** at 04:29 the live bus had no `throttle.level` while the LaunchAgent's recorder (pid 81272) held the pid lock and sampled every 15 seconds with no errors; with server-jobs p3, `limits.refusal` would have refused every agent start as stale.
+- **Impact:** the Throttle's level and events never reached the bus or the Web Page from 18:10 until the Maintainer's `throttle stop` at bring-up let the server's job take over; no start was refused, since p3 landed only minutes before.
+- **Root cause:** the recorder was started before the bus landings and kept running that code, which wrote its level to `tmp/throttle/level.json`; Landing reloads a LaunchAgent only when its plist changes, never when the Python code it runs changes.
+- **Fix:** the Maintainer's `throttle stop` during server-jobs p3 bring-up; the relaunched recorder (pid 58358) runs current code.
+- **Lasting change:** the Install Manifest item `throttle-code` (`in-place`, source `src/coordinator`, `reload = "throttle"`) reloads the recorder on every Landing that changes its code, and `in-place` items may be directories; tests `test_a_landing_that_changes_the_throttles_code_reloads_its_recorder` (tests/test_install.py) and `test_a_recorder_outside_the_server_writes_a_level_the_server_reads` (tests/test_limits.py, a real second process through a real bus server).
+
+## 2026-11-01: a test wrote job entries onto the live bus
+
+- **What broke:** the live bus got `jobs.fine` and `jobs.broken` at 04:29:16Z, shown in the Web Page's health box as server jobs.
+- **Impact:** two fake jobs on Sean's health box, one failing, until removed; no other state was touched.
+- **Root cause:** `test_one_job_failing_never_stops_another` started job threads that run forever; once the test ended its private bus was undone, so `bus.get()` fell back to the module defaults, read the live `server.json`, and the threads wrote to the live server; `bus.Local()` also bound the live state path at import.
+- **Fix:** the web server's restart on this change drops job entries not in the registry (`jobs.start` prunes; `coord jobs --prune` by hand), rollouts/server-jobs-level.md.
+- **Lasting change:** tests/conftest.py's session fixture `no_live_bus` points the bus's defaults (`DIR`, `STATE`, `SERVER`, `COORD_BUS_DIR`) at a private bus for the whole run and fails any client of the live port; `bus.Local` reads `STATE` at call time; `jobs.start` takes `rounds` and the test runs bounded; test `test_the_live_bus_is_out_of_every_tests_reach`.
+
 ## 2026-11-01: a missed wake-up was raised for a worker retired a second after Landing
 
 - **What broke:** Failure f6: Landing published a files change to bus-repair-p3 at 03:41:25, retired it at 03:41:26, and at 03:42:11 the waker raised missed wake-up w123 for it to the Maintainer; the landed branch maint/bus-repair-p3 was also left behind.
