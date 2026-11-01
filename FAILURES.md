@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a web restart cut off a land
+
+- **What broke:** at 12:18 the Maintainer checked `run_list` (no live run), then ran `coord web restart` seconds later; the Overwatcher's land r41 started in between, the restart cut its `main.change` call, and r41 was refused `[unknown]` although its committer child went on to land.
+- **Impact:** main landed with none of Landing's bookkeeping (the files notice to running agents, the Journal entry, retiring the worker), all done by hand.
+- **Root cause:** whether anything was under way was checked by one process and the restart done by another, seconds apart, with nothing stopping a land from starting between them; a check followed by a restart is a race.
+- **Fix:** the web server's stop gate ([stopgate.py](src/coordinator/stopgate.py)): `web restart` and `web stop` close it in the server, refused naming each Landing run or `main.change` under way and its step, under the same lock those take to start, so none starts between the check and the stop; `--wait SECONDS` waits instead. Plan bus-repair, piece restart-guard (rollouts/bus-repair-restart-guard.md).
+- **Lasting change:** the gate itself, tests in tests/test_stopgate.py, and roles/maintainer.md and roles/maintenance.md: a Rollout Plan's restart step is just `web restart`, never a `run_list` check first.
+
 ## 2026-11-01: naming a Maintenance Effort that did not exist made one
 
 - **What broke:** at 11:33 the Maintainer's `mcp__bus__decide` with effort `no-such-effort-check` posted q1 and made a new Maintenance page in the sidebar instead of refusing.

@@ -36,7 +36,7 @@ You are the Overwatcher. Sean starts you once by running `claude` in this repo a
 
 1. **Code.** When Sean asks to pair, or a paired phone has passed its 30 days, run `web pair` and send Sean the URL and code; the code works once, for 10 minutes.
 2. **Lost phone.** `web revoke` signs out every paired phone; pair again after.
-3. **Restart.** `web restart`, for example after a script change lands; the server comes back in its own pane, and neither your Watchers nor your Stop hook report it as down. Never `web stop` then `web start` for a restart.
+3. **Restart.** `web restart`, for example after a script change lands; the server comes back in its own pane, and neither your Watchers nor your Stop hook report it as down. Never `web stop` then `web start` for a restart. Both refuse, naming the run and its step, while a Landing or a change to main is under way; run it again once that ends, or pass `--wait SECONDS`.
 4. **Failures.** `web=pair-failed` lines mean a wrong code; five wrong tries burn the code. Tell Sean if he did not just try one.
 
 ## Coordinators
