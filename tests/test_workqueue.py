@@ -106,6 +106,20 @@ def test_work_start_spawns_the_items_text_as_its_task_in_one_call(leads, monkeyp
     assert len(spawned) == 1
 
 
+
+def test_work_start_carries_the_items_notes_into_its_task_with_their_times(leads, monkeypatch, capsys):
+    Effort.maintenance("bus-repair")
+    as_("s-maintainer", "work.add", effort="bus-repair", piece="queue", text="Build the queue.", priority="bus", note="routed by plan")
+    noted = as_("s-maintainer", "work.note", id="k1", text="also add worker_diff file")
+    tasks = []
+    monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, brief=None, task="", worktree=None, **kw:
+                        tasks.append(task) or {"spawned": name})
+    sys.argv = ["coord", "work", "start", "k1"]
+    cli.main()
+    first, second = noted["notes"]
+    assert tasks == [f"Build the queue.\n\nNotes on this piece, oldest first:\n"
+                     f"- {first['at']} (maintainer): routed by plan\n- {second['at']} (maintainer): also add worker_diff file"]
+
 def test_a_maintenance_page_shows_its_queued_items_in_order(leads, monkeypatch):
     monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "workspaces": [], "tabs": []})
     Effort.maintenance("bus-repair")

@@ -1227,7 +1227,7 @@ def cmd_work_note(args):
 
 
 def cmd_work_start(args):
-    """Start a queued item's worker with the item's text, word for word, as its Task, in the one spawn call."""
+    """Start a queued item's worker with the item's text, word for word, and its notes as its Task, in the one spawn call."""
     item = bus.call("work.startable", id=args.id)
     effort = Effort.current(item["effort"])
     piece = workqueue.name(item["piece"])
@@ -1240,7 +1240,7 @@ def cmd_work_start(args):
     if not chosen["repo"]:
         raise SystemExit("pass --repo: the checkout the worker builds in")
     try:
-        started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], brief=chosen["brief"], task=item["text"], worktree=chosen["worktree"])
+        started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], brief=chosen["brief"], task=workqueue.task(item), worktree=chosen["worktree"])
     except SystemExit as e:
         # The item never left queued; it keeps why its start failed, so the next start (or the lead) can see it.
         bus.call("work.note", id=args.id, text=f"start failed: {e}")

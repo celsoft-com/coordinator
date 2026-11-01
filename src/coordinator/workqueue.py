@@ -163,6 +163,15 @@ def _hold(state, caller, id, reason=None, clear=False):
     return shown(state, item)
 
 
+def task(item: dict) -> str:
+    """The Task its worker starts with: the piece's text word for word, then every note added to the item, each with its
+    time and who added it, so nothing said about the piece after it was routed is lost."""
+    if not item.get("notes"):
+        return item["text"]
+    notes = "\n".join(f"- {n['at']} ({n['by']}): {n['text']}" for n in item["notes"])
+    return f"{item['text']}\n\nNotes on this piece, oldest first:\n{notes}"
+
+
 def startable(caller: dict | None, item: dict) -> None:
     may(caller, item)
     if item["state"] != "queued":

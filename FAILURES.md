@@ -37,7 +37,7 @@ Entry shape:
 - **Impact:** the Overwatcher could not review a worker before landing it with the tool built for that.
 - **Root cause:** a missing tool mode: worker_diff always carried the full diff (capped at 200 KB), with no summary and no way to ask for one file.
 - **Fix:** worker_diff returns the summary by default (head, commits, stat, changed files, uncommitted files), and `file` (`coord repair worker_diff --file`) adds that one file's diff, refusing a file the branch does not change and naming those it does. Commit `b2d99df`.
-- **Lasting change:** the overwatch skill's Review step names the summary and `file`; CLAUDE.md (Repair tools); tests `test_worker_diff_shows_the_overwatcher_what_would_land`, `test_coord_repair_worker_diff_takes_the_same_file_option` (tests/test_repair.py).
+- **Lasting change:** the overwatch skill's Review step names the summary and `file`; CLAUDE.md (Repair tools); tests `test_worker_diff_shows_the_overwatcher_what_would_land`, `test_coord_repair_worker_diff_takes_the_same_file_option` (tests/test_repair.py). The `file` addition was a `work note` on k9 that never reached its worker, since `work start` sent only the item's text; `work start` now appends every note to the Task (`workqueue.task`, test `test_work_start_carries_the_items_notes_into_its_task_with_their_times`).
 
 ## 2026-11-01: a Maintainer command hung on backticks inside double-quoted text
 
