@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from coordinator import agents, cli, herdr, messages, watch
+from conftest import register
+from coordinator import agents, bus, cli, ending, herdr, messages, watch
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -55,12 +56,20 @@ def test_brief_and_choose_know_a_reaped_agent(reaped, capsys):
     assert state["started"] is None
 
 
-def test_watcher_shows_a_reaped_agent_as_reaped(reaped, monkeypatch, capsys):
-    state, effort = reaped
+@pytest.fixture
+def left_pane(reaped, monkeypatch):
+    # Claude has left conv-pages' pane, which is still open.
     snap = {"agents": [], "panes": [{"pane_id": "w2:p3"}], "workspaces": []}
     monkeypatch.setattr(herdr, "snapshot", lambda: snap)
     monkeypatch.setattr(herdr, "space_names", lambda s: {})
     monkeypatch.setattr(agents, "flush_all", lambda: {})
+    register(("conv-pages", "repo", "conv", None, "w2:p3"))
+    return snap, reaped[1]
+
+
+def test_watcher_shows_a_reaped_agent_as_reaped(left_pane, capsys):
+    snap, effort = left_pane
+    bus.call("agent.state", id="conv-pages", to="reaped", why="idle at its prompt for 60 minutes")
     after = watch.roster_step(effort, {"conv-pages": "idle"})
     assert after == {"conv-pages": "reaped"}
     line = capsys.readouterr().out
@@ -68,6 +77,32 @@ def test_watcher_shows_a_reaped_agent_as_reaped(reaped, monkeypatch, capsys):
     snap["panes"] = []
     assert watch.roster_step(effort, after) == {}
     assert "status=gone" in capsys.readouterr().out
+
+
+def test_watcher_never_shows_a_worker_being_retired_as_reaped(left_pane, monkeypatch, capsys):
+    # 05:07: Landing's retire ended a worker's Claude, and the Watcher printed it as reaped before it went.
+    snap, effort = left_pane
+    seen = {}
+
+    def exit_session(*a):
+        seen["after"] = watch.roster_step(effort, {"conv-pages": "idle"})
+        return "exited"
+
+    monkeypatch.setattr(ending, "exit_session", exit_session)
+    ending.end("w2:p3", "conv-pages", "retired", "its work landed")
+    assert seen["after"] == {"conv-pages": "stopping"}
+    assert watch.roster_step(effort, seen["after"]) == {"conv-pages": "retired"}
+    assert capsys.readouterr().out == ""
+    snap["panes"] = []
+    assert watch.roster_step(effort, {"conv-pages": "retired"}) == {}
+    assert capsys.readouterr().out.strip() == 'agent=conv-pages status=gone'
+
+
+def test_watcher_shows_an_unrecorded_exit_as_exited_not_reaped(left_pane, capsys):
+    snap, effort = left_pane
+    assert watch.roster_step(effort, {"conv-pages": "idle"}) == {"conv-pages": "exited"}
+    line = capsys.readouterr().out
+    assert "status=exited" in line and "reaped" not in line
 
 
 def test_the_maintainer_session_is_kept_from_the_reaper(reaped, tmp_path, monkeypatch):

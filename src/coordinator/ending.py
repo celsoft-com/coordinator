@@ -12,6 +12,9 @@ from coordinator.agents import AgentError
 
 EXIT_SECONDS = 60
 TERM_SECONDS = 10
+# Ends that pass through stopping. Never reaped or throttled: the waker settles a stopping agent with an empty pane as
+# stopped, from which neither move is allowed.
+STOPPING = ("stopped", "retired")
 
 
 def end(pane: str | None, agent: str | None = None, to: str | None = None, why: str = "", *,
@@ -21,9 +24,10 @@ def end(pane: str | None, agent: str | None = None, to: str | None = None, why: 
     interrupt presses Escape first, cutting off a turn in progress (the Throttle's Hard Limit); otherwise /exit waits on
     no turn. A Session still there after `seconds` gets SIGTERM, on pid when given, else on the pane's claude process.
     Returns how it ended: "absent" (no Session was running), "exited" (/exit), or "terminated" (SIGTERM). Raises
-    AgentError, recording no move, when the Session outlives SIGTERM too. A move to "stopped" passes through "stopping".
+    AgentError, recording no end, when the Session outlives SIGTERM too. A move to "stopped" or "retired" passes through
+    "stopping", so while the Session leaves its pane the bus already says the system is ending it on purpose.
     """
-    if to == "stopped" and agent:
+    if to in STOPPING and agent:
         setup.end(agent, "stopping", why)
     how = exit_session(pane, pid, interrupt, seconds)
     if agent and to:

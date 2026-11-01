@@ -136,7 +136,8 @@ def test_ending_a_session_records_the_move_only_once_it_is_gone(monkeypatch):
     monkeypatch.setattr(ending, "exit_session", lambda *a: (_ for _ in ()).throw(agents.AgentError("still there")))
     with pytest.raises(agents.AgentError):
         ending.end("p-web", "web", "retired", "landed")
-    assert bus.call("agent.get", id="web")["lifecycle"] == "running"
+    # Retiring passes through stopping, but a Session that will not leave never gets its end recorded.
+    assert bus.call("agent.get", id="web")["lifecycle"] == "stopping"
 
 
 def test_a_session_that_ignores_exit_gets_sigterm(monkeypatch):
