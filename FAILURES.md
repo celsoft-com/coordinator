@@ -16,6 +16,46 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the bus raised an exit Failure for a Planner still starting
+
+- **What broke:** the bus raised Failure f3, "planner-architect exited without being stopped", while the Planner was still starting up and fine.
+- **Impact:** a false Failure reached the Overwatcher and repeated until closed, costing attention and trust in Failures.
+- **Root cause:** the unasked-exit check (`setup.settle_gone`) treats an agent in `starting` whose pane shows no agent yet as gone.
+- **Fix:** pending, bus-repair piece p3.
+- **Lasting change:** pending, bus-repair piece p3: the exit check skips agents still starting.
+
+## 2026-11-01: a Planner's wake-up told it to run a command its Guard denies
+
+- **What broke:** planner-architect's `BUS w<N>:` line told it to run `coord inbox`, and the Planner Guard denied that command, so it could not acknowledge the wake-up.
+- **Impact:** the Planner's wake-ups went unacknowledged and were raised as missed Failures.
+- **Root cause:** the role hook re-registered every Coordinator and Planner with `mcp=False` at start, so the wake line offered the CLI, which a Planner may not run.
+- **Fix:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions): the wake line names only `mcp__bus__inbox`, and the role hook records these Sessions as having the MCP tools.
+- **Lasting change:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions): every role launches with the bus MCP tools, `coord plan new` and `resume` included, with a test for every role in agents.toml.
+
+## 2026-11-01: spawn let more than two Maintenance Agents start
+
+- **What broke:** `spawn` started a third and a fourth Maintenance Agent past the two-worker limit.
+- **Impact:** more workers than Sean's order allows ran at once, raising memory use and review load.
+- **Root cause:** pending, bus-repair piece p3.
+- **Fix:** pending, bus-repair piece p3.
+- **Lasting change:** pending, bus-repair piece p3: spawn takes its Slot on the bus and is refused when it is full.
+
+## 2026-11-01: docs told agents to reach the bus through the CLI or its endpoint
+
+- **What broke:** briefs, skills, CLAUDE.md, GLOSSARY.md, and the wake-up line still named `coord inbox` and other bus CLI commands, and the Maintainer called the bus's HTTP endpoint directly.
+- **Impact:** agents used routes that bypass their MCP identity, and a Planner was told a command its Guard refuses.
+- **Root cause:** the docs were written before every agent had the bus MCP tools, and nothing said MCP was the only route.
+- **Fix:** `f76ae1a` (docs: bus first and MCP only are standing orders for every agent).
+- **Lasting change:** `f76ae1a` (docs: bus first and MCP only are standing orders for every agent): every brief, skill, CLAUDE.md, and GLOSSARY.md says agents reach the bus only through its MCP tools, and that anything they cannot do is a missing MCP tool to log and repair.
+
+## 2026-11-01: Sessions started before the bus have no bus identity or tools
+
+- **What broke:** the Overwatcher, which Sean starts with a bare `claude`, and any Session started before the bus landed or restored bare by Herdr had no bus MCP tools, and some had no bus identity.
+- **Impact:** those Sessions could not read their Inbox or send through MCP, so they fell back to the CLI or the HTTP endpoint.
+- **Root cause:** the bus MCP server reached a Session only through `--mcp-config` on its launch command, which a bare or older Session never had.
+- **Fix:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions): the repo's `.mcp.json` gives every Session in it the bus server, with a headersHelper that finds its pane's token.
+- **Lasting change:** `629487a` (feat: every agent reaches the bus through its MCP tools, including bare-started Sessions), and the adopt tool coming in bus-repair piece p3 for Sessions running elsewhere.
+
 ## 2026-11-01: land crashed after its fast-forward
 
 - **What broke:** `coord --maintenance ownership land ownership-p1` fast-forwarded main to c63c2e4, then crashed in `system.land` with `NameError: name 'reload_hints' is not defined`.
