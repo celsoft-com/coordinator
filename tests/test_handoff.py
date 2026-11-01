@@ -109,3 +109,71 @@ def test_a_stopping_server_finishes_the_requests_it_took_before_it_exits():
     with answering:
         assert not answering.drained(0.1)
     assert answering.drained(0.1)
+
+
+def lagging_holder(monkeypatch, seconds=1.0):
+    # The restart's holder slow to accept, so what a giver sends sits unreceived (test_restart_repeat.Lagging).
+    serve = handoff._serve
+
+    class Lagging:
+        def __init__(self, listener):
+            self.listener = listener
+
+        def accept(self):
+            time.sleep(seconds)
+            return self.listener.accept()
+
+    monkeypatch.setattr(handoff, "_serve", lambda listener, kept: serve(Lagging(listener), kept))
+
+
+def run_collector():
+    # Passing a descriptor and closing it unread runs macOS's collector of descriptors in flight over Unix sockets.
+    a, b = socket.socketpair()
+    with socket.socket() as s:
+        socket.send_fds(a, [b"x"], [s.fileno()])
+    a.close()
+    b.close()
+
+
+GIVE_AND_EXIT = ("import socket, sys; from pathlib import Path; from coordinator import handoff; s = socket.socket(); "
+                 "s.bind(('127.0.0.1', int(sys.argv[1]))); s.listen(128); {give}")
+
+
+def test_a_giver_that_exits_at_once_leaves_a_port_the_next_server_answers_on(monkeypatch):
+    # 2026-11-01: the stopping server exited before the holder took what it sent, the collector shut the listener, and the
+    # next server served its page while its bus port reset every connection. give now returns only once the holder has it.
+    token = register(("conv-api", "dev", "conv", "coord-conv"))["conv-api"]
+    lagging_holder(monkeypatch)
+    port = free_port()
+    with handoff.hold():
+        give = "sys.exit(0 if handoff.give(s, Path(sys.argv[2])) else 1)"
+        assert subprocess.run([sys.executable, "-c", GIVE_AND_EXIT.format(give=give), str(port), str(handoff.where())], timeout=20).returncode == 0
+        run_collector()
+        new = serve(port)
+    try:
+        out = []
+        whoami(port, token, out)
+        assert out == ["conv-api"]
+    finally:
+        new.shutdown()
+        new.server_close()
+
+
+def test_a_listener_the_kernel_shut_is_refused_and_the_port_bound_afresh(monkeypatch, capsys):
+    # What the old give left: sent, then the giver gone before the holder received it, and the collector run meanwhile.
+    token = register(("conv-api", "dev", "conv", "coord-conv"))["conv-api"]
+    lagging_holder(monkeypatch)
+    port = free_port()
+    with handoff.hold():
+        give = "c = socket.socket(socket.AF_UNIX); c.connect(sys.argv[2]); socket.send_fds(c, [b'give'], [s.fileno()]); c.close()"
+        subprocess.run([sys.executable, "-c", GIVE_AND_EXIT.format(give=give), str(port), str(handoff.where())], timeout=20, check=True)
+        run_collector()
+        new = serve(port)
+    try:
+        assert "bus=handoff-flushed" in capsys.readouterr().out
+        out = []
+        whoami(port, token, out)
+        assert out == ["conv-api"]
+    finally:
+        new.shutdown()
+        new.server_close()

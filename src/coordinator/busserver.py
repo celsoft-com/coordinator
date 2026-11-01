@@ -95,15 +95,14 @@ class BusHandler(serving.Handler):
         data = self.body()
         if data is None:
             return self.reply(400, {"error": "the request body must be JSON under 1 MB"})
-        with self.server.answering:
-            if self.path == "/bus":
-                self.doing = f"op {data.get('op', '')}"
-                return self.handle_op(data)
-            if self.path == "/mcp":
-                params = data.get("params") or {}
-                self.doing = f"mcp {data.get('method', '')}" + (f" {params.get('name', '')}" if data.get("method") == "tools/call" else "")
-                return self.handle_mcp(data)
-            self.reply(404, {"error": "not found"})
+        if self.path == "/bus":
+            self.doing = f"op {data.get('op', '')}"
+            return self.handle_op(data)
+        if self.path == "/mcp":
+            params = data.get("params") or {}
+            self.doing = f"mcp {data.get('method', '')}" + (f" {params.get('name', '')}" if data.get("method") == "tools/call" else "")
+            return self.handle_mcp(data)
+        self.reply(404, {"error": "not found"})
 
     def do_GET(self) -> None:
         if self.headers.get("Host") not in self.server.hosts:
@@ -280,6 +279,22 @@ class BusServer(ThreadingHTTPServer):
         self.streams = Streams()
         self.answering = Answering()
 
+    def process_request(self, request, client_address) -> None:
+        # Counted as it is accepted, in the accept loop, so a stopping server's drain also waits for a connection it accepted
+        # whose handler has not started yet; counted later, the process could exit under it and reset its caller.
+        self.answering.__enter__()
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.answering.__exit__()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.answering.__exit__()
+
     def shutdown(self) -> None:
         self.streams.close()
         super().shutdown()
@@ -297,11 +312,30 @@ def make(port: int = bus.PORT) -> BusServer:
     return BusServer(port)
 
 
+def answers(port: int | None = None) -> str | None:
+    """None once a bus op asked on this port (else the published server's) gets its answer, else why it did not."""
+    if port is None:
+        published = bus.running()
+        if not published:
+            return "no bus server is published"
+        port = published["port"]
+    try:
+        bus.Remote(port).call("read", path=["version"])
+    except (OSError, bus.Refused) as e:
+        return f"{type(e).__name__}: {e}"
+    return None
+
+
 def start(port: int = bus.PORT) -> BusServer:
-    """Take the bus for this process, then serve it to everyone else."""
+    """Take the bus for this process, then serve it to everyone else; refused loudly, before anything else starts, when its
+    own port does not answer a bus op, so no server ever serves the page while its bus port turns every caller away."""
     bus.become_server()
     server = make(port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    if why := answers(server.server_address[1]):
+        server.shutdown()
+        server.server_close()
+        raise SystemExit(f"the bus server on port {server.server_address[1]} does not answer its own bus op ({why}); not serving")
     # The bus wakes agents itself: one waker, here, beside the state it reads.
     from coordinator import jobs, wake
     # A wake-up typed before this start had no server to acknowledge it with, so it is typed again, never raised as missed.
