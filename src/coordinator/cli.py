@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, landings, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, readiness, recall, runs, screen, system, watch, web, workqueue
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, landings, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, readiness, recall, runs, screen, server, system, watch, web, workqueue
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, check_name, headline, now
 
@@ -1299,12 +1299,12 @@ def cmd_web(args):
         web.revoke_sessions()
         return out("every paired phone is signed out")
     if args.action == "serve":
-        return web.serve(args.port, args.local)
+        return server.serve(args.port, args.local)
     if args.action == "follow":
         return web.follow(seconds=args.seconds)
     if args.action == "restart":
-        return out(web.restart(wait=args.wait))
-    out(web.start(args.port, args.local) if args.action == "start" else web.stop(args.port, args.wait))
+        return out(server.restart(wait=args.wait))
+    out(server.start(args.port, args.local) if args.action == "start" else server.stop(args.port, args.wait))
 
 
 def cmd_log(args):

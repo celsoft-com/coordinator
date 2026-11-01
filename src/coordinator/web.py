@@ -2,21 +2,16 @@ import hashlib
 import re
 import hmac
 import json
-import os
 import secrets
-import shlex
-import signal
-import socket
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
 from html import escape
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, handoff, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, roles, routing, server, serving, status, stopgate, system, throttle
+from coordinator import activity, architect, architect_queue, bus, context, decisions, diagram, jobs, mirror, heartbeat, issues, launch, limits, plans, quality, reporting, roles, routing, server, serving, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -1034,183 +1029,6 @@ class Handler(serving.Handler):
         self._send(303, "", (("Location", f"/#b-{view_id({'kind': effort.settings.get('kind'), 'slug': effort.slug})}"),))
 
 
-def listening(port: int) -> bool:
-    return server.listening(port)
-
-
-def where() -> dict:
-    """Where the web server runs (server.place()); before the first start that writes it, the bus record older code kept."""
-    found = server.place()
-    if found:
-        return found
-    try:
-        return bus.read(["server"]) or {}
-    except (OSError, bus.Refused):
-        return {}
-
-
-def server_command(port: int, local: bool = False) -> str:
-    serve = f"mise run -q coord -- web serve --port {port}" + (" --local" if local else "")
-    # The pane shows the server's lines, and events.log keeps them for `web follow`.
-    return f"cd {shlex.quote(str(ROOT))} && {serve} 2>&1 | tee -a {shlex.quote(str(WEB / 'events.log'))}"
-
-
-def server_pane() -> str:
-    """The pane the server last ran in, while it is back at a bare shell; else a new tab beside the Overwatcher."""
-    pane = where().get("pane")
-    try:
-        if pane and herdr.bare_shell(pane):
-            return pane
-    except herdr.HerdrError:
-        pass
-    # Beside the Overwatcher whoever starts it (the Maintainer runs bring-ups), else in the caller's own workspace.
-    overwatcher = (bus.call("agent.get", id="overwatch") or {}).get("pane")
-    try:
-        workspace = herdr.workspace_of(overwatcher) if overwatcher else None
-    except herdr.HerdrError:
-        workspace = None
-    workspace = workspace or os.environ.get("HERDR_WORKSPACE_ID")
-    if not workspace:
-        raise SystemExit("no Herdr workspace to open the web server in: the Overwatcher's pane is unknown, so run this from a Herdr pane")
-    return herdr.create_tab(workspace, str(ROOT), "web", {})[1]
-
-
-def start(port: int, local: bool = False) -> dict:
-    with server.starting("a web start"):
-        return start_held(port, local)
-
-
-def start_held(port: int, local: bool) -> dict:
-    """Start the server in its pane; started only once its page port listens and its bus answers a bus op."""
-    found = server.published()
-    if found and not server.answers(found["port"], server.PROBE_SECONDS):
-        return {"web": "already running", **where(), "port": port, "url": url(port, where().get("local", local))}
-    if found:
-        raise SystemExit(f"the web server (pid {found['pid']}) holds the bus but its bus does not answer; stop it and start it again: {server.RESTART}")
-    if listening(port):
-        raise SystemExit(f"port {port} is held by another process (an older foreground `coord web`?); stop it first")
-    WEB.mkdir(parents=True, exist_ok=True)
-    pane = server_pane()
-    server.record(pane, port, local, now())
-    herdr.run_in(pane, server_command(port, local))
-    for _ in range(int(server.START_SECONDS / 0.25)):
-        if listening(port):
-            break
-        time.sleep(0.25)
-    else:
-        raise SystemExit(f"web server did not start within {server.START_SECONDS}s; read Herdr pane {pane}")
-    found = server.published()
-    why = server.answers(found["port"], server.PROBE_SECONDS) if found else "it published no bus port"
-    if why:
-        raise SystemExit(f"the new web server serves its page but its bus does not answer ({why}); stop it and start it again: {server.RESTART}")
-    return {"web": "started", "pane": pane, "port": port, "url": url(port, local)}
-
-
-def settle(pane: str | None, wait: float = 5) -> None:
-    """Give the server's pane a moment to come back to a bare shell once its port is free, so the start reuses it."""
-    for _ in range(int(wait / 0.25)):
-        try:
-            if not pane or herdr.bare_shell(pane):
-                return
-        except herdr.HerdrError:
-            return
-        time.sleep(0.25)
-
-
-def restart(port: int | None = None, local: bool | None = None, wait: float = 0) -> dict:
-    """Stop the web server and start it again in its pane, holding the start lock the whole time, which server.status()
-    reads as RESTARTING, so no Watcher or Stop hook reports the outage and no other start races it. Refused, as `stop` is,
-    while a Landing or a change to main is under way, waiting up to `wait` seconds for it to end. Restarted only once
-    the new server answers a bus op; else it says why, and once this process is gone the outage shows."""
-    record = where()
-    port = port or record.get("port", PORT)
-    local = record.get("local", False) if local is None else local
-    with closed("a web restart", wait) as kill, server.starting("a web restart"), handoff.hold():
-        stopped = kill(port)
-        for _ in range(int(server.START_SECONDS / 0.25)):
-            if not listening(port):
-                break
-            time.sleep(0.25)
-        else:
-            raise SystemExit(f"the web server on port {port} did not stop within {server.START_SECONDS}s")
-        # Until the old process is gone its server.json still routes bus calls to the port this restart holds, where
-        # only the next server answers: this process's own reads and writes below would wait on themselves.
-        if not exited(stopped.get("pid")):
-            raise SystemExit(f"the web server process {stopped.get('pid')} did not exit within {server.START_SECONDS}s")
-        settle(record.get("pane"))
-        started = start_held(port, local)
-    return {**started, "web": "restarted", "stopped": stopped.get("pid")}
-
-
-def exited(pid: int | None) -> bool:
-    for _ in range(int(server.START_SECONDS / 0.25)):
-        if not pid or not server.alive(pid):
-            return True
-        time.sleep(0.25)
-    return False
-
-
-def url(port: int, local: bool) -> str:
-    return f"http://127.0.0.1:{port}/" if local else public_url(port)
-
-
-def stop(port: int = PORT, wait: float = 0) -> dict:
-    """SIGTERM to the server server.json names; the pane stays recorded, so the next start reopens the server in it.
-    Refused, naming each one and its step, while a Landing or a change to main is under way in the server, waiting up to
-    `wait` seconds for them to end (stopgate)."""
-    with closed("a web stop", wait) as kill:
-        return kill(port)
-
-
-# How often a stop waiting with --wait asks the server's stop gate again.
-GATE_POLL = 1.0
-
-
-@contextmanager
-def closed(who: str, wait: float):
-    """Close the running server's stop gate for `who`, waiting up to `wait` seconds for what is under way, then give the
-    kill to use; reopened when the block fails before the kill is sent, so a refused or failed stop leaves the server as it was."""
-    found = server.published()
-    shut = bool(found) and _close_gate(who, wait)
-    sent = []
-
-    def kill(_port: int) -> dict:
-        if not (found := server.published()):
-            return {"web": "not running"}
-        sent.append(found["pid"])
-        os.kill(found["pid"], signal.SIGTERM)
-        return {"web": "stopped", "pid": found["pid"], "pane": where().get("pane")}
-
-    try:
-        yield kill
-    except BaseException:
-        if shut and not sent:
-            try:
-                bus.call("web.reopen")
-            except (bus.Refused, OSError):
-                pass
-        raise
-
-
-def _close_gate(who: str, wait: float) -> bool:
-    """Whether the gate was closed: False when no server answers, since there is nothing under way to cut off, or when the
-    server predates the gate (no op web.close), which only its first restart after this lands meets."""
-    deadline = time.monotonic() + wait
-    while True:
-        try:
-            bus.call("web.close", who=who)
-            return True
-        except bus.ServerDown:
-            return False
-        except bus.Refused as refused:
-            if str(refused) == "the bus has no op web.close":
-                return False
-            if time.monotonic() >= deadline:
-                raise SystemExit(f"{refused}; run it again once it ends, or pass --wait SECONDS"
-                                 + (f" (waited {wait:g} seconds)" if wait else "")) from None
-            time.sleep(GATE_POLL)
-
-
 def tail(path, offset: int) -> tuple[list[str], int]:
     if not path.exists():
         return [], 0
@@ -1257,46 +1075,3 @@ def make_server(port: int, name: str | None) -> ThreadingHTTPServer:
     server.hosts = {f"127.0.0.1:{bound}", f"localhost:{bound}", *([name, f"{name}:{SERVE_PORT}"] if name else [])}
     server.origins = {f"http://127.0.0.1:{bound}", f"http://localhost:{bound}", *([f"https://{name}:{SERVE_PORT}"] if name else [])}
     return server
-
-
-def serve(port: int, local: bool = False) -> None:
-    name = None if local else tailscale_name()
-    if name:
-        proc = subprocess.run(["tailscale", "serve", "--bg", f"--https={SERVE_PORT}", f"http://127.0.0.1:{port}"], capture_output=True, text=True)
-        if proc.returncode != 0:
-            print(fmt(web="tailscale-serve-failed", error=(proc.stderr or proc.stdout).strip()[:200]), flush=True)
-    # The web server is the bus: it holds the state in memory and serves it to every other process. The bus is up before
-    # the page's port, so `start`, which waits on that port, never restores an agent before the server can start it.
-    bus_server = busserver.start(bus.PORT if port == PORT else 0)
-    page = make_server(port, name)
-    # Agent status lines are written in the background, so a page poll only ever reads them.
-    threading.Thread(target=status.loop, daemon=True).start()
-    print(fmt(web="serving", url=public_url(port)), flush=True)
-    try:
-        serve_until_stopped(page, bus_server.hand_off)
-    finally:
-        bus.unpublish()
-
-
-class Stopped(Exception):
-    """SIGTERM, which `web stop` sends: a clean stop, not a crash."""
-
-
-def _stopped(signum, frame):
-    raise Stopped
-
-
-def serve_until_stopped(server: ThreadingHTTPServer, then=None) -> None:
-    """Serve until `web stop`'s SIGTERM, then return so the process exits 0: its pane and events.log then show no task
-    error beside the stop, which only a real crash (a nonzero exit) still prints. `then` runs before this port closes,
-    so a restart, which waits for it to close, starts the next server only once the bus port is handed off."""
-    previous = signal.signal(signal.SIGTERM, _stopped)
-    try:
-        server.serve_forever()
-    except Stopped:
-        if then:
-            then()
-        print(fmt(web="stopped"), flush=True)
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-        server.server_close()

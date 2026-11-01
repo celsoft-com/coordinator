@@ -205,7 +205,7 @@ def kill_all(pids, port):
         if server.alive(pid):
             os.kill(pid, signal.SIGKILL)
     for _ in range(40):
-        if not web.listening(port):
+        if not server.listening(port):
             break
         time.sleep(0.25)
 
@@ -230,35 +230,35 @@ def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, mo
     monkeypatch.setattr(herdr, "run_in", stub_started(port, pids))
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
     try:
-        first = web.start(port, local=True)
-        assert first["web"] == "started" and first["pane"] == "w9:p1" and web.listening(port)
+        first = server.start(port, local=True)
+        assert first["web"] == "started" and first["pane"] == "w9:p1" and server.listening(port)
         assert server.place() == {"pane": "w9:p1", "port": port, "local": True, "at": server.place()["at"]}
-        assert web.start(port, local=True)["web"] == "already running" and len(pids) == 1
-        assert web.stop(port) == {"web": "stopped", "pid": pids[0], "pane": "w9:p1"}
+        assert server.start(port, local=True)["web"] == "already running" and len(pids) == 1
+        assert server.stop(port) == {"web": "stopped", "pid": pids[0], "pane": "w9:p1"}
         assert gone(pids[0]) and not bus.SERVER.exists()
         # Started again, it goes back into the pane it ran in, now a bare shell, and no new tab opens.
-        assert web.start(port, local=True)["pane"] == "w9:p1" and len(tabs) == 1
-        web.stop(port)
+        assert server.start(port, local=True)["pane"] == "w9:p1" and len(tabs) == 1
+        server.stop(port)
         assert gone(pids[-1])
         # With that pane gone, it opens a new tab in the Overwatcher's workspace, found from its pane on the bus,
         # even when someone else (the Maintainer, in its own workspace) starts it.
         shells.clear()
         register(("overwatch", "overwatch", "overwatch", None, "w4:p1"))
         monkeypatch.setattr(herdr, "workspace_of", lambda pane: pane.split(":")[0])
-        assert web.start(port, local=True)["pane"] == "w4:p2" and tabs[-1] == ("w4", "web") and server.place()["pane"] == "w4:p2"
-        web.stop(port)
+        assert server.start(port, local=True)["pane"] == "w4:p2" and tabs[-1] == ("w4", "web") and server.place()["pane"] == "w4:p2"
+        server.stop(port)
         assert gone(pids[-1])
     finally:
         kill_all(pids, port)
-    assert web.stop(port) == {"web": "not running"}
+    assert server.stop(port) == {"web": "not running"}
 
     import socket
     with socket.socket() as other:
         other.bind(("127.0.0.1", port))
         other.listen()
         with pytest.raises(SystemExit, match="held by another process"):
-            web.start(port)
-        assert web.stop(port) == {"web": "not running"}
+            server.start(port)
+        assert server.stop(port) == {"web": "not running"}
 
 
 def test_a_restart_holds_the_start_lock_so_no_outage_is_reported(tmp_path, monkeypatch):
@@ -278,11 +278,11 @@ def test_a_restart_holds_the_start_lock_so_no_outage_is_reported(tmp_path, monke
     monkeypatch.setattr(herdr, "run_in", run_in)
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
     try:
-        web.start(port, local=True)
+        server.start(port, local=True)
         first = pids[0]
-        result = web.restart()
+        result = server.restart()
         assert result["web"] == "restarted" and result["stopped"] == first and result["pane"] == "w9:p1"
-        assert not server.alive(first) and web.listening(port) and len(pids) == 2 and server.place()["pane"] == "w9:p1"
+        assert not server.alive(first) and server.listening(port) and len(pids) == 2 and server.place()["pane"] == "w9:p1"
         assert seen == [server.STARTING, server.RESTARTING] and server.status().state == server.UP
     finally:
         kill_all(pids, port)
@@ -293,7 +293,7 @@ def test_a_start_during_a_restart_waits_for_it_and_never_opens_a_second_server(t
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
     monkeypatch.setattr(server, "RESTART_SECONDS", 0.6)
     port, started = free_port(), []
-    monkeypatch.setattr(web, "start_held", lambda port, local: started.append(port) or {"web": "started"})
+    monkeypatch.setattr(server, "start_held", lambda port, local: started.append(port) or {"web": "started"})
     held, release = threading.Event(), threading.Event()
 
     def restarting():
@@ -306,12 +306,12 @@ def test_a_start_during_a_restart_waits_for_it_and_never_opens_a_second_server(t
     held.wait(5)
     try:
         with pytest.raises(SystemExit, match="held by a web restart since"):
-            web.start(port, local=True)
+            server.start(port, local=True)
         assert started == []
     finally:
         release.set()
         other.join(5)
-    assert web.start(port, local=True) == {"web": "started"} and started == [port]
+    assert server.start(port, local=True) == {"web": "started"} and started == [port]
 
 
 def test_tail_returns_only_complete_new_lines(tmp_path):
@@ -605,19 +605,19 @@ def test_stop_signals_the_pid_server_json_names_and_reads_no_bus(monkeypatch):
     monkeypatch.setattr(server, "published", lambda: {"pid": 4242, "port": 1})
     monkeypatch.setattr(bus, "read", lambda *a, **k: pytest.fail("stop read the bus, which a dying server holds"))
     killed = []
-    monkeypatch.setattr(web.os, "kill", lambda pid, sig: killed.append(pid))
-    assert web.stop(1) == {"web": "stopped", "pid": 4242, "pane": "w9:p1"} and killed == [4242]
+    monkeypatch.setattr(server.os, "kill", lambda pid, sig: killed.append(pid))
+    assert server.stop(1) == {"web": "stopped", "pid": 4242, "pane": "w9:p1"} and killed == [4242]
 
 
 def test_web_stop_is_a_clean_exit_that_logs_no_error(capsys):
     # `web stop` sends SIGTERM; the server returns instead of dying by the signal, so its process exits 0 and mise prints no task error.
     import signal as sig
-    server = web.make_server(0, None)
+    page = web.make_server(0, None)
     threading.Timer(0.3, os.kill, (os.getpid(), sig.SIGTERM)).start()
     before = sig.getsignal(sig.SIGTERM)
     handed = []
     # The bus port is handed off while this port still listens, so a restart, which waits for it to close, starts after.
-    web.serve_until_stopped(server, lambda: handed.append(web.listening(server.server_address[1])))
+    server.serve_until_stopped(page, lambda: handed.append(server.listening(page.server_address[1])))
     assert "web=stopped" in capsys.readouterr().out and sig.getsignal(sig.SIGTERM) is before and handed == [True]
 
 

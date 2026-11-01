@@ -23,16 +23,16 @@ log = lambda *a: print(f"{time.time():.3f}", *a, flush=True)
 
 def serve():
     time.sleep(float(os.environ.get("EXP_DELAY", "0")))
-    web.serve(PAGE, local=True)
+    server.serve(PAGE, local=True)
 
 
 def restart():
-    web.server_pane = lambda: "sandbox"
-    web.settle = lambda pane: None
+    server.server_pane = lambda: "sandbox"
+    server.settle = lambda pane: None
     web.herdr.run_in = lambda pane, cmd: subprocess.Popen(
         ["sh", "-c", f"{sys.executable} {here} serve &"], stdout=open(web.WEB / "events.log", "a"), stderr=subprocess.STDOUT)
     log("restart begin")
-    print(web.restart(PAGE, True), flush=True)
+    print(server.restart(PAGE, True), flush=True)
     log("restart end")
 
 

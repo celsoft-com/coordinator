@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 
 from conftest import register
-from coordinator import busserver, handoff
+from coordinator import busserver, handoff, server
 
 
 def free_port():
@@ -51,7 +51,7 @@ def test_a_tool_call_made_while_a_restart_holds_the_port_is_answered_by_the_next
         before = []
         whoami(port, token, before)
         assert before == ["conv-api"]
-        assert old.hand_off()
+        assert server._stopping(old)
         old.server_close()
         # Between the servers: the call connects, and waits rather than being refused.
         thread, out = call_during(port, token)
@@ -87,7 +87,7 @@ def test_the_held_port_outlives_the_process_that_gave_it():
 def test_a_plain_stop_closes_the_port():
     port = free_port()
     old = serve(port)
-    assert not old.hand_off()
+    assert not server._stopping(old)
     old.server_close()
     with socket.socket() as s:
         assert s.connect_ex(("127.0.0.1", port)) != 0

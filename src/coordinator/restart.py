@@ -43,10 +43,10 @@ def shutdown() -> dict:
             setup.end(agent_id, "stopped", "system shutdown")
         stopped.append(agent_id)
     bus.write(["system", "shutdown"], {"at": now(), "agents": stopped})
-    from coordinator import web
+    from coordinator import server
     try:
         # Kept running while a Landing is under way, never cut off midway; `web stop` once it ends.
-        stopped_web = web.stop()
+        stopped_web = server.stop()
     except SystemExit as refused:
         stopped_web = str(refused)
     return {"stopped": stopped, **({"errors": errors} if errors else {}), "web": stopped_web}
@@ -170,8 +170,8 @@ def restore() -> dict:
 
 
 def start(port: int) -> dict:
-    from coordinator import web
-    served = web.start(port)
+    from coordinator import server
+    served = server.start(port)
     return {"web": served, "adopted": adopt(), **restore()}
 
 

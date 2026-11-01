@@ -280,3 +280,31 @@ def test_every_transport_outcome_is_one_of_three(how, outcome):
     finally:
         if canned:
             canned.close()
+
+
+def test_a_stopping_server_withdraws_from_routing_before_it_gives_its_socket_away(serving, monkeypatch):
+    # finding 4: once the socket is given, the old pid must route no client, so nothing waits on its exit.
+    seen = []
+    monkeypatch.setattr(server.handoff, "give", lambda sock: seen.append((server.published(), server.leaving())) or True)
+    assert server.published()["pid"] == os.getpid()
+    assert server._stopping(serving) is True
+    (routed, leaving), = seen
+    assert routed is None and leaving["pid"] == os.getpid()
+
+
+def test_a_stopping_server_is_down_and_routes_every_client_under_the_lock(holding):
+    publish(os.getpid(), free_port())
+    bus.withdraw()
+    assert json.loads(bus.SERVER.read_text())["state"] == bus.STOPPING
+    now = server.status()
+    assert now.state == server.DOWN and now.why == f"pid {os.getpid()} is stopping" and now.pid == os.getpid()
+    assert isinstance(bus.Client().route(), bus.Local)
+    # Under a restart's start lock it reads as restarting, never down.
+    with server.starting("a web restart"):
+        assert server.status().state == server.RESTARTING
+
+
+def test_withdraw_never_touches_another_servers_record():
+    publish(os.getpid() + 1, 1)
+    bus.withdraw()
+    assert "state" not in json.loads(bus.SERVER.read_text())

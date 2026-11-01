@@ -63,8 +63,6 @@ KEEPALIVE = 15
 # Claude Code retries a dropped stream twice, this far apart, so a server restart up to a bus client's own wait still reaches it.
 RETRY_MS = bus.RESTART_WAIT * 1000 // 2
 LIST_CHANGED = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
-# A stopping server answers the requests it already took for up to this long before it exits and frees the bus lock.
-DRAIN_SECONDS = 10
 
 
 def listed() -> list:
@@ -278,7 +276,7 @@ class Answering:
 
 
 class BusServer(ThreadingHTTPServer):
-    # Connections made while a restart holds the port wait in this queue for the next server (handoff.py).
+    # Connections made while a restart holds the port wait in this queue for the next server (server.py's restart protocol).
     request_queue_size = 128
 
     # One thread per open stream, one per Session with the bus MCP tools, besides one per request.
@@ -314,14 +312,6 @@ class BusServer(ThreadingHTTPServer):
     def shutdown(self) -> None:
         self.streams.close()
         super().shutdown()
-
-    def hand_off(self) -> bool:
-        """Stop accepting, give the listening socket to a restart holding the port, and finish the requests already taken;
-        True when a restart took it, so callers meanwhile wait for the next server instead of being refused."""
-        self.shutdown()
-        given = handoff.give(self.socket)
-        self.answering.drained(DRAIN_SECONDS)
-        return given
 
 
 def make(port: int = bus.PORT) -> BusServer:

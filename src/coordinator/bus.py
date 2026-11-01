@@ -446,9 +446,26 @@ def become_server() -> Local:
     return holder
 
 
+# server.json's state while its server stops: no client is routed to it (server.published), and status() reads it as DOWN.
+STOPPING = "stopping"
+
+
 def publish(port: int) -> None:
     SERVER.parent.mkdir(parents=True, exist_ok=True)
     SERVER.write_text(json.dumps({"pid": os.getpid(), "port": port}) + "\n")
+
+
+def withdraw() -> None:
+    """Mark server.json stopping while it still names this process, the first thing a stopping server does, so every client
+    is routed under the lock (Busy, asked again) until the next server publishes, never to the port this one gives away."""
+    try:
+        info = json.loads(SERVER.read_text())
+    except (FileNotFoundError, ValueError):
+        return
+    if info.get("pid") == os.getpid():
+        draft = SERVER.with_name(f".{SERVER.name}.{os.getpid()}")
+        draft.write_text(json.dumps({**info, "state": STOPPING}) + "\n")
+        draft.replace(SERVER)
 
 
 def unpublish() -> None:
