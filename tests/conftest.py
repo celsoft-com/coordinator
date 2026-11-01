@@ -146,3 +146,10 @@ def fresh_mirror(monkeypatch):
     # Tests change Herdr's fake state between reads, so the bus's mirror of it is always taken fresh.
     from coordinator import mirror
     monkeypatch.setattr(mirror, "MAX_AGE", -1)
+
+
+@pytest.fixture(autouse=True)
+def committer_in_process(monkeypatch):
+    # A change to main runs in the test's own process, so the test's fakes (mise, Herdr, ROOT) reach it; test_committer.py runs the real child.
+    from coordinator import committer
+    monkeypatch.setattr(committer, "RUN", committer.in_process)

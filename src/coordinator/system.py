@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, decisions, herdr, mainlock, messages, runs
+from coordinator import agents, architect, decisions, herdr, messages, runs
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -18,23 +18,18 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-# An architect save holds main only for its commit, so a Landing waits briefly for it.
-LAND_WAIT = 30
-
-
 def land(worktree: str, since: str | None = None, head: str | None = None) -> dict:
-    """Land a worker's branch on main, holding main (mainlock) from the first check through the push, so nothing moves it meanwhile.
-    head is the branch head the Maintainer approved: the land is refused when the branch has moved from it, so nothing lands unreviewed."""
-    branch = git(worktree, "branch", "--show-current")
-    runs.step("waiting on the main lock")
+    """Land a worker's branch on main through the one committer (committer.py), which holds main from the first check through the
+    push, so nothing moves it meanwhile. head is the branch head the Maintainer approved: the land is refused when the branch has
+    moved from it, so nothing lands unreviewed."""
+    from coordinator import bus, committer
     try:
-        with mainlock.hold(ROOT, f"the Landing of {branch}", LAND_WAIT):
-            return landing(worktree, branch, since, head)
-    except mainlock.Busy as busy:
-        raise LandError(f"{busy}; land again once it is done") from None
+        return committer.change("land", worktree=worktree, since=since, head=head)
+    except bus.Refused as e:
+        raise LandError(str(e)) from None
 
 
-def approved(worktree: str, branch: str, head: str) -> None:
+def approved(root: Path, worktree: str, branch: str, head: str) -> None:
     """Refuse a branch whose head is not the one approved, naming what differs."""
     proc = subprocess.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
     if proc.returncode != 0:
@@ -42,7 +37,7 @@ def approved(worktree: str, branch: str, head: str) -> None:
     want, have = proc.stdout.strip(), git(worktree, "rev-parse", "HEAD")
     if want == have:
         return
-    if ancestor(want, have):
+    if ancestor(root, want, have):
         extra = git(worktree, "log", "--oneline", f"{want}..{have}").splitlines()
         raise LandError(f"{branch} has {len(extra)} commit(s) past the approved head {head[:12]}: {'; '.join(extra)}; "
                         f"the Maintainer reviews them and names the new head ({have[:12]}) before it lands")
@@ -74,7 +69,7 @@ def ready(worktree: str | Path) -> dict:
     problems = unclean(worktree)
     main = git(ROOT, "branch", "--show-current")
     base, head = git(ROOT, "rev-parse", main), git(worktree, "rev-parse", "HEAD")
-    if not ancestor(base, head):
+    if not ancestor(ROOT, base, head):
         problems.append(f"it is not on top of local {main} ({base[:12]}); rebase onto {main}")
     commits = git(worktree, "log", "--oneline", f"{main}..HEAD").splitlines()
     if not commits:
@@ -86,28 +81,30 @@ def ready(worktree: str | Path) -> dict:
     return {"ready": True, "branch": branch, "head": head, "base": main, "base_head": base, "commits": commits, "report": report}
 
 
-def landing(worktree: str, branch: str, since: str | None, head: str | None = None) -> dict:
+def landing(root: Path, worktree: str, since: str | None = None, head: str | None = None) -> dict:
+    """The Landing itself, run only by the committer while it holds main: checks, rebase, tests, fast-forward, install, push."""
+    branch = git(worktree, "branch", "--show-current")
     runs.step("checking the worktree and the live checkout")
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
     if problems := unclean(worktree):
         raise LandError(f"{worktree} is not ready to land: {'; '.join(problems)}; the worker runs ready_check before it reports ready")
-    if files := git(ROOT, "diff", "--name-only", "HEAD").splitlines():
+    if files := git(root, "diff", "--name-only", "HEAD").splitlines():
         if files == [architect.DESIGN]:
             raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again")
         raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}")
-    main = git(ROOT, "branch", "--show-current")
-    before = git(ROOT, "rev-parse", "HEAD")
-    if since and not ancestor(since, before):
+    main = git(root, "branch", "--show-current")
+    before = git(root, "rev-parse", "HEAD")
+    if since and not ancestor(root, since, before):
         raise LandError(f"{since} is not on {main}")
     if head:
-        approved(worktree, branch, head)
+        approved(root, worktree, branch, head)
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
     moved = {"rebased": False, "why": f"{branch} was already on {main}"}
-    if not ancestor(branch, before):
+    if not ancestor(root, branch, before):
         old = git(worktree, "rev-parse", "HEAD")
         moved = {"rebased": False, "why": f"{branch} was already on top of {main}", "head": old}
-        if not ancestor(before, branch):
+        if not ancestor(root, before, branch):
             fork = git(worktree, "merge-base", old, before)
             runs.step(f"rebasing {branch} onto {main}")
             rebase(worktree, main)
@@ -126,14 +123,14 @@ def landing(worktree: str, branch: str, since: str | None, head: str | None = No
         if (now := git(worktree, "rev-parse", "HEAD")) != tested:
             raise LandError(f"{branch} moved from {tested[:12]} to {now[:12]} while its tests ran; the Maintainer reviews it and names the new head")
         runs.step(f"fast-forwarding {main}")
-        git(ROOT, "merge", "--ff-only", "-q", tested)
-    base = git(ROOT, "rev-parse", since) if since else before
-    commits, changed = git(ROOT, "log", "--oneline", f"{base}..HEAD").splitlines(), git(ROOT, "diff", "--name-only", f"{base}..HEAD").splitlines()
+        git(root, "merge", "--ff-only", "-q", tested)
+    base = git(root, "rev-parse", since) if since else before
+    commits, changed = git(root, "log", "--oneline", f"{base}..HEAD").splitlines(), git(root, "diff", "--name-only", f"{base}..HEAD").splitlines()
     runs.step("running the Install Manifest")
-    install = run_install(ROOT)
+    install = run_install(root)
     runs.step(f"pushing {main}")
     return {"landed": branch, "into": main, "from": base, "commits": commits, "rebase": moved, "changed": changed, "install": install,
-            **push(ROOT, main)}
+            **push(root, main)}
 
 
 def rebase(worktree: str, onto: str) -> None:
@@ -183,8 +180,8 @@ def clear_leftovers(checkout: str | Path, old: str, new: str) -> None:
         git(checkout, "clean", "-fdXq", "--", *sorted(dirs))
 
 
-def ancestor(older: str, newer: str) -> bool:
-    return subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", older, newer], capture_output=True).returncode == 0
+def ancestor(root: Path, older: str, newer: str) -> bool:
+    return subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", older, newer], capture_output=True).returncode == 0
 
 
 def run_install(root: Path) -> dict:

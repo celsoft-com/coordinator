@@ -297,7 +297,7 @@ class Local:
         """Run one op. auth is (token, session) naming the agent the call comes from; a client process sends its own token."""
         if name not in OPS and name not in SERVER_OPS:
             # Ops registered by modules a plain client may not have imported yet.
-            from coordinator import context, launch, limits, workqueue  # noqa: F401
+            from coordinator import committer, context, launch, limits, workqueue  # noqa: F401
         if name in SERVER_OPS:
             # Only the process the bus belongs to (the web server, or a test's own bus) runs these; any other means no server
             # is serving, which a server on its way up (or a planned restart) makes a wait rather than a refusal.

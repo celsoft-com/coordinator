@@ -634,7 +634,7 @@ def cmd_architect_save(args):
         result = architect.save(" ".join(args.message))
     except architect.SaveError as e:
         raise SystemExit(str(e))
-    out({**result, **system.push(ROOT, system.git(ROOT, "branch", "--show-current"))})
+    out(result)
 
 
 def live_workers() -> list[str]:

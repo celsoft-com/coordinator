@@ -1,6 +1,6 @@
 import pytest
 
-from coordinator import architect, bus, busserver, identity, routing, web
+from coordinator import architect, bus, busserver, committer, identity, routing, web
 from coordinator.effort import ARCHITECT_AGENT, Effort
 from test_architect_agent import git
 from test_architect_page import architect_page
@@ -77,7 +77,7 @@ def test_the_architect_confirms_a_landing_needs_no_diagram_change():
     assert "diagram.clear" in busserver.TOOLS and "diagram.debt" in busserver.TOOLS
 
 
-def test_architect_save_clears_every_open_debt(tmp_path, dirs):  # noqa: F811
+def test_architect_save_clears_every_open_debt(tmp_path, dirs, monkeypatch):  # noqa: F811
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "a@b")
     git(tmp_path, "config", "user.name", "a")
@@ -87,7 +87,8 @@ def test_architect_save_clears_every_open_debt(tmp_path, dirs):  # noqa: F811
     land(["src/coordinator/bus.py"])
     land(["src/coordinator/jobs.py"])
     (tmp_path / "DESIGN.md").write_text("# Design\n\nBuilt.\n")
-    result = architect.save("diagram shows the waker", tmp_path)
+    monkeypatch.setattr(committer, "ROOT", tmp_path)
+    result = architect.save("diagram shows the waker")
     assert result["debt_cleared"] == ["d1", "d2"] and bus.call("diagram.debt") == []
 
 

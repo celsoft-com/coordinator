@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from coordinator import agents, cli, ending, herdr, identity, plans, system
+from coordinator import agents, cli, committer, ending, herdr, identity, plans, system
 from coordinator.effort import Effort
 from conftest import inbox
 
@@ -30,7 +30,7 @@ def live(tmp_path, monkeypatch):
     (wt / "CLAUDE.md").write_text("new rule")
     git(wt, "add", "CLAUDE.md")
     git(wt, "commit", "-q", "-m", "docs: a rule\n\nPlan demo, piece p1")
-    for module in (system, cli):
+    for module in (system, cli, committer):
         monkeypatch.setattr(module, "ROOT", main)
     monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
     plans.create("demo", "t")
@@ -205,14 +205,14 @@ def test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_
     main = live["main"]
     git(main, "config", "user.email", "a@b")
     git(main, "config", "user.name", "a")
-    monkeypatch.setattr(architect, "SAVE_WAIT", 0)
+    monkeypatch.setitem(committer.CHANGES, "design-save", (*committer.CHANGES["design-save"][:1], 0, committer.CHANGES["design-save"][2]))
     inner, refused = subprocess.run, []
 
     def run(cmd, *a, **k):
         if cmd[:3] == ["mise", "run", "test"]:
             (main / "DESIGN.md").write_text("mid-landing edit")
             with pytest.raises(architect.SaveError, match="main is held by the Landing of maint/demo-p1 since .*save it again") as e:
-                architect.save("mid-landing", main)
+                architect.save("mid-landing")
             refused.append(str(e.value))
             (main / "DESIGN.md").unlink()
         return inner(cmd, *a, **k)
@@ -226,7 +226,7 @@ def test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_
 
 def test_land_waits_for_a_save_holding_main_then_refuses_naming_it(live, monkeypatch):
     from coordinator import mainlock
-    monkeypatch.setattr(system, "LAND_WAIT", 0)
+    monkeypatch.setitem(committer.CHANGES, "land", (*committer.CHANGES["land"][:1], 0, committer.CHANGES["land"][2]))
     with mainlock.hold(live["main"], "an architect save", 0):
         with pytest.raises(system.LandError, match="main is held by an architect save since .*land again once it is done"):
             system.land(str(live["wt"]))

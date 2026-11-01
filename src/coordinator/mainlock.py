@@ -1,9 +1,8 @@
-"""The one lock on the main checkout's branch: a Landing holds it from its first check through its push, and an architect save
-waits on it, so main never moves between a Landing's rebase and its fast-forward.
+"""The one lock on the main checkout's branch, the committer's internal lock (committer.py): only its change process takes it,
+holding it from a Landing's first check through its push, so main never moves between a Landing's rebase and its fast-forward.
 
-A file lock (flock) in the main checkout's tmp/, not a bus op: the kernel drops it when its holder dies, so a crashed Landing
-never leaves main locked, and it works with the web server down, which a Landing may be the one to repair. `held` is the
-same lock on any file, which the web server's start and restart share."""
+A file lock (flock) in the main checkout's tmp/: the kernel drops it when its holder dies, so a crashed Landing never leaves
+main locked. `held` is the same lock on any file, which the web server's start and restart share."""
 import fcntl
 import time
 from contextlib import contextmanager

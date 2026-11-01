@@ -1,6 +1,6 @@
 import pytest
 
-from coordinator import architect, architect_queue, bus, ending, wake, web
+from coordinator import architect, architect_queue, bus, committer, ending, wake, web
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, Effort
 from test_architect_agent import git
 from test_architect_page import architect_page
@@ -104,7 +104,7 @@ def test_the_overwatcher_opens_a_meeting_for_sean_with_the_buttons_code(page, st
     assert ran[-1] == (False, True) and json.loads(capsys.readouterr().out) == {"meeting": "starting"}
     monkeypatch.setattr(architect, "meet", meet)
     monkeypatch.setattr(architect, "start", lambda task, remote_control=True: started.append(task) or {"architect": "started", "pane": "w1:p9"})
-    assert architect.meet(root=tmp_path, wait=True) == {"meeting": "starting"} and started[-1].startswith("Meeting with Sean")
+    assert architect.meet(wait=True) == {"meeting": "starting"} and started[-1].startswith("Meeting with Sean")
     # No start is ever a meeting by accident: a Task is required.
     with pytest.raises(ValueError, match="starts with its Task"):
         REAL_START("  ")
@@ -119,20 +119,21 @@ def repo(tmp_path):
 
 def test_interrupting_ends_the_review_sets_aside_unsaved_edits_and_starts_a_fresh_meeting(page, started, tmp_path, monkeypatch):  # noqa: F811
     repo(tmp_path)
+    monkeypatch.setattr(committer, "ROOT", tmp_path)
     item = in_review(started)
     (tmp_path / "DESIGN.md").write_text("# Design\n\nHalf a thought.\n")
     ended = []
     monkeypatch.setattr(ending, "end", lambda pane, agent, to, why, **k: ended.append((pane, agent, to, k)) or architect_left())
     monkeypatch.setattr(architect, "background", lambda fn, *args: fn(*args))
-    assert architect.meet(root=tmp_path) == {"meeting": "review", "review": bus.call("architect.queue")["running"]}
-    assert architect.meet(interrupt=True, root=tmp_path) == {"meeting": "starting", "interrupted": item["id"]}
+    assert architect.meet() == {"meeting": "review", "review": bus.call("architect.queue")["running"]}
+    assert architect.meet(interrupt=True) == {"meeting": "starting", "interrupted": item["id"]}
     assert ended == [("w1:p7", ARCHITECT_AGENT, "stopped", {"interrupt": True})]
     assert (tmp_path / "DESIGN.md").read_text() == "# Design\n"
     [kept] = (Effort.architect().dir / "set-aside").iterdir()
     assert "+Half a thought." in kept.read_text()
     assert started[-1].startswith("Meeting with Sean") and str(kept) in started[-1]
     events = [e["event"] for e in Effort.architect().journal(10)]
-    assert "review-interrupted" in events and "meeting-started" in events
+    assert "review-interrupted" in events and "design-set-aside" in events and "meeting-started" in events
     assert bus.call("architect.queue")["mode"] == "meeting" and [i["id"] for i in bus.call("architect.queue")["waiting"]] == [item["id"]]
 
 
@@ -141,7 +142,7 @@ def test_a_failed_meeting_start_is_logged_and_frees_the_queue(dirs, tmp_path, mo
     team()
     monkeypatch.setattr(architect, "background", lambda fn, *args: fn(*args))
     monkeypatch.setattr(architect, "start", lambda task, remote_control=True: (_ for _ in ()).throw(bus.Refused("the Soft Limit holds new starts")))
-    assert architect.meet(root=tmp_path) == {"meeting": "starting"}
+    assert architect.meet() == {"meeting": "starting"}
     assert bus.call("architect.queue")["mode"] == "off"
     [failed] = [e for e in Effort.architect().journal(10) if e["event"] == "meeting-failed"]
     assert "Soft Limit" in failed["error"]

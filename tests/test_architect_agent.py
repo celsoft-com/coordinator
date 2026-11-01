@@ -2,11 +2,12 @@ import argparse
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from conftest import with_tools
-from coordinator import actions, architect, bus, cli, herdr, launch, recall, routing, setup, system
+from coordinator import actions, architect, bus, cli, committer, herdr, identity, launch, recall, routing, setup, system
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 from test_core import dirs  # noqa: F401
 from test_hook import run_role_hook
@@ -202,34 +203,50 @@ def test_the_role_hook_knows_the_architect_by_its_settings_or_its_session(tmp_pa
     assert (hooks / "s-bare.role").read_text().strip() == "architect" and "You are the Architect" in out
 
 
-def test_saving_commits_the_design_document_alone(tmp_path, dirs):  # noqa: F811
+def test_saving_commits_the_design_document_alone(tmp_path, dirs, monkeypatch):  # noqa: F811
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "a@b")
     git(tmp_path, "config", "user.name", "a")
     (tmp_path / "a.txt").write_text("a")
     git(tmp_path, "add", "a.txt")
     git(tmp_path, "commit", "-q", "-m", "base")
+    monkeypatch.setattr(committer, "ROOT", tmp_path)
     with pytest.raises(architect.SaveError, match="no changes"):
-        architect.save("nothing", tmp_path)
+        architect.save("nothing")
     (tmp_path / "DESIGN.md").write_text("# Design\n")
     (tmp_path / "a.txt").write_text("changed")
     git(tmp_path, "add", "a.txt")
-    result = architect.save("first layers", tmp_path)
+    result = architect.save("first layers")
     assert git(tmp_path, "show", "--name-only", "--format=%s", "HEAD").splitlines() == ["docs(design): first layers", "", "DESIGN.md"]
     assert result["commit"] == git(tmp_path, "rev-parse", "--short", "HEAD") and git(tmp_path, "diff", "--cached", "--name-only") == "a.txt"
     assert Effort.architect().journal(1)[-1]["event"] == "design-saved"
 
 
-def test_landing_names_unsaved_design_edits(live):  # noqa: F811
+def test_landing_names_unsaved_design_edits_a_running_architect_owns(live):  # noqa: F811
     (live["main"] / "DESIGN.md").write_text("# Design\n")
     git(live["main"], "add", "DESIGN.md")
     git(live["main"], "commit", "-q", "-m", "design")
     (live["main"] / "DESIGN.md").write_text("# Design, edited\n")
+    identity.launch(ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch")
     with pytest.raises(system.LandError, match="the Architect has unsaved DESIGN.md edits"):
         system.land(str(live["wt"]))
     (live["main"] / "a.txt").write_text("b")
     with pytest.raises(system.LandError, match="uncommitted changes: DESIGN.md, a.txt"):
         system.land(str(live["wt"]))
+    assert (live["main"] / "DESIGN.md").read_text() == "# Design, edited\n"
+
+
+def test_a_landing_sets_aside_design_edits_no_architect_owns_then_lands(live):  # noqa: F811
+    git(live["main"], "config", "user.email", "a@b")
+    git(live["main"], "config", "user.name", "a")
+    (live["main"] / "DESIGN.md").write_text("# Design\n")
+    git(live["main"], "add", "DESIGN.md")
+    git(live["main"], "commit", "-q", "-m", "design")
+    (live["main"] / "DESIGN.md").write_text("# Design, left by an Architect that ended\n")
+    result = system.land(str(live["wt"]))
+    assert result["landed"] == "maint/demo-p1" and (live["main"] / "DESIGN.md").read_text() == "# Design\n"
+    [entry] = [e for e in Effort.architect().journal(10) if e["event"] == "design-set-aside"]
+    assert entry["why"].startswith("orphaned") and "+# Design, left by" in Path(entry["kept"]).read_text()
 
 
 def test_landed_briefs_skills_and_docs_reach_the_architect():

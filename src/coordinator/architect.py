@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from coordinator import architect_queue, bus, ending, herdr, mainlock
+from coordinator import architect_queue, bus, ending, herdr
 from coordinator.agents import AgentError
 from coordinator.effort import ARCHITECT_AGENT, FINAL_STATES, ROOT, Effort
 
@@ -21,8 +21,6 @@ DESIGN = "DESIGN.md"
 
 # How long the Architect's turn may run on after it asks to end before its Session is ended anyway.
 TURN_SECONDS = 120
-# A save waits this long for a Landing holding main (mainlock), longer than a test run and under actions.TIMEOUT.
-SAVE_WAIT = 600
 
 
 class SaveError(RuntimeError):
@@ -81,26 +79,59 @@ def git(root: Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def save(message: str, root: Path = ROOT) -> dict:
-    """Commit the Design Document alone on the main checkout's branch; anything else staged or changed is left as it is.
+def save(message: str) -> dict:
+    """Commit the Design Document alone on main and push it, through the one committer (committer.py), so it waits for any
+    Landing holding main and main never moves between a Landing's rebase and its fast-forward; then clear open Diagram Debt."""
+    from coordinator import committer
+    try:
+        saved = committer.change("design-save", message=message)
+    except bus.Refused as e:
+        raise SaveError(str(e)) from None
+    Effort.architect().log("design-saved", commit=saved["commit"], message=message)
+    # A save brings DESIGN.md up to date with everything landed so far, so it clears every open diagram debt.
+    cleared = bus.call("diagram.clear", note=f"architect save {saved['commit']}: {message}")["cleared"]
+    return {**saved, "debt_cleared": cleared}
 
-    It waits for any Landing holding main (mainlock), so main never moves between a Landing's rebase and its fast-forward."""
+
+def commit(root: Path, message: str) -> dict:
+    """The save itself, run only by the committer while it holds main: DESIGN.md alone is committed, anything else staged or
+    changed is left as it is, and main is pushed."""
+    from coordinator import system
     if git(root, "rev-parse", "--git-dir") != git(root, "rev-parse", "--git-common-dir"):
         raise SaveError("the Design Document is saved only from the main checkout")
     if not git(root, "status", "--porcelain", "--", DESIGN):
         raise SaveError(f"{DESIGN} has no changes to save")
-    try:
-        with mainlock.hold(root, "an architect save", SAVE_WAIT):
-            git(root, "add", "--", DESIGN)
-            git(root, "commit", "-q", "-m", f"docs(design): {message}", "--only", "--", DESIGN)
-    except mainlock.Busy as busy:
-        raise SaveError(f"{busy}; {DESIGN} is left unsaved, save it again once the Landing is done") from None
-    sha = git(root, "rev-parse", "--short", "HEAD")
-    Effort.architect().log("design-saved", commit=sha, message=message)
-    # A save brings DESIGN.md up to date with everything landed so far, so it clears every open diagram debt.
-    cleared = bus.call("diagram.clear", note=f"architect save {sha}: {message}")["cleared"]
-    return {"saved": DESIGN, "commit": sha, "debt_cleared": cleared}
+    git(root, "add", "--", DESIGN)
+    git(root, "commit", "-q", "-m", f"docs(design): {message}", "--only", "--", DESIGN)
+    return {"saved": DESIGN, "commit": git(root, "rev-parse", "--short", "HEAD"),
+            **system.push(root, git(root, "branch", "--show-current"))}
 
+
+def owned() -> bool:
+    """Whether an Architect is there to own unsaved DESIGN.md edits: one in its Lifecycle, or still running in a pane after it."""
+    from coordinator import setup
+    rec = bus.call("agent.get", id=ARCHITECT_AGENT) or {}
+    return rec.get("lifecycle") in ("setting-up", "starting", "running", "stopping") or bool(setup.running(ARCHITECT_AGENT))
+
+
+def orphans(caller: dict | None, message: str = "") -> dict:
+    """The Overwatcher's hand on DESIGN.md edits no running Architect owns: set them aside as a diff under the Architect page
+    (the default), or, with message saying what changed, commit them as the Architect's. Refused while an Architect runs, since
+    its edits are its own, or when there is nothing unsaved. Logged on the Architect page's Journal either way."""
+    from coordinator import committer
+    if caller and caller["role"] != "overwatch":
+        raise bus.Refused(f"{caller['id']} may not handle unsaved {DESIGN} edits: only the Overwatcher or Sean may")
+    if owned():
+        raise bus.Refused(f"an Architect is running and owns its unsaved {DESIGN} edits; it saves them with architect save")
+    by = caller["id"] if caller else "sean"
+    if message.strip():
+        try:
+            return {"orphans": "saved", **save(f"{message.strip()} (orphaned edits saved by {by})")}
+        except SaveError as e:
+            raise bus.Refused(str(e)) from None
+    if not (kept := committer.set_aside(f"orphaned: no Architect running; set aside by {by}")):
+        raise bus.Refused(f"{DESIGN} has no unsaved edits")
+    return {"orphans": "set-aside", "kept": kept}
 
 
 def end(caller: dict | None, why: str, root: Path = ROOT) -> dict:
@@ -150,7 +181,7 @@ MEETING = ("Meeting with Sean: he joins you by Remote Control as architect. Wait
            "bye, or done, end your Session with mcp__bus__architect_end.")
 
 
-def meet(interrupt: bool = False, root: Path = ROOT, wait: bool = False) -> dict:
+def meet(interrupt: bool = False, wait: bool = False) -> dict:
     """Sean's Start meeting button, and the Overwatcher's architect_meet when Sean asks it for one: a fresh Architect for a
     meeting with Sean, started in the background (or before returning, with wait, for a command whose process then exits).
 
@@ -164,19 +195,20 @@ def meet(interrupt: bool = False, root: Path = ROOT, wait: bool = False) -> dict
     if got["meeting"] != "start":
         return got
     if wait:
-        convene(got.get("pane"), root)
+        convene(got.get("pane"))
     else:
-        background(convene, got.get("pane"), root)
+        background(convene, got.get("pane"))
     return {"meeting": "starting", **({"interrupted": got["interrupted"]} if got.get("interrupted") else {})}
 
 
-def convene(pane: str | None, root: Path = ROOT) -> None:
+def convene(pane: str | None) -> None:
     page = Effort.architect()
     try:
         if pane:
             page.log("review-interrupted", agent=ARCHITECT_AGENT, why="Sean started a meeting; the review waits in the queue again")
             ending.end(pane, ARCHITECT_AGENT, "stopped", "interrupted for a meeting with Sean", interrupt=True)
-        kept = set_aside(root)
+        from coordinator import committer
+        kept = committer.set_aside("a meeting starts on a clean DESIGN.md")
         note = f" Unsaved {DESIGN} edits from an earlier Session were set aside in {kept}; go over them with Sean." if kept else ""
         started = start(task=MEETING + note)
         page.log("meeting-started", agent=ARCHITECT_AGENT, pane=started.get("pane"), **({"set_aside": str(kept)} if kept else {}))
@@ -186,15 +218,16 @@ def convene(pane: str | None, root: Path = ROOT) -> None:
         bus.call("architect.met")
 
 
-def set_aside(root: Path = ROOT) -> Path | None:
-    """Put DESIGN.md back to its last save, keeping any unsaved edits as a diff under the Architect page; the diff's path, or None."""
+def set_aside(root: Path, into: str) -> str | None:
+    """Run only by the committer while it holds main: put DESIGN.md back to its last save, keeping any unsaved edits as a diff
+    in the directory into; the diff's path, or None when there was nothing to keep."""
     if not git(root, "status", "--porcelain", "--", DESIGN):
         return None
-    kept = Effort.architect().dir / "set-aside" / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.diff"
+    kept = Path(into) / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.diff"
     kept.parent.mkdir(parents=True, exist_ok=True)
     kept.write_text(git(root, "diff", "HEAD", "--", DESIGN) + "\n")
     git(root, "checkout", "HEAD", "--", DESIGN)
-    return kept
+    return str(kept)
 
 
 def call_meeting(caller: dict | None, issue: str) -> dict:
@@ -298,6 +331,11 @@ def meet_tool(caller: dict | None, interrupt: bool = False) -> dict:
 
 # MCP tools that run in the web server outside the bus lock, like repair.TOOLS: name -> (description, schema, function).
 TOOLS = {
+    "architect_orphans": ("Overwatcher: handle unsaved DESIGN.md edits in the main checkout that no running Architect owns (left by one "
+                          "that ended), which block every land. By default they are set aside as a diff under the Architect page, never "
+                          "lost; with message saying what changed they are committed and pushed as the Architect's. Refused while an "
+                          "Architect runs. Logged on the Architect page.",
+                          {"type": "object", "properties": {"message": {"type": "string"}}, "additionalProperties": False}, orphans),
     "architect_end": ("Architect: end your own Session once your work is saved (DESIGN.md committed with architect save, or nothing to save) and "
                       "Sean said ok, bye, or done. Refused while DESIGN.md has unsaved edits. Give why in a few words; it is kept on your "
                       "Lifecycle. End your turn right after; the Session exits once it is over.",
