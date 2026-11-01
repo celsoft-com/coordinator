@@ -39,6 +39,10 @@ DETACHED = {"land"}
 # What makes two calls the same call; every argument for a tool not named.
 KEYS = {"land": ("agent",)}
 KEPT = 50
+# run.list's default answer: the newest RECENT runs, each only these fields, each cut to SUMMARY_CHARS.
+RECENT = 20
+SUMMARY = ("id", "tool", "key", "to", "state", "step", "age")
+SUMMARY_CHARS = 160
 RESULT_CHARS = 1500
 # The first word that a detached run is still going, then one every STILL_EVERY; past HARD_SECONDS, longer than any land
 # should take (its tests take a minute or two), it is overdue.
@@ -434,12 +438,27 @@ def _run_restarted(state, caller):
 
 
 @op("run.list", writes=False)
-def _run_list(state, caller, live=False):
-    """Every run kept (only those still running or overdue with live), newest last: the Overwatcher and the system see all,
-    any other agent its own. Each carries its step (live from this server while it runs) and its age in seconds."""
+def _run_list(state, caller, live=False, id=None):
+    """The runs a caller may see, the Overwatcher and the system all, any other agent its own: by default each as a SUMMARY
+    (id, tool, key, caller, state, step, age, its fields cut to SUMMARY_CHARS), newest first, at most RECENT of them, only those
+    still running or overdue with live; with id, that one run's full record. A full list once answered 67 KB, too big for a
+    Session to read (FAILURES.md, 2026-11-01)."""
     mine = None if not caller or caller["role"] == "overwatch" else caller["id"]
     # Never _lock here: _detach holds it while it calls the bus, so taking it under the bus lock could deadlock.
     steps = {run.id: run.doing(state) for run in tuple(_running.values()) if run.id}
     now = time.time()
-    return [{**run, "step": steps.get(run["id"]) or run.get("doing"), "age": round(now - datetime.fromisoformat(run["at"]).timestamp())}
-            for run in state.get("runs", []) if (mine is None or run["to"] == mine) and (not live or run["state"] in LIVE)]
+
+    def full(run):
+        return {**run, "step": steps.get(run["id"]) or run.get("doing"), "age": round(now - datetime.fromisoformat(run["at"]).timestamp())}
+
+    seen = [run for run in state.get("runs", []) if mine is None or run["to"] == mine]
+    if id is not None:
+        if not (run := next((r for r in seen if r["id"] == id), None)):
+            raise Refused(f"no run {id} of yours is kept" if mine else f"no run {id} is kept")
+        return full(run)
+    picked = [run for run in reversed(seen) if not live or run["state"] in LIVE][:RECENT]
+    return [{k: _cut(v) for k, v in full(run).items() if k in SUMMARY} for run in picked]
+
+
+def _cut(value):
+    return value[:SUMMARY_CHARS] + " ..." if isinstance(value, str) and len(value) > SUMMARY_CHARS else value

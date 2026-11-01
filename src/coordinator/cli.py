@@ -1088,7 +1088,7 @@ def cmd_failures(args):
 
 def cmd_runs(args):
     # live only when asked, so plain `coord runs` also reads a server from before the flag.
-    out(bus.call("run.list", **({"live": True} if args.live else {})))
+    out(bus.call("run.list", **({"live": True} if args.live else {}), **({"id": args.id} if args.id else {})))
 
 
 def cmd_failure_close(args):
@@ -1472,8 +1472,10 @@ def parser() -> argparse.ArgumentParser:
     add("restart-overwatcher", cmd_restart_overwatcher, "Overwatcher: once this turn ends, exit and resume its own Session in its own pane, picking up .mcp.json and its bus tools")
     s = add("failures", cmd_failures, "open Failures on the bus: what went wrong with an agent, or an overdue reply; --all for closed ones too")
     s.add_argument("--all", action="store_true")
-    s = add("runs", cmd_runs, "long tool calls (runs r<N>): id, tool, key, caller, state, last step, and age; --live for only those still running or overdue")
+    s = add("runs", cmd_runs, "long tool calls (runs r<N>), newest first, the latest 20: id, tool, key, caller, state, last step, and age; "
+            "--live for only those still running or overdue, --id r<N> for one run's full record")
     s.add_argument("--live", action="store_true")
+    s.add_argument("--id")
     s = add("failure-close", cmd_failure_close, "close Failures sent to you, saying what you did: `failure-close f12 note`, many with "
             "`failure-close f12,f14 note` or a range `failure-close f12-f66 note`, or every open one about an agent with `--agent A [--kind K] note`")
     s.add_argument("--agent")

@@ -50,9 +50,10 @@ TOOLS = {
     "diagram.clear": ("Architect: clear diagram debt once DESIGN.md shows a landed bus change as built (architect save clears the debt its run covered), or "
                       "confirm a landing needs no diagram change; give its id, or none for the debt your run covered (a debt run's own, else debt recorded before your run began), and a note saying why.",
                       {"type": "object", "properties": {"id": {"type": "string"}, "note": {"type": "string"}}, "required": ["note"], "additionalProperties": False}),
-    "run.list": ("Long tool calls (runs r<N>) the bus keeps: yours, or every one for the Overwatcher; each with id, tool, key, caller (to), "
-                 "state (running, overdue, done, refused, lost), its last step, and age in seconds. Pass live for only those still running or overdue.",
-                 {"type": "object", "properties": {"live": {"type": "boolean"}}, "additionalProperties": False}),
+    "run.list": ("Long tool calls (runs r<N>) the bus keeps: yours, or every one for the Overwatcher, newest first, the latest 20, each "
+                 "a short summary: id, tool, key, caller (to), state (running, overdue, done, refused, lost), its last step, and age in "
+                 "seconds. Pass live for only those still running or overdue; pass id (r<N>) for that one run's full record with its result.",
+                 {"type": "object", "properties": {"live": {"type": "boolean"}, "id": {"type": "string"}}, "additionalProperties": False}),
     "pause.show": ("Whether the whole system is paused, and every Effort Sean has paused or stopped.", NO_ARGS),
 }
 # MCP tools that drive Herdr or git, or run one coord command (every other agent action, actions.py), here outside the bus lock as
