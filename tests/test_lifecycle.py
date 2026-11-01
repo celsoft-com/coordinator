@@ -62,6 +62,17 @@ def test_setup_records_the_space_and_a_failed_setup_says_why(dirs, monkeypatch):
     assert failed["lifecycle"] == "failed" and "worktree-add failed" in failed["history"][-1]["why"]
 
 
+def test_a_name_herdr_would_refuse_is_refused_before_anything_is_set_up(dirs, monkeypatch):  # noqa: F811
+    effort = Effort.open_maintenance("bus")
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
+    long = "bus-repair-restart-waits-for-land"
+    with pytest.raises(SystemExit, match="1 to 32 characters \\(33 given\\); pass a name that fits"):
+        setup.space(effort, long, "maintenance", "maintainer", ".", "maint/x")
+    with pytest.raises(SystemExit, match="Herdr's rule"):
+        setup.tab("Coord-X", "coordinator", "x", "overwatch", "coord:x", {}, "w1")
+    assert bus.call("agent.get", id=long) is None and bus.call("agent.get", id="Coord-X") is None
+
+
 def test_an_agent_whose_pane_lost_its_agent_is_settled_as_exited_before_a_new_start(monkeypatch):
     identity.launch("maintainer", "maintainer", "", "overwatch", pane="w3:p1")
     identity.claim("maintainer", "s1")

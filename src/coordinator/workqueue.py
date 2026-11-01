@@ -10,6 +10,7 @@ when it ends without a land (nothing to fix, a retired worker, work no longer wa
 import re
 
 from coordinator.bus import Refused, op
+from coordinator.effort import MAINTENANCE_PREFIX, NAME_LIMIT, fitted_name
 from coordinator.pages import require
 
 PRIORITIES = ("bus", "web", "other")
@@ -30,6 +31,22 @@ def token(effort: str, role: str | None) -> str:
 def name(piece: str) -> str:
     """The piece as a branch and agent name part: lowercase words joined by hyphens."""
     return re.sub(r"[^a-z0-9]+", "-", piece.lower()).strip("-") or "piece"
+
+
+def worker_name(effort: str, piece: str) -> str | None:
+    """The worker name work start gives a Maintenance Effort's item by default, <slug>-<piece>, fitted to Herdr's limit;
+    None for any other Effort, whose worker spawn names."""
+    if not effort.startswith(MAINTENANCE_PREFIX):
+        return None
+    return fitted_name(effort.removeprefix(MAINTENANCE_PREFIX), name(piece))
+
+
+def name_warning(effort: str, piece: str) -> str | None:
+    whole = worker_name(effort, piece) and f"{effort.removeprefix(MAINTENANCE_PREFIX)}-{name(piece)}"
+    if not whole or len(whole) <= NAME_LIMIT:
+        return None
+    return (f"the default worker name {whole} is {len(whole)} characters, over Herdr's {NAME_LIMIT}: work start shortens it "
+            f"to {worker_name(effort, piece)}, or pass work start's name")
 
 
 def items(state: dict) -> list[dict]:
@@ -97,7 +114,8 @@ def _add(state, caller, effort, piece, text, priority="other", lead=None, note=N
     if note:
         item["notes"].append({"at": item["added"], "by": item["by"], "text": note})
     place(state, item)
-    return shown(state, item)
+    warning = name_warning(effort, piece)
+    return {**shown(state, item), **({"warning": warning} if warning else {})}
 
 
 @op("work.list", writes=False)

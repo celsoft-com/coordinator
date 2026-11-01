@@ -8,7 +8,7 @@ from pathlib import Path
 
 from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, readiness, recall, runs, screen, system, watch, web, workqueue
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
-from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
+from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, check_name, headline, now
 
 
 def out(data) -> None:
@@ -366,6 +366,7 @@ def cmd_attach(args):
         name, n = base, 2
         while name in effort.roster:
             name, n = agent_name(base, str(n)), n + 1
+        check_name(name)
         herdr.rename_agent(agent["pane_id"], name)
         pane_id, origin = herdr.isolate(agent["pane_id"], name)
         origin["name"] = agent.get("name")
@@ -1247,7 +1248,7 @@ def cmd_work_start(args):
     piece = workqueue.name(item["piece"])
     if effort.is_maintenance:
         # The Maintainer's convention (roles/maintainer.md): this repo, worktree maint/<slug>-<piece>, named <slug>-<piece>.
-        defaults = {"repo": str(ROOT), "worktree": f"maint/{effort.slug}-{piece}", "name": f"{effort.slug}-{piece}", "role": "maintenance"}
+        defaults = {"repo": str(ROOT), "worktree": f"maint/{effort.slug}-{piece}", "name": workqueue.worker_name(effort.token, item["piece"]), "role": "maintenance"}
     else:
         defaults = {"repo": None, "worktree": None, "name": None, "role": effort.worker_role}
     chosen = {k: getattr(args, k) or v for k, v in defaults.items()}

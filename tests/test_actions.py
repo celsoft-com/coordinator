@@ -120,6 +120,15 @@ def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort(monkeypatch):
         actions.run("hold", None, clear=True)
 
 
+def test_a_tool_whose_own_argument_is_name_runs(monkeypatch):
+    tokens = register(("maintainer", "maintainer", "", "overwatch", "w2:p1"))
+    me = {**bus.call("identify", auth=(tokens["maintainer"], None)), "token": tokens["maintainer"]}
+    seen = {}
+    monkeypatch.setattr(actions, "execute", lambda words, env, timeout=None: seen.update(words=words) or subprocess.CompletedProcess(words, 0, "{}", ""))
+    actions.TOOLS["work_start"][2](me, id="k1", name="br-queue")
+    assert seen["words"][-2:] == ["--name", "br-queue"]
+
+
 def test_an_action_past_its_timeout_says_it_may_have_partly_run(monkeypatch):
     # "was stopped" read as nothing happened, so a caller might run it again and apply it twice.
     tokens = register(("coord-conv", "coordinator", "conv", "overwatch", "w2:p1"))

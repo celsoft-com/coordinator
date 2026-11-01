@@ -399,7 +399,7 @@ TOOLS = {
 }
 
 
-def run(name: str, caller: dict | None, **arguments):
+def run(name: str, caller: dict | None, /, **arguments):
     return TOOLS[name][2](caller, **arguments)
 
 

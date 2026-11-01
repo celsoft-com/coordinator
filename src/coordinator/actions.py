@@ -115,7 +115,7 @@ ACTIONS: dict[str, Action] = {
     "quality": Action(("quality",), ("coordinator", "overwatch"), "Quality Reviews: review, merged, or post take the Repo Agent; due lists every repo.", (
         P("action", "review, merged, due, or post", required=True), P("agent")), "effort"),
     # A lead's Work Queue on the bus (workqueue.py): the caller's own queue; the Overwatcher names any lead's.
-    "work_add": Action(("work", "add"), LEAD_ROLES, "Add a piece to your Work Queue, word for word, at the end of its priority band (bus, web, other); an open duplicate is returned as it is.", (
+    "work_add": Action(("work", "add"), LEAD_ROLES, "Add a piece to your Work Queue, word for word, at the end of its priority band (bus, web, other); an open duplicate is returned as it is; warns when the default worker name would be over Herdr's 32 characters.", (
         P("effort", "its Effort: a Maintenance Effort's slug for the Maintainer", required=True), P("piece", "the piece's short name", required=True),
         P("text", "the piece's text, word for word as routed", flag="--text", required=True), P("priority", "bus, web, or other", flag="--priority"),
         P("lead", "Overwatcher: whose queue", flag="--lead"), P("note", flag="--note"))),
@@ -125,7 +125,7 @@ ACTIONS: dict[str, Action] = {
         P("id", "k<N>", required=True), P("to", "its position, 1 first", type="integer", flag="--to"), P("priority", "bus, web, or other", flag="--priority"))),
     "work_hold": Action(("work", "hold"), LEAD_ROLES, "Hold a Work Queue item for a named reason, or clear its Hold so it is queued again.", (
         P("id", "k<N>", required=True), P("reason", "why it waits"), P("clear", type="boolean", flag="--clear"))),
-    "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance.", (
+    "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance, and name <slug>-<piece> fitted to Herdr's 32 characters; name overrides it.", (
         P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"))),
     "work_close": Action(("work", "close"), LEAD_ROLES, "Close an open Work Queue item that ends without a land (nothing to fix, work no longer wanted), with why.", (
         P("id", "k<N>", required=True), P("note", "why it closes", required=True))),
@@ -307,9 +307,11 @@ def execute(words: list[str], env: dict, timeout: float | None = TIMEOUT) -> sub
     return runs.process([sys.executable, "-c", "from coordinator.cli import main; main()", *words], MAIN, env, timeout)
 
 
-def run(name: str, caller: dict | None, **arguments):
+def run(name: str, caller: dict | None, /, **arguments):
     """Run one action tool as its caller (the agent the bus server found by its token, with that token): returns the
     command's output, parsed when it is JSON, or raises Refused with what the command said."""
+    # name and caller are positional only: a tool's own arguments include name (spawn, attach, work_start), which once
+    # collided with them ("got multiple values for argument 'name'").
     if not caller or not caller.get("token"):
         raise Refused("every action tool call carries its agent's token")
     record = bus.call("agent.get", id=caller["id"]) or {"id": caller["id"]}

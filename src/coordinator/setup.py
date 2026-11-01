@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from coordinator import bus, herdr
-from coordinator.effort import ROOT, Effort
+from coordinator.effort import ROOT, Effort, check_name
 
 WORKTREE_ADD = Path(
     os.environ.get("COORD_WORKTREE_ADD", ROOT / "harness" / "skills" / "git-workflow" / "mise-tasks" / "worktree-add")
@@ -65,6 +65,7 @@ def space(effort: Effort, name: str, role: str, lead: str, repo: str, worktree: 
           beside: dict | None = None) -> dict:
     """Request the agent on the bus, then make its pane: beside another agent, in a new worktree, or in the checkout."""
     from coordinator import launch
+    check_name(name)
     settle_gone(name)
     slot = SLOTS.get(role)
     bus.call("agent.request", id=name, role=launch.role_of({"role": role}), effort=effort.token, slot=slot, lead=lead, repo=repo,
@@ -167,6 +168,7 @@ def end(agent_id: str, to: str, why: str = "") -> None:
 
 def tab(name: str, role: str, effort: str, lead: str, label: str, env: dict[str, str], workspace: str) -> tuple[str, str]:
     """A Coordinator's or Planner's own tab in the Overwatcher's workspace, requested on the bus first."""
+    check_name(name)
     settle_gone(name)
     bus.call("agent.request", id=name, role=role, effort=effort, lead=lead, cwd=str(ROOT))
     try:

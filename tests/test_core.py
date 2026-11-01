@@ -3,7 +3,7 @@ import json
 import pytest
 
 from coordinator import bus, effort as effort_mod
-from coordinator.effort import Effort, agent_name
+from coordinator.effort import Effort, agent_name, check_name, fitted_name
 from coordinator.watch import fmt, transitions
 
 
@@ -22,6 +22,19 @@ def test_agent_name_is_herdr_safe():
     assert agent_name("Big Effort", "My.Repo", "security") == "big-effort-my-repo-security"
     assert agent_name("9lives") == "a9lives"
     assert len(agent_name("x" * 50)) == 32
+
+
+def test_fitted_name_shortens_deterministically_and_keeps_long_names_apart():
+    assert fitted_name("bus-repair", "queue") == "bus-repair-queue"
+    one, other = fitted_name("bus-repair", "restart-waits-for-land"), fitted_name("bus-repair", "restart-waits-for-lane")
+    assert len(one) == 32 and one == fitted_name("bus-repair", "restart-waits-for-land") and one != other
+    assert check_name(one) == one
+
+
+@pytest.mark.parametrize("bad", ["", "x" * 33, "9lives", "Big", "a b", "-a"])
+def test_check_name_refuses_what_herdr_refuses(bad):
+    with pytest.raises(SystemExit, match="Herdr's rule"):
+        check_name(bad)
 
 
 def test_transitions_report_attention_only():

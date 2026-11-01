@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -35,11 +36,36 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def agent_name(*parts: str) -> str:
+# Herdr's rule for an agent name, which it checks only once the agent's pane exists: a lowercase letter first, then
+# lowercase letters, digits, - or _, 1 to NAME_LIMIT characters in all.
+NAME_LIMIT = 32
+NAME_RULE = re.compile(rf"[a-z][a-z0-9_-]{{0,{NAME_LIMIT - 1}}}")
+
+
+def _joined(*parts: str) -> str:
     name = re.sub(r"[^a-z0-9_-]+", "-", "-".join(parts).lower()).strip("-")
-    if not name[:1].isalpha():
-        name = "a" + name
-    return name[:32].rstrip("-")
+    return name if name[:1].isalpha() else "a" + name
+
+
+def agent_name(*parts: str) -> str:
+    return _joined(*parts)[:NAME_LIMIT].rstrip("-")
+
+
+def fitted_name(*parts: str) -> str:
+    """The parts as an agent name, shortened to fit Herdr deterministically when too long: a prefix and four hex digits of
+    a hash of the whole, so two long names sharing a prefix still differ."""
+    name = _joined(*parts)
+    if len(name) <= NAME_LIMIT:
+        return name
+    return f"{name[:NAME_LIMIT - 5].rstrip('-_')}-{hashlib.sha1(name.encode()).hexdigest()[:4]}"
+
+
+def check_name(name: str) -> str:
+    """Refuse a name Herdr would refuse, before anything is set up for the agent; every place that sets one up asks here."""
+    if not NAME_RULE.fullmatch(name or ""):
+        raise SystemExit(f"agent name {name!r} breaks Herdr's rule: a lowercase letter first, then lowercase letters, digits, "
+                         f"- or _, 1 to {NAME_LIMIT} characters ({len(name or '')} given); pass a name that fits")
+    return name
 
 
 def headline(item: dict) -> str:

@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from coordinator import bus, cli, herdr, identity, web
+from coordinator import bus, cli, herdr, identity, web, workqueue
 from coordinator.effort import Effort
 
 
@@ -180,3 +180,25 @@ def test_a_note_is_corrected_by_its_number_keeping_what_it_said(leads):
     assert note["text"] == "server-status landed" and note["was"] == "s e r v e r - s t a t u s" and note["fixed_by"] == "maintainer"
     with pytest.raises(bus.Refused, match="k1 has no note 2: it has 1"):
         as_("s-maintainer", "work.note", id="k1", text="x", replaces=2)
+
+
+def test_a_default_worker_name_too_long_for_herdr_is_shortened_and_add_warns(leads, monkeypatch, capsys):
+    added = as_("s-maintainer", "work.add", effort="bus-repair", piece="restart-waits-for-land", text="Build it.", priority="bus")
+    assert "bus-repair-restart-waits-for-land is 33 characters, over Herdr's 32" in added["warning"]
+    assert "warning" not in add("short")
+    names = []
+    monkeypatch.setattr(cli, "spawn", lambda effort, name, *a, **kw: names.append(name) or {"spawned": name})
+    sys.argv = ["coord", "work", "start", "k1"]
+    cli.main()
+    [name] = names
+    assert len(name) <= 32 and name.startswith("bus-repair-restart-waits-") and name in added["warning"]
+    assert name == workqueue.worker_name("maintenance:bus-repair", "restart-waits-for-land")
+
+
+def test_work_start_name_overrides_the_default(leads, monkeypatch, capsys):
+    add("queue", "bus")
+    names = []
+    monkeypatch.setattr(cli, "spawn", lambda effort, name, *a, **kw: names.append(name) or {"spawned": name})
+    sys.argv = ["coord", "work", "start", "k1", "--name", "br-queue"]
+    cli.main()
+    assert names == ["br-queue"]
