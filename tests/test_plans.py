@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, cli, herdr, plans, system, web
+from coordinator import agents, bus, cli, herdr, plans, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -231,16 +231,14 @@ def test_guidance_reaches_the_overwatcher_and_its_reply_reaches_the_planner(worl
 def test_land_tells_running_planners_what_to_reread(world, capsys, monkeypatch):
     run(capsys, "new", slug="reaper", title="t", brief=None)
     plans.create("idle", "t")
-    assert system.planner_rollout(["src/coordinator/cli.py"], ["abc feat: x"]) is None
     monkeypatch.setattr(system, "land", lambda cwd: {"changed": ["roles/planner.md", ".claude/hooks/guard.py"], "commits": ["abc docs: risks first"]})
-    monkeypatch.setattr(system, "broadcast", lambda text: {})
     own = Effort.overwatch()
     own.enlist("maintainer", pane_id="w0:p2", cwd="/m")
     cli.cmd_land(argparse.Namespace(effort="ow", agent="maintainer"))
     result = json.loads(capsys.readouterr().out)
-    assert list(result["planners"]) == ["reaper"]
-    target, text = world["sent"][-1]
-    assert target == "w1:p9" and text.startswith("OW>PLAN: System update landed: docs: risks first.") and "Re-read now: roles/planner.md." in text and "Guard" in text
+    assert result["told"] == ["planner-reaper"]
+    text = bus.call("inbox", id="planner-reaper")[0]["text"]
+    assert text.startswith("System update landed: docs: risks first.") and "Re-read now: roles/planner.md." in text and "Hooks and settings are already live" in text
 
 
 def test_every_plan_command_prints_the_plans_web_page_link_and_the_anchor_exists(world, capsys, monkeypatch):

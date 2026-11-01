@@ -210,6 +210,9 @@ def plan_tell(args):
 
 def plan_handoff(args):
     counts = plans.handoff(args.slug)
+    # Sean approved it: from here the Planner may talk to the Overwatcher, who is told through the bus.
+    bus.call("publish", type="plan", agent=plans.name(args.slug), about="approved",
+             text=f"Plan {args.slug} approved and handed off: {counts['system']} system, {counts['repo']} repo pieces.")
     result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: handoff: {counts['system']} system, {counts['repo']} repo pieces; `plan list` and tmp/plans/{args.slug}/plan.json")
     pane = plans.session(args.slug).get("pane_id")
     if pane:
@@ -671,10 +674,9 @@ def cmd_land(args):
             if work.settings.get("hold"):
                 work.update_settings(hold=None)
                 work.log("hold-cleared", reason=f"piece {piece} landed")
-    if message := system.rollout(result["changed"], result["commits"]):
-        result["broadcast"] = system.broadcast(message)
-    if message := system.planner_rollout(result["changed"], result["commits"]):
-        result["planners"] = {slug: agents.send(plans.session(slug)["pane_id"], plans.FROM_OW + message) for slug in plans.all_slugs() if planner_live(slug)}
+    # The bus tells exactly the agents each changed file concerns (routing.FILE_RULES), each with only its own files.
+    if result["changed"]:
+        result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"])["to"]
     effort.log("landed", agent=args.agent, **result)
     if effort.roster.get(args.agent, {}).get("role") in ("maintenance", "harness"):
         result["retired"] = retire(effort, args.agent)
@@ -938,6 +940,18 @@ def cmd_doing(args):
     raise SystemExit("this pane is on no Roster, so there is no card to update")
 
 
+def cmd_talks_to(args):
+    out(bus.call("talks_to", id=args.agent))
+
+
+def cmd_send(args):
+    out(bus.call("send", to=args.to, text=" ".join(args.text)))
+
+
+def cmd_inbox(args):
+    out(bus.call("inbox", all=args.all))
+
+
 def cmd_where(args):
     # Who runs where, by the bus: every agent it launched, with its role, Effort, lead, pane, checkout, and Session.
     out(bus.call("where"))
@@ -1170,6 +1184,13 @@ def main():
     s.add_argument("--every", type=int, default=5, help="minutes per timeline line")
     s = add("doing", cmd_doing, "an agent sets its own short status, shown after its Herdr state on its Web Page card")
     s.add_argument("text")
+    s = add("talks-to", cmd_talks_to, "the agents an agent may talk to on the bus (default: this one), each with how they are related")
+    s.add_argument("agent", nargs="?")
+    s = add("send", cmd_send, "send a message on the bus to an agent you talk to (an agent ID, or lead)")
+    s.add_argument("to")
+    s.add_argument("text", nargs="+")
+    s = add("inbox", cmd_inbox, "this agent's unread messages on the bus, marked read as shown; --all for read ones too")
+    s.add_argument("--all", action="store_true")
     add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
     add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")

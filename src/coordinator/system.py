@@ -18,40 +18,6 @@ def git(cwd: str | Path, *args: str) -> str:
     return proc.stdout.strip()
 
 
-def reload_hints(changed: list[str]) -> list[str]:
-    hints = []
-    skills = sorted({Path(f).parts[2] for f in changed if f.startswith(".claude/skills/")})
-    if skills:
-        hints.append(f"re-read skills: {', '.join(skills)}")
-    if any(f.startswith("src/") for f in changed):
-        hints.append("restart Watchers (scripts changed)")
-    if any(f.startswith((".claude/hooks/", ".claude/settings")) for f in changed):
-        hints.append("hooks already live")
-    return hints
-
-
-def rollout(changed: list[str], commits: list[str]) -> str | None:
-    skills = sorted({"/".join(Path(f).parts[:3]) + "/SKILL.md" for f in changed if f.startswith(".claude/skills/")})
-    claude_md = sorted(f for f in changed if Path(f).name == "CLAUDE.md")
-    scripts = any(f.startswith("src/") for f in changed)
-    hooks = any(f.startswith((".claude/hooks/", ".claude/settings")) for f in changed)
-    archetypes = any(f.startswith("archetypes/") for f in changed)
-    kinds = [k for k, hit in [("skills", skills), ("scripts", scripts), ("hooks", hooks), ("CLAUDE.md", claude_md), ("archetypes", archetypes)] if hit]
-    if not kinds:
-        return None
-    lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}.", f"Changed: {', '.join(kinds)}."]
-    if skills or claude_md:
-        lines.append(f"Re-read now: {', '.join(skills + claude_md)}.")
-    if scripts:
-        lines.append("Restart your Watcher now (scripts changed).")
-    if hooks:
-        lines.append("Hooks and settings are already live.")
-    if archetypes:
-        lines.append("Archetype changes apply to new Efforts.")
-    lines.append("Act on the new rules from here on.")
-    return " ".join(lines)
-
-
 def land(worktree: str) -> dict:
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
@@ -114,23 +80,6 @@ def overwatch_pane(snap: dict, hooks: Path = ROOT / "tmp" / "hooks") -> str | No
         return pane
     tabs = {t["tab_id"] for t in snap["tabs"] if t.get("label", "").split(" · ")[0] == "overwatch"}
     return next((a["pane_id"] for a in snap["agents"] if a["tab_id"] in tabs), None)
-
-
-PLANNER_FILES = ("roles/planner.md", "CLAUDE.md", "GLOSSARY.md")
-
-
-def planner_rollout(changed: list[str], commits: list[str]) -> str | None:
-    reread = [f for f in PLANNER_FILES if f in changed]
-    hooks = any(f.startswith((".claude/hooks/", ".claude/settings")) for f in changed)
-    if not reread and not hooks:
-        return None
-    lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}."]
-    if reread:
-        lines.append(f"Re-read now: {', '.join(reread)}.")
-    if hooks:
-        lines.append("Hooks and the Guard are already live.")
-    lines.append("Follow the new rules from here on, in this Plan too.")
-    return " ".join(lines)
 
 
 # Sean reads the coordinator's chat in the app, so anything typed into it that is not for him says so first.

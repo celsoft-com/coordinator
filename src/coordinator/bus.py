@@ -385,5 +385,5 @@ def snapshot() -> dict:
     return copy.deepcopy(read([], {}))
 
 
-from coordinator import lifecycle, registry  # noqa: E402,F401  register their ops; they import op and Refused from here
+from coordinator import lifecycle, registry, routing  # noqa: E402,F401  register their ops; they import op and Refused from here
 

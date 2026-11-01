@@ -1,0 +1,178 @@
+"""Who talks to whom, and where each change goes.
+
+Agents talk up to their lead and down to the agents they lead, unless an agent is made open to all. A Review Agent's
+replies go only back to the agent it reviews for. A Planner talks only with Sean until its Plan is approved or rejected.
+Every change is published by its type, and the bus puts it in the inbox of exactly the agents it concerns.
+"""
+from fnmatch import fnmatch
+
+from coordinator.bus import Refused, op
+from coordinator.lifecycle import ENDED
+
+GONE = ("released", "retired")
+# Which roles a changed file concerns, first match wins: a role re-reads what it follows; everyone in this repo reads CLAUDE.md.
+IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness")
+FILE_RULES = (
+    (".claude/skills/coordinate/*", ("coordinator",)),
+    (".claude/skills/overwatch/*", ("overwatch",)),
+    ("roles/planner.md", ("planner",)),
+    ("roles/maintainer.md", ("maintainer",)),
+    ("roles/maintenance.md", ("maintenance",)),
+    ("roles/harness*.md", ("harness",)),
+    ("roles/quality.md", ("quality",)),
+    ("roles/*.md", ("review",)),
+    ("CLAUDE.md", IN_REPO),
+    ("GLOSSARY.md", IN_REPO),
+    ("harness/skills/*", ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "repo", "review", "quality")),
+    ("src/*", ("overwatch", "coordinator")),
+    (".claude/hooks/*", ("overwatch", "coordinator", "planner")),
+    (".claude/settings*", ("overwatch", "coordinator", "planner")),
+    ("archetypes/*", ("overwatch", "coordinator")),
+)
+INBOX_KEPT = 200
+
+
+def stamp() -> str:
+    from coordinator.effort import now
+    return now()
+
+
+def silent(agent: dict) -> bool:
+    # A Planner is cut off from every agent until Sean approves or rejects its Plan.
+    return agent["role"] == "planner" and not agent.get("cleared")
+
+
+def related(state: dict, agent_id: str) -> dict[str, str]:
+    """Every agent this one may talk to, each with how they are related: lead, agent, or open."""
+    agents = state.get("agents", {})
+    me = agents.get(agent_id)
+    if not me or silent(me):
+        return {}
+    reachable = {i: a for i, a in agents.items() if i != agent_id and a.get("lifecycle") not in GONE and not silent(a)}
+    found = {}
+    if me.get("lead") in reachable:
+        found[me["lead"]] = "lead"
+    if me["role"] == "review":
+        return found
+    for i, a in reachable.items():
+        if a.get("lead") == agent_id:
+            found[i] = "agent"
+    for i, a in reachable.items():
+        if i not in found and (me.get("open") or (a.get("open") and a["role"] != "review")):
+            found[i] = "open"
+    return found
+
+
+def files_for(role: str, files: list[str]) -> list[str]:
+    hits = []
+    for f in files:
+        rule = next((roles for pattern, roles in FILE_RULES if fnmatch(f, pattern)), ())
+        if role in rule:
+            hits.append(f)
+    return hits
+
+
+def landing_text(files: list[str], commits: list[str]) -> str:
+    reread = sorted(f for f in files if f.endswith(".md"))
+    lines = [f"System update landed: {'; '.join(c.split(' ', 1)[-1] for c in commits)}."]
+    if reread:
+        lines.append(f"Re-read now: {', '.join(reread)}.")
+    if any(f.startswith("src/") for f in files):
+        lines.append("Restart your Watcher now (scripts changed).")
+    if any(f.startswith((".claude/hooks/", ".claude/settings")) for f in files):
+        lines.append("Hooks and settings are already live.")
+    if any(f.startswith("archetypes/") for f in files):
+        lines.append("Archetype changes apply to new Efforts.")
+    lines.append("Act on the new rules from here on.")
+    return " ".join(lines)
+
+
+def recipients(state: dict, change: dict) -> dict[str, str]:
+    """Each agent a change concerns, with the text it gets; agents out of their Lifecycle get nothing."""
+    agents = {i: a for i, a in state.get("agents", {}).items() if a.get("lifecycle") not in ENDED and a.get("lifecycle") != "reaped"}
+    kind = change["type"]
+    if kind == "files":
+        found = {}
+        for i, a in agents.items():
+            if mine := files_for(a["role"], change["files"]):
+                found[i] = landing_text(mine, change.get("commits", []))
+        return found
+    target = change.get("agent")
+    if kind in ("lifecycle", "report", "failure"):
+        lead = state.get("agents", {}).get(target, {}).get("lead")
+        return {lead: change["text"]} if lead in agents else {}
+    if kind == "decision":
+        return {target: change["text"]} if target in agents else {}
+    if kind == "plan":
+        return {"overwatch": change["text"]} if "overwatch" in agents else {}
+    raise Refused(f"no route for a change of type {kind}")
+
+
+def deliver(state: dict, to: str, message: dict) -> dict:
+    n = state["message_ids"] = state.get("message_ids", 0) + 1
+    entry = {"id": n, "at": stamp(), "to": to, **message}
+    box = state.setdefault("inbox", {}).setdefault(to, [])
+    box.append(entry)
+    # Read messages beyond the newest INBOX_KEPT go; unread ones always stay.
+    while len(box) > INBOX_KEPT and box[0].get("read"):
+        box.pop(0)
+    return entry
+
+
+@op("talks_to", writes=False)
+def _talks_to(state, caller, id=None):
+    who = id or (caller or {}).get("id")
+    if not who:
+        raise Refused("name an agent, or call as one")
+    return {"agent": who, "talks_to": related(state, who)}
+
+
+@op("send")
+def _send(state, caller, to, text, kind="message", ref=None):
+    """One agent's message to another it is related to; the system's own processes may reach anyone."""
+    sender = (caller or {}).get("id")
+    agents = state.get("agents", {})
+    if to == "lead" and sender:
+        to = agents.get(sender, {}).get("lead")
+    if to not in agents:
+        raise Refused(f"no agent {to} on the bus")
+    if sender and to not in related(state, sender):
+        raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
+    return deliver(state, to, {"from": sender or "system", "type": kind, "text": text, **({"ref": ref} if ref else {})})
+
+
+@op("publish")
+def _publish(state, caller, type, text="", agent=None, files=None, commits=None, about=None):
+    """A change, routed by its type to exactly the agents it concerns."""
+    change = {"type": type, "text": text, "agent": agent, "files": files or [], "commits": commits or []}
+    if type == "plan" and agent in state.get("agents", {}):
+        state["agents"][agent]["cleared"] = stamp()
+    sent = [deliver(state, to, {"from": (caller or {}).get("id") or "system", "type": type, "text": body,
+                               **({"about": about} if about else {}), **({"agent": agent} if agent else {})})
+            for to, body in recipients(state, change).items()]
+    return {"type": type, "to": [m["to"] for m in sent], "ids": [m["id"] for m in sent]}
+
+
+@op("inbox")
+def _inbox(state, caller, all=False, id=None):
+    """The caller's messages, oldest first; unread ones are marked read as they are returned."""
+    who = (caller or {}).get("id") or id
+    if not who:
+        raise Refused("this call carries no agent identity")
+    box = state.get("inbox", {}).get(who, [])
+    shown = [m for m in box if all or not m.get("read")]
+    at = stamp()
+    for m in shown:
+        m.setdefault("read", at)
+    return shown
+
+
+@op("open")
+def _open(state, caller, id, open=True):
+    agent = state.get("agents", {}).get(id)
+    if not agent:
+        raise Refused(f"no agent {id} on the bus")
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only the Overwatcher or Sean makes an agent open to all")
+    agent["open"] = bool(open)
+    return {"id": id, "open": agent["open"]}

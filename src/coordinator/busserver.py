@@ -11,7 +11,13 @@ NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
 # The bus's MCP tools: each is one op, called as the agent whose token the request carries.
 TOOLS = {
     "whoami": ("Your own record on the bus: agent ID, role, Effort, lead, pane, checkout, and Session.", NO_ARGS),
-    "where": ("Who runs where: every agent the bus knows, with its role, Effort, lead, pane, checkout, and Session.", NO_ARGS),
+    "where": ("Who runs where: every agent the bus knows, with its role, Effort, lead, Lifecycle, pane, checkout, and Session.", NO_ARGS),
+    "talks_to": ("The agents you may talk to, each with how you are related: your lead, an agent you lead, or open to all.", NO_ARGS),
+    "send": ("Send a message to an agent you talk to (see talks_to); to may be an agent ID or 'lead'.",
+             {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}, "ref": {"type": "string"}},
+              "required": ["to", "text"], "additionalProperties": False}),
+    "inbox": ("Your unread messages from the bus, oldest first; reading them marks them read. Pass all to see read ones too.",
+              {"type": "object", "properties": {"all": {"type": "boolean"}}, "additionalProperties": False}),
 }
 
 

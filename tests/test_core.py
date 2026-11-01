@@ -75,17 +75,6 @@ def test_discharge_ignores_unknown_agent(dirs):
     assert e.journal(1)[0]["event"] == "discharged"
 
 
-def test_reload_hints():
-    from coordinator.system import reload_hints
-
-    assert reload_hints([".claude/skills/coordinate/SKILL.md", "src/coordinator/cli.py", ".claude/hooks/role"]) == [
-        "re-read skills: coordinate",
-        "restart Watchers (scripts changed)",
-        "hooks already live",
-    ]
-    assert reload_hints(["roles/security.md"]) == []
-
-
 def test_release_puts_attached_tab_back(dirs, monkeypatch):
     import argparse
     from coordinator import cli, herdr
@@ -101,36 +90,23 @@ def test_release_puts_attached_tab_back(dirs, monkeypatch):
     assert e.roster == {}
 
 
-def test_rollout_names_changes_and_what_to_reload():
-    from coordinator.system import rollout
-
-    msg = rollout(
-        [".claude/skills/coordinate/references/x.md", "src/coordinator/cli.py", "CLAUDE.md", ".claude/settings.json", "archetypes/a/policy.md"],
-        ["abc1234 feat: one", "def5678 fix: two"],
-    )
-    assert msg.startswith("System update landed: feat: one; fix: two. Changed: skills, scripts, hooks, CLAUDE.md, archetypes.")
-    assert "Re-read now: .claude/skills/coordinate/SKILL.md, CLAUDE.md." in msg
-    assert "Restart your Watcher now" in msg
-    assert rollout(["tests/test_core.py", "roles/security.md"], ["abc fix"]) is None
-
-
-def test_land_broadcasts_changes(dirs, monkeypatch):
+def test_land_tells_exactly_the_agents_each_change_concerns(dirs, monkeypatch):
     import argparse
-    from coordinator import cli, system
+    from coordinator import bus, cli, identity, system
 
     landed = {"landed": "overwatch-maint", "commits": ["abc feat: x"], "changed": ["src/coordinator/cli.py"]}
-    sent = []
     monkeypatch.setattr(system, "land", lambda cwd: dict(landed))
-    monkeypatch.setattr(system, "broadcast", lambda text: sent.append(text) or {"demo": {"told": text}})
     e = Effort.create("demo", "default")
     e.enlist("maintainer", pane_id="w1:p1", cwd="/wt")
+    for agent_id, role, effort, lead in (("coord-demo", "coordinator", "demo", "overwatch"), ("demo-api", "repo", "demo", "coord-demo")):
+        identity.launch(agent_id, role, effort, lead)
     cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
-    assert len(sent) == 1 and "Restart your Watcher now" in sent[0]
-    assert e.journal(1)[0]["broadcast"] == {"demo": {"told": sent[0]}}
+    assert e.journal(1)[0]["told"] == ["coord-demo"]
+    assert "Restart your Watcher now" in bus.call("inbox", id="coord-demo")[0]["text"] and bus.call("inbox", id="demo-api") == []
 
     landed["changed"] = ["tests/test_core.py"]
     cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
-    assert len(sent) == 1
+    assert e.journal(1)[0]["told"] == []
 
 
 def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):

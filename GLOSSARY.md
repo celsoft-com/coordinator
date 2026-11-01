@@ -243,6 +243,11 @@ A place only a set number of agents may hold at once: two Maintenance Agents, on
 _Code_: `slots` in the bus; `lifecycle.CAPACITY`; `agent.request --slot`, `slot.show`; `setup.SLOTS`
 _Avoid_: lock, quota
 
+**Inbox**:
+The messages waiting on the bus for one agent: changes routed to it by type and messages from the agents it talks to.
+_Code_: `inbox` in the bus; `routing.py`; `coord inbox`, `coord send`, `coord talks-to`; MCP `inbox`, `send`, `talks_to`
+_Avoid_: mailbox, queue
+
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.
 _Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`
