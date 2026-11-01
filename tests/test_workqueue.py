@@ -168,3 +168,15 @@ def test_a_failed_work_start_leaves_the_item_queued_with_why(leads, monkeypatch,
         cli.main()
     [item] = bus.call("work.list", lead="maintainer")
     assert item["state"] == "queued" and item["notes"][-1]["text"].startswith("start failed: error: bus-repair-land-async did not start")
+
+
+def test_a_note_is_corrected_by_its_number_keeping_what_it_said(leads):
+    Effort.open_maintenance("bus-repair")
+    as_("s-maintainer", "work.add", effort="bus-repair", piece="queue", text="Build the queue.", priority="bus")
+    as_("s-maintainer", "work.note", id="k1", text="s e r v e r - s t a t u s")
+    fixed = as_("s-maintainer", "work.note", id="k1", text="server-status landed", replaces=1)
+    assert len(fixed["notes"]) == 1
+    note = fixed["notes"][0]
+    assert note["text"] == "server-status landed" and note["was"] == "s e r v e r - s t a t u s" and note["fixed_by"] == "maintainer"
+    with pytest.raises(bus.Refused, match="k1 has no note 2: it has 1"):
+        as_("s-maintainer", "work.note", id="k1", text="x", replaces=2)

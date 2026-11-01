@@ -1237,7 +1237,7 @@ def cmd_work_close(args):
 
 
 def cmd_work_note(args):
-    out(bus.call("work.note", id=args.id, text=" ".join(args.text)))
+    out(bus.call("work.note", id=args.id, text=" ".join(args.text), **({"replaces": args.replaces} if args.replaces else {})))
 
 
 def cmd_work_start(args):
@@ -1692,6 +1692,7 @@ def parser() -> argparse.ArgumentParser:
     w.set_defaults(fn=cmd_work_note)
     w.add_argument("id")
     w.add_argument("text", nargs="+")
+    w.add_argument("--replaces", type=int, metavar="N", help="correct note N (1 first) instead of adding one; what it said is kept")
 
     s = add("report", None, "the Effort's overall status on Sean's Web Page: state, summary, and results; every report is kept")
     rsub = s.add_subparsers(required=True)

@@ -198,10 +198,18 @@ def _running(state, caller, id, worker):
 
 
 @op("work.note")
-def _note(state, caller, id, text):
+def _note(state, caller, id, text, replaces=None):
+    """Add a note, or with replaces (its number, 1 first) correct one, keeping what it said as was."""
     item = find(state, id)
     may(caller, item)
-    item["notes"].append({"at": stamp(), "by": (caller or {}).get("id") or "system", "text": text})
+    by = (caller or {}).get("id") or "system"
+    if replaces is None:
+        item["notes"].append({"at": stamp(), "by": by, "text": text})
+        return shown(state, item)
+    if not 1 <= replaces <= len(item["notes"]):
+        raise Refused(f"{id} has no note {replaces}: it has {len(item['notes'])}")
+    note = item["notes"][replaces - 1]
+    note.update(was=note["text"], text=text, fixed=stamp(), fixed_by=by)
     return shown(state, item)
 
 

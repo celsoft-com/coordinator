@@ -129,7 +129,8 @@ ACTIONS: dict[str, Action] = {
         P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"))),
     "work_close": Action(("work", "close"), LEAD_ROLES, "Close an open Work Queue item that ends without a land (nothing to fix, work no longer wanted), with why.", (
         P("id", "k<N>", required=True), P("note", "why it closes", required=True))),
-    "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item.", (P("id", "k<N>", required=True), TEXT)),
+    "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item, or correct one with replaces; what it said is kept.", (
+        P("id", "k<N>", required=True), TEXT, P("replaces", "the note's number, 1 first, to correct instead of adding", type="integer", flag="--replaces"))),
     # Every agent's own card.
     "doing": Action(("doing",), EVERYONE, "Set your own short status, shown after your Herdr state on your Web Page card.", (TEXT,)),
     # The Architect's Design Document.
