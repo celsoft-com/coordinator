@@ -2,7 +2,7 @@ import json
 import re
 from pathlib import Path
 
-from coordinator import agents, checkout, decisions, herdr, messages
+from coordinator import agents, checkout, decisions, herdr, messages, recordmerge
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -52,8 +52,9 @@ def approved(root: Path, worktree: str, branch: str, head: str) -> None:
 
 
 def rebase(worktree: str, onto: str) -> None:
-    # The Architect commits DESIGN.md on main at any time, so a worker's branch is often one commit behind when it lands.
-    proc = checkout.run(worktree, ["git", "rebase", "-q", onto])
+    # The Architect commits DESIGN.md on main at any time, so a worker's branch is often one commit behind when it lands; two pieces
+    # that each add a Failure Record entry merge with both kept (recordmerge).
+    proc = checkout.run(worktree, ["git", *recordmerge.GIT_CONFIG, "rebase", "-q", onto])
     if proc.returncode == 0:
         return
     conflicts = checkout.run(worktree, ["git", "diff", "--name-only", "--diff-filter=U"]).stdout.split()
