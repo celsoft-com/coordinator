@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a land refused by a run race in its own tests
+
+- **What broke:** land r32 was refused at 11:16 by `tests/test_runs.py` line 294: a run's `r.code` file still existed after its result was given.
+- **Impact:** one refused land and a round trip through the Maintainer and the Overwatcher; on the live system a second call of the same tool could start in the moment before the first one's result reached the bus.
+- **Root cause:** `runs._end` took a detached run out of `_running` and set `done` before `_finish` gave its result and its `.code`, `.out`, and `.err` files were removed, so `runs.wait` (and the same-call refusal) saw it ended early; a timing race, not a leftover file.
+- **Fix:** a detached run stays in `_running` until its result is given and its files are removed; a run that never detached ends as before (c743c36). Plan bus-repair, piece reread-deleted.
+- **Lasting change:** c743c36, checked by running that test repeatedly under CPU load (one `yes` per core): main's code failed 4 of 60, the fix 0 of 120; lesson: a run is over only once its result is on the bus.
+
 ## 2026-11-01: a landing told the Overwatcher to re-read a file it deleted
 
 - **What broke:** the files message for the roles-c landing (r30) told the Overwatcher to re-read `.claude/skills/overwatch/SKILL.md`, which that same landing deleted; found by the Overwatcher at 11:05.
