@@ -385,8 +385,5 @@ def snapshot() -> dict:
     return copy.deepcopy(read([], {}))
 
 
-from coordinator import registry  # noqa: E402  registers the agent ops; it imports op and Refused from here
+from coordinator import lifecycle, registry  # noqa: E402,F401  register their ops; they import op and Refused from here
 
-
-if __name__ == "__main__":
-    print(json.dumps(call(sys.argv[1], **json.loads(sys.argv[2] if len(sys.argv) > 2 else "{}")), separators=(", ", ": ")))

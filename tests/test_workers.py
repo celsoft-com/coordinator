@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from coordinator import agents, cli, herdr, system, web
+from coordinator import agents, bus, cli, herdr, setup, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -16,7 +16,7 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(herdr, "label_tab", lambda p, label: True)
     monkeypatch.setattr(herdr, "prompt", lambda t, text: state["prompts"].append(text))
     monkeypatch.setattr(herdr, "call", lambda *a: state["calls"].append(a) or {})
-    monkeypatch.setattr(cli, "git_root", lambda path: str(tmp_path))
+    monkeypatch.setattr(setup, "git_root", lambda path: str(tmp_path))
     monkeypatch.setattr(cli, "follow_up", lambda repo: {})
 
     def start(effort, name, pane, kind, role, resume=None, **where):
@@ -43,15 +43,13 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
     assert mac["started"] == [("sc-p2", "maintenance")] and "Maintenance Agent" in mac["prompts"][0]
     work = Effort.maintenance("self-contained")
     assert work.roster["sc-p2"]["workspace"] == "w9" and work.roster["sc-p2"]["role"] == "maintenance"
-    live_workers = cli.live_workers
-    monkeypatch.setattr(cli, "live_workers", lambda: ["self-contained/sc-p2"])
     cli.cmd_spawn(spawn("sc-p3"))
-    assert mac["started"][-1] == ("sc-p3", "maintenance")
-    monkeypatch.setattr(cli, "live_workers", lambda: ["self-contained/sc-p2", "self-contained/sc-p3"])
-    with pytest.raises(SystemExit, match="2 Maintenance Agents are already running \\(self-contained/sc-p2, self-contained/sc-p3\\)"):
+    assert mac["started"][-1] == ("sc-p3", "maintenance") and cli.live_workers() == ["sc-p2", "sc-p3"]
+    with pytest.raises(SystemExit, match="the maintenance slot is full \\(sc-p2, sc-p3\\)"):
         cli.cmd_spawn(spawn("sc-p4"))
-    monkeypatch.setattr(cli, "live_workers", live_workers)
-    work.discharge("sc-p3")
+    assert bus.call("agent.get", id="sc-p4") is None
+    cli.cmd_release(argparse.Namespace(effort="maintenance:self-contained", agent="sc-p3"))
+    assert bus.call("agent.get", id="sc-p3")["lifecycle"] == "released" and cli.live_workers() == ["sc-p2"]
     with pytest.raises(SystemExit, match="belongs to a Maintenance Effort"):
         cli.cmd_spawn(argparse.Namespace(**{**vars(spawn("x")), "effort": None}))
     monkeypatch.setattr(system, "land", lambda cwd: {"changed": [], "commits": []})
@@ -61,8 +59,9 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
     result = json.loads(capsys.readouterr().out)
     assert result["retired"]["exited"] and ("worktree", "remove", "--workspace", "w9", "--force") in mac["calls"]
     assert "sc-p2" not in work.roster and work.journal(1)[0]["event"] == "retired"
+    assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "retired" and cli.live_workers() == []
     cli.cmd_spawn(spawn("sc-p3"))
-    assert mac["started"][-1] == ("sc-p3", "maintenance")
+    assert mac["started"][-1] == ("sc-p3", "maintenance") and cli.live_workers() == ["sc-p3"]
 
 
 def test_a_workers_card_shows_its_real_herdr_state_and_its_own_short_status(mac, monkeypatch, capsys):

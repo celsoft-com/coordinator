@@ -29,7 +29,7 @@ identify() {
 # they were started with, so a Coordinator or Planner is also recognised by its recorded session id, which the bus keeps.
 restored=
 if [[ -z "${COORD_EFFORT:-}${COORD_PLAN:-}" && $session != none ]]; then
-  found=$("$CLAUDE_PROJECT_DIR/.venv/bin/python" -m coordinator.bus owner "{\"session\": \"$session\"}" 2>/dev/null)
+  found=$("$CLAUDE_PROJECT_DIR/.venv/bin/python" -m coordinator.identity owner "$session" 2>/dev/null)
   if [[ $found == '{"effort": "'* ]]; then
     COORD_EFFORT=${${found#*: \"}%\"\}} restored=1
   elif [[ $found == '{"plan": "'* ]]; then

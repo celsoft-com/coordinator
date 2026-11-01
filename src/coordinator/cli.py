@@ -6,13 +6,11 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, contract, drift, gate, harness, herdr, hook, identity, install, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, bus, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
-WORKTREE_ADD = Path(
-    os.environ.get("COORD_WORKTREE_ADD", ROOT / "harness" / "skills" / "git-workflow" / "mise-tasks" / "worktree-add")
-).expanduser()
 
 def out(data) -> None:
     print(json.dumps(data, ensure_ascii=False, separators=(",", ":")) if not isinstance(data, str) else data)
@@ -49,8 +47,8 @@ def cmd_launch(args):
     if "HERDR_WORKSPACE_ID" not in os.environ:
         raise SystemExit("launch from a Session running inside Herdr")
     env = {"COORD_EFFORT": effort.slug, "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1"}
+    tab_id, pane_id = setup.tab(name, "coordinator", effort.slug, "overwatch", f"coord:{effort.slug}", env, os.environ["HERDR_WORKSPACE_ID"])
     me = identity.launch(name, "coordinator", effort.slug, "overwatch", cwd=str(ROOT))
-    tab_id, pane_id = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"coord:{effort.slug}", env)
     session = effort.settings.get("session_id")
     claude_args = [*launch.claude_args("coordinator", effort.slug, resume=session), "--permission-mode", "auto", "--add-dir", str(effort.lessons_file().parent),
                    "--settings", str(identity.settings(name, me)), *me["args"]]
@@ -71,15 +69,19 @@ def cmd_stop(args):
     # Marked first, so nothing reads the exit as a crash: the Overwatcher's Watcher reports it as requested, and messages are refused until launch.
     effort.update_settings(stopped=now())
     live = live_coordinator(effort)
+    name = agent_name("coord", effort.slug)
     if not live:
+        setup.end(name, "stopped", "Sean stopped it; it was not running")
         effort.log("stopped", running=False)
         return out({"stopped": effort.slug, "was": "not running", "launch": f"coord launch {effort.slug}"})
     pane = live["pane_id"]
     if not agents.at_prompt(pane):
         result = agents.send(pane, "/exit", hold=0)
+        setup.end(name, "stopping", "Sean stopped it; /exit waits for its Dialog")
         effort.log("stopped", running=True, held=True)
         return out({"held": effort.slug, "pane": pane, "reason": "it is showing a Dialog; the Overwatcher's Watcher types /exit once it is back at its prompt", **result})
     agents.end(pane, pane)
+    setup.end(name, "stopped", "Sean stopped it")
     effort.log("stopped", running=True, pane=pane)
     out({"stopped": effort.slug, "pane": pane, "launch": f"coord launch {effort.slug}"})
 
@@ -105,7 +107,7 @@ def start_planner(slug: str, resume: str | None = None) -> str:
         if "HERDR_WORKSPACE_ID" not in os.environ:
             raise SystemExit("run from the Overwatcher's Session inside Herdr")
         # The tab's env reaches every claude started in it, so a resume in the same pane keeps COORD_PLAN.
-        tab_id, pane = herdr.create_tab(os.environ["HERDR_WORKSPACE_ID"], str(ROOT), f"plan:{slug}", {"COORD_PLAN": slug})
+        tab_id, pane = setup.tab(name, "planner", f"plan:{slug}", "overwatch", f"plan:{slug}", {"COORD_PLAN": slug}, os.environ["HERDR_WORKSPACE_ID"])
         plans.update_session(slug, tab_id=tab_id)
     herdr.start_agent(name, pane, "claude", args)
     session = ((herdr.agent_by_pane(pane) or {}).get("agent_session") or {}).get("value") or resume
@@ -320,25 +322,6 @@ def cmd_discover(args):
 
 
 
-def main_checkout(path: str) -> str:
-    proc = subprocess.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
-    return str(Path(proc.stdout.strip()).parent) if proc.returncode == 0 else path
-
-
-def open_checkout(cwd: str, label: str) -> tuple[str, str]:
-    # Open a checkout where Herdr shows it under its repo: a tab in its existing workspace, else a linked worktree workspace.
-    if workspace := herdr.checkout_workspace(herdr.snapshot(), cwd):
-        return herdr.create_tab(workspace, cwd, label, {})
-    if (main := main_checkout(cwd)) != cwd:
-        return herdr.open_worktree(main, cwd, label)
-    return herdr.create_workspace(cwd, label)
-
-
-def git_root(path: str) -> str:
-    proc = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-    return proc.stdout.strip() if proc.returncode == 0 else path
-
-
 def cmd_attach(args):
     effort = Effort.current(args.effort)
     if args.name and len(args.targets) > 1:
@@ -418,6 +401,7 @@ def reaped(effort: Effort, name: str) -> dict | None:
         herdr.call("pane", "get", member["pane_id"])
     except herdr.HerdrError:
         return None
+    setup.end(name, "reaped", "its pane is back at a shell")
     return member
 
 
@@ -513,7 +497,8 @@ def cmd_rotate(args):
 
 
 def live_harness() -> list[str]:
-    return [name for name, m in Effort.harness().roster.items() if m.get("role") == "harness" and herdr.agent_by_pane(m.get("pane_id", ""))]
+    # The bus's harness slot: every Harness Agent still in its lifecycle.
+    return setup.holding("harness")
 
 
 def start_harness(slug: str, task: str) -> None:
@@ -575,43 +560,24 @@ def cmd_harness_close(args):
     out({"agent": args.agent, **({"audit": str(kept)} if kept else {}), "retired": retire(effort, args.agent)})
 
 
-MAX_WORKERS = 2
-
-
 def live_workers() -> list[str]:
-    # Maintenance Agents across every Maintenance Effort that still have Claude running.
-    return [f"{slug}/{name}" for slug in Effort.maintenance_all() for name, m in Effort.maintenance(slug).roster.items()
-            if m.get("role") == "maintenance" and herdr.agent_by_pane(m.get("pane_id", ""))]
+    # The bus's maintenance slot: at most two Maintenance Agents in their lifecycle at once, by Sean's order (lifecycle.CAPACITY).
+    return setup.holding("maintenance")
 
 
 def cmd_spawn(args):
     effort = Effort.current(args.effort)
     roster = effort.roster
-    workspace = None
-    if args.role == "maintenance":
-        if not effort.is_maintenance:
-            raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
-        # At most two workers at once, by Sean's order.
-        if len(busy := live_workers()) >= MAX_WORKERS:
-            raise SystemExit(f"{MAX_WORKERS} Maintenance Agents are already running ({', '.join(busy)}); land or release one first")
-    if args.role != "dev" and args.for_agent:
-        lead = roster[args.for_agent]
-        repo, cwd, mode = lead["repo"], lead["cwd"], lead["mode"]
-        pane_id = herdr.split(lead["pane_id"], cwd)
-    else:
-        repo = git_root(args.repo)
-        label = f"{effort.slug}:{Path(repo).name}"
-        if args.worktree:
-            cmd = ["mise", "run", str(WORKTREE_ADD), repo, args.worktree, *([args.base] if args.base else [])]
-            cwd = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip().splitlines()[-1]
-            workspace, pane_id = herdr.open_worktree(repo, cwd, f"{label}:{args.worktree}")
-            mode = f"worktree:{args.worktree}"
-        else:
-            cwd, mode = repo, "main"
-            _, pane_id = open_checkout(repo, label)
+    if args.role == "maintenance" and not effort.is_maintenance:
+        raise SystemExit("a Maintenance Agent belongs to a Maintenance Effort: pass --maintenance <slug>")
+    beside = roster[args.for_agent] if args.role != "dev" and args.for_agent else None
+    repo = beside["repo"] if beside else setup.git_root(args.repo)
     name = args.name or agent_name(effort.slug, Path(repo).name, *([args.role] if args.role != "dev" else []))
     if name in roster:
         raise SystemExit(f"{name} is already on the Roster; pass --name")
+    # The bus takes the agent's slot (two Maintenance Agents, one Harness Agent or Maintainer) and makes its space and worktree.
+    placed = setup.space(effort, name, args.role, identity.lead_of(effort, args.for_agent), repo, args.worktree, args.base, beside)
+    repo, cwd, mode, pane_id, workspace = placed["repo"], placed["cwd"], placed["mode"], placed["pane_id"], placed["workspace"]
     start_in_pane(effort, name, pane_id, args.kind, launch.role_of({"role": args.role}), lead=args.for_agent, cwd=cwd)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=args.role, kind=args.kind, brief=args.brief, lead=args.for_agent,
                   **({"workspace": workspace} if workspace else {}))
@@ -746,6 +712,7 @@ def retire(effort: Effort, name: str) -> dict:
     branch = (member.get("mode") or "").removeprefix("worktree:")
     if branch and subprocess.run(["git", "-C", str(ROOT), "branch", "-d", branch], capture_output=True).returncode == 0:
         done["branch"] = "deleted"
+    setup.end(name, "retired", "its work landed" if done.get("exited") else "retired")
     effort.discharge(name)
     effort.log("retired", agent=name, **done)
     return done
@@ -830,6 +797,7 @@ def cmd_close_pane(args):
     herdr.call("pane", "close", pane)
     if name:
         effort.discharge(name)
+        setup.end(name, "exited", "its pane was closed")
     effort.log("pane_closed", pane_id=pane, agent=name)
     out({"closed": pane, "discharged": name})
 
@@ -845,8 +813,10 @@ def cmd_release(args):
         else:
             herdr.call("agent", "rename", pane_id, "--clear")
         effort.discharge(args.agent)
+        setup.end(args.agent, "released", "released back to Sean")
         return out(f"released {args.agent}; its pane is back in its original tab")
     effort.discharge(args.agent)
+    setup.end(args.agent, "released", "released from the Roster")
     out(f"released {args.agent} from the Roster; its pane is untouched")
 
 

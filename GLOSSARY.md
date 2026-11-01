@@ -233,6 +233,16 @@ The name the bus knows an agent by from its launch on; its role and Effort never
 _Code_: `agents` in the bus; `registry.py`, `identity.py`; env `COORD_AGENT_ID`, `COORD_AGENT_TOKEN`; `coord where`, `coord whoami`
 _Avoid_: agent name, handle
 
+**Lifecycle**:
+The bus's own record of what the system has done with an agent (setting up, starting, running, stopping, then stopped, exited, reaped, failed, released, or retired), kept apart from Herdr's view of its pane.
+_Code_: `lifecycle` on the agent's bus record; `lifecycle.py`, `MOVES`; `agent.state`
+_Avoid_: status, agent state
+
+**Slot**:
+A place only a set number of agents may hold at once: two Maintenance Agents, one Harness Agent, one Maintainer; an agent that leaves its Lifecycle frees its place.
+_Code_: `slots` in the bus; `lifecycle.CAPACITY`; `agent.request --slot`, `slot.show`; `setup.SLOTS`
+_Avoid_: lock, quota
+
 **Watcher**:
 A long-running loop that prints one line per event for a session to act on.
 _Code_: `coord watch`, `coord overwatch`, `coord web follow`; `watch.py`

@@ -8,8 +8,9 @@ import hashlib
 import secrets
 
 from coordinator.bus import Refused, op
+from coordinator.lifecycle import move
 
-FIELDS = ("pane", "tab", "workspace", "cwd", "repo", "kind", "lead", "name")
+FIELDS = ("pane", "tab", "workspace", "cwd", "repo", "kind", "lead", "name", "worktree", "branch")
 TOKENS_KEPT = 4
 
 
@@ -60,6 +61,7 @@ def _launch(state, caller, id, role, effort="", **where):
     token = secrets.token_urlsafe(24)
     agent["tokens"] = [*agent.get("tokens", []), digest(token)][-TOKENS_KEPT:]
     agent.update({k: v for k, v in where.items() if k in FIELDS and v is not None}, launched=stamp())
+    move(agent, "starting")
     return {"id": id, "token": token}
 
 
@@ -74,6 +76,7 @@ def _claim(state, caller, id, session, source="startup"):
         agent.setdefault("conflicts", []).append({"at": stamp(), "session": session})
         return {"id": id, "refused": f"Session {session} was replaced as {id} and may not claim it again; stop now"}
     if agent.get("session") == session:
+        move(agent, "running")
         return {"id": id, "session": session, "claimed": False}
     for s in agent["sessions"]:
         if s["id"] == agent.get("session") and not s.get("replaced"):
@@ -81,6 +84,7 @@ def _claim(state, caller, id, session, source="startup"):
     if session not in sessions_of(agent):
         agent["sessions"].append({"id": session, "claimed": stamp(), "source": source})
     agent["session"] = session
+    move(agent, "running", f"Session {session} claimed it")
     return {"id": id, "session": session, "claimed": True, "replaced": [s["id"] for s in agent["sessions"] if s["id"] != session and s.get("replaced")][-1:]}
 
 
@@ -116,7 +120,7 @@ def _whoami(state, caller):
 
 @op("where", writes=False)
 def _where(state, caller):
-    return {a["id"]: {k: a.get(k) for k in ("role", "effort", "lead", "pane", "cwd", "session")} for a in state.get("agents", {}).values()}
+    return {a["id"]: {k: a.get(k) for k in ("role", "effort", "lead", "lifecycle", "pane", "cwd", "session")} for a in state.get("agents", {}).values()}
 
 
 def public(agent: dict) -> dict:

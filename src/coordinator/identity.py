@@ -104,6 +104,9 @@ def start_role(role: str, effort: str, event: dict, env_file: str | None) -> str
 
 def main() -> None:
     mode = sys.argv[1]
+    if mode == "owner":
+        # For the role hook: which Coordinator or Planner a Session restored without its env belongs to.
+        return print(json.dumps(bus.call("owner", session=sys.argv[2]), separators=(", ", ": ")))
     event = json.load(sys.stdin)
     if mode == "claim":
         agent_id = os.environ.get("COORD_AGENT_ID")
