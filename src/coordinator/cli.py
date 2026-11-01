@@ -1216,7 +1216,7 @@ def cmd_save_archetype(args):
     out(f"saved {Effort.current(args.effort).save_archetype(args.name)}")
 
 
-def main():
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="coord")
     p.add_argument("--effort", help="Effort slug; defaults to COORD_EFFORT")
     p.add_argument("--harness", action="store_true", help="act on the Harness page (the Harness Agent's work) instead, for report, hold, decide, note, resolve, journal, land")
@@ -1553,7 +1553,11 @@ def main():
     s = add("save-archetype", cmd_save_archetype, "save this Effort's Orders, Policy, Precedents and Lineup")
     s.add_argument("name")
 
-    args = p.parse_args()
+    return p
+
+
+def main():
+    args = parser().parse_args()
     if getattr(args, "maintenance", None):
         args.effort = f"maintenance:{args.maintenance}"
     if getattr(args, "harness", False):

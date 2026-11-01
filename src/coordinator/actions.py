@@ -55,13 +55,13 @@ ACTIONS: dict[str, Action] = {
     # The Effort's own state on the Web Page.
     "report_set": Action(("report", "set"), EFFORT_ROLES, "Record the Effort's Status Report (state, summary, short chip text, results); results carry over unless replaced or dropped.", (
         P("state", "working, blocked, done, or abandoned", flag="--state", required=True), P("summary", flag="--summary", required=True),
-        P("short", "a few words for the chip", flag="--short"), P("links", "results with a link, each [label, url]", type="pairs", flag="--link"),
-        P("facts", "results without a link, each [label, value]", type="pairs", flag="--fact"), P("drop", "carried-over results to remove, by label", type="list", flag="--drop")), "effort"),
+        P("short", "a few words for the chip", flag="--short"), P("link", "results with a link, each [label, url]", type="pairs", flag="--link"),
+        P("fact", "results without a link, each [label, value]", type="pairs", flag="--fact"), P("drop", "carried-over results to remove, by label", type="list", flag="--drop")), "effort"),
     "report_show": Action(("report", "show"), EFFORT_ROLES, "The Effort's latest Status Report, or the last N.", (P("history", type="integer", flag="--history"),), "effort"),
     "hold": Action(("hold",), EFFORT_ROLES, "Hold the Effort for a named reason to wait, or clear its Hold.", (P("reason"), P("clear", type="boolean", flag="--clear")), "effort"),
     "decide": Action(("decide",), EFFORT_ROLES, "Post a Decision for Sean to the Web Page; returns its id q<N>.", (
         P("about", "plain words: what is being worked on", flag="--about", required=True), P("context", "what this is and what each choice does", flag="--context", required=True),
-        P("choices", type="list", flag="--choice"), P("agent", "the agent it is about, which gets the answer", flag="--agent"),
+        P("choice", "one per choice", type="list", flag="--choice"), P("agent", "the agent it is about, which gets the answer", flag="--agent"),
         P("repo", flag="--repo"), P("change", "for a PR, merge, or push: what it contains and where it goes", flag="--change")), "effort"),
     "note": Action(("note",), EFFORT_ROLES, "Reply to Sean on a Decision's web thread.", (P("id", "q<N>", required=True), TEXT), "effort"),
     "resolve": Action(("resolve",), EFFORT_ROLES, "Close a Decision with Sean's answer; delivers it to its agent when on the Roster.", (
@@ -70,15 +70,16 @@ ACTIONS: dict[str, Action] = {
     "log": Action(("log",), EFFORT_ROLES, "Append a note to the Effort's Journal.", (P("event", required=True), TEXT), "effort"),
     "journal": Action(("journal",), EFFORT_ROLES, "Recent Journal entries.", (P("limit", type="integer", flag="--limit"),), "effort"),
     "link": Action(("link",), EFFORT_ROLES + ("planner",), "The Web Page link to the Effort's card, or to a Plan.", (P("plan", flag="--plan"),), "effort"),
-    "follow_up_log": Action(("issue", "log"), EFFORT_ROLES, "Record a Follow-Up: a side finding unrelated to the Effort's goal.", (
+    "issue_log": Action(("issue", "log"), EFFORT_ROLES, "Record a Follow-Up: a side finding unrelated to the Effort's goal.", (
         P("title", flag="--title", required=True), P("details", flag="--details", required=True), P("repo", flag="--repo"),
         P("agent", flag="--agent"), P("branch", flag="--branch"), P("pr", flag="--pr")), "effort"),
-    "follow_up_close": Action(("issue", "close"), EFFORT_ROLES, "Close a Follow-Up with what was found or done.", (P("id", required=True), P("note", flag="--note", required=True)), "effort"),
+    "issue_list": Action(("issue", "list"), EFFORT_ROLES, "Follow-Ups, oldest first.", (P("repo", flag="--repo"), P("open", "only open ones", type="boolean", flag="--open")), "effort"),
+    "issue_close": Action(("issue", "close"), EFFORT_ROLES, "Close a Follow-Up with what was found or done.", (P("id", required=True), P("note", flag="--note", required=True)), "effort"),
     # Leading agents: the caller's own Roster, or any agent for the Overwatcher.
     "status": Action(("status",), LEAD_ROLES, "The Roster with live states, Session age, and model.", (), "effort"),
     "spawn": Action(("spawn",), LEAD_ROLES, "Start a new agent in a repo, on main or a new worktree; refused at a full slot or the Soft Limit.", (
         P("repo", "the repo checkout", required=True), P("worktree", "a new branch for its worktree", flag="--worktree"), P("base", flag="--base"),
-        P("role", flag="--role"), P("for_agent", "Review Agent: share this agent's checkout", flag="--for"), P("name", flag="--name"),
+        P("role", flag="--role"), P("for", "Review Agent: share this agent's checkout", flag="--for"), P("name", flag="--name"),
         P("brief", "a role brief, e.g. roles/maintenance.md", flag="--brief"), P("kind", flag="--kind")), "effort"),
     "attach": Action(("attach",), LEAD_ROLES, "Put existing Herdr agents on the Roster and check in with each.", (
         P("targets", "pane ids or agent names", type="list", required=True), P("role", flag="--role"), P("name", flag="--name"), P("brief", flag="--brief")), "effort"),
@@ -98,6 +99,13 @@ ACTIONS: dict[str, Action] = {
         AGENT, P("force", type="boolean", flag="--force")), "lead"),
     "release": Action(("release",), LEAD_ROLES, "Take an agent off the Roster.", (AGENT,), "lead"),
     "label": Action(("label",), LEAD_ROLES, "Set an agent's Herdr tab to '<name> · <focus>'; empty text resets it.", (AGENT, P("text", type="list")), "lead"),
+    "discover": Action(("discover",), LEAD_ROLES, "Live agents no Effort or the Overwatcher has claimed, one line each.", (), "effort"),
+    "rehome": Action(("rehome",), LEAD_ROLES, "Move an agent's pane into the Herdr workspace that holds its checkout; it keeps running.", (AGENT,), "lead"),
+    "close_pane": Action(("close-pane",), LEAD_ROLES, "Close a leftover bare-shell pane on your Roster or released from it; refuses while anything runs in it.", (
+        P("target", "Roster name or pane id", required=True),), "effort"),
+    "tell_overwatch": Action(("tell-overwatch",), ("coordinator",), "Send the Overwatcher a system-level message: a gap, struggle, lesson, or request to change the system.", (TEXT,), "effort"),
+    "set": Action(("set",), ("coordinator",), "Change an Effort setting, such as threshold, only when Sean agreed; value is JSON.", (P("key", required=True), P("value", required=True)), "effort"),
+    "save_archetype": Action(("save-archetype",), ("coordinator",), "Save this Effort's Orders, Policy, Precedents, and Lineup as an Archetype.", (P("name", required=True),), "effort"),
     "quality": Action(("quality",), ("coordinator", "overwatch"), "Quality Reviews: review, merged, or post take the Repo Agent; due lists every repo.", (
         P("action", "review, merged, due, or post", required=True), P("agent")), "effort"),
     # Every agent's own card.
@@ -122,15 +130,15 @@ ACTIONS: dict[str, Action] = {
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("overwatch",), "Every Effort and whether its Coordinator is running."),
     "new": Action(("new",), ("overwatch",), "Create an Effort and launch its Coordinator.", (
-        P("effort_slug", required=True), P("archetype", flag="--archetype"), P("brief", "Sean's opening words", flag="--brief")), None),
-    "launch": Action(("launch",), ("overwatch",), "Start or resume an Effort's Coordinator.", (P("effort_slug", required=True), P("brief", flag="--brief"))),
-    "stop": Action(("stop",), ("overwatch",), "Exit an Effort's Coordinator cleanly; its Effort stays for launch.", (P("effort_slug", required=True),)),
-    "pause": Action(("pause",), ("overwatch", "coordinator"), "Pause the whole system, or one Effort by its token.", (P("effort_slug"),)),
-    "resume": Action(("resume",), ("overwatch", "coordinator"), "End a pause, of the whole system or one Effort.", (P("effort_slug"),)),
-    "tell_coordinator": Action(("tell-coordinator",), ("overwatch",), "Send one Coordinator a message.", (P("effort_slug", required=True), TEXT)),
+        P("slug", required=True), P("archetype", flag="--archetype"), P("brief", "Sean's opening words", flag="--brief")), None),
+    "launch": Action(("launch",), ("overwatch",), "Start or resume an Effort's Coordinator.", (P("slug", required=True), P("brief", flag="--brief"))),
+    "stop": Action(("stop",), ("overwatch",), "Exit an Effort's Coordinator cleanly; its Effort stays for launch.", (P("slug", required=True),)),
+    "pause": Action(("pause",), ("overwatch", "coordinator"), "Pause the whole system, or one Effort by its token.", (P("slug"),)),
+    "resume": Action(("resume",), ("overwatch", "coordinator"), "End a pause, of the whole system or one Effort.", (P("slug"),)),
+    "tell_coordinator": Action(("tell-coordinator",), ("overwatch",), "Send one Coordinator a message.", (P("slug", required=True), TEXT)),
     "broadcast": Action(("broadcast",), ("overwatch",), "Send every running Coordinator a message.", (TEXT,)),
     "force_close": Action(("force-close",), ("overwatch",), "Close a stuck Decision in any Effort without delivering anything.", (
-        P("effort_slug", "the Effort, or maintenance:<slug>", required=True), P("id", required=True), P("reason", flag="--reason", required=True))),
+        P("slug", "the Effort, or maintenance:<slug>", required=True), P("id", required=True), P("reason", flag="--reason", required=True))),
     "maintainer": Action(("maintainer",), ("overwatch",), "Make sure the Maintainer is running in its worktree, briefed."),
     "harness": Action(("harness",), ("overwatch",), "The Harness Agent: start <slug> <task>, audit, check, settle, or close <agent>.", (
         P("action", "start, audit, check, settle, or close", required=True), P("args", "start: slug then task words; close: the agent", type="list"))),

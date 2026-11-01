@@ -50,10 +50,10 @@ def test_each_role_acts_on_its_own_effort_and_the_maintainer_names_its_maintenan
 
 def test_arguments_become_the_cli_words_the_command_takes():
     words, _ = actions.command("report_set", caller("maintainer"), {
-        "effort": "web", "state": "working", "summary": "Building p2", "short": "p2", "links": [["PR", "https://x/1"]], "drop": ["old"]}, lookup({}))
+        "effort": "web", "state": "working", "summary": "Building p2", "short": "p2", "link": [["PR", "https://x/1"]], "drop": ["old"]}, lookup({}))
     assert words == ["--effort", "maintenance:web", "report", "set", "--state", "working", "--summary", "Building p2", "--short", "p2",
                      "--link", "PR", "https://x/1", "--drop", "old"]
-    words, _ = actions.command("decide", caller("coordinator", "conv"), {"about": "a", "context": "c", "choices": ["Yes", "No"]}, lookup({}))
+    words, _ = actions.command("decide", caller("coordinator", "conv"), {"about": "a", "context": "c", "choice": ["Yes", "No"]}, lookup({}))
     assert words[-4:] == ["--choice", "Yes", "--choice", "No"]
     with pytest.raises(TypeError, match="missing: summary"):
         actions.command("report_set", caller("coordinator", "conv"), {"state": "done"}, lookup({}))
@@ -123,3 +123,18 @@ def test_a_coordinator_holds_its_effort_through_the_bus_mcp_tool(served, dirs): 
     listed = [t["name"] for t in mcp(served, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})[1]["result"]["tools"]]
     assert "plan_handoff" in listed and "inbox" in listed
     assert json.loads(json.dumps(listed))
+
+
+SAMPLES = {"string": "x", "integer": 3, "number": 1.5, "boolean": True, "list": ["a", "b"], "pairs": [["a", "b"]]}
+
+
+@pytest.mark.parametrize("name", sorted(actions.ACTIONS))
+def test_every_tool_runs_a_command_the_cli_takes(name):
+    from coordinator import cli
+    action = actions.ACTIONS[name]
+    role = next(r for r in ("overwatch", "coordinator", "planner", "maintenance") if r in action.roles)
+    full = {p.name: SAMPLES[p.type] for p in action.params}
+    full.update({"report_set": {"state": "working"}, "harness": {"action": "close", "args": ["harness-x"]}, "quality": {"action": "post"}}.get(name, {}))
+    words, _ = actions.command(name, caller(role, {"coordinator": "conv", "planner": "plan:x"}.get(role, "")), full, lookup({"x": {}}))
+    args = cli.parser().parse_args(words)
+    assert callable(args.fn), words
