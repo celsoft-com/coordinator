@@ -441,10 +441,15 @@ def _report(report: dict | None) -> str:
     )
 
 
-# The chip shows only what Herdr reports for the lead's pane, in Herdr's own words. Done in Herdr means a turn ended, not
-# that work is complete, so it is coloured like idle; completion, Holds, and blocking live in agent-written text beside it.
+# Herdr's state is shown only in Herdr's own lowercase words. Done in Herdr means a turn ended, not that work is complete,
+# so it looks exactly like idle; completion, Holds, and blocking live in agent-written text beside it.
 NO_AGENT = "no agent"
 CHIPS = {"working": "s-work", "blocked": "s-warn", "idle": "s-idle", "done": "s-idle", NO_AGENT: "s-none"}
+
+
+def herdr_state(state: str | None) -> tuple[str, str]:
+    """The one way the page shows Herdr's state: its words exactly as Herdr reports them, and the colour class for them."""
+    return state or "", CHIPS.get(state, "s-none")
 
 
 # The words after the colon, from what the lead last reported and nothing else.
@@ -481,12 +486,11 @@ def _standing(e: dict) -> str:
 
 def chip_text(state: str | None, note: str | None) -> str:
     # Herdr's half, exactly its state, then the agent's own half. A shared lead working elsewhere has no Herdr half here.
-    herdr_half = state[:1].upper() + state[1:] if state else ""
-    return ": ".join(filter(None, [herdr_half, note])) or "No report"
+    return ": ".join(filter(None, [herdr_state(state)[0], note])) or "No report"
 
 
 def chip(state: str | None, note: str | None = None) -> str:
-    return f'<span class="pill {CHIPS.get(state, "s-none")}">{escape(chip_text(state, note))}</span>'
+    return f'<span class="pill {herdr_state(state)[1]}">{escape(chip_text(state, note))}</span>'
 
 
 def kind_of(e: dict) -> dict:
@@ -522,7 +526,7 @@ def limit_line(t: dict) -> str:
 
 def _health(h: dict) -> str:
     rows = [
-        f'<div class="hrow"><span><span class="dot {CHIPS.get(h["overwatcher"], "s-none")}"></span> Overwatcher</span><span>{escape(h["overwatcher"])}</span></div>',
+        '<div class="hrow"><span><span class="dot {1}"></span> Overwatcher</span><span>{0}</span></div>'.format(*map(escape, herdr_state(h["overwatcher"]))),
         f'<div class="hrow"><span>Watchers</span><b>{h["watchers"][0]}/{h["watchers"][1]}</b></div>',
     ]
     if "memory_used" in h:
@@ -560,7 +564,7 @@ def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -
 def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_count: int) -> str:
     def rows(kind: str, empty: str) -> str:
         return "".join(
-            _item(f"#b-{view_id(e)}", e["slug"], chip_text(e["coordinator"], reported(e)) + still_open(e), CHIPS.get(e["coordinator"], "s-none"))
+            _item(f"#b-{view_id(e)}", e["slug"], chip_text(e["coordinator"], reported(e)) + still_open(e), herdr_state(e["coordinator"])[1])
             for e in efforts if e.get("kind", "effort") == kind
         ) or f'<div class="dim" style="padding:0 6px">{empty}</div>'
 

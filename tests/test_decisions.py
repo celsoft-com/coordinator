@@ -115,7 +115,7 @@ def test_a_question_asked_only_in_chat_becomes_a_decision_and_waits_on_sean(conv
     assert decisions.pre_tool(effort, {**event, "tool_input": {"questions": [asked]}}) is None and len(effort.pending) == len([*effort.pending])
     e = {"slug": effort.slug, "kind": "effort", "pending": effort.pending, "agents": [], "resolved": [], "activity": [], "coordinator": "blocked",
          "report": {"state": "working", "at": "2026-10-31T17:00:00+00:00", "summary": "s", "results": []}}
-    assert '<span class="pill s-warn">Blocked: Waiting on Sean</span>' in web._effort_view(e, "csrf")
+    assert '<span class="pill s-warn">blocked: Waiting on Sean</span>' in web._effort_view(e, "csrf")
     answer = {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [asked]},
               "tool_response": {"questions": [asked], "answers": {asked["question"]: "When pages ships"}}}
     context = decisions.post_tool(effort, answer)["hookSpecificOutput"]["additionalContext"]

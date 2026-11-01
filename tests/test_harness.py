@@ -43,12 +43,12 @@ def test_the_harness_page_shows_its_agent_chip_report_hold_decisions_and_activit
     cli.cmd_report_set(argparse.Namespace(**vars(flag), state="working", summary="Adding the serve skill.", short="Adding serve"))
     e = harness_page()
     assert e["coordinator"] == "working" and [a["name"] for a in e["agents"]] == ["harness-skills"]
-    assert web.chip_text(e["coordinator"], web.reported(e)) == "Working: Adding serve"
+    assert web.chip_text(e["coordinator"], web.reported(e)) == "working: Adding serve"
     cli.cmd_hold(argparse.Namespace(effort=HARNESS_TOKEN, reason="waiting for Sean on the plugin", clear=False))
     work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[])
     capsys.readouterr()
     e = harness_page()
-    assert e["hold"].startswith("waiting") and web.chip_text(e["coordinator"], web.reported(e)) == "Working: Waiting on Sean"
+    assert e["hold"].startswith("waiting") and web.chip_text(e["coordinator"], web.reported(e)) == "working: Waiting on Sean"
     html = web._effort_view(e, "csrf")
     assert "Adopt the personal plugin?" in html and f'name="effort" value="{HARNESS_TOKEN}"' in html
     assert "Status Report" in html and "Hold by the Harness Agent" in html and "Adding the serve skill." in html

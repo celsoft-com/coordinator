@@ -33,14 +33,14 @@ def test_a_chip_is_herdrs_state_then_the_leads_own_reported_status():
     base = {"slug": "conv", "kind": "effort", "pending": {}, "agents": [], "resolved": [], "activity": []}
     report = lambda state, **kw: {"state": state, "at": "2026-10-31T17:42:48+00:00", "summary": "s", "results": [], **kw}
     cases = [
-        ({"coordinator": "idle"}, "s-idle", "Idle"),
-        ({"coordinator": "done", "report": report("done")}, "s-idle", "Done: Complete"),
-        ({"coordinator": "idle", "report": report("working"), "hold": "waiting for the crash protection", "hold_at": "2026-10-31T17:00:00+00:00"}, "s-idle", "Idle: Holding"),
-        ({"coordinator": "working", "report": report("working", short="Building p2")}, "s-work", "Working: Building p2"),
-        ({"coordinator": "working", "report": report("working")}, "s-work", "Working: In progress"),
-        ({"coordinator": "blocked", "report": report("blocked")}, "s-warn", "Blocked: Waiting on Sean"),
-        ({"coordinator": "idle", "report": report("abandoned")}, "s-idle", "Idle: Abandoned"),
-        ({"coordinator": web.NO_AGENT}, "s-none", "No agent"),
+        ({"coordinator": "idle"}, "s-idle", "idle"),
+        ({"coordinator": "done", "report": report("done")}, "s-idle", "done: Complete"),
+        ({"coordinator": "idle", "report": report("working"), "hold": "waiting for the crash protection", "hold_at": "2026-10-31T17:00:00+00:00"}, "s-idle", "idle: Holding"),
+        ({"coordinator": "working", "report": report("working", short="Building p2")}, "s-work", "working: Building p2"),
+        ({"coordinator": "working", "report": report("working")}, "s-work", "working: In progress"),
+        ({"coordinator": "blocked", "report": report("blocked")}, "s-warn", "blocked: Waiting on Sean"),
+        ({"coordinator": "idle", "report": report("abandoned")}, "s-idle", "idle: Abandoned"),
+        ({"coordinator": web.NO_AGENT}, "s-none", "no agent"),
     ]
     for fields, colour, text in cases:
         e = {**base, **fields}
@@ -49,6 +49,19 @@ def test_a_chip_is_herdrs_state_then_the_leads_own_reported_status():
     held = web._effort_view({**base, **cases[2][0]}, "csrf")
     assert "Hold by the Coordinator, " in held and ": waiting for the crash protection" in held and "Status Report by the Coordinator, " in held
     assert web.CHIPS["done"] == web.CHIPS["idle"] and "Finished" not in held
+
+
+def test_herdr_done_renders_exactly_like_idle_everywhere():
+    base = {"slug": "conv", "kind": "effort", "pending": {}, "resolved": [], "activity": []}
+    agent = lambda status: {"name": "w", "status": status, "doing": "", "reported": "Building p2"}
+    pages = {s: web._effort_view({**base, "coordinator": s, "agents": [agent(s)]}, "csrf") for s in ("idle", "done")}
+    navs = {s: web._nav([{**base, "coordinator": s, "agents": []}], [], 0, 0) for s in ("idle", "done")}
+    healths = {s: web._health({"overwatcher": s, "watchers": (0, 0)}) for s in ("idle", "done")}
+    for rendered in (pages, navs, healths):
+        assert rendered["done"].replace("done", "idle") == rendered["idle"].replace("done", "idle")
+        assert "Done" not in rendered["done"] and "Idle" not in rendered["idle"]
+    assert '<span class="pill s-idle">done: Building p2</span>' in pages["done"]
+    assert web.herdr_state("done") == ("done", web.herdr_state("idle")[1])
 
 
 def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(dirs, tmp_path, monkeypatch):  # noqa: F811
@@ -171,7 +184,7 @@ def test_the_shared_maintainers_live_state_shows_only_on_the_maintenance_effort_
     found = {e["slug"]: e for e in web.overview()}
     assert found["self-contained"]["coordinator"] == "working" and found["throttle"]["coordinator"] is None
     assert web.chip_text(found["throttle"]["coordinator"], web.reported(found["throttle"])) == "Complete"
-    assert web.chip_text(found["self-contained"]["coordinator"], web.reported(found["self-contained"])) == "Working: Building p2"
+    assert web.chip_text(found["self-contained"]["coordinator"], web.reported(found["self-contained"])) == "working: Building p2"
     assert '<span class="pill s-none">Complete</span>' in web._effort_view(found["throttle"], "csrf")
     own.update_member("maintainer", focus="")
     assert all(e["coordinator"] is None for e in web.overview() if e["kind"] == "maintenance")

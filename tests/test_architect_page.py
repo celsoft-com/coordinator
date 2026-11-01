@@ -19,7 +19,7 @@ def test_the_architect_page_is_there_before_the_architect_runs(page):  # noqa: F
     side = html[html.index("<aside"):html.index("</aside>")]
     assert side.index("Harness") < side.index('<div class="label">Architect</div>') < side.index('href="#b-a-architect"') and 'id="b-a-architect"' in html
     assert "the Architect owns the Design Document and reviews every Plan" in html
-    assert web.chip_text(e["coordinator"], web.reported(e)) == "No agent"
+    assert web.chip_text(e["coordinator"], web.reported(e)) == "no agent"
 
 
 def test_the_architect_page_shows_its_chip_report_hold_decisions_and_activity(page, capsys):  # noqa: F811
@@ -32,14 +32,14 @@ def test_the_architect_page_shows_its_chip_report_hold_decisions_and_activity(pa
     assert json.loads(capsys.readouterr().out)["link"].endswith("#b-a-architect")
     e = architect_page()
     # The chip is the long Session's pane, not the review Session that happens to be working.
-    assert e["coordinator"] == "idle" and web.chip_text(e["coordinator"], web.reported(e)) == "Idle: Drafting design"
+    assert e["coordinator"] == "idle" and web.chip_text(e["coordinator"], web.reported(e)) == "idle: Drafting design"
     assert sorted(a["name"] for a in e["agents"]) == ["architect", "architect-review-x"]
     cli.cmd_hold(argparse.Namespace(effort=ARCHITECT_TOKEN, reason="waiting for the bus repair", clear=False))
     capsys.readouterr()
-    assert web.chip_text(architect_page()["coordinator"], web.reported(architect_page())) == "Idle: Holding"
+    assert web.chip_text(architect_page()["coordinator"], web.reported(architect_page())) == "idle: Holding"
     work.add_pending(agent=ARCHITECT_AGENT, repo="coordinator", context="Split the core server first?", choices=["Yes", "No"], thread=[])
     e = architect_page()
-    assert web.chip_text(e["coordinator"], web.reported(e)) == "Idle: Waiting on Sean"
+    assert web.chip_text(e["coordinator"], web.reported(e)) == "idle: Waiting on Sean"
     html = web._effort_view(e, "csrf")
     assert "Split the core server first?" in html and f'name="effort" value="{ARCHITECT_TOKEN}"' in html
     assert "Status Report by the Architect" in html and "Hold by the Architect" in html and "Drafting the Design Document." in html

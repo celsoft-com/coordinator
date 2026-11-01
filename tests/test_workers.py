@@ -84,7 +84,7 @@ def test_a_workers_card_shows_its_real_herdr_state_and_its_own_short_status(mac,
     own.enlist("maintainer", pane_id="w0:p9", cwd="/m", role="maintainer", focus="throttle")
     (e,) = [x for x in web.overview() if x["slug"] == "self-contained"]
     assert [a["name"] for a in e["agents"]] == ["sc-p2"] and e["coordinator"] is None
-    assert '<span class="pill s-work">Working: Writing the tool list</span>' in web._effort_view(e, "csrf")
+    assert '<span class="pill s-work">working: Writing the tool list</span>' in web._effort_view(e, "csrf")
     own.update_member("maintainer", focus="self-contained p2")
     (e,) = [x for x in web.overview() if x["slug"] == "self-contained"]
     assert [a["name"] for a in e["agents"]] == ["maintainer", "sc-p2"]
