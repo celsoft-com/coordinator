@@ -189,5 +189,26 @@ def test_the_guard_sends_a_coordinator_to_the_mcp_tool_and_keeps_only_its_watche
 
     assert "mcp__bus__report_set" in said('mise run coord -- report set --state done --summary "x"')
     assert "mcp__bus__tell_overwatch" in said('mise run coord -- tell-overwatch "gap"')
-    assert "mcp__bus__tell" in said("mise -C /r run coord -- tell conv-api hi")
+    assert "use mcp__bus__tell (" in said("mise -C /r run coord -- tell conv-api hi")
+    assert "use mcp__bus__hold (" in said('mise run coord -- --maintenance web hold "waiting"')
     assert said("mise run coord -- watch") == "allow" and said("git status") == "allow"
+    assert said("mise run coord -- --maintenance web watch") == "allow"
+
+
+def test_the_architect_shell_only_reads_and_every_action_is_its_mcp_tool(tmp_path, monkeypatch, capsys):
+    import json as js
+    from test_plans import load_guard
+    guard = load_guard(monkeypatch, tmp_path)
+
+    def said(command):
+        try:
+            guard.guard({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": command}}, "architect")
+        except SystemExit:
+            pass
+        out = capsys.readouterr().out
+        return js.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else "allow"
+
+    assert "use mcp__bus__architect_save (" in said('mise run coord -- architect save "gap 7"')
+    assert "use mcp__bus__report_set (" in said("mise run coord -- --architect report set --state working --summary x")
+    assert "use mcp__bus__doing (" in said('mise run coord -- doing "reading"')
+    assert said("git log --oneline") == "allow" and "only reads" in said("rm DESIGN.md")

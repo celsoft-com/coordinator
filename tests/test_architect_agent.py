@@ -157,11 +157,13 @@ def test_the_guard_lets_the_architect_edit_only_the_design_document(tmp_path, mo
     assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "DESIGN.md")) == "allow"
     for path in ("src/coordinator/cli.py", "CLAUDE.md", "roles/architect.md", "tmp/plans/x/plan.json", "docs/DESIGN.md"):
         assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / path)) == "deny", path
-    for cmd in ("mise run coord -- architect save tighten the layers", "mise run coord -- --architect report set --state working",
-                "mise run coord -- doing Reading Plans", "mise run coord -- plan check web-page", "cat DESIGN.md", "git log --oneline"):
+    for cmd in ("cat DESIGN.md", "git log --oneline"):
         assert verdict(guard, capsys, "Bash", command=cmd) == "allow", cmd
     for cmd in ("mise run coord -- land maintainer", "mise run coord -- spawn x", "mise run test", "git commit -am x",
-                "mise run coord -- architect save x; rm -rf src", "cat DESIGN.md > x", "mise run coord -- inbox"):
+                "mise run coord -- architect save x; rm -rf src", "cat DESIGN.md > x", "mise run coord -- inbox",
+                # Every action is a bus MCP tool, never the CLI.
+                "mise run coord -- architect save tighten the layers", "mise run coord -- --architect report set --state working",
+                "mise run coord -- doing Reading Plans", "mise run coord -- plan check web-page"):
         assert verdict(guard, capsys, "Bash", command=cmd) == "deny", cmd
     assert verdict(guard, capsys, "Skill", skill="improve-codebase-architecture") == "allow"
     assert verdict(guard, capsys, "Skill", skill="git-workflow") == "deny"
@@ -243,7 +245,7 @@ def test_the_architect_ends_itself_once_saved_after_its_turn_and_the_lifecycle_s
     with pytest.raises(bus.Refused, match="only the Architect itself, the Overwatcher, or Sean"):
         architect.end({"id": "maintainer", "role": "maintainer"}, "done", tmp_path)
     (tmp_path / "DESIGN.md").write_text("# Design, edited\n")
-    with pytest.raises(bus.Refused, match="DESIGN.md has unsaved edits; save them with `mise run coord -- architect save"):
+    with pytest.raises(bus.Refused, match="DESIGN.md has unsaved edits; save them with `mcp__bus__architect_save`"):
         architect.end(me, "Sean said bye", tmp_path)
     git(tmp_path, "commit", "-q", "-am", "saved")
     # The tool call returns at once; the Session ends only once its turn is over, so its goodbye is never cut off.

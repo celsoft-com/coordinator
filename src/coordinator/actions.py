@@ -115,7 +115,7 @@ ACTIONS: dict[str, Action] = {
     "architect_save": Action(("architect", "save"), ("architect",), "Commit DESIGN.md alone on main and push it, clearing open Diagram Debt; message says what changed.", (
         P("message", "what changed in the design", type="list", required=True),)),
     # Planners and their Plans.
-    "plan_check": Action(("plan", "check"), ("planner", "overwatch"), "Validate a Plan and say what blocks its handoff.", (PLAN,), "plan"),
+    "plan_check": Action(("plan", "check"), ("planner", "architect", "overwatch"), "Validate a Plan and say what blocks its handoff.", (PLAN,), "plan"),
     "plan_ask": Action(("plan", "ask"), ("planner",), "Ask the Overwatcher a question about the system; the answer comes back as OW>PLAN.", (PLAN, TEXT), "plan"),
     "plan_guidance": Action(("plan", "guidance"), ("planner",), "Send Sean's direction for every future Planner to the Overwatcher, quoting him exactly.", (PLAN, TEXT), "plan"),
     "plan_handoff": Action(("plan", "handoff"), ("planner",), "Hand your approved Plan to the Overwatcher; your Session exits when this turn ends.", (PLAN,), "plan"),
@@ -127,12 +127,12 @@ ACTIONS: dict[str, Action] = {
     "plan_new": Action(("plan", "new"), ("overwatch",), "Open a Planner for a new Plan.", (PLAN, P("title", flag="--title"), P("brief", "Sean's opening words", flag="--brief")), "plan"),
     "plan_resume": Action(("plan", "resume"), ("overwatch",), "Reopen a Plan's Planner.", (PLAN,), "plan"),
     "plan_done": Action(("plan", "done"), ("overwatch",), "Mark a Plan done once every piece is delivered.", (PLAN,), "plan"),
-    "plan_list": Action(("plan", "list"), ("overwatch",), "Every Plan: status, open questions, and where each piece went."),
+    "plan_list": Action(("plan", "list"), ("architect", "overwatch"), "Every Plan: status, open questions, and where each piece went."),
     # The Overwatcher's own.
     "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it.", (
         AGENT, P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
-    "efforts": Action(("efforts",), ("overwatch",), "Every Effort and whether its Coordinator is running."),
+    "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
     "architect_start": Action(("architect", "start"), ("overwatch",), "Start a fresh Architect Session beside you in the main checkout; Sean opens it by Remote Control as architect."),
     "architect_stop": Action(("architect", "stop"), ("overwatch",), "Exit the Architect's Session cleanly; the next start is a fresh one."),
     "new": Action(("new",), ("overwatch",), "Create an Effort and launch its Coordinator.", (

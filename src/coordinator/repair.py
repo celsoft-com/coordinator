@@ -92,7 +92,8 @@ def adopt(caller: dict | None, agent: str) -> dict:
     view = rec or {"id": agent, "role": expected[1], "effort": expected[2], "lead": expected[3], "pane": expected[4]}
     may(caller, view, f"adopt {agent}")
     if view["role"] == "overwatch":
-        raise Refused("the Overwatcher is Sean's own Session: Sean restarts it with `claude --resume <its Session>`, and this repo's .mcp.json gives it the bus tools")
+        raise Refused("the Overwatcher restarts itself in place with mcp__bus__restart_overwatcher (or `mise run coord -- restart-overwatcher` "
+                      "before it has bus tools), resuming its own Session with this repo's .mcp.json")
     live = live_agents()
     here = live.get(view.get("pane") or "")
     session = view.get("session") or ((here or {}).get("agent_session") or {}).get("value")

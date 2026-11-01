@@ -100,7 +100,7 @@ def end(caller: dict | None, why: str, root: Path = ROOT) -> dict:
     if caller and caller["role"] not in ("overwatch", "architect"):
         raise bus.Refused(f"{caller['id']} may not end the Architect: only the Architect itself, the Overwatcher, or Sean may")
     if git(root, "status", "--porcelain", "--", DESIGN):
-        raise bus.Refused(f"{DESIGN} has unsaved edits; save them with `mise run coord -- architect save \"<what changed>\"`, then end")
+        raise bus.Refused(f"{DESIGN} has unsaved edits; save them with `mcp__bus__architect_save`, then end")
     rec = bus.call("agent.get", id=ARCHITECT_AGENT) or {}
     if rec.get("lifecycle") not in ("starting", "running") or not rec.get("pane"):
         raise bus.Refused(f"the Architect is not running (it is {rec.get('lifecycle') or 'unknown to the bus'})")

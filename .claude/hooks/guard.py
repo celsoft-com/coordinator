@@ -11,7 +11,7 @@ REMINDERS = {
     "coordinator": "Coordinator: drive agents only through the bus MCP tools (mcp__bus__*); brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
     "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through mcp__bus__plan_ask; hand off with mcp__bus__plan_handoff only once Sean approves.",
     "harness": "Harness Agent: edit only harness/, install.toml, and their tests and docs; everything lives in this repo and installs by the manifest; never push or install for real.",
-    "architect": "Architect: edit only DESIGN.md and save it with `mise run coord -- architect save`; never write code; defend the design and push back.",
+    "architect": "Architect: edit only DESIGN.md and save it with mcp__bus__architect_save; never write code; defend the design and push back.",
 }
 # The Harness Agent changes skills and config only: these, relative to its checkout, are all it may edit (harness.PATHS, which Landing checks too).
 HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/data",
@@ -21,7 +21,10 @@ HARNESS_BASH = re.compile(r"\bgit\s+push\b|\blaunchctl\b|\bcoord\s+--\s+install\
 # A Planner researches across Sean's repos but changes nothing, so its shell is limited to commands that only read.
 READ_ONLY = re.compile(r"^(ls|cat|head|tail|wc|grep|rg|find|tree|file|stat|git\s+(-C\s+\S+\s+)?(log|show|diff|status|blame|branch|ls-files|rev-parse|grep))\b")
 # Every agent action is a bus MCP tool (actions.py); of the CLI a Coordinator keeps only its Watcher, which streams under Monitor.
-CLI = re.compile(r"\bcoord\s+--\s+(?!watch\b)(?P<command>[a-z-]+(\s+[a-z]+)?)")
+# A page flag (--architect, --harness, --maintenance <slug>, --effort <token>) is the tool's effort, not part of its name, and
+# only report, plan, issue, and architect take a subcommand into it.
+CLI = re.compile(r"\bcoord\s+--\s+(?:--(?:architect|harness|maintenance\s+\S+|effort\s+\S+)\s+)*(?!watch\b)"
+                 r"(?P<command>(?:report|plan|issue|architect)\s+[a-z]+|[a-z][a-z-]*)")
 # A Planner may author mockups beside its Plan, but never touch the files the system keeps there.
 PLAN_FILES = {".md", ".json", ".html", ".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"}
 SYSTEM_FILES = {"session.json", "log.jsonl"}
@@ -30,8 +33,6 @@ DESIGN_SKILLS = {"artifact-design", "artifact-diagramming", "artifact-capabiliti
                  "codebase-design", "domain-modeling"}
 # The Architect owns the Design Document and writes nothing else (architect.DESIGN).
 ARCHITECT_PATH = "DESIGN.md"
-# Its own page, saving the Design Document, its card, and reading Plans and the system's state; nothing that acts on agents.
-ARCHITECT_COORD = re.compile(r"^mise run coord -- (--architect (report|hold|decide|note|resolve|journal)|architect save|doing|plan (list|check)|efforts|link)\b")
 ARCHITECT_SKILLS = DESIGN_SKILLS | {"improve-codebase-architecture", "grilling", "code-quality", "writing-style"}
 WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
 
@@ -109,9 +110,13 @@ def guard_architect(event: dict) -> None:
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()
-        if not (ARCHITECT_COORD.match(cmd) and not re.search(r"[;&|`\n<>]|\$\(", cmd)) and (WRITES.search(cmd) or not READ_ONLY.match(cmd)):
-            deny("The Architect only reads and designs: `mise run coord -- --architect ...`, `architect save`, `doing`, `plan list|check`, "
-                 "or a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection.")
+        if found := CLI.search(cmd):
+            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names; "
+                 "your page's report_set, hold, decide, note, resolve, and journal act on the Architect page). "
+                 "If that tool is not in your list, your Session started before it existed: ask the Overwatcher with mcp__bus__send to restart you.")
+        if WRITES.search(cmd) or not READ_ONLY.match(cmd):
+            deny("The Architect's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
+                 "Every action is a bus MCP tool: mcp__bus__architect_save, doing, report_set, hold, decide, plan_list, plan_check, efforts, link.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
         path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
         if path != ROOT / ARCHITECT_PATH:
@@ -122,6 +127,10 @@ def guard_architect(event: dict) -> None:
     elif tool == "Skill":
         if args.get("skill", "").split(":")[-1] not in ARCHITECT_SKILLS:
             deny(f"The Architect's skills are the design ones: {', '.join(sorted(ARCHITECT_SKILLS))}.")
+
+
+def tool_for(found: re.Match) -> str:
+    return "mcp__bus__" + re.sub(r"[\s-]+", "_", found["command"])
 
 
 def deny(reason: str) -> None:
@@ -145,8 +154,7 @@ def guard(event: dict, who: str) -> None:
         elif re.search(r"(^|[;&|(]\s*)herdr\s", cmd):
             deny("Coordinators drive agents through the bus MCP tools, not raw herdr: mcp__bus__brief, tell, approve, choose; read and keys are the last resort.")
         elif found := CLI.search(cmd):
-            tool = "mcp__bus__" + re.sub(r"[\s-]+", "_", found["command"])
-            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command. "
+            deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command. "
                  "If that tool is not in your list, your Session started before it existed: ask the Overwatcher with mcp__bus__send to restart you.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
         if who == "overwatch":

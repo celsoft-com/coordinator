@@ -25,7 +25,7 @@ def land(worktree: str, since: str | None = None) -> dict:
         raise LandError("worktree has uncommitted changes; have the Maintainer commit first")
     if files := git(ROOT, "diff", "--name-only", "HEAD").splitlines():
         if files == [architect.DESIGN]:
-            raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `coord architect save`, then land again")
+            raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `mcp__bus__architect_save`, then land again")
         raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}")
     main = git(ROOT, "branch", "--show-current")
     branch = git(worktree, "branch", "--show-current")

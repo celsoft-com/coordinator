@@ -54,7 +54,7 @@ def test_adopt_registers_a_session_the_bus_never_knew_and_restarts_it_with_its_f
     agent, brief = started[0]
     assert result["adopted"] == "conv-api" and result["session"] == "s9" and agent["session"] == "s9" and "bus MCP tools" in brief
     assert bus.call("agent.get", id="conv-api")["lead"] == "coord-conv"
-    with pytest.raises(bus.Refused, match="Sean's own Session"):
+    with pytest.raises(bus.Refused, match="restart_overwatcher"):
         register(("overwatch", "overwatch", "", None, "w0:p1"))
         repair.adopt(None, "overwatch")
 
