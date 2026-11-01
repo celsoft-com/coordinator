@@ -118,6 +118,8 @@ class WebPage(Handler):
             return self.reply(200, page.page(self.auth.csrf(token)), "text/html")
         if path == "/state.json":
             return self.reply(200, view.model(self.system))
+        if path == "/cleanup.json":
+            return self.answer(lambda: self.system.cleanup.preview(parse_qs(urlparse(self.path).query).get("s", [""])[0]).model_dump())
         self.reply(404, "not found", "text/plain")
 
     def do_POST(self):
@@ -129,9 +131,17 @@ class WebPage(Handler):
             return self.reply(403, {"error": "not paired"})
         if path == "/act":
             return self.answer(lambda: self._act(self.json_body()))
+        if path == "/cleanup":
+            return self.answer(lambda: self._cleanup(self.json_body()))
         if path == "/settings":
             return self.answer(lambda: {"settings": settings.describe(self.system.config.change(self.json_body()))})
         self.reply(404, {"error": "not found"})
+
+    def _cleanup(self, data: dict) -> dict:
+        steps = data.get("steps")
+        if not isinstance(steps, list):
+            raise BadRequest("steps must be a list")
+        return self.system.cleanup.run(str(data.get("session", "")), steps)
 
     def _act(self, data: dict) -> dict:
         return self.system.messaging.send(SEAN, data.get("type"), data.get("body") or {})

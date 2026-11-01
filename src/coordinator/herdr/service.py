@@ -127,14 +127,34 @@ class Herdr:
             return False
         return True
 
-    def end(self, pane: str, seconds: float = END_SECONDS) -> None:
-        """End the Claude Session in a pane, then close the pane; the Session itself stays on disk to resume."""
-        self.api.send_keys(pane, "Escape")
-        self.api.send_input(pane, "/exit", ("Enter",))
-        deadline = time.time() + seconds
-        while time.time() < deadline and any(p.id == pane and p.claude_session for p in self.panes()):
-            time.sleep(1)
-        self.api.close_pane(pane)
+    def end(self, pane: str, seconds: float = END_SECONDS, close: bool = True) -> None:
+        """End the Claude Session in a pane, then close the pane unless told not to; the Session stays on disk to resume."""
+        if any(p.id == pane and p.claude_session for p in self.panes()):
+            self.api.send_keys(pane, "Escape")
+            self.api.send_input(pane, "/exit", ("Enter",))
+            deadline = time.time() + seconds
+            while time.time() < deadline and any(p.id == pane and p.claude_session for p in self.panes()):
+                time.sleep(1)
+        if close:
+            self.close(pane)
+
+    def close(self, pane: str) -> None:
+        """Close a pane, unless it is already gone."""
+        if any(p.id == pane for p in self.panes()):
+            self.api.close_pane(pane)
+
+    def remove_worktree(self, checkout: str, repo: str, branch: str, force: bool = False, ours: frozenset[str] = frozenset()) -> bool:
+        """Remove the repo's worktree for branch through Herdr, its folder included; False when it has none. Refused while a
+        Claude Session not in ours runs in it."""
+        repo_workspace = self.repo_workspace(checkout, repo)
+        existing = self.api.worktrees(workspace=repo_workspace).branch(branch)
+        if not existing:
+            return False
+        busy = [s for s in self.sessions_in(existing.path) if s not in ours]
+        if busy:
+            raise WorktreeBusy(branch, existing.path, busy)
+        self.api.remove_worktree(existing.workspace or self.api.open_worktree(repo_workspace, existing.path, branch), force)
+        return True
 
     def watch(self, on_change: Callable[[list[Pane]], None], stop: Callable[[], bool]) -> None:
         """Call on_change with every pane at start, on each change Herdr reports, and every RESYNC_SECONDS, until stop() is true."""

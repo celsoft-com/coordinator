@@ -128,10 +128,17 @@ def test_wake_is_false_when_herdr_refuses_and_herdrs_message_is_kept(fake):
 
 
 def test_end_exits_claude_then_closes_the_pane(fake):
+    f = fake(answers={"pane.list": {"panes": [PANES[0]]}})
+    herdr_for(f).end("w1:p1", seconds=1)
+    sent = [m for m, _ in f.requests if m != "pane.list"]
+    assert sent == ["pane.send_keys", "pane.send_input", "pane.close"]
+    assert next(b for m, b in f.requests if m == "pane.send_input") == {"pane_id": "w1:p1", "text": "/exit", "keys": ["Enter"]}
+
+
+def test_end_can_leave_the_pane_open_and_skips_exit_where_no_claude_runs(fake):
     f = fake(answers={"pane.list": {"panes": [PANES[1]]}})
-    herdr_for(f).end("w1:p2", seconds=1)
-    assert [m for m, _ in f.requests] == ["pane.send_keys", "pane.send_input", "pane.list", "pane.close"]
-    assert f.requests[1][1] == {"pane_id": "w1:p2", "text": "/exit", "keys": ["Enter"]}
+    herdr_for(f).end("w1:p2", seconds=1, close=False)
+    assert [m for m, _ in f.requests if m != "pane.list"] == []
 
 
 def test_events_come_back_typed_and_unknown_kinds_are_skipped(fake):

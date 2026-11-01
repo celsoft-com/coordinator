@@ -31,6 +31,7 @@ button.quiet{background:transparent;color:var(--accent);border:1px solid var(--l
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);width:min(520px,calc(100vw - 32px));padding:16px}
 dialog::backdrop{background:rgba(0,0,0,.4)}
 dialog h2{margin-top:0}
+dialog pre{white-space:pre-wrap;font-size:12px;margin:4px 0 8px}
 .actions{display:flex;gap:8px;justify-content:flex-end}
 .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}.field label{font-weight:600}
 .field.check{flex-direction:row;flex-wrap:wrap;align-items:center}.field.check .mute{flex-basis:100%}
@@ -96,7 +97,7 @@ function detail(s) {
     <div class="mute">${kind}${by ? " · started by " + by : ""}</div>
     <div class="mute">started ${when(s.started)}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
     ${waiting(s) ? `<div class="card" data-test="waiting">Waiting in its Herdr tab${s.pane ? " (pane " + esc(s.pane) + ")" : ""}, likely on Claude's folder trust screen. Answer it there.</div>` : ""}
-    <div class="row" style="margin:8px 0">${msg}${stop}</div>
+    <div class="row" style="margin:8px 0">${msg}${stop}<button class="quiet" data-trash="${esc(s.id)}" aria-label="Clean up" title="Clean up">🗑 Clean up</button></div>
     ${s.task ? `<h2>Task</h2><div class="card" data-test="task">${esc(s.task)}</div>` : ""}
     ${s.started_ids.length ? `<h2>Agents it started</h2>${s.started_ids.map(id => `<div>${link(id)} ${chip(st.sessions[id])}</div>`).join("")}` : ""}
     ${held.length ? `<h2>Issues it holds</h2>${held.map(i => `<div><a href="${issueHash(i.address)}">${esc(i.address)}</a> ${esc(i.title)}</div>`).join("")}` : ""}
@@ -194,6 +195,7 @@ document.addEventListener("click", e => {
   const t = e.target.closest("button, a") || e.target;
   if (t.dataset.stop) act({type: "stop", body: {to: t.dataset.stop}});
   if (t.dataset.to) openSend(t.dataset.to);
+  if (t.dataset.trash) openCleanup(t.dataset.trash);
   if (t.id === "open-issue") { $("issue-note").textContent = ""; $("issue-dialog").showModal(); $("issue-slug").focus(); }
   if (t.dataset.comment) { $("comment-issue").value = t.dataset.comment; $("comment-note").textContent = ""; $("comment-dialog").showModal(); $("comment-text").focus(); }
   if (t.dataset.closeIssue) { $("close-issue").value = t.dataset.closeIssue; $("close-note").textContent = ""; $("close-dialog").showModal(); $("close-text").focus(); }
@@ -202,6 +204,30 @@ document.addEventListener("click", e => {
 });
 $("open-send").onclick = () => openSend(st && st.sessions[selected()]?.address || "");
 document.addEventListener("change", e => { if (e.target.id === "issue-filter") $("view").innerHTML = issuesView(); });
+async function openCleanup(sid) {
+  const r = await fetch("cleanup.json?s=" + encodeURIComponent(sid), {cache: "no-store"});
+  const p = await r.json();
+  if (p.error) { $("note").textContent = p.error; return; }
+  $("cleanup-session").value = p.session;
+  $("cleanup-label").textContent = p.label;
+  $("cleanup-steps").innerHTML = p.steps.map(s => `<div class="field check"><input type="checkbox" id="step-${s.step}" data-step="${s.step}" ${s.ticked ? "checked" : ""}>
+    <label for="step-${s.step}">${esc(s.label)}</label></div>`).join("");
+  const warn = [];
+  if (p.changes.length) warn.push(`<div data-test="changes"><b>Uncommitted changes in its worktree</b>, lost if the worktree is deleted:<pre>${esc(p.changes.join("\n"))}</pre></div>`);
+  if (p.unpushed.length) warn.push(`<div data-test="unpushed"><b>Commits on no remote</b>, lost if the branch is deleted:<pre>${esc(p.unpushed.join("\n"))}</pre></div>`);
+  $("cleanup-warnings").innerHTML = warn.join("");
+  $("cleanup-note").textContent = "";
+  $("cleanup-dialog").showModal();
+}
+$("cleanup").addEventListener("submit", async e => {
+  e.preventDefault();
+  const steps = [...document.querySelectorAll("[data-step]")].filter(i => i.checked).map(i => i.dataset.step);
+  const r = await fetch("cleanup", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF": csrf},
+    body: JSON.stringify({session: $("cleanup-session").value, steps})});
+  const out = await r.json();
+  if (out.error) { $("cleanup-note").textContent = out.error; return; }
+  $("cleanup-dialog").close(); location.hash = ""; await poll();
+});
 function dialogForm(form, note, dialog, build) {
   $(form).addEventListener("submit", async e => {
     e.preventDefault();
@@ -289,6 +315,10 @@ def page(csrf: str) -> str:
 <dialog id="close-dialog"><h2>Close the issue</h2><div id="close-note" class="mute"></div>
 <form id="close"><input type="hidden" id="close-issue"><textarea id="close-text" rows="3" required placeholder="What was done, or why it is closed" aria-label="closing note"></textarea>
 <div class="actions"><button type="button" class="quiet" data-close="close-dialog">Cancel</button><button>Close it</button></div></form></dialog>
+<dialog id="cleanup-dialog"><h2>Clean up <span id="cleanup-label"></span></h2><div id="cleanup-note" class="mute"></div>
+<form id="cleanup"><input type="hidden" id="cleanup-session"><div id="cleanup-steps"></div><div id="cleanup-warnings" class="mute"></div>
+<p class="mute">Steps run in this order. Forget tells every lane it messaged, then removes it and its messages.</p>
+<div class="actions"><button type="button" class="quiet" data-close="cleanup-dialog">Cancel</button><button>Clean up</button></div></form></dialog>
 <dialog id="settings-dialog"><h2>Server settings</h2><div id="settings-note" class="mute"></div>
 <form id="settings"><div id="settings-fields"></div>
 <div class="actions"><button type="button" class="quiet" data-close="settings-dialog">Cancel</button><button>Save</button></div></form></dialog>

@@ -127,6 +127,15 @@ class Bus:
                     m.delivered = at
             self._changed()
 
+    def forget(self, session_ids: set[str], address: str | None) -> None:
+        """Remove Sessions, and every Message to or from the lane address, from the record."""
+        with self.cond:
+            for sid in session_ids:
+                self.state.sessions.pop(sid, None)
+            if address:
+                self.state.messages = [m for m in self.state.messages if address not in (m.to, m.sender)]
+            self._changed()
+
     # Issues
 
     def issue(self, address: str) -> Issue | None:

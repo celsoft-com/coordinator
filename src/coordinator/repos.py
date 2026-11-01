@@ -1,5 +1,7 @@
 """The repos agents start in: the clones at <development folder>/repos/<org>/<repo>, as the git-workflow skill lays them out and lists them."""
 
+from __future__ import annotations
+
 import os
 import subprocess
 import time
@@ -40,6 +42,25 @@ class Repos:
         self._cache = None
         if proc.returncode or not (self.path(development_root, repo) / ".git").is_dir():
             raise OSError(f"could not clone {repo}: {(proc.stderr or proc.stdout).strip()[-300:]}")
+
+    def delete_branch(self, development_root: Path, repo: str, branch: str) -> None:
+        proc = subprocess.run(["git", "-C", str(self.path(development_root, repo)), "branch", "-D", branch], capture_output=True, text=True)
+        if proc.returncode:
+            raise OSError(f"could not delete branch {branch} of {repo}: {proc.stderr.strip()}")
+
+    @staticmethod
+    def changes(worktree: Path) -> list[str]:
+        """The worktree's uncommitted changes, one git status line each; none when it is gone."""
+        if not worktree.is_dir():
+            return []
+        proc = subprocess.run(["git", "-C", str(worktree), "status", "--porcelain"], capture_output=True, text=True)
+        return [line for line in proc.stdout.splitlines() if line.strip()]
+
+    def unpushed(self, development_root: Path, repo: str, branch: str) -> list[str]:
+        """The branch's commits on no remote, one line each: what deleting the branch would lose."""
+        proc = subprocess.run(["git", "-C", str(self.path(development_root, repo)), "log", "--oneline", branch, "--not", "--remotes"],
+                              capture_output=True, text=True)
+        return [line for line in proc.stdout.splitlines() if line.strip()] if proc.returncode == 0 else []
 
     def has_commits(self, development_root: Path, repo: str) -> bool:
         checkout = self.path(development_root, repo)

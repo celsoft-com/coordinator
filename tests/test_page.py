@@ -316,3 +316,19 @@ def test_sean_opens_an_issue_from_the_page_and_a_taken_slug_is_refused(signed, s
 def test_a_session_shows_the_issues_its_lane_holds(signed):
     signed.select("r1")
     assert "acme/api#fix-login" in signed.text("[data-detail]")
+
+
+def test_the_trash_can_cleans_up_a_session_with_all_but_the_branch_ticked_and_forgets_it(signed, server):
+    signed.select("r1")
+    signed.wait_for('[data-trash="r1"]')
+    signed.click('[data-trash="r1"]')
+    signed.wait("document.getElementById('cleanup-dialog').open")
+    assert signed.text("#cleanup-label") == "acme/api@api/review"
+    assert signed.run("[...document.querySelectorAll('[data-step]')].map(c => [c.dataset.step, c.checked])") == [
+        ["stop", True], ["close", True], ["worktree", True], ["branch", False], ["forget", True]]
+    signed.submit("cleanup")
+    signed.wait_for('nav [data-session="r1"]', gone=True)
+    signed.wait("!document.getElementById('cleanup-dialog').open")
+    assert server.system.bus.find(id="r1") is None and server.system.bus.issue("acme/api#fix-login").holder is None
+    told = [m for m in server.system.bus.snapshot().messages if m.to == "acme/web@api/review" and m.sender == "bus"]
+    assert "cleaned up the lane acme/api@api/review" in told[0].body["text"]

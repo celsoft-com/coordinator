@@ -8,6 +8,7 @@ from coordinator.bus import Bus
 from coordinator.herdr import Herdr
 from coordinator.repos import Repos
 from coordinator.system.catalog import Catalogs
+from coordinator.system.cleanup import Cleanup
 from coordinator.system.config import Config
 from coordinator.system.errors import Refused
 from coordinator.system.issues import Issues
@@ -34,6 +35,7 @@ class System:
         self.waker = Waker(bus, self.herdr, self.config)
         self.messaging = Messaging(bus, self.launcher, self.lanes, self.issues, self.catalogs, self.waker)
         self.tracker = Tracker(bus, self.herdr)
+        self.cleanup = Cleanup(bus, self.herdr, self.launcher, self.issues)
         # A restart that brought new or changed Message or Agent Types tells every running agent.
         if self.catalogs.check():
             self.messaging.announce_catalog()

@@ -49,6 +49,7 @@ class FakeHerdr:
     def __init__(self, panes=(), blocked=()):
         self.panes_now, self.blocked = list(panes), set(blocked)
         self.launched, self.relaunched, self.woken, self.ended, self.fails = [], [], [], [], set()
+        self.closed, self.removed = [], []
 
     def panes(self) -> list[Pane]:
         return self.panes_now
@@ -74,8 +75,17 @@ class FakeHerdr:
     def running(self, claude_session):
         return next((p for p in self.panes_now if p.claude_session == claude_session), None)
 
-    def end(self, pane, seconds=0):
+    def end(self, pane, seconds=0, close=True):
         self.ended.append(pane)
+        if close:
+            self.closed.append(pane)
+
+    def close(self, pane):
+        self.closed.append(pane)
+
+    def remove_worktree(self, checkout, repo, branch, force=False, ours=frozenset()):
+        self.removed.append((repo, branch, force))
+        return True
 
     def watch(self, on_change, stop):
         on_change(self.panes_now)

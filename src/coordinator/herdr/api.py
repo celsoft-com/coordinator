@@ -109,6 +109,10 @@ class HerdrApi:
         info = self.transport.call("pane.process_info", {"pane_id": pane})["process_info"]
         return info.get("foreground_process_group_id") == info.get("shell_pid")
 
+    def remove_worktree(self, workspace: str, force: bool) -> None:
+        """Remove the linked worktree open in workspace, its folder included; its branch stays."""
+        self.transport.call("worktree.remove", {"workspace_id": workspace, "force": force})
+
     def close_tab(self, tab: str) -> None:
         self.transport.call("tab.close", {"tab_id": tab})
 
