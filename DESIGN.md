@@ -37,12 +37,12 @@ One process (`python -m coordinator serve`, `mise run serve`) is the whole syste
 - `remote_control`: on or off.
 - `sandbox`: run against a Sandbox bus (set aside for v1; see Not yet built).
 
-Launch: a new tab in the starting Session's workspace (else the server's), `claude --session-id <uuid> --name <agent> --model ... --permission-mode ... --settings <file> --mcp-config <file> --strict-mcp-config --append-system-prompt-file <file> --dangerously-load-development-channels server:bus "<task>"`. The launcher answers the development-channels warning, the one screen it must pass.
+Launch: a new tab in the starting Session's workspace (else the server's), `claude --dangerously-load-development-channels server:bus --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. The launcher answers the development-channels warning, the one screen it must pass. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
 
 ## Messages and the Channel
 
 - **The Channel** is a stdio MCP server per wired Session, with one tool, `send(type, body)`. It long-polls the bus for its Session's Messages and pushes each as `notifications/claude/channel`, with `meta` naming the sender, type, and id, then acknowledges it; the bus records when it was delivered. Claude Code ran this on 2026-11-01: a push to an idle Session started a turn within seconds.
-- **The catalog:** at start, and again whenever it changes, the Channel pushes the list of Agent Types and Message Types, each with its description and body schema.
+- **The catalog:** the list of Agent Types and Message Types, each with its description and body. A new Session gets it in its start prompt, and the Channel pushes it again only when it changes, since every push starts a turn.
 - **Message Types (v1):**
   - `message` (to, text): a message to any Session.
   - `start` (type, task, cwd?): start an agent; the bus answers with its name.
