@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: three lands in a row conflicted on their Failure Record entries
+
+- **What broke:** spawn-pane-loss and checkout-run, then run-list-size, were each refused `[worker]` at land because the worker's FAILURES.md entry, added at the top of Entries, conflicted with the entry landed just before it.
+- **Impact:** each refusal cost the worker a rebase, the Maintainer a fresh review, and a new approval, three times in about an hour.
+- **Root cause:** every piece adds its entry at the same place, the top of Entries, so any two pieces built at once touch the same lines, and git's text merge cannot tell two added entries from two edits of one.
+- **Fix:** Plan bus-repair, piece failures-merge (rollouts/bus-repair-failures-merge.md): `.gitattributes` names the `failure-record` merge driver for FAILURES.md, and Landing's rebase (`system.rebase`) defines it with `recordmerge.GIT_CONFIG`; the driver puts the entries each side added at the top of Entries first, the landing piece's above main's, and merges the rest of the file three ways as git would, so a conflicting edit to an existing entry is still refused.
+- **Lasting change:** tests/test_recordmerge.py rebases two pieces that each add an entry in a real repo through `system.rebase` and requires both kept, newest first, with nothing else changed, and requires a rebase with conflicting edits to an existing entry still refused naming FAILURES.md.
+
 ## 2026-11-01: a land CLI that died early blocked its worker until a restart
 
 - **What broke:** found in review of landing-record (k45): a land CLI that died after `landing.open` and before the committer's process took the Landing (`landing.start`) left the record unfinished with no pid, and `landing.open` refused every new land of that worker as "already landing".
