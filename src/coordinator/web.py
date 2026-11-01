@@ -261,11 +261,13 @@ def health() -> dict:
     live = {a["pane_id"] for a in seen["agents"]}
     expected = ["overwatch", "web-follow", *(f"watch-{slug}" for slug in Effort.all() if Effort(slug).settings.get("coordinator_pane") in live)]
     m = (throttle.latest() or {}).get("machine")
+    rules, level = limits.load(), limits.current()
     return {
         "overwatcher": status or NO_AGENT,
         "watchers": (sum(heartbeat.alive(n) for n in expected), len(expected)),
         **({"memory_used": 100 - m["free_percent"], "swap_gb": m.get("swap_used_mb", 0) / 1024, "load": m["load"][0], "pressure": m["pressure"]} if m else {}),
-        "limits": limits.thresholds(limits.load(), m), "level": limits.current()["level"],
+        **({"gauges": limits.gauges(m, rules)} if m else {}),
+        "limits": limits.thresholds(rules, m), "level": "stale" if level.get("stale") else level["level"],
         "jobs": jobs.runs(),
     }
 
@@ -314,8 +316,10 @@ aside{width:272px;flex:none;background:var(--side);border-right:1px solid var(--
 .facts{font:12px ui-monospace,Menlo,monospace;color:var(--dim)}
 .health{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:18px;font-size:13px}
 .hrow{display:flex;justify-content:space-between;gap:8px;margin:3px 0}.hrow b{font:500 13px ui-monospace,Menlo,monospace}
-.bar i.s-ok{background:var(--ok)}.bar i.s-warn{background:var(--warn)}
-.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:2px 0 4px}.bar i{display:block;height:100%}
+.gauge{position:relative;height:10px;border-radius:3px;background:var(--line);margin:3px 0 2px}.gauge>i{display:block;height:100%;border-radius:3px}
+.gauge i.s-ok{background:var(--ok)}.gauge i.s-warn{background:var(--warn)}
+.gauge .mk{position:absolute;top:-3px;bottom:-3px;margin-left:-1px;border-left:2px dashed var(--ink)}.gauge .mk-hard{border-left:3px solid var(--ink);margin-left:-2px}
+.glimits{font-size:12px;margin:0 0 6px}
 .log{display:grid;grid-template-columns:64px minmax(0,1fr);gap:6px 12px;font-size:14px}.log .t{font:12px ui-monospace,Menlo,monospace;color:var(--dim);padding-top:2px}
 @media (max-width:760px){
 aside{position:fixed;left:0;top:0;bottom:0;z-index:20;transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 40px rgba(0,0,0,.25)}
@@ -532,13 +536,25 @@ def view_id(e: dict) -> str:
     return f"{kind_of(e)['prefix']}-{e['slug']}"
 
 
-def limit_line(t: dict) -> str:
-    parts = [f"{t['pressure']} pressure"]
-    parts += [f"{t['available']:.1f} GB free"] if "available" in t else []
-    parts += [f"{t['swap']:.1f} GB swap"] if "swap" in t else []
-    parts += [f"{t['disk_free']:.0f} GB disk"] if "disk_free" in t else []
-    parts += [f"load {t['load']:.1f}"] if "load" in t else []
-    return ", ".join(parts)
+LEVELS = {"ok": "ok, under every limit", "soft": "Soft Limit reached", "hard": "Hard Limit reached", "stale": "no fresh sample"}
+
+
+def _num(unit: str, v: float) -> str:
+    return f"{v:.1f} GB" if unit == "gb" else f"{v:.1f}"
+
+
+def _gauge(g: dict) -> str:
+    # The bar fills to the current value; the Soft Limit is a dashed mark, the Hard Limit a solid one, and the text says both.
+    unit, at = g["unit"], lambda v: f"{min(100, 100 * v / g['max']):.1f}%" if g["max"] else "0%"
+    side = "at or below" if g["floor"] else "at or above"
+    limits_text = [f"{name.title()} {side} {_num(unit, g[name])}" for name in ("soft", "hard") if g[name] is not None]
+    state = {"ok": "under its limits", "soft": "past Soft", "hard": "past Hard"}[g["past"]]
+    marks = "".join(f'<span class="mk mk-{name}" style="left:{at(g[name])}"></span>' for name in ("soft", "hard") if g[name] is not None)
+    label = f"{g['label'].capitalize()} {_num(unit, g['now'])} of {_num(unit, g['max'])}; " + ("; ".join(limits_text) or "no limit") + f"; {state}"
+    return (f'<div class="hrow"><span>{escape(g["label"].capitalize())}</span><b>{_num(unit, g["now"])}'
+            f'{" · " + state if g["past"] != "ok" else ""}</b></div>'
+            f'<div class="gauge" role="img" aria-label="{escape(label)}"><i class="{"s-ok" if g["past"] == "ok" else "s-warn"}" style="width:{at(g["now"])}"></i>{marks}</div>'
+            f'<div class="dim glimits">{escape(" · ".join(limits_text) or "No limit set")}</div>')
 
 
 def _health(h: dict) -> str:
@@ -546,13 +562,14 @@ def _health(h: dict) -> str:
         '<div class="hrow"><span><span class="dot {1}"></span> Overwatcher</span><span>{0}</span></div>'.format(*map(escape, herdr_state(h["overwatcher"]))),
         f'<div class="hrow"><span>Watchers</span><b>{h["watchers"][0]}/{h["watchers"][1]}</b></div>',
     ]
+    if "level" in h:
+        rows.append(f'<div class="hrow"><span>Throttle level</span><b>{escape(LEVELS.get(h["level"], h["level"]))}</b></div>')
     if "memory_used" in h:
+        pressure = ", ".join(f'{name.title()} at {h["limits"][name]["pressure"]}' for name in ("soft", "hard") if "limits" in h)
         rows += [
             f'<div class="hrow"><span>Memory</span><b>{h["memory_used"]}% · {escape(h["pressure"])}</b></div>',
-            f'<div class="bar"><i class="{"s-warn" if h["pressure"] != "normal" else "s-ok"}" style="width:{h["memory_used"]}%"></i></div>',
-            f'<div class="hrow"><span>Swap</span><b>{h["swap_gb"]:.1f} GB</b></div>',
-            f'<div class="hrow"><span>Load</span><b>{h["load"]:.1f}</b></div>',
-            *(f'<div class="dim">{name.title()} at {escape(limit_line(h["limits"][name]))}</div>' for name in ("soft", "hard") if "limits" in h),
+            *([f'<div class="dim glimits">Pressure: {escape(pressure)}</div>'] if pressure else []),
+            *(_gauge(g) for g in h.get("gauges", [])),
         ]
     else:
         rows.append('<div class="dim">No Throttle History yet.</div>')

@@ -89,11 +89,35 @@ def level(machine: dict, limits: dict) -> tuple[str, list[str]]:
             limit, now_value = resolve(rule[metric], metric, totals[spec["total"]]), spec["now"](m)
             if limit is None or now_value is None:
                 continue
-            if (now_value <= limit) if spec["floor"] else (now_value >= limit):
+            if crossed(metric, now_value, limit):
                 why.append(f"{spec['label']} is {show(metric, now_value)} (limit {show(metric, limit)})")
         if why:
             return name, why
     return "ok", []
+
+
+def crossed(metric: str, value: float, limit: float) -> bool:
+    return value <= limit if METRICS[metric]["floor"] else value >= limit
+
+
+def gauges(machine: dict, limits: dict) -> list[dict]:
+    """Each limited resource as the sample has it: the current value, the Soft and Hard Limits as resolved for this Mac
+    (None where unset), the full scale for drawing it, and the worst level it alone has crossed. Values in GB or load."""
+    totals = resources(machine)
+    m = {**machine, **totals}
+    out = []
+    for metric, spec in METRICS.items():
+        total, now_value = totals.get(spec["total"]), spec["now"](m)
+        if not total or now_value is None:
+            continue
+        scale = 1024 if spec["unit"] == "gb" else 1
+        marks = {name: (resolve(limits[name][metric], metric, total) if isinstance(limits[name].get(metric), dict) else None)
+                 for name in ("soft", "hard")}
+        past = next((name for name in ("hard", "soft") if marks[name] is not None and crossed(metric, now_value, marks[name])), "ok")
+        out.append({"metric": metric, "label": spec["label"], "unit": spec["unit"], "floor": spec["floor"], "past": past,
+                    "now": now_value / scale, "max": max(total, now_value, *(v for v in marks.values() if v is not None)) / scale,
+                    **{name: (None if v is None else v / scale) for name, v in marks.items()}})
+    return out
 
 
 def tier(agent: dict) -> int | None:

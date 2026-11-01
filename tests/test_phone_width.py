@@ -1,7 +1,7 @@
 import re
 
 import chrome
-from coordinator import bus, issues, plans, reporting, web
+from coordinator import bus, issues, plans, reporting, throttle, web
 from coordinator.effort import Effort
 from test_web import site  # noqa: F401
 
@@ -56,6 +56,10 @@ def test_no_block_overflows_a_390px_phone(site, tmp_path, monkeypatch):  # noqa:
     monkeypatch.setattr(web, "plan_data", lambda: [("follow-ups", plan())])
     monkeypatch.setattr(issues, "issues", lambda repo=None: [{"id": "i1", "repo": WORD, "title": LONG, "details": LONG, "at": "2026-10-31", "status": "open", "pr": WORD}])
 
+    # A sample past the Soft Limit with a load well over the cores, so every health bar and both marks are drawn.
+    throttle.append({"at": throttle.now(), "machine": {"pressure": "warn", "free_percent": 12, "swap_used_mb": 9000, "load": [40.0, 2, 1], "memory_mb": 8192,
+                                                       "cores": 8, "disk_total_mb": 204800, "disk_free_mb": 10240}, "agents": [], "top": []})
+    assert 'class="gauge"' in web.render(web.overview(), "c" * 64)
     efforts = web.overview()
     assert next(e for e in efforts if e["slug"] == "follow-ups")["standing"]["open"]
     page.write_text(web.render(efforts, "c" * 64))

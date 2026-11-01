@@ -2,7 +2,7 @@ import argparse
 import json
 from datetime import datetime, timedelta, timezone
 
-from coordinator import activity, agents, cli, heartbeat, herdr, messages, plans, system, throttle, web
+from coordinator import activity, agents, cli, heartbeat, herdr, limits, messages, plans, system, throttle, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -86,7 +86,7 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
     identity.claim("conv-pages", "s1")
     context.step(background=False)
     h = web.health()
-    assert {k: v for k, v in h.items() if k not in ("limits", "level", "jobs")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
+    assert {k: v for k, v in h.items() if k not in ("limits", "level", "jobs", "gauges")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
     assert h["limits"]["soft"] == {"pressure": "warn", "available": 1.2, "swap": 4.0, "disk_free": 20.0}
     (e,) = [x for x in web.overview() if x["kind"] not in ("harness", "architect")]
     assert e["coordinator"] == "idle" and e["coordinator_facts"] == {"memory": "300 MB"}
@@ -94,7 +94,9 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
     assert (card["status"], card["memory"], card["age"], card["space"]) == ("working", "1.5 GB", "3h5m", "cc/pages")
     html = web._effort_view(e, "csrf") + web._health(h)
     assert "1.5 GB · 3h5m old" in html and "71% · warn" in html and "2/3" in html
-    assert "Soft at warn pressure, 1.2 GB free, 4.0 GB swap, 20 GB disk" in html and "Hard at critical pressure, 0.4 GB free, 6.0 GB swap" in html
+    assert "Pressure: Soft at warn, Hard at critical" in html and "Throttle level" in html
+    assert "Soft at or below 1.2 GB · Hard at or below 0.4 GB" in html and "Soft at or above 4.0 GB · Hard at or above 6.0 GB" in html
+    assert "Soft at or below 20.0 GB" in html and html.count('class="gauge"') == 4
 
 
 def test_the_maintainer_keeps_maintenance_efforts_like_a_coordinator(dirs, monkeypatch, capsys):  # noqa: F811
@@ -207,3 +209,20 @@ def test_the_report_card_shows_when_it_was_updated_in_local_time():
     at = datetime.now().replace(hour=9, minute=5).astimezone()
     card = web._report({"state": "working", "summary": "s", "results": [], "at": at.astimezone(timezone.utc).isoformat()})
     assert "updated 09:05" in card and "UTC" not in card
+
+
+def test_each_limited_resource_is_a_bar_with_its_soft_and_hard_marks():
+    rules = {"soft": {"pressure": "warn", "available": {"pct": 25}, "swap": {"pct": 50}}, "hard": {"pressure": "critical", "available": {"pct": 10}}}
+    machine = {"free_percent": 20, "memory_mb": 8192, "swap_used_mb": 512, "load": [12.0], "cores": 8, "disk_total_mb": 102400, "disk_free_mb": 51200}
+    by = {g["metric"]: g for g in limits.gauges(machine, rules)}
+    assert by["available"] == {"metric": "available", "label": "available memory", "unit": "gb", "floor": True, "past": "soft",
+                               "now": 1.6, "max": 8.0, "soft": 2.0, "hard": 0.8}
+    assert (by["swap"]["past"], by["swap"]["soft"], by["swap"]["hard"]) == ("ok", 4.0, None)
+    assert (by["load"]["max"], by["load"]["soft"]) == (12.0, None)
+    html = web._health({"overwatcher": "idle", "watchers": (1, 1), "memory_used": 80, "pressure": "normal", "level": "soft",
+                        "limits": {"soft": {"pressure": "warn"}, "hard": {"pressure": "critical"}}, "gauges": list(by.values())})
+    assert "Soft Limit reached" in html and "1.6 GB · past Soft" in html
+    assert 'class="mk mk-soft" style="left:25.0%"' in html and 'class="mk mk-hard" style="left:10.0%"' in html
+    assert 'aria-label="Available memory 1.6 GB of 8.0 GB; Soft at or below 2.0 GB; Hard at or below 0.8 GB; past Soft"' in html
+    assert "No limit set" in html
+    assert "no fresh sample" in web._health({"overwatcher": "idle", "watchers": (0, 0), "level": "stale"})
