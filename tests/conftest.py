@@ -41,8 +41,8 @@ class FakeHerdr:
     def panes(self) -> list[Pane]:
         return self.panes_now
 
-    def launch(self, workspace, cwd, label, argv):
-        self.launched.append((workspace, cwd, label, argv))
+    def launch_in_worktree(self, checkout, repo, branch, path, argv):
+        self.launched.append((checkout, repo, branch, path, argv))
         return f"w1:p{len(self.launched) + 10}"
 
     def wake(self, pane, text):

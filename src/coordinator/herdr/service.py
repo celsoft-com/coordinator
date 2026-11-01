@@ -22,11 +22,27 @@ class Herdr:
     def panes(self) -> list[Pane]:
         return self.api.panes()
 
-    def launch(self, workspace: str | None, cwd: str, label: str, argv: list[str]) -> str:
-        """Open a tab in the workspace, run the command there from cwd, and return its pane."""
-        pane = self.api.create_tab(workspace, cwd, label)
-        self.api.send_input(pane, f"cd {shlex.quote(cwd)} && {shlex.join(argv)}", ("Enter",))
+    def launch_in_worktree(self, checkout: str, repo: str, branch: str, path: str, argv: list[str]) -> str:
+        """Run the command in the repo's worktree for branch, made by Herdr from the repo's own workspace so Herdr groups them;
+        the worktree is reused when the branch already has one. Returns the pane the command runs in."""
+        repo_workspace = self.repo_workspace(checkout, repo)
+        existing = self.api.worktrees(workspace=repo_workspace).branch(branch)
+        if existing:
+            path = existing.path
+            workspace = existing.workspace or self.api.open_worktree(repo_workspace, path, branch)
+        else:
+            workspace = self.api.create_worktree(repo_workspace, branch, path, branch)
+        # A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
+        pane = self.api.create_tab(workspace, path, branch)
+        self.run(pane, path, argv)
         return pane
+
+    def repo_workspace(self, checkout: str, repo: str) -> str:
+        """The workspace open on the repo's main checkout, its default branch, made when there is none. No agent runs in it."""
+        return self.api.worktrees(cwd=checkout).workspace or self.api.create_workspace(checkout, repo)
+
+    def run(self, pane: str, cwd: str, argv: list[str]) -> None:
+        self.api.send_input(pane, f"cd {shlex.quote(cwd)} && {shlex.join(argv)}", ("Enter",))
 
     def wake(self, pane: str, text: str) -> bool:
         """Submit text to the agent in a pane; False when Herdr refuses, as it does while the agent is on a Dialog."""

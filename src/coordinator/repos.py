@@ -27,4 +27,10 @@ class Repos:
 
     @staticmethod
     def path(development_root: Path, repo: str) -> Path:
+        """The repo's main checkout, on its default branch."""
         return development_root / "repos" / repo
+
+    @staticmethod
+    def worktree(development_root: Path, branch: str, repo: str) -> Path:
+        """Where the repo's worktree for a branch lives, branch first, as the git-workflow skill lays them out."""
+        return development_root / "worktrees" / branch / repo

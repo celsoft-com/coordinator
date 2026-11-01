@@ -14,8 +14,8 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 
 ## Terms
 
-- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout; agents start only in one ([repos.py](src/coordinator/repos.py)).
-- **Session:** one Claude conversation in a Herdr pane. A **User Session** is one Sean started himself; an **Agent** is one the bus started.
+- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout ([repos.py](src/coordinator/repos.py)). Every agent works in its own worktree of one, `<development folder>/worktrees/<key>/<org>/<repo>` on branch `<key>`, made by Herdr from a workspace open on the repo's default branch (no Claude runs there), and runs in a tab of its own in the worktree's workspace.
+- **Session:** one Claude conversation in a Herdr pane, with a unique id (its Claude session UUID) and a **Key**: a git branch name that labels it, names its tab and worktree branch, and groups the page by its slashes. A key may repeat across repos, never within one. A **User Session** is one Sean started himself; an **Agent** is one the bus started.
 - **Agent Type:** a definition in `agents/<name>.md`: TOML front matter between `+++` lines (description, model, permission mode, skills, MCP servers, settings, files) and the text the agent is given at start.
 - **Message:** a typed record on the bus, from one Session to another or to the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.
 - **Port:** the stdio MCP server each wired Session runs (`python -m coordinator.port`), with one tool, `send`, through which it does everything on the bus.

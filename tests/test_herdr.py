@@ -32,18 +32,21 @@ class FakeHerdr:
                 conn, _ = self.sock.accept()
             except OSError:
                 return
-            with conn, conn.makefile("rwb") as f:
-                request = json.loads(f.readline())
-                self.requests.append((request["method"], request["params"]))
-                if request["method"] == "events.subscribe":
-                    f.write(json.dumps({"id": "stream", "result": {"type": "subscription_started"}}).encode() + b"\n")
-                    for event in self.events:
-                        f.write(json.dumps(event).encode() + b"\n")
-                    f.flush()
-                    continue
-                answer = self.answers.get(request["method"], {})
-                reply = {"id": request["id"], "error": answer["error"]} if "error" in answer else {"id": request["id"], "result": answer}
-                f.write(json.dumps(reply).encode() + b"\n")
+            try:
+                with conn, conn.makefile("rwb") as f:
+                    request = json.loads(f.readline())
+                    self.requests.append((request["method"], request["params"]))
+                    if request["method"] == "events.subscribe":
+                        f.write(json.dumps({"id": "stream", "result": {"type": "subscription_started"}}).encode() + b"\n")
+                        for event in self.events:
+                            f.write(json.dumps(event).encode() + b"\n")
+                        f.flush()
+                        continue
+                    answer = self.answers.get(request["method"], {})
+                    reply = {"id": request["id"], "error": answer["error"]} if "error" in answer else {"id": request["id"], "result": answer}
+                    f.write(json.dumps(reply).encode() + b"\n")
+            except OSError:
+                pass  # the client hung up, as a subscriber does once it has what it waited for
 
     def close(self):
         self.sock.close()
@@ -74,13 +77,42 @@ def test_panes_come_back_typed(fake):
     assert panes == [Pane("w1:p1", "w1", "/r", "fixing tests", "sess-1", AgentState.WORKING), Pane("w1:p2", "w1", "/r")]
 
 
-def test_launch_opens_an_unfocused_tab_and_runs_the_command_quoted(fake):
-    f = fake(answers={"tab.create": {"root_pane": {"pane_id": "w1:p9"}}})
-    pane = herdr_for(f).launch("w1", "/my repo", "free-1", ["claude", "--name", "free-1", "it's a task"])
-    assert pane == "w1:p9"
-    assert f.requests[0] == ("tab.create", {"workspace_id": "w1", "cwd": "/my repo", "label": "free-1", "focus": False})
-    assert f.requests[1] == ("pane.send_input", {"pane_id": "w1:p9", "keys": ["Enter"],
-                                                 "text": "cd '/my repo' && claude --name free-1 'it'\"'\"'s a task'"})
+def test_an_agent_runs_in_a_new_worktree_made_from_the_repos_own_workspace(fake):
+    f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+                          {"path": "/r", "branch": "main", "is_linked_worktree": False, "open_workspace_id": "w1"}]},
+                      "worktree.create": {"workspace": {"workspace_id": "w9"}}, "tab.create": {"root_pane": {"pane_id": "w9:p5"}}})
+    pane = herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/dev/worktrees/web/login/acme/api", ["claude", "it's a task"])
+    assert pane == "w9:p5"
+    assert f.requests == [("worktree.list", {"cwd": "/r"}), ("worktree.list", {"workspace_id": "w1"}),
+                          ("worktree.create", {"workspace_id": "w1", "branch": "web/login", "path": "/dev/worktrees/web/login/acme/api",
+                                               "label": "web/login", "focus": False}),
+                          ("tab.create", {"workspace_id": "w9", "cwd": "/dev/worktrees/web/login/acme/api", "label": "web/login", "focus": False}),
+                          ("pane.send_input", {"pane_id": "w9:p5", "keys": ["Enter"],
+                                               "text": "cd /dev/worktrees/web/login/acme/api && claude 'it'\"'\"'s a task'"})]
+
+
+def test_the_repo_gets_a_workspace_with_no_agent_when_none_is_open(fake):
+    f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": None}, "worktrees": []},
+                      "workspace.create": {"workspace": {"workspace_id": "w5"}}})
+    assert herdr_for(f).repo_workspace("/r", "acme/api") == "w5"
+    assert f.requests[1] == ("workspace.create", {"cwd": "/r", "label": "acme/api", "focus": False})
+
+
+def test_a_branch_with_a_worktree_is_reused(fake):
+    f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+                          {"path": "/old/place", "branch": "web/login", "is_linked_worktree": True, "open_workspace_id": None}]},
+                      "worktree.open": {"workspace": {"workspace_id": "w8"}}, "tab.create": {"root_pane": {"pane_id": "w8:p3"}}})
+    assert herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/new/place", ["claude"]) == "w8:p3"
+    assert ("worktree.open", {"workspace_id": "w1", "path": "/old/place", "label": "web/login", "focus": False}) in f.requests
+    assert f.requests[-1][1]["text"] == "cd /old/place && claude"
+
+
+def test_a_worktree_already_open_gets_a_new_tab_in_its_workspace(fake):
+    f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
+                          {"path": "/old/place", "branch": "web/login", "is_linked_worktree": True, "open_workspace_id": "w7"}]},
+                      "tab.create": {"root_pane": {"pane_id": "w7:p4"}}})
+    assert herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/new/place", ["claude"]) == "w7:p4"
+    assert ("tab.create", {"workspace_id": "w7", "cwd": "/old/place", "label": "web/login", "focus": False}) in f.requests
 
 
 def test_wake_is_false_when_herdr_refuses_and_herdrs_message_is_kept(fake):

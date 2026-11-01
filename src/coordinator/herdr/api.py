@@ -39,6 +39,35 @@ class Event:
         return cls(EventKind(envelope["event"]), pane, workspace, data)
 
 
+@dataclass(frozen=True)
+class Worktree:
+    """One checkout of a repo as Herdr lists it: the main checkout or a linked worktree, and the workspace it is open in."""
+    path: str
+    branch: str | None
+    linked: bool
+    workspace: str | None
+
+    @classmethod
+    def of(cls, raw: dict) -> "Worktree":
+        return cls(raw["path"], raw.get("branch"), bool(raw.get("is_linked_worktree")), raw.get("open_workspace_id"))
+
+
+@dataclass(frozen=True)
+class Worktrees:
+    """A repo's checkouts, and the workspace its main checkout is open in, if any."""
+    repo_root: str
+    workspace: str | None
+    checkouts: list[Worktree]
+
+    @classmethod
+    def of(cls, raw: dict) -> "Worktrees":
+        source = raw.get("source") or {}
+        return cls(source.get("repo_root", ""), source.get("source_workspace_id"), [Worktree.of(w) for w in raw.get("worktrees", [])])
+
+    def branch(self, name: str) -> Worktree | None:
+        return next((w for w in self.checkouts if w.linked and w.branch == name), None)
+
+
 class HerdrApi:
     def __init__(self, transport: Transport | None = None):
         self.transport = transport or Transport()
@@ -53,6 +82,24 @@ class HerdrApi:
         if not pane:
             raise HerdrError(f"tab.create gave no pane: {tab}")
         return pane
+
+    def create_workspace(self, cwd: str, label: str) -> str:
+        """A new unfocused workspace in cwd; its id."""
+        return self.transport.call("workspace.create", {"cwd": cwd, "label": label, "focus": False})["workspace"]["workspace_id"]
+
+    def worktrees(self, cwd: str | None = None, workspace: str | None = None) -> Worktrees:
+        """A repo's checkouts, found from any folder in it or a workspace open on it (Herdr takes one or the other)."""
+        return Worktrees.of(self.transport.call("worktree.list", {"workspace_id": workspace} if workspace else {"cwd": cwd}))
+
+    def create_worktree(self, workspace: str, branch: str, path: str, label: str) -> str:
+        """A linked worktree of the repo open in workspace, on a new branch, opened in a workspace of its own; that workspace's id."""
+        made = self.transport.call("worktree.create", {"workspace_id": workspace, "branch": branch, "path": path, "label": label, "focus": False})
+        return made["workspace"]["workspace_id"]
+
+    def open_worktree(self, workspace: str, path: str, label: str) -> str:
+        """An existing worktree of the repo open in workspace, opened in a workspace of its own; that workspace's id."""
+        opened = self.transport.call("worktree.open", {"workspace_id": workspace, "path": path, "label": label, "focus": False})
+        return opened["workspace"]["workspace_id"]
 
     def send_input(self, pane: str, text: str = "", keys: tuple[str, ...] = ()) -> None:
         self.transport.call("pane.send_input", {"pane_id": pane, "text": text, "keys": list(keys)})

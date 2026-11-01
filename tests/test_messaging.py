@@ -46,7 +46,7 @@ def test_status_is_shown_and_logged(system):
 
 
 def test_start_and_stop_are_logged_with_what_they_did(system, tmp_path):
-    add(system, "a", cwd=str(tmp_path))
+    add(system, "a", cwd=str(tmp_path), repo="acme/api")
     out = system.messaging.send("a", "start", {"type": "free", "key": "fix-login", "task": "x"})
     assert out["key"] == "fix-login" and system.bus.snapshot().messages[-1].started == out["started"]
     system.messaging.send(SEAN, "stop", {"to": out["started"]})

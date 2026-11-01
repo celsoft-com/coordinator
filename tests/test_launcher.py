@@ -17,7 +17,8 @@ def test_an_agent_starts_in_its_starters_repo_under_its_starter(system, tmp_path
     sid = system.launcher.start("free", "look", "look around", parent="a")
     rec = system.bus.session(sid)
     assert uuid.UUID(sid) and rec.key == "look"
-    assert (rec.parent, rec.task, rec.cwd, rec.repo, rec.kind) == ("a", "look around", str(tmp_path), "acme/api", SessionKind.AGENT)
+    worktree = str(tmp_path / "Development" / "worktrees" / "look" / "acme" / "api")
+    assert (rec.parent, rec.task, rec.cwd, rec.repo, rec.kind) == ("a", "look around", worktree, "acme/api", SessionKind.AGENT)
     with pytest.raises(Refused, match="unknown Agent Type"):
         system.launcher.start("boss", "x", "x", parent="a")
 
@@ -25,7 +26,7 @@ def test_an_agent_starts_in_its_starters_repo_under_its_starter(system, tmp_path
 def test_only_real_clones_are_repos_and_sean_must_name_one(system, tmp_path, monkeypatch):
     assert system.catalogs.repo_list() == ["acme/api"]
     name = system.launcher.start("free", "k", "x", parent=SEAN, repo="acme/api")
-    assert system.bus.session(name).cwd == str(tmp_path / "Development" / "repos" / "acme" / "api")
+    assert system.bus.session(name).cwd == str(tmp_path / "Development" / "worktrees" / "k" / "acme" / "api")
     for bad in ("acme/notes", "acme/wt", "../etc"):
         with pytest.raises(Refused, match="no repo"):
             system.launcher.start("free", "k", "x", parent=SEAN, repo=bad)
@@ -43,17 +44,17 @@ def test_repos_are_listed_in_case_insensitive_order(system, tmp_path):
     assert system.catalogs.repo_list() == ["acme/api", "alpha/a", "Zeta/b"]
 
 
-def test_a_launch_opens_a_tab_in_the_starters_workspace(system, herdr, tmp_path):
+def test_a_launch_runs_in_a_worktree_of_its_repo_named_by_its_key(system, herdr, tmp_path):
     system.launcher.launches = True
-    add(system, "a", cwd=str(tmp_path), workspace="w7")
-    name = system.launcher.start("free", "k", "x", parent="a")
-    workspace, cwd, label, launched = herdr.launched[0]
-    assert (workspace, cwd, label, launched) == ("w7", str(tmp_path), "k", argv(system, name))
+    name = system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
+    dev = tmp_path / "Development"
+    assert herdr.launched == [(str(dev / "repos" / "acme" / "api"), "acme/api", "web/login", str(dev / "worktrees" / "web" / "login" / "acme" / "api"),
+                               argv(system, name))]
     assert system.bus.session(name).pane == "w1:p11"
 
 
 def test_a_new_agent_gets_the_catalog_in_its_prompt(system, tmp_path):
-    add(system, "a", cwd=str(tmp_path))
+    add(system, "a", cwd=str(tmp_path), repo="acme/api")
     name = system.launcher.start("free", "k", "x", parent="a")
     prompt = (system.launcher.state / "agents" / name / "prompt.md").read_text()
     assert "The bus catalog." in prompt and "- free:" in prompt and "Repos an agent can start in: acme/api." in prompt
@@ -61,7 +62,7 @@ def test_a_new_agent_gets_the_catalog_in_its_prompt(system, tmp_path):
 
 
 def test_seans_agents_and_wired_sessions_get_remote_control_by_his_setting(system, tmp_path):
-    add(system, "a", cwd=str(tmp_path))
+    add(system, "a", cwd=str(tmp_path), repo="acme/api")
     mine = system.launcher.start("free", "mine", "x", parent=SEAN, repo="acme/api")
     theirs = system.launcher.start("free", "theirs", "x", parent="a")
     assert argv(system, mine)[argv(system, mine).index("--remote-control") + 1] == "mine"
@@ -103,7 +104,7 @@ def test_a_key_must_be_a_git_branch_name(system, key):
         system.launcher.start("free", key, "x", parent=SEAN, repo="acme/api")
 
 
-def test_the_tab_and_claudes_name_are_the_key_and_the_session_id_is_the_uuid(system, herdr, tmp_path):
+def test_claudes_name_is_the_key_and_its_session_id_is_the_uuid(system, herdr, tmp_path):
     system.launcher.launches = True
     sid = system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
     assert herdr.launched[0][2] == "web/login"

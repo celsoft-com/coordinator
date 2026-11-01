@@ -9,7 +9,7 @@ from pathlib import Path
 
 from coordinator import paths
 from coordinator.bus import Bus
-from coordinator.herdr import Herdr, HerdrApi, Transport, here
+from coordinator.herdr import Herdr, HerdrApi, Transport
 from coordinator.system import System
 from coordinator.web.auth import Auth
 from coordinator.web.handlers import BusApi, WebPage
@@ -74,7 +74,7 @@ class Server:
         self.web_http = Quiet(("127.0.0.1", config.web_port), web_page)
         herdr = Herdr(HerdrApi(Transport(config.herdr_socket)))
         self.system = System(Bus(config.state / "bus.json"), config.state, f"http://127.0.0.1:{self.ports[0]}", herdr,
-                             config.types_folder, workspace=here()[1], launches=config.launches)
+                             config.types_folder, launches=config.launches)
         bus_api.system = web_page.system = self.system
 
     @property

@@ -20,13 +20,13 @@ __all__ = ["Refused", "System"]
 
 class System:
     def __init__(self, bus: Bus, state: Path, bus_url: str, herdr: Herdr | None = None, types_folder: Path | None = None,
-                 workspace: str | None = None, launches: bool = True):
+                 launches: bool = True):
         self.bus = bus
         self.herdr = herdr or Herdr()
         self.types = agent_types.load(types_folder) if types_folder else agent_types.load()
         self.config = Config(bus)
         self.catalogs = Catalogs(bus, self.types, Repos(), self.config)
-        self.launcher = Launcher(bus, self.herdr, self.config, self.catalogs, self.types, state, bus_url, workspace, launches)
+        self.launcher = Launcher(bus, self.herdr, self.config, self.catalogs, self.types, state, bus_url, launches)
         self.waker = Waker(bus, self.herdr, self.config)
         self.messaging = Messaging(bus, self.launcher, self.catalogs, self.waker)
         self.tracker = Tracker(bus, self.herdr)
