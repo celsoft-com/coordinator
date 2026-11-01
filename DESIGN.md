@@ -62,7 +62,7 @@ flowchart TB
   waker -- mirror of pane states --> bus
   reaper -- exit idle Session, Lifecycle reaped --> herdr
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
-  bus -- agent.start, refused at Soft Limit or server down *gap 1* --> herdr
+  bus -- agent.start, refused at Soft Limit or server down --> herdr
   ow -- restart server on server=down *gap 2* --> srvpane
   srvpane --- server
 ```
@@ -88,7 +88,7 @@ flowchart LR
 | Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show` |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
-| System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start *(gap 1)* |
+| System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle *(gap 3)*, Reaper *(gap 4)* |
 
 ## Server jobs (Maintenance Effort server-jobs)
@@ -116,9 +116,9 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 
 ## Gaps and safe order
 
-1. **Agent starts do not need the server (must land first).** Today `herdr.start_agent` runs in whatever process calls it, and a stale Throttle level refuses nothing, so with the server down agents still start unguarded. Every agent start must go through the web server and be refused when it is unreachable; only `coord start`, which brings the server up, and the Overwatcher's own restart are exempt. Until this lands, dropping the LaunchAgents would leave the Mac unguarded with spawns still possible.
+1. **Closed 2026-11-01: agent starts need the server.** Every start runs as the server op `agent.start` and is refused when the server is down; only the Throttle's forced restart of the Overwatcher starts outside it.
 2. **The web server in its own pane, and the Overwatcher's restart of it.** Watcher line, Stop hook command, and the pane on the bus. Lands before any job depends on the server staying up.
-3. **The Throttle as a server job.** Keep the Throttle's pid lock while both run, so the server's Throttle waits while the LaunchAgent holds it and takes over when the LaunchAgent is gone; there is never a moment with no Throttle and never two.
+3. **The Throttle as a server job.** Keep the Throttle's pid lock while both run, so the server's Throttle waits while the LaunchAgent holds it and takes over when the LaunchAgent is gone; there is never a moment with no Throttle and never two. Once the Throttle is a server thread, a stale level must refuse starts instead of allowing them: a stale level then means the Throttle thread died inside a live server, and starts would be unguarded.
 4. **The Reaper as a server job, on the bus,** with reaping as a Lifecycle move and the one way to end a Session. Same overlap rule: the server's Reaper does not act while the LaunchAgent's runs.
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
 6. **The Architect is unreachable on the bus.** The Maintainer and Planners must reach the Architect directly (Plans to judge, design questions), and it them; today they go through the Overwatcher. Worse for Planners: the bus cuts a Planner off from every agent until Sean approves or rejects its Plan (`routing.silent`), yet the Architect must judge the Plan before then. Target: from its start, the bus links every Planner to the Architect, so judging happens before approval, and nothing relays by hand. Independent of 1 to 5.
