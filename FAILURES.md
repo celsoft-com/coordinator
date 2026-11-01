@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a missed wake-up was raised for a worker retired a second after Landing
+
+- **What broke:** Failure f6: Landing published a files change to bus-repair-p3 at 03:41:25, retired it at 03:41:26, and at 03:42:11 the waker raised missed wake-up w123 for it to the Maintainer; the landed branch maint/bus-repair-p3 was also left behind.
+- **Impact:** the Maintainer got a false Failure and spent a repair on it; a stale branch stayed in the main checkout.
+- **Root cause:** `wake.plan` collected missed wake-ups before checking the Lifecycle, so an agent that left it still raised them; land published to the very worker it then retired; and retire read the branch from the Roster's `mode`, which re-attaching had changed to `attached`.
+- **Fix:** the Maintainer closes f6 and deletes maint/bus-repair-p3 after this lands (rollouts/bus-repair-wake.md).
+- **Lasting change:** `8de7558` (fix: a wake-up pending when its agent leaves its Lifecycle is never raised as missed): the waker skips agents it no longer wakes, leaving the Lifecycle drops the pending wake-up and, on retire, unread routed changes, land retires before it publishes, and retire takes the branch from the bus record, with tests in tests/test_wake.py, tests/test_repair.py, and tests/test_land.py.
+
 ## 2026-11-01: a lead could not message a worker it had released
 
 - **What broke:** after the Maintainer released bus-repair-p3 from the Roster, it could not send it a review: released agents dropped out of `talks_to`, so the bus refused the send, and the waker never woke a released agent.
