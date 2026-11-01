@@ -179,6 +179,32 @@ def test_watcher_loops_ride_out_an_unreachable_bus(env, monkeypatch, capsys):
         assert capsys.readouterr().out.count("error=") == 2
 
 
+
+def test_watcher_reads_before_their_loop_ride_out_a_restart(env, monkeypatch, capsys):
+    # 07:38: the Overwatcher's Watcher crashed at start with bus.Unanswered from its read before the loop, during a web restart.
+    from coordinator import bus, watch
+    failures = []
+
+    def resume(effort):
+        if failures:
+            raise failures.pop(0)
+        return {}, set()
+
+    def halt(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(watch.time, "sleep", lambda s: None)
+    monkeypatch.setattr(watch, "resume", resume)
+    monkeypatch.setattr(watch, "roster_step", halt)
+    monkeypatch.setattr(watch, "overwatch_step", halt)
+    monkeypatch.setattr(Effort, "overwatch", classmethod(lambda cls: Effort("conv")))
+    for loop in (lambda: watch.run(Effort("conv"), 1), lambda: watch.run_overwatch(1)):
+        failures[:] = [bus.Busy("the bus is busy"), bus.Unanswered("read: ConnectionResetError")]
+        with pytest.raises(KeyboardInterrupt):
+            loop()
+        assert capsys.readouterr().out.count("error=") == 2
+
+
 def ask():
     return {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": PAYLOAD["tool_input"]}
 

@@ -135,9 +135,19 @@ def resume(effort: Effort) -> tuple[dict[str, str], set[str]]:
     return before, {n for n, s in before.items() if s == "blocked"}
 
 
+def ride_out(read, interval: float):
+    """A Watcher's reads before its loop, ridden out like the loop: a bus restart at its start prints the error and tries again."""
+    while True:
+        try:
+            return read()
+        except PASSING as e:
+            print(fmt(error=str(e)), flush=True)
+            time.sleep(interval * 5)
+
+
 def run(effort: Effort, interval: float) -> None:
     # Start from what the last watcher emitted, so a restart prints only real changes plus anything still blocked.
-    before, carried = resume(effort)
+    before, carried = ride_out(lambda: resume(effort), interval)
     while True:
         try:
             heartbeat.beat(f"watch-{effort.slug}")
@@ -263,9 +273,11 @@ def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str,
 
 
 def run_overwatch(interval: float) -> None:
-    own = Effort.overwatch()
-    before = seen(own, "coordinators")
-    roster_before, roster_carried = resume(own)
+    def start():
+        own = Effort.overwatch()
+        return own, seen(own, "coordinators"), *resume(own)
+
+    own, before, roster_before, roster_carried = ride_out(start, interval)
     while True:
         try:
             heartbeat.beat("overwatch")
