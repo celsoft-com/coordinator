@@ -35,7 +35,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test`: 731 passed, on a private bus; no test reaches the live server's port or the live `tmp/` (conftest).
+- `mise run test`: 739 passed, on a private bus; no test reaches the live server's port or the live `tmp/` (conftest).
 - **tests/test_land.py**, with a real main checkout, origin, and worktree in the test's temp dir and faked mise and Herdr:
   - `test_land_takes_only_the_approved_head_and_names_commits_added_after_it`: a commit after the approved head is refused naming it; a head not on the branch and a head that is no commit are refused; no test run, main unmoved; landing the new head lands it.
   - `test_land_needs_a_head_unless_it_finishes_a_crashed_landing`: `cmd_land` with neither is refused.
@@ -46,6 +46,6 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## Rollback
 
-1. **Code and docs (Maintainer, through a worker's revert branch the Overwatcher lands).** `git -C $MAIN log --format=%H --grep 'Plan bus-repair, piece land-named' main` names this piece's commits on main, newest first (`1e79bc9`, `81d42f6`, and the docs commit before any rebase at Landing); `git revert --no-edit` each in that order on the revert branch, then `mise run test`. That revert's own land runs this piece's code, so the Overwatcher passes `head`.
+1. **Code and docs (Maintainer, through a worker's revert branch the Overwatcher lands).** `git -C $MAIN log --format=%H --grep 'Plan bus-repair, piece land-named' main` names this piece's commits on main, newest first (`b2d99df`, `85f6e35`, and the docs commit before any rebase at Landing); `git revert --no-edit` each in that order on the revert branch, then `mise run test`. That revert's own land runs this piece's code, so the Overwatcher passes `head`.
 2. **Server (Maintainer).** `mise -C $MAIN run coord -- web restart`, which takes back the old tool schemas by notice.
 3. **State (nobody).** Nothing to undo.

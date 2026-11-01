@@ -21,7 +21,7 @@ Entry shape:
 - **What broke:** at 07:55 `mcp__bus__worker_diff` returned a whole branch's diff, 86 KB in one line; the Overwatcher's Guard blocks slicing a tool result, so it could not read the branch head or commit list it was checking.
 - **Impact:** the Overwatcher could not review a worker before landing it with the tool built for that.
 - **Root cause:** a missing tool mode: worker_diff always carried the full diff (capped at 200 KB), with no summary and no way to ask for one file.
-- **Fix:** worker_diff returns the summary by default (head, commits, stat, changed files, uncommitted files), and `file` (`coord repair worker_diff --file`) adds that one file's diff, refusing a file the branch does not change and naming those it does. Commit `1e79bc9`.
+- **Fix:** worker_diff returns the summary by default (head, commits, stat, changed files, uncommitted files), and `file` (`coord repair worker_diff --file`) adds that one file's diff, refusing a file the branch does not change and naming those it does. Commit `b2d99df`.
 - **Lasting change:** the overwatch skill's Review step names the summary and `file`; CLAUDE.md (Repair tools); tests `test_worker_diff_shows_the_overwatcher_what_would_land`, `test_coord_repair_worker_diff_takes_the_same_file_option` (tests/test_repair.py).
 
 ## 2026-11-01: a Maintainer command hung on backticks inside double-quoted text
@@ -37,7 +37,7 @@ Entry shape:
 - **What broke:** at 07:50 the Maintainer, checking its own short `coord web follow` run, ran `pkill -f "coord web follow"`, which also killed the Overwatcher's `web follow` under Monitor.
 - **Impact:** the Overwatcher had no `web=down` or `web=up` lines until it started its Watcher again.
 - **Root cause:** `web follow` had no way to end by itself, so a check of it had to kill it, and a pattern matches every agent's copy of the same Watcher.
-- **Fix:** `coord web follow --seconds N` stops by itself after N seconds. Commit `81d42f6`.
+- **Fix:** `coord web follow --seconds N` stops by itself after N seconds. Commit `85f6e35`.
 - **Lasting change:** roles/maintainer.md rule 30: never `pkill`, `killall`, or any pattern kill of `coord` processes; check a Watcher with a bounded run and stop only a process by the pid you started; CLAUDE.md (Web Page); test `test_web_follow_with_seconds_stops_by_itself` (tests/test_web.py).
 
 ## 2026-11-01: a land carried five commits more than the ready-to-land named
@@ -45,7 +45,7 @@ Entry shape:
 - **What broke:** r1, the land of bus-repair-restart-gap at 07:50, carried 7 commits while the Maintainer's ready-to-land named 2 (`f0bc1fd`, `6be40e2`): after reporting, the worker had merged its parked k7 work and a new Watcher commit (`12efe7a`, `e3cef01`) onto the branch.
 - **Impact:** two commits landed on main unreviewed; the Maintainer reviewed them after the fact and they were sound.
 - **Root cause:** land took whatever the branch head was at the time, and nothing tied it to the head the Maintainer approved.
-- **Fix:** land takes the approved head (`--head`, MCP `head`; required unless `--since`) and refuses a branch whose head differs, naming the extra commits, or a head not on the branch; it fast-forwards main to the commit the tests ran on and refuses a branch that moved while they ran. Commit `1e79bc9`.
+- **Fix:** land takes the approved head (`--head`, MCP `head`; required unless `--since`) and refuses a branch whose head differs, naming the extra commits, or a head not on the branch; it fast-forwards main to the commit the tests ran on and refuses a branch that moved while they ran. Commit `b2d99df`.
 - **Lasting change:** roles/maintainer.md rule 14 (a ready-to-land names the head), roles/maintenance.md and roles/harness.md rule on reports (the head, and never a commit after ready without a new report), the overwatch skill's Land step (pass it); CLAUDE.md (Maintainer, Landing); tests `test_land_takes_only_the_approved_head_and_names_commits_added_after_it`, `test_land_needs_a_head_unless_it_finishes_a_crashed_landing`, `test_land_refuses_a_branch_that_moves_while_its_tests_run` (tests/test_land.py).
 
 ## 2026-11-01: a long land said nothing between its start and its result
