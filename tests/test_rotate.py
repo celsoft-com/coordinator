@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from coordinator import agents, cli, herdr, messages, recall
+from coordinator import agents, bus, cli, herdr, messages, recall
 from coordinator.effort import Effort
 
 from test_core import dirs  # noqa: F401
@@ -53,6 +53,8 @@ def pane(dirs, tmp_path, monkeypatch):  # noqa: F811
     state = {"status": "done", "session": "old", "live": True, "calls": [], "prompts": []}
     note = "Task: draft previews\nState: tests pass\nBranch: main\nPR: none\nNext step: open PR\nDecisions made: previews live under /draft (AGENTS.md)\nUnsaved work: none"
     monkeypatch.setattr(agents.time, "sleep", lambda s: None)
+    # The server's Throttle job keeps the level fresh; without one no start, and so no Rotation, is allowed.
+    bus.write(["throttle", "level"], {"level": "ok", "why": [], "at": datetime.now(timezone.utc).isoformat()})
 
     def call(*args):
         state["calls"].append(args)
@@ -131,6 +133,19 @@ def test_rotate_whose_old_session_will_not_end_stops_and_keeps_it(pane, monkeypa
         cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
     assert state["live"] and state["session"] == "old" and "started" not in state
     assert effort.journal(1)[0]["event"] == "rotate-refused" and Path(effort.journal(1)[0]["handoff"]).exists()
+
+
+def test_rotate_whose_new_session_could_not_start_ends_nothing(pane, monkeypatch):
+    state, repo, effort = pane
+    bus.write(["throttle", "level"], {"level": "soft", "why": ["swap 80%"], "at": datetime.now(timezone.utc).isoformat()})
+    with pytest.raises(SystemExit, match=r"not rotating conv-pages: its new Session could not start \(the soft memory limit .*\); the old one keeps running"):
+        cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
+    assert state["live"] and state["prompts"] == [] and not any(c[:2] == ("agent", "prompt") for c in state["calls"])
+    # As a client process sees it with no server up: the server op cannot run.
+    monkeypatch.setitem(bus.SERVER_OPS, "agent.may_start", (lambda: (_ for _ in ()).throw(bus.ServerDown("down")), 60))
+    with pytest.raises(SystemExit, match=r"could not start \(the web server is down"):
+        cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
+    assert state["live"] and state["prompts"] == []
 
 
 def test_rotate_refuses_busy_agent_or_undescribed_unsaved_work(pane):

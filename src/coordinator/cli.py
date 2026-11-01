@@ -476,6 +476,8 @@ def cmd_rotate(args):
     dirty = agents.unsaved(cwd)
     if dirty and not args.force:
         raise SystemExit(f"{args.agent} has unsaved work ({', '.join(dirty)}); have it commit, or pass --force once its Handoff Note lists every file")
+    if why := herdr.start_refusal():
+        raise SystemExit(f"not rotating {args.agent}: its new Session could not start ({why}); the old one keeps running")
     note = agents.handoff(pane)
     if missing := [f for f in dirty if f not in note]:
         raise SystemExit(f"the Handoff Note does not mention unsaved {', '.join(missing)}; not rotating")

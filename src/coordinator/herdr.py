@@ -114,6 +114,7 @@ class StartRefused(HerdrError):
 
 
 START_SECONDS = 60
+SERVER_DOWN = "the web server is down, so no agent may start; the Overwatcher brings it back with `coord start`, then try again"
 
 
 def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force: bool = False) -> dict:
@@ -126,7 +127,7 @@ def start_agent(name: str, pane_id: str, kind: str, agent_args: list[str], force
     try:
         outcome = bus.call("agent.start", agent=name, pane=pane_id, kind=kind, args=agent_args)
     except bus.ServerDown:
-        raise StartRefused("the web server is down, so no agent may start; the Overwatcher brings it back with `coord start`, then try again")
+        raise StartRefused(SERVER_DOWN)
     if "refused" in outcome:
         raise StartRefused(outcome["refused"])
     if "error" in outcome:
@@ -141,12 +142,27 @@ def _start(name: str, pane_id: str, kind: str, agent_args: list[str]) -> dict:
     return call(*args)
 
 
+def start_refusal() -> str | None:
+    """Why a start_agent now would be refused, or None: asked ahead of something that must not happen unless the start will
+    (Rotation ending the old Session), by the same rule agent.start applies."""
+    try:
+        return bus.call("agent.may_start").get("refused")
+    except bus.ServerDown:
+        return SERVER_DOWN
+
+
+@bus.server_op("agent.may_start", timeout=START_SECONDS + 30)
+def _serve_may_start() -> dict:
+    from coordinator import limits
+
+    why = limits.refusal()
+    return {"refused": why} if why else {}
+
+
 @bus.server_op("agent.start", timeout=START_SECONDS + 30)
 def _serve_start(agent: str, pane: str, kind: str, args: list[str]) -> dict:
     # Runs in the web server: every agent start but the Overwatcher's forced restart comes through here.
-    from coordinator import limits
-
-    if why := limits.refusal():
+    if why := _serve_may_start().get("refused"):
         return {"refused": why}
     try:
         return {"started": _start(agent, pane, kind, args)}
