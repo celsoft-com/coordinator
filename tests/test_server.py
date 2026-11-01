@@ -54,6 +54,17 @@ def serving(holding, monkeypatch):
     srv.server_close()
 
 
+def read_request(conn):
+    """The whole request, headers and body: urllib sends them apart, so one recv may hold only the headers."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        data += conn.recv(65536)
+    head, body = data.split(b"\r\n\r\n", 1)
+    length = int(next((line.split(b":")[1] for line in head.split(b"\r\n") if line.lower().startswith(b"content-length")), b"0"))
+    while len(body) < length:
+        body += conn.recv(65536)
+
+
 def resetting_listener():
     """A port that accepts and resets every connection once it has read the request, like the listener macOS shut (FAILURES.md)."""
     listener = socket.socket()
@@ -66,7 +77,7 @@ def resetting_listener():
                 conn, _ = listener.accept()
             except OSError:
                 return
-            conn.recv(65536)
+            read_request(conn)
             conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             conn.close()
 
@@ -228,7 +239,7 @@ class Canned:
                 conn, _ = self.listener.accept()
             except OSError:
                 return
-            conn.recv(65536)
+            read_request(conn)
             if self.how == "reset":
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
             elif self.how == "half":
