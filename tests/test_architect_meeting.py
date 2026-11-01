@@ -10,6 +10,9 @@ from test_harness import page  # noqa: F401
 from test_routing import team
 from test_web import pair, request, site  # noqa: F401
 
+# Taken before any fixture replaces it.
+REAL_START = architect.start
+
 
 def in_review(started):  # noqa: F811
     team()
@@ -80,6 +83,33 @@ def test_only_the_web_page_starts_a_meeting_and_never_while_paused():
         bus.call("architect.meeting")
 
 
+def test_the_overwatcher_opens_a_meeting_for_sean_with_the_buttons_code(page, started, tmp_path, monkeypatch, capsys):  # noqa: F811
+    import argparse
+    import json
+    from coordinator import busserver, cli, identity
+    repo(tmp_path)
+    team()
+    overwatch = {"id": "overwatch", "role": "overwatch"}
+    with pytest.raises(bus.Refused, match="only Sean's Start meeting button or the Overwatcher"):
+        architect.meet_tool({"id": "maintainer", "role": "maintainer"})
+    auth = (identity.launch("overwatch", "overwatch", "", None)["token"], None)
+    assert bus.call("architect.meeting", auth=auth)["meeting"] == "start" and bus.call("architect.met", auth=auth)
+    # The tool runs meet in the web server, so its background start outlives the call.
+    ran, meet = [], architect.meet
+    monkeypatch.setattr(architect, "meet", lambda interrupt=False, root=None, wait=False: ran.append((interrupt, wait)) or {"meeting": "starting"})
+    assert architect.meet_tool(overwatch, interrupt=True) == {"meeting": "starting"} and ran == [(True, False)]
+    assert "architect_meet" in busserver.LOCAL
+    # The command waits for the start, since its process exits right after.
+    cli.cmd_architect_meet(argparse.Namespace(interrupt=False))
+    assert ran[-1] == (False, True) and json.loads(capsys.readouterr().out) == {"meeting": "starting"}
+    monkeypatch.setattr(architect, "meet", meet)
+    monkeypatch.setattr(architect, "start", lambda task, remote_control=True: started.append(task) or {"architect": "started", "pane": "w1:p9"})
+    assert architect.meet(root=tmp_path, wait=True) == {"meeting": "starting"} and started[-1].startswith("Meeting with Sean")
+    # No start is ever a meeting by accident: a Task is required.
+    with pytest.raises(ValueError, match="starts with its Task"):
+        REAL_START("  ")
+
+
 def repo(tmp_path):
     git(tmp_path, "init", "-q", "-b", "main")
     (tmp_path / "DESIGN.md").write_text("# Design\n")
@@ -110,7 +140,7 @@ def test_a_failed_meeting_start_is_logged_and_frees_the_queue(dirs, tmp_path, mo
     repo(tmp_path)
     team()
     monkeypatch.setattr(architect, "background", lambda fn, *args: fn(*args))
-    monkeypatch.setattr(architect, "start", lambda task="": (_ for _ in ()).throw(bus.Refused("the Soft Limit holds new starts")))
+    monkeypatch.setattr(architect, "start", lambda task, remote_control=True: (_ for _ in ()).throw(bus.Refused("the Soft Limit holds new starts")))
     assert architect.meet(root=tmp_path) == {"meeting": "starting"}
     assert bus.call("architect.queue")["mode"] == "off"
     [failed] = [e for e in Effort.architect().journal(10) if e["event"] == "meeting-failed"]

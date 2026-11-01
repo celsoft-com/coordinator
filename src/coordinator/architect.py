@@ -29,17 +29,20 @@ class SaveError(RuntimeError):
     pass
 
 
-def start(task: str | None = None, remote_control: bool = True) -> dict:
+def start(task: str, remote_control: bool = True) -> dict:
     """The one way an Architect starts: a fresh Session in the main checkout, briefed with its brief and Task as one message.
 
-    With no other Task it is a meeting with Sean (MEETING). remote_control False starts it with Remote Control off, as the
-    Architect Queue does for every queue run, so Sean is never opened to for queue work, and its Launch Check keeps it off.
+    The Task is required (ValueError without one), so no start is ever a meeting by accident: a meeting is MEETING, given only
+    by `convene`. remote_control False starts it with Remote Control off, as the Architect Queue does for every queue run, so
+    Sean is never opened to for queue work, and its Launch Check keeps it off.
 
     It is never resumed, so the Design Document is all it knows. One already running is reported, not started again; the
     bus's architect Slot refuses a second start any other way (bus.Refused). Every pane the last one had, by the Roster or
     its bus record, is closed first once no agent runs in it, so the Architect never leaves a trail of empty tabs, however
     soon after a stop it starts and whatever the stop left on the Roster.
     """
+    if not task.strip():
+        raise ValueError("an Architect starts with its Task: queue work through the Architect Queue, or open a meeting with architect.meet")
     from coordinator import cli, setup
     effort = Effort.architect()
     old = effort.roster.get(ARCHITECT_AGENT)
@@ -59,7 +62,7 @@ def start(task: str | None = None, remote_control: bool = True) -> dict:
     setup.settle_gone(ARCHITECT_AGENT)
     if (bus.call("agent.get", id=ARCHITECT_AGENT) or {}).get("lifecycle") == "reaped":
         setup.end(ARCHITECT_AGENT, "exited", "reaped; the Architect starts fresh")
-    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task or MEETING, remote_control=remote_control)
+    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task, remote_control=remote_control)
     return {"architect": "started", "pane": started["pane"], "session": started["session"], "remote_control": ARCHITECT_AGENT if remote_control else None}
 
 
@@ -147,8 +150,9 @@ MEETING = ("Meeting with Sean: he joins you by Remote Control as architect. Wait
            "bye, or done, end your Session with mcp__bus__architect_end.")
 
 
-def meet(interrupt: bool = False, root: Path = ROOT) -> dict:
-    """Sean's Start meeting button: a fresh Architect for a meeting with Sean, started in the background.
+def meet(interrupt: bool = False, root: Path = ROOT, wait: bool = False) -> dict:
+    """Sean's Start meeting button, and the Overwatcher's architect_meet when Sean asks it for one: a fresh Architect for a
+    meeting with Sean, started in the background (or before returning, with wait, for a command whose process then exits).
 
     Returns at once with `meeting`: `starting` once asked for, `on` while one runs, or `review` while a Plan review runs, which
     starts nothing unless asked again with interrupt: the review then goes back in the Architect Queue and its Session is ended
@@ -159,7 +163,10 @@ def meet(interrupt: bool = False, root: Path = ROOT) -> dict:
     got = bus.call("architect.meeting", interrupt=interrupt, panes=setup.running(ARCHITECT_AGENT))
     if got["meeting"] != "start":
         return got
-    background(convene, got.get("pane"), root)
+    if wait:
+        convene(got.get("pane"), root)
+    else:
+        background(convene, got.get("pane"), root)
     return {"meeting": "starting", **({"interrupted": got["interrupted"]} if got.get("interrupted") else {})}
 
 
@@ -281,12 +288,24 @@ def quiet_step(root: Path = ROOT) -> dict:
     return {"ended": ARCHITECT_AGENT, "minutes": minutes}
 
 
+def meet_tool(caller: dict | None, interrupt: bool = False) -> dict:
+    """The Overwatcher opens a meeting for Sean when he asks for one: the same code as his Start meeting button (meet), run in
+    the web server so its background start outlives the call."""
+    if caller and caller["role"] != "overwatch":
+        raise bus.Refused(f"{caller['id']} may not open a meeting with the Architect: only Sean's Start meeting button or the Overwatcher may")
+    return meet(interrupt)
+
+
 # MCP tools that run in the web server outside the bus lock, like repair.TOOLS: name -> (description, schema, function).
 TOOLS = {
     "architect_end": ("Architect: end your own Session once your work is saved (DESIGN.md committed with architect save, or nothing to save) and "
                       "Sean said ok, bye, or done. Refused while DESIGN.md has unsaved edits. Give why in a few words; it is kept on your "
                       "Lifecycle. End your turn right after; the Session exits once it is over.",
                       {"type": "object", "properties": {"why": {"type": "string"}}, "required": ["why"], "additionalProperties": False}, end),
+    "architect_meet": ("Overwatcher, only when Sean asks to talk to the Architect: open a meeting for him, exactly as his Start meeting "
+                       "button does. Returns meeting starting, on (one runs), or review (a Plan review runs; ask again with interrupt "
+                       "true to put it back in the queue and start the meeting). Queue work goes through architect_start instead.",
+                       {"type": "object", "properties": {"interrupt": {"type": "boolean"}}, "additionalProperties": False}, meet_tool),
     "architect_call_meeting": ("Architect, during a queued review only: turn this Session into a meeting with Sean about an architecture-level "
                                "issue the review cannot settle alone. Name the issue in a sentence. Same Session and Slot; Remote Control is "
                                "turned on, the issue is posted as a Decision on the Architect page, and you then send Sean a PushNotification. "

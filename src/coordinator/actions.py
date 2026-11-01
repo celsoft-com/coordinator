@@ -137,7 +137,7 @@ ACTIONS: dict[str, Action] = {
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
     "architect_start": Action(("architect", "start"), ("overwatch",), "Queue a Task for the Architect on the Architect Queue; a fresh Architect runs it without Remote Control. "
-                              "Refused with no Task: only Sean's Start meeting button opens a meeting.", (P("task", "what the Architect is to do", type="list"),)),
+                              "Refused with no Task: to open a meeting when Sean asks, use architect_meet.", (P("task", "what the Architect is to do", type="list"),)),
     "architect_stop": Action(("architect", "stop"), ("overwatch",), "Exit the Architect's Session cleanly; the next start is a fresh one."),
     "new": Action(("new",), ("overwatch",), "Create an Effort and launch its Coordinator.", (
         P("slug", required=True), P("archetype", flag="--archetype"), P("brief", "Sean's opening words", flag="--brief")), None),

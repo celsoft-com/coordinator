@@ -221,10 +221,10 @@ def _call_meeting(state, caller, issue, panes=None):
 
 @op("architect.meeting")
 def _meeting(state, caller, interrupt=False, panes=None):
-    """Sean asks for a meeting: `start` when the Slot is free (with the review `pane` to end first when one was interrupted),
+    """Sean asks for a meeting (his button, or the Overwatcher for him): `start` when the Slot is free (with the review `pane` to end first when one was interrupted),
     else `on` (a meeting runs), `starting` (one is on its way), or `review` (one runs; ask again with interrupt to put it back)."""
-    if caller:
-        raise Refused("only Sean's Web Page starts a meeting with the Architect")
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only Sean's Web Page or the Overwatcher (architect_meet) starts a meeting with the Architect")
     if why := paused(state):
         raise Refused(f"no meeting starts: {why}")
     now = mode(state, panes or [])
@@ -244,8 +244,8 @@ def _meeting(state, caller, interrupt=False, panes=None):
 @op("architect.met")
 def _met(state, caller):
     """The meeting Sean asked for has started, or failed to: the queue goes back to its work once the Slot is free."""
-    if caller:
-        raise Refused("only Sean's Web Page starts a meeting with the Architect")
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only Sean's Web Page or the Overwatcher (architect_meet) starts a meeting with the Architect")
     queued(state).pop("meeting", None)
     return {"meeting": "settled"}
 

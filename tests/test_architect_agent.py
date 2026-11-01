@@ -61,7 +61,7 @@ def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkey
     started = cli.start_in_pane
     # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
-    cli.out(architect.start())
+    cli.out(architect.start(architect.MEETING))
     member = Effort.architect().roster[ARCHITECT_AGENT]
     assert mac["started"] == [(ARCHITECT_AGENT, "architect")] and member["role"] == "architect" and member["mode"] == "main"
     assert member["brief"] == "roles/architect.md" and "You are the Architect" in mac["prompts"][0]
@@ -69,7 +69,7 @@ def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkey
     assert len(mac["prompts"]) == 1 and mac["prompts"][0].endswith(architect.MEETING)
     assert bus.call("agent.get", id=ARCHITECT_AGENT)["slot"] == "architect"
     capsys.readouterr()
-    cli.out(architect.start())
+    cli.out(architect.start(architect.MEETING))
     assert json.loads(capsys.readouterr().out)["architect"] == "running" and len(mac["started"]) == 1
     ended = []
     monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: ended.append(pane) or mac["live"].discard(pane) or "exited")
@@ -79,7 +79,7 @@ def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkey
     cli.cmd_architect_stop(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)["architect"] == "not running"
     # Started again: a fresh Session in a new tab, its old shell pane closed, briefed only from its brief, never resumed.
-    cli.out(architect.start())
+    cli.out(architect.start(architect.MEETING))
     result = json.loads(capsys.readouterr().out)
     assert result == {"architect": "started", "pane": "w1:p6", "session": "s-w1:p6", "remote_control": ARCHITECT_AGENT}
     assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
@@ -88,7 +88,7 @@ def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkey
 
 def test_architect_start_queues_a_task_and_never_opens_a_meeting(capsys):
     # Only Sean's Start meeting button (or architect_call_meeting) opens an Architect to him (DESIGN.md gap 14).
-    with pytest.raises(SystemExit, match="Start meeting button"):
+    with pytest.raises(SystemExit, match="architect_meet"):
         cli.cmd_architect_start(argparse.Namespace(task=[]))
     cli.cmd_architect_start(argparse.Namespace(task=["judge", "gap", "7"]))
     result = json.loads(capsys.readouterr().out)
@@ -107,14 +107,14 @@ def test_a_start_right_after_a_stop_closes_the_old_pane_so_one_pane_is_left(mac,
     started = cli.start_in_pane
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
     monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
-    cli.out(architect.start())
+    cli.out(architect.start(architect.MEETING))
     cli.cmd_architect_stop(argparse.Namespace())
-    cli.out(architect.start())
+    cli.out(architect.start(architect.MEETING))
     assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
     # Whatever the stop did to the Roster, the bus record still names the old pane, and it is closed too.
     cli.cmd_architect_stop(argparse.Namespace())
     Effort.architect().discharge(ARCHITECT_AGENT)
-    cli.out(architect.start())
+    cli.out(architect.start(architect.MEETING))
     assert ("pane", "close", "w1:p6") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p7"
     capsys.readouterr()
 
@@ -126,7 +126,7 @@ def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused
     started = cli.start_in_pane
     # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
-    architect.start()
+    architect.start(architect.MEETING)
     # tell found its pane at a shell: the Architect is never brought back for a message (cli.revive), since what is sent
     # to it waits in the Architect Queue; the queue's fresh start moves it on from reaped.
     mac["live"].discard("w1:p5")
@@ -138,7 +138,7 @@ def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused
     assert [h["state"] for h in record["history"]][-5:-2] == ["reaped", "exited", "setting-up"]
     # A crash nobody asked for is still raised as a Failure before the fresh start.
     mac["live"].discard("w1:p6")
-    assert architect.start()["pane"] == "w1:p7"
+    assert architect.start(architect.MEETING)["pane"] == "w1:p7"
     assert [f["kind"] for f in bus.call("failures") if f["agent"] == ARCHITECT_AGENT] == ["exited"]
     # Rotation would carry a Handoff Note, which is memory beyond the Design Document.
     with pytest.raises(SystemExit, match="never rotated"):
@@ -147,7 +147,7 @@ def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused
     # record and reports it running, and the bus refuses a second start any other way.
     bus.call("agent.state", id=ARCHITECT_AGENT, to="released")
     Effort.architect().discharge(ARCHITECT_AGENT)
-    assert architect.start() == {"architect": "running", "pane": "w1:p7", "remote_control": ARCHITECT_AGENT}
+    assert architect.start(architect.MEETING) == {"architect": "running", "pane": "w1:p7", "remote_control": ARCHITECT_AGENT}
     with pytest.raises(bus.Refused, match="architect still runs in its pane w1:p7"):
         bus.call("agent.request", id=ARCHITECT_AGENT, role="architect", effort=ARCHITECT_TOKEN, slot="architect", running=["w1:p7"])
     # Another Agent ID of the role cannot take the Slot either.
@@ -260,7 +260,7 @@ def test_the_architect_ends_itself_once_saved_after_its_turn_and_the_lifecycle_s
     me = {"id": ARCHITECT_AGENT, "role": "architect"}
     with pytest.raises(bus.Refused, match="the Architect is not running"):
         architect.end(me, "Sean said bye", tmp_path)
-    architect.start()
+    architect.start(architect.MEETING)
     bus.call("agent.state", id=ARCHITECT_AGENT, to="running")
     with pytest.raises(bus.Refused, match="only the Architect itself, the Overwatcher, or Sean"):
         architect.end({"id": "maintainer", "role": "maintainer"}, "done", tmp_path)

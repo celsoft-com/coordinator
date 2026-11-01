@@ -587,10 +587,15 @@ def cmd_architect_start(args):
     # only Sean's Start meeting button (or architect_call_meeting) opens an Architect to him (DESIGN.md gap 14).
     task = " ".join(args.task or []).strip()
     if not task:
-        raise SystemExit("architect start needs a Task, which it queues as Architect Queue work; a meeting with Sean opens only "
-                         "from his Start meeting button on the Architect page (or the Architect's architect_call_meeting)")
+        raise SystemExit("architect start needs a Task, which it queues as Architect Queue work; to open a meeting when Sean asks "
+                         "for one, use architect_meet (`coord architect meet`), the same as his Start meeting button")
     sent = bus.call("send", to=ARCHITECT_AGENT, text=task)
     out({"architect": "queued", "item": sent.get("review"), "sent": sent["id"]})
+
+
+def cmd_architect_meet(args):
+    # The same code as Sean's Start meeting button; the start runs before this process exits.
+    out(architect.meet(interrupt=args.interrupt, wait=True))
 
 
 def cmd_architect_stop(args):
@@ -1485,6 +1490,9 @@ def parser() -> argparse.ArgumentParser:
                                       "with no Task it refuses, since only Sean's Start meeting button opens a meeting")
     a.set_defaults(fn=cmd_architect_start)
     a.add_argument("task", nargs="*", help="what the Architect is to do")
+    a = asub.add_parser("meet", help="open a meeting with Sean when he asks for one, the same as his Start meeting button")
+    a.set_defaults(fn=cmd_architect_meet)
+    a.add_argument("--interrupt", action="store_true", help="put a running Plan review back in the queue and start the meeting")
     a = asub.add_parser("stop", help="exit the Architect's Session cleanly; the next `architect start` is a fresh one")
     a.set_defaults(fn=cmd_architect_stop)
     a = asub.add_parser("save", help="the Architect: commit DESIGN.md alone on main and push it, so a Landing never meets it unsaved")
