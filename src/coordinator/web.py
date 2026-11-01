@@ -1103,7 +1103,8 @@ def tail(path, offset: int) -> tuple[list[str], int]:
 def follow(interval: float = 1) -> None:
     path = WEB / "events.log"
     offset = path.stat().st_size if path.exists() else 0
-    down = False
+    # Named so, never `down`, which would hide web.down() and crash the loop on its first pass.
+    reported_down = False
     while True:
         try:
             heartbeat.beat("web-follow")
@@ -1116,10 +1117,10 @@ def follow(interval: float = 1) -> None:
             print(fmt(error=str(e)), flush=True)
             time.sleep(interval * 5)
             continue
-        if up == down:
-            down = not up
+        if up == reported_down:
+            reported_down = not up
             print(fmt(web="up") if up else fmt(web="down", hint=RESTART), flush=True)
-        time.sleep(interval * (5 if down else 1))
+        time.sleep(interval * (5 if reported_down else 1))
 
 
 def make_server(port: int, name: str | None) -> ThreadingHTTPServer:

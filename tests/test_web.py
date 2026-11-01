@@ -633,3 +633,28 @@ def test_web_stop_is_a_clean_exit_that_logs_no_error(capsys):
     before = sig.getsignal(sig.SIGTERM)
     web.serve_until_stopped(server)
     assert "web=stopped" in capsys.readouterr().out and sig.getsignal(sig.SIGTERM) is before
+
+
+def test_web_follow_runs_and_reports_only_a_real_outage(tmp_path, monkeypatch, capsys):
+    # 07:39: restart-quiet landed with a local `down` hiding web.down(), so every web follow crashed on its first pass.
+    monkeypatch.setattr(web, "WEB", tmp_path / "web")
+    restart = {"pid": os.getpid(), "started": time.time()}
+    # Up, then a planned restart (port closed, marked), then up again, then a real outage, then up.
+    marks = iter([(True, None), (False, restart), (True, None), (False, None), (False, None), (True, None)])
+    state = {}
+
+    def step(seconds):
+        try:
+            state["up"], mark = next(marks)
+        except StopIteration:
+            raise KeyboardInterrupt
+        bus.write(["server_restart"], mark)
+
+    state["up"] = True
+    monkeypatch.setattr(web, "running", lambda: {"port": web.PORT} if state["up"] else None)
+    monkeypatch.setattr(web.time, "sleep", step)
+    with pytest.raises(KeyboardInterrupt):
+        web.follow()
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "web=" in line] == [web.fmt(web="down", hint=web.RESTART), web.fmt(web="up")]
+    assert not any("error=" in line for line in lines)
