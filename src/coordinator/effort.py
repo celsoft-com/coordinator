@@ -208,6 +208,12 @@ class Effort:
     def log(self, event: str, **data) -> None:
         bus.append([*self.key, "journal"], {"at": now(), "event": event, **data})
 
+    def pause(self, on: bool = True) -> dict:
+        # The one way an Effort is paused or resumed, from `coord pause` or the Web Page: the bus op decides who may.
+        result = bus.call("pause", effort=self.token, on=on)
+        self.log("paused" if on else "resumed")
+        return result
+
     def journal(self, limit: int) -> list[dict]:
         return bus.tail([*self.key, "journal"], limit)
 

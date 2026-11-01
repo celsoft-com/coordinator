@@ -749,3 +749,44 @@ def test_a_real_outage_is_down_however_the_reads_land(monkeypatch):
     for mark in ("none", "ended"):
         for landing in readings([(False, mark)] * 4, 4):
             assert down_landing(monkeypatch, landing) is True
+
+
+def test_pause_and_unpause_an_effort_from_its_page_through_the_bus_op(site):
+    port, _ = site
+    Effort.create("conv", "default")
+    cookie = pair(port)
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
+    view = body[body.index('id="b-e-conv"'):]
+    assert 'action="/pause"' in view and 'name="effort" value="conv"' in view and ">Pause<" in view and "Paused by Sean" not in view
+    form = {"effort": "conv", "on": "1"}
+    assert request(port, "POST", "/pause", form, cookie=cookie)[0] == 403
+    assert request(port, "POST", "/pause", {**form, "csrf": csrf})[0] == 401
+    assert request(port, "POST", "/pause", {**form, "csrf": csrf}, cookie=cookie, origin="null")[0] == 403
+    assert request(port, "POST", "/pause", {"effort": "nope", "on": "1", "csrf": csrf}, cookie=cookie)[0] == 400
+    assert request(port, "POST", "/pause", {"effort": "", "on": "1", "csrf": csrf}, cookie=cookie)[0] == 400
+    assert bus.call("paused", effort="conv") is None
+    status, headers, _ = request(port, "POST", "/pause", {**form, "csrf": csrf}, cookie=cookie)
+    assert status == 303 and headers["Location"] == "/#b-e-conv"
+    assert bus.call("paused", effort="conv")["by"] == "sean"
+    view = request(port, "GET", "/", cookie=cookie)[2]
+    view = view[view.index('id="b-e-conv"'):]
+    assert "Paused by Sean" in view and ">Unpause<" in view and 'name="on" value="0"' in view
+    status, headers, _ = request(port, "POST", "/pause", {"effort": "conv", "on": "0", "csrf": csrf}, cookie=cookie)
+    assert status == 303 and bus.call("paused", effort="conv") is None
+    assert [j["event"] for j in Effort("conv").journal(10) if j["event"] in ("paused", "resumed")] == ["paused", "resumed"]
+
+
+def test_every_kind_of_page_pauses_by_its_bus_token_and_the_overwatchers_never(site):
+    port, _ = site
+    Effort.create("conv", "default")
+    Effort.maintenance("bus")
+    cookie = pair(port)
+    body = request(port, "GET", "/", cookie=cookie)[2]
+    csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]
+    for token, anchor in (("maintenance:bus", "m-bus"), ("harness:", "h-harness"), ("architect:", "a-architect")):
+        assert f'name="effort" value="{token}"' in body
+        status, headers, _ = request(port, "POST", "/pause", {"effort": token, "on": "1", "csrf": csrf}, cookie=cookie)
+        assert status == 303 and headers["Location"] == f"/#b-{anchor}" and bus.call("paused", effort=token)["by"] == "sean"
+    assert request(port, "POST", "/pause", {"effort": Effort.overwatch().token or "overwatch", "on": "1", "csrf": csrf}, cookie=cookie)[0] == 400
+    assert web.pause_page("") is None and web.pause_page("maintenance:none") is None

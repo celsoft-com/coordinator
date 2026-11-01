@@ -464,18 +464,18 @@ def cmd_hold(args):
 
 def cmd_pause(args):
     # Sean's pause is bus state: the whole system, or one Effort; nothing paused is woken or routed to (holds.py).
-    result = bus.call("pause", effort=args.slug, on=True)
     if args.slug:
-        Effort.current(args.slug).log("paused")
+        result = Effort.current(args.slug).pause()
         return out({**result, "note": f"its agents get no Wake-Ups or messages until `coord resume {args.slug}`"})
+    result = bus.call("pause", effort=None, on=True)
     out({**result, "note": "Watcher reminders, Wake-Ups, and routing are off for all but the Overwatcher until `coord resume`"})
 
 
 def cmd_resume(args):
-    result = bus.call("pause", effort=args.slug, on=False)
     if args.slug:
-        Effort.current(args.slug).log("resumed")
+        result = Effort.current(args.slug).pause(on=False)
         return out({**result, "note": "its waiting messages are delivered now"})
+    result = bus.call("pause", effort=None, on=False)
     out({**result, "note": "Watcher reminders are back on; start any stopped Watchers"})
 
 

@@ -231,7 +231,7 @@ def overview() -> list[dict]:
                          else page_lead(roster, live))
             lead = live.get(lead_pane)
             found.append({
-                "slug": slug, "kind": kind, "form": PAGES[kind].get("token", slug),
+                "slug": slug, "kind": kind, "form": PAGES[kind].get("token", slug), "token": effort.token,
                 "coordinator": (lead["agent_status"] if lead else NO_AGENT) if kind != "maintenance" or slug == current_work(maintainer) else None,
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
@@ -283,6 +283,7 @@ h1{font-size:20px;margin:8px 0 16px}h2{font-size:17px;margin:0 0 8px}
 .msg{padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;background:var(--bg)}.msg.sean{background:var(--sean)}
 form{margin:6px 0}button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--card);color:var(--accent);margin:4px 6px 4px 0}
 button.primary{background:var(--accent);color:#fff}
+.head form.pause{margin:0}.head form.pause button{margin:0;padding:6px 14px;min-height:36px}
 .status{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:0 0 12px}.status.done{border-color:#2e9d5b}.status.blocked{border-color:#d9822b}.status.abandoned{border-color:#888}
 .results{margin:6px 0;padding-left:20px}.results li{margin:4px 0;overflow-wrap:anywhere}a{color:var(--accent)}
 textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -594,6 +595,14 @@ def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_c
     )
 
 
+def _pause_button(e: dict, csrf: str) -> str:
+    # Sean's Pause and Unpause run the bus `pause` op through the web server, the same op as `coord pause <slug>`.
+    on, label = ("0", "Unpause") if e.get("paused") else ("1", "Pause")
+    return (f'<form method="post" action="/pause" class="pause"><input type="hidden" name="csrf" value="{csrf}">'
+            f'<input type="hidden" name="effort" value="{escape(e["token"])}"><input type="hidden" name="on" value="{on}">'
+            f'<button>{label}</button></form>') if e.get("token") else ""
+
+
 def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> str:
     launch_state = e.get("coordinator_launch") or {}
     facts = e.get("coordinator_facts") or {}
@@ -613,7 +622,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     acting = "".join(f'<div class="dim">Answered {escape(pid)}: {escape(text[:160])} · {lead_name(e)} acting</div>' for pid, text in decisions.answered(e["pending"]).items())
     log = "".join(f'<span class="t">{escape(t)}</span><span>{escape(text)}</span>' for t, text in e.get("activity") or [])
     return (
-        f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="dim">{lead_name(e)}</span>{chip(e["coordinator"], reported(e))}<div class="meta">{escape(meta)}</div>'
+        f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="dim">{lead_name(e)}</span>{chip(e["coordinator"], reported(e))}<div class="meta">{escape(meta)}</div>{_pause_button(e, csrf)}'
         + _standing(e) + "".join(f'<div class="meta">{escape(u)}</div>' for u in updates(e)) + "</div>"
         + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
         + (f'<div class="card"><h3 class="dim">Paused by Sean</h3>Since {escape(activity.stamp(e["paused"]))}: its agents get no Wake-Ups or messages until it is resumed.</div>' if e.get("paused") else "")
@@ -768,6 +777,15 @@ def page_effort(slug: str) -> Effort | None:
     if slug in (HARNESS_TOKEN, ARCHITECT_TOKEN):
         return Effort.current(slug)
     return Effort(slug) if slug in Effort.all() else None
+
+
+# An Effort's bus key names its kind of page: efforts, maintenance, harness, architect.
+PAGE_KINDS = {"efforts": "effort", "maintenance": "maintenance", "harness": "harness", "architect": "architect"}
+
+
+def pause_page(token: str) -> Effort | None:
+    # Which page a posted Pause or Unpause is for, by its bus token; the Overwatcher's own page is never paused from here.
+    return next((e for e in Effort.every() if e.key[0] in PAGE_KINDS and e.token == token), None) if token else None
 
 
 def answer(slug: str, pid: str, text: str) -> dict | str:
@@ -927,6 +945,16 @@ class Handler(serving.Handler):
                 return self._send(409, str(e))
             print(fmt(web="meeting", **{k: v for k, v in result.items() if isinstance(v, str)}), flush=True)
             return self._send(303, "", (("Location", f"/#b-{view_id({'kind': 'architect', 'slug': 'architect'})}"),))
+        if path == "/pause":
+            effort = pause_page(form.get("effort", ""))
+            if not effort:
+                return self._send(400, "unknown Effort")
+            try:
+                result = effort.pause(on=form.get("on") != "0")
+            except bus.Refused as e:
+                return self._send(409, str(e))
+            print(fmt(web="pause", effort=effort.token, paused=result["paused"]), flush=True)
+            return self._send(303, "", (("Location", f"/#b-{view_id({'kind': PAGE_KINDS[effort.key[0]], 'slug': effort.slug})}"),))
         if path != "/answer":
             return self._send(404, "not found")
         slug, pid, text = form.get("effort", ""), form.get("id", ""), form.get("text", "").strip()
