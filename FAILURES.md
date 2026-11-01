@@ -26,11 +26,11 @@ Entry shape:
 
 ## 2026-11-01: a test wrote job entries onto the live bus
 
-- **What broke:** the live bus got `jobs.fine` and `jobs.broken` at 04:29:16Z, shown in the Web Page's health box as server jobs.
-- **Impact:** two fake jobs on Sean's health box, one failing, until removed; no other state was touched.
-- **Root cause:** `test_one_job_failing_never_stops_another` started job threads that run forever; once the test ended its private bus was undone, so `bus.get()` fell back to the module defaults, read the live `server.json`, and the threads wrote to the live server; `bus.Local()` also bound the live state path at import.
+- **What broke:** the live bus got `jobs.fine` and `jobs.broken` at 04:29:16Z, written again at 04:36:34Z, shown in the Web Page's health box as server jobs.
+- **Impact:** two fake jobs on Sean's health box, one failing, until removed. A read-only audit of the live bus and tmp/ (agents, senders, Rosters, Failures, expected replies, Follow-Ups, heartbeats, slots, and a scan of every key and value for test names) found nothing else a test wrote.
+- **Root cause:** `test_one_job_failing_never_stops_another` started job threads that run forever; once the test ended its private bus was undone, so `bus.get()` fell back to the module defaults, read the live `server.json`, and the threads wrote to the live server; `bus.Local()` also bound the live state path at import. More broadly, conftest isolated only some of the paths under tmp/ (the bus, efforts, keep, hooks, outbox, plans, web, and the install record were left live), the same gap that let a test create `tmp/efforts/conv` on 2026-10-31.
 - **Fix:** the web server's restart on this change drops job entries not in the registry (`jobs.start` prunes; `coord jobs --prune` by hand), rollouts/server-jobs-level.md.
-- **Lasting change:** tests/conftest.py's session fixture `no_live_bus` points the bus's defaults (`DIR`, `STATE`, `SERVER`, `COORD_BUS_DIR`) at a private bus for the whole run and fails any client of the live port; `bus.Local` reads `STATE` at call time; `jobs.start` takes `rounds` and the test runs bounded; test `test_the_live_bus_is_out_of_every_tests_reach`.
+- **Lasting change:** tests/conftest.py, before coordinator is imported, points `COORD_BUS_DIR` at a sandbox and moves every module path under a live tmp/ into it for the life of the process, never undone, so even a thread left running after its test lands there, and a client of the live port fails; `bus.Local` reads `STATE` at call time and `system.overwatch_pane` reads `HOOKS` at call time; `jobs.start` takes `rounds` and the test runs bounded; test `test_no_path_and_no_bus_a_test_uses_is_live`.
 
 ## 2026-11-01: a missed wake-up was raised for a worker retired a second after Landing
 

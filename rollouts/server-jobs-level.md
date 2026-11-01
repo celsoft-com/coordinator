@@ -8,12 +8,23 @@ A bus-first repair found in server-jobs p3 bring-up: the LaunchAgent's Throttle 
 - **Why the bus had no level.** pid 81272 started before 18:10 (`8fad935`), whose `limits.track` wrote `tmp/throttle/level.json`, not the bus; nothing ever reloaded it. The current client path (`bus.get()` checks `server.json` on every op and goes `Remote`) was already right; a new test proves it with a real second process and a real bus server.
 - **Stale job entries go.** New bus op `job.prune` (`jobs.prune()`) drops every `jobs.<name>` not in `jobs.registry()`. The web server runs it as it starts its jobs; `coord jobs` lists the entries, `coord jobs --prune` prunes by hand.
 - **`bus.Local()`** reads `bus.STATE` when made, not at import. No live effect: `STATE` never changes outside tests.
-- **Tests cannot reach the live bus.** tests/conftest.py's session fixture points `bus.DIR`, `STATE`, `SERVER`, and `COORD_BUS_DIR` at a private bus for the whole run and fails any `Remote` to port 8788; `test_one_job_failing_never_stops_another` now runs bounded (`jobs.start(..., rounds=5)`) and joins its threads.
+- **Tests cannot reach the live bus or tmp/.** tests/conftest.py, before anything imports coordinator, sets `COORD_BUS_DIR` to a sandbox and moves every module-level path under the checkout's or the main checkout's `tmp/` into it (bus, efforts, maintenance, overwatch, harness, architect, keep, hooks, outbox, plans, throttle, web, install record), for the life of the process and never undone, so a thread a test left running still lands there; a `Remote` to port 8788 fails. `system.overwatch_pane` reads its hooks path at call time. `test_one_job_failing_never_stops_another` now runs bounded (`jobs.start(..., rounds=5)`) and joins its threads. No live effect.
 - **Docs.** CLAUDE.md (Install Manifest, Throttle, Bus test isolation), FAILURES.md (two entries).
+
+## Live bus and tmp/ audit
+
+Read-only, of `$MAIN/tmp/bus/state.json` and `$MAIN/tmp/` at 04:40Z:
+
+- **Found, to remove:** `jobs.fine` and `jobs.broken`, last written 04:36:34Z, so a run of main's tests still leaks them: every `mise run test` on code before this change (a Landing's test run included) writes them again. Removal therefore runs after this lands (step 4).
+- **Agents and messages:** all 22 agent IDs are real workers, Planners, or leads; every inbox sender is an agent, `sean`, or `bus` (the system's Failures); all 13 expected replies are between real agents.
+- **Efforts, Plans, Rosters:** 3 Efforts, 13 Maintenance Efforts, 7 Plans, all real; no test names (`demo`, `conv`, `x`, `sc-`, `dev-1`) on any Roster.
+- **Failures, heartbeats, slots, Follow-Ups, status:** f1 to f8 are real; the 6 heartbeats are real Watchers; slots hold `bus-repair-p4` and `architect-p2`; 12 Follow-Ups are real findings; `status` keys are Session ids.
+- **Scan:** every key and string value matched against test names (`demo`, `conv`, `dev-1`, `sc-`, `s-<id>`, `w1:p1`, `p-<name>`, `gated`, `fine`, `broken`): only the two job keys; every value hit is real text (Sean's "demo app", "gated at write level", "Saves are fine again").
+- **tmp/ files:** efforts, maintenance, plans, keep, hooks, web, install, and outbox hold only real entries; no `pytest-of` or `s-<id>` in hook.log, launch.log, events.log, or the install record. `tmp/efforts/conv` from 2026-10-31 was already removed by bus-repair-p4.
 
 ## Live state migration
 
-- **Bus.** `jobs.fine` and `jobs.broken` are removed by `job.prune` when the restarted web server starts its jobs. Idempotent: a second prune drops nothing.
+- **Bus.** `jobs.fine` and `jobs.broken`, the only test writes the audit found, are removed by `job.prune` when the restarted web server starts its jobs. Idempotent: a second prune drops nothing.
 - **Install record.** `tmp/install/record.json` gains `throttle-code` on the Landing's install.
 - **`tmp/throttle/level.json`.** Left by the old recorder; nothing reads it. Left in place (harmless); the Maintainer may delete it in step 5.
 
@@ -33,17 +44,18 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 3. **Restart the web server on the landed code (Maintainer).** `mise -C $MAIN run coord -- web stop`, then, once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, `mise -C $MAIN run coord -- web start`.
 4. **Check the bus (Maintainer).**
    1. `mise -C $MAIN run coord -- jobs` lists only `throttle`. If `fine` or `broken` remain, `mise -C $MAIN run coord -- jobs --prune` returns `{"pruned": ["broken", "fine"]}`, and a second run returns `{"pruned": []}`.
-   2. `mise -C $MAIN run coord -- throttle limits` shows a level; within 30 seconds of the restart `throttle status` shows `last_sample_age_s` under 30 and `"by"` either `server` or `recorder`.
-   3. The Web Page's health box shows only the `Throttle job` row.
+   2. If a later test run on pre-change code (another worker's branch not yet rebased) writes them again, run `mise -C $MAIN run coord -- jobs --prune` again once it has rebased onto this change.
+   3. `mise -C $MAIN run coord -- throttle limits` shows a level; within 30 seconds of the restart `throttle status` shows `last_sample_age_s` under 30 and `"by"` either `server` or `recorder`.
+   4. The Web Page's health box shows only the `Throttle job` row.
 5. **Takeover check (Maintainer).** `mise -C $MAIN run coord -- web stop`; within 30 seconds `throttle status` shows `"by": "recorder"` with the LaunchAgent's pid, and `mise -C $MAIN run coord -- throttle limits` still shows a fresh level (proof the recorder writes the bus); then `mise -C $MAIN run coord -- web start`. Optional: `rm $MAIN/tmp/throttle/level.json`.
 6. **Tell the Overwatcher (Maintainer).** Through the bus: the recorder now reloads on every Landing that changes its code; the stray job entries are gone; tests can no longer reach the live bus.
 
 ## How it was tested without live state
 
-- `mise run test`: 468 passed, on private buses only.
+- `mise run test`: 468 passed, on private buses only; conftest's sandbox keeps every run, and any thread it leaves, off the live bus and tmp/.
 - **tests/test_limits.py** `test_a_recorder_outside_the_server_writes_a_level_the_server_reads`: a real bus server on a free port holds a private bus; a separate Python process (as the recorder is) finds it through `server.json`, goes `Remote`, and runs `limits.track`; the server's `limits.current()` reads the fresh level and `limits.refusal` refuses on it.
 - **tests/test_install.py** `test_a_landing_that_changes_the_throttles_code_reloads_its_recorder`: changing `src/coordinator/limits.py` changes `throttle-code` and reloads `throttle`; the fixture now copies `src/coordinator`.
-- **tests/test_jobs.py:** the bounded multi-job run; `test_starting_the_registry_drops_jobs_it_no_longer_runs` (prune, twice); `test_the_live_bus_is_out_of_every_tests_reach` (the session bus is not the live one, and a `Remote` to 8788 fails the test).
+- **tests/test_jobs.py:** the bounded multi-job run; `test_starting_the_registry_drops_jobs_it_no_longer_runs` (prune, twice); `test_no_path_and_no_bus_a_test_uses_is_live` (no coordinator module path points into a live tmp/, neither the default `Local` nor `SERVER` is live, and a `Remote` to 8788 fails).
 
 ## Rollback
 
