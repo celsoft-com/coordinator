@@ -152,7 +152,7 @@ def settle(state: dict, panes: list[str]) -> None:
     if still:
         from coordinator import failures
         failures.raise_failure(state, AGENT, "debt-open", f"The Architect run {item['id']} for diagram debt ended with {', '.join(still)} still open; "
-                               f"it is not run again by itself. Start one with `coord architect start` or clear it with diagram_clear.")
+                               f"it is not run again by itself. Queue a run for it with architect_start naming the debt, or clear it with diagram_clear.")
 
 
 def put_back(state: dict, item: dict, why: str) -> None:

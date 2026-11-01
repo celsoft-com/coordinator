@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from conftest import with_tools
-from coordinator import architect, bus, cli, herdr, launch, recall, routing, setup, system
+from coordinator import actions, architect, bus, cli, herdr, launch, recall, routing, setup, system
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
 from test_core import dirs  # noqa: F401
 from test_hook import run_role_hook
@@ -54,14 +54,14 @@ def test_every_architect_session_rereads_the_design_document_at_start_and_after_
     assert "One core server." not in said("conv", "conv-repo", "--start")
 
 
-def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, monkeypatch, capsys):  # noqa: F811
+def test_the_architect_starts_beside_the_overwatcher_and_never_twice(mac, monkeypatch, capsys):  # noqa: F811
     tabs = iter(range(5, 99))
     monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: (f"w1:t{(n := next(tabs))}", f"w1:p{n}"))
     monkeypatch.setattr(herdr, "bare_shell", lambda pane: pane not in mac["live"])
     started = cli.start_in_pane
     # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
-    cli.cmd_architect_start(argparse.Namespace())
+    cli.out(architect.start())
     member = Effort.architect().roster[ARCHITECT_AGENT]
     assert mac["started"] == [(ARCHITECT_AGENT, "architect")] and member["role"] == "architect" and member["mode"] == "main"
     assert member["brief"] == "roles/architect.md" and "You are the Architect" in mac["prompts"][0]
@@ -69,7 +69,7 @@ def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, mon
     assert len(mac["prompts"]) == 1 and mac["prompts"][0].endswith(architect.MEETING)
     assert bus.call("agent.get", id=ARCHITECT_AGENT)["slot"] == "architect"
     capsys.readouterr()
-    cli.cmd_architect_start(argparse.Namespace())
+    cli.out(architect.start())
     assert json.loads(capsys.readouterr().out)["architect"] == "running" and len(mac["started"]) == 1
     ended = []
     monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: ended.append(pane) or mac["live"].discard(pane) or "exited")
@@ -79,11 +79,24 @@ def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, mon
     cli.cmd_architect_stop(argparse.Namespace())
     assert json.loads(capsys.readouterr().out)["architect"] == "not running"
     # Started again: a fresh Session in a new tab, its old shell pane closed, briefed only from its brief, never resumed.
-    cli.cmd_architect_start(argparse.Namespace())
+    cli.out(architect.start())
     result = json.loads(capsys.readouterr().out)
     assert result == {"architect": "started", "pane": "w1:p6", "session": "s-w1:p6", "remote_control": ARCHITECT_AGENT}
     assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
     assert mac["prompts"][-1].startswith("You are the Architect") and "resumed" not in mac["prompts"][-1]
+
+
+def test_architect_start_queues_a_task_and_never_opens_a_meeting(capsys):
+    # Only Sean's Start meeting button (or architect_call_meeting) opens an Architect to him (DESIGN.md gap 14).
+    with pytest.raises(SystemExit, match="Start meeting button"):
+        cli.cmd_architect_start(argparse.Namespace(task=[]))
+    cli.cmd_architect_start(argparse.Namespace(task=["judge", "gap", "7"]))
+    result = json.loads(capsys.readouterr().out)
+    assert result["architect"] == "queued" and result["item"] == "w1"
+    [item] = bus.call("architect.queue")["waiting"]
+    assert item["kind"] == "message" and item["sender"] == "system"
+    assert [m["text"] for m in bus.read(["inbox", ARCHITECT_AGENT])] == ["judge gap 7"]
+    assert actions.ACTIONS["architect_start"].params[0].name == "task"
 
 
 def test_a_start_right_after_a_stop_closes_the_old_pane_so_one_pane_is_left(mac, monkeypatch, capsys):  # noqa: F811
@@ -94,14 +107,14 @@ def test_a_start_right_after_a_stop_closes_the_old_pane_so_one_pane_is_left(mac,
     started = cli.start_in_pane
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
     monkeypatch.setattr(cli.ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
-    cli.cmd_architect_start(argparse.Namespace())
+    cli.out(architect.start())
     cli.cmd_architect_stop(argparse.Namespace())
-    cli.cmd_architect_start(argparse.Namespace())
+    cli.out(architect.start())
     assert ("pane", "close", "w1:p5") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p6"
     # Whatever the stop did to the Roster, the bus record still names the old pane, and it is closed too.
     cli.cmd_architect_stop(argparse.Namespace())
     Effort.architect().discharge(ARCHITECT_AGENT)
-    cli.cmd_architect_start(argparse.Namespace())
+    cli.out(architect.start())
     assert ("pane", "close", "w1:p6") in mac["calls"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w1:p7"
     capsys.readouterr()
 

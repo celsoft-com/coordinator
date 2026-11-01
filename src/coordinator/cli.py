@@ -583,8 +583,14 @@ def cmd_harness_close(args):
 
 
 def cmd_architect_start(args):
-    # Always a fresh Session in the main checkout, beside the Overwatcher, on the Architect page; never a resumed one.
-    out(architect.start())
+    # Architect work for the Overwatcher is a Task on the Architect Queue, run by a fresh Architect without Remote Control;
+    # only Sean's Start meeting button (or architect_call_meeting) opens an Architect to him (DESIGN.md gap 14).
+    task = " ".join(args.task or []).strip()
+    if not task:
+        raise SystemExit("architect start needs a Task, which it queues as Architect Queue work; a meeting with Sean opens only "
+                         "from his Start meeting button on the Architect page (or the Architect's architect_call_meeting)")
+    sent = bus.call("send", to=ARCHITECT_AGENT, text=task)
+    out({"architect": "queued", "item": sent.get("review"), "sent": sent["id"]})
 
 
 def cmd_architect_stop(args):
@@ -595,7 +601,7 @@ def cmd_architect_stop(args):
         return out({"architect": "not running"})
     ending.end(member["pane_id"], ARCHITECT_AGENT, "stopped", "stopped on request")
     effort.log("stopped", agent=ARCHITECT_AGENT)
-    out({"architect": "stopped", "pane": member["pane_id"], "start": "coord architect start"})
+    out({"architect": "stopped", "pane": member["pane_id"], "next": "queued Architect work starts a fresh one; Sean opens a meeting from the Architect page"})
 
 
 def cmd_architect_save(args):
@@ -1475,8 +1481,10 @@ def parser() -> argparse.ArgumentParser:
 
     s = add("architect", None, "Overwatcher: the Architect, which Sean talks to by Remote Control about the system's design; it owns the Design Document")
     asub = s.add_subparsers(required=True)
-    a = asub.add_parser("start", help="start a fresh Architect Session in the main checkout, never a resumed one; Sean opens it by Remote Control as architect")
+    a = asub.add_parser("start", help="queue a Task for the Architect on the Architect Queue, run by a fresh Architect without Remote Control; "
+                                      "with no Task it refuses, since only Sean's Start meeting button opens a meeting")
     a.set_defaults(fn=cmd_architect_start)
+    a.add_argument("task", nargs="*", help="what the Architect is to do")
     a = asub.add_parser("stop", help="exit the Architect's Session cleanly; the next `architect start` is a fresh one")
     a.set_defaults(fn=cmd_architect_stop)
     a = asub.add_parser("save", help="the Architect: commit DESIGN.md alone on main and push it, so a Landing never meets it unsaved")
