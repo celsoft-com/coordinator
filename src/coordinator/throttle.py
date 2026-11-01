@@ -191,27 +191,46 @@ def prune(today: str) -> None:
             path.unlink()
 
 
-def record(interval: float = INTERVAL_SECONDS) -> None:
+_held = None
+
+
+def claim(by: str) -> None:
+    """Block until this process holds the Throttle's pid lock, so only one Throttle ever samples; who holds it is written in the pid file."""
+    global _held
     STATE.mkdir(parents=True, exist_ok=True)
     lock = (STATE / "pid").open("a+")
-    # Wait rather than exit, so the LaunchAgent takes over the moment a hand-started copy stops.
+    # Wait rather than exit, so a waiting Throttle takes over the moment the one holding the lock stops.
     fcntl.flock(lock, fcntl.LOCK_EX)
     lock.seek(0)
     lock.truncate()
-    lock.write(f"{os.getpid()}\n")
+    lock.write(f"{os.getpid()} {by}\n")
     lock.flush()
+    _held = lock
+
+
+def step() -> dict:
+    """One sample: appended to History, shared on the bus, and acted on at the limits."""
+    try:
+        entry = sample()
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        entry = {"at": now(), "error": str(e)}
+    append(entry)
+    prune(entry["at"])
+    try:
+        return limits.enforce(entry)
+    except (OSError, ValueError, KeyError, herdr.HerdrError, bus.Refused) as e:
+        append({"at": now(), "error": f"limits: {e}"})
+        raise
+
+
+def record(interval: float = INTERVAL_SECONDS) -> None:
+    claim("recorder")
     os.nice(10)
     while True:
         try:
-            entry = sample()
-        except (OSError, subprocess.SubprocessError, ValueError) as e:
-            entry = {"at": now(), "error": str(e)}
-        append(entry)
-        prune(entry["at"])
-        try:
-            limits.enforce(entry)
-        except (OSError, ValueError, KeyError, herdr.HerdrError, bus.Refused) as e:
-            append({"at": now(), "error": f"limits: {e}"})
+            step()
+        except (OSError, ValueError, KeyError, herdr.HerdrError, bus.Refused):
+            pass
         time.sleep(interval)
 
 
@@ -223,7 +242,8 @@ def launch_agent() -> bool:
     return any(subprocess.run(["launchctl", "print", f"{domain}/{uid}/{LABEL}"], capture_output=True).returncode == 0 for domain in ("gui", "user"))
 
 
-def running() -> int | None:
+def holder() -> dict | None:
+    """The process holding the Throttle's pid lock, and what it is: `server` for the web server's job, `recorder` otherwise."""
     path = STATE / "pid"
     if not path.exists():
         return None
@@ -233,7 +253,12 @@ def running() -> int | None:
             fcntl.flock(f, fcntl.LOCK_UN)
             return None
         except BlockingIOError:
-            return int(path.read_text().strip() or 0) or None
+            pid, _, by = path.read_text().strip().partition(" ")
+            return {"pid": int(pid or 0), "by": by or "recorder"} if pid else None
+
+
+def running() -> int | None:
+    return (holder() or {}).get("pid")
 
 
 def start() -> dict:
@@ -253,9 +278,12 @@ def start() -> dict:
 
 
 def stop() -> dict:
-    pid = running()
-    if not pid:
+    held = holder()
+    if not held:
         return {"throttle": "not running"}
+    pid = held["pid"]
+    if held["by"] == "server":
+        return {"throttle": "runs in the web server", "pid": pid, "note": "it is a job of the web server and stops only with it"}
     os.kill(pid, 15)
     note = {"note": "the LaunchAgent starts a new one within 30 seconds"} if launch_agent() else {}
     return {"throttle": "stopped", "pid": pid, **note}
@@ -288,15 +316,14 @@ def latest(max_age_s: int = 120) -> dict | None:
         return None
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(entry["at"])).total_seconds()
     return entry if age <= max_age_s else None
-    return None
 
 
 def status() -> dict:
-    pid = running()
+    held = holder() or {}
     days = sorted(p.stem for p in HISTORY.glob("*.jsonl")) if HISTORY.is_dir() else []
     last = samples(days[-1])[-1:] if days else []
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(last[0]["at"])).total_seconds() if last else None
-    return {"running": bool(pid), "pid": pid, "launch_agent": launch_agent(), "days": days, "last_sample": last[0]["at"] if last else None,
+    return {"running": bool(held), "pid": held.get("pid"), "by": held.get("by"), "launch_agent": launch_agent(), "days": days, "last_sample": last[0]["at"] if last else None,
             **({"last_sample_age_s": int(age)} if age is not None else {})}
 
 

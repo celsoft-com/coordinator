@@ -155,7 +155,9 @@ def start(port: int = bus.PORT) -> ThreadingHTTPServer:
     server = make(port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # The bus wakes agents itself: one waker, here, beside the state it reads.
-    from coordinator import wake
+    from coordinator import jobs, wake
     threading.Thread(target=wake.loop, daemon=True).start()
+    # Server jobs run beside the waker, each in its own thread, never inside its loop.
+    jobs.start()
     bus.publish(server.server_address[1])
     return server

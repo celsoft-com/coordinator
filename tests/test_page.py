@@ -73,7 +73,7 @@ def test_health_and_agent_cards_are_computed_from_herdr_heartbeats_and_history(d
     identity.claim("conv-pages", "s1")
     context.step(background=False)
     h = web.health()
-    assert {k: v for k, v in h.items() if k not in ("limits", "level")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
+    assert {k: v for k, v in h.items() if k not in ("limits", "level", "jobs")} == {"overwatcher": "idle", "watchers": (2, 3), "memory_used": 71, "swap_gb": 1.1, "load": 3.2, "pressure": "warn"}
     assert h["limits"]["soft"] == {"pressure": "warn", "available": 1.2, "swap": 4.0, "disk_free": 20.0}
     (e,) = [x for x in web.overview() if x["kind"] not in ("harness", "architect")]
     assert e["coordinator"] == "idle" and e["coordinator_facts"] == {"memory": "300 MB"}

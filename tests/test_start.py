@@ -14,6 +14,8 @@ def server(monkeypatch):
     srv = busserver.make(0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     remote = bus.Remote(srv.server_address[1])
+    # The server's Throttle job keeps the level fresh; without one every start is refused.
+    holder.call("write", path=["throttle", "level"], value={"level": "ok", "why": [], "at": datetime.now(timezone.utc).isoformat()})
     monkeypatch.setattr(bus, "call", lambda name, **args: remote.call(name, **args))
     yield srv
     srv.shutdown()
@@ -66,3 +68,19 @@ def test_a_herdr_error_in_the_server_reaches_the_caller_as_one(server, monkeypat
     with pytest.raises(herdr.HerdrError, match="agent_not_ready") as caught:
         herdr.start_agent("dev-1", "p1", "claude", [])
     assert not isinstance(caught.value, herdr.StartRefused)
+
+
+def test_the_server_refuses_a_start_while_no_throttle_samples(server, herdr_calls):
+    bus._bus.call("write", path=["throttle", "level"], value={"level": "ok", "why": [], "at": "2026-01-01T00:00:00+00:00"})
+    with pytest.raises(herdr.StartRefused, match=r"Throttle has taken no sample.*unguarded"):
+        herdr.start_agent("dev-1", "p1", "claude", [])
+    assert herdr_calls == []
+
+
+def test_a_start_waits_for_the_throttles_first_sample(server, herdr_calls, monkeypatch):
+    from coordinator import limits
+
+    bus._bus.call("write", path=["throttle", "level"], value={"level": "ok", "why": [], "at": "2026-01-01T00:00:00+00:00"})
+    monkeypatch.setattr(limits, "FRESH_WAIT", 5)
+    threading.Timer(0.5, lambda: bus._bus.call("write", path=["throttle", "level"], value={"level": "ok", "why": [], "at": datetime.now(timezone.utc).isoformat()})).start()
+    assert herdr.start_agent("dev-1", "p1", "claude", []) == {"agent": "dev-1"}

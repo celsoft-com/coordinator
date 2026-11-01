@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, bus, busserver, context, decisions, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, bus, busserver, context, decisions, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -219,6 +219,7 @@ def health() -> dict:
         "watchers": (sum(heartbeat.alive(n) for n in expected), len(expected)),
         **({"memory_used": 100 - m["free_percent"], "swap_gb": m.get("swap_used_mb", 0) / 1024, "load": m["load"][0], "pressure": m["pressure"]} if m else {}),
         "limits": limits.thresholds(limits.load(), m), "level": limits.current()["level"],
+        "jobs": jobs.runs(),
     }
 
 
@@ -486,7 +487,18 @@ def _health(h: dict) -> str:
         ]
     else:
         rows.append('<div class="dim">No Throttle History yet.</div>')
+    rows += [_job(name, run) for name, run in sorted(h.get("jobs", {}).items())]
     return f'<div class="health" aria-label="System health">{"".join(rows)}</div>'
+
+
+def _job(name: str, run: dict) -> str:
+    # Each server job's last run, exactly as the bus holds it.
+    failed = run.get("state") == "running" and run.get("ok") is False
+    state = "failing" if failed else run.get("state", "")
+    last = f" · last {activity.stamp(run['last'])}" if run.get("last") else ""
+    detail = run.get("error") if failed else run.get("why")
+    return (f'<div class="hrow"><span><span class="dot {"s-warn" if failed else "s-work" if state == "running" else "s-idle"}"></span> {escape(name.title())} job</span>'
+            f'<span>{escape(state + last)}</span></div>' + (f'<div class="dim">{escape(detail)}</div>' if detail else ""))
 
 
 def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -> str:

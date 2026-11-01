@@ -121,11 +121,77 @@ def test_a_second_recorder_waits_for_the_first_then_takes_over(mac, tmp_path):
     second = subprocess.Popen([sys.executable, "-c", script])
     time.sleep(1)
     try:
-        assert int((tmp_path / "throttle" / "pid").read_text()) == first.pid and second.poll() is None
+        assert (tmp_path / "throttle" / "pid").read_text() == f"{first.pid} recorder\n" and second.poll() is None
         first.terminate()
         first.wait()
         time.sleep(1)
-        assert int((tmp_path / "throttle" / "pid").read_text()) == second.pid
+        assert (tmp_path / "throttle" / "pid").read_text() == f"{second.pid} recorder\n"
     finally:
         first.kill()
         second.kill()
+
+
+def test_the_servers_throttle_job_waits_for_the_launch_agents_then_takes_over_and_is_never_killed_by_stop(mac, tmp_path):
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    from coordinator import jobs
+
+    script = (
+        "import sys; from pathlib import Path; from coordinator import throttle; "
+        f"throttle.STATE = Path({str(tmp_path / 'throttle')!r}); throttle.HISTORY = throttle.STATE / 'history'; "
+        "throttle.sample = lambda: {'at': throttle.now(), 'error': 'test'}; "
+        "throttle.record(0.05)"
+    )
+    recorder = subprocess.Popen([sys.executable, "-c", script])
+    try:
+        for _ in range(40):
+            if throttle.holder():
+                break
+            time.sleep(0.1)
+        assert throttle.holder() == {"pid": recorder.pid, "by": "recorder"}
+        sampled = []
+        throttle_job = next(j for j in jobs.registry() if j.name == "throttle")
+        job = jobs.Job("throttle", 0.05, lambda: sampled.append(1), throttle_job.claim, throttle_job.waiting)
+        threading.Thread(target=jobs.run, args=(job, 3), daemon=True).start()
+        time.sleep(0.5)
+        assert sampled == [] and jobs.runs()["throttle"]["state"] == "waiting" and "takes over" in jobs.runs()["throttle"]["why"]
+        recorder.terminate()
+        recorder.wait()
+        for _ in range(40):
+            if len(sampled) == 3:
+                break
+            time.sleep(0.1)
+        assert len(sampled) == 3 and jobs.runs()["throttle"]["state"] == "running" and jobs.runs()["throttle"]["ok"] is True
+        import os
+        assert throttle.holder() == {"pid": os.getpid(), "by": "server"}
+        assert throttle.stop()["throttle"] == "runs in the web server"
+    finally:
+        recorder.kill()
+        if throttle._held:
+            throttle._held.close()
+            throttle._held = None
+
+
+def test_the_throttle_step_records_history_and_the_level(mac, monkeypatch):
+    from coordinator import limits
+
+    load = limits.load
+    monkeypatch.setattr(limits, "load", lambda overrides=None: load({"hard.dry_run": True, **(overrides or {})}))
+    throttle.step()
+    day = sorted(p.stem for p in throttle.HISTORY.glob("*.jsonl"))[-1]
+    assert len(throttle.samples(day)) == 1
+    assert bus.read(["throttle", "latest"])["machine"] and not limits.current().get("stale")
+
+
+def test_a_pid_file_written_before_holders_were_named_reads_as_the_recorder(mac, tmp_path):
+    import fcntl
+
+    (tmp_path / "throttle").mkdir(exist_ok=True)
+    path = tmp_path / "throttle" / "pid"
+    path.write_text("81272\n")
+    with path.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert throttle.holder() == {"pid": 81272, "by": "recorder"}

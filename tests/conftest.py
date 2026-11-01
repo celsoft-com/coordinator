@@ -10,10 +10,13 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "OVERWATCH", tmp_path / "overwatch")
     monkeypatch.setattr(effort_mod, "HARNESS", tmp_path / "harness")
     monkeypatch.setattr(effort_mod, "ARCHITECT", tmp_path / "architect")
+    monkeypatch.setattr(throttle, "STATE", tmp_path / "throttle")
     monkeypatch.setattr(throttle, "HISTORY", tmp_path / "throttle" / "history")
     monkeypatch.setattr(heartbeat, "_last", {})
     monkeypatch.setattr(heartbeat, "BEAT_EVERY", 0)
     monkeypatch.setattr(limits, "STATE", tmp_path / "throttle")
+    # A start with no fresh Throttle level is refused at once rather than after waiting for a first sample.
+    monkeypatch.setattr(limits, "FRESH_WAIT", 0)
     # Tests run from inside Coordinator, Planner, and Herdr Sessions, whose env would otherwise pick the Effort, pane, or LLM key.
     for name in ("COORD_AGENT_ID", "COORD_AGENT_TOKEN", "COORD_EFFORT", "COORD_PLAN", "COORD_ROLE", "COORD_WORKTREE_ADD", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID",
                  "HERDR_WORKSPACE_ID", "OPENROUTER_API_KEY"):

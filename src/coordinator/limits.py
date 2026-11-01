@@ -244,13 +244,36 @@ def _event(state, caller, entry):
     return throttle["event_ids"]
 
 
+# A level older than this means no Throttle is sampling.
+STALE_SECONDS = 120
+# How long a start waits for a fresh level before it is refused, as when the web server has just come up.
+FRESH_WAIT = 30
+
+
 def current() -> dict:
-    # The level the last sample found, kept on the bus; a stale one (the Throttle stopped) refuses nothing.
+    # The level the last sample found, kept on the bus; with none, or a stale one, no Throttle is sampling.
     data = bus.read(["throttle", "level"])
     if not data:
-        return {"level": "ok", "why": []}
+        return {"level": "ok", "why": [], "stale": True}
     age = (datetime.now(timezone.utc) - datetime.fromisoformat(data["at"])).total_seconds()
-    return data if age <= 120 else {"level": "ok", "why": [], "stale": True}
+    return data if age <= STALE_SECONDS else {"level": "ok", "why": [], "stale": True}
+
+
+def refusal(wait: float | None = None) -> str | None:
+    """Why no agent may start now, or None.
+
+    The web server always runs a Throttle (its own job, or waiting on the one holding the lock), so a stale level means
+    sampling stopped and starts would be unguarded: it refuses them, after waiting up to FRESH_WAIT for a first sample.
+    """
+    deadline = time.monotonic() + (FRESH_WAIT if wait is None else wait)
+    while (level := current()).get("stale") and time.monotonic() < deadline:
+        time.sleep(1)
+    if level.get("stale"):
+        return (f"the Throttle has taken no sample for over {STALE_SECONDS} seconds, so memory is unguarded and no agent starts; "
+                "see the Throttle job in the Web Page's health box and `coord throttle status`")
+    if level["level"] != "ok":
+        return f"the {level['level']} memory limit is reached ({', '.join(level['why'])}); no agent starts until memory recovers"
+    return None
 
 
 def track(entry: dict, name: str, why: list[str], victims: list[dict], dry_run: bool) -> None:

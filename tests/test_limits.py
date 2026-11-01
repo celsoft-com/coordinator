@@ -138,9 +138,11 @@ def test_soft_and_hard_events_reach_the_overwatcher_once_and_starts_are_refused(
     assert watch.throttle_lines(own) == []
     calls = []
     monkeypatch.setattr(herdr, "call", lambda *a: calls.append(a) or {})
-    assert herdr.start_agent("x", "p1", "claude", []) == {} and len(calls) == 1
+    with pytest.raises(herdr.StartRefused, match="no sample"):
+        herdr.start_agent("x", "p1", "claude", [])
     dry = limits.load(DRY)
     limits.enforce(sample("normal"), dry)
+    assert herdr.start_agent("x", "p1", "claude", []) == {} and len(calls) == 1
     assert watch.throttle_lines(own) == []
     for _ in range(3):
         limits.enforce(sample("warn"), dry)

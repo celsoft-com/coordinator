@@ -146,9 +146,8 @@ def _serve_start(agent: str, pane: str, kind: str, args: list[str]) -> dict:
     # Runs in the web server: every agent start but the Overwatcher's forced restart comes through here.
     from coordinator import limits
 
-    level = limits.current()
-    if level["level"] != "ok":
-        return {"refused": f"the {level['level']} memory limit is reached ({', '.join(level['why'])}); no agent starts until memory recovers"}
+    if why := limits.refusal():
+        return {"refused": why}
     try:
         return {"started": _start(agent, pane, kind, args)}
     except HerdrError as e:
