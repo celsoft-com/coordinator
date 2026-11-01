@@ -91,6 +91,25 @@ flowchart LR
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle *(gap 3)*, Reaper *(gap 4)* |
 
+## The Architect
+
+Settled with Sean on 2026-11-01.
+
+**Behavior**
+
+- **One Architect, ever.** At most one Architect Session runs at a time, whether for a meeting with Sean or a Plan review.
+- **Meetings.** Sean holds a meeting with the Architect; while it runs, nothing else gets the Architect, and Plan reviews wait.
+- **Ends eagerly.** When the meeting's work is done, the Architect asks to end it; it ends when Sean says so (ok, bye, done) or does not answer for a while.
+- **Only architecture.** The Architect designs, judges, and writes the Design Document. It does not track delivery, chase the Maintainer, relay messages, or order work; that is the Overwatcher's.
+
+**Design**
+
+- **One instance is a Slot.** `architect` is a Slot of one, like the Maintainer's, so a second Architect start is refused by the bus, not by judgment.
+- **Plan reviews queue.** A Plan waiting for judgment waits on the bus; when no meeting holds the Slot, one Architect Session starts for it, judges it, and ends.
+- **Ending is a tool, not a keystroke.** The Architect ends its own Session through a bus MCP tool that uses the one way to end a Session, recording why on its Lifecycle.
+- **The silence timeout is in code.** A server job ends an Architect meeting left waiting on Sean past a set quiet time (default 10 minutes), shorter than the Reaper's hour.
+- **Nothing is lost by ending.** The Design Document is the Architect's only memory, so every Session starts from it and nothing rides on keeping one alive.
+
 ## Server jobs (Maintenance Effort server-jobs)
 
 Settled with Sean on 2026-11-01 (Architect page, q1).
