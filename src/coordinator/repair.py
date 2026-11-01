@@ -11,7 +11,7 @@ its ops.
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, effort as efforts, ending, herdr, legacy, restart, system
+from coordinator import agents, bus, effort as efforts, ending, herdr, legacy, reports, restart, system
 from coordinator.bus import Refused
 from coordinator.effort import MAINTENANCE_PREFIX, Effort, agent_name
 from coordinator.lifecycle import LIVE
@@ -247,6 +247,8 @@ def effort_check(caller: dict | None, effort: str, restore: bool = False) -> dic
                 problems.append(f"{work.dir / name} is missing; it is Sean's to rewrite, not restored")
     if work.dir.is_dir() and (stale := sorted(n for n in [*legacy.JSON, *legacy.LINES] if (work.dir / n).exists())):
         problems.append(f"old state files still in {work.dir}: {', '.join(stale)}; the bus is the authority and they are not read")
+    if found := reports.contradiction(bus.read(work.key, {})):
+        problems.append(f"its latest report is {found['state']} while Decisions are open ({reports.listed(found['open'])}): {found['fix']}")
     if fixed:
         work.log("state-restored", fixed=fixed)
     return {"effort": effort or "overwatch", "ok": not problems, "problems": problems, **({"fixed": fixed} if restore else {})}

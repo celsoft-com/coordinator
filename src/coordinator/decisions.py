@@ -87,7 +87,10 @@ def pre_tool(effort: Effort, event: dict) -> dict | None:
             if item.get("asked_in_chat") and (item.get("context") != q["question"] or item.get("choices") != labels):
                 bus.merge([*effort.key, "pending", pid], {"context": q["question"], "choices": labels})
         else:
-            pid = effort.add_pending(about=" ".join(q.get("question", "").split())[:80], context=q.get("question", ""), choices=labels, thread=[], asked_in_chat=True)
+            try:
+                pid = effort.add_pending(about=" ".join(q.get("question", "").split())[:80], context=q.get("question", ""), choices=labels, thread=[], asked_in_chat=True)
+            except SystemExit as refused:
+                return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": str(refused)}}
         if not re.search(rf"\b{pid}\b", q.get("question", "")):
             # The id goes into the question itself, so the answer that comes back is matched to this Decision.
             q, changed = {**q, "question": f"{pid} · {q['question']}"}, True

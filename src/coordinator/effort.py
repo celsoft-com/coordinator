@@ -235,8 +235,11 @@ class Effort:
 
     def add_pending(self, **item) -> str:
         # Ids never repeat within an effort, since chat questions name their decision by id.
-        pid = f"q{bus.counter([*self.key, 'ids'])}"
-        bus.write([*self.key, "pending", pid], {"at": now(), **item})
+        # Refused on a page whose latest report is done or abandoned (reports.py).
+        try:
+            pid = bus.call("decision.add", key=self.key, item={"at": now(), **item})
+        except bus.Refused as e:
+            raise SystemExit(str(e)) from None
         self.log("escalated", id=pid, **item)
         return pid
 
@@ -266,7 +269,7 @@ class Effort:
         return reports.open_decisions(self.pending)
 
     def unsettled(self, state: str) -> str | None:
-        """Why a Status Report in this state would be refused (an open Decision on this page), or None."""
+        """Why a Status Report in this state would be refused (done over an open Decision on this page), or None."""
         return reports.refusal(state, self.pending)
 
     def report(self, state: str, summary: str, results: list[dict], drop: list[str], short: str | None = None) -> dict:
@@ -281,10 +284,10 @@ class Effort:
         kept = [r for r in (last[0]["results"] if last else []) if r["label"] not in new and r["label"] not in drop]
         entry = {"at": now(), "state": state, "summary": summary, "results": kept + results, **({"short": short} if short else {})}
         try:
-            bus.call("report.add", key=self.key, entry=entry)
+            entry = bus.call("report.add", key=self.key, entry=entry)
         except bus.Refused as e:
             raise SystemExit(str(e)) from None
-        self.log("report", state=state)
+        self.log("report", state=state, **({"closed": entry["closed"]} if entry.get("closed") else {}))
         return entry
 
     def confidence(self) -> dict[str, dict]:

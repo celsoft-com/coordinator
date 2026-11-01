@@ -134,20 +134,57 @@ def test_a_day_old_hold_with_activity_since_is_stale_on_the_page_and_reported_on
     assert "Stale: Hold set 48h ago" in html
 
 
-def test_a_page_never_reports_done_or_abandoned_while_a_decision_is_open(world):
+def test_a_page_never_reports_done_while_a_decision_is_open(world):
     for effort in (Effort.create("conv", "default"), Effort.maintenance("throttle"), Effort.harness(), Effort.architect()):
-        effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[])
-        pid = next(iter(effort.pending))
+        pid = effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[])
         effort.add_to_thread(pid, "sean", "Yes")
-        for state in ("done", "abandoned"):
-            with pytest.raises(SystemExit) as refused:
-                report(effort, state)
-            assert f"{pid}: Ship it?" in str(refused.value) and "resolve" in str(refused.value) and "force-close" in str(refused.value)
+        with pytest.raises(SystemExit) as refused:
+            report(effort, "done")
+        assert f"{pid}: Ship it?" in str(refused.value) and "resolve" in str(refused.value) and "force-close" in str(refused.value)
         assert effort.reports(1) == []
         report(effort, "working")
         effort.pop_pending(pid, "yes")
         report(effort, "done")
         assert effort.reports(1)[0]["state"] == "done"
+
+
+def test_abandoning_closes_every_open_decision_with_the_reason(world):
+    effort = Effort.maintenance("throttle")
+    effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[])
+    effort.add_pending(about="Which way?", context="c", choices=["A"], thread=[])
+    effort.report("abandoned", "Sean dropped the Plan", [], [])
+    assert effort.pending == {}
+    assert effort.reports(1)[0]["closed"] == ["q1", "q2"]
+    assert [(r["id"], r["outcome"]) for r in effort.resolved(5)] == [(p, "Closed by the abandoned report: Sean dropped the Plan") for p in ("q1", "q2")]
+    assert [e["id"] for e in effort.journal(10) if e["event"] == "abandon-closed"] == ["q1", "q2"]
+
+
+def test_a_new_decision_is_refused_on_a_done_or_abandoned_page_until_a_working_report(world):
+    effort = Effort.create("conv", "default")
+    for state in ("done", "abandoned"):
+        report(effort, state)
+        with pytest.raises(SystemExit, match=f"latest report is {state}: record a working report first"):
+            effort.add_pending(about="Late", context="c", choices=[], thread=[])
+        assert effort.pending == {}
+    report(effort, "working")
+    assert effort.add_pending(about="Now", context="c", choices=[], thread=[]) == "q1"
+
+
+def test_a_chat_question_on_a_done_page_is_denied_with_why(world):
+    from coordinator import decisions
+    effort = Effort.create("conv", "default")
+    report(effort, "done")
+    out = decisions.pre_tool(effort, {"tool_input": {"questions": [{"question": "Ship?", "options": [{"label": "Yes"}]}]}})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny" and "record a working report" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_effort_check_finds_a_page_done_over_an_open_decision_from_before_the_rule(world):
+    from coordinator import bus, repair
+    effort = Effort.create("conv", "default")
+    bus.write([*effort.key, "pending", "q7"], {"about": "Old question", "thread": []})
+    bus.append([*effort.key, "reports"], {"at": "2026-10-31T00:00:00+00:00", "state": "done", "summary": "s", "results": []})
+    problems = repair.effort_check(None, "conv")["problems"]
+    assert any("latest report is done while Decisions are open (q7: Old question)" in p and "resolve or force-close" in p for p in problems)
 
 
 def test_the_cli_and_its_tool_get_the_refusal_from_the_report_op(world, capsys):
@@ -187,14 +224,14 @@ def test_the_coordinator_is_not_told_to_report_done_over_an_answered_unresolved_
 
 def test_final_open_lists_every_page_done_or_abandoned_over_an_open_decision(world, capsys):
     from coordinator import bus
+    old = {"at": "2026-10-31T00:00:00+00:00", "summary": "s", "results": []}
     done = Effort.create("conv", "default")
-    report(done, "done")
-    done.add_pending(about="Late question", context="c", choices=[], thread=[])
+    bus.write([*done.key, "pending", "q1"], {"about": "Late question"})
+    bus.append([*done.key, "reports"], {**old, "state": "done"})
     quit_ = Effort.maintenance("throttle")
-    report(quit_, "abandoned")
-    quit_.add_pending(about="Why stop?", context="c", choices=[], thread=[])
-    fine = Effort.create("ok", "default")
-    report(fine, "done")
+    bus.write([*quit_.key, "pending", "q1"], {"about": "Why stop?"})
+    bus.append([*quit_.key, "reports"], {**old, "state": "abandoned"})
+    report(Effort.create("ok", "default"), "done")
     working = Effort.harness()
     report(working, "working")
     working.add_pending(about="Open but working", context="c", choices=[], thread=[])
