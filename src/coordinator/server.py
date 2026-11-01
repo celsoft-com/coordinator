@@ -14,7 +14,7 @@ from coordinator.auth import COOKIE, SESSION_DAYS, Auth
 from coordinator.bus import SEAN, Bus
 from coordinator.core import Refused, System
 from coordinator.herdr import Herdr, here
-from coordinator.paths import live_state, main_root
+from coordinator import paths
 
 WEB_PORT = 8787
 BUS_PORT = 8788
@@ -40,15 +40,15 @@ class Config:
 
 def check_state(config: Config) -> None:
     """A server never takes the live state folder unless told it is the live one, so a sandbox cannot take it over."""
-    if config.state.resolve() == live_state().resolve() and not config.live:
+    if config.state.resolve() == paths.live_state().resolve() and not config.live:
         raise LiveRefused(f"{config.state} is the live bus; start with --live to serve it")
-    if config.live and config.state.resolve() != live_state().resolve():
-        raise LiveRefused(f"--live serves only {live_state()}")
+    if config.live and config.state.resolve() != paths.live_state().resolve():
+        raise LiveRefused(f"--live serves only {paths.live_state()}")
 
 
 def carry_pairing(config: Config) -> None:
     """Paired browsers stay paired across the move to v1: the old web folder's cookie store and secret are copied once."""
-    old = main_root() / "tmp" / "web"
+    old = paths.main_root() / "tmp" / "web"
     new = config.state / "web"
     if config.live and not new.exists() and old.exists():
         new.mkdir(parents=True)
@@ -178,6 +178,15 @@ class WebHandler(Handler):
             self.reply(400, {"error": str(e)})
 
 
+class Quiet(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        import sys
+        if not isinstance(sys.exc_info()[1], OSError):
+            super().handle_error(request, client_address)
+
+
 class Server:
     def __init__(self, config: Config):
         check_state(config)
@@ -191,10 +200,8 @@ class Server:
         self.auth = Auth(config.state / "web")
         handlers = {name: type(name, (cls,), {"system": self.system, "auth": self.auth})
                     for name, cls in (("Bus", BusHandler), ("Web", WebHandler))}
-        self.bus_http = ThreadingHTTPServer(("127.0.0.1", config.bus_port), handlers["Bus"])
-        self.web_http = ThreadingHTTPServer(("127.0.0.1", config.web_port), handlers["Web"])
-        for s in (self.bus_http, self.web_http):
-            s.daemon_threads = True
+        self.bus_http = Quiet(("127.0.0.1", config.bus_port), handlers["Bus"])
+        self.web_http = Quiet(("127.0.0.1", config.web_port), handlers["Web"])
         self.system.bus_url = f"http://127.0.0.1:{self.ports[0]}"
 
     @property

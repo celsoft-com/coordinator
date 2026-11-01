@@ -12,12 +12,12 @@ from pathlib import Path
 from coordinator import install
 from coordinator.auth import Auth
 from coordinator.herdr import here
-from coordinator.paths import live_state
+from coordinator import paths
 from coordinator.server import BUS_PORT, WEB_PORT, Config, LiveRefused, Server
 
 
 def state_of(args) -> Path:
-    return Path(args.state).resolve() if args.state else live_state()
+    return Path(args.state).resolve() if args.state else paths.live_state()
 
 
 def cmd_serve(args) -> int:

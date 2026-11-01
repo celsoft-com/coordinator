@@ -1,0 +1,155 @@
+"""The Web Page in real Chrome against a real server: every fact shown is checked against the bus, and every action end to end."""
+
+import json
+import time
+
+import pytest
+
+from chrome import page
+from coordinator.bus import SEAN, token_hash
+from coordinator.server import Config, Server
+
+
+@pytest.fixture
+def server(tmp_path):
+    s = Server(Config(tmp_path / "state", 0, 0, track=False, launches=False))
+    bus = s.system.bus
+    bus.add_session("user-aaaa1111", kind="user", title="pages: backups", herdr="working", claude_session="aaaa1111-x", wired=False,
+                    cwd=str(tmp_path), pane="w1:p1")
+    bus.add_session("sean-1", kind="user", type="free", title="planning", herdr="idle", wired=True, token=token_hash("t-sean"), cwd=str(tmp_path))
+    bus.add_session("free-1", kind="agent", type="free", parent="sean-1", task="Review the <b>API</b> & fix it", herdr="working",
+                    status="reading routes", token=token_hash("t1"), cwd=str(tmp_path))
+    bus.add_session("free-2", kind="agent", type="free", parent="free-1", task="Write tests", herdr="blocked", token=token_hash("t2"))
+    bus.add_session("free-3", kind="agent", type="free", parent="sean-1", task="Old work", herdr="stopped", ended="2099-01-01T00:00:00+00:00")
+    s.system.send("free-1", "message", {"to": "free-2", "text": "please add tests for /users"})
+    s.system.send("free-2", "message", {"to": SEAN, "text": "Need a decision: keep v1 routes? " + "x" * 300})
+    s.start()
+    yield s
+    s.stop()
+
+
+def url(server, path=""):
+    return f"http://127.0.0.1:{server.ports[1]}/{path}"
+
+
+def signed_in(tab, server):
+    token = server.auth.redeem(server.auth.new_code())
+    tab.call("Network.enable")
+    tab.call("Network.setCookie", name="coord_session", value=token, url=url(server), secure=True, httpOnly=True)
+    assert tab.open(url(server))
+    wait(tab, "document.querySelectorAll('[data-session]').length > 0")
+
+
+def wait(tab, condition, seconds=8):
+    end = time.time() + seconds
+    while time.time() < end:
+        if tab.run(f"!!({condition})"):
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"page never showed: {condition}")
+
+
+def cards(tab):
+    return tab.run("""[...document.querySelectorAll('[data-session]')].map(c => ({id: c.dataset.session,
+        chip: c.querySelector('[data-test=chip]').textContent,
+        parent: c.parentElement.closest('[data-session]')?.dataset.session || null,
+        task: c.querySelector(':scope > details [data-test=task]')?.textContent || null}))""")
+
+
+def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(server, tmp_path):
+    with page(tmp_path) as tab:
+        assert tab.open(url(server))
+        wait(tab, "location.pathname.endsWith('/pair')")
+        tab.run("document.querySelector('[name=code]').value = 'WRONGWRO'; document.querySelector('form').submit()")
+        wait(tab, "document.body.textContent.includes('did not work')")
+        code = server.auth.new_code()
+        tab.run(f"document.querySelector('[name=code]').value = '{code}'; document.querySelector('form').submit()")
+        wait(tab, "document.querySelectorAll('[data-session]').length > 0")
+
+
+def test_every_session_shown_matches_the_bus(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        shown = {c["id"]: c for c in cards(tab)}
+        bus = {s["id"]: s for s in server.system.bus.sessions()}
+        assert set(shown) == set(bus)
+        for sid, s in bus.items():
+            state = ("stopped" if s["herdr"] == "stopped" else "gone") if s["ended"] else s["herdr"]
+            assert shown[sid]["chip"] == state + (f" : {s['status']}" if s.get("status") else ""), sid
+            assert shown[sid]["parent"] == s.get("parent"), sid
+            assert shown[sid]["task"] == s.get("task"), sid
+
+
+def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        inbox = tab.run("[...document.querySelectorAll('#inbox [data-msg]')].map(m => +m.dataset.msg)")
+        log = tab.run("[...document.querySelectorAll('#log [data-msg]')].map(m => +m.dataset.msg)")
+        msgs = server.system.bus.snapshot()["messages"]
+        assert inbox == [m["id"] for m in msgs if m["to"] == SEAN][::-1]
+        assert log == [m["id"] for m in msgs][::-1]
+        assert "keep v1 routes?" in tab.run("document.querySelector('#inbox').textContent")
+
+
+def test_task_text_is_shown_as_text_never_html(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        assert tab.run("document.querySelectorAll('[data-session] b').length") == 0
+
+
+def test_sean_sends_a_message_from_the_page(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        tab.run("document.querySelector('[data-to=\"free-1\"]').click()")
+        assert tab.run("document.getElementById('to').value") == "free-1"
+        tab.run("document.getElementById('text').value = 'carry on'; document.getElementById('send').requestSubmit()")
+        wait(tab, "document.getElementById('text').value === ''")
+        last = server.system.bus.snapshot()["messages"][-1]
+        assert (last["from"], last["to"], last["body"]["text"]) == (SEAN, "free-1", "carry on")
+        wait(tab, "document.querySelector('#log').textContent.includes('carry on')")
+
+
+def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        tab.run(f"document.getElementById('task').value = 'survey the repo'; document.getElementById('cwd').value = {json.dumps(str(tmp_path))};"
+                "document.getElementById('start').requestSubmit()")
+        wait(tab, "document.querySelector('[data-session=\"free-4\"]')")
+        rec = server.system.bus.session("free-4")
+        assert (rec["parent"], rec["task"], rec["cwd"]) == (SEAN, "survey the repo", str(tmp_path))
+        tab.run("document.querySelector('[data-stop=\"free-4\"]').click()")
+        wait(tab, "document.querySelector('[data-session=\"free-4\"]').classList.contains('ended')")
+        assert server.system.bus.session("free-4")["ended"]
+
+
+def test_a_refused_action_says_why(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        tab.run("document.getElementById('task').value = 'x'; document.getElementById('cwd').value = '/no/such/folder';"
+                "document.getElementById('start').requestSubmit()")
+        wait(tab, "document.getElementById('note').textContent.includes('no folder')")
+
+
+def test_the_page_follows_the_bus_as_it_changes(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        server.system.bus.update_session("free-1", herdr="idle", status="done reading")
+        server.system.send("free-1", "message", {"to": SEAN, "text": "all done"})
+        wait(tab, "document.querySelector('[data-session=\"free-1\"] [data-test=chip]').textContent === 'idle : done reading'")
+        wait(tab, "document.querySelector('#inbox').textContent.includes('all done')")
+
+
+def test_posts_need_the_csrf_token(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        status = tab.run("fetch('act', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).then(r => r.status)")
+        assert status == 403
+
+
+def test_nothing_overflows_at_phone_width(server, tmp_path):
+    with page(tmp_path) as tab:
+        tab.viewport(390)
+        signed_in(tab, server)
+        tab.run("document.querySelectorAll('details').forEach(d => d.open = true)")
+        wide = tab.run("[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > 391).map(e => e.tagName + '#' + e.id)")
+        assert wide == []
