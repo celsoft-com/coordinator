@@ -1489,7 +1489,7 @@ def parser() -> argparse.ArgumentParser:
     s = add("model", cmd_model, "the model each role launches with; `model <role> <model>` changes it (Sean's choice) and switches its running agents")
     s.add_argument("role", nargs="?")
     s.add_argument("model", nargs="?")
-    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, worker_diff, ready_check")
+    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, worker_diff, ready_check, ready_clear")
     rsub = s.add_subparsers(dest="tool", required=True)
     rsub.add_parser("agents_check", help="agents needing repair (no bus identity or tools, no claimed Session, a lead that left), each with its fix")
     rsub.add_parser("adopt", help="restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools").add_argument("agent")
@@ -1498,6 +1498,9 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--file", help="a changed file whose diff to show")
     rsub.add_parser("ready_check", help="before reporting ready to land: refused unless the worktree is clean, on its branch, not mid-rebase, "
                     "and on top of local main; prints the head and commits to paste").add_argument("agent", nargs="?")
+    r = rsub.add_parser("ready_clear", help="lift a worker's ready mark, which freezes its worktree until its land runs; the worker is told why")
+    r.add_argument("agent")
+    r.add_argument("why")
     r = rsub.add_parser("retire", help="close a landed or released worker: Claude exits, pane closes, worktree removed, branch deleted; needs no land")
     r.add_argument("agent")
     r.add_argument("--why", help="needed when it still runs a Work Queue item, which this closes")

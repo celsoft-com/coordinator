@@ -80,3 +80,14 @@ def test_a_refused_land_clears_the_mark_and_tells_the_worker_why(live, capsys): 
         cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head="0" * 40))
     assert "ready" not in bus.call("agent.get", id="demo-p1")
     assert any("the land was refused" in m for m in inbox("demo-p1"))
+
+
+def test_coord_repair_ready_clear_lifts_the_mark_for_sean(live, monkeypatch, capsys):  # noqa: F811
+    import json
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    repair.ready_check(WORKER)
+    monkeypatch.setattr(repair, "caller", lambda: None)
+    args = cli.parser().parse_args(["repair", "ready_clear", "demo-p1", "a fix first"])
+    capsys.readouterr()
+    args.fn(args)
+    assert json.loads(capsys.readouterr().out)["why"] == "a fix first" and "ready" not in bus.call("agent.get", id="demo-p1")
