@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: agents restarted only to hand them new bus tools
+
+- **What broke:** every landing of a bus MCP tool restarted running agents so they would see it: rollouts/bus-diagram-p1.md step 3 restarted the Architect for `diagram_debt` and `diagram_clear`, rollouts/bus-repair-p2.md step 7 restarted the Overwatcher, and tonight the Architect was restarted just to get `architect_end`.
+- **Impact:** each restart cost the agent its live context and a resume, and put Sean's Sessions at risk for a change that only added tools.
+- **Root cause:** the bus MCP server answered plain JSON, refused the stream (`GET /mcp` was a 405), and did not declare `tools.listChanged`, so Claude Code listed its tools once at connect and never again.
+- **Fix:** the server declares `tools.listChanged`, holds a stream per Session, and sends `notifications/tools/list_changed` when its tool list differs from the one a stream was opened or reconnected under (maint/bus-repair-listchanged, DESIGN.md gap 9).
+- **Lasting change:** roles/maintainer.md rule 27 and roles/maintenance.md rule 20 (tools by notice, never by restart); tests `test_an_open_session_is_told_when_the_bus_tools_change` and `test_a_session_reconnecting_after_a_restart_with_new_tools_is_told` (tests/test_identity.py).
+
 ## 2026-11-01: a fresh Architect start left the last one's pane as an empty tab
 
 - **What broke:** at 05:33 `architect stop` then `architect start` two seconds later opened the new Architect in a new pane (w2D:pY) and left the old one (w2D:pT) at a shell; `close-pane` then refused it as on no Roster, since the start had discharged it.
