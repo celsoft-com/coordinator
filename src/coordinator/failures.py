@@ -77,7 +77,10 @@ def answered(state: dict, message: dict) -> None:
 @op("checks.plan", writes=False)
 def _plan(state, caller, now):
     overdue = [e["id"] for e in state.get("expected", {}).values() if e["open"] and not e.get("overdue") and age(e["at"], now) >= e["seconds"]]
-    remind = [f["id"] for f in state.get("failures", {}).values() if f["open"] and age(f.get("told") or f["at"], now) >= REMIND_SECONDS]
+    from coordinator import holds
+    agents = state.get("agents", {})
+    remind = [f["id"] for f in state.get("failures", {}).values() if f["open"] and age(f.get("told") or f["at"], now) >= REMIND_SECONDS
+              and not (f["to"] in agents and holds.held(state, agents[f["to"]]))]
     return {"overdue": overdue, "remind": remind}
 
 

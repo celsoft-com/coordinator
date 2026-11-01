@@ -173,6 +173,7 @@ def overview() -> list[dict]:
                 "coordinator_launch": launch.state(effort.settings.get("session_id")) if kind == "effort" else {},
                 "coordinator_facts": {k: v for k, v in _agent("lead", {"pane_id": lead_pane}, live, sample).items() if k in ("memory", "age")} if lead and kind == "effort" else {},
                 "stopped": effort.settings.get("stopped"),
+                "paused": (effort.settings.get("paused") or {}).get("at"),
                 "hold": (effort.settings.get("hold") or {}).get("reason"),
                 "hold_at": (effort.settings.get("hold") or {}).get("at"),
                 "hold_stale": reporting.stale_hold(effort),
@@ -514,6 +515,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
         f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="dim">{lead_name(e)}</span>{chip(e["coordinator"], reported(e))}<div class="meta">{escape(meta)}</div>'
         + "".join(f'<div class="meta">{escape(u)}</div>' for u in updates(e)) + "</div>"
         + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
+        + (f'<div class="card"><h3 class="dim">Paused by Sean</h3>Since {escape(activity.stamp(e["paused"]))}: its agents get no Wake-Ups or messages until it is resumed.</div>' if e.get("paused") else "")
         + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}' + (f'<div class="dim" style="color:var(--warn)">Stale: {escape(e["hold_stale"])}</div>' if e.get("hold_stale") else "") + "</div>" if e.get("hold") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(

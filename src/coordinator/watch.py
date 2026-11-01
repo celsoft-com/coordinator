@@ -185,7 +185,7 @@ def stalled_lines(own: Effort) -> list[str]:
     # Every Effort ends done or abandoned; one that has gone quiet is reported once per quiet spell so the Overwatcher pushes it.
     from coordinator import hook
 
-    if hook.PAUSED.exists():
+    if bus.read(["system", "paused"]):
         return []
     told, lines = seen(own, "stalled"), []
     for slug in Effort.all():

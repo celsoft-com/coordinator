@@ -7,6 +7,7 @@ agent and raised to its lead as a Failure, once per silence. The flag clears at 
 """
 from datetime import datetime
 
+from coordinator import holds
 from coordinator.bus import op
 
 DEFAULT_LIMIT = 1200
@@ -45,7 +46,7 @@ def _plan(state, caller, now):
     for agent in state.get("agents", {}).values():
         if agent.get("lifecycle") != "running" or agent.get("kind", "claude") != "claude" or agent.get("silent"):
             continue
-        if herdr_status(state, agent.get("pane")) in QUIET:
+        if herdr_status(state, agent.get("pane")) in QUIET or holds.held(state, agent):
             continue
         since = agent.get("seen") or agent.get("lifecycle_at")
         quiet = now - datetime.fromisoformat(since).timestamp() if since else 0

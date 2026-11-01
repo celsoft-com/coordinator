@@ -277,8 +277,8 @@ An Effort not done or abandoned, without a Hold or a stop by Sean, that has been
 _Code_: `Effort.progress`, `STALL_HOURS`; Watcher line `stalled=HOURS`
 
 **Pause**:
-Sean's signal that work is on hold, which silences reminders to start Watchers.
-_Code_: `tmp/paused`; `coord pause`, `coord resume`
+Sean's signal that work is on hold, for the whole system or one Effort; it is bus state, and nothing paused (or stopped) is woken or routed to until resumed, and a whole-system pause also silences reminders to start Watchers.
+_Code_: `system.paused` and an Effort's `paused` on the bus; `holds.py`; `coord pause [slug]`, `coord resume [slug]`
 
 **Landing**:
 Fast-forwarding the live main checkout to the Maintainer Agent's tested branch, running the Install Manifest, and telling every Coordinator Agent what changed.

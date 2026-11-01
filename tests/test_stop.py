@@ -65,7 +65,6 @@ def test_a_stopped_coordinator_gets_no_messages_and_reads_as_requested(coord, ca
 def test_an_effort_ends_done_or_abandoned_and_a_quiet_one_is_reported_once(dirs, monkeypatch, capsys):  # noqa: F811
     from coordinator import effort as effort_mod, hook
 
-    monkeypatch.setattr(hook, "PAUSED", dirs / "paused")
     own = Effort("overwatch", dirs / "ow")
     own.dir.mkdir()
     conv = Effort.create("conv", "default")

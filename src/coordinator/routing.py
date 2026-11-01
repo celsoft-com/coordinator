@@ -89,7 +89,8 @@ def landing_text(files: list[str], commits: list[str]) -> str:
 
 def recipients(state: dict, change: dict) -> dict[str, str]:
     """Each agent a change concerns, with the text it gets; agents out of their Lifecycle get nothing."""
-    agents = {i: a for i, a in state.get("agents", {}).items() if a.get("lifecycle") not in ENDED and a.get("lifecycle") != "reaped"}
+    from coordinator import holds
+    agents = {i: a for i, a in state.get("agents", {}).items() if a.get("lifecycle") not in ENDED and a.get("lifecycle") != "reaped" and not holds.held(state, a)}
     kind = change["type"]
     if kind == "files":
         found = {}
@@ -148,6 +149,9 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
         raise Refused(f"no agent {to} on the bus")
     if sender and to not in related(state, sender):
         raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
+    from coordinator import holds
+    if why := holds.held(state, agents[to]):
+        raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
     from coordinator import failures
     entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
     if sender:

@@ -7,6 +7,7 @@ being typed is a missed wake-up, raised as a failure to the agent's lead; it is 
 import time
 from datetime import datetime, timezone
 
+from coordinator import holds
 from coordinator.bus import MAIN, Refused, op
 
 ACK_SECONDS = 45
@@ -46,6 +47,8 @@ def _plan(state, caller, now):
                 missed.append({"agent": agent_id, "wake": wake["id"], "lead": agent.get("lead"), "pane": agent.get("pane")})
             continue
         if agent.get("lifecycle") not in WAKEABLE or not agent.get("pane") or agent.get("kind", "claude") != "claude":
+            continue
+        if holds.held(state, agent):
             continue
         if wake and wake.get("missed") and age(wake["missed"], now) < RETRY_SECONDS:
             continue

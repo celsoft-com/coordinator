@@ -11,7 +11,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from coordinator import agents, bus
+from coordinator import agents, bus, holds
 from coordinator.bus import op
 
 ROTATE_COMPACTIONS = agents.ROTATE_COMPACTIONS
@@ -78,7 +78,7 @@ def _plan(state, caller, now):
         rotation = c.get("rotation") or {}
         waited = not rotation.get("tried") or age_seconds(rotation["tried"], now) >= RETRY_SECONDS
         unread = any(not m.get("read") for m in state.get("inbox", {}).get(agent["id"], []))
-        at_rest = panes.get(agent.get("pane")) in AT_REST and not unread
+        at_rest = panes.get(agent.get("pane")) in AT_REST and not unread and not holds.held(state, agent)
         if agent["role"] in ROTATED_BY_BUS and c.get("session") == agent["session"] and due(c, now) and at_rest and not rotation.get("running") and waited:
             rotate.append({"id": agent["id"], "effort": agent.get("effort", ""), "compactions": c.get("compactions", 0)})
     return {"measure": measure_these, "rotate": rotate}

@@ -1,3 +1,4 @@
+import argparse
 import io
 import json
 import time
@@ -18,7 +19,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(effort_mod, "EFFORTS", tmp_path / "efforts")
     monkeypatch.setattr(effort_mod, "ARCHETYPES", tmp_path / "archetypes")
     monkeypatch.setattr(hook, "HOOKS", tmp_path / "tmp" / "hooks")
-    monkeypatch.setattr(hook, "PAUSED", tmp_path / "tmp" / "paused")
     monkeypatch.setattr(hook.web, "running", lambda: None)
     monkeypatch.setattr(agents, "current_dialog", lambda agent: None)
     # The Status Report check has its own tests; here it would only add a reason to every stop.
@@ -84,11 +84,11 @@ def test_web_follow_is_required_only_while_the_web_server_runs(env, monkeypatch,
 
 
 def test_pause_silences_watcher_reminders_until_resume(env, monkeypatch, capsys):
-    cli.cmd_pause(None)
+    cli.cmd_pause(argparse.Namespace(slug=None))
     capsys.readouterr()
     assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
     assert run(monkeypatch, capsys, "coordinator", stop(), slug="conv") is None
-    cli.cmd_resume(None)
+    cli.cmd_resume(argparse.Namespace(slug=None))
     capsys.readouterr()
     assert "mise run coord -- watch" in run(monkeypatch, capsys, "coordinator", stop(), slug="conv")["reason"]
 

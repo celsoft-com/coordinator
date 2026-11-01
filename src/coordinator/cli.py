@@ -440,14 +440,20 @@ def cmd_hold(args):
 
 
 def cmd_pause(args):
-    hook.PAUSED.parent.mkdir(parents=True, exist_ok=True)
-    hook.PAUSED.write_text(now() + "\n")
-    out({"paused": True, "note": "Watcher reminders are off until `coord resume`"})
+    # Sean's pause is bus state: the whole system, or one Effort; nothing paused is woken or routed to (holds.py).
+    result = bus.call("pause", effort=args.slug, on=True)
+    if args.slug:
+        Effort.current(args.slug).log("paused")
+        return out({**result, "note": f"its agents get no Wake-Ups or messages until `coord resume {args.slug}`"})
+    out({**result, "note": "Watcher reminders, Wake-Ups, and routing are off for all but the Overwatcher until `coord resume`"})
 
 
 def cmd_resume(args):
-    hook.PAUSED.unlink(missing_ok=True)
-    out({"paused": False, "note": "Watcher reminders are back on; start any stopped Watchers"})
+    result = bus.call("pause", effort=args.slug, on=False)
+    if args.slug:
+        Effort.current(args.slug).log("resumed")
+        return out({**result, "note": "its waiting messages are delivered now"})
+    out({**result, "note": "Watcher reminders are back on; start any stopped Watchers"})
 
 
 def kind_is_claude(agent: dict) -> bool:
@@ -1252,8 +1258,10 @@ def main():
     s = add("hold", cmd_hold, "hold an Effort for a named reason to wait (missing protection, an open design, Sean's pause); --clear resumes it")
     s.add_argument("reason", nargs="?")
     s.add_argument("--clear", action="store_true")
-    add("pause", cmd_pause, "Sean has paused work: silence the Stop hook's Watcher reminders until resume")
-    add("resume", cmd_resume, "end a pause: Watcher reminders come back")
+    s = add("pause", cmd_pause, "Sean has paused work, the whole system or one Effort (its token): nothing paused is woken or routed to until resume")
+    s.add_argument("slug", nargs="?")
+    s = add("resume", cmd_resume, "end a pause, of the whole system or one Effort: Wake-Ups, routing, and Watcher reminders come back")
+    s.add_argument("slug", nargs="?")
     s = add("rotate", cmd_rotate, "replace an idle agent's long-running Session with a fresh one, briefed from a Handoff Note")
     s.add_argument("agent")
     s.add_argument("--force", action="store_true", help="allow unsaved work, only if the Handoff Note lists every file")
