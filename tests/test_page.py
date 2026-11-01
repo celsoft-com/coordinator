@@ -76,10 +76,10 @@ def test_every_session_shown_matches_the_bus(server, tmp_path):
         signed_in(tab, server)
         shown = {c["id"]: c for c in cards(tab)}
         bus = {s["id"]: s for s in server.system.bus.sessions()}
-        assert set(shown) == set(bus)
-        for sid, s in bus.items():
-            state = ("stopped" if s["herdr"] == "stopped" else "gone") if s["ended"] else s["herdr"]
-            assert shown[sid]["chip"] == state + (f" : {s['status']}" if s.get("status") else ""), sid
+        assert set(shown) == {sid for sid, s in bus.items() if not s["ended"]}
+        for sid in shown:
+            s = bus[sid]
+            assert shown[sid]["chip"] == s["herdr"] + (f" : {s['status']}" if s.get("status") else ""), sid
             assert shown[sid]["parent"] == s.get("parent"), sid
 
 
@@ -87,13 +87,15 @@ def test_selecting_a_session_shows_its_task_and_only_its_messages(server, tmp_pa
     with page(tmp_path) as tab:
         signed_in(tab, server)
         for s in server.system.bus.sessions():
+            if s["ended"]:
+                continue
             select(tab, s["id"])
             task = tab.run("document.querySelector('[data-detail] [data-test=task]')?.textContent ?? null")
             assert task == s.get("task"), s["id"]
             shown = tab.run("[...document.querySelectorAll('#thread [data-msg]')].map(m => +m.dataset.msg)")
             want = [m["id"] for m in server.system.bus.snapshot()["messages"] if s["id"] in (m["from"], m["to"])][::-1]
             assert shown == want, s["id"]
-        assert tab.run("document.querySelector('nav .item.sel').textContent").strip().startswith(s.get("title") or s["id"])
+            assert tab.run("document.querySelector('nav .item.sel').textContent").strip().startswith(s.get("title") or s["id"])
 
 
 def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path):
@@ -140,7 +142,7 @@ def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path):
         rec = server.system.bus.session("free-4")
         assert (rec["parent"], rec["task"], rec["cwd"]) == (SEAN, "survey the repo", str(tmp_path))
         tab.run("document.querySelector('[data-stop=\"free-4\"]').click()")
-        wait(tab, "document.querySelector('nav [data-session=\"free-4\"]').classList.contains('ended')")
+        wait(tab, "!document.querySelector('nav [data-session=\"free-4\"]')")
         assert server.system.bus.session("free-4")["ended"]
 
 
@@ -204,3 +206,11 @@ def test_an_agent_stuck_before_claude_says_where_to_answer(server, tmp_path):
         assert "pane w1:p7" in tab.run("document.querySelector('[data-test=waiting]').textContent")
         select(tab, "free-1")
         assert tab.run("document.querySelector('[data-test=waiting]')") is None
+
+
+def test_a_session_whose_pane_closes_leaves_the_sidebar(server, tmp_path):
+    with page(tmp_path) as tab:
+        signed_in(tab, server)
+        assert tab.run("!!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
+        server.system.sync([])
+        wait(tab, "!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")

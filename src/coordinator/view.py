@@ -1,10 +1,7 @@
-"""What the Web Page shows, computed from the bus alone: Sessions as a tree under Sean's own, and every Message."""
-
-from datetime import UTC, datetime, timedelta
+"""What the Web Page shows, computed from the bus alone: open Sessions as a tree under Sean's own, and every Message."""
 
 from coordinator.bus import SEAN
 
-SHOW_ENDED_HOURS = 24
 SHOW_MESSAGES = 300
 
 
@@ -23,8 +20,8 @@ def text_of(m: dict) -> str:
 
 def model(snapshot: dict, types: list[dict]) -> dict:
     sessions = snapshot["sessions"]
-    cutoff = (datetime.now(UTC) - timedelta(hours=SHOW_ENDED_HOURS)).isoformat(timespec="seconds")
-    shown = {sid: s for sid, s in sessions.items() if not s.get("ended") or s["ended"] >= cutoff}
+    # Only Sessions whose Herdr pane is still open are shown; an ended one stays on the bus, and in the Messages, as history.
+    shown = {sid: s for sid, s in sessions.items() if not s.get("ended")}
     nodes = {sid: {"id": sid, "kind": s.get("kind"), "type": s.get("type"), "title": s.get("title"), "herdr": s.get("herdr"),
                    "task": s.get("task"), "status": s.get("status"), "status_at": s.get("status_at"), "started": s.get("started"),
                    "ended": s.get("ended"), "parent": s.get("parent"), "wired": s.get("kind") == "agent" or bool(s.get("wired")),
