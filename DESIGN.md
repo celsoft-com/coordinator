@@ -7,6 +7,7 @@ Areas not yet reviewed against this document are listed at the end; until they a
 ## Principles
 
 - **Self-contained.** The system runs inside Herdr from this repo and is started by its own agents, never by macOS jobs, cron, or anything outside it. No system process starts code from a development checkout.
+- **Everything through the server.** Every system action (starting, ending, and messaging agents, and every background job) runs in or through the web server, so a server that is down does nothing.
 - **Logic over judgment.** Anything rules can decide is enforced in code; agents reason only about design, drafting, and judging answers.
 - **One owner per piece of state.** The bus owns system state; nothing keeps a second copy that can disagree.
 - **One way to do each thing.** A second path to the same effect is a defect, even when both work.
