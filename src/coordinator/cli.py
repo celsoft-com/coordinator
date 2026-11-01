@@ -1093,7 +1093,13 @@ def cmd_runs(args):
 
 
 def cmd_failure_close(args):
-    out(bus.call("failure.close", id=args.id, note=" ".join(args.note)))
+    # With --agent or --kind every word is the note; else the first word names the Failures (f12, f12,f14, or f12-f66).
+    if args.agent or args.kind:
+        out(bus.call("failure.close", note=" ".join([args.id, *args.note]), **{k: v for k, v in (("agent", args.agent), ("kind", args.kind)) if v}))
+    elif "," in args.id or "-" in args.id:
+        out(bus.call("failure.close", ids=[args.id], note=" ".join(args.note)))
+    else:
+        out(bus.call("failure.close", id=args.id, note=" ".join(args.note)))
 
 
 def cmd_inbox(args):
@@ -1471,7 +1477,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--all", action="store_true")
     s = add("runs", cmd_runs, "long tool calls (runs r<N>): id, tool, key, caller, state, last step, and age; --live for only those still running or overdue")
     s.add_argument("--live", action="store_true")
-    s = add("failure-close", cmd_failure_close, "close a Failure sent to you, saying what you did about it")
+    s = add("failure-close", cmd_failure_close, "close Failures sent to you, saying what you did: `failure-close f12 note`, many with "
+            "`failure-close f12,f14 note` or a range `failure-close f12-f66 note`, or every open one about an agent with `--agent A [--kind K] note`")
+    s.add_argument("--agent")
+    s.add_argument("--kind")
     s.add_argument("id")
     s.add_argument("note", nargs="+")
     s = add("model", cmd_model, "the model each role launches with; `model <role> <model>` changes it (Sean's choice) and switches its running agents")

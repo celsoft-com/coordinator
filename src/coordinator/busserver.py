@@ -23,8 +23,12 @@ TOOLS = {
               "required": ["to", "text"], "additionalProperties": False}),
     "failures": ("Open Failures on the bus: what went wrong with an agent, or a reply overdue; each stays open until closed with what was done.",
                  {"type": "object", "properties": {"open_only": {"type": "boolean"}}, "additionalProperties": False}),
-    "failure.close": ("Close a Failure sent to you, saying what you did about it.",
-                      {"type": "object", "properties": {"id": {"type": "string"}, "note": {"type": "string"}}, "required": ["id", "note"], "additionalProperties": False}),
+    "failure.close": ("Close Failures sent to you, saying what you did about them: one by id, many by ids (a range such as f12-f66 "
+                      "takes every open one in it), or every open one about agent (of kind, when given), all with one note. A bulk close "
+                      "closes each you may and names each you may not.",
+                      {"type": "object", "properties": {"id": {"type": "string"}, "ids": {"type": "array", "items": {"type": "string"}},
+                                                        "agent": {"type": "string"}, "kind": {"type": "string"}, "note": {"type": "string"}},
+                       "required": ["note"], "additionalProperties": False}),
     "ack": ("Acknowledge a wake-up by its id (reading your inbox acknowledges it too).",
             {"type": "object", "properties": {"wake": {"type": "string"}}, "additionalProperties": False}),
     "inbox": ("Your unread messages from the bus, oldest first; reading them marks them read and acknowledges the wake-up. Pass all to see read ones too.",

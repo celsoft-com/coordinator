@@ -23,7 +23,7 @@ IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "
 # any of them leaves the Design Document's diagram behind (diagram.py).
 BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
     "bus", "busserver", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
-    "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr", "workqueue", "runs", "plangate", "committer")) + (".mcp.json",)
+    "registry", "identity", "holds", "blocked", "reports", "messages", "heartbeat", "diagram", "architect_queue", "outbox", "launch", "limits", "herdr", "workqueue", "runs", "plangate", "committer", "usage")) + (".mcp.json",)
 # Roles that run a Watcher, told to restart it when scripts land.
 WATCHERS = ("overwatch", "coordinator")
 FILE_RULES = (

@@ -98,6 +98,25 @@ def dialog(text: str) -> dict | None:
     return None
 
 
+# Claude's usage-limit screen (2026-11-01, every Session 09:12 to 09:50 UTC): the account is out of usage until the reset,
+# so the Session does nothing until then. Only the bottom of the screen counts, where Claude shows it while it waits, so a
+# limit long past that has scrolled up never reads as current.
+LIMIT_ROWS = 10
+LIMIT_HIT = re.compile(r"You've hit your (.+?) limit(?:\s*·\s*resets\s+(.+))?")
+LIMIT_WAIT = re.compile(r"Usage limit reached(?:\s*·\s*continuing automatically at\s+(.+))?")
+
+
+def usage_limit(text: str) -> dict | None:
+    """The usage limit holding this Session, with its reset time when the screen shows one, else None."""
+    rows = [r.strip() for r in lines(text)[-LIMIT_ROWS:]]
+    hit = next((m for r in rows if (m := LIMIT_HIT.search(r))), None)
+    wait = next((m for r in rows if (m := LIMIT_WAIT.search(r))), None)
+    if not hit and not wait:
+        return None
+    resets = (hit and hit[2]) or (wait and wait[1])
+    return {"limit": hit[1] if hit else "usage", **({"resets": resets.strip()} if resets else {})}
+
+
 def _exit(rows: list[str]) -> list[str] | None:
     start = next((i for i in range(len(rows) - 1, -1, -1) if rows[i].strip() == "Background work is running"), None)
     if start is None:

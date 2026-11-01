@@ -38,6 +38,16 @@ def held(state: dict, agent: dict) -> str | None:
     return None
 
 
+def unreachable(state: dict, agent: dict) -> str | None:
+    """Why the bus leaves an agent alone (no Wake-Up, liveness flag, Failure reminder, Dialog read, or Rotation), or None:
+    held by Sean, or stopped by the account's Claude usage limit (usage.py). Messages still reach it; only held refuses them."""
+    if why := held(state, agent):
+        return why
+    if limit := agent.get("usage_limit"):
+        return f"{agent['id']} is stopped by the Claude {limit['limit']} limit" + (f" until {limit['resets']}" if limit.get("resets") else "")
+    return None
+
+
 @op("pause")
 def _pause(state, caller, effort=None, on=True):
     """Pause (or, with on false, release) the whole system, or one Effort by its token."""

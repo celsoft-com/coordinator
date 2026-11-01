@@ -48,7 +48,7 @@ def _plan(state, caller, now):
     for agent in state.get("agents", {}).values():
         if agent.get("lifecycle") not in LIVE or not agent.get("pane") or agent.get("kind", "claude") != "claude" or not asks_lead(agent, table):
             continue
-        if holds.held(state, agent):
+        if holds.unreachable(state, agent):
             continue
         status = herdr_status(state, agent["pane"])
         quiet = age(agent.get("seen") or agent.get("lifecycle_at"), now)

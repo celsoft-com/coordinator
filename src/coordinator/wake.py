@@ -51,7 +51,7 @@ def _plan(state, caller, now):
         # An agent that left its Lifecycle or is held can no longer read a wake-up, so one still pending is never missed.
         if agent.get("lifecycle") not in WAKEABLE or not agent.get("pane") or agent.get("kind", "claude") != "claude":
             continue
-        if holds.held(state, agent):
+        if holds.unreachable(state, agent):
             continue
         wake = state.get("wakes", {}).get(agent_id)
         if wake and wake.get("typed") and not wake.get("acked") and not wake.get("missed"):
@@ -87,7 +87,8 @@ def _missed(state, caller, agent, wake):
         return {"raised": False}
     record["missed"] = stamp()
     from coordinator import failures
-    failure = failures.raise_failure(state, agent, "missed-wake", f"{agent} did not acknowledge {'urgent ' if record.get('busy') else ''}wake-up {wake} within {URGENT_ACK_SECONDS if record.get('busy') else ACK_SECONDS} seconds")
+    failure = failures.raise_failure(state, agent, "missed-wake", f"{agent} did not acknowledge {'urgent ' if record.get('busy') else ''}wake-up {wake} within {URGENT_ACK_SECONDS if record.get('busy') else ACK_SECONDS} seconds",
+                                     wake=wake)
     return {"raised": True, "failure": failure["id"]}
 
 
@@ -146,10 +147,11 @@ def step(now: float | None = None) -> dict:
 
 
 def loop(interval: float = 3) -> None:
-    from coordinator import blocked, context, failures, lifecycle, liveness, mirror
+    from coordinator import blocked, context, failures, lifecycle, liveness, mirror, usage
     while True:
-        # Herdr's view is refreshed first, so the Web Page and the waker read the same moment.
-        for work in (mirror.refresh, step, blocked.step, lambda: failures.step(time.time()), lambda: liveness.step(time.time()), lambda: lifecycle.step(time.time()), context.step):
+        # Herdr's view is refreshed first, so the Web Page and the waker read the same moment; a usage limit is read before
+        # anything is woken, so a frozen Session is held before the waker types into it.
+        for work in (mirror.refresh, usage.step, step, blocked.step, lambda: failures.step(time.time()), lambda: liveness.step(time.time()), lambda: lifecycle.step(time.time()), context.step):
             try:
                 work()
             except (Exception, SystemExit):
