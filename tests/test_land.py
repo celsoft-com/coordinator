@@ -148,6 +148,44 @@ def test_land_rebases_a_branch_main_moved_past_then_tests_and_fast_forwards(live
     assert result["retired"]["branch"] == "deleted"
 
 
+def test_land_that_rebases_names_each_approved_commit_old_to_new_hash_in_its_result_and_journal(live, capsys):
+    git(live["main"], "config", "user.email", "a@b")
+    git(live["main"], "config", "user.name", "a")
+    wt = live["wt"]
+    (wt / "b.txt").write_text("b")
+    git(wt, "add", "b.txt")
+    git(wt, "commit", "-q", "-m", "feat: b")
+    # A commit main already has is dropped by the rebase, and says so.
+    (wt / "c.txt").write_text("c")
+    git(wt, "add", "c.txt")
+    git(wt, "commit", "-q", "-m", "feat: c")
+    approved = git(wt, "log", "--reverse", "--format=%H", "main..HEAD").splitlines()
+    head = approved[-1]
+    (live["main"] / "c.txt").write_text("c")
+    git(live["main"], "add", "c.txt")
+    git(live["main"], "commit", "-q", "-m", "feat: c on main")
+    design_commit(live["main"], "the Architect saved this")
+    onto = git(live["main"], "rev-parse", "HEAD")
+    result = land(live, capsys, head=head)
+    landed = git(live["main"], "log", "--reverse", "--format=%H", f"{onto}..HEAD").splitlines()
+    rebase = result["rebase"]
+    assert rebase["rebased"] and rebase["approved"] == rebase["from"] == head and rebase["onto"] == onto and rebase["to"] == landed[-1]
+    assert rebase["commits"] == [{"old": approved[0], "new": landed[0], "subject": "docs: a rule"},
+                                 {"old": approved[1], "new": landed[1], "subject": "feat: b"},
+                                 {"old": approved[2], "new": None, "subject": "feat: c"}]
+    assert next(e for e in live["work"].journal(20) if e["event"] == "landed" and e.get("agent"))["rebase"] == rebase
+
+
+def test_land_that_needs_no_rebase_says_so(live, capsys):
+    head = git(live["wt"], "rev-parse", "HEAD")
+    assert land(live, capsys)["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on top of main", "head": head}
+
+
+def test_land_of_a_branch_already_on_main_says_it_needed_no_rebase(live, capsys):
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    assert land(live, capsys, since=live["base"])["rebase"] == {"rebased": False, "why": "maint/demo-p1 was already on main"}
+
+
 def test_land_refuses_a_rebase_that_conflicts_naming_the_files_and_leaves_the_worktree_clean(live):
     git(live["main"], "config", "user.email", "a@b")
     git(live["main"], "config", "user.name", "a")

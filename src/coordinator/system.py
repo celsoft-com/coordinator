@@ -67,12 +67,19 @@ def landing(worktree: str, branch: str, since: str | None, head: str | None = No
     if head:
         approved(worktree, branch, head)
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
+    moved = {"rebased": False, "why": f"{branch} was already on {main}"}
     if not ancestor(branch, before):
+        old = git(worktree, "rev-parse", "HEAD")
+        moved = {"rebased": False, "why": f"{branch} was already on top of {main}", "head": old}
         if not ancestor(before, branch):
-            old = git(worktree, "rev-parse", "HEAD")
+            fork = git(worktree, "merge-base", old, before)
             runs.step(f"rebasing {branch} onto {main}")
             rebase(worktree, main)
             clear_leftovers(worktree, old, "HEAD")
+            new = git(worktree, "rev-parse", "HEAD")
+            # The rebase gives every commit a new hash, so the caller matches what landed to the approved list by this map.
+            moved = {"rebased": True, "approved": head, "from": old, "to": new, "onto": before,
+                     "commits": rehashed(worktree, fork, old, before, new)}
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
         tested = git(worktree, "rev-parse", "HEAD")
         runs.step(f"running the tests in {worktree}")
@@ -89,7 +96,8 @@ def landing(worktree: str, branch: str, since: str | None, head: str | None = No
     runs.step("running the Install Manifest")
     install = run_install(ROOT)
     runs.step(f"pushing {main}")
-    return {"landed": branch, "into": main, "from": base, "commits": commits, "changed": changed, "install": install, **push(ROOT, main)}
+    return {"landed": branch, "into": main, "from": base, "commits": commits, "rebase": moved, "changed": changed, "install": install,
+            **push(ROOT, main)}
 
 
 def rebase(worktree: str, onto: str) -> None:
@@ -102,6 +110,27 @@ def rebase(worktree: str, onto: str) -> None:
     if conflicts:
         raise LandError(f"rebasing onto {onto} conflicts in {', '.join(conflicts)}; have the Maintainer rebase and resolve them")
     raise LandError(f"rebasing onto {onto} failed: {(proc.stderr or proc.stdout).strip()[-300:]}")
+
+
+def rehashed(checkout: str | Path, old_base: str, old: str, new_base: str, new: str) -> list[dict]:
+    """Each commit of old_base..old with its hash after the rebase to new_base..new, oldest first, paired by patch id, else by subject
+    (a change whose context main moved); new is None for a commit the rebase dropped as already on main."""
+    olds, news = commits_of(checkout, old_base, old), commits_of(checkout, new_base, new)
+    left, pairs = list(news), {}
+    for key in ("patch", "subject"):
+        for c in olds:
+            if c["sha"] not in pairs and c[key] and (match := next((n for n in left if n[key] == c[key]), None)):
+                pairs[c["sha"]] = match["sha"]
+                left.remove(match)
+    return [{"old": c["sha"], "new": pairs.get(c["sha"]), "subject": c["subject"]} for c in olds]
+
+
+def commits_of(checkout: str | Path, base: str, tip: str) -> list[dict]:
+    listed = [line.split("\0", 1) for line in git(checkout, "log", "--reverse", "--format=%H%x00%s", f"{base}..{tip}").splitlines()]
+    patch = subprocess.run(["git", "-C", str(checkout), "patch-id", "--stable"], capture_output=True, text=True,
+                           input=git(checkout, "log", "-p", "--format=commit %H", f"{base}..{tip}")).stdout
+    patches = {sha: pid for pid, sha in (line.split() for line in patch.splitlines())}
+    return [{"sha": sha, "subject": subject, "patch": patches.get(sha)} for sha, subject in listed]
 
 
 def clear_leftovers(checkout: str | Path, old: str, new: str) -> None:
