@@ -186,8 +186,8 @@ _Code_: `coord rotate`
 _Avoid_: restart, refresh
 
 **Reaper**:
-The background process that exits any Session idle an hour at its prompt, leaving the pane at a shell.
-_Code_: `harness/jobs/reaper/claude-reaper`, item `reaper` in `install.toml`; state `reaped`
+The web server job that exits any running agent's Session idle an hour at its prompt, leaving the pane at a shell, as the Lifecycle move to reaped; it reads only the bus.
+_Code_: `reaper.py`, job `reaper` in `jobs.registry`; `lifecycle.NEVER_REAPED`; state `reaped`; the old LaunchAgent `harness/jobs/reaper/claude-reaper` until it is dropped
 _Avoid_: idle killer
 
 **Reaped Agent**:
