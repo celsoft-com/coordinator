@@ -61,7 +61,7 @@ def test_send_and_receive_over_the_api(server):
 def test_a_bad_body_is_refused_with_why(server):
     agent(server, "a", "ta")
     code, out = api(server, "/api/send", {"type": "message", "body": {"to": "a"}}, "ta")
-    assert code == 400 and "missing text" in out["error"]
+    assert code == 400 and "'text' is a required property" in out["error"]
 
 
 class Port:

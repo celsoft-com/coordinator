@@ -9,11 +9,11 @@ from coordinator.core import Refused
 
 def test_a_message_type_checks_its_body():
     messages.validate("message", {"to": "a", "text": "hi"})
-    with pytest.raises(messages.Invalid, match="missing text"):
+    with pytest.raises(messages.Invalid, match="'text' is a required property"):
         messages.validate("message", {"to": "a"})
-    with pytest.raises(messages.Invalid, match="unknown fields"):
+    with pytest.raises(messages.Invalid, match="'from' was unexpected"):
         messages.validate("message", {"to": "a", "text": "x", "from": "me"})
-    with pytest.raises(messages.Invalid, match="must be a string"):
+    with pytest.raises(messages.Invalid, match="is not of type 'string'"):
         messages.validate("status", {"text": 3})
     with pytest.raises(messages.Invalid, match="unknown message type"):
         messages.validate("shout", {})
@@ -219,11 +219,11 @@ def test_agents_sean_starts_and_his_wired_sessions_get_remote_control(system, tm
 
 def test_settings_have_defaults_are_checked_and_take_effect_at_once(system, tmp_path):
     assert system.setting("wake_retry_seconds") == 60
-    with pytest.raises(settings.Invalid, match="whole number"):
+    with pytest.raises(settings.Invalid, match="is not of type 'integer'"):
         system.change_settings({"wake_retry_seconds": "soon"})
     with pytest.raises(settings.Invalid, match="no folder"):
         system.change_settings({"default_folder": "/no/such"})
-    with pytest.raises(settings.Invalid, match="unknown"):
+    with pytest.raises(settings.Invalid, match="'colour' was unexpected"):
         system.change_settings({"colour": "red"})
     system.change_settings({"default_folder": str(tmp_path), "remote_control_for_sean": False})
     name = system.send("sean", "start", {"type": "free", "task": "x"})["started"]

@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+from jsonschema import Draft202012Validator
+
 
 class Invalid(ValueError):
     pass
@@ -22,7 +24,7 @@ class MessageType:
 
 
 def _s(description: str) -> dict:
-    return {"type": "string", "description": description}
+    return {"type": "string", "minLength": 1, "description": description}
 
 
 TYPES = {t.name: t for t in (
@@ -38,23 +40,11 @@ TYPES = {t.name: t for t in (
                         "waiting, and between steps of long work."),
 )}
 
-PYTYPES = {"string": str, "boolean": bool, "integer": int, "object": dict, "array": list}
-
-
 def validate(type_name: str, body) -> MessageType:
     kind = TYPES.get(type_name)
     if not kind:
         raise Invalid(f"unknown message type {type_name!r}; known: {', '.join(TYPES)}")
-    if not isinstance(body, dict):
-        raise Invalid("body must be an object")
-    extra = set(body) - set(kind.properties)
-    if extra:
-        raise Invalid(f"{type_name}: unknown fields {', '.join(sorted(extra))}")
-    missing = [name for name in kind.required if body.get(name) in (None, "")]
-    if missing:
-        raise Invalid(f"{type_name}: missing {', '.join(missing)}")
-    for name, value in body.items():
-        want = kind.properties[name]["type"]
-        if not isinstance(value, PYTYPES[want]) or (want == "integer" and isinstance(value, bool)):
-            raise Invalid(f"{type_name}: {name} must be a {want}")
+    errors = sorted(Draft202012Validator(kind.schema()).iter_errors(body), key=lambda e: list(e.path))
+    if errors:
+        raise Invalid(f"{type_name}: " + "; ".join(e.message for e in errors))
     return kind
