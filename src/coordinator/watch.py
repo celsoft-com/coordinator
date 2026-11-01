@@ -215,32 +215,18 @@ def stale_hold_lines(own: Effort) -> list[str]:
 
 
 def throttle_lines(own: Effort) -> list[str]:
-    # Each Throttle event once: new lines past the offset this Watcher last read, never a replay of old ones.
+    # Each Throttle event once: events on the bus past the last one this Watcher printed, never a replay of old ones.
     from coordinator import limits
 
-    path = limits.STATE / "events.jsonl"
-    if not path.exists():
-        # Nothing has happened yet, so every event from here on is new.
-        remember(own, "throttle", {"offset": 0})
+    last = seen(own, "throttle").get("last")
+    events = limits.events_since(last if last is not None else 0)
+    if last is None:
+        # A Watcher's first look: everything from here on is new.
+        remember(own, "throttle", {"last": events[-1]["id"] if events else 0})
         return []
-    size = path.stat().st_size
-    offset = seen(own, "throttle").get("offset")
-    if offset is None or offset > size:
-        remember(own, "throttle", {"offset": size})
-        return []
-    with path.open("rb") as f:
-        f.seek(offset)
-        chunk = f.read()
-    complete = chunk[: chunk.rfind(b"\n") + 1]
-    remember(own, "throttle", {"offset": offset + len(complete)})
-    lines = []
-    for raw in complete.decode(errors="replace").splitlines():
-        try:
-            e = json.loads(raw)
-        except ValueError:
-            continue
-        lines.append(fmt(throttle=e["event"], text=e["text"]))
-    return lines
+    if events:
+        remember(own, "throttle", {"last": events[-1]["id"]})
+    return [fmt(throttle=e["event"], text=e["text"]) for e in events]
 
 
 def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:

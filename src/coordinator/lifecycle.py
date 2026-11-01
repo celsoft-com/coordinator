@@ -6,13 +6,14 @@ running, stopped, retired. Only the moves in MOVES are allowed, and every move i
 from coordinator.bus import Refused, op
 
 LIVE = ("setting-up", "starting", "running", "stopping")
-ENDED = ("stopped", "exited", "failed", "released", "retired")
+ENDED = ("stopped", "exited", "failed", "released", "retired", "throttled")
 MOVES = {
     None: {"setting-up", "starting"},
     "setting-up": {"starting", "failed", "released", "retired"},
-    "starting": {"running", "starting", "failed", "exited", "stopping", "released", "retired"},
-    "running": {"starting", "stopping", "exited", "reaped", "failed", "released", "retired"},
-    "stopping": {"stopped", "exited", "failed", "retired", "running"},
+    "starting": {"running", "starting", "failed", "exited", "stopping", "released", "retired", "throttled"},
+    "running": {"starting", "stopping", "exited", "reaped", "failed", "released", "retired", "throttled"},
+    "stopping": {"stopped", "exited", "failed", "retired", "running", "throttled"},
+    "throttled": {"starting", "running", "retired", "setting-up"},
     "stopped": {"starting", "running", "retired", "setting-up"},
     "exited": {"starting", "retired", "setting-up", "running"},
     "reaped": {"starting", "running", "exited", "retired"},

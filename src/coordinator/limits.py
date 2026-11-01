@@ -7,7 +7,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from coordinator import agents, bus, herdr, launch, system
+from coordinator import agents, bus, herdr, launch, messages, system
 from coordinator.effort import ROOT, Effort, now
 
 LIMITS = ROOT / "throttle.toml"
@@ -211,24 +211,37 @@ def exit_agent(agent: dict) -> None:
         pass
 
 
-def tell_parent(agent: dict, text: str) -> str:
-    # A Repo, Review, or Quality Agent's parent is its Coordinator; everyone else answers to the Overwatcher.
-    if tier(agent) == 0 and agent.get("effort") and agent["effort"] != "overwatch":
-        system.tell_coordinator(agent["effort"], text)
-        return f"coordinator {agent['effort']}"
-    tell_overwatcher(text)
-    return "overwatcher"
+def tell_parent(agent: dict, why: list[str], text: str) -> str:
+    """Set the exit on the agent's Lifecycle and report it to its lead through the bus, as a Failure that stays open."""
+    event("exited", text)
+    found = bus.call("agent.find", pane=agent.get("pane"), session=agent.get("session"))
+    if not found:
+        return "overwatcher"
+    try:
+        bus.call("agent.state", id=found["id"], to="throttled", why=f"the Throttle exited it at the Hard Limit: {', '.join(why)}")
+    except bus.Refused:
+        pass
+    return bus.call("failure.raise", agent=found["id"], kind="throttled", text=text)["to"]
+
+
+EVENTS_KEPT = 500
 
 
 def event(kind: str, text: str, **data) -> None:
-    # Every level change and action reaches the Overwatcher once, as a line its Watcher prints from this file.
-    STATE.mkdir(parents=True, exist_ok=True)
-    with (STATE / "events.jsonl").open("a") as f:
-        f.write(json.dumps({"at": now(), "event": kind, "text": text, **data}) + "\n")
+    # Every level change and action reaches the Overwatcher once, as a line its Watcher prints from the bus.
+    bus.call("throttle.event", entry={"at": now(), "event": kind, "text": text, **data})
 
 
-def tell_overwatcher(text: str) -> None:
-    event("exited", text)
+def events_since(last: int) -> list[dict]:
+    return [e for e in bus.read(["throttle", "events"], []) if e["id"] > last]
+
+
+@bus.op("throttle.event")
+def _event(state, caller, entry):
+    throttle = state.setdefault("throttle", {})
+    throttle["event_ids"] = throttle.get("event_ids", 0) + 1
+    throttle["events"] = [*throttle.get("events", []), {"id": throttle["event_ids"], **entry}][-EVENTS_KEPT:]
+    return throttle["event_ids"]
 
 
 def current() -> dict:
@@ -257,7 +270,7 @@ def track(entry: dict, name: str, why: list[str], victims: list[dict], dry_run: 
 def restart_overwatcher(pane: str, incident: Path) -> None:
     # Fresh, not resumed: a resumed Overwatcher would carry the context that led here.
     herdr.start_agent("overwatch", pane, "claude", launch.claude_args("overwatch"), force=True)
-    herdr.prompt("overwatch", f"THROTTLE>OW: you were exited at the Hard Limit and restarted fresh. Read {incident.with_suffix('.md')} before anything else, then restart the work in priority order without repeating the cause.")
+    messages.brief("overwatch", f"THROTTLE>OW: you were exited at the Hard Limit and restarted fresh. Read {incident.with_suffix('.md')} before anything else, then restart the work in priority order without repeating the cause.")
 
 
 def enforce(entry: dict, limits: dict | None = None) -> dict:
@@ -298,5 +311,5 @@ def enforce(entry: dict, limits: dict | None = None) -> dict:
         effort = Effort(victim["effort"])
         effort.update_settings(hold={"reason": f"the Throttle exited agents at the Hard Limit; see {path.with_suffix('.md')}", "at": now()})
         effort.log("hold", reason="Throttle exited agents at the Hard Limit")
-    told = tell_parent(victim, f"The Throttle exited {describe(victim)} because {', '.join(why)}. Its Session is kept; resume it only once the cause is avoided. Incident report: {path.with_suffix('.md')}")
+    told = tell_parent(victim, why, f"The Throttle exited {describe(victim)} because {', '.join(why)}. Its Session is kept; resume it only once the cause is avoided. Incident report: {path.with_suffix('.md')}")
     return {"level": name, "why": why, "exited": describe(victim), "told": told}

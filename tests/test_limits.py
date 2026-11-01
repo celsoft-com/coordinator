@@ -95,22 +95,28 @@ def test_a_dry_run_writes_one_incident_per_episode_and_exits_nothing(mac, monkey
 
 
 def test_acting_exits_one_agent_per_sample_tells_its_parent_and_holds_its_effort(mac, monkeypatch):
-    exited, told, ow = [], [], []
+    from conftest import inbox, register
+    from coordinator import bus
+
+    register(("overwatch", "overwatch", "", None, "p-overwatcher"), ("coord-due", "coordinator", "due", "overwatch"),
+             ("due-api", "repo", "due", "coord-due", "p-due-api"), ("coord-old", "coordinator", "old", "overwatch", "p-old-coord"))
+    exited = []
     monkeypatch.setattr(limits, "exit_agent", lambda a: exited.append(a["name"]))
-    monkeypatch.setattr(system, "tell_coordinator", lambda slug, text: told.append((slug, text)))
-    monkeypatch.setattr(limits, "tell_overwatcher", lambda text: ow.append(text))
     restarted = []
     monkeypatch.setattr(limits, "restart_overwatcher", lambda pane, path: restarted.append(pane))
     rules = limits.load()
     result = limits.enforce(sample(), rules)
-    assert exited == ["due-api"] and result["told"] == "coordinator due" and told[0][0] == "due" and "Incident report" in told[0][1]
+    assert exited == ["due-api"] and result["told"] == "coord-due"
+    agent_record = bus.call("agent.get", id="due-api")
+    assert agent_record["lifecycle"] == "throttled" and "the Throttle exited it at the Hard Limit" in agent_record["history"][-1]["why"]
+    assert "Incident report" in inbox("coord-due")[-1] and bus.call("failures")[0]["kind"] == "throttled"
     assert Effort("due").settings["hold"]["reason"].startswith("the Throttle exited agents")
     coord_only = {**sample(), "agents": [agent("old-coord", "coordinator", 300, effort="old", session="s-old-coord"), agent("overwatcher", "overwatch", 3000)]}
-    assert limits.enforce(coord_only, rules)["told"] == "overwatcher" and exited[-1] == "old-coord"
+    assert limits.enforce(coord_only, rules)["told"] == "overwatch" and exited[-1] == "old-coord"
     limits.enforce({**sample(), "agents": [agent("overwatcher", "overwatch", 3000)]}, rules)
-    assert exited[-1] == "overwatcher"
+    assert exited[-1] == "overwatcher" and bus.call("agent.get", id="overwatch")["lifecycle"] == "throttled"
     limits.enforce(sample("normal"), rules)
-    events = [json.loads(line) for line in (mac / "throttle" / "events.jsonl").read_text().splitlines()]
+    events = limits.events_since(0)
     assert restarted == ["p-overwatcher"] and events[-1]["event"] == "incident" and "Back under the Hard Limit" in (mac / "throttle" / "incidents").joinpath(events[-1]["report"].rsplit("/", 1)[1]).read_text()
 
 
