@@ -80,7 +80,10 @@ def test_panes_come_back_typed(fake):
 def test_an_agent_runs_in_a_new_worktree_made_from_the_repos_own_workspace(fake):
     f = fake(answers={"worktree.list": {"source": {"repo_root": "/r", "source_workspace_id": "w1"}, "worktrees": [
                           {"path": "/r", "branch": "main", "is_linked_worktree": False, "open_workspace_id": "w1"}]},
-                      "worktree.create": {"workspace": {"workspace_id": "w9"}}, "tab.create": {"root_pane": {"pane_id": "w9:p5"}}})
+                      "worktree.create": {"workspace": {"workspace_id": "w9"}, "tab": {"tab_id": "w9:t1"}},
+                      "tab.create": {"root_pane": {"pane_id": "w9:p5"}},
+                      "pane.list": {"panes": [{"pane_id": "w9:p1", "tab_id": "w9:t1"}, {"pane_id": "w9:p5", "tab_id": "w9:t2"}]},
+                      "pane.process_info": {"process_info": {"shell_pid": 10, "foreground_process_group_id": 10}}})
     pane = herdr_for(f).launch_in_worktree("/r", "acme/api", "web/login", "/dev/worktrees/web/login/acme/api", ["claude", "it's a task"])
     assert pane == "w9:p5"
     assert f.requests == [("worktree.list", {"cwd": "/r"}), ("worktree.list", {"workspace_id": "w1"}),
@@ -88,7 +91,8 @@ def test_an_agent_runs_in_a_new_worktree_made_from_the_repos_own_workspace(fake)
                                                "label": "web/login", "focus": False}),
                           ("tab.create", {"workspace_id": "w9", "cwd": "/dev/worktrees/web/login/acme/api", "label": "web/login", "focus": False}),
                           ("pane.send_input", {"pane_id": "w9:p5", "keys": ["Enter"],
-                                               "text": "cd /dev/worktrees/web/login/acme/api && claude 'it'\"'\"'s a task'"})]
+                                               "text": "cd /dev/worktrees/web/login/acme/api && claude 'it'\"'\"'s a task'"}),
+                          ("pane.list", {}), ("pane.process_info", {"pane_id": "w9:p1"}), ("tab.close", {"tab_id": "w9:t1"})]
 
 
 def test_the_repo_gets_a_workspace_with_no_agent_when_none_is_open(fake):
@@ -196,3 +200,14 @@ def test_an_event_stream_keeps_reading_after_a_quiet_second(fake):
     done.set()
     t.join(5)
     assert not t.is_alive()
+
+
+@pytest.mark.parametrize("panes, info", [
+    ([{"pane_id": "a", "tab_id": "t"}, {"pane_id": "b", "tab_id": "t"}], {"shell_pid": 1, "foreground_process_group_id": 1}),
+    ([{"pane_id": "a", "tab_id": "t"}], {"shell_pid": 1, "foreground_process_group_id": 7}),
+    ([{"pane_id": "a", "tab_id": "t", "agent": "claude", "agent_session": {"value": "s"}}], {"shell_pid": 1, "foreground_process_group_id": 1}),
+])
+def test_a_default_tab_split_by_a_layout_or_running_something_is_kept(fake, panes, info):
+    f = fake(answers={"pane.list": {"panes": panes}, "pane.process_info": {"process_info": info}})
+    assert herdr_for(f).close_if_bare("t") is False
+    assert not any(m == "tab.close" for m, _ in f.requests)

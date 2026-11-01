@@ -68,6 +68,13 @@ class Worktrees:
         return next((w for w in self.checkouts if w.linked and w.branch == name), None)
 
 
+@dataclass(frozen=True)
+class NewWorktree:
+    """A worktree Herdr just made: the workspace it opened in, and that workspace's first tab."""
+    workspace: str
+    tab: str
+
+
 class HerdrApi:
     def __init__(self, transport: Transport | None = None):
         self.transport = transport or Transport()
@@ -91,10 +98,19 @@ class HerdrApi:
         """A repo's checkouts, found from any folder in it or a workspace open on it (Herdr takes one or the other)."""
         return Worktrees.of(self.transport.call("worktree.list", {"workspace_id": workspace} if workspace else {"cwd": cwd}))
 
-    def create_worktree(self, workspace: str, branch: str, path: str, label: str) -> str:
-        """A linked worktree of the repo open in workspace, on a new branch, opened in a workspace of its own; that workspace's id."""
+    def create_worktree(self, workspace: str, branch: str, path: str, label: str) -> NewWorktree:
+        """A linked worktree of the repo open in workspace, on a new branch, opened in a workspace of its own."""
         made = self.transport.call("worktree.create", {"workspace_id": workspace, "branch": branch, "path": path, "label": label, "focus": False})
-        return made["workspace"]["workspace_id"]
+        return NewWorktree(made["workspace"]["workspace_id"], made["tab"]["tab_id"])
+
+    def is_bare_shell(self, pane: str) -> bool:
+        """Whether the pane runs nothing but its shell: its foreground process group is the shell's own, so no program,
+        Claude included, is running in it."""
+        info = self.transport.call("pane.process_info", {"pane_id": pane})["process_info"]
+        return info.get("foreground_process_group_id") == info.get("shell_pid")
+
+    def close_tab(self, tab: str) -> None:
+        self.transport.call("tab.close", {"tab_id": tab})
 
     def open_worktree(self, workspace: str, path: str, label: str) -> str:
         """An existing worktree of the repo open in workspace, opened in a workspace of its own; that workspace's id."""

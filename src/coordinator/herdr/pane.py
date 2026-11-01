@@ -14,9 +14,10 @@ class Pane:
     title: str | None = None
     claude_session: str | None = None
     state: AgentState = AgentState.UNKNOWN
+    tab: str | None = None
 
     @classmethod
     def of(cls, raw: dict) -> "Pane":
         session = (raw.get("agent_session") or {}).get("value") if raw.get("agent") == "claude" else None
-        return cls(raw["pane_id"], raw.get("workspace_id"), raw.get("cwd"), raw.get("terminal_title_stripped") or None,
-                   session, AgentState(raw.get("agent_status") or AgentState.UNKNOWN))
+        return cls(id=raw["pane_id"], workspace=raw.get("workspace_id"), cwd=raw.get("cwd"), title=raw.get("terminal_title_stripped") or None,
+                   claude_session=session, state=AgentState(raw.get("agent_status") or AgentState.UNKNOWN), tab=raw.get("tab_id"))

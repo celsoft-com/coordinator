@@ -44,12 +44,25 @@ class Herdr:
             if busy:
                 raise WorktreeBusy(branch, path, busy)
             workspace = existing.workspace or self.api.open_worktree(repo_workspace, path, branch)
+            default_tab = None
         else:
-            workspace = self.api.create_worktree(repo_workspace, branch, path, branch)
+            made = self.api.create_worktree(repo_workspace, branch, path, branch)
+            workspace, default_tab = made.workspace, made.tab
         # A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
         pane = self.api.create_tab(workspace, path, branch)
         self.run(pane, path, argv)
+        if default_tab:
+            self.close_if_bare(default_tab)
         return pane
+
+    def close_if_bare(self, tab: str) -> bool:
+        """Close a tab we caused to open, only while it is one pane running nothing but its shell; a layout that split it,
+        or anything running in it, Claude included, keeps it."""
+        panes = [p for p in self.panes() if p.tab == tab]
+        if len(panes) != 1 or panes[0].claude_session or not self.api.is_bare_shell(panes[0].id):
+            return False
+        self.api.close_tab(tab)
+        return True
 
     def running(self, claude_session: str) -> Pane | None:
         """The pane a Claude Session is running in, if it is running anywhere in Herdr."""
