@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Wake-Up could be lost to a web server restart
+
+- **What broke:** the Architect's `mcp__bus__inbox` on a Wake-Up got ECONNREFUSED while a Landing bring-up restarted the web server; its own retry worked.
+- **Impact:** an agent that does not retry is left idle with unread messages, and the Wake-Up is then raised to its lead as a missed one, a false Failure, and typed again only after `RETRY_SECONDS`.
+- **Root cause:** the bus is down for the seconds between `web stop` and the new server binding 127.0.0.1:8788, and the waker counted a Wake-Up typed before that gap as owed an acknowledgement through it.
+- **Fix:** the bus op `wake.restarted`, run by `busserver.start` before the waker, drops every Wake-Up still unacknowledged, so each agent is woken again once at its prompt and none is raised as missed.
+- **Lasting change:** tests `test_a_wake_up_left_unacknowledged_by_a_server_restart_is_typed_again_never_raised_as_missed` and `test_the_bus_server_drops_unacknowledged_wake_ups_as_it_starts` (tests/test_wake.py); CLAUDE.md (Wake-up) names the rule.
+
+## 2026-11-01: `web follow` printed a task error on every clean web server stop
+
+- **What broke:** `coord web follow` showed `[coord] ERROR task failed` beside `web=down` on each Landing bring-up's `web stop`.
+- **Impact:** every restart read as a crash to the Overwatcher's Watcher, so a real crash would have looked like one more routine restart.
+- **Root cause:** `web stop` sends SIGTERM, which killed `web serve` by the signal; mise reported the nonzero exit, and the pane's `tee` wrote that line into `tmp/web/events.log`.
+- **Fix:** `web.serve_until_stopped` turns SIGTERM into a clean return with `web=stopped`, so `web serve` exits 0; a real crash still exits nonzero and still shows the error.
+- **Lasting change:** test `test_web_stop_is_a_clean_exit_that_logs_no_error` (tests/test_web.py); CLAUDE.md (Web Page) says a stop exits 0.
+
 ## 2026-11-01: the Architect was raised as silent while it worked, twice
 
 - **What broke:** Failures f8 (04:07, 16 minutes) and f10 (04:47, 5 minutes) said the Architect had made "no bus call or transcript change" while the Overwatcher saw it editing DESIGN.md and running commands.
