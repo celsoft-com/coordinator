@@ -19,6 +19,9 @@ LIMIT = 9_000
 PARTS = 6
 # Hooks for one event run at once, so a part handler waits for the role hook to write this Session's role.
 WAIT_SECONDS = 10
+# Claude Code runs an event's hooks at once and adds each one's output as it finishes, so part i waits (i - 1) * STAGGER
+# after its text is ready, which keeps the parts in order (checked with a real Session, rollouts/roles-b.md).
+STAGGER = 0.5
 # Roles the role hook writes whose role files come from their own settings instead (recall.settings_file).
 OWN_SETTINGS = ("architect",)
 
@@ -69,6 +72,7 @@ def main(argv: list[str]) -> None:
     role = rest[0] if rest else session_role(json.load(sys.stdin))
     found = parts(role) if role else []
     if int(index) <= len(found):
+        time.sleep((int(index) - 1) * STAGGER)
         print(found[int(index) - 1])
 
 

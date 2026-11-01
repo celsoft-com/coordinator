@@ -84,6 +84,7 @@ def test_long_text_splits_at_paragraphs_with_its_path(monkeypatch, tmp_path):
 
 def run_part(monkeypatch, capsys, argv, stdin=""):
     monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    monkeypatch.setattr(roles, "STAGGER", 0)
     roles.main(argv)
     return capsys.readouterr().out
 
@@ -139,3 +140,12 @@ def test_settings_with_part_hooks_tell_recall_so():
     settings = json.loads(recall.settings_file(Effort("conv"), "conv-api", "dev").read_text())
     compact = next(g for g in settings["hooks"]["SessionStart"] if g.get("matcher") == "compact")
     assert compact["hooks"][0]["command"].endswith(recall.PARTS)
+
+
+def test_later_parts_wait_their_turn(monkeypatch, capsys):
+    waits = []
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr(roles.time, "sleep", waits.append)
+    roles.main(["part", "3", "coordinator"])
+    roles.main(["part", "6", "coordinator"])
+    assert waits == [2 * roles.STAGGER] and capsys.readouterr().out.startswith("Your role, part 3 of")
