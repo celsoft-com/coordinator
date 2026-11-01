@@ -1,15 +1,16 @@
-"""The bus: every Session and Message, held in memory under one lock and saved atomically on every change."""
+"""The bus: the typed store of every Session and Message, held in memory under one lock and saved atomically on every change."""
 
 import hashlib
-import json
 import os
 import threading
 from pathlib import Path
+from typing import Any
 
-from coordinator.paths import now
+from pydantic import BaseModel, Field
+
+from coordinator.model import Message, Session
 
 KEEP_MESSAGES = 5000
-SEAN = "sean"
 
 
 class Unknown(LookupError):
@@ -20,142 +21,127 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+class State(BaseModel):
+    sessions: dict[str, Session] = Field(default_factory=dict)
+    messages: list[Message] = Field(default_factory=list)
+    seq: int = 0
+    catalog: int = 1
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
 class Bus:
     def __init__(self, path: Path | None):
         self.path = path
         self.cond = threading.Condition()
-        self.state = {"sessions": {}, "messages": [], "seq": 0, "catalog": 1}
-        if path and path.exists():
-            self.state.update(json.loads(path.read_text()))
-
-    # Saving and waiting
-
-    def _save(self) -> None:
-        if not self.path:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        with open(tmp, "w") as f:
-            json.dump(self.state, f, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        tmp.replace(self.path)
+        self.state = State.model_validate_json(path.read_text()) if path and path.exists() else State()
 
     def _changed(self) -> None:
-        self._save()
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with open(tmp, "w") as f:
+                f.write(self.state.model_dump_json(by_alias=True, indent=1))
+                f.flush()
+                os.fsync(f.fileno())
+            tmp.replace(self.path)
         self.cond.notify_all()
 
-    def snapshot(self) -> dict:
+    def snapshot(self) -> State:
         with self.cond:
-            return json.loads(json.dumps(self.state))
+            return self.state.model_copy(deep=True)
 
     # Sessions
 
-    def session(self, sid: str) -> dict:
+    def session(self, sid: str) -> Session:
         with self.cond:
-            s = self.state["sessions"].get(sid)
+            s = self.state.sessions.get(sid)
             if not s:
                 raise Unknown(f"no Session named {sid!r}")
-            return dict(s)
+            return s.model_copy()
 
-    def sessions(self) -> list[dict]:
+    def sessions(self) -> list[Session]:
         with self.cond:
-            return [dict(s) for s in self.state["sessions"].values()]
+            return [s.model_copy() for s in self.state.sessions.values()]
 
-    def add_session(self, sid: str, **fields) -> dict:
+    def add_session(self, session: Session) -> Session:
         with self.cond:
-            record = {"id": sid, "started": now(), "ended": None, "herdr": "starting", "status": None, "status_at": None,
-                      "catalog_seen": 0, **fields}
-            self.state["sessions"][sid] = record
+            self.state.sessions[session.id] = session.model_copy()
             self._changed()
-            return dict(record)
+            return session
 
     def update_session(self, sid: str, **fields) -> None:
         with self.cond:
-            s = self.state["sessions"].get(sid)
+            s = self.state.sessions.get(sid)
             if not s:
                 raise Unknown(f"no Session named {sid!r}")
-            if any(s.get(k) != v for k, v in fields.items()):
-                s.update(fields)
+            if any(getattr(s, k) != v for k, v in fields.items()):
+                for k, v in fields.items():
+                    setattr(s, k, v)
                 self._changed()
 
-    def by_token(self, token: str) -> dict | None:
-        h = token_hash(token)
+    def find(self, **match) -> Session | None:
+        """The first Session whose fields all equal the given ones."""
         with self.cond:
-            for s in self.state["sessions"].values():
-                if s.get("token") == h and not s.get("ended"):
-                    return dict(s)
+            for s in self.state.sessions.values():
+                if all(getattr(s, k) == v for k, v in match.items()):
+                    return s.model_copy()
         return None
 
-    def by_claude_session(self, cs: str) -> dict | None:
-        with self.cond:
-            for s in self.state["sessions"].values():
-                if s.get("claude_session") == cs:
-                    return dict(s)
-        return None
+    def by_token(self, token: str) -> Session | None:
+        found = self.find(token=token_hash(token))
+        return found if found and found.is_live else None
 
     def next_name(self, prefix: str) -> str:
         with self.cond:
             n = 1
-            while f"{prefix}-{n}" in self.state["sessions"]:
+            while f"{prefix}-{n}" in self.state.sessions:
                 n += 1
             return f"{prefix}-{n}"
 
     # Messages
 
-    def record(self, sender: str, to: str, type_name: str, body: dict, **extra) -> dict:
+    def record(self, sender: str, to: str, type_name: str, body: dict, **extra) -> Message:
         with self.cond:
-            self.state["seq"] += 1
-            msg = {"id": self.state["seq"], "at": now(), "from": sender, "to": to, "type": type_name, "body": body,
-                   "delivered": None, **extra}
-            self.state["messages"].append(msg)
-            del self.state["messages"][:-KEEP_MESSAGES]
+            self.state.seq += 1
+            msg = Message(id=self.state.seq, sender=sender, to=to, type=type_name, body=body, **extra)
+            self.state.messages.append(msg)
+            del self.state.messages[:-KEEP_MESSAGES]
             self._changed()
-            return dict(msg)
+            return msg.model_copy()
 
-    def pending(self, sid: str) -> list[dict]:
+    def pending(self, sid: str) -> list[Message]:
         with self.cond:
-            return [dict(m) for m in self.state["messages"] if m["to"] == sid and not m["delivered"]]
+            return [m.model_copy() for m in self.state.messages if m.to == sid and not m.delivered]
 
-    def deliver(self, sid: str, ids: list[int]) -> None:
+    def deliver(self, sid: str, ids: list[int], at: str) -> None:
         with self.cond:
             wanted = set(ids)
-            for m in self.state["messages"]:
-                if m["id"] in wanted and m["to"] == sid and not m["delivered"]:
-                    m["delivered"] = now()
+            for m in self.state.messages:
+                if m.id in wanted and m.to == sid and not m.delivered:
+                    m.delivered = at
             self._changed()
 
-    def wait_pending(self, sid: str, timeout: float) -> tuple[list[dict], bool]:
-        """Undelivered Messages for a Session, and whether it has not yet seen the current catalog, waiting up to timeout."""
-        with self.cond:
-            def ready():
-                s = self.state["sessions"].get(sid, {})
-                return s.get("catalog_seen", 0) < self.state["catalog"] or any(
-                    m["to"] == sid and not m["delivered"] for m in self.state["messages"])
-            self.cond.wait_for(ready, timeout)
-            s = self.state["sessions"].get(sid, {})
-            return [dict(m) for m in self.state["messages"] if m["to"] == sid and not m["delivered"]], \
-                s.get("catalog_seen", 0) < self.state["catalog"]
-
-    def catalog_seen(self, sid: str) -> None:
-        with self.cond:
-            self.state["sessions"][sid]["catalog_seen"] = self.state["catalog"]
-            self._changed()
-
-    def stored_settings(self) -> dict:
-        with self.cond:
-            return dict(self.state.get("settings", {}))
-
-    def set_settings(self, changes: dict) -> None:
-        with self.cond:
-            self.state.setdefault("settings", {}).update(changes)
-            self._changed()
+    # The catalog version and settings
 
     def catalog_version(self) -> int:
         with self.cond:
-            return self.state["catalog"]
+            return self.state.catalog
+
+    def catalog_seen(self, sid: str) -> None:
+        with self.cond:
+            self.state.sessions[sid].catalog_seen = self.state.catalog
+            self._changed()
 
     def bump_catalog(self) -> None:
         with self.cond:
-            self.state["catalog"] += 1
+            self.state.catalog += 1
+            self._changed()
+
+    def stored_settings(self) -> dict[str, Any]:
+        with self.cond:
+            return dict(self.state.settings)
+
+    def set_settings(self, changes: dict[str, Any]) -> None:
+        with self.cond:
+            self.state.settings.update(changes)
             self._changed()

@@ -33,13 +33,15 @@ One process (`python -m coordinator serve`, `mise run serve`) is the whole syste
 
 - `description`: when to use it, shown in the catalog like an MCP tool's description.
 - `model`, `permission_mode`, `effort`.
-- `settings`: a table written as the agent's `--settings` file; `setting_sources` limits which other settings load.
+- `settings`: a table written as the agent's `--settings` file, with Herdr's own Claude hooks added.
 - `mcp`: extra MCP servers beside its Port.
 - `files`: files whose text is appended after the body.
 - `remote_control`: on or off.
 - `sandbox`: run against a Sandbox bus (set aside for v1; see Not yet built).
 
-Launch: a new tab in the starting Session's workspace (else the server's), `claude --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. An agent started in a folder Claude does not trust yet waits at Claude's trust screen until Sean answers it in Herdr; the page says so once it has been starting for 20 seconds. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
+Isolation: a launched Session loads no user-level settings, skills, or plugins (`--setting-sources project,local`, checked on 2026-11-01: only built-in skills, org-managed plugins, the repo's own, and what the launch names remain). Its skills are the server checkout's `harness/` as a plugin (`--plugin-dir`), so a server run from a worktree tests that worktree's skills. Herdr's Claude hook, which reports the Session id from its pane, comes from user settings, so the Herdr layer reads the hooks Herdr installed and the launch copies them into the agent's settings.
+
+Launch: a new tab in the starting Session's workspace (else the server's), `claude --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --setting-sources project,local --plugin-dir <checkout>/harness --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. An agent started in a folder Claude does not trust yet waits at Claude's trust screen until Sean answers it in Herdr; the page says so once it has been starting for 20 seconds. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
 
 ## Messages, the Port, and Wake-Ups
 
@@ -73,6 +75,5 @@ Launch: a new tab in the starting Session's workspace (else the server's), `clau
 ## Not yet built
 
 - `sandbox` in an Agent Type (launching an agent with its own Sandbox server).
-- Limiting an agent's skills (Claude Code has no flag for it).
 - Resuming agents after a reboot.
 - The Throttle (set aside), token and time metering.

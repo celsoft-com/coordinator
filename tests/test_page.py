@@ -5,25 +5,29 @@ import json
 
 import pytest
 
-from coordinator.bus import SEAN, token_hash
+from coordinator.bus import token_hash
 from conftest import dev_root
-from coordinator.server import Config, Server
+from coordinator.model import SEAN, Session, SessionKind, SessionState
+from coordinator.web.server import Server, ServerConfig as Config
 
 
 @pytest.fixture
 def server(tmp_path):
     s = Server(Config(tmp_path / "state", 0, 0, track=False, launches=False))
     bus = s.system.bus
-    s.system.change_settings({"development_root": str(dev_root(tmp_path))})
-    bus.add_session("user-aaaa1111", kind="user", title="pages: backups", herdr="working", claude_session="aaaa1111-x", wired=False,
-                    cwd=str(tmp_path), pane="w1:p1")
-    bus.add_session("sean-1", kind="user", type="free", title="planning", herdr="idle", wired=True, token=token_hash("t-sean"), cwd=str(tmp_path))
-    bus.add_session("free-1", kind="agent", type="free", parent="sean-1", task="Review the <b>API</b> & fix it", herdr="working",
-                    status="reading routes", token=token_hash("t1"), cwd=str(tmp_path))
-    bus.add_session("free-2", kind="agent", type="free", parent="free-1", task="Write tests", herdr="blocked", token=token_hash("t2"))
-    bus.add_session("free-3", kind="agent", type="free", parent="sean-1", task="Old work", herdr="stopped", ended="2099-01-01T00:00:00+00:00")
-    s.system.send("free-1", "message", {"to": "free-2", "text": "please add tests for /users"})
-    s.system.send("free-2", "message", {"to": SEAN, "text": "Need a decision: keep v1 routes? " + "x" * 300})
+    s.system.config.change({"development_root": str(dev_root(tmp_path))})
+    A, U = SessionKind.AGENT, SessionKind.USER
+    for session in (
+        Session(id="user-aaaa1111", kind=U, title="pages: backups", state=SessionState.WORKING, claude_session="aaaa1111-x", cwd=str(tmp_path), pane="w1:p1"),
+        Session(id="sean-1", kind=U, type="free", title="planning", state=SessionState.IDLE, wired=True, token=token_hash("t-sean"), cwd=str(tmp_path)),
+        Session(id="free-1", kind=A, type="free", parent="sean-1", task="Review the <b>API</b> & fix it", state=SessionState.WORKING,
+                status="reading routes", token=token_hash("t1"), cwd=str(tmp_path)),
+        Session(id="free-2", kind=A, type="free", parent="free-1", task="Write tests", state=SessionState.BLOCKED, token=token_hash("t2")),
+        Session(id="free-3", kind=A, type="free", parent="sean-1", task="Old work", state=SessionState.STOPPED, ended="2099-01-01T00:00:00+00:00"),
+    ):
+        bus.add_session(session)
+    s.system.messaging.send("free-1", "message", {"to": "free-2", "text": "please add tests for /users"})
+    s.system.messaging.send("free-2", "message", {"to": SEAN, "text": "Need a decision: keep v1 routes? " + "x" * 300})
     s.start()
     yield s
     s.stop()
@@ -105,27 +109,27 @@ def test_every_session_shown_matches_the_bus(server, tmp_path, page):
     with opened(page) as tab:
         signed_in(tab, server)
         shown = {c["id"]: c for c in cards(tab)}
-        bus = {s["id"]: s for s in server.system.bus.sessions()}
-        assert set(shown) == {sid for sid, s in bus.items() if not s["ended"]}
+        bus = {s.id: s for s in server.system.bus.sessions()}
+        assert set(shown) == {sid for sid, s in bus.items() if s.is_live}
         for sid in shown:
             s = bus[sid]
-            assert shown[sid]["chip"] == s["herdr"] + (f" : {s['status']}" if s.get("status") else ""), sid
-            assert shown[sid]["parent"] == s.get("parent"), sid
+            assert shown[sid]["chip"] == s.state + (f" : {s.status}" if s.status else ""), sid
+            assert shown[sid]["parent"] == s.parent, sid
 
 
 def test_selecting_a_session_shows_its_task_and_only_its_messages(server, tmp_path, page):
     with opened(page) as tab:
         signed_in(tab, server)
         for s in server.system.bus.sessions():
-            if s["ended"]:
+            if not s.is_live:
                 continue
-            select(tab, s["id"])
+            select(tab, s.id)
             task = tab.run("document.querySelector('[data-detail] [data-test=task]')?.textContent ?? null")
-            assert task == s.get("task"), s["id"]
+            assert task == s.task, s.id
             shown = tab.run("[...document.querySelectorAll('#thread [data-msg]')].map(m => +m.dataset.msg)")
-            want = [m["id"] for m in server.system.bus.snapshot()["messages"] if s["id"] in (m["from"], m["to"])][::-1]
-            assert shown == want, s["id"]
-            assert tab.run("document.querySelector('nav .item.sel').textContent").strip().startswith(s.get("title") or s["id"])
+            want = [m.id for m in server.system.bus.snapshot().messages if s.id in (m.sender, m.to)][::-1]
+            assert shown == want, s.id
+            assert tab.run("document.querySelector('nav .item.sel').textContent").strip().startswith(s.title or s.id)
 
 
 def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path, page):
@@ -133,9 +137,9 @@ def test_messages_to_sean_and_the_log_match_the_bus(server, tmp_path, page):
         signed_in(tab, server)
         inbox = tab.run("[...document.querySelectorAll('#inbox [data-msg]')].map(m => +m.dataset.msg)")
         log = tab.run("[...document.querySelectorAll('#log [data-msg]')].map(m => +m.dataset.msg)")
-        msgs = server.system.bus.snapshot()["messages"]
-        assert inbox == [m["id"] for m in msgs if m["to"] == SEAN][::-1]
-        assert log == [m["id"] for m in msgs][::-1]
+        msgs = server.system.bus.snapshot().messages
+        assert inbox == [m.id for m in msgs if m.to == SEAN][::-1]
+        assert log == [m.id for m in msgs][::-1]
         assert "keep v1 routes?" in tab.run("document.querySelector('#inbox').textContent")
 
 
@@ -156,8 +160,8 @@ def test_sean_sends_a_message_from_the_page(server, tmp_path, page):
         assert tab.run("document.getElementById('to').value") == "free-1"
         tab.run("document.getElementById('text').value = 'carry on'; document.getElementById('send').requestSubmit()")
         wait(tab, "!document.getElementById('send-dialog').open")
-        last = server.system.bus.snapshot()["messages"][-1]
-        assert (last["from"], last["to"], last["body"]["text"]) == (SEAN, "free-1", "carry on")
+        last = server.system.bus.snapshot().messages[-1]
+        assert (last.sender, last.to, last.body["text"]) == (SEAN, "free-1", "carry on")
         wait(tab, "document.querySelector('#thread').textContent.includes('carry on')")
 
 
@@ -171,11 +175,11 @@ def test_sean_starts_and_stops_an_agent_from_the_page(server, tmp_path, page):
                 "document.getElementById('start').requestSubmit()")
         wait(tab, "document.querySelector('[data-detail=\"free-4\"]')")
         rec = server.system.bus.session("free-4")
-        assert (rec["parent"], rec["task"], rec["repo"]) == (SEAN, "survey the repo", "acme/api")
+        assert (rec.parent, rec.task, rec.repo) == (SEAN, "survey the repo", "acme/api")
         assert "repo acme/api" in tab.run("document.querySelector('[data-test=repo]').textContent")
         tab.run("document.querySelector('[data-stop=\"free-4\"]').click()")
         wait(tab, "!document.querySelector('nav [data-session=\"free-4\"]')")
-        assert server.system.bus.session("free-4")["ended"]
+        assert not server.system.bus.session("free-4").is_live
 
 
 def test_a_refused_action_says_why(server, tmp_path, page):
@@ -192,8 +196,8 @@ def test_a_refused_action_says_why(server, tmp_path, page):
 def test_the_page_follows_the_bus_as_it_changes(server, tmp_path, page):
     with opened(page) as tab:
         signed_in(tab, server)
-        server.system.bus.update_session("free-1", herdr="idle", status="done reading")
-        server.system.send("free-1", "message", {"to": SEAN, "text": "all done"})
+        server.system.bus.update_session("free-1", state=SessionState.IDLE, status="done reading")
+        server.system.messaging.send("free-1", "message", {"to": SEAN, "text": "all done"})
         wait(tab, "document.querySelector('nav [data-session=\"free-1\"] [data-test=chip]').textContent === 'idle : done reading'")
         wait(tab, "document.querySelector('#inbox').textContent.includes('all done')")
 
@@ -233,8 +237,8 @@ def test_a_long_status_wraps_inside_the_sidebar(server, tmp_path, page):
 
 
 def test_an_agent_stuck_before_claude_says_where_to_answer(server, tmp_path, page):
-    server.system.bus.add_session("free-9", kind="agent", type="free", parent="sean", task="x", herdr="starting", pane="w1:p7",
-                                  started="2020-01-01T00:00:00+00:00")
+    server.system.bus.add_session(Session(id="free-9", kind=SessionKind.AGENT, type="free", parent=SEAN, task="x", pane="w1:p7",
+                                          started="2020-01-01T00:00:00+00:00"))
     with opened(page) as tab:
         signed_in(tab, server)
         select(tab, "free-9")
@@ -247,7 +251,7 @@ def test_a_session_whose_pane_closes_leaves_the_sidebar(server, tmp_path, page):
     with opened(page) as tab:
         signed_in(tab, server)
         assert tab.run("!!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
-        server.system.sync([])
+        server.system.tracker.sync([])
         wait(tab, "!document.querySelector('nav [data-session=\"user-aaaa1111\"]')")
 
 

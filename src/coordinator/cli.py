@@ -10,10 +10,10 @@ import urllib.request
 from pathlib import Path
 
 from coordinator import install
-from coordinator.auth import Auth
+from coordinator.web.auth import Auth
 from coordinator.herdr import here
 from coordinator import paths
-from coordinator.server import BUS_PORT, WEB_PORT, Config, LiveRefused, Server
+from coordinator.web.server import BUS_PORT, WEB_PORT, LiveRefused, Server, ServerConfig
 
 
 def state_of(args) -> Path:
@@ -21,7 +21,7 @@ def state_of(args) -> Path:
 
 
 def cmd_serve(args) -> int:
-    config = Config(state_of(args), args.web_port, args.bus_port, Path(args.herdr_socket) if args.herdr_socket else None, live=args.live)
+    config = ServerConfig(state_of(args), args.web_port, args.bus_port, Path(args.herdr_socket) if args.herdr_socket else None, live=args.live)
     try:
         server = Server(config)
     except LiveRefused as e:

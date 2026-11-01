@@ -8,7 +8,8 @@ import pytest
 
 from coordinator import paths
 from coordinator.bus import token_hash
-from coordinator.server import Config, LiveRefused, Server
+from coordinator.model import Session, SessionKind, SessionState
+from coordinator.web.server import LiveRefused, Server, ServerConfig as Config
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def api(server, path, body=None, token=None):
 
 
 def agent(server, name, token):
-    server.system.bus.add_session(name, kind="agent", token=token_hash(token), herdr="idle")
+    server.system.bus.add_session(Session(id=name, kind=SessionKind.AGENT, token=token_hash(token), state=SessionState.IDLE))
 
 
 def test_the_live_state_is_refused_without_live(tmp_path, monkeypatch):
@@ -55,13 +56,13 @@ def test_send_and_receive_over_the_api(server):
     assert code == 200 and out["to"] == "b"
     code, got = api(server, "/api/send", {"type": "read", "body": {}}, "tb")
     assert got["messages"][0]["from"] == "a"
-    assert server.system.bus.snapshot()["messages"][0]["delivered"]
+    assert server.system.bus.snapshot().messages[0].delivered
 
 
 def test_a_bad_body_is_refused_with_why(server):
     agent(server, "a", "ta")
     code, out = api(server, "/api/send", {"type": "message", "body": {"to": "a"}}, "ta")
-    assert code == 400 and "'text' is a required property" in out["error"]
+    assert code == 400 and "text: Field required" in out["error"]
 
 
 async def port_session(server, token, fn):
@@ -79,7 +80,7 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
     import asyncio
     agent(server, "a", "ta")
     agent(server, "b", "tb")
-    server.system.send("a", "message", {"to": "b", "text": "ping"})
+    server.system.messaging.send("a", "message", {"to": "b", "text": "ping"})
 
     async def use(session):
         tools = [t.name for t in (await session.list_tools()).tools]
@@ -93,7 +94,7 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
         tools, read, sent, bad = pool.submit(asyncio.run, port_session(server, "tb", use)).result()
     assert tools == ["send"]
     assert [(m["from"], m["body"]["text"]) for m in json.loads(read.content[0].text)["messages"]] == [("a", "ping")]
-    assert not sent.is_error and server.system.bus.snapshot()["messages"][-1]["from"] == "b"
+    assert not sent.is_error and server.system.bus.snapshot().messages[-1].sender == "b"
     assert bad.is_error and "unknown Agent Type" in bad.content[0].text
 
 
@@ -101,4 +102,4 @@ def test_wire_gives_sean_a_wired_session_command(server, tmp_path):
     code, out = api(server, "/api/wire", {"type": "free", "pane": "w1:p1", "workspace": "w1", "cwd": str(tmp_path)})
     assert code == 200 and out["argv"][0] == "claude"
     rec = server.system.bus.session("sean-1")
-    assert (rec["kind"], rec["wired"], rec["pane"]) == ("user", True, "w1:p1")
+    assert (rec.kind, rec.wired, rec.pane) == (SessionKind.USER, True, "w1:p1")

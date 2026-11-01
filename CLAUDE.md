@@ -8,7 +8,8 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 - **Everything through the bus.** Starting agents, stopping them, and every message between them go through the bus, which records all of it.
 - **The web server is the system.** One process holds the bus, serves the Web Page, talks to Herdr, and runs every background loop. With it down, nothing in the system runs.
 - **Agents are fully defined.** Each agent type is one file stating its model, permissions, settings, skills, MCP servers, and files it loads, so an agent runs in exactly that configuration.
-- **Herdr through its API only.** Every Herdr action and event goes through its socket API ([herdr.py](src/coordinator/herdr.py)), never the `herdr` command.
+- **Agents see only their server's pieces.** A Session the bus starts loads no user-level settings, skills, or plugins (`--setting-sources project,local`): its MCP servers are the Port plus what its Agent Type names, and its skills are the server checkout's `harness/` as a plugin plus the repo's own. Herdr's own Claude hooks are copied into its settings, so Herdr still sees it. Sean's own Sessions keep the user-level skills.
+- **Herdr through its API only.** Every Herdr action and event goes through its socket API ([herdr/](src/coordinator/herdr)), never the `herdr` command.
 - **No hooks.** This repo has no Claude Code hooks. Sessions Sean starts are ordinary and are seen through Herdr.
 
 ## Terms
@@ -23,10 +24,15 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 
 ## Layout
 
-- [src/coordinator/](src/coordinator): the package. `server.py` (the one process), `bus.py` (state), `herdr.py` (Herdr's socket API and events), `agents.py` (Agent Types and launching), `port.py` (the per-Session MCP server, on the `mcp` SDK), `messages.py` (Message Types), `web.py` (the Web Page).
-- [agents/](agents): Agent Type definitions.
-- [harness/](harness) and [install.toml](install.toml): Sean's skills and Claude config, placed by the Install Manifest ([install.py](src/coordinator/install.py)).
-- `tmp/bus/`: live bus state (git-ignored).
+Layered by responsibility; each layer uses only the ones below it, and every record is a typed model.
+
+- [herdr/](src/coordinator/herdr): the only code that knows Herdr. `transport.py` (its socket), `api.py` (one typed method per call, typed `Event`s and `Subscription`s), `types.py` (Herdr's own enums), `pane.py`, `service.py` (what the system asks of Herdr: panes, launch, wake, end, watch), `integration.py` (the hooks Herdr installed for Claude).
+- [model.py](src/coordinator/model.py) (`Session`, `Message`), [bus.py](src/coordinator/bus.py) (the typed store), [messages.py](src/coordinator/messages.py) (Message Types, each body a pydantic model that is also its schema), [settings.py](src/coordinator/settings.py), [agent_types.py](src/coordinator/agent_types.py), [launch.py](src/coordinator/launch.py) (an agent's files and claude command), [repos.py](src/coordinator/repos.py).
+- [system/](src/coordinator/system): the services, one responsibility each: `config`, `catalog`, `launcher`, `messaging` (one handler per Message Type), `waker`, `tracker`; `System` wires them together.
+- [web/](src/coordinator/web): `server.py` (the process and its loops), `handlers.py` (the bus API and the Web Page), `view.py`, `page.py`, `auth.py`.
+- [port.py](src/coordinator/port.py): the per-Session MCP server, on the `mcp` SDK.
+- [agents/](agents): Agent Type definitions. [harness/](harness): Sean's skills (also a plugin, `harness/.claude-plugin`) and Claude config, placed for his own Sessions by the Install Manifest ([install.py](src/coordinator/install.py), [install.toml](install.toml)).
+- `tmp/v1/`: live bus state (git-ignored).
 
 ## Running
 
@@ -40,7 +46,8 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 
 ## Code conventions
 
-- **Python:** well-known libraries are welcome (`jsonschema`, the `mcp` SDK, `httpx`); pytest and Playwright for tests.
+- **Python:** well-known libraries are welcome (pydantic, the `mcp` SDK, `httpx`); pytest and Playwright for tests.
+- **Strong types and SOLID:** every record is a typed model and every name an enum; each module has one responsibility; no logic is written twice.
 - **Use libraries:** never hand-code what a standard library does better.
 - **Design:** follow the `codebase-design` skill: deep modules, small interfaces.
 - **Tests as you go:** write a test with each change, and while working run only the tests you just wrote.

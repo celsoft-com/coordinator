@@ -1,11 +1,43 @@
-"""Message Types: each a name, when to use it, and the schema its body must match."""
+"""Message Types: each a name, when to use it, and its body as a typed model, which is also the schema the catalog shows."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import Annotated
 
-from jsonschema import Draft202012Validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 class Invalid(ValueError):
+    pass
+
+
+def text(description: str):
+    return Annotated[str, Field(min_length=1, description=description)]
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class SendBody(Body):
+    to: text("the Session's name, or sean")
+    text: text("the message")
+
+
+class StartBody(Body):
+    type: text("an Agent Type's name")
+    task: text("everything the agent needs to do its work")
+    repo: text("the repo to start it in, as org/repo from the catalog's repos; default is your own") | None = None
+
+
+class StopBody(Body):
+    to: text("the agent's name")
+
+
+class StatusBody(Body):
+    text: text("the status")
+
+
+class ReadBody(Body):
     pass
 
 
@@ -13,50 +45,55 @@ class Invalid(ValueError):
 class MessageType:
     name: str
     description: str
-    properties: dict = field(default_factory=dict)
-    required: tuple = ()
+    body: type[Body]
 
     def schema(self) -> dict:
-        return {"type": "object", "properties": self.properties, "required": list(self.required), "additionalProperties": False}
+        return self.body.model_json_schema()
+
+    def fields(self) -> list[tuple[str, bool]]:
+        """Each body field and whether it is required."""
+        return [(name, info.is_required()) for name, info in self.body.model_fields.items()]
 
     def catalog(self) -> dict:
         return {"name": self.name, "description": self.description, "body": self.schema()}
 
 
-def _s(description: str) -> dict:
-    return {"type": "string", "minLength": 1, "description": description}
-
-
 TYPES = {t.name: t for t in (
-    MessageType("message", "Send a message to any Session, by its name. Use it to ask, answer, report, or hand off work.",
-                {"to": _s("the Session's name, or sean"), "text": _s("the message")}, ("to", "text")),
+    MessageType("message", "Send a message to any Session, by its name. Use it to ask, answer, report, or hand off work.", SendBody),
     MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task. The reply names the new agent; "
-                         "it reports back to you by message.",
-                {"type": _s("an Agent Type's name"), "task": _s("everything the agent needs to do its work"),
-                 "repo": _s("the repo to start it in, as org/repo from the catalog's repos; default is your own")}, ("type", "task")),
-    MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", {"to": _s("the agent's name")}, ("to",)),
-    MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", {"text": _s("the status")}, ("text",)),
+                         "it reports back to you by message.", StartBody),
+    MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", StopBody),
+    MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
     MessageType("read", "Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are "
-                        "waiting, and between steps of long work."),
+                        "waiting, and between steps of long work.", ReadBody),
 )}
 
-def validate(type_name: str, body) -> MessageType:
+
+def parse(type_name: str, body) -> Body:
     kind = TYPES.get(type_name)
     if not kind:
         raise Invalid(f"unknown message type {type_name!r}; known: {', '.join(TYPES)}")
-    errors = sorted(Draft202012Validator(kind.schema()).iter_errors(body), key=lambda e: list(e.path))
-    if errors:
-        raise Invalid(f"{type_name}: " + "; ".join(e.message for e in errors))
-    return kind
+    try:
+        return kind.body.model_validate(body)
+    except ValidationError as e:
+        raise Invalid(f"{type_name}: " + "; ".join(f"{'.'.join(map(str, err['loc'])) or 'body'}: {err['msg']}"
+                                                   for err in e.errors())) from e
 
 
-def render_catalog(catalog: dict, changed: bool = True) -> str:
-    lines = [("The bus catalog changed. " if changed else "The bus catalog. ") + "Agent Types you can start with a start message:"]
-    lines += [f"- {a['name']}: {a['description']}" for a in catalog["agents"]] or ["- (none)"]
-    lines.append("Message Types you can send with the send tool (type, then body fields):")
-    for t in catalog["messages"]:
-        fields = ", ".join(f"{k}{'' if k in t['body']['required'] else '?'}" for k in t["body"]["properties"])
-        lines.append(f"- {t['name']} ({fields}): {t['description']}")
-    lines.append("Sessions on the bus now: " + (", ".join(catalog.get("sessions", [])) or "none") + ".")
-    lines.append("Repos an agent can start in: " + (", ".join(catalog.get("repos", [])) or "none") + ".")
-    return "\n".join(lines)
+@dataclass(frozen=True)
+class Catalog:
+    """What a wired Session can use: Agent Types, Message Types, the Sessions on the bus, and the repos to start in."""
+    agents: list[dict]
+    sessions: list[str]
+    repos: list[str]
+
+    def render(self, changed: bool = True) -> str:
+        lines = [("The bus catalog changed. " if changed else "The bus catalog. ") + "Agent Types you can start with a start message:"]
+        lines += [f"- {a['name']}: {a['description']}" for a in self.agents] or ["- (none)"]
+        lines.append("Message Types you can send with the send tool (type, then body fields):")
+        for t in TYPES.values():
+            fields = ", ".join(f"{name}{'' if required else '?'}" for name, required in t.fields())
+            lines.append(f"- {t.name} ({fields}): {t.description}")
+        lines.append("Sessions on the bus now: " + (", ".join(self.sessions) or "none") + ".")
+        lines.append("Repos an agent can start in: " + (", ".join(self.repos) or "none") + ".")
+        return "\n".join(lines)

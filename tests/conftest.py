@@ -1,15 +1,19 @@
 import pytest
 
-from coordinator import herdr, install, paths
+from coordinator import install, paths
 from coordinator.bus import Bus
-from coordinator.core import System
+from coordinator.herdr import Pane, integration, transport
+from coordinator.model import Session, SessionKind
+from coordinator.system import System
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     # No test touches the live bus, Herdr, launchctl, or the real home.
     monkeypatch.setattr(paths, "live_state", lambda: tmp_path / "live-never-used")
-    monkeypatch.setattr(herdr.Herdr, "_connect", lambda self: pytest.fail("a test reached the real Herdr socket"))
+    # Herdr's default socket points nowhere, so only a test's own fake Herdr is ever reached.
+    monkeypatch.setattr(transport, "SOCKET", tmp_path / "no-herdr.sock")
+    monkeypatch.setattr(integration, "CLAUDE_SETTINGS", tmp_path / "no-claude-settings.json")
     monkeypatch.setattr(install, "HOME", tmp_path / "home")
     monkeypatch.setattr(install, "RECORD", tmp_path / "install" / "record.json")
     monkeypatch.setattr(install, "launchctl", lambda *args: pytest.fail(f"a test ran launchctl {' '.join(args)} for real"))
@@ -20,15 +24,51 @@ def isolated(tmp_path, monkeypatch):
 def dev_root(tmp_path):
     """A development folder like Sean's: one clone, one plain folder, and one linked worktree (its .git is a file)."""
     root = tmp_path / "Development"
-    (root / "repos" / "acme" / "api" / ".git").mkdir(parents=True)
-    (root / "repos" / "acme" / "notes").mkdir(parents=True)
-    (root / "repos" / "acme" / "wt").mkdir(parents=True)
+    (root / "repos" / "acme" / "api" / ".git").mkdir(parents=True, exist_ok=True)
+    (root / "repos" / "acme" / "notes").mkdir(parents=True, exist_ok=True)
+    (root / "repos" / "acme" / "wt").mkdir(parents=True, exist_ok=True)
     (root / "repos" / "acme" / "wt" / ".git").write_text("gitdir: elsewhere\n")
     return root
 
 
+class FakeHerdr:
+    """The Herdr services, recorded instead of run: what the system asked of Herdr, and panes a test sets."""
+
+    def __init__(self, panes=(), blocked=()):
+        self.panes_now, self.blocked = list(panes), set(blocked)
+        self.launched, self.woken, self.ended = [], [], []
+
+    def panes(self) -> list[Pane]:
+        return self.panes_now
+
+    def launch(self, workspace, cwd, label, argv):
+        self.launched.append((workspace, cwd, label, argv))
+        return f"w1:p{len(self.launched) + 10}"
+
+    def wake(self, pane, text):
+        if pane in self.blocked:
+            return False
+        self.woken.append((pane, text))
+        return True
+
+    def end(self, pane, seconds=0):
+        self.ended.append(pane)
+
+    def watch(self, on_change, stop):
+        on_change(self.panes_now)
+
+
 @pytest.fixture
-def system(tmp_path):
-    s = System(Bus(tmp_path / "state" / "bus.json"), tmp_path / "state", "http://127.0.0.1:1", launches=False)
-    s.change_settings({"development_root": str(dev_root(tmp_path))})
+def herdr():
+    return FakeHerdr()
+
+
+@pytest.fixture
+def system(tmp_path, herdr):
+    s = System(Bus(tmp_path / "state" / "bus.json"), tmp_path / "state", "http://127.0.0.1:1", herdr=herdr, launches=False)
+    s.config.change({"development_root": str(dev_root(tmp_path))})
     return s
+
+
+def add(system, sid, kind=SessionKind.AGENT, **fields) -> Session:
+    return system.bus.add_session(Session(id=sid, kind=kind, **fields))

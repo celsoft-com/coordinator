@@ -4,8 +4,8 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",
-    "jsonschema>=4.26.0",
     "mcp>=2.3.0",
+    "pydantic>=2.14.2",
 ]
 
 [project.scripts]

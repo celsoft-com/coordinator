@@ -51,9 +51,9 @@ const $ = id => document.getElementById(id);
 const esc = s => (s == null ? "" : String(s)).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const when = t => t ? new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "";
 const selected = () => decodeURIComponent((location.hash.match(/^#s=(.+)$/) || [])[1] || "");
-const stateOf = s => s.ended ? (s.herdr === "stopped" ? "stopped" : "gone") : (s.herdr || "unknown");
+const stateOf = s => s.state || "unknown";
 const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}${s.status ? " : " + esc(s.status) : ""}</span>`;
-const waiting = s => !s.ended && s.herdr === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
+const waiting = s => !s.ended && s.state === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
 const label = s => s.kind === "user" ? (s.title || s.id) : s.id;
 const flat = (nodes, out = {}) => { nodes.forEach(n => { out[n.id] = n; flat(n.children, out); }); return out; };
 
