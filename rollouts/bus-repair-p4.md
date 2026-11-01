@@ -31,7 +31,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test` (584 tests), every test on a private bus with Herdr faked; `tests/conftest.py` isolates Effort folders and fails any test that would run an action's CLI as a process from the main checkout.
+- `mise run test` (598 tests), every test on a private bus with Herdr faked; `tests/conftest.py` isolates Effort folders and fails any test that would run an action's CLI as a process from the main checkout.
 - `tests/test_actions.py`: role and scope refusals, lead checks, Planner and Architect scoping, argument to CLI word mapping, every tool's command parsed by the real CLI parser (`cli.parser`), a tool run as its caller (token, pane, Effort in the env, JSON output parsed), an end-to-end `hold` through the MCP endpoint that runs the CLI in process against the test bus, and the Guard naming the tool for a Coordinator and the Architect.
 - `tests/test_restart.py`: the restart is queued detached without the Overwatcher's token, waits for idle, ends it through `ending.end`, resumes with `--resume <session>` and `force`, and briefs; a turn that never ends raises a Failure.
 - `tests/test_architect_agent.py` and `tests/test_repair.py`: the Architect's Guard refuses the CLI, and `adopt` names `restart_overwatcher`.

@@ -22,7 +22,7 @@ Entry shape:
 - **Impact:** one stray folder of archetype files for about a minute; the live bus was untouched (its own `COORD_BUS_DIR` kept it private), and no page showed it.
 - **Root cause:** the shared test fixtures isolated Maintenance, Overwatch, and Harness folders but not `effort.EFFORTS`, so isolation depended on each test remembering `dirs`.
 - **Fix:** the worker removed the folder at once and told the Maintainer.
-- **Lasting change:** `5f62f64` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place): `tests/conftest.py` isolates `effort.EFFORTS` for every test; `d382a94` makes any test that would run an action tool's CLI as a process from the main checkout fail, so the CLI runs in process under the test's isolation.
+- **Lasting change:** `cb45bd7` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place): `tests/conftest.py` isolates `effort.EFFORTS` for every test; `2bccab2` makes any test that would run an action tool's CLI as a process from the main checkout fail, so the CLI runs in process under the test's isolation.
 
 ## 2026-11-01: a handed-off Planner stayed running on the bus
 
@@ -38,7 +38,7 @@ Entry shape:
 - **Impact:** a manual step in a Rollout Plan, and an Overwatcher without bus tools until then.
 - **Root cause:** restart paths existed for every agent but the Overwatcher, which is Sean's and was never restarted by the system except fresh at the Hard Limit.
 - **Fix:** found during bus-repair p2; done by hand then.
-- **Lasting change:** `5f62f64` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place): `restart_overwatcher` (and `coord restart-overwatcher`, for an Overwatcher with no bus tools yet) exits it once its turn ends and resumes its own Session in its own pane; the overwatch skill's start up runs it whenever its bus tools are missing.
+- **Lasting change:** `cb45bd7` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place): `restart_overwatcher` (and `coord restart-overwatcher`, for an Overwatcher with no bus tools yet) exits it once its turn ends and resumes its own Session in its own pane; the overwatch skill's start up runs it whenever its bus tools are missing.
 
 ## 2026-11-01: agent actions were CLI only, so MCP only could not hold
 
@@ -46,7 +46,7 @@ Entry shape:
 - **Impact:** every role still ran `mise run coord` for its own work, and briefs, skills, and hooks told it to, during bus-repair p2 and before.
 - **Root cause:** the bus MCP server offered only its own ops (inbox, send, ack, failures, whoami, where, talks_to), and nothing turned the CLI's actions into tools.
 - **Fix:** found during bus-repair p2; agents used the CLI until this landed.
-- **Lasting change:** `5f62f64` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place), `4722e87` (feat: bus tool names follow their commands, and every tool parses with the CLI), `e0fc2f4` (feat: hooks and messages name the bus MCP tool, and the Guard holds Coordinators and Planners to it), `2f77dad` (docs: every brief and skill names the bus MCP tool for each action), `d382a94` (refactor: action tools join main's LOCAL tool registry, and know the Architect page), and `a2adaf5` (feat: the Architect acts only through its bus MCP tools): every action is a tool in `actions.ACTIONS`, served from `busserver.LOCAL`, refused for roles and targets the caller may not act on; a test parses every tool's command with the real CLI; hooks, briefs, and skills name the tools; the Guard refuses a Coordinator's or the Architect's `coord` command other than a Watcher, naming the tool, and limits a Planner's shell to reading.
+- **Lasting change:** `cb45bd7` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place), `22c2df3` (feat: bus tool names follow their commands, and every tool parses with the CLI), `b0911cf` (feat: hooks and messages name the bus MCP tool, and the Guard holds Coordinators and Planners to it), `07bea08` (docs: every brief and skill names the bus MCP tool for each action), `2bccab2` (refactor: action tools join main's LOCAL tool registry, and know the Architect page), and `7beb750` (feat: the Architect acts only through its bus MCP tools): every action is a tool in `actions.ACTIONS`, served from `busserver.LOCAL`, refused for roles and targets the caller may not act on; a test parses every tool's command with the real CLI; hooks, briefs, and skills name the tools; the Guard refuses a Coordinator's or the Architect's `coord` command other than a Watcher, naming the tool, and limits a Planner's shell to reading.
 
 ## 2026-11-01: agents restarted only to hand them new bus tools
 
