@@ -1,7 +1,7 @@
 import re
 
 import chrome
-from coordinator import issues, web
+from coordinator import bus, issues, plans, reporting, web
 from coordinator.effort import Effort
 from test_web import site  # noqa: F401
 
@@ -44,10 +44,21 @@ def test_no_block_overflows_a_390px_phone(site, tmp_path, monkeypatch):  # noqa:
     effort.add_pending(agent=None, repo=None, about=WORD, context=LONG, choices=[LONG], thread=[], background=LONG)
     effort.report("working", LONG, [{"label": WORD, "url": URL}, {"label": WORD + "-fact", "value": LONG}], [], short=WORD)
     effort.log("hold", reason=LONG)
+    # A done page from before the rule, with what it rests on and what is still open beside its state.
+    done = Effort.maintenance("follow-ups")
+    done.log("landed", piece=WORD, commit="abc")
+    done.report("done", LONG, [{"label": WORD, "url": URL}], [])
+    bus.write([*done.key, "pending", "q9"], {"about": LONG, "thread": []})
+    done.update_settings(hold={"reason": LONG, "at": "2026-10-31T10:00:00+00:00"})
+    monkeypatch.setattr(plans, "all_slugs", lambda: ["follow-ups"])
+    monkeypatch.setattr(reporting, "committed", lambda slug: ())
+    monkeypatch.setattr(plans, "read", lambda slug: plan())
     monkeypatch.setattr(web, "plan_data", lambda: [("follow-ups", plan())])
     monkeypatch.setattr(issues, "issues", lambda repo=None: [{"id": "i1", "repo": WORD, "title": LONG, "details": LONG, "at": "2026-10-31", "status": "open", "pr": WORD}])
 
-    page.write_text(web.render(web.overview(), "c" * 64))
+    efforts = web.overview()
+    assert next(e for e in efforts if e["slug"] == "follow-ups")["standing"]["open"]
+    page.write_text(web.render(efforts, "c" * 64))
     with chrome.page(tmp_path) as tab:
         tab.viewport(390)
         assert tab.open(page.as_uri())

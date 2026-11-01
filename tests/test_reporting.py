@@ -10,12 +10,15 @@ from coordinator import cli, herdr, hook, plans, reporting, system, watch, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
+REAL_COMMITTED = reporting.committed
+
 
 @pytest.fixture
 def world(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(plans, "PLANS", tmp_path / "plans")
     monkeypatch.setattr(hook, "HOOKS", tmp_path / "hooks")
     (tmp_path / "hooks").mkdir()
+    monkeypatch.setattr(reporting, "committed", lambda slug: ())
     working = set()
     monkeypatch.setattr(herdr, "agents", lambda: [{"pane_id": p, "agent_status": "working"} for p in working])
     return working
@@ -222,21 +225,36 @@ def test_the_coordinator_is_not_told_to_report_done_over_an_answered_unresolved_
     assert reporting.stale(effort) is None
 
 
-def test_final_open_lists_every_page_done_or_abandoned_over_an_open_decision(world, capsys):
-    from coordinator import bus
-    old = {"at": "2026-10-31T00:00:00+00:00", "summary": "s", "results": []}
-    done = Effort.create("conv", "default")
-    bus.write([*done.key, "pending", "q1"], {"about": "Late question"})
-    bus.append([*done.key, "reports"], {**old, "state": "done"})
-    quit_ = Effort.maintenance("throttle")
-    bus.write([*quit_.key, "pending", "q1"], {"about": "Why stop?"})
-    bus.append([*quit_.key, "reports"], {**old, "state": "abandoned"})
-    report(Effort.create("ok", "default"), "done")
-    working = Effort.harness()
-    report(working, "working")
-    working.add_pending(about="Open but working", context="c", choices=[], thread=[])
-    rows = bus.call("report.final_open")
-    assert {r["effort"]: (r["state"], [d["id"] for d in r["open"]]) for r in rows} == {"conv": ("done", ["q1"]), "maintenance:throttle": ("abandoned", ["q1"])}
-    args = cli.parser().parse_args(["report", "final-open"])
-    args.fn(args)
-    assert "Late question" in capsys.readouterr().out
+def test_a_done_page_shows_what_it_rests_on_and_what_is_still_open(world, monkeypatch):
+    from coordinator import bus, mirror
+    monkeypatch.setattr(mirror, "view", lambda *a, **k: {"agents": [], "spaces": {}})
+    plans.create("throttle", "t")
+    plan = plans.read("throttle")
+    plan.update(problem="p", behavior="b", approach="a", status="executing", pieces=[
+        {"id": "p1", "title": "x", "kind": "system", "delivers": "y"}, {"id": "p2", "title": "x", "kind": "system", "delivers": "y"}])
+    plans.write("throttle", plan)
+    work = Effort.maintenance("throttle")
+    assert reporting.standing(work) is None
+    work.log("landed", piece="p1", commit="abc")
+    work.report("done", "s", [{"label": "History", "value": "on"}], [])
+    bus.write([*work.key, "pending", "q4"], {"about": "Old question", "thread": []})
+    work.update_settings(hold={"reason": "waiting on Sean", "at": "2026-10-31T00:00:00+00:00"})
+    found = reporting.standing(work)
+    assert found["why"] == ["landed p1", "results: History"]
+    assert found["open"] == ["Decision q4: Old question", "Hold: waiting on Sean", "Plan throttle: p2 not landed", "Plan throttle is still executing"]
+    page = web.render(web.overview(), "c" * 64)
+    assert "Done because: landed p1; results: History" in page and "Still open: Decision q4: Old question" in page and "· 4 still open" in page
+
+
+def test_landed_pieces_include_main_commits_from_before_landing_logged_them(world, monkeypatch, tmp_path):
+    repo = tmp_path / "main"
+    repo.mkdir()
+    for args in (("init", "-q", "-b", "main"), ("commit", "-q", "--allow-empty", "-m", "feat: x\n\nPlan throttle, piece p3"),
+                 ("commit", "-q", "--allow-empty", "-m", "feat: y\n\nPlan throttle-two, piece p9")):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True)
+    monkeypatch.setattr(reporting.bus, "MAIN", repo)
+    monkeypatch.setattr(reporting, "committed", REAL_COMMITTED)
+    assert reporting.committed("throttle") == ("p3",)
+    work = Effort.maintenance("throttle")
+    work.log("landed", piece="p1", commit="abc")
+    assert reporting.landed(work) == ["p1", "p3"]

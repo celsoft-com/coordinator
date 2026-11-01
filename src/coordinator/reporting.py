@@ -1,7 +1,10 @@
+import re
+import subprocess
 from datetime import datetime, timezone
+from functools import lru_cache
 
-from coordinator import decisions, herdr, plans
-from coordinator.effort import Effort
+from coordinator import bus, decisions, herdr, plans
+from coordinator.effort import FINAL_STATES, Effort
 
 # Journal events that are the Status Report bookkeeping itself, not work it should describe.
 # Setup and Roster changes are not work either: a new Effort owes no report until something is done.
@@ -67,6 +70,59 @@ def finished(slug: str) -> bool:
     system = [p["id"] for p in plan["pieces"] if p["kind"] == "system"]
     landed = {e.get("piece") for e in Effort.maintenance(slug).journal(500) if e.get("event") == "landed"}
     return bool(system) and all(pid in landed for pid in system)
+
+
+def git(*args: str) -> str:
+    proc = subprocess.run(["git", "-C", str(bus.MAIN), *args], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+@lru_cache(maxsize=64)
+def _committed(slug: str, head: str) -> tuple[str, ...]:
+    body = git("log", head, "--format=%B", "--fixed-strings", "--grep", f"Plan {slug}, piece")
+    # The log is newest first; pieces read oldest first.
+    return tuple(dict.fromkeys(reversed(re.findall(rf"Plan {re.escape(slug)}, piece ([\w-]+)", body))))
+
+
+def committed(slug: str) -> tuple[str, ...]:
+    """Pieces main's commits name with `Plan <slug>, piece <id>`: the record of every Landing, from before Landing logged them too."""
+    head = git("rev-parse", "main")
+    return _committed(slug, head) if head else ()
+
+
+def landed(effort: Effort) -> list[str]:
+    logged = [e["piece"] for e in effort.journal(500) if e.get("event") == "landed" and e.get("piece")]
+    return list(dict.fromkeys([*logged, *(committed(effort.slug) if effort.is_maintenance else ())]))
+
+
+def page_plans(effort: Effort) -> list[str]:
+    return effort.settings.get("plans") or ([effort.slug] if effort.is_maintenance and effort.slug in plans.all_slugs() else [])
+
+
+def standing(effort: Effort) -> dict | None:
+    """For a page whose latest report is done or abandoned, what that rests on (landed pieces, results) and what is still
+    open (Decisions, a Hold, Failures, Plan pieces not landed, a Plan not done), so Sean can tell at a glance; None otherwise."""
+    report = next(iter(effort.reports(1)), None)
+    if (report or {}).get("state") not in FINAL_STATES:
+        return None
+    pieces = landed(effort)
+    why = ([f"landed {', '.join(pieces)}"] if pieces else []) + ([f"results: {', '.join(r['label'] for r in report['results'])}"] if report.get("results") else [])
+    still = [f"Decision {d['id']}: {d['question']}" for d in effort.open_decisions()]
+    if hold := effort.settings.get("hold"):
+        still.append(f"Hold: {hold['reason']}")
+    if failures := bus.call("failures", effort=effort.token):
+        still.append(f"{len(failures)} open Failure{'s' if len(failures) > 1 else ''}")
+    for slug in page_plans(effort):
+        try:
+            plan = plans.read(slug)
+        except plans.PlanError:
+            continue
+        missing = [p["id"] for p in plan["pieces"] if p["kind"] == "system" and p["id"] not in pieces] if effort.is_maintenance else []
+        if missing:
+            still.append(f"Plan {slug}: {', '.join(missing)} not landed")
+        if plan["status"] != "done":
+            still.append(f"Plan {slug} is still {plan['status']}")
+    return {"state": report["state"], "why": why, "open": still}
 
 
 def plan_done(slug: str) -> bool:

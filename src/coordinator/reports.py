@@ -76,18 +76,3 @@ def _decide(state, caller, key, item):
     pid = f"q{page['ids']}"
     page.setdefault("pending", {})[pid] = item
     return pid
-
-
-def pages(state: dict) -> list[tuple[str, dict]]:
-    """Every page on the bus by its Effort token."""
-    found = [(slug, e) for slug, e in state.get("efforts", {}).items()]
-    found += [(f"maintenance:{slug}", e) for slug, e in state.get("maintenance", {}).items()]
-    found += [(f"{name}:", state[name]) for name in ("harness", "architect") if name in state]
-    found += [("overwatch", state["overwatch"])] if "overwatch" in state else []
-    return found
-
-
-@op("report.final_open", writes=False)
-def _final_open(state, caller):
-    """Every page whose latest Status Report is done or abandoned while a Decision on it is open."""
-    return [{"effort": token, **found} for token, page in pages(state) if (found := contradiction(page))]

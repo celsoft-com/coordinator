@@ -132,7 +132,6 @@ ACTIONS: dict[str, Action] = {
     "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it.", (
         AGENT, P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
-    "report_final_open": Action(("report", "final-open"), ("overwatch",), "Every page whose latest Status Report is done or abandoned while a Decision on it is open, with each open Decision; read only."),
     "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
     "architect_start": Action(("architect", "start"), ("overwatch",), "Start a fresh Architect Session beside you in the main checkout; Sean opens it by Remote Control as architect."),
     "architect_stop": Action(("architect", "stop"), ("overwatch",), "Exit the Architect's Session cleanly; the next start is a fresh one."),

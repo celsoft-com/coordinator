@@ -233,6 +233,7 @@ def overview() -> list[dict]:
                 "diagram_debt": bus.call("diagram.debt") if kind == "architect" else [],
                 "architect_queue": bus.call("architect.queue") if kind == "architect" else None,
                 "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
+                "standing": reporting.standing(effort),
             })
     return found
 
@@ -460,6 +461,22 @@ def reported(e: dict) -> str | None:
     return report.get("short") if report["state"] == "working" and report.get("short") else REPORTED.get(report["state"], report["state"])
 
 
+def still_open(e: dict) -> str:
+    # Beside a done or abandoned state in the sidebar: how much is still open, apart from the chip.
+    n = len((e.get("standing") or {}).get("open") or [])
+    return f" · {n} still open" if n else ""
+
+
+def _standing(e: dict) -> str:
+    # Beside a done or abandoned state: what it rests on and what is still open, from bus and Plan facts, never the chip.
+    s = e.get("standing")
+    if not s:
+        return ""
+    name = STATE_NAMES.get(s["state"], s["state"])
+    return (f'<div class="meta">{escape(name)} because: {escape("; ".join(s["why"]) or "nothing landed or reported")}</div>'
+            + (f'<div class="meta" style="color:var(--warn)">Still open: {escape("; ".join(s["open"]))}</div>' if s["open"] else ""))
+
+
 def chip_text(state: str | None, note: str | None) -> str:
     # Herdr's half, exactly its state, then the agent's own half. A shared lead working elsewhere has no Herdr half here.
     herdr_half = state[:1].upper() + state[1:] if state else ""
@@ -541,7 +558,7 @@ def _item(href: str, title: str, sub: str = "", dot: str = "", count: int = 0) -
 def _nav(efforts: list[dict], designing: list[dict], issue_count: int, quality_count: int) -> str:
     def rows(kind: str, empty: str) -> str:
         return "".join(
-            _item(f"#b-{view_id(e)}", e["slug"], chip_text(e["coordinator"], reported(e)), CHIPS.get(e["coordinator"], "s-none"))
+            _item(f"#b-{view_id(e)}", e["slug"], chip_text(e["coordinator"], reported(e)) + still_open(e), CHIPS.get(e["coordinator"], "s-none"))
             for e in efforts if e.get("kind", "effort") == kind
         ) or f'<div class="dim" style="padding:0 6px">{empty}</div>'
 
@@ -575,7 +592,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
     log = "".join(f'<span class="t">{escape(t)}</span><span>{escape(text)}</span>' for t, text in e.get("activity") or [])
     return (
         f'<div class="head"><h1>{escape(e["slug"])}</h1><span class="dim">{lead_name(e)}</span>{chip(e["coordinator"], reported(e))}<div class="meta">{escape(meta)}</div>'
-        + "".join(f'<div class="meta">{escape(u)}</div>' for u in updates(e)) + "</div>"
+        + _standing(e) + "".join(f'<div class="meta">{escape(u)}</div>' for u in updates(e)) + "</div>"
         + (f'<div class="card"><h3 class="dim">From Plan</h3>' + " · ".join(f'<a href="#b-p-{escape(p)}">{escape((titles or {}).get(p, p))}</a>' for p in e["plans"]) + "</div>" if e.get("plans") else "")
         + (f'<div class="card"><h3 class="dim">Paused by Sean</h3>Since {escape(activity.stamp(e["paused"]))}: its agents get no Wake-Ups or messages until it is resumed.</div>' if e.get("paused") else "")
         + (f'<div class="card"><h3 class="dim">Holding</h3>{escape(e["hold"])}' + (f'<div class="dim" style="color:var(--warn)">Stale: {escape(e["hold_stale"])}</div>' if e.get("hold_stale") else "") + "</div>" if e.get("hold") else "")
