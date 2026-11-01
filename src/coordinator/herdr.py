@@ -97,6 +97,14 @@ def move_to_workspace(pane_id: str, workspace_id: str) -> str:
     return call("pane", "move", pane_id, "--new-tab", "--workspace", workspace_id, "--no-focus")["move_result"]["pane"]["pane_id"]
 
 
+def workspace_of(pane_id: str) -> str:
+    return call("pane", "get", pane_id)["pane"]["workspace_id"]
+
+
+def run_in(pane_id: str, command: str) -> None:
+    call("pane", "run", pane_id, command)
+
+
 def split(pane_id: str, cwd: str) -> str:
     return call("pane", "split", pane_id, "--direction", "down", "--cwd", cwd, "--no-focus")["pane"]["pane_id"]
 

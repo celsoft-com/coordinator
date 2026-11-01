@@ -4,10 +4,10 @@ import hmac
 import json
 import os
 import secrets
+import shlex
 import signal
 import socket
 import subprocess
-import sys
 import threading
 import time
 from html import escape
@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, quote, unquote
 
 from coordinator import activity, bus, busserver, context, decisions, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
-from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline
+from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
 
 WEB = ROOT / "tmp" / "web"
@@ -843,45 +843,58 @@ def listening(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def alive(pid: int) -> bool:
-    try:
-        if os.waitpid(pid, os.WNOHANG)[0] == pid:
-            return False
-    except ChildProcessError:
-        pass
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
+# The exact command that starts the web server again in its own Herdr pane; the Watcher and the Stop hook name it.
+RESTART = "mise run coord -- web start"
+START_SECONDS = 30
+
+
+def server() -> dict:
+    """Where the web server runs: its Herdr pane, port, and whether it is local, recorded on the bus by `start`."""
+    return bus.read(["server"]) or {}
 
 
 def running() -> dict | None:
-    state = _read("server.json", None)
-    return state if state and alive(state["pid"]) and listening(state["port"]) else None
+    """The web server's record while something serves its port, else None; down is decided here, never by an agent."""
+    record = server()
+    port = record.get("port", PORT)
+    return {**record, "port": port} if listening(port) else None
 
 
-def server_command(port: int, local: bool = False) -> list[str]:
-    return [sys.executable, "-u", "-c", "from coordinator.cli import main; main()", "web", "serve", "--port", str(port), *(["--local"] if local else [])]
+def server_command(port: int, local: bool = False) -> str:
+    serve = f"mise run -q coord -- web serve --port {port}" + (" --local" if local else "")
+    # The pane shows the server's lines, and events.log keeps them for `web follow`.
+    return f"cd {shlex.quote(str(ROOT))} && {serve} 2>&1 | tee -a {shlex.quote(str(WEB / 'events.log'))}"
+
+
+def server_pane() -> str:
+    """The pane the server last ran in, while it is back at a bare shell; else a new tab beside the Overwatcher."""
+    pane = server().get("pane")
+    try:
+        if pane and herdr.bare_shell(pane):
+            return pane
+    except herdr.HerdrError:
+        pass
+    overwatcher = (bus.call("agent.get", id="overwatch") or {}).get("pane")
+    workspace = os.environ.get("HERDR_WORKSPACE_ID") or (herdr.workspace_of(overwatcher) if overwatcher else None)
+    if not workspace:
+        raise SystemExit("no Herdr workspace to open the web server in: run this from the Overwatcher's pane")
+    return herdr.create_tab(workspace, str(ROOT), "web", {})[1]
 
 
 def start(port: int, local: bool = False) -> dict:
-    if state := running():
-        return {"web": "already running", **state, "url": url(state["port"], state.get("local", False))}
     if listening(port):
-        raise SystemExit(f"port {port} is held by another process (an older foreground `coord web`?); stop it first")
+        if not holder(port):
+            raise SystemExit(f"port {port} is held by another process (an older foreground `coord web`?); stop it first")
+        return {"web": "already running", **server(), "port": port, "url": url(port, server().get("local", local))}
     WEB.mkdir(parents=True, exist_ok=True)
-    with (WEB / "events.log").open("a") as log:
-        # A new session keeps the server alive when the shell or Monitor that started it is killed.
-        proc = subprocess.Popen(server_command(port, local), cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-    _write("server.json", {"pid": proc.pid, "port": port, "local": local})
-    for _ in range(40):
-        if proc.poll() is not None:
-            break
+    pane = server_pane()
+    bus.write(["server"], {"pane": pane, "port": port, "local": local, "at": now()})
+    herdr.run_in(pane, server_command(port, local))
+    for _ in range(int(START_SECONDS / 0.25)):
         if listening(port):
-            return {"web": "started", "pid": proc.pid, "port": port, "url": url(port, local)}
+            return {"web": "started", "pane": pane, "port": port, "url": url(port, local)}
         time.sleep(0.25)
-    raise SystemExit(f"web server did not start; see {WEB / 'events.log'}")
+    raise SystemExit(f"web server did not start within {START_SECONDS}s; read Herdr pane {pane}")
 
 
 def url(port: int, local: bool) -> str:
@@ -898,12 +911,12 @@ def holder(port: int) -> int | None:
 
 
 def stop(port: int = PORT) -> dict:
-    state = _read("server.json", None)
-    pid = state["pid"] if state and alive(state["pid"]) else holder(port)
+    # The pane stays recorded on the bus, so the next start reopens the server in it.
+    pid = holder(port)
     if not pid:
         return {"web": "not running"}
     os.kill(pid, signal.SIGTERM)
-    return {"web": "stopped", "pid": pid}
+    return {"web": "stopped", "pid": pid, "pane": server().get("pane")}
 
 
 def tail(path, offset: int) -> tuple[list[str], int]:
@@ -928,7 +941,7 @@ def follow(interval: float = 1) -> None:
         for line in lines:
             print(line, flush=True)
         if not running():
-            print(fmt(web="down", hint="run web start"), flush=True)
+            print(fmt(web="down", hint=RESTART), flush=True)
             while not running():
                 heartbeat.beat("web-follow")
                 time.sleep(interval * 5)

@@ -80,13 +80,28 @@ def test_web_follow_is_required_only_while_the_web_server_runs(env, monkeypatch,
     reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
     assert "`mise run coord -- overwatch`" in reason and "web follow" not in reason
     heartbeat.beat("overwatch")
+    assert "Watchers" not in run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
+
+
+def test_the_overwatcher_is_told_to_start_a_down_web_server_in_its_own_pane(env, monkeypatch, capsys):
+    heartbeat.beat("overwatch")
+    bus.write(["server"], {"pane": "w1:p4", "port": 8787, "local": False})
+    reason = run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
+    assert reason == "Before ending the turn: The web server is down, so no agent can start and the Web Page is dark. Start it again in Herdr pane w1:p4 now: `mise run coord -- web start`."
+    # Once per stop, like every other reason, and never to anyone but the Overwatcher.
+    assert run(monkeypatch, capsys, "overwatch", stop(stop_hook_active=True), slug=None) is None
+    heartbeat.beat("watch-conv")
+    assert "web server" not in (run(monkeypatch, capsys, "coordinator", stop()) or {}).get("reason", "")
+    monkeypatch.setattr(hook.web, "running", lambda: {"port": 8787})
+    heartbeat.beat("web-follow")
     assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
 
 
 def test_pause_silences_watcher_reminders_until_resume(env, monkeypatch, capsys):
     cli.cmd_pause(argparse.Namespace(slug=None))
     capsys.readouterr()
-    assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
+    # A down web server is still named while paused: Sean resumes from the Web Page it serves.
+    assert run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"].startswith("Before ending the turn: The web server is down")
     assert run(monkeypatch, capsys, "coordinator", stop(), slug="conv") is None
     cli.cmd_resume(argparse.Namespace(slug=None))
     capsys.readouterr()

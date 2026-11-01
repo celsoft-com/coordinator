@@ -208,6 +208,27 @@ def test_overwatch_restart_skips_seen_coordinator_states(dirs, monkeypatch, caps
     assert capsys.readouterr().out.splitlines() == ['effort=conv space=s/coordinator coordinator=running was=stopped']
 
 
+def test_overwatch_prints_server_down_once_per_outage(dirs, monkeypatch, capsys):
+    from coordinator import bus, watch, web
+
+    own = Effort.overwatch()
+    monkeypatch.setattr(watch, "coordinator_snapshot", lambda: ({}, {}))
+    monkeypatch.setattr(watch, "roster_step", lambda effort, before, carried=frozenset(): {})
+    bus.write(["server"], {"pane": "w1:p4", "port": 8787, "local": False})
+    up = {"now": True}
+    monkeypatch.setattr(web, "running", lambda: {"port": 8787} if up["now"] else None)
+    watch.overwatch_step(own, {}, {}, set())
+    assert capsys.readouterr().out == ""
+    for outage in range(2):
+        up["now"] = False
+        for _ in range(3):
+            watch.overwatch_step(own, {}, {}, set())
+        assert capsys.readouterr().out.splitlines() == ['server=down pane=w1:p4 run="mise run coord -- web start"']
+        up["now"] = True
+        watch.overwatch_step(own, {}, {}, set())
+        assert capsys.readouterr().out == ""
+
+
 def test_stuck_due_reemits_at_growing_intervals():
     from coordinator import watch
 

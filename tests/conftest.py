@@ -54,6 +54,13 @@ def inbox(agent_id):
 
 
 @pytest.fixture(autouse=True)
+def web_server_up(monkeypatch):
+    # The live web server holds port 8787 on Sean's Mac, so no test may read its state from the port; it is up unless a test says otherwise.
+    from coordinator import web
+    monkeypatch.setattr(web, "running", lambda: {"port": web.PORT})
+
+
+@pytest.fixture(autouse=True)
 def fresh_mirror(monkeypatch):
     # Tests change Herdr's fake state between reads, so the bus's mirror of it is always taken fresh.
     from coordinator import mirror

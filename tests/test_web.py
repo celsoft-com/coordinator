@@ -13,8 +13,11 @@ import pytest
 
 import chrome
 from conftest import inbox, register
-from coordinator import agents, cli, effort as effort_mod, herdr, messages, plans, system, web
+from coordinator import agents, bus, cli, effort as effort_mod, herdr, messages, plans, system, web
 from coordinator.effort import Effort
+
+# The real check, taken before conftest's web_server_up stands in for it in every test.
+RUNNING = web.running
 
 HOST = "mac.example.ts.net:8443"
 ORIGIN = "https://mac.example.ts.net:8443"
@@ -174,27 +177,61 @@ def free_port():
         return s.getsockname()[1]
 
 
-def test_start_is_detached_idempotent_and_stoppable(tmp_path, monkeypatch):
+def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, monkeypatch):
+    import subprocess
     import sys
 
     monkeypatch.setattr(web, "WEB", tmp_path / "web")
     monkeypatch.setattr(web, "public_url", lambda port: f"http://127.0.0.1:{port}/")
-    stub = "import http.server,sys; print('web=serving', flush=True); http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
-    monkeypatch.setattr(web, "server_command", lambda port, local: [sys.executable, "-u", "-c", stub, str(port)])
-    port = free_port()
-    first = web.start(port)
+    stub = "import http.server,sys; http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
+    port, procs, tabs, shells = free_port(), [], [], set()
+
+    def create_tab(workspace, cwd, label, env):
+        tabs.append((workspace, label))
+        return f"{workspace}:t{len(tabs)}", f"{workspace}:p{len(tabs)}"
+
+    def bare_shell(pane):
+        if pane not in shells:
+            raise herdr.HerdrError(f"no pane {pane}")
+        return True
+
+    def run_in(pane, command):
+        # The command the pane runs: the server in the foreground, its lines kept in events.log.
+        assert f"web serve --port {port} --local" in command and "| tee -a" in command and "events.log" in command
+        shells.discard(pane)
+        procs.append(subprocess.Popen([sys.executable, "-c", stub, str(port), "coord", "web"]))
+
+    def stopped():
+        procs[-1].wait(10)
+        shells.update(p["pane"] for p in [web.server()])
+
+    monkeypatch.setattr(herdr, "create_tab", create_tab)
+    monkeypatch.setattr(herdr, "bare_shell", bare_shell)
+    monkeypatch.setattr(herdr, "run_in", run_in)
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
     try:
-        assert first["web"] == "started" and web.listening(port)
-        again = web.start(port)
-        assert again["web"] == "already running" and again["pid"] == first["pid"]
-        assert __import__("os").getsid(first["pid"]) == first["pid"]
+        first = web.start(port, local=True)
+        assert first["web"] == "started" and first["pane"] == "w9:p1" and web.listening(port)
+        assert web.server() == {"pane": "w9:p1", "port": port, "local": True, "at": web.server()["at"]}
+        assert web.start(port, local=True)["web"] == "already running" and len(procs) == 1
+        assert web.stop(port) == {"web": "stopped", "pid": procs[0].pid, "pane": "w9:p1"}
+        stopped()
+        # Started again, it goes back into the pane it ran in, now a bare shell, and no new tab opens.
+        assert web.start(port, local=True)["pane"] == "w9:p1" and len(tabs) == 1
+        web.stop(port)
+        stopped()
+        # With that pane gone, it opens a new tab in the Overwatcher's workspace, found from its pane on the bus.
+        shells.clear()
+        monkeypatch.delenv("HERDR_WORKSPACE_ID")
+        register(("overwatch", "overwatch", "overwatch", None, "w4:p1"))
+        monkeypatch.setattr(herdr, "workspace_of", lambda pane: pane.split(":")[0])
+        assert web.start(port, local=True)["pane"] == "w4:p2" and tabs[-1] == ("w4", "web") and web.server()["pane"] == "w4:p2"
+        web.stop(port)
+        procs[-1].wait(10)
     finally:
-        assert web.stop(port)["web"] == "stopped"
-    for _ in range(40):
-        if not web.listening(port):
-            break
-        time.sleep(0.1)
-    assert web.running() is None and web.stop(port) == {"web": "not running"}
+        for proc in procs:
+            proc.kill()
+    assert web.stop(port) == {"web": "not running"}
 
     import socket
     with socket.socket() as other:
@@ -203,7 +240,18 @@ def test_start_is_detached_idempotent_and_stoppable(tmp_path, monkeypatch):
         with pytest.raises(SystemExit, match="held by another process"):
             web.start(port)
         assert web.stop(port) == {"web": "not running"}
-    assert "web=serving" in (tmp_path / "web" / "events.log").read_text()
+
+
+def test_running_is_decided_by_the_recorded_port(monkeypatch):
+    monkeypatch.setattr(web, "running", RUNNING)
+    port = free_port()
+    bus.write(["server"], {"pane": "w9:p1", "port": port, "local": True})
+    assert web.running() is None
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", port))
+        s.listen()
+        assert web.running() == {"pane": "w9:p1", "port": port, "local": True}
 
 
 def test_tail_returns_only_complete_new_lines(tmp_path):

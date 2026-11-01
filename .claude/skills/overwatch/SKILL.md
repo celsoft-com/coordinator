@@ -30,9 +30,9 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 
 ## Start up
 
-1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool with `timeout_ms` 1800000. Monitor ends it and `web follow` within 30 minutes; both record Heartbeats, and a Stop hook tells you which to start, with the command, whenever one is stale. It prints Coordinator start, stop, and stuck lines and your own agents' events, and auto-approves their permission prompts. Restart it if it dies.
-2. **Web Page and agents.** Run `start`: it starts Sean's page as its own long-lived process (tailnet only, through `tailscale serve` on port 8443), which holds the bus, then brings every agent back at work (marked at `shutdown`, or left running by a reboot) and adopts any the bus did not know; it does nothing more if all is already up, so run it at every start up. To take the whole system down, `shutdown`. Never run the server itself under Monitor, which kills its command within 30 minutes.
-3. **Web events.** Start `mise run coord -- web follow` under the Monitor tool. It only prints the server's lines (pairings, failed codes, Sean's web answers, `web=down`); answers already go to their Coordinator. Re-arm it whenever Monitor ends it; that never touches the server. On `web=down`, run `web start`.
+1. **Watch.** Start `mise run coord -- overwatch` under the Monitor tool with `timeout_ms` 1800000. Monitor ends it and `web follow` within 30 minutes; both record Heartbeats, and a Stop hook tells you which to start, with the command, whenever one is stale. It prints Coordinator start, stop, and stuck lines, your own agents' events, and `server=down` once per web server outage, and auto-approves their permission prompts. Restart it if it dies.
+2. **Web Page and agents.** Run `start`: it starts Sean's page in its own Herdr pane, a `web` tab beside you recorded on the bus (tailnet only, through `tailscale serve` on port 8443), which holds the bus, then brings every agent back at work (marked at `shutdown`, or left running by a reboot) and adopts any the bus did not know; it does nothing more if all is already up, so run it at every start up. To take the whole system down, `shutdown`. Never run the server itself under Monitor, which kills its command within 30 minutes.
+3. **Web events.** Start `mise run coord -- web follow` under the Monitor tool. It only prints the server's lines (pairings, failed codes, Sean's web answers, `web=down`); answers already go to their Coordinator. Re-arm it whenever Monitor ends it; that never touches the server. On `web=down` or `server=down`, run `web start` at once: it starts the server again in the pane it ran in, and while it is down no agent can start. The Stop hook names the same command, so you never judge whether the server is up.
 4. **Survey.** `efforts`, then `checkin coord-<slug>` for each running Coordinator, and `status` for your own Roster.
 5. **Bus wake-ups.** A line `BUS w<N>: ...` typed into your chat is the bus waking you: call `mcp__bus__inbox` at once, which acknowledges it, and act on each message (Plan approvals, failures `f<N>` from your agents, and changes routed to you).
 6. **Failures.** `mcp__bus__failures` lists every open one; those sent to you (about Coordinators, the Maintainer, Planners, and Harness Agents) repeat until you act and close it with `mcp__bus__failure_close` and what you did.
@@ -42,7 +42,7 @@ Every command is `mise run coord -- <command>`; the guard hook blocks anything e
 
 1. **Code.** When Sean asks to pair, or a paired phone has passed its 30 days, run `web pair` and send Sean the URL and code; the code works once, for 10 minutes.
 2. **Lost phone.** `web revoke` signs out every paired phone; pair again after.
-3. **Restart.** `web stop` then `web start`, for example after a script change lands.
+3. **Restart.** `web stop` then `web start`, for example after a script change lands; the server comes back in its own pane.
 4. **Failures.** `web=pair-failed` lines mean a wrong code; five wrong tries burn the code. Tell Sean if he did not just try one.
 
 ## Coordinators

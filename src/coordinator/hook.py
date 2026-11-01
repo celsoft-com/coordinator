@@ -31,10 +31,20 @@ def stopped_watchers(role: str, slug: str | None) -> str | None:
     return "Your Watchers are not running, so no events reach you. Start each now " + MONITOR + ": " + "; ".join(f"`{c}`" for c in missing) + "."
 
 
+def server_down() -> str | None:
+    if web.running():
+        return None
+    pane = web.server().get("pane")
+    where = f" in Herdr pane {pane}" if pane else ""
+    return f"The web server is down, so no agent can start and the Web Page is dark. Start it again{where} now: `{web.RESTART}`."
+
+
 def stop(role: str, slug: str | None, event: dict) -> dict | None:
     reasons = [decisions.unresolved(Effort(slug))] if role == "coordinator" else []
     # A watcher started in this turn has not beaten yet, and a report may need a turn to write, so remind only once per stop.
     if not event.get("stop_hook_active"):
+        if role == "overwatch":
+            reasons.append(server_down())
         if role != "maintainer":
             reasons.append(stopped_watchers(role, slug))
         if role == "coordinator":

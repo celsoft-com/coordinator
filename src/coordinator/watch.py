@@ -229,10 +229,22 @@ def throttle_lines(own: Effort) -> list[str]:
     return [fmt(throttle=e["event"], text=e["text"]) for e in events]
 
 
+def server_lines(own: Effort) -> list[str]:
+    # The web server going down is printed once per outage, with the command that starts it again in its own pane.
+    from coordinator import web
+
+    down = web.running() is None
+    if down == seen(own, "server").get("down", False):
+        return []
+    remember(own, "server", {"down": down})
+    pane = web.server().get("pane")
+    return [fmt(server="down", **({"pane": pane} if pane else {}), run=web.RESTART)] if down else []
+
+
 def overwatch_step(own: Effort, before: dict[str, str], roster_before: dict[str, str], roster_carried: set[str]) -> tuple[dict[str, str], dict[str, str]]:
     after, spaces = coordinator_snapshot()
     roster_after = roster_step(own, roster_before, roster_carried)
-    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces) + stalled_lines(own) + stale_hold_lines(own) + throttle_lines(own):
+    for line in coordinator_lines(before, after, spaces) + coordinator_stuck_lines(own, after, spaces) + stalled_lines(own) + stale_hold_lines(own) + throttle_lines(own) + server_lines(own):
         print(line, flush=True)
     remember(own, "coordinators", after)
     return after, roster_after
