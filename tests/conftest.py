@@ -31,3 +31,18 @@ def private_bus(tmp_path, monkeypatch):
     monkeypatch.setattr(bus, "_bus", bus.Local(tmp_path / "bus" / "state.json", seed=False))
     monkeypatch.setattr(bus, "SERVER", tmp_path / "bus" / "server.json")
     monkeypatch.setattr(bus, "DIR", tmp_path / "bus")
+
+
+def register(*specs):
+    """Put agents on the test's bus as if launched: (id, role, effort, lead) each, claimed by a Session s-<id>."""
+    from coordinator import identity
+    tokens = {}
+    for agent_id, role, effort, lead, *pane in specs:
+        tokens[agent_id] = identity.launch(agent_id, role, effort, lead, **({"pane": pane[0]} if pane else {}))["token"]
+        identity.claim(agent_id, f"s-{agent_id}")
+    return tokens
+
+
+def inbox(agent_id):
+    from coordinator import bus
+    return [m["text"] for m in bus.get().call("inbox", auth=(None, None), id=agent_id, all=True)]

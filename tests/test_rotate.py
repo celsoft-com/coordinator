@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from coordinator import agents, cli, herdr, recall
+from coordinator import agents, cli, herdr, messages, recall
 from coordinator.effort import Effort
 
 from test_core import dirs  # noqa: F401
@@ -73,6 +73,7 @@ def pane(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(herdr, "agent_by_pane", lambda p: {"pane_id": p, "agent_session": {"value": state["session"]}} if state["live"] else None)
     monkeypatch.setattr(herdr, "start_agent", start)
     monkeypatch.setattr(herdr, "label_tab", lambda p, label: state.update(label=label))
+    monkeypatch.setattr(messages, "brief", lambda agent, text: state["prompts"].append(text))
     monkeypatch.setattr(agents, "transcript_said", lambda cwd, session: state.get("note", note))
     return state, repo, effort
 
@@ -110,14 +111,10 @@ def test_rotate_works_without_orders(pane, capsys):
 def test_rotate_that_fails_to_brief_says_where_the_brief_is(pane, monkeypatch):
     state, repo, effort = pane
 
-    def prompt(target, text):
-        state["prompts"].append(text)
-        if text == "/exit":
-            state["live"] = False
-        else:
-            raise RuntimeError("prompt never appeared")
+    def brief(agent, text):
+        raise RuntimeError("the bus is down")
 
-    monkeypatch.setattr(herdr, "prompt", prompt)
+    monkeypatch.setattr(messages, "brief", brief)
     with pytest.raises(SystemExit, match=r"not briefed .*\.brief\.md"):
         cli.cmd_rotate(argparse.Namespace(effort="conv", agent="conv-pages", force=False))
     assert effort.journal(1)[0]["event"] == "rotate-unbriefed"

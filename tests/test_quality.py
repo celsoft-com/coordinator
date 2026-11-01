@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, cli, herdr, quality
+from coordinator import agents, cli, herdr, messages, quality
 from coordinator.effort import Effort
 
 from test_core import dirs  # noqa: F401
@@ -86,12 +86,12 @@ def test_review_starts_a_fresh_reviewer_with_the_slash_command(dirs, checkout, m
     calls = []
     monkeypatch.setattr(herdr, "split", lambda pane, cwd: calls.append(("split", pane)) or "w2:p2")
     monkeypatch.setattr(herdr, "start_agent", lambda name, pane, kind, args: calls.append(("start", name, pane)))
-    monkeypatch.setattr(herdr, "prompt", lambda name, text: calls.append(("prompt", name, text)))
+    monkeypatch.setattr(messages, "brief", lambda name, text: calls.append(("prompt", name, text)))
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
     cli.cmd_quality_review(argparse.Namespace(effort="conv", agent="conv-qr"))
     assert not (checkout / "tmp" / "quality-review.json").exists(), "a stale review must never be posted again"
     assert calls[:2] == [("split", "w2:p1"), ("start", "conv-qr-quality", "w2:p2")]
-    assert calls[2][2].startswith("/improve-codebase-architecture You are a Quality Agent") and "tmp/quality-review.json" in calls[2][2]
+    assert calls[2][2].startswith("Run the improve-codebase-architecture skill now (Skill tool) with these instructions:\n\nYou are a Quality Agent") and "tmp/quality-review.json" in calls[2][2]
     assert effort.roster["conv-qr-quality"]["role"] == "quality"
 
     calls.clear()

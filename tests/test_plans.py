@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, bus, cli, herdr, plans, system, web
+from coordinator import agents, bus, cli, herdr, messages, plans, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -60,6 +60,9 @@ def world(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "tabs": []})
     monkeypatch.setattr(system, "overwatch_pane", lambda snap: "w0:p1")
     monkeypatch.setattr(agents, "send", lambda target, text, hold=0: state["sent"].append((target, text)) or {"told": text})
+    # Messages go through the bus, whose routing has its own tests; here they are recorded by agent ID.
+    monkeypatch.setattr(messages, "send", lambda to, text: state["sent"].append((to, text)) or {"sent": 1, "to": to})
+    monkeypatch.setattr(messages, "brief", lambda agent, text: state["prompts"].append((agent, text)) or {"briefed": agent})
     monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
     return state
 
@@ -93,10 +96,10 @@ def test_new_opens_a_planner_tab_with_its_remote_control_name_and_brief(world, c
 def test_questions_answers_and_lessons_go_both_ways(world, capsys):
     run(capsys, "new", slug="reaper", title="t", brief=None)
     asked = run(capsys, "ask", slug="reaper", text="Does tell resume reaped agents?")
-    assert asked["asked"] == "q1" and world["sent"][-1][0] == "w0:p1"
+    assert asked["asked"] == "q1" and world["sent"][-1][0] == "overwatch"
     assert world["sent"][-1][1].startswith("PLAN>OW: planner-reaper: q1: Does tell")
     run(capsys, "answer", slug="reaper", qid="q1", text="Not yet; plan it as a system piece.")
-    assert world["sent"][-1] == ("w1:p9", "OW>PLAN: q1: Not yet; plan it as a system piece.")
+    assert world["sent"][-1] == ("planner-reaper", "OW>PLAN: q1: Not yet; plan it as a system piece.")
     assert plans.read("reaper")["questions"][0]["answer"].startswith("Not yet")
     del world["agents"]["w1:p9"]
     lesson = run(capsys, "lesson", slug="reaper", text="Herdr drops env on restore.")
@@ -223,9 +226,9 @@ def test_a_planner_restored_without_its_env_is_still_a_planner(tmp_path):
 def test_guidance_reaches_the_overwatcher_and_its_reply_reaches_the_planner(world, capsys):
     run(capsys, "new", slug="reaper", title="t", brief=None)
     run(capsys, "guidance", slug="reaper", text="Every Plan lists its risks first.")
-    assert world["sent"][-1] == ("w0:p1", "PLAN>OW: planner-reaper: guidance for every Planner, Sean's words: Every Plan lists its risks first.")
+    assert world["sent"][-1] == ("overwatch", "PLAN>OW: planner-reaper: guidance for every Planner, Sean's words: Every Plan lists its risks first.")
     run(capsys, "tell", slug="reaper", text="Landed in roles/planner.md.")
-    assert world["sent"][-1] == ("w1:p9", "OW>PLAN: Landed in roles/planner.md.")
+    assert world["sent"][-1] == ("planner-reaper", "OW>PLAN: Landed in roles/planner.md.")
 
 
 def test_land_tells_running_planners_what_to_reread(world, capsys, monkeypatch):

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator import agents, cli, herdr, system, web
+from coordinator import agents, cli, herdr, messages, system, web
 from coordinator.effort import HARNESS_TOKEN, Effort
 from test_core import dirs  # noqa: F401
 from test_page import live, snap
@@ -61,12 +61,12 @@ def test_seans_answer_goes_straight_to_the_running_harness_agent(page, monkeypat
     work.enlist("harness-skills", pane_id="w5:p1", cwd="/wt", role="harness", session="s-h")
     work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt the personal plugin?", choices=["Adopt", "Remove"], thread=[])
     sent = []
-    monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"sent": True})
+    monkeypatch.setattr(messages, "send", lambda to, text: sent.append((to, text)) or {"sent": 1, "to": to})
     assert web.page_effort(HARNESS_TOKEN).dir == work.dir and web.page_effort("harness").dir == Effort("harness").dir
     assert web.answer(HARNESS_TOKEN, "q1", "Adopt") == "no Harness Agent running; it will see the answer on the Harness page when one starts"
     page["live"] = [live("w5:p1", "idle", "s-h", "/wt")]
     web.answer(HARNESS_TOKEN, "q1", "Adopt it")
-    assert sent == [("w5:p1", sent[0][1])] and sent[0][1].startswith("WEB>HARNESS: q1: Adopt it")
+    assert sent == [("harness-skills", sent[0][1])] and sent[0][1].startswith("WEB>HARNESS: q1: Adopt it")
     assert [m["text"] for m in work.pending["q1"]["thread"]] == ["Adopt", "Adopt it"]
     assert not Effort("harness").pending
 
@@ -201,7 +201,7 @@ def test_seans_answer_tells_the_agent_to_resolve_on_the_main_checkouts_page(page
     work.add_pending(agent="harness-skills", repo="coordinator", context="Adopt it?", choices=["Adopt"], thread=[])
     page["live"] = [live("w5:p1", "idle", "s-h", "/wt")]
     sent = []
-    monkeypatch.setattr(agents, "send", lambda pane, text: sent.append(text) or {"sent": True})
+    monkeypatch.setattr(messages, "send", lambda to, text: sent.append(text) or {"sent": 1, "to": to})
     web.answer(HARNESS_TOKEN, "q1", "Adopt")
     assert f"`mise -C {ROOT} run coord -- --harness resolve q1`" in sent[0] and f"`mise -C {ROOT} run coord -- --harness note q1" in sent[0]
 

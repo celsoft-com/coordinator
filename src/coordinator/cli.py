@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, bus, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
@@ -59,7 +59,7 @@ def cmd_launch(args):
     bus.call("agent.update", id=name, pane=pane_id, tab=tab_id)
     identity.claim(name, session)
     opening = args.brief or ("You were restarted; pick up where the Journal leaves off." if session else "Start up.")
-    herdr.prompt(name, opening)
+    messages.brief(name, opening)
     effort.log("launched", pane_id=pane_id, resumed=bool(session), brief=args.brief)
     out(f"{name} running in {pane_id}; open it from the Claude app under Remote Control as {name}")
 
@@ -124,14 +124,11 @@ def tell_planner(slug: str, text: str) -> dict:
             raise SystemExit(f"Plan {slug} has no Session to resume")
         start_planner(slug, resume=session)
         plans.log(slug, "resumed")
-    return agents.send(plans.session(slug)["pane_id"], plans.FROM_OW + text)
+    return messages.send(plans.name(slug), plans.FROM_OW + text)
 
 
 def tell_overwatcher(text: str) -> dict:
-    pane = system.overwatch_pane(herdr.snapshot())
-    if not pane:
-        raise SystemExit("no live Overwatcher Session found")
-    return agents.send(pane, text)
+    return messages.send("overwatch", text)
 
 
 def plan_link(slug: str) -> dict:
@@ -153,7 +150,7 @@ def plan_new(args):
         f"Your Plan is {args.slug}: {plan['title']}. Write it in tmp/plans/{args.slug}/plan.json; `mise run coord -- plan check {args.slug}` validates it.",
         args.brief and f"Sean's opening words: {args.brief}",
     ]))
-    herdr.prompt(plans.name(args.slug), opening)
+    messages.brief(plans.name(args.slug), opening)
     plans.log(args.slug, "opened", pane=pane)
     out({**plan_link(args.slug), "plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug)})
 
@@ -164,7 +161,7 @@ def plan_resume(args):
         return out({**plan_link(args.slug), "plan": args.slug, "running": live["pane_id"]})
     session = plans.session(args.slug).get("session_id")
     pane = start_planner(args.slug, resume=session)
-    herdr.prompt(plans.name(args.slug), f"You were reopened. Re-read roles/planner.md and tmp/plans/{args.slug}/plan.json, including any new answers and lessons, then tell Sean where the Plan stands.")
+    messages.brief(plans.name(args.slug), f"You were reopened. Re-read roles/planner.md and tmp/plans/{args.slug}/plan.json, including any new answers and lessons, then tell Sean where the Plan stands.")
     plans.log(args.slug, "resumed", pane=pane)
     out({**plan_link(args.slug), "plan": args.slug, "pane": pane, "remote_control": plans.name(args.slug), "resumed": bool(session)})
 
@@ -231,7 +228,7 @@ def plan_route(args):
         revive(effort, "maintainer")
         work = Effort.maintenance(args.slug)
         work.log("routed", plan=args.slug, piece=args.piece, title=piece["title"])
-        result = agents.send("maintainer", (
+        result = messages.send("maintainer", (
             f"Build this piece of Plan {args.slug}, then report ready to land. It belongs to Maintenance Effort {args.slug}: keep its Status Report "
             f"and Hold current with `mise run coord -- --maintenance {args.slug} report set ...` and `... hold ...`, as roles/maintainer.md says.\n\n{text}"
         ))
@@ -487,7 +484,7 @@ def cmd_rotate(args):
     focus = member.get("focus")
     herdr.label_tab(pane, f"{args.agent} · {focus}" if focus else args.agent)
     try:
-        herdr.prompt(args.agent, brief)
+        messages.brief(args.agent, brief)
     except Exception as e:
         effort.log("rotate-unbriefed", agent=args.agent, brief=str(brief_path), error=str(e))
         raise SystemExit(f"{args.agent} restarted but was not briefed ({e}); send it {brief_path} before anything else")
@@ -514,7 +511,7 @@ def start_harness(slug: str, task: str) -> None:
     effort = Effort.harness()
     effort.update_member(name, focus=task[:120])
     effort.log("harness-task", agent=name, task=task)
-    herdr.prompt(name, harness.kickoff(task))
+    messages.brief(name, harness.kickoff(task))
 
 
 def cmd_harness_start(args):
@@ -587,7 +584,7 @@ def cmd_spawn(args):
     record_session(effort, name)
     herdr.label_tab(pane_id, name)
     if args.brief:
-        herdr.prompt(name, (ROOT / args.brief).read_text())
+        messages.brief(name, (ROOT / args.brief).read_text())
     out({"spawned": name, "pane": pane_id, "cwd": cwd, "briefed": bool(args.brief), **follow_up(repo)})
 
 
@@ -622,20 +619,17 @@ def cmd_tell(args):
     effort = Effort.current(args.effort)
     text = " ".join(args.text)
     resumed = revive(effort, args.agent)
-    result = {**agents.send(args.agent, text), **({"resumed": resumed} if resumed else {})}
+    result = {**messages.send(args.agent, text), **({"resumed": resumed} if resumed else {})}
     effort.log("told", agent=args.agent, **result)
     out(result)
 
 
 def cmd_tell_overwatch(args):
     effort = Effort.current(args.effort)
-    pane = system.overwatch_pane(herdr.snapshot())
-    if not pane:
-        raise SystemExit("no live Overwatcher Session found")
     text = " ".join(args.text)
-    result = agents.send(pane, f"COORD>OW: coord-{effort.slug}: {text}")
-    effort.log("told-overwatch", text=text, pane=pane)
-    out({**result, "overwatch": pane})
+    result = messages.send("overwatch", f"COORD>OW: coord-{effort.slug}: {text}")
+    effort.log("told-overwatch", text=text)
+    out(result)
 
 
 def cmd_brief(args):
@@ -834,7 +828,7 @@ def cmd_reply(args):
     effort = Effort.current(args.effort)
     verdict = gate.decide(effort, args.agent, args.request, args.draft, args.category)
     if verdict["auto"]:
-        out({"sent": agents.deliver(args.agent, args.draft), "gate": verdict})
+        out({"sent": messages.answer(args.agent, effort.roster.get(args.agent, {}).get("pane_id"), args.draft), "gate": verdict})
         return
     member = effort.roster.get(args.agent, {})
     pid = effort.add_pending(agent=args.agent, repo=Path(member.get("repo", "")).name, about=member.get("focus", ""), request=args.request, draft=args.draft, category=verdict["category"], reason=verdict["reason"])
@@ -854,7 +848,7 @@ def cmd_resolve(args):
     if not answer:
         raise SystemExit(f"{args.id} has no draft; pass --answer")
     # Only a Roster agent can be waiting on the answer; a Coordinator-owned Decision, or a stand-in like "self", is just recorded.
-    sent = agents.deliver(item["agent"], answer) if item.get("agent") in effort.roster else None
+    sent = messages.answer(item["agent"], effort.roster[item["agent"]].get("pane_id"), answer) if item.get("agent") in effort.roster else None
     effort.pop_pending(args.id, outcome=answer)
     if "category" not in item:
         return out({"resolved": args.id, "sent": sent})
@@ -1033,7 +1027,7 @@ def cmd_quality_review(args):
         pane = herdr.split(lead["pane_id"], lead["cwd"])
         start_in_pane(effort, name, pane, "claude", "quality", lead=args.agent, cwd=lead["cwd"])
         effort.enlist(name, pane_id=pane, repo=lead["repo"], cwd=lead["cwd"], mode=lead.get("mode"), role="quality", kind="claude", brief="roles/quality.md", lead=args.agent)
-    herdr.prompt(name, "/improve-codebase-architecture " + (ROOT / "roles" / "quality.md").read_text())
+    messages.brief(name, "Run the improve-codebase-architecture skill now (Skill tool) with these instructions:\n\n" + (ROOT / "roles" / "quality.md").read_text())
     effort.log("quality_review", agent=args.agent, reviewer=name)
     out({"reviewer": name, "pane": pane, "repo": issues.repo_key(lead["repo"]), "writes": str(Path(lead["cwd"]) / quality.REVIEW_JSON)})
 

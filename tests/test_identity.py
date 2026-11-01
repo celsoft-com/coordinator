@@ -126,3 +126,27 @@ def test_a_replaced_session_is_refused_on_the_bus_server(served):
     assert remote.call("whoami", auth=(me["token"], "s2"))["id"] == "conv-api"
     with pytest.raises(bus.Refused, match="was replaced"):
         remote.call("whoami", auth=(me["token"], "s1"))
+
+
+@pytest.mark.parametrize("command,refused", [
+    ("herdr agent prompt w2:p1 'please rebase'", True),
+    ("herdr pane send-text w2:p1 hello", True),
+    ("cd /x && herdr agent send-keys conv-api Enter", True),
+    ("tmux send-keys -t 1 hi Enter", True),
+    ("herdr agent list", False),
+    ("mise run coord -- send coord-conv 'PR is up'", False),
+])
+def test_typing_into_a_pane_is_messaging_outside_the_bus_and_refused(command, refused):
+    why = identity.refusal({"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "s-x"})
+    assert (why == identity.OUTSIDE_BUS) is refused
+
+
+def test_the_guard_refuses_a_spawned_agents_typed_message(monkeypatch, capsys):
+    import io
+    import sys
+    event = {"tool_name": "Bash", "tool_input": {"command": "herdr agent prompt coord-conv hi"}, "session_id": "s1"}
+    monkeypatch.setattr(sys, "argv", ["identity", "guard"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(event)))
+    identity.main()
+    out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny" and "through the bus" in out["permissionDecisionReason"]

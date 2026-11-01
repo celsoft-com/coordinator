@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from coordinator import agents, cli, herdr, watch
+from coordinator import agents, cli, herdr, messages, watch
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -25,12 +25,12 @@ def reaped(dirs, tmp_path, monkeypatch):  # noqa: F811
 
     def send(target, text):
         state["sent"].append((target, text, state["live"]))
-        return {"told": text}
+        return {"sent": 1, "to": target}
 
     monkeypatch.setattr(herdr, "call", call)
     monkeypatch.setattr(herdr, "agent_by_pane", lambda p: agent() if state["live"] else None)
     monkeypatch.setattr(herdr, "start_agent", start)
-    monkeypatch.setattr(agents, "send", send)
+    monkeypatch.setattr(messages, "send", send)
     monkeypatch.setattr(agents, "transcript_said", lambda cwd, session: "All tests pass; waiting for review.")
     return state, effort
 

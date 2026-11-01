@@ -3,8 +3,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, decisions, harness, herdr
-from coordinator.effort import ROOT, Effort
+from coordinator import agents, decisions, harness, herdr, messages
+from coordinator.effort import ROOT, Effort, agent_name
 
 
 class LandError(RuntimeError):
@@ -94,8 +94,8 @@ def to_coordinator(slug: str, text: str) -> dict | str:
     if settings.get("stopped"):
         return f"stopped on request; not delivered until `coord launch {slug}`"
     try:
-        return agents.send(pane, text)
-    except (agents.AgentError, herdr.HerdrError) as e:
+        return messages.send(agent_name("coord", slug), text)
+    except SystemExit as e:
         return f"not delivered: {e}"
 
 
@@ -116,23 +116,19 @@ def answer_decision(slug: str, pid: str, text: str) -> dict | str:
 
 def answer_harness(pid: str, text: str) -> dict | str:
     # Sean's answer goes straight to the Harness Agent that asked, not through the Overwatcher.
-    running = [m for m in Effort.harness().roster.values() if herdr.agent_by_pane(m.get("pane_id"))]
+    running = [{"name": n, **m} for n, m in Effort.harness().roster.items() if herdr.agent_by_pane(m.get("pane_id"))]
     if not running:
         return "no Harness Agent running; it will see the answer on the Harness page when one starts"
     try:
         # The agent works in a worktree, so the commands it is given run from the main checkout, where the Harness page lives.
         c = harness.coord()
-        return agents.send(running[0]["pane_id"], f"WEB>HARNESS: {pid}: {text}\nAct on it and `{c} --harness resolve {pid}`, or reply on the page with `{c} --harness note {pid} <message>`.")
-    except (agents.AgentError, herdr.HerdrError) as e:
+        return messages.send(running[0]["name"], f"WEB>HARNESS: {pid}: {text}\nAct on it and `{c} --harness resolve {pid}`, or reply on the page with `{c} --harness note {pid} <message>`.")
+    except SystemExit as e:
         return f"not delivered: {e}"
 
 
 def received(result: dict | str) -> str:
-    if isinstance(result, str):
-        return result
-    if "queued" in result:
-        return "queued"
-    return "stuck" if result.get("after", {}).get("stuck") else "yes"
+    return messages.received(result)
 
 
 def tell_coordinator(slug: str, text: str) -> dict | str:

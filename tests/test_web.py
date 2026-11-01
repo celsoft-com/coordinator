@@ -12,7 +12,8 @@ from urllib.parse import urlencode
 import pytest
 
 import chrome
-from coordinator import agents, cli, effort as effort_mod, herdr, plans, system, web
+from conftest import inbox, register
+from coordinator import agents, cli, effort as effort_mod, herdr, messages, plans, system, web
 from coordinator.effort import Effort
 
 HOST = "mac.example.ts.net:8443"
@@ -125,14 +126,9 @@ def test_decision_round_trip(site):
     request(port, "POST", "/answer", {**form, "text": "Yes, all three", "csrf": csrf}, cookie=cookie)
     assert [m["from"] for m in Effort("conv").pending["q1"]["thread"]] == ["sean", "coordinator", "sean"]
 
-    sent = []
-    agents_deliver = agents.deliver
-    agents.deliver = lambda target, text: sent.append((target, text)) or {"told": text}
-    try:
-        cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Create all three tables", agreed=False))
-    finally:
-        agents.deliver = agents_deliver
-    assert sent == [("conv-pages", "Create all three tables")]
+    register(("coord-conv", "coordinator", "conv", "overwatch"), ("conv-pages", "repo", "conv", "coord-conv"))
+    cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Create all three tables", agreed=False))
+    assert inbox("conv-pages") == ["Create all three tables"]
     assert Effort("conv").pending == {}
     _, _, body = request(port, "GET", "/", cookie=cookie)
     assert "Settled q1: Create all three tables" in body
@@ -341,7 +337,7 @@ def test_a_coordinator_owned_decision_needs_no_agent_and_its_answer_goes_to_the_
 def test_resolve_records_and_closes_a_decision_no_roster_agent_waits_on(site, monkeypatch, capsys, agent):
     effort = Effort.create("conv", "default")
     effort.add_pending(**({"agent": agent} if agent else {}), about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[])
-    monkeypatch.setattr(agents, "deliver", lambda target, text: pytest.fail(f"delivered to {target}"))
+    monkeypatch.setattr(messages, "answer", lambda target, pane, text: pytest.fail(f"delivered to {target}"))
     cli.cmd_resolve(argparse.Namespace(effort="conv", id="q1", answer="Drop", agreed=False))
     assert json.loads(capsys.readouterr().out) == {"resolved": "q1", "sent": None}
     assert Effort("conv").pending == {} and Effort("conv").resolved(1)[0]["outcome"] == "Drop"
@@ -353,7 +349,7 @@ def test_the_overwatcher_force_closes_a_stuck_decision_in_any_effort(site, monke
     effort = Effort.create(slug, "default")
     effort.add_pending(agent=agent, about="attribution", context="Keep or drop?", choices=["Keep", "Drop"], thread=[])
     effort.add_pending(about="another", context="Still open?", choices=["Yes"], thread=[])
-    monkeypatch.setattr(agents, "deliver", lambda target, text: pytest.fail(f"delivered to {target}"))
+    monkeypatch.setattr(messages, "answer", lambda target, pane, text: pytest.fail(f"delivered to {target}"))
     cli.cmd_force_close(argparse.Namespace(slug=slug, id="q1", reason="Settled in chat; posted with a stand-in agent"))
     assert json.loads(capsys.readouterr().out)["closed"] == "q1"
     assert list(Effort(slug).pending) == ["q2"]

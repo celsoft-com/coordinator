@@ -6,6 +6,7 @@ file; both are written mode 600 under tmp/bus/agents/.
 """
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +14,17 @@ from coordinator import bus
 from coordinator.effort import ROOT, Effort, agent_name
 
 PYTHON = ROOT / ".venv" / "bin" / "python"
+# Typing into another agent's pane is messaging outside the bus; only the bus wakes agents, and Dialogs are answered through coord.
+TYPING = re.compile(r"\bherdr\s+(agent\s+(prompt|send-keys|send-text)|pane\s+send-(text|keys))\b|\btmux\s+send-keys\b")
+OUTSIDE_BUS = ("Messages between agents go through the bus: the bus send tool (mcp__bus__send) or `coord send <agent> <text>` "
+               "to an agent you talk to (see talks_to); typing into a pane is refused.")
+
+
+def refusal(event: dict) -> str | None:
+    """Why this tool call may not run: a replaced Session, or a message typed into a pane instead of sent on the bus."""
+    if event.get("tool_name") == "Bash" and TYPING.search((event.get("tool_input") or {}).get("command", "")):
+        return OUTSIDE_BUS
+    return check(event.get("session_id"))
 
 
 def agents_dir() -> Path:
@@ -114,7 +126,7 @@ def main() -> None:
         if agent_id and "refused" in (result := claim(agent_id, event.get("session_id"), event.get("source", "startup"))):
             print(f"STOP: {result['refused']}. Another Session holds this agent's ID; do nothing more.")
     elif mode == "guard":
-        if why := check(event.get("session_id")):
+        if why := refusal(event):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}))
     elif mode == "role":
         print(start_role(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "", event, os.environ.get("CLAUDE_ENV_FILE")))

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from coordinator import agents, bus, cli, herdr, setup, system, web
+from coordinator import agents, bus, cli, herdr, messages, setup, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -15,6 +15,8 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(herdr, "open_worktree", lambda repo, cwd, label: ("w9", f"w9:p{len(state['started']) + 1}"))
     monkeypatch.setattr(herdr, "label_tab", lambda p, label: True)
     monkeypatch.setattr(herdr, "prompt", lambda t, text: state["prompts"].append(text))
+    real_brief = messages.brief
+    monkeypatch.setattr(messages, "brief", lambda agent, text: state["prompts"].append(text) or real_brief(agent, text))
     monkeypatch.setattr(herdr, "call", lambda *a: state["calls"].append(a) or {})
     monkeypatch.setattr(setup, "git_root", lambda path: str(tmp_path))
     monkeypatch.setattr(cli, "follow_up", lambda repo: {})

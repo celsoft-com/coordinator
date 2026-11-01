@@ -186,7 +186,7 @@ _Code_: watcher `status=reaped`; `cli.reaped`, `cli.revive`
 _Avoid_: stopped agent, dead agent
 
 **Outbox**:
-Messages held for an agent while it shows a Dialog, delivered once it is back at its prompt.
+Session control held for an agent while it shows a Dialog (such as a queued /exit), typed once it is back at its prompt; messages go through the bus, never the Outbox.
 _Code_: `tmp/outbox.json`; `agents.outbox`
 _Avoid_: queue
 

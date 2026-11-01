@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from coordinator import effort as effort_mod
+from coordinator import bus, effort as effort_mod
 from coordinator.effort import Effort, agent_name
 from coordinator.watch import fmt, transitions
 
@@ -112,16 +112,15 @@ def test_land_tells_exactly_the_agents_each_change_concerns(dirs, monkeypatch):
 def test_tell_coordinator_prefixes_and_targets_one(dirs, monkeypatch):
     from coordinator import agents, system
 
+    from conftest import inbox, register
+
     Effort.create("demo", "default").update_settings(coordinator_pane="w2:p1")
     Effort.create("idle", "default")
-    sent = []
-    monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
-    assert system.tell_coordinator("demo", "landed") == {"told": "OW>COORD: landed"}
+    register(("overwatch", "overwatch", "", None), ("coord-demo", "coordinator", "demo", "overwatch"))
+    assert system.tell_coordinator("demo", "landed")["to"] == "coord-demo"
     assert system.tell_coordinator("idle", "landed") == "never launched"
-    assert sent == [("w2:p1", "OW>COORD: landed")]
-    sent.clear()
-    assert system.broadcast("System update landed: x.")["demo"]["told"].startswith("OW>COORD: System update landed")
-    assert sent == [("w2:p1", "OW>COORD: System update landed: x.")]
+    assert system.broadcast("System update landed: x.")["demo"]["to"] == "coord-demo"
+    assert inbox("coord-demo") == ["OW>COORD: landed", "OW>COORD: System update landed: x."]
 
 
 def test_watch_surfaces_agent_question_as_decision(monkeypatch):
@@ -301,13 +300,14 @@ def test_tell_overwatch_opens_with_coord_to_ow(dirs, monkeypatch, capsys):
 
     from coordinator import agents, cli, herdr, system
 
+    from conftest import inbox, register
+
     Effort.create("demo", "default")
-    sent = []
-    monkeypatch.setattr(herdr, "snapshot", lambda: {})
-    monkeypatch.setattr(system, "overwatch_pane", lambda snap: "w1:p1")
-    monkeypatch.setattr(agents, "send", lambda pane, text: sent.append((pane, text)) or {"told": text})
+    tokens = register(("overwatch", "overwatch", "", None), ("coord-demo", "coordinator", "demo", "overwatch"))
+    monkeypatch.setenv("COORD_AGENT_TOKEN", tokens["coord-demo"])
     cli.cmd_tell_overwatch(argparse.Namespace(effort="demo", text=["choose", "lost", "a", "free-text", "answer"]))
-    assert sent == [("w1:p1", "COORD>OW: coord-demo: choose lost a free-text answer")]
+    assert inbox("overwatch") == ["COORD>OW: coord-demo: choose lost a free-text answer"]
+    assert bus.get().call("inbox", auth=(None, None), id="overwatch", all=True)[0]["from"] == "coord-demo"
 
 
 def test_push_sends_main_to_github_and_reports_the_head_or_the_failure(tmp_path):

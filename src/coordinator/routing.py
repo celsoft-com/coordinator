@@ -101,11 +101,18 @@ def recipients(state: dict, change: dict) -> dict[str, str]:
     if kind in ("lifecycle", "report", "failure"):
         lead = state.get("agents", {}).get(target, {}).get("lead")
         return {lead: change["text"]} if lead in agents else {}
-    if kind == "decision":
+    if kind in ("decision", "brief"):
         return {target: change["text"]} if target in agents else {}
     if kind == "plan":
         return {"overwatch": change["text"]} if "overwatch" in agents else {}
     raise Refused(f"no route for a change of type {kind}")
+
+
+def started_by(state: dict, caller: dict, agent_id: str | None) -> bool:
+    # A brief comes from whoever started the agent: its lead, its lead's lead (a Coordinator for a Quality Agent), or the Overwatcher.
+    agents = state.get("agents", {})
+    lead = agents.get(agent_id or "", {}).get("lead")
+    return caller["role"] == "overwatch" or caller["id"] in (lead, agents.get(lead or "", {}).get("lead"))
 
 
 def deliver(state: dict, to: str, message: dict) -> dict:
@@ -145,6 +152,8 @@ def _send(state, caller, to, text, kind="message", ref=None):
 def _publish(state, caller, type, text="", agent=None, files=None, commits=None, about=None):
     """A change, routed by its type to exactly the agents it concerns."""
     change = {"type": type, "text": text, "agent": agent, "files": files or [], "commits": commits or []}
+    if caller and type == "brief" and not started_by(state, caller, agent):
+        raise Refused(f"{caller['id']} did not start {agent}, so it may not brief it")
     if type == "plan" and agent in state.get("agents", {}):
         state["agents"][agent]["cleared"] = stamp()
     sent = [deliver(state, to, {"from": (caller or {}).get("id") or "system", "type": type, "text": body,
@@ -159,6 +168,8 @@ def _inbox(state, caller, all=False, id=None):
     who = (caller or {}).get("id") or id
     if not who:
         raise Refused("this call carries no agent identity")
+    if caller and id and id != who:
+        raise Refused(f"{who} may read only its own inbox")
     box = state.get("inbox", {}).get(who, [])
     shown = [m for m in box if all or not m.get("read")]
     at = stamp()

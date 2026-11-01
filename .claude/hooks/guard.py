@@ -140,7 +140,7 @@ def replaced(event: dict) -> None:
         from coordinator import identity
     except ImportError:
         return
-    if why := identity.check(event.get("session_id")):
+    if why := identity.refusal(event):
         deny(why)
 
 
