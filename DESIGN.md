@@ -88,8 +88,10 @@ flowchart TB
   page -- Start meeting: unsaved DESIGN.md edits set aside as a diff --> committer
   ow -- architect_orphans: set aside or commit an absent Architect's edits --> committer
   committer -- the only writer to the live main checkout --> disk
-  page -- Roles view save *(gap 12)* --> committer
-  committer -- role changed: reread roles/role.md, routed by FILE_RULES *(gap 12)* --> bus
+  page -- Roles view save --> committer
+  committer -- role changed: reread roles/role.md, routed by FILE_RULES --> bus
+  maint -- approve worker at its ready head *(gap 16)* --> bus
+  committer -- Landing record: one phase at a time, resumed at server start *(gap 16)* --> bus
   ow -- restart server on server=down --> srvpane
   srvpane --- server
   server -- planned web restart: listening socket handed to the new server, calls meanwhile wait in the kernel queue --> server
@@ -119,10 +121,10 @@ flowchart LR
 | Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem (Landing names the same reasons); `instruct`, `architect_meet`, `architect_orphans`, and `architect_queue_drop` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting`, `plan_review` |
-| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
+| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, usage-limit holds, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue, Outbox |
-| Changes to main | server op `main.change` | a Landing, an `architect save`, or setting DESIGN.md edits aside, each in a process of its own holding the main lock, one at a time; a change waits for one already holding main up to its kind's wait, then is refused naming it |
+| Changes to main | server op `main.change` | a Landing, an `architect save`, setting DESIGN.md edits aside, or a Roles view save, each in a process of its own holding the main lock, one at a time; a change waits for one already holding main up to its kind's wait, then is refused naming it |
 
 ## The Architect
 
@@ -235,7 +237,7 @@ Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the
 
 ## Roles
 
-Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-11-01), and so are a role file for every role with its routing, the start hooks injecting it, and briefs carrying only the Task (gap 12, first three steps, landed 2026-11-01); the rest is not (gap 12).
+Settled with Sean on 2026-11-01. All built 2026-11-01 (gaps 12 and 13 closed).
 
 **Behavior**
 
@@ -249,10 +251,28 @@ Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-
 - **One file per role, enforced.** A test fails when any Agent Table row has no `roles/<role>.md`. Review Agents have `roles/review.md` for what every Review Agent is, plus `roles/review-<angle>.md` for their angle (code-quality, security), both found by name. Built 2026-11-01 (Plan roles, piece A): the files exist and `tests/test_roles.py` keeps them. The old `coordinate` and `overwatch` skills and review briefs were deleted 2026-11-01 (piece C).
 - **The hook injects it.** The start hook puts the role file's text into context and names its path, at start, resume, and compaction alike, so no agent can skip it and each knows where to reread it; this is the one way an agent gets its role. Built 2026-11-01 (Plan roles, piece B): every agent's start hooks print its role files (`roles/<row>.md`, plus `roles/review-<angle>.md` for a Review Agent) in up to six ordered parts under Claude Code's hook preview size, found from its Roster role through the Agent Table (`launch.role_of`).
 - **Briefs carry only the Task.** The opening message is the Task; a role sent as a brief, or a skill an agent must choose to load as its role (`coordinate`, `overwatch`), is a second way and goes away, folded into `roles/coordinator.md` and `roles/overwatch.md`. Built 2026-11-01 (Plan roles, piece C): every launch's opening message is its Task alone, `--brief` is gone, those skills and the old review briefs are deleted, and recall skips a Roster brief whose file is gone.
-- **CLAUDE.md holds shared facts only.** What belongs to one role moves into its role file, so each agent reads what it is for first.
-- **A role change is a routed change.** Saving a role file publishes a `files` change; `routing.FILE_RULES` sends it to every running agent of that role, the same routing a Landing uses, never a second notifier. Each role file routes to exactly the role in its name (built 2026-11-01, kept by a test); the rules for the deleted skills and review briefs went with them (piece C). The publish on a Roles view save is not built.
-- **One committer for main (built 2026-11-01).** Every change to the live main checkout (Landing's fast-forward, `architect save`, setting DESIGN.md edits aside, and later a role save from the Web Page) runs through one server op, `main.change`, one at a time, so two writers never race on main. Each change runs in a process of its own, so a web restart never stops one halfway, and only that process takes the main lock, which the kernel drops if it dies; with the server down nothing changes main.
+- **CLAUDE.md holds shared facts only.** What belongs to one role moves into its role file, so each agent reads what it is for first. Built 2026-11-01 (piece E).
+- **The Roles view saves through the committer (built 2026-11-01, piece D).** A save is the committer's `role-save` change: that file alone, committed and pushed, refused unless unchanged since Sean opened it, then published as a `files` change.
+- **A role change is a routed change.** Saving a role file publishes a `files` change; `routing.FILE_RULES` sends it to every running agent of that role, the same routing a Landing uses, never a second notifier. Each role file routes to exactly the role in its name (built 2026-11-01, kept by a test); the rules for the deleted skills and review briefs went with them (piece C). A Roles view save publishes it (piece D).
+- **One committer for main (built 2026-11-01).** Every change to the live main checkout (Landing's fast-forward, `architect save`, setting DESIGN.md edits aside, and a role save from the Web Page) runs through one server op, `main.change`, one at a time, so two writers never race on main. Each change runs in a process of its own, so a web restart never stops one halfway, and only that process takes the main lock, which the kernel drops if it dies; with the server down nothing changes main.
 - **No absent Architect blocks a Landing.** DESIGN.md edits that no Architect owns (none in its Lifecycle or running) are set aside as a diff, logged on the Architect page, before a Landing; while an Architect runs they are its own and the Landing is refused naming them. The Overwatcher handles such edits by hand with `architect_orphans`.
+
+## Landing
+
+Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); not built (gap 16).
+
+- **One judge of fit to land.** One check decides whether a worker's branch may land (clean, on its branch, not mid-operation, has commits, on top of main, role rules such as the Harness Agent's allowed paths); `ready_check` and Landing's first phase both call it, so no rule lives in the CLI or in two places.
+- **Approval is bus state.** The worker's lead approves it at a head with `approve`, refused unless the bus already marks the worker ready at that same head; the approval records the head and its commits beside the ready mark. Only the lead approves (the Maintainer for a Maintenance Agent, the Overwatcher for a Harness Agent), never the worker.
+- **Approval lasts only as long as the ready mark.** Anything that clears the ready mark (`ready_clear`, a land refused for the worker's own fault) clears the approval with it, so a moved worktree can never land on an old approval.
+- **Land reads the approval.** `land(worker)` takes its head from the bus approval and is refused without one, or when the branch head differs; a head given by the caller must equal it. The rebase map matches against the recorded commits, never a list pasted in chat.
+- **The Overwatcher still lands.** It decides when and in what order workers land and checks the live system first (live runs, a planned restart); it no longer relays a head.
+- **One Landing record.** Each Landing is one record on the bus (`landings`, id `l<N>`: worker, approved head, phase, result), owned by the committer, which runs every phase in its own process: `checked`, `rebased`, `tested`, `fast-forwarded`, `installed`, `pushed`, `told`, `retired`. Each phase is idempotent and recorded before the next starts.
+- **Main is held only while main changes.** The main lock is held from `checked` through `pushed`; telling and retiring run after it, in the same process, under the same record.
+- **"Main is clean" is the first phase's.** Inside the hold, `checked` sets aside DESIGN.md edits no Architect owns (the same set-aside as everywhere) or refuses edits an Architect owns, so the check and the act are one hold.
+- **A restart finishes what it can.** A server that starts finds an unfinished Landing: one past `fast-forwarded` is finished from its phase (told, Work Queue item landed, worker retired, Journal), since main already moved; one before it whose process is gone ended with main untouched and is refused as `system`. `--since` goes away.
+- **A refusal says whose fault.** Every refusal carries a kind: `worker` (worktree, conflicts, tests, head moved) clears the ready mark and approval; `busy` and `system` keep them so a retry needs nothing from the worker. The kind crosses every hop unchanged.
+- **One result shape.** A Landing's result always carries the approved head, the landed head, main's head it went onto, and every commit as old and new hash with its subject (old equals new when nothing moved), so callers match one way.
+- **The run is the caller's view.** The `land` tool still answers with a run; the run's step is the Landing's phase and its result the Landing's result, never a second record of progress.
 
 ## Gaps and safe order
 
@@ -267,12 +287,13 @@ Settled with Sean on 2026-11-01. The one committer is built (gap 13 closed 2026-
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
 11. **Closed 2026-11-01: no page shows done with Decisions open.** The report and decide ops share one check under the bus lock, abandon closes its Decisions, and `effort_check` finds pages from before the rule.
-12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test, each routed to its own role (built 2026-11-01); then the hook injects it at start, resume, and compaction (built 2026-11-01); then briefs and role skills stop carrying the role (built 2026-11-01); then the Roles view saves through the one committer (built) and publishes the change; CLAUDE.md slims last.
+12. **Closed 2026-11-01: every agent starts with its role.** Role files with their routing, the start hooks injecting them, Task-only briefs, the Roles view saving through the committer and publishing the change, and CLAUDE.md slimmed to shared facts.
 13. **Closed 2026-11-01: one writer to main.** Landing, `architect save`, and setting DESIGN.md edits aside all run as the server op `main.change`, one at a time under the main lock; the Roles view's save joins it as one more kind of change.
 
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
 15. **Closed 2026-11-01: only a question starts an Architect run.** `architect_ask` and filing landed together, with the briefs and the overwatch skill naming `architect_ask`; `architect_queue_drop` landed after, on its own.
+16. **A Landing has no single owner.** Its bookkeeping runs after the main lock in another process, so a web restart mid-land can land main and tell, retire, and log nothing; and the approved head reaches `land` only as chat text. Close with Landing. Order: one fit-to-land judge first (no state change); then approval on the bus, with `land` reading it and the Maintainer's and Overwatcher's role files changed in the same landing; then the Landing record with its phases, resume, refusal kinds, and one result shape, which retires `--since`.
 
 ## Not yet reviewed
 
-Everything else in CLAUDE.md: routing, Plans and Decisions, Landing and the Install Manifest, the Harness, Quality Reviews, Rotation. Each gets a section here as it is reviewed.
+Everything else in CLAUDE.md: routing, Plans and Decisions, the Install Manifest, the Harness, Quality Reviews, Rotation. Each gets a section here as it is reviewed.
