@@ -109,8 +109,8 @@ _Code_: `tmp/efforts/<slug>/CLAUDE.md`; `lessons_file`
 ## Plans
 
 **Plan**:
-A brief PRD for one change, kept as data: the problem, how Sean wants it to work, the approach, current limitations that may need to change, key details and constraints, open questions, Plan Pieces, and Plan Lessons. It sets what and why, not how; Coordinators and the Maintainer work out the implementation.
-_Code_: `tmp/plans/<slug>/plan.json`; `plans.py`; the Web Page's Plans section
+A brief PRD for one change, kept as data: the problem, how Sean wants it to work, the approach, current limitations that may need to change, key details and constraints, open questions, Plan Pieces, and Plan Lessons. It sets what and why, not how; Coordinators and the Maintainer work out the implementation. A new Plan is handed off or routed only once the Architect Agent has accepted it as it stands.
+_Code_: `tmp/plans/<slug>/plan.json`; `plans.py`; the Web Page's Plans section; the Plan gate in `plangate.py`, `plan.review`, `plan.gate`, MCP `plan_review`
 _Avoid_: spec, design doc
 
 **Design Document**:
