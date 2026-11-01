@@ -258,3 +258,48 @@ def test_only_a_session_that_opened_the_bus_stream_under_its_launch_token_is_hel
     identity.launch("coord-conv", "coordinator", "conv", "overwatch")
     assert not bus.call("agent.tools", session="s-coord-conv")
     conn.close()
+
+
+@pytest.mark.parametrize("command,syntax", [
+    ('mise run coord -- --architect resolve q1 --answer "keep it; drop the rest"', False),
+    ("mise run coord -- note q1 'a | b & c > d'", False),
+    ('mise run coord -- note q1 "say \\"hi\\"; ok"', False),
+    ("mise run coord -- hold x; rm -rf src", True),
+    ("mise run coord -- hold x && rm -rf src", True),
+    ("mise run coord -- hold x | tee f", True),
+    ("mise run coord -- hold x > f", True),
+    ('mise run coord -- hold "$(rm -rf src)"', True),
+    ('mise run coord -- hold "`rm -rf src`"', True),
+    ("mise run coord -- hold '$(only text)'", False),
+    ("mise run coord -- hold x\nrm -rf src", True),
+    ('mise run coord -- hold "unclosed; rm', True),
+])
+def test_the_guard_reads_quoted_arguments_as_text_not_shell_syntax(command, syntax, tmp_path, monkeypatch):
+    from test_plans import load_guard
+    assert load_guard(monkeypatch, tmp_path).shell_syntax(command) is syntax
+
+
+def test_an_architect_without_the_stream_may_resolve_with_a_semicolon_in_its_answer(tmp_path, monkeypatch, capsys):
+    from test_plans import load_guard
+    guard = load_guard(monkeypatch, tmp_path)
+    with_tools("architect", "architect", "architect:", session="s0")
+
+    def denied(command):
+        try:
+            guard.guard({"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": command}}, "architect")
+        except SystemExit:
+            pass
+        return bool(capsys.readouterr().out)
+
+    assert not denied('mise run coord -- --architect resolve q1 --answer "Yes; keep the Slot of one"')
+    assert denied('mise run coord -- --architect resolve q1 --answer yes; rm DESIGN.md')
+    assert not denied('grep -n "a;b|c" DESIGN.md') and denied("grep -n x DESIGN.md | head")
+
+
+def test_the_screen_tool_is_for_leads_and_only_on_agents_they_lead():
+    words, _ = actions.command("screen", caller("coordinator", "conv", "coord-conv"), {"agent": "conv-api"}, lookup({"conv-api": {"effort": "conv"}}))
+    assert words == ["--effort", "conv", "screen", "conv-api"]
+    with pytest.raises(actions.Refused, match="not an agent you lead"):
+        actions.command("screen", caller("coordinator", "conv", "coord-conv"), {"agent": "x"}, lookup({"x": {"effort": "other", "lead": "y"}}))
+    with pytest.raises(actions.Refused, match="not for a maintenance"):
+        actions.command("screen", caller("maintenance", "maintenance:web"), {"agent": "x"}, lookup({"x": {}}))

@@ -38,7 +38,31 @@ ARCHITECT_SKILLS = DESIGN_SKILLS | {"improve-codebase-architecture", "grilling",
 COORD = re.compile(r"^(mise\s+(-C\s+\S+\s+)?run\s+(-q\s+)?coord\s+--\s)")
 MISSING = ("If that tool is not in your list, the bus's change notice did not reach your Session: tell your lead with mcp__bus__send "
            "so it is logged as a Failure and repaired; never work around it.")
-WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
+WRITES = re.compile(r"\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
+
+
+def shell_syntax(cmd: str) -> bool:
+    """Whether the command chains, pipes, redirects, or substitutes: an operator outside quotes, or `...` or $( outside
+    single quotes, where the shell still runs it. Quoted text such as an answer with a ; in it is an argument, not syntax;
+    an unclosed quote is treated as syntax, since the shell would read on past it."""
+    quote, i = None, 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if ch == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote == "'":
+            quote = None if ch == "'" else quote
+        elif ch == "`" or cmd.startswith("$(", i):
+            return True
+        elif quote == '"':
+            quote = None if ch == '"' else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in ";&|<>\n":
+            return True
+        i += 1
+    return quote is not None
 
 
 def role(event: dict) -> str:
@@ -62,7 +86,7 @@ def plan_slug(event: dict) -> str:
 def keeps_cli(event: dict, cmd: str) -> bool:
     """A single coord command from a Session the bus does not show with a working MCP connection (an `mcp` record and its
     claimed current Session): it keeps the CLI, since refusing it would lock it out of every action."""
-    if not COORD.match(cmd) or re.search(r"[;&|`\n<>]|\$\(", cmd):
+    if not COORD.match(cmd) or shell_syntax(cmd):
         return False
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
     try:
@@ -78,7 +102,7 @@ def guard_planner(event: dict) -> None:
         cmd = args.get("command", "").strip()
         if keeps_cli(event, cmd):
             return
-        if WRITES.search(cmd) or not READ_ONLY.match(cmd):
+        if shell_syntax(cmd) or WRITES.search(cmd) or not READ_ONLY.match(cmd):
             deny("A Planner's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
                  "Use Read, Grep, and Glob for the rest, and the bus MCP tools (mcp__bus__plan_check, plan_ask, plan_guidance, plan_handoff) for your Plan.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
@@ -134,7 +158,7 @@ def guard_architect(event: dict) -> None:
         if found := CLI.search(cmd):
             deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names; "
                  "your page's report_set, hold, decide, note, resolve, and journal act on the Architect page). " + MISSING)
-        if WRITES.search(cmd) or not READ_ONLY.match(cmd):
+        if shell_syntax(cmd) or WRITES.search(cmd) or not READ_ONLY.match(cmd):
             deny("The Architect's shell only reads: a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection. "
                  "Every action is a bus MCP tool: mcp__bus__architect_save, doing, report_set, hold, decide, plan_list, plan_check, efforts, link.")
     elif tool in ("Edit", "Write", "NotebookEdit"):
@@ -169,10 +193,10 @@ def guard(event: dict, who: str) -> None:
     if tool == "Bash":
         cmd = args.get("command", "").strip()
         if who == "overwatch":
-            if not re.match(r"mise run coord -- ", cmd) or re.search(r"[;&|`\n<>]|\$\(", cmd):
+            if not re.match(r"mise run coord -- ", cmd) or shell_syntax(cmd):
                 deny("Overwatch only runs `mise run coord -- ...`; changes to this system go through the maintainer agent.")
         elif re.search(r"(^|[;&|(]\s*)herdr\s", cmd):
-            deny("Coordinators drive agents through the bus MCP tools, not raw herdr: mcp__bus__brief, tell, approve, choose; read and keys are the last resort.")
+            deny("Coordinators drive agents through the bus MCP tools, not raw herdr: mcp__bus__brief, tell, approve, choose, screen; read and keys are the last resort.")
         elif (found := CLI.search(cmd)) and not keeps_cli(event, cmd):
             deny(f"Every action is a bus MCP tool, never the coord CLI: use {tool_for(found)} (its arguments are the command's own names). Only the Watcher, `mise run coord -- watch`, stays a command. " + MISSING)
     elif tool in ("Edit", "Write", "NotebookEdit"):
