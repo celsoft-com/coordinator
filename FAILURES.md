@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a thank-you started a full Architect run
+
+- **What broke:** under gap 14 every agent's message to the Architect queued Architect Queue work, so the Maintainer's thank-you (w19), sent after its question was answered and that run had ended, started a fresh Architect Session for nothing.
+- **Impact:** a whole Architect run (start, Design Document reread, end) spent on a receipt; any receipt or late reply did the same.
+- **Root cause:** the queue had no way to tell a question from any other message, so every message counted as work; leaving it to each agent to remember not to send receipts was judgment where a rule could decide.
+- **Fix:** the bus MCP tool `architect_ask` (op `architect.ask`) is the one way to ask the Architect a design question and start a run; every other message is filed (`architect_queue.ride`) and rides as context with the next real run (DESIGN.md gap 15, first piece).
+- **Lasting change:** the tool used decides, never the text: `send` refuses the `question` type, and roles/maintainer.md, roles/planner.md, and the overwatch skill name `architect_ask` as the way to ask; tests in `tests/test_architect_queue.py` keep a plain send filed and unwoken.
+
 ## 2026-11-01: land's tests imported the main checkout's code, not the branch's
 
 - **What broke:** since k20 moved Landing into the committer's child process, that child ran with `PYTHONPATH=<main>/src` (`committer.in_child`), and `system.landing`'s `mise run test` in the worker's worktree inherited it, so pytest imported `coordinator` from the main checkout; bus-repair-usage-limit's run r21 failed with `ImportError: cannot import name usage`.

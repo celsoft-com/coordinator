@@ -331,7 +331,7 @@ _Code_: `diagram_debt` in the bus, id `d<N>`; `diagram.py`; `routing.BUS_FILES` 
 _Avoid_: stale diagram, design drift
 
 **Architect Queue**:
-Architect work waiting on the bus (every message an agent sends the Architect, a Planner's as the review of its Plan, and open Diagram Debt), each item run by one fresh Architect Agent without Remote Control when no meeting holds its Slot, so a meeting with Sean never gets queue work.
+Architect work waiting on the bus (a Planner's message as the review of its Plan, a design question asked with `architect_ask`, and open Diagram Debt), each item run by one fresh Architect Agent without Remote Control when no meeting holds its Slot, so a meeting with Sean never gets queue work; any other message to the Architect is filed, starts nothing, and rides as context with the next run.
 _Code_: `architect_queue` in the bus; `architect_queue.py`; job `architect` in `jobs.registry`; `architect.queue`, `architect.next`
 _Avoid_: review queue, backlog
 
