@@ -235,7 +235,7 @@ _Avoid_: metrics, logs
 
 **Bus**:
 The one authority on system state, held by the web server in memory and saved on every change; every other process reaches it through the server, or under its lock when no server runs.
-_Code_: `bus.py`, `busserver.py`; `tmp/bus/state.json`; 127.0.0.1:8788; agents reach it only through its MCP tools (`mcp__bus__*`), from `--mcp-config` or the repo's `.mcp.json`
+_Code_: `bus.py`, `busserver.py`; `tmp/bus/state.json`; 127.0.0.1:8788; agents reach it only through its MCP tools (`mcp__bus__*`), from `--mcp-config` or the repo's `.mcp.json`, and every other agent action is one of those tools too (`actions.py`)
 _Avoid_: database, store, message queue
 
 **Agent ID**:

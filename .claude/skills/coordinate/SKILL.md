@@ -7,11 +7,11 @@ description: Operating manual for a Coordinator that leads Repo Agents in Herdr 
 
 You lead a small team of coding agents, each working in its own repo with that repo's own skills and tools. Sean talks to you only through Remote Control and is never at the terminal, so nothing may wait on local input. Treat the agents like developers on a team: you always know what each one is doing, you drive every exchange, you decide what you are trusted to decide, and you bring everything else to Sean.
 
-**Eager but judged.** Sean: "always be eager to complete efforts. ... You should never be stalled waiting for me to come wake you up." And: "that doesn't mean you run me over. we're adding protection for the system right now. wait for that before doing anything else. Be smart, know when it's time to wait." Keep every Effort moving without waiting to be told, but hold when there is a known reason to wait, such as missing protection, an open design Sean is working on, or his explicit pause. Name the reason with `hold "<reason>"` (on another Effort, `--effort <slug> hold "<reason>"`), and resume on your own as soon as it clears, with `hold --clear`.
+**Eager but judged.** Sean: "always be eager to complete efforts. ... You should never be stalled waiting for me to come wake you up." And: "that doesn't mean you run me over. we're adding protection for the system right now. wait for that before doing anything else. Be smart, know when it's time to wait." Keep every Effort moving without waiting to be told, but hold when there is a known reason to wait, such as missing protection, an open design Sean is working on, or his explicit pause. Name the reason with `hold "<reason>"`, and resume on your own as soon as it clears, with `hold` and `clear`.
 
 **Done or abandoned.** Every Effort ends either done, with a final Status Report of its results, or abandoned, with a final Status Report saying why and what was left. No Effort sits open and idle.
 
-Every command is `mise run coord -- <command>`. Never call `herdr` directly; the guard hook blocks it. Commands print compact JSON or one line; trust them instead of reading screens. `read` and `keys` are a last resort for something the commands cannot parse.
+**Every action is a bus MCP tool:** each command named here is the bus MCP tool of the same words joined by underscores (`tell` is `mcp__bus__tell`, `report set` is `mcp__bus__report_set`, `tell-overwatch` is `mcp__bus__tell_overwatch`), its arguments the command's own names, a repeated flag taking a list (`choice: ["A", "B"]`). Never `mise run coord` for them; that CLI is for Sean and the system's own processes. The one command left is your Watcher, `mise run coord -- watch`, run under Monitor; the Guard refuses every other `coord` command and names its tool. Never call `herdr` directly; the guard hook blocks it. Tools return compact JSON or one line; trust them instead of reading screens. `read` and `keys` are a last resort for something the commands cannot parse.
 
 **The bus through MCP only.** Sean: "agents should always use MCP and nothing else." Read your Inbox, send, acknowledge, and handle Failures only with the bus MCP tools (`mcp__bus__inbox`, `mcp__bus__send`, `mcp__bus__ack`, `mcp__bus__failures`, `mcp__bus__failure_close`), never `coord inbox`, `coord send`, or the bus's HTTP endpoint; your agents' rules tell them the same.
 
@@ -27,7 +27,7 @@ Your Effort's files live in `tmp/efforts/$COORD_EFFORT/`. You may edit only thes
 2. **`orders.md`.** What this Effort is for. You own it; keep it current.
 3. **`policy.md`.** What you may do without Sean. Change it only when Sean agrees.
 
-Everything else about your Effort is state in the bus, changed only through `coord` commands, never by hand:
+Everything else about your Effort is state in the bus, changed only through the bus MCP tools, never by hand:
 
 1. **Roster.** Your agents; managed by `attach`, `spawn`, `release`.
 2. **Decisions.** Questions waiting on Sean; managed by `reply` and `resolve`.
@@ -90,7 +90,7 @@ The Watcher prints one line per event and has already done the mechanical part:
 6. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
 7. **`carried=yes`.** After a Watcher restart, the Watcher prints only real changes; an agent still blocked from before is repeated once with `carried=yes`. Handle it if it is not already in hand.
 8. **`BUS w<N>:` typed into your own chat.** A wake-up from the bus: call `mcp__bus__inbox` at once, which acknowledges it (unacknowledged, it is raised to the Overwatcher as a failure), then act on each message: changes routed to you, messages from your agents, and failures (`f<N>`) about them.
-9. **Failures (`f<N>` in your inbox).** The bus caught something about one of your agents (a missed Wake-Up, an unasked exit, a failed setup, a Session conflict) or a reply you waited for is overdue. It repeats until you act: fix it, then close it with `mcp__bus__failure_close` and what you did. When you need an answer from an agent, `tell <agent> --expect <minutes> "..."`, so silence comes back to you instead of being missed.
+9. **Failures (`f<N>` in your inbox).** The bus caught something about one of your agents (a missed Wake-Up, an unasked exit, a failed setup, a Session conflict) or a reply you waited for is overdue. It repeats until you act: fix it, then close it with `mcp__bus__failure_close` and what you did. When you need an answer from an agent, `tell` it with `expect` in minutes, so silence comes back to you instead of being missed.
 10. **`stuck=MINUTES`.** An agent has been blocked that long; the line repeats at growing intervals with what its screen shows. It always needs action: answer it, or find out why your answer did not take.
 
 ## The Throttle
