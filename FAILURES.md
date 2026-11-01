@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a landing told the Overwatcher to re-read a file it deleted
+
+- **What broke:** the files message for the roles-c landing (r30) told the Overwatcher to re-read `.claude/skills/overwatch/SKILL.md`, which that same landing deleted; found by the Overwatcher at 11:05.
+- **Impact:** one agent sent after a file that no longer existed; any landing that deletes a role file, skill, or CLAUDE.md would do the same to every agent that follows it.
+- **Root cause:** `coord land` passed `git diff --name-only` of the landing as its changed files, deleted ones included, and `routing.landing_text` listed every changed `.md` path under Re-read now.
+- **Fix:** `system.land` returns the landing's deleted files (`deleted`, `git diff --diff-filter=D`), `coord land` passes them to the `publish` op, and `landing_text` names them under `Deleted, so no longer read:` and never under Re-read now. Plan bus-repair, piece reread-deleted.
+- **Lasting change:** tests in `tests/test_land.py` (a landing that deletes a role file and a skill) and `tests/test_routing.py`; lesson: a list of changed files is not a list of files that exist.
+
 ## 2026-11-01: a land run was told lost, then refused
 
 - **What broke:** run r28 (a land) sent the Overwatcher two final results: `lost`, marked when the web server restarted during it, and then its real `refused`.

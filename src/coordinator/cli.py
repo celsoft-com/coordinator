@@ -802,7 +802,8 @@ def cmd_land(args):
     if result["changed"]:
         runs.step("telling the agents the landed files concern")
         result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"],
-                                  deleted=result.get("deleted", []))["to"]
+                                  # Only when some were deleted: a server still on the old publish takes no deleted.
+                                  **({"deleted": result["deleted"]} if result.get("deleted") else {}))["to"]
     effort.log("landed", agent=args.agent, **result)
     out(result)
 
