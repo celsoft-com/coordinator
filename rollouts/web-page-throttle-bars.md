@@ -24,7 +24,7 @@ None: no state shape changes; the page reads `throttle.latest` and `throttle.lev
 
 ## How it was tested without live state
 
-- `mise run test` (814 passed) on conftest's private bus and temp dirs, including tests/test_phone_width.py (the health box drawn in Chrome at 390px from a sample past the Soft Limit with load past the cores, nothing overflows) and the poll_dom.js run in tests/test_web.py.
+- `mise run test` (847 passed after rebasing onto caff411) on conftest's private bus and temp dirs, including tests/test_phone_width.py (the health box drawn in Chrome at 390px from a sample past the Soft Limit with load past the cores, nothing overflows) and the poll_dom.js run in tests/test_web.py.
 - New test in tests/test_page.py: `limits.gauges` values, marks, and crossed level; the rendered marks' positions, written limits, `aria-label`, No limit set, and the stale level. The existing health test now checks the written limits from a real sample.
 - Light and dark screenshots of the box at 390px, taken in Chrome from a throwaway test, read by eye: every bar, mark, and line readable in both.
 
