@@ -75,33 +75,35 @@ class Cleanup:
         return {"cleaning": s.address or s.id, "steps": [str(step) for step in steps]}
 
     def _run(self, s: Session, steps: list[Step]) -> None:
+        # Only the pane Herdr says runs this very Session: a stored pane id may since hold another Claude, even this one's cleaner.
+        pane = self.herdr.running(s.id) if self.launcher.launches else None
         for step in steps:
             try:
-                getattr(self, f"_{step}")(s)
+                getattr(self, f"_{step}")(s, pane.id if pane else None)
             except (HerdrError, OSError) as e:
                 LOG.warning("cleaning up %s, %s failed: %s", s.address or s.id, LABELS[step], e)
                 if step != Step.FORGET and self.bus.find(id=s.id):
                     self.bus.update_session(s.id, status=f"cleanup stopped at {LABELS[step]}: {e}")
                 return
 
-    def _stop(self, s: Session) -> None:
-        if s.pane and self.launcher.launches:
-            self.herdr.end(s.pane, close=False)
+    def _stop(self, s: Session, pane: str | None) -> None:
+        if pane:
+            self.herdr.end(pane, close=False)
         if self.bus.find(id=s.id) and self.bus.session(s.id).is_live:
             self.bus.update_session(s.id, ended=now(), state=SessionState.STOPPED)
 
-    def _close(self, s: Session) -> None:
-        if s.pane and self.launcher.launches:
-            self.herdr.close(s.pane)
+    def _close(self, s: Session, pane: str | None) -> None:
+        if pane:
+            self.herdr.close(pane)
 
-    def _worktree(self, s: Session) -> None:
+    def _worktree(self, s: Session, pane: str | None) -> None:
         if self.launcher.launches:
             self.herdr.remove_worktree(str(self.launcher.checkout(s.repo)), s.repo, s.key, force=True)
 
-    def _branch(self, s: Session) -> None:
+    def _branch(self, s: Session, pane: str | None) -> None:
         self.launcher.catalogs.repos.delete_branch(self.launcher.config.current().development_path, s.repo, s.key)
 
-    def _forget(self, s: Session) -> None:
+    def _forget(self, s: Session, pane: str | None) -> None:
         """Release the issues the lane holds, tell every lane it exchanged messages with, then remove it and its messages."""
         address = s.address
         if address:

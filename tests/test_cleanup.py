@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from conftest import add
+from coordinator.herdr.pane import Pane
 from coordinator.model import SEAN, SessionKind, SessionState
 from coordinator.system import Refused
 
@@ -41,6 +42,7 @@ def test_the_preview_shows_uncommitted_changes_and_commits_on_no_remote(system, 
 
 
 def test_chosen_steps_run_in_order_and_a_partial_cleanup_keeps_the_lane(system, herdr, agent):
+    herdr.panes_now = [Pane(id=agent.pane, workspace="w1", cwd=agent.cwd, claude_session=agent.id)]
     system.cleanup.run(agent.id, ["worktree", "stop"], wait=True)
     assert herdr.ended == [agent.pane] and herdr.closed == [] and herdr.removed == [(API, "web/login", True)]
     rec = system.bus.session(agent.id)
@@ -74,3 +76,9 @@ def test_a_cleanup_with_no_steps_or_an_unknown_step_is_refused(system, agent):
 def test_deleting_a_branch_that_was_never_made_is_done_and_the_cleanup_goes_on(system, agent):
     system.cleanup.run(agent.id, ["branch", "forget"], wait=True)
     assert system.bus.find(id=agent.id) is None
+
+
+def test_a_pane_that_now_runs_another_claude_is_never_stopped_or_closed(system, herdr, agent):
+    herdr.panes_now = [Pane(id=agent.pane, workspace="w1", cwd=agent.cwd, claude_session="someone-else")]
+    system.cleanup.run(agent.id, ["stop", "close", "forget"], wait=True)
+    assert herdr.ended == [] and herdr.closed == [] and system.bus.find(id=agent.id) is None

@@ -50,10 +50,11 @@ class Launcher:
             raise Refused(f"no agent is running at {lane_address}")
         if target.kind != SessionKind.AGENT:
             raise Refused(f"{lane_address} is one of Sean's own Sessions; only agents are stopped through the bus")
-        if not self.launches or not target.pane:
+        pane = self.herdr.running(target.id) if self.launches else None
+        if not pane:
             self.bus.update_session(target.id, ended=now(), state=SessionState.STOPPED)
             return
-        threading.Thread(target=self._end, args=(target.id, target.pane), daemon=True).start()
+        threading.Thread(target=self._end, args=(target.id, pane.id), daemon=True).start()
 
     # What starting and bringing a lane back up share
 
