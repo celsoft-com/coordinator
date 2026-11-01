@@ -9,8 +9,9 @@ DESIGN.md gap 14. Sean: "The architect should not be opened to me just to tell m
 - **Diagram Debt sends no message.** `publish` records the debt (`diagram.owe`) and the queue builds its item from `diagram_debt` as before. `diagram.notice` is gone.
 - **Queue runs have no Remote Control.** `architect_queue.step` calls `architect.start(task, remote_control=False)`. That passes through `cli.spawn`, `cli.start_in_pane`, `launch.claude_args`, and `recall.settings_file` into the Launch Check hook (last argument `remote-control-off`, `launch.OFF`). A queue run therefore starts without `--remote-control`, its Launch Check never types `/remote-control`, and a run started with it on exits. The Task says no one reads its chat.
 - **Outbox guard.** `outbox.add` refuses `/remote-control` for the Architect's pane while a queue item runs that is not yet a meeting (`architect_queue.opens`). `architect_call_meeting` marks the item a meeting first, so it still turns Remote Control on.
-- **Nothing else opens a meeting.** `cli.revive` (from `tell` and `checkin`) no longer starts an Architect. `restart.bring_back` puts the running queue item back (new bus op `architect.requeue`) and moves the Architect to `exited`; it no longer starts one with the old `RESTARTED` Task, which was a meeting with Remote Control on. Only Sean's Start meeting button (`architect.meet`) and `architect_call_meeting` open an Architect to Sean. The Overwatcher's `coord architect start` is unchanged (see Notes).
-- **No new MCP tool.** The tool list is unchanged. The new op `architect.requeue` is a system and Overwatcher bus op, not a tool.
+- **Nothing else opens a meeting.** `cli.revive` (from `tell` and `checkin`) no longer starts an Architect. `restart.bring_back` puts the running queue item back (new bus op `architect.requeue`) and moves the Architect to `exited`; it no longer starts one with the old `RESTARTED` Task, which was a meeting with Remote Control on. Only Sean's Start meeting button (`architect.meet`) and `architect_call_meeting` open an Architect to Sean.
+- **`architect start` queues a Task (Maintainer's decision, msg 646).** `coord architect start <task>` and the Overwatcher's `architect_start` tool (new optional `task` list parameter) send the Task to the Architect, so it becomes a `message` item run without Remote Control. With no Task the command refuses and names the Start meeting button. The `debt-open` Failure text now points at `architect_start` and `diagram_clear`. The overwatch skill and CLAUDE.md say the same.
+- **No new MCP tool.** `architect_start` changes its description and gains an optional `task` parameter; that changes the served tool list's hash, so the web server restart sends every open Session `notifications/tools/list_changed`. The new op `architect.requeue` is a system and Overwatcher bus op, not a tool.
 - **Files.** `src/coordinator/{architect_queue,routing,diagram,web,architect,launch,recall,cli,restart,outbox}.py`, tests, CLAUDE.md, GLOSSARY.md, roles/architect.md, FAILURES.md. `routing`, `diagram`, `architect_queue`, `outbox`, and `launch` are bus files, so Landing records Diagram Debt.
 
 ## Live state migration
@@ -23,7 +24,7 @@ None needed; every change is additive. New `message` items and an `asked` list s
 
 ## How it was tested without live state
 
-- `mise run test` in this worktree, rebased onto main 1629cab: 670 passed.
+- `mise run test` in this worktree, rebased onto main 1629cab: 671 passed.
 - New tests in [tests/test_architect_queue.py](../tests/test_architect_queue.py):
   - every agent's message queues, one item per sender, and never reaches a meeting;
   - only Sean, its brief, and its own Decisions reach a meeting;
@@ -33,6 +34,7 @@ None needed; every change is additive. New `message` items and an `asked` list s
   - the Outbox refuses `/remote-control` for a queue run until it is a meeting;
   - a restart puts the running item back.
 - New test in [tests/test_launch.py](../tests/test_launch.py): a queue run keeps Remote Control off and its Launch Check never types it back.
+- New test in [tests/test_architect_agent.py](../tests/test_architect_agent.py): `architect start` queues a Task and never opens a meeting.
 - Changed tests:
   - [tests/test_diagram.py](../tests/test_diagram.py): debt sends no message and waits in the queue;
   - [tests/test_restart.py](../tests/test_restart.py): a restart never brings the Architect back;
@@ -44,18 +46,16 @@ None needed; every change is additive. New `message` items and an `asked` list s
 `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`. Each step names the one agent that runs it.
 
 1. **Land (Overwatcher).** `mcp__bus__land` with agent `architect-meetings-gap14` and effort `maintenance:architect-meetings`. The live server still runs the old code while it publishes this landing, so its Diagram Debt notice reaches the Architect as a message under the old rule, one last time. That is expected.
-2. **Restart the web server so the bus, the queue job, and the Outbox job run the new code (Maintainer).** Run `mise -C $MAIN run coord -- web stop`. Once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, run `mise -C $MAIN run coord -- web start`. The tool list is unchanged, so no agent is started, restarted, or resumed. An Architect meeting already running keeps its Session; only the routing changes underneath it.
+2. **Restart the web server so the bus, the queue job, and the Outbox job run the new code (Maintainer).** Run `mise -C $MAIN run coord -- web stop`. Once `lsof -nP -iTCP:8787 -sTCP:LISTEN` prints nothing, run `mise -C $MAIN run coord -- web start`. The changed `architect_start` reaches open Sessions by `notifications/tools/list_changed` when the server comes back, so no agent is started, restarted, or resumed. An Architect meeting already running keeps its Session; only the routing changes underneath it.
 3. **Check the jobs (Maintainer).** `mise -C $MAIN run coord -- jobs` shows `architect`, `outbox`, and `quiet-meeting` `running` with `ok: true`.
 4. **Check the queue (Maintainer).** `mcp__bus__read` with path `["architect_queue"]` shows the items. A landing's debt shows as waiting work on the Architect page. If a meeting runs, a message any agent sends the Architect now appears as a waiting `message` item, not in the meeting's Inbox: `mcp__bus__read` `["inbox", "architect"]` shows it with a `review` id while that item waits.
 5. **Check the next queue run has no Remote Control (Maintainer).** When the `architect` job next starts a queue item, `mcp__bus__read` `["agents", "architect", "launch"]` shows `remote_control: null` with `typed: []`. The Architect's pane argv carries no `--remote-control`. This is unchecked from a worker, since it needs a real start in a Herdr pane.
-6. **Git check (Maintainer).** `git -C $MAIN log --oneline -4` shows this branch's commits at main's head.
+6. **Check the Overwatcher has the changed tool (Maintainer).** In the Overwatcher's next turn its `mcp__bus__architect_start` takes `task`; until then a call without it is refused by the CLI with the Start meeting message, which is safe. Check with `mcp__bus__screen` on the Overwatcher only if it reports the old schema. Unchecked from a worker.
+7. **Git check (Maintainer).** `git -C $MAIN log --oneline -6` shows this branch's commits at main's head.
 
 ## Rollback
 
-1. **Revert (Maintainer).** On a branch from a Maintenance Agent, run `git -C <worktree> revert --no-edit <fix commit> <docs commit> <rollout commit>`. The Overwatcher lands it like any change.
+1. **Revert (Maintainer).** On a branch from a Maintenance Agent, run `git -C <worktree> revert --no-edit` on every commit in this branch, newest first. The Overwatcher lands it like any change.
 2. **Restart the web server (Maintainer).** Same commands as bring-up step 2.
 3. **State (Maintainer), before step 1.** Nothing needs restoring. The old code would take a waiting `message` item and brief it with a diagram-debt Task, so first wait until `mcp__bus__read` `["architect_queue", "items"]` shows no `message` item `waiting` or `running`. The new code drains them on its own.
 
-## Notes for the Maintainer
-
-- `coord architect start` (the Overwatcher's `architect_start` tool) still starts an Architect with Remote Control and no Task, which holds the Slot as a meeting. The `debt-open` Failure text still names it. Sean's rule says only his button or `architect_call_meeting` opens a meeting. I did not change it, since it is outside this piece. Retiring it, or making it start a queue run, is a decision for the Maintainer or the Architect.
