@@ -301,7 +301,7 @@ _Code_: `rollouts/<slug>-<piece>.md`; briefs `roles/maintainer.md`, `roles/maint
 _Avoid_: deploy plan, migration notes
 
 **Repair Tool**:
-One bus MCP tool (and `coord repair` command) that makes a repair the system would otherwise leave to someone working it out by hand: adopt, retire, settle, effort_check, worker_diff, and agents_check to find what needs one.
+One bus MCP tool (and `coord repair` command) that makes a repair the system would otherwise leave to someone working it out by hand: adopt, retire, settle, effort_check, worker_diff, ready_check (a worker's own check before it reports ready to land), and agents_check to find what needs one.
 _Code_: `repair.py`, `repair.TOOLS`; `coord repair <tool>`
 _Avoid_: fix-up script, manual repair
 

@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: three workers reported ready to land from worktrees land refused
+
+- **What broke:** bus-repair-land and bus-repair-land-named each reported ready to land with uncommitted changes in their worktree, and bus-repair-reset reported ready mid-rebase on a detached head with its docs uncommitted; each land was refused with only "worktree has uncommitted changes; have the Maintainer commit first".
+- **Impact:** three lands refused and redone the same day; each time the Maintainer and the Overwatcher had to work out by hand which files, and the mid-rebase case looked like plain uncommitted work.
+- **Root cause:** nothing checked a worktree before a worker reported ready, the brief only said to rebase, the Maintainer's review read the diff and not the worktree's state, and land's refusal named neither the files nor a half-done rebase or detached head.
+- **Fix:** land's refusal names each reason with its fix (`system.unclean`: mid-rebase or another git operation, a detached head, the uncommitted files). Commit on branch `maint/bus-repair-ready-check`: `feat(repair): ready_check, and land names why a worktree is not ready`.
+- **Lasting change:** the repair tool `ready_check` (`mcp__bus__ready_check`, `coord repair ready_check`) refuses unless the worktree is clean, on its branch, not mid-rebase, and on top of local main, and gives the head and commits to paste; roles/maintenance.md has the worker run it and paste its report, and roles/maintainer.md has the Maintainer check `worker_diff`'s `uncommitted` and `branch` before each ready-to-land. Tests in tests/test_repair.py cover each case, mid-rebase in land too.
+
 ## 2026-11-01: a restarted web server served its page while its bus port reset every connection
 
 - **What broke:** in about one `web restart` in ten, the new server printed `web=serving` but every connection to its bus port 8788 got ConnectionResetError or Broken pipe until it was killed, and the restart's own last bus write raised `bus.Unanswered`; found by the k10 worker in a sandbox (3 of 40), the same symptom as the 07:38 crash of the Overwatcher's Watcher. A second failure turned up while reproducing it: a restart whose own bus write waited the full 30-second timeout and failed.
