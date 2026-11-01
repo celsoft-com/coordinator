@@ -16,21 +16,29 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a Landing's test run failed on a job thread an earlier test left running
+
+- **What broke:** `coord land` of bus-repair-land failed its test run twice in a row on `tests/test_web.py::test_state_is_stable_and_changes_only_what_changed` (once `data-version` on the page, once `/state` not stable between two reads); it had failed once before in the worker's own run and passed on retry.
+- **Impact:** the bus-repair land-rebase piece could not land until the cause was found.
+- **Root cause:** `test_one_job_failing_never_stops_another` started two job threads that never stopped; `jobs.note` goes through `bus.get()`, so they rewrote `jobs.broken` and `jobs.fine` every 10ms in each later test's private bus, and `/state` includes `jobs.runs()`, so its version changed between reads. Nothing checked that a test ended the threads it started.
+- **Fix:** `d72b09d` (fix: tests can never reach the live bus, and stale job entries are pruned) runs that test bounded.
+- **Lasting change:** `e36f11d` (test: any test that leaves a server job thread running fails): an autouse fixture in tests/conftest.py fails any test that leaves a `job-*` thread alive, so a future test calling `busserver.start` or an unbounded `jobs.start` fails where it starts the job, not in a later test.
+
 ## 2026-11-01: web stop errored after killing the server
 
 - **What broke:** after server-jobs p2 landed, `mise run coord -- web stop` killed the old server (pid 33082) and then exited with "[coord] ERROR task failed".
 - **Impact:** the Maintainer's bring-up saw a failed stop although the server had stopped, and had to check by hand that it was down.
 - **Root cause:** `web.stop` read the server's pane from the bus after its SIGTERM; the server it had just signalled holds the bus, so the read went to a dying server that no longer answered (or waited on a lock it still held) and raised.
-- **Fix:** `6993bd7` (fix: land rebases a worker branch main moved past, and web stop reads the server record before the kill).
-- **Lasting change:** `6993bd7`: stop reads the record before the kill, with a test in tests/test_web.py whose kill takes the bus down and still expects `{"web": "stopped", ...}`.
+- **Fix:** `30c3824` (fix: land rebases a worker branch main moved past, and web stop reads the server record before the kill).
+- **Lasting change:** `30c3824`: stop reads the record before the kill, with a test in tests/test_web.py whose kill takes the bus down and still expects `{"web": "stopped", ...}`.
 
 ## 2026-11-01: Landing refused branches one Architect commit behind main, four times
 
 - **What broke:** `coord land` refused server-jobs-p1 once and server-jobs-p2 three times with "does not fast-forward main".
 - **Impact:** each refusal cost a round trip of Overwatcher, Maintainer, and worker to rebase and ask again, delaying the server-jobs bring-up.
 - **Root cause:** the Architect commits DESIGN.md on main at any time (`coord architect save`), so a worker rebased before reporting is often behind again by the time it lands, and land only fast-forwarded.
-- **Fix:** `6993bd7` (fix: land rebases a worker branch main moved past, and web stop reads the server record before the kill).
-- **Lasting change:** `6993bd7`: land rebases a clean worker branch onto main itself and runs the tests after, refusing a conflicting rebase by file with the rebase aborted and the worktree left as it was, with tests in tests/test_land.py.
+- **Fix:** `30c3824` (fix: land rebases a worker branch main moved past, and web stop reads the server record before the kill).
+- **Lasting change:** `30c3824`: land rebases a clean worker branch onto main itself and runs the tests after, refusing a conflicting rebase by file with the rebase aborted and the worktree left as it was, with tests in tests/test_land.py.
 
 ## 2026-11-01: the LaunchAgent's Throttle recorder ran code from before the bus, so the bus had no level
 
