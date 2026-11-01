@@ -77,8 +77,9 @@ flowchart LR
   ow <--> harness[Harness Agent]
   ow <--> plan[Planner, after Plan handoff]
   ow <--> arch[Architect]
-  arch <-. gap 6 .-> maint
-  arch <-. gap 6 .-> plan
+  arch <--> maint
+  arch <-- from its start --> plan
+  maint <--> plan
 ```
 
 **Bus capabilities**
@@ -148,7 +149,7 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 3. **Closed 2026-11-01: the Throttle is a server job,** waiting on its pid lock while the LaunchAgent holds it, and a stale level refuses starts.
 4. **The Reaper as a server job, on the bus,** with reaping as a Lifecycle move and the one way to end a Session. Same overlap rule: the server's Reaper does not act while the LaunchAgent's runs.
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
-6. **The Architect is unreachable on the bus.** The Maintainer and Planners must reach the Architect directly (Plans to judge, design questions), and it them; today they go through the Overwatcher. Worse for Planners: the bus cuts a Planner off from every agent until Sean approves or rejects its Plan (`routing.silent`), yet the Architect must judge the Plan before then. Target: from its start, the bus links every Planner to the Architect, so judging happens before approval, and nothing relays by hand. Independent of 1 to 5.
+6. **Closed 2026-11-01: the Architect, the Maintainer, and every Planner reach each other on the bus,** a Planner from its start, before approval; nothing relays through the Overwatcher.
 7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
 8. **The diagram is kept current by hand.** Plan bus-diagram, accepted 2026-11-01, closes it: see "Diagram debt" under The Architect.
 
