@@ -16,6 +16,38 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a worker's test wrote an Effort folder into the live main checkout
+
+- **What broke:** a bus-repair-p4 test created an Effort without the `dirs` fixture, writing `tmp/efforts/conv/` into the live main checkout.
+- **Impact:** one stray folder of archetype files for about a minute; the live bus was untouched (its own `COORD_BUS_DIR` kept it private), and no page showed it.
+- **Root cause:** the shared test fixtures isolated Maintenance, Overwatch, and Harness folders but not `effort.EFFORTS`, so isolation depended on each test remembering `dirs`.
+- **Fix:** the worker removed the folder at once and told the Maintainer.
+- **Lasting change:** `4a1835a` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place): `tests/conftest.py` isolates `effort.EFFORTS` for every test.
+
+## 2026-11-01: a handed-off Planner stayed running on the bus
+
+- **What broke:** planner-architect still showed `running` on the bus after its Plan Handoff exit, with its pane w2D:pS a bare shell.
+- **Impact:** the bus and Web Page showed a Planner running that had ended, and it kept its place in liveness checks.
+- **Root cause:** `plan handoff` queued `/exit` but never moved the Planner's Lifecycle, and nothing settled an exit that was asked for.
+- **Fix:** after Landing, the waker loop settles planner-architect as `stopped` within seconds (rollouts/bus-repair-p4.md).
+- **Lasting change:** `9cbc451` (fix: a handed-off Planner leaves its Lifecycle as stopped): `plan handoff` moves the Planner to `stopping`, and `lifecycle.step` settles an asked-for exit (`stopping`, or a running Planner whose Plan was handed off) as `stopped` once Herdr shows its pane empty.
+
+## 2026-11-01: nothing could restart the Overwatcher in place
+
+- **What broke:** bus-repair p2 step 7 needed the Overwatcher restarted to load `.mcp.json` and its bus tools, and no tool could do it, so it was done by hand.
+- **Impact:** a manual step in a Rollout Plan, and an Overwatcher without bus tools until then.
+- **Root cause:** restart paths existed for every agent but the Overwatcher, which is Sean's and was never restarted by the system except fresh at the Hard Limit.
+- **Fix:** found during bus-repair p2; done by hand then.
+- **Lasting change:** `4a1835a` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place): `restart_overwatcher` (and `coord restart-overwatcher`, for an Overwatcher with no bus tools yet) exits it once its turn ends and resumes its own Session in its own pane; the overwatch skill's start up runs it whenever its bus tools are missing.
+
+## 2026-11-01: agent actions were CLI only, so MCP only could not hold
+
+- **What broke:** Sean's order that agents use MCP and nothing else could not be followed: plan ask, handoff, answer, and tell; report set and show; hold; decide, note, and resolve; doing; spawn, tell, brief, choose, and approve; and land existed only as `coord` commands.
+- **Impact:** every role still ran `mise run coord` for its own work, and briefs, skills, and hooks told it to, during bus-repair p2 and before.
+- **Root cause:** the bus MCP server offered only its own ops (inbox, send, ack, failures, whoami, where, talks_to), and nothing turned the CLI's actions into tools.
+- **Fix:** found during bus-repair p2; agents used the CLI until this landed.
+- **Lasting change:** `4a1835a` (feat: every agent action is a bus MCP tool, run as its caller, and the Overwatcher restarts in place), `c198391` (feat: bus tool names follow their commands, and every tool parses with the CLI), `77c5045` (feat: hooks and messages name the bus MCP tool, and the Guard holds Coordinators and Planners to it), and `12dd096` (docs: every brief and skill names the bus MCP tool for each action): every action is a tool in `actions.ACTIONS`, refused for roles and targets the caller may not act on; a test parses every tool's command with the real CLI; hooks, briefs, and skills name the tools; the Guard refuses a Coordinator's `coord` command other than its Watcher and limits a Planner's shell to reading.
+
 ## 2026-11-01: agents restarted only to hand them new bus tools
 
 - **What broke:** every landing of a bus MCP tool restarted running agents so they would see it: rollouts/bus-diagram-p1.md step 3 restarted the Architect for `diagram_debt` and `diagram_clear`, rollouts/bus-repair-p2.md step 7 restarted the Overwatcher, and tonight the Architect was restarted just to get `architect_end`.
