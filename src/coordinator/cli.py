@@ -1113,7 +1113,7 @@ def cmd_model(args):
 def cmd_repair(args):
     # The same repair tools the bus serves over MCP, for whoever runs this (its token says who; none is Sean).
     from coordinator import repair
-    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore") and v is not None}
+    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore", "why") and v is not None}
     if "effort_token" in fields:
         fields["effort"] = fields.pop("effort_token")
     out(repair.run(args.tool, repair.caller(), **fields))
@@ -1194,6 +1194,10 @@ def cmd_work_hold(args):
     out(bus.call("work.hold", id=args.id, reason=" ".join(args.reason) or None, clear=args.clear))
 
 
+def cmd_work_close(args):
+    out(bus.call("work.close", id=args.id, note=" ".join(args.note)))
+
+
 def cmd_work_note(args):
     out(bus.call("work.note", id=args.id, text=" ".join(args.text)))
 
@@ -1211,7 +1215,12 @@ def cmd_work_start(args):
     chosen = {k: getattr(args, k) or v for k, v in defaults.items()}
     if not chosen["repo"]:
         raise SystemExit("pass --repo: the checkout the worker builds in")
-    started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], brief=chosen["brief"], task=item["text"], worktree=chosen["worktree"])
+    try:
+        started = spawn(effort, chosen["name"], chosen["role"], chosen["repo"], brief=chosen["brief"], task=item["text"], worktree=chosen["worktree"])
+    except SystemExit as e:
+        # The item never left queued; it keeps why its start failed, so the next start (or the lead) can see it.
+        bus.call("work.note", id=args.id, text=f"start failed: {e}")
+        raise
     item = bus.call("work.running", id=args.id, worker=started["spawned"])
     effort.log("work-started", item=item["id"], piece=item["piece"], agent=started["spawned"])
     out({**started, "item": item["id"], "state": item["state"]})
@@ -1442,9 +1451,11 @@ def parser() -> argparse.ArgumentParser:
     rsub = s.add_subparsers(dest="tool", required=True)
     rsub.add_parser("agents_check", help="agents needing repair (no bus identity or tools, no claimed Session, a lead that left), each with its fix")
     for tool, text in (("adopt", "restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools"),
-                       ("retire", "close a landed or released worker: Claude exits, pane closes, worktree removed, branch deleted; needs no land"),
                        ("worker_diff", "a worker's commits, diff stat, uncommitted files, and diff against main")):
         rsub.add_parser(tool, help=text).add_argument("agent")
+    r = rsub.add_parser("retire", help="close a landed or released worker: Claude exits, pane closes, worktree removed, branch deleted; needs no land")
+    r.add_argument("agent")
+    r.add_argument("--why", help="needed when it still runs a Work Queue item, which this closes")
     r = rsub.add_parser("settle", help="an agent whose lead left its Lifecycle: give it a new lead (default the Overwatcher), stop it, or retire it")
     r.add_argument("agent")
     r.add_argument("--action", choices=("lead", "stop", "retire"))
@@ -1581,7 +1592,7 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("id")
     i.add_argument("--note", required=True, help="what was found or done")
 
-    s = add("work", None, "a lead's Work Queue on the bus: pieces to build in priority order (bus, web, other), each queued, held, running, or landed")
+    s = add("work", None, "a lead's Work Queue on the bus: pieces to build in priority order (bus, web, other), each queued, held, running, landed, or closed")
     wsub = s.add_subparsers(required=True)
     w = wsub.add_parser("add", help="add a piece to a queue, word for word, at the end of its priority band; an open duplicate is returned as it is")
     w.set_defaults(fn=cmd_work_add)
@@ -1596,7 +1607,7 @@ def parser() -> argparse.ArgumentParser:
     w.set_defaults(fn=cmd_work_list)
     w.add_argument("--lead")
     w.add_argument("--of", metavar="EFFORT", help="only one Effort's items, by its token")
-    w.add_argument("--all", action="store_true", help="landed items too")
+    w.add_argument("--all", action="store_true", help="landed and closed items too")
     w = wsub.add_parser("move", help="move an item to a position inside its priority band, or change its priority")
     w.set_defaults(fn=cmd_work_move)
     w.add_argument("id")
@@ -1615,6 +1626,10 @@ def parser() -> argparse.ArgumentParser:
     w.add_argument("--name", help="default for the Maintainer: <slug>-<piece>")
     w.add_argument("--role")
     w.add_argument("--brief", help="default for the Maintainer: roles/maintenance.md")
+    w = wsub.add_parser("close", help="close an open item that ends without a land, with why")
+    w.set_defaults(fn=cmd_work_close)
+    w.add_argument("id")
+    w.add_argument("note", nargs="+", help="why it closes")
     w = wsub.add_parser("note", help="add a note to an item")
     w.set_defaults(fn=cmd_work_note)
     w.add_argument("id")

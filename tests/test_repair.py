@@ -76,6 +76,20 @@ def test_retire_closes_a_landed_worker_without_land_and_refuses_unlanded_work(li
     assert git(live["main"], "branch", "--list", "maint/demo-p1") == ""
 
 
+def test_retiring_a_worker_still_running_a_work_item_needs_why_and_closes_the_item(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", worktree=str(live["wt"]), branch="maint/demo-p1")
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    item = bus.call("work.add", effort="demo", piece="p1", text="Build p1.", lead="maintainer")
+    bus.call("work.running", id=item["id"], worker="demo-p1")
+    with pytest.raises(bus.Refused, match=rf"demo-p1 is running Work Queue item {item['id']} \(p1\), which never landed: pass why"):
+        repair.retire(MAINTAINER, "demo-p1")
+    assert bus.call("agent.get", id="demo-p1")["lifecycle"] != "retired"
+    result = repair.retire(MAINTAINER, "demo-p1", why="found nothing to fix")
+    assert result["retired"] == "demo-p1" and result["closed"] == [item["id"]]
+    closed = bus.call("work.get", id=item["id"])
+    assert closed["state"] == "closed" and closed["why"] == "demo-p1 retired without a land: found nothing to fix"
+
+
 def test_retire_deletes_the_landed_branch_of_a_worker_re_attached_since_setup(live):  # noqa: F811
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", worktree=str(live["wt"]), branch="maint/demo-p1")
     # Re-attaching records mode "attached" on the Roster, which names no branch; the bus still has it from setup.

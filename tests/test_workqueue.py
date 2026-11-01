@@ -118,3 +118,36 @@ def test_a_maintenance_page_shows_its_queued_items_in_order(leads, monkeypatch):
     html = web._effort_view(page, "csrf")
     assert "Work Queue (2)" in html and "1. queue" in html and "3. restart-quiet" in html and "Held: bus first" in html
     assert html.index("1. queue") < html.index("3. restart-quiet")
+
+
+def test_an_item_that_ends_without_a_land_is_closed_with_why(leads):
+    add("flaky-state-test", "bus")
+    as_("s-maintainer", "work.running", id="k1", worker="bus-repair-flaky-state-test")
+    assert [i["id"] for i in bus.call("work.of", worker="bus-repair-flaky-state-test")] == ["k1"]
+    with pytest.raises(SystemExit, match="names why"):
+        as_("s-maintainer", "work.close", id="k1", note=" ")
+    with pytest.raises(SystemExit, match="only it or the Overwatcher"):
+        as_("s-coord-conv", "work.close", id="k1", note="not mine")
+    closed = as_("s-maintainer", "work.close", id="k1", note="found nothing to fix")
+    assert (closed["state"], closed["why"], closed["worker"]) == ("closed", "found nothing to fix", "bus-repair-flaky-state-test")
+    assert closed["notes"][-1]["text"] == "closed: found nothing to fix" and order() == [] and bus.call("work.of", worker="bus-repair-flaky-state-test") == []
+    for op, args in (("work.close", {"note": "again"}), ("work.hold", {"reason": "x"}), ("work.move", {"priority": "web"})):
+        with pytest.raises(SystemExit, match="k1 is closed"):
+            as_("s-maintainer", op, id="k1", **args)
+    # A closed item is no longer open, so the same piece may be queued again.
+    assert add("flaky-state-test", "bus")["id"] == "k2"
+
+
+def test_a_failed_work_start_leaves_the_item_queued_with_why(leads, monkeypatch, capsys):
+    Effort.maintenance("bus-repair")
+    as_("s-maintainer", "work.add", effort="bus-repair", piece="land-async", text="Build it.", priority="bus")
+
+    def failed(*a, **k):
+        raise SystemExit("error: bus-repair-land-async did not start: pane w44:p1 was not at its shell prompt. It is failed and its slot is free")
+
+    monkeypatch.setattr(cli, "spawn", failed)
+    sys.argv = ["coord", "work", "start", "k1"]
+    with pytest.raises(SystemExit, match="did not start"):
+        cli.main()
+    [item] = bus.call("work.list", lead="maintainer")
+    assert item["state"] == "queued" and item["notes"][-1]["text"].startswith("start failed: error: bus-repair-land-async did not start")

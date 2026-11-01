@@ -114,10 +114,11 @@ def merged(branch: str) -> bool:
     return subprocess.run(["git", "-C", str(system.ROOT), "merge-base", "--is-ancestor", branch, main], capture_output=True).returncode == 0
 
 
-def retire(caller: dict | None, agent: str) -> dict:
+def retire(caller: dict | None, agent: str, why: str | None = None) -> dict:
     """Close a worker whose work is done: landed (its branch is on main, or equals it) or released. Its Claude exits, its
     pane closes, its worktree is removed, and its branch is deleted; this needs nothing from land, so it works while
-    land is broken. Uncommitted work refuses it, and a released branch with commits not on main is kept."""
+    land is broken. Uncommitted work refuses it, and a released branch with commits not on main is kept. A worker still
+    running a Work Queue item never landed it, so retire needs why, and closes the item with it."""
     from coordinator import cli
     rec = record(agent)
     may(caller, rec, f"retire {agent}")
@@ -127,20 +128,25 @@ def retire(caller: dict | None, agent: str) -> dict:
         raise Refused(f"{agent} is already retired")
     branch = rec.get("branch")
     if rec.get("lifecycle") == "released":
-        why = "released"
+        reason = "released"
     elif branch and merged(branch):
-        why = "landed"
+        reason = "landed"
     else:
         raise Refused(f"{agent}'s branch {branch or '(none)'} has commits not on main; land it, or release it first")
     cwd = rec.get("worktree") or rec.get("cwd")
     if cwd and Path(cwd).is_dir() and (dirty := agents.unsaved(cwd)):
         raise Refused(f"{agent} has uncommitted work in {cwd}: {', '.join(dirty[:10])}; commit or drop it first")
+    items = bus.call("work.of", worker=agent)
+    if items and not (why or "").strip():
+        named = ", ".join(f"{i['id']} ({i['piece']})" for i in items)
+        raise Refused(f"{agent} is running Work Queue item {named}, which never landed: pass why to retire it and close the item, or land it")
     effort = Effort.current(rec["effort"])
     member = cli.worker(effort, agent)
     done = cli.retire(effort, agent, member)
     if branch and done.get("branch") != "deleted":
         done["branch"] = "kept: it has commits not on main"
-    return {"retired": agent, "why": why, **done}
+    closed = [bus.call("work.close", id=i["id"], note=f"{agent} retired without a land: {why}")["id"] for i in items]
+    return {"retired": agent, "why": reason, **done, **({"closed": closed} if closed else {})}
 
 
 def settle(caller: dict | None, agent: str, action: str = "lead", lead: str | None = None) -> dict:
@@ -278,7 +284,10 @@ TOOLS = {
     "adopt": ("Give a Session that predates the bus its bus identity and MCP tools: registers it if needed, then restarts it in its pane resuming its "
               "own Session with its full flags. It must be idle at its prompt. The Overwatcher or the agent's lead.", NAME, adopt),
     "retire": ("Close a worker that is landed (branch on main or equal to it) or released: Claude exits, pane closes, worktree removed, branch "
-               "deleted. Works while land is broken; refuses uncommitted work. The Overwatcher or the worker's lead.", NAME, retire),
+               "deleted. Works while land is broken; refuses uncommitted work. A worker still running a Work Queue item needs why, which "
+               "closes the item. The Overwatcher or the worker's lead.",
+               {"type": "object", "properties": {"agent": {"type": "string"}, "why": {"type": "string"}}, "required": ["agent"],
+                "additionalProperties": False}, retire),
     "settle": ("Settle an agent whose lead left its Lifecycle: action lead (to lead, default the Overwatcher), stop, or retire. The Overwatcher only.",
                {"type": "object", "properties": {"agent": {"type": "string"}, "action": {"type": "string", "enum": ["lead", "stop", "retire"]},
                                                  "lead": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}, settle),

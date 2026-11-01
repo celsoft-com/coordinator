@@ -4,14 +4,15 @@ The queue lived in a Maintainer's scratchpad until 2026-11-01, where a fresh Ses
 bus state, so a fresh Session and the Web Page read the same thing. One list holds every lead's items; a lead's queue is its
 items in list order. Order is kept in priority bands, bus first, the Web Page second, then the rest (Sean's standing
 order): a new item goes to the end of its band, and a move never crosses a band, so a change of priority is its own step.
-An item is queued, held with a reason, running with its worker, or landed once its worker's branch lands.
+An item is queued, held with a reason, running with its worker, landed once its worker's branch lands, or closed with why
+when it ends without a land (nothing to fix, a retired worker, work no longer wanted).
 """
 import re
 
 from coordinator.bus import Refused, op
 
 PRIORITIES = ("bus", "web", "other")
-STATES = ("queued", "held", "running", "landed")
+STATES = ("queued", "held", "running", "landed", "closed")
 OPEN = ("queued", "held", "running")
 
 
@@ -118,7 +119,7 @@ def _move(state, caller, id, to=None, priority=None):
     item = find(state, id)
     may(caller, item)
     if item["state"] not in OPEN:
-        raise Refused(f"{id} has landed")
+        raise Refused(f"{id} is {item['state']}")
     if priority:
         if priority not in PRIORITIES:
             raise Refused(f"priority is one of {', '.join(PRIORITIES)}")
@@ -145,8 +146,8 @@ def _hold(state, caller, id, reason=None, clear=False):
     """Hold an item for a named reason, or clear its Hold so it is queued again."""
     item = find(state, id)
     may(caller, item)
-    if item["state"] == "landed":
-        raise Refused(f"{id} has landed")
+    if item["state"] not in OPEN:
+        raise Refused(f"{id} is {item['state']}")
     if clear:
         if item["state"] != "held":
             raise Refused(f"{id} is {item['state']}, not held")
@@ -202,3 +203,24 @@ def _landed(state, caller, worker, commits=None):
     for item in done:
         item.update(state="landed", landed=stamp(), **({"commits": commits} if commits else {}))
     return {"landed": [i["id"] for i in done]}
+
+
+@op("work.close")
+def _close(state, caller, id, note):
+    """Close an open item that ends without a land, with why; its worker, if it had one, stays on the item."""
+    item = find(state, id)
+    may(caller, item)
+    if item["state"] not in OPEN:
+        raise Refused(f"{id} is {item['state']}")
+    if not (note or "").strip():
+        raise Refused("closing a work item names why")
+    item.update(state="closed", closed=stamp(), why=note)
+    item.pop("reason", None)
+    item["notes"].append({"at": item["closed"], "by": (caller or {}).get("id") or "system", "text": f"closed: {note}"})
+    return shown(state, item)
+
+
+@op("work.of", writes=False)
+def _of(state, caller, worker):
+    """The items a worker is running, asked before it is retired without a land."""
+    return [shown(state, i) for i in items(state) if i["state"] == "running" and i.get("worker") == worker]

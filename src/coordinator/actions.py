@@ -117,7 +117,7 @@ ACTIONS: dict[str, Action] = {
         P("effort", "its Effort: a Maintenance Effort's slug for the Maintainer", required=True), P("piece", "the piece's short name", required=True),
         P("text", "the piece's text, word for word as routed", flag="--text", required=True), P("priority", "bus, web, or other", flag="--priority"),
         P("lead", "Overwatcher: whose queue", flag="--lead"), P("note", flag="--note"))),
-    "work_list": Action(("work", "list"), LEAD_ROLES, "Your Work Queue in order, each item with its position, state (queued, held, running, landed), worker, and text.", (
+    "work_list": Action(("work", "list"), LEAD_ROLES, "Your Work Queue in order, each item with its position, state (queued, held, running, landed, closed), worker, and text.", (
         P("lead", "Overwatcher: whose queue", flag="--lead"), P("of", "only one Effort's items, by its token", flag="--of"), P("all", "landed items too", type="boolean", flag="--all"))),
     "work_move": Action(("work", "move"), LEAD_ROLES, "Move a Work Queue item to a position inside its priority band, or change its priority (it goes to the end of the new band).", (
         P("id", "k<N>", required=True), P("to", "its position, 1 first", type="integer", flag="--to"), P("priority", "bus, web, or other", flag="--priority"))),
@@ -125,6 +125,8 @@ ACTIONS: dict[str, Action] = {
         P("id", "k<N>", required=True), P("reason", type="list"), P("clear", type="boolean", flag="--clear"))),
     "work_start": Action(("work", "start"), LEAD_ROLES, "Start a queued item's worker with its text as the Task, in one spawn; the Maintainer's defaults are this repo, maint/<slug>-<piece>, role maintenance, roles/maintenance.md.", (
         P("id", "k<N>", required=True), P("repo", flag="--repo"), P("worktree", flag="--worktree"), P("name", flag="--name"), P("role", flag="--role"), P("brief", flag="--brief"))),
+    "work_close": Action(("work", "close"), LEAD_ROLES, "Close an open Work Queue item that ends without a land (nothing to fix, work no longer wanted), with why.", (
+        P("id", "k<N>", required=True), P("note", "why it closes", type="list", required=True))),
     "work_note": Action(("work", "note"), LEAD_ROLES, "Add a note to a Work Queue item.", (P("id", "k<N>", required=True), P("text", type="list", required=True))),
     # Every agent's own card.
     "doing": Action(("doing",), EVERYONE, "Set your own short status, shown after your Herdr state on your Web Page card.", (TEXT,)),
