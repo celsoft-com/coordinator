@@ -222,14 +222,27 @@ def _work(run: Run, fn, caller, arguments) -> None:
 
 def _end(run: Run) -> None:
     with _lock:
-        _running.pop((run.tool, run.key), None)
-        run.done.set()
         detached = run.id is not None
-    if detached:
+        if not detached:
+            _over(run)
+    if not detached:
+        for kind in FILES:
+            run.file(kind).unlink(missing_ok=True)
+        return
+    # A detached run stays running, so the same call stays refused, until its result is given and its files are gone.
+    try:
         _finish(run)
-    # Only once its result is on the bus: until then a server that adopted the run may still be reading it.
-    for kind in FILES:
-        run.file(kind).unlink(missing_ok=True)
+    finally:
+        # Only once its result is on the bus: until then a server that adopted the run may still be reading it.
+        for kind in FILES:
+            run.file(kind).unlink(missing_ok=True)
+        with _lock:
+            _over(run)
+
+
+def _over(run: Run) -> None:
+    _running.pop((run.tool, run.key), None)
+    run.done.set()
 
 
 def _detach(run: Run) -> None:
