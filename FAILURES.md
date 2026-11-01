@@ -26,7 +26,7 @@ Entry shape:
   - Queue runs start with `remote_control=False` through launch and the Launch Check hook.
   - The Outbox refuses `/remote-control` for a queue run.
   - Restart and revive never bring an Architect back as a meeting.
-- **Lasting change:** `09230e9` (fix: every message to the Architect and every Diagram Debt is Architect Queue work) and its tests (`tests/test_architect_queue.py`, `tests/test_launch.py`, `tests/test_diagram.py`, `tests/test_restart.py`). CLAUDE.md (Architect, Architect Queue), GLOSSARY.md (Architect Queue, Diagram Debt), and roles/architect.md state that the queue is the one path in, and that only Sean's button and `architect_call_meeting` open an Architect to Sean.
+- **Lasting change:** `d6330de` (fix: every message to the Architect and every Diagram Debt is Architect Queue work) and its tests (`tests/test_architect_queue.py`, `tests/test_launch.py`, `tests/test_diagram.py`, `tests/test_restart.py`). CLAUDE.md (Architect, Architect Queue), GLOSSARY.md (Architect Queue, Diagram Debt), and roles/architect.md state that the queue is the one path in, and that only Sean's button and `architect_call_meeting` open an Architect to Sean.
 
 ## 2026-11-01: a fresh Maintenance Agent asked for its piece before its Task arrived (twice)
 
