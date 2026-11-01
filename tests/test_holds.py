@@ -80,7 +80,7 @@ def test_the_page_says_an_effort_is_paused(team, monkeypatch):
 @pytest.mark.parametrize("token, key", [("conv", ["efforts", "conv"]), ("maintenance:bus", ["maintenance", "bus"]),
                                         ("harness:", ["harness"]), ("architect:", ["architect"])])
 def test_pause_writes_the_settings_every_kind_of_page_reads_even_when_empty(team, token, key):
-    Effort.maintenance("bus")
+    Effort.open_maintenance("bus")
     Effort.harness()
     Effort.architect()
     bus.remove(key, "settings")

@@ -62,7 +62,7 @@ def live(tmp_path, monkeypatch):
 
     identity.launch("coord-x", "coordinator", "x", "overwatch")
     identity.launch("demo-p1", "maintenance", "maintenance:demo", "maintainer")
-    work = Effort.maintenance("demo")
+    work = Effort.open_maintenance("demo")
     work.enlist("demo-p1", pane_id="w9:p1", cwd=str(wt), role="maintenance", mode="worktree:maint/demo-p1", workspace="w9")
     return {"main": main, "origin": origin, "wt": wt, "work": work, "mise": mise, "panes": panes, "base": git(main, "rev-parse", "HEAD"), "closed": closed}
 

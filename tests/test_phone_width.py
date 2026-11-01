@@ -45,7 +45,7 @@ def test_no_block_overflows_a_390px_phone(site, tmp_path, monkeypatch):  # noqa:
     effort.report("working", LONG, [{"label": WORD, "url": URL}, {"label": WORD + "-fact", "value": LONG}], [], short=WORD)
     effort.log("hold", reason=LONG)
     # A done page from before the rule, with what it rests on and what is still open beside its state.
-    done = Effort.maintenance("follow-ups")
+    done = Effort.open_maintenance("follow-ups")
     done.log("landed", piece=WORD, commit="abc")
     done.report("done", LONG, [{"label": WORD, "url": URL}], [])
     bus.write([*done.key, "pending", "q9"], {"about": LONG, "thread": []})

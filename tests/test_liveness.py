@@ -61,7 +61,7 @@ def test_a_transcript_change_on_any_page_is_a_sign_of_life(monkeypatch, tmp_path
     monkeypatch.setattr(llm, "available", lambda: False)
     register(("architect", "architect", "architect:", "overwatch", "w9:p1"), ("gap6", "maintenance", "maintenance:bus", "maintainer", "w9:p2"))
     cwd = "/repo/coordinator"
-    for work, name in ((Effort.architect(), "architect"), (Effort.maintenance("bus"), "gap6")):
+    for work, name in ((Effort.architect(), "architect"), (Effort.open_maintenance("bus"), "gap6")):
         work.enlist(name, pane_id=f"w9:p{1 if name == 'architect' else 2}", cwd=cwd, session=f"s-{name}")
         path = agents.transcript(cwd, f"s-{name}")
         path.parent.mkdir(parents=True, exist_ok=True)

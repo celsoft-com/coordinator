@@ -78,7 +78,7 @@ def test_the_maintainer_owes_a_done_report_when_its_plan_lands_or_is_marked_done
     plan = plans.read("throttle")
     plan.update(problem="p", behavior="b", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
     plans.write("throttle", plan)
-    work = Effort.maintenance("throttle")
+    work = Effort.open_maintenance("throttle")
     report(work, "working")
     work.log("routed", piece="p1")
     assert reporting.maintainer_reasons() == []
@@ -88,7 +88,7 @@ def test_the_maintainer_owes_a_done_report_when_its_plan_lands_or_is_marked_done
     report(work, "done")
     assert reporting.maintainer_reasons() == []
     plans.create("idea", "t")
-    idea = Effort.maintenance("idea")
+    idea = Effort.open_maintenance("idea")
     report(idea, "working")
     idea.update_settings(hold={"reason": "waiting", "at": "2026-10-31T00:00:00+00:00"})
     monkeypatch.setattr(web, "tailscale_name", lambda: None)
@@ -109,7 +109,7 @@ def test_landing_a_piece_logs_it_and_clears_its_maintenance_hold(world, tmp_path
     subprocess.run(["git", "-C", str(repo), "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "feat: x\n\n- Plan throttle, piece p3"], check=True)
     assert [(s, p) for s, p, _ in system.landed_pieces(repo, base)] == [("throttle", "p3")]
     plans.create("throttle", "t")
-    work = Effort.maintenance("throttle")
+    work = Effort.open_maintenance("throttle")
     work.update_settings(hold={"reason": "paused for the Web Page", "at": "2026-10-31T00:00:00+00:00"})
     own = Effort.overwatch()
     own.enlist("maintainer", pane_id="w0:p9", cwd=str(repo))
@@ -138,7 +138,7 @@ def test_a_day_old_hold_with_activity_since_is_stale_on_the_page_and_reported_on
 
 
 def test_a_page_never_reports_done_while_a_decision_is_open(world):
-    for effort in (Effort.create("conv", "default"), Effort.maintenance("throttle"), Effort.harness(), Effort.architect()):
+    for effort in (Effort.create("conv", "default"), Effort.open_maintenance("throttle"), Effort.harness(), Effort.architect()):
         pid = effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[], background="b")
         effort.add_to_thread(pid, "sean", "Yes")
         with pytest.raises(SystemExit) as refused:
@@ -152,7 +152,7 @@ def test_a_page_never_reports_done_while_a_decision_is_open(world):
 
 
 def test_abandoning_closes_every_open_decision_with_the_reason(world):
-    effort = Effort.maintenance("throttle")
+    effort = Effort.open_maintenance("throttle")
     effort.add_pending(about="Ship it?", context="c", choices=["Yes"], thread=[], background="b")
     effort.add_pending(about="Which way?", context="c", choices=["A"], thread=[], background="b")
     effort.report("abandoned", "Sean dropped the Plan", [], [])
@@ -205,7 +205,7 @@ def test_the_maintainer_is_never_told_to_report_done_over_an_open_decision(world
     plan = plans.read("throttle")
     plan.update(problem="p", behavior="b", pieces=[{"id": "p1", "title": "x", "kind": "system", "delivers": "y"}])
     plans.write("throttle", plan)
-    work = Effort.maintenance("throttle")
+    work = Effort.open_maintenance("throttle")
     report(work, "working")
     work.add_pending(about="Which way?", context="c", choices=["A"], thread=[], background="b")
     work.log("landed", piece="p1", commit="abc")
@@ -233,7 +233,7 @@ def test_a_done_page_shows_what_it_rests_on_and_what_is_still_open(world, monkey
     plan.update(problem="p", behavior="b", status="executing", pieces=[
         {"id": "p1", "title": "x", "kind": "system", "delivers": "y"}, {"id": "p2", "title": "x", "kind": "system", "delivers": "y"}])
     plans.write("throttle", plan)
-    work = Effort.maintenance("throttle")
+    work = Effort.open_maintenance("throttle")
     assert reporting.standing(work) is None
     work.log("landed", piece="p1", commit="abc")
     work.report("done", "s", [{"label": "History", "value": "on"}], [])
@@ -255,6 +255,6 @@ def test_landed_pieces_include_main_commits_from_before_landing_logged_them(worl
     monkeypatch.setattr(reporting.bus, "MAIN", repo)
     monkeypatch.setattr(reporting, "committed", REAL_COMMITTED)
     assert reporting.committed("throttle") == ("p3",)
-    work = Effort.maintenance("throttle")
+    work = Effort.open_maintenance("throttle")
     work.log("landed", piece="p1", commit="abc")
     assert reporting.landed(work) == ["p1", "p3"]

@@ -10,6 +10,7 @@ when it ends without a land (nothing to fix, a retired worker, work no longer wa
 import re
 
 from coordinator.bus import Refused, op
+from coordinator.pages import require
 
 PRIORITIES = ("bus", "web", "other")
 STATES = ("queued", "held", "running", "landed", "closed")
@@ -87,6 +88,7 @@ def _add(state, caller, effort, piece, text, priority="other", lead=None, note=N
         raise Refused("you add only to your own queue; the Overwatcher adds to any lead's")
     role = state.get("agents", {}).get(lead, {}).get("role") or ("maintainer" if lead == "maintainer" else None)
     effort = token(effort, role)
+    require(state, effort)
     if same := next((i for i in queue(state, lead) if i["effort"] == effort and i["piece"] == piece), None):
         return {**shown(state, same), "exists": True}
     n = state["work_ids"] = state.get("work_ids", 0) + 1

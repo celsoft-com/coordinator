@@ -106,11 +106,12 @@ def test_the_maintainer_keeps_maintenance_efforts_like_a_coordinator(dirs, monke
     monkeypatch.setattr(herdr, "space_names", lambda s: {})
     monkeypatch.setattr(system, "overwatch_pane", lambda s: None)
     monkeypatch.setattr(web, "tailscale_name", lambda: None)
+    Effort.open_maintenance("throttle")
     for fields in ({"state": "working", "summary": "History is recording."}, ):
         cli.cmd_report_set(argparse.Namespace(effort="maintenance:throttle", link=None, fact=None, drop=None, **fields))
     cli.cmd_hold(argparse.Namespace(effort="maintenance:throttle", reason="waiting for Sean to approve limits", clear=False))
     capsys.readouterr()
-    work = Effort.maintenance("throttle")
+    work = Effort.open_maintenance("throttle")
     assert work.reports(1)[0]["summary"] == "History is recording." and work.settings["hold"]["reason"].startswith("waiting")
     (e,) = [x for x in web.overview() if x["kind"] not in ("harness", "architect")]
     assert e["kind"] == "maintenance" and [a["name"] for a in e["agents"]] == ["maintainer"] and e["coordinator"] == "working" and e["hold"].startswith("waiting")
@@ -134,7 +135,7 @@ def test_routing_a_system_piece_opens_its_maintenance_effort(dirs, tmp_path, mon
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: sent.append(text) or {"sent": 1, "to": to})
     cli.cmd_plan(argparse.Namespace(action="route", slug="throttle", piece="p1", to="maintainer"))
     assert "Effort.maintenance" not in sent[0] and "`mcp__bus__report_set` and `mcp__bus__hold`, effort throttle" in sent[0]
-    assert Effort.maintenance_all() == ["throttle"] and Effort.maintenance("throttle").journal(1)[0]["event"] == "routed"
+    assert Effort.maintenance_all() == ["throttle"] and Effort.open_maintenance("throttle").journal(1)[0]["event"] == "routed"
 
 
 def test_efforts_and_plans_link_both_ways_and_unrouted_plans_show_in_design(dirs, tmp_path, monkeypatch):  # noqa: F811
@@ -158,7 +159,7 @@ def test_efforts_and_plans_link_both_ways_and_unrouted_plans_show_in_design(dirs
     Effort.create("ops", "default")
     for piece, to in (("p1", "maintainer"), ("p2", "ops")):
         cli.cmd_plan(argparse.Namespace(action="route", slug="throttle", piece=piece, to=to))
-    assert Effort("ops").settings["plans"] == ["throttle"] and Effort.maintenance("throttle").settings["plans"] == ["throttle"]
+    assert Effort("ops").settings["plans"] == ["throttle"] and Effort.open_maintenance("throttle").settings["plans"] == ["throttle"]
     page = web.render(web.overview(), "csrf")
     side = page[page.index("<aside"):page.index("</aside>")]
     assert "In design" in side and 'href="#b-p-idea"' in side and 'href="#b-p-throttle"' not in side
@@ -184,7 +185,7 @@ def test_the_shared_maintainers_live_state_shows_only_on_the_maintenance_effort_
     monkeypatch.setattr(herdr, "snapshot", lambda: snap(live("w0:p9", "working", "s-m", "/m")))
     monkeypatch.setattr(herdr, "space_names", lambda s: {})
     for slug, state in (("throttle", "done"), ("self-contained", "working")):
-        Effort.maintenance(slug).report(state, "s", [], [], short="Building p2" if state == "working" else None)
+        Effort.open_maintenance(slug).report(state, "s", [], [], short="Building p2" if state == "working" else None)
     found = {e["slug"]: e for e in web.overview()}
     assert found["self-contained"]["coordinator"] == "working" and found["throttle"]["coordinator"] is None
     assert web.chip_text(found["throttle"]["coordinator"], web.reported(found["throttle"])) == "Complete"

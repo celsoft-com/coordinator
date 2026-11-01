@@ -34,6 +34,7 @@ def mac(dirs, tmp_path, monkeypatch):  # noqa: F811
         returncode = 0
 
     monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: Done())
+    Effort.open_maintenance("self-contained")
     return state
 
 
@@ -73,7 +74,7 @@ def test_the_maintainer_starts_with_a_task(mac, monkeypatch):
 def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_after_landing(mac, monkeypatch, capsys):
     cli.cmd_spawn(spawn("sc-p2"))
     assert mac["started"] == [("sc-p2", "maintenance")] and mac["prompts"] == ["Build piece sc-p2."]
-    work = Effort.maintenance("self-contained")
+    work = Effort.open_maintenance("self-contained")
     assert work.roster["sc-p2"]["workspace"] == "w9" and work.roster["sc-p2"]["role"] == "maintenance"
     cli.cmd_spawn(spawn("sc-p3"))
     assert mac["started"][-1] == ("sc-p3", "maintenance") and cli.live_workers() == ["sc-p2", "sc-p3"]
@@ -103,7 +104,7 @@ def test_the_maintainer_runs_at_most_two_maintenance_agents_and_each_retires_aft
 
 def test_a_workers_card_shows_its_real_herdr_state_and_its_own_short_status(mac, monkeypatch, capsys):
     cli.cmd_spawn(spawn("sc-p2"))
-    pane = Effort.maintenance("self-contained").roster["sc-p2"]["pane_id"]
+    pane = Effort.open_maintenance("self-contained").roster["sc-p2"]["pane_id"]
     monkeypatch.setenv("HERDR_PANE_ID", pane)
     cli.cmd_doing(argparse.Namespace(text="Writing the tool list"))
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["agent"] == "sc-p2"
@@ -121,7 +122,7 @@ def test_a_workers_card_shows_its_real_herdr_state_and_its_own_short_status(mac,
 
 
 def test_a_worker_in_a_linked_worktree_reaches_its_card_on_the_one_bus(tmp_path, monkeypatch, capsys):
-    work = Effort.maintenance("self-contained")
+    work = Effort.open_maintenance("self-contained")
     work.enlist("sc-p2", pane_id="w9:p1", cwd="/w", role="maintenance")
     monkeypatch.setenv("HERDR_PANE_ID", "w9:p1")
     cli.cmd_doing(argparse.Namespace(text="Tests passing, ready"))
@@ -145,7 +146,7 @@ def test_a_running_maintenance_agent_still_relaunches_in_place_and_revives(mac, 
     assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "running" and bus.call("agent.get", id="sc-p2")["session"] == "s-2"
     # Revive: its pane back at a shell, tell resumes it there.
     mac["live"].discard(pane)
-    work = Effort.maintenance("self-contained")
+    work = Effort.open_maintenance("self-contained")
     work.update_member("sc-p2", session="s-2")
     resumed = []
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, p, kind, role, resume=None, **k: resumed.append((name, p, resume)) or mac["live"].add(p))
@@ -165,7 +166,7 @@ def test_a_spawn_whose_start_fails_says_why_and_a_retry_needs_no_retire(mac, mon
     monkeypatch.setattr(setup, "clear", lambda placed: "its worktree and branch maint/sc-p2 were removed")
     with pytest.raises(SystemExit, match=r"error: sc-p2 did not start: pane w9:p1 was not at its shell prompt .*running mise.*slot is free"):
         cli.cmd_spawn(spawn("sc-p2"))
-    assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "failed" and "sc-p2" not in Effort.maintenance("self-contained").roster
+    assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "failed" and "sc-p2" not in Effort.open_maintenance("self-contained").roster
     monkeypatch.setattr(cli, "start_in_pane", fake)
     cli.cmd_spawn(spawn("sc-p2"))
-    assert mac["started"] == [("sc-p2", "maintenance")] and "sc-p2" in Effort.maintenance("self-contained").roster
+    assert mac["started"] == [("sc-p2", "maintenance")] and "sc-p2" in Effort.open_maintenance("self-contained").roster

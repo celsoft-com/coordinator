@@ -787,7 +787,7 @@ def test_pause_and_unpause_an_effort_from_its_page_through_the_bus_op(site):
 def test_every_kind_of_page_pauses_by_its_bus_token_and_the_overwatchers_never(site):
     port, _ = site
     Effort.create("conv", "default")
-    Effort.maintenance("bus")
+    Effort.open_maintenance("bus")
     cookie = pair(port)
     body = request(port, "GET", "/", cookie=cookie)[2]
     csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', body)[1]

@@ -70,7 +70,7 @@ def test_a_spawned_agents_settings_carry_its_identity_and_hooks(dirs):  # noqa: 
     assert mcp["headers"]["Authorization"] == f"Bearer {me['token']}" and mcp["url"].endswith(":8788/mcp")
     assert oct(os.stat(path).st_mode & 0o777) == "0o600" and oct(os.stat(me["args"][1]).st_mode & 0o777) == "0o600"
     assert bus.call("agent.get", id="conv-api")["lead"] == "coord-conv"
-    assert identity.lead_of(Effort.maintenance("bus")) == "maintainer" and identity.lead_of(Effort.harness()) == "overwatch"
+    assert identity.lead_of(Effort.open_maintenance("bus")) == "maintainer" and identity.lead_of(Effort.harness()) == "overwatch"
 
 
 def test_the_role_hook_gives_the_overwatcher_its_id_and_token(tmp_path):

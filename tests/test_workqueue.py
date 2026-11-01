@@ -16,6 +16,9 @@ def leads():
     for agent_id, role, lead in (("maintainer", "maintainer", "overwatch"), ("coord-conv", "coordinator", "overwatch")):
         identity.launch(agent_id, role, "", lead)
         identity.claim(agent_id, f"s-{agent_id}")
+    # work.add refuses a page that does not exist (pages.py).
+    for slug in ("bus-repair", "architect-meetings"):
+        Effort.open_maintenance(slug)
 
 
 def add(piece, priority="other", **kw):
@@ -85,7 +88,7 @@ def test_hold_start_and_land_move_an_item_through_its_states(leads):
 
 
 def test_work_start_spawns_the_items_text_as_its_task_in_one_call(leads, monkeypatch, capsys):
-    Effort.maintenance("bus-repair")
+    Effort.open_maintenance("bus-repair")
     as_("s-maintainer", "work.add", effort="bus-repair", piece="Planned restart", text="Piece text, word for word.", priority="bus")
     spawned = []
     monkeypatch.setattr(cli, "spawn", lambda effort, name, role, repo, task="", worktree=None, **kw:
@@ -108,7 +111,7 @@ def test_work_start_spawns_the_items_text_as_its_task_in_one_call(leads, monkeyp
 
 
 def test_work_start_carries_the_items_notes_into_its_task_with_their_times(leads, monkeypatch, capsys):
-    Effort.maintenance("bus-repair")
+    Effort.open_maintenance("bus-repair")
     as_("s-maintainer", "work.add", effort="bus-repair", piece="queue", text="Build the queue.", priority="bus", note="routed by plan")
     noted = as_("s-maintainer", "work.note", id="k1", text="also add worker_diff file")
     tasks = []
@@ -122,7 +125,7 @@ def test_work_start_carries_the_items_notes_into_its_task_with_their_times(leads
 
 def test_a_maintenance_page_shows_its_queued_items_in_order(leads, monkeypatch):
     monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "workspaces": [], "tabs": []})
-    Effort.maintenance("bus-repair")
+    Effort.open_maintenance("bus-repair")
     add("queue", "bus")
     add("gap14", "bus", effort="architect-meetings")
     add("restart-quiet")
@@ -153,7 +156,7 @@ def test_an_item_that_ends_without_a_land_is_closed_with_why(leads):
 
 
 def test_a_failed_work_start_leaves_the_item_queued_with_why(leads, monkeypatch, capsys):
-    Effort.maintenance("bus-repair")
+    Effort.open_maintenance("bus-repair")
     as_("s-maintainer", "work.add", effort="bus-repair", piece="land-async", text="Build it.", priority="bus")
 
     def failed(*a, **k):

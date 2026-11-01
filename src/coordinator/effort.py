@@ -97,6 +97,12 @@ class Effort:
 
     @classmethod
     def maintenance(cls, slug: str) -> "Effort":
+        """An existing Maintenance Effort; refused, naming the real ones, when there is none (pages.py)."""
+        return cls(slug, MAINTENANCE / slug, ["maintenance", slug]).known()
+
+    @classmethod
+    def open_maintenance(cls, slug: str) -> "Effort":
+        """A Plan's Maintenance Effort, made the first time a piece is routed to the Maintainer: the one place one is made."""
         effort = cls(slug, MAINTENANCE / slug, ["maintenance", slug])
         if not effort.exists:
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
@@ -104,6 +110,14 @@ class Effort:
             if effort._ensure({"slug": slug, "kind": "maintenance", "created": now(), **DEFAULTS}):
                 effort.log("created", kind="maintenance")
         return effort
+
+    def known(self) -> "Effort":
+        if not self.exists:
+            try:
+                bus.call("page.known", token=self.token)
+            except bus.Refused as e:
+                raise SystemExit(str(e)) from None
+        return self
 
     @staticmethod
     def maintenance_all() -> list[str]:
@@ -133,10 +147,7 @@ class Effort:
             return cls.architect()
         if slug.startswith(MAINTENANCE_PREFIX):
             return cls.maintenance(slug[len(MAINTENANCE_PREFIX):])
-        effort = cls(slug)
-        if not effort.exists:
-            raise SystemExit(f"no Effort named {slug}")
-        return effort
+        return cls(slug).known()
 
     @classmethod
     def create(cls, slug: str, archetype: str) -> "Effort":

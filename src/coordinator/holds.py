@@ -7,22 +7,12 @@ Held agents get no Wake-Up, no routed change or message (a send to one is refuse
 flag, no Failure reminder, and no Rotation; what waits in their Inbox is delivered once they are released.
 """
 from coordinator.bus import Refused, op
+from coordinator.pages import find as page
 
 
 def stamp() -> str:
     from coordinator.effort import now
     return now()
-
-
-def page(state: dict, token: str) -> dict | None:
-    """The bus record of the page an Effort token names (an Effort, maintenance:<slug>, harness:, or architect:), or None."""
-    if not token or token.startswith("plan:"):
-        return None
-    if token in ("harness:", "architect:"):
-        return state.get(token[:-1])
-    if token.startswith("maintenance:"):
-        return state.get("maintenance", {}).get(token.split(":", 1)[1])
-    return state.get("efforts", {}).get(token)
 
 
 def effort_settings(state: dict, token: str) -> dict:

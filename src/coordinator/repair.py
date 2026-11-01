@@ -8,6 +8,8 @@ checks who may use it: the Overwatcher always, an agent's lead for that agent, a
 its own Effort's state. They run outside the bus lock, since they drive Herdr and git, and change the bus only through
 its ops.
 """
+import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -310,6 +312,28 @@ def ready_clear(caller: dict | None, agent: str, why: str) -> dict:
     return readiness.clear(agent, why) or {"id": agent, "cleared": None, "why": f"{agent} had no ready mark"}
 
 
+REMOVED = bus.DIR / "removed"
+
+
+def page_remove(caller: dict | None, effort: str, why: str) -> dict:
+    """Remove an Effort or Maintenance Effort page made by mistake (no Roster, no open Decision, no running agent, no open
+    Work Queue item): its bus state and folder are kept in tmp/bus/removed/, and the Overwatcher's Journal logs it."""
+    role = (caller or {}).get("role")
+    if caller and role not in ("overwatch", "maintainer"):
+        raise Refused("only the Overwatcher or the Maintainer removes a page made by mistake")
+    if role == "maintainer" and not effort.startswith(MAINTENANCE_PREFIX):
+        raise Refused("the Maintainer removes only Maintenance Effort pages (maintenance:<slug>)")
+    work, _ = effort_of(effort)
+    removed = bus.call("page.remove", token=effort, why=why)
+    kept = REMOVED / work.key[0] / f"{work.slug}-{efforts.now().replace(':', '')}"
+    kept.mkdir(parents=True)
+    (kept / "state.json").write_text(json.dumps(removed["state"], indent=2) + "\n")
+    if work.dir.is_dir():
+        shutil.move(str(work.dir), str(kept / "files"))
+    Effort.overwatch().log("page-removed", token=effort, why=why, by=(caller or {}).get("id") or "sean", kept=str(kept))
+    return {"removed": effort, "why": why, "kept": str(kept)}
+
+
 NAME = {"type": "object", "properties": {"agent": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}
 # MCP tools that run here, outside the bus lock: name -> (description, input schema, function taking the caller first).
 TOOLS = {
@@ -330,6 +354,11 @@ TOOLS = {
                      "restore true, put back what can be put back. The Overwatcher, its Coordinator, or the Maintainer for Maintenance Efforts.",
                      {"type": "object", "properties": {"effort": {"type": "string"}, "restore": {"type": "boolean"}}, "required": ["effort"],
                       "additionalProperties": False}, effort_check),
+    "page_remove": ("Remove an Effort or Maintenance Effort page made by mistake (token: slug or maintenance:<slug>), naming why: refused while "
+                    "it has a Roster, an open Decision, a running agent, or an open Work Queue item. Its state and folder are kept in "
+                    "tmp/bus/removed/ and the Overwatcher's Journal logs it. The Overwatcher, or the Maintainer for Maintenance Efforts.",
+                    {"type": "object", "properties": {"effort": {"type": "string"}, "why": {"type": "string"}}, "required": ["effort", "why"],
+                     "additionalProperties": False}, page_remove),
     "worker_diff": ("A worker's branch head (pass it to land as head), commit list, diff stat, changed files, and uncommitted files against "
                     "main, to review before landing; with file, also that one file's diff. The Overwatcher or the worker's lead.",
                     {"type": "object", "properties": {"agent": {"type": "string"}, "file": {"type": "string"}}, "required": ["agent"],

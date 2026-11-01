@@ -240,7 +240,7 @@ def plan_route(args):
             raise SystemExit(f"piece {args.piece} is a repo piece; route it to a Coordinator")
         effort = Effort.overwatch()
         revive(effort, "maintainer")
-        work = Effort.maintenance(args.slug)
+        work = Effort.open_maintenance(args.slug)
         work.log("routed", plan=args.slug, piece=args.piece, title=piece["title"])
         # The piece waits in the Maintainer's Work Queue on the bus, word for word, where a fresh Session and the Web Page find it.
         item = bus.call("work.add", lead="maintainer", effort=args.slug, piece=args.piece, text=text, priority=getattr(args, "priority", "other"))
@@ -785,7 +785,8 @@ def cmd_land(args):
         readiness.clear(args.agent, f"the land was refused: {e}")
         raise
     for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
-        if slug in plans.all_slugs():
+        # Only a Plan routed to the Maintainer has a Maintenance Effort; a land never makes one (pages.py).
+        if slug in Effort.maintenance_all():
             work = Effort.maintenance(slug)
             work.log("landed", piece=piece, commit=sha)
             # Landing its work means it is no longer waiting, so a Hold left behind is cleared rather than left to drift.
@@ -1492,7 +1493,7 @@ def parser() -> argparse.ArgumentParser:
     s = add("model", cmd_model, "the model each role launches with; `model <role> <model>` changes it (Sean's choice) and switches its running agents")
     s.add_argument("role", nargs="?")
     s.add_argument("model", nargs="?")
-    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, worker_diff, ready_check, ready_clear")
+    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, page_remove, worker_diff, ready_check, ready_clear")
     rsub = s.add_subparsers(dest="tool", required=True)
     rsub.add_parser("agents_check", help="agents needing repair (no bus identity or tools, no claimed Session, a lead that left), each with its fix")
     rsub.add_parser("adopt", help="restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools").add_argument("agent")
@@ -1514,6 +1515,10 @@ def parser() -> argparse.ArgumentParser:
     r = rsub.add_parser("effort_check", help="check an Effort's state (slug, maintenance:<slug>, harness:, architect:, or overwatch); --restore puts back what it can")
     r.add_argument("effort_token", metavar="effort")
     r.add_argument("--restore", action="store_true", default=None)
+    r = rsub.add_parser("page_remove", help="remove an Effort or Maintenance Effort page made by mistake (slug or maintenance:<slug>); "
+                        "refused while it has a Roster, an open Decision, a running agent, or an open Work Queue item")
+    r.add_argument("effort_token", metavar="effort")
+    r.add_argument("why")
     s = add("instruct", cmd_instruct, "Overwatcher: an instruction the agent can trust as yours or Sean's; the bus marks it verified, from you")
     s.add_argument("agent")
     s.add_argument("text", nargs="+")

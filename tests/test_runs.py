@@ -39,6 +39,8 @@ def held(monkeypatch):
         return subprocess.CompletedProcess(words, answer["code"], answer["out"], answer["err"])
 
     monkeypatch.setattr(actions, "execute", execute)
+    # A tool naming a page that does not exist is refused before it runs (pages.py).
+    Effort.open_maintenance("fix")
     yield release, answer, calls
     release.set()
     runs.wait(5)
@@ -58,7 +60,7 @@ def test_a_land_answers_at_once_with_its_run_id_and_its_result_comes_to_the_inbo
     assert calls == [["--effort", "maintenance:fix", "land", "w1"]]
     told = [m for m in inbox("overwatch") if m.startswith(run)]
     assert told and "done" in told[0] and '"landed": "abc"' in told[0]
-    events = [e["event"] for e in Effort.maintenance("fix").journal(10)]
+    events = [e["event"] for e in Effort.open_maintenance("fix").journal(10)]
     assert events[-2:] == ["land-started", "land-done"]
     assert bus.call("run.list")[-1]["state"] == "done"
 
@@ -71,7 +73,7 @@ def test_a_refused_land_is_reported_with_why(served, dirs, held):  # noqa: F811
     release.set()
     runs.wait(5)
     assert any(m.startswith(f"{run} land agent=w1: refused: w1 has uncommitted changes") for m in inbox("overwatch"))
-    entry = Effort.maintenance("fix").journal(1)[0]
+    entry = Effort.open_maintenance("fix").journal(1)[0]
     assert entry["event"] == "land-refused" and entry["why"] == "w1 has uncommitted changes"
 
 
@@ -104,11 +106,12 @@ def test_a_tool_that_finishes_in_time_answers_as_it_always_did(served, dirs, hel
 
 def test_a_run_cut_off_by_a_server_restart_is_told_to_its_caller(dirs):  # noqa: F811
     register(("overwatch", "overwatch", "", None))
+    Effort.open_maintenance("fix")
     run = bus.call("run.detach", tool="land", key="agent=w1", to="overwatch", effort="maintenance:fix")
     runs.restarted()
     assert bus.call("run.list")[-1]["state"] == "lost"
     assert any(m.startswith(f"{run['id']} land agent=w1: lost") for m in inbox("overwatch"))
-    assert Effort.maintenance("fix").journal(1)[0]["event"] == "land-lost"
+    assert Effort.open_maintenance("fix").journal(1)[0]["event"] == "land-lost"
 
 
 def test_only_the_web_server_records_runs(dirs):  # noqa: F811
@@ -158,7 +161,7 @@ def test_a_land_past_its_hard_limit_is_overdue_and_a_failure_but_is_never_killed
     assert run in failure["text"] and "its last step: running the tests in /w" in failure["text"] and failure["to"] == "overwatch"
     record = bus.call("run.list")[-1]
     assert record["state"] == "overdue" and record["failure"] == failure["id"]
-    assert Effort.maintenance("fix").journal(1)[0]["event"] == "land-overdue"
+    assert Effort.open_maintenance("fix").journal(1)[0]["event"] == "land-overdue"
     # Not killed: no timeout on its process, it is still in flight, and the same land is still refused.
     assert answer["timeout"] is None and len(calls) == 1
     error, text = tool(served, token, "land", {"agent": "w1", "effort": "maintenance:fix"})
@@ -272,6 +275,7 @@ def leftover(tmp_path, code=None, out="", err=""):
 def test_a_run_whose_process_outlived_the_server_is_kept_and_its_one_result_given_when_it_ends(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(runs, "POLL_SECONDS", 0.02)
     register(("overwatch", "overwatch", "", None))
+    Effort.open_maintenance("fix")
     sleeper = subprocess.Popen(["sleep", "30"])
     base = leftover(tmp_path)
     try:
@@ -290,7 +294,7 @@ def test_a_run_whose_process_outlived_the_server_is_kept_and_its_one_result_give
     runs.wait(5)
     told = [m for m in inbox("overwatch") if m.startswith(run["id"])]
     assert len(told) == 1 and "done" in told[0] and '"landed": "abc"' in told[0], told
-    assert [e["event"] for e in Effort.maintenance("fix").journal(5)].count("land-done") == 1
+    assert [e["event"] for e in Effort.open_maintenance("fix").journal(5)].count("land-done") == 1
     assert not base.with_name("r.code").exists()
     # The stopped server's own answer, arriving late, is dropped: one run, one result.
     assert bus.call("run.end", id=run["id"], outcome="refused", text="late") is None

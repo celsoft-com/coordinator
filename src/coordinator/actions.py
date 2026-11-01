@@ -283,7 +283,12 @@ def check(name: str, caller: dict | None, arguments: dict) -> str | None:
     if not caller or not caller.get("token"):
         raise Refused("every action tool call carries its agent's token")
     command(name, caller, arguments, lambda agent_id: bus.call("agent.get", id=agent_id) if agent_id else None)
-    return scope(caller, dict(arguments)) if ACTIONS[name].scope in ("effort", "lead") else None
+    if ACTIONS[name].scope not in ("effort", "lead"):
+        return None
+    token = scope(caller, dict(arguments))
+    # A token naming no page is refused here, before anything runs, so no tool makes a page by naming one (pages.py).
+    bus.call("page.known", token=token)
+    return token
 
 
 def environment(record: dict, token: str, extra: dict) -> dict:

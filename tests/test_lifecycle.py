@@ -38,7 +38,7 @@ def test_a_slot_holds_only_its_capacity_and_frees_itself_when_an_agent_ends():
 
 
 def test_setup_records_the_space_and_a_failed_setup_says_why(dirs, monkeypatch):  # noqa: F811
-    effort = Effort.maintenance("bus")
+    effort = Effort.open_maintenance("bus")
     monkeypatch.setattr(setup, "git_root", lambda path: "/r/coordinator")
     monkeypatch.setattr(herdr, "open_worktree", lambda repo, cwd, label: ("w9", "w9:p1"))
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
