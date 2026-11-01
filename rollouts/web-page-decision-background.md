@@ -30,7 +30,7 @@ None. Open Decisions on the live bus without `background` stay as they are and r
 
 ## How it was tested without live state
 
-- `mise run test` (848 passed) on conftest's private bus and temp dirs, including tests/test_phone_width.py and the poll_dom.js run in tests/test_web.py.
+- `mise run test` (849 passed after rebasing onto 83d88bf) on conftest's private bus and temp dirs, including tests/test_phone_width.py and the poll_dom.js run in tests/test_web.py.
 - New and changed tests: `decision.add` refuses a blank background and keeps the page as it was, and an older Decision still gets the built one (tests/test_decisions.py); the chat auto-Decision's background from header and option descriptions (tests/test_decisions.py); `decide` refused without `--background` at the CLI and with a blank one at the op (tests/test_web.py); the MCP `decide` refused as `missing: background` (tests/test_actions.py); quality post, the harness check, and `architect_call_meeting` each store their background (tests/test_quality.py, tests/test_drift.py, tests/test_architect_meeting.py); Your next step shows the given background (tests/test_web.py).
 
 ## Rollback
