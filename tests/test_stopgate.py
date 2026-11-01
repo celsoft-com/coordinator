@@ -103,6 +103,11 @@ def test_a_restart_that_fails_before_its_kill_leaves_the_gate_open(dirs, monkeyp
     stopgate.leave(stopgate.enter("a later land"))
 
 
+def test_a_server_from_before_the_gate_is_stopped_as_before(dirs, monkeypatch, published):  # noqa: F811
+    monkeypatch.delitem(bus.SERVER_OPS, "web.close")
+    assert web.stop()["web"] == "stopped" and published == [4242]
+
+
 def test_with_no_server_a_stop_has_nothing_to_close(dirs, monkeypatch):  # noqa: F811
     monkeypatch.setattr(server, "published", lambda: None)
     stopgate.enter("a land in a server that is gone")

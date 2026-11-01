@@ -1193,7 +1193,8 @@ def closed(who: str, wait: float):
 
 
 def _close_gate(who: str, wait: float) -> bool:
-    """Whether the gate was closed: False when no server answers, since there is nothing under way to cut off."""
+    """Whether the gate was closed: False when no server answers, since there is nothing under way to cut off, or when the
+    server predates the gate (no op web.close), which only its first restart after this lands meets."""
     deadline = time.monotonic() + wait
     while True:
         try:
@@ -1202,6 +1203,8 @@ def _close_gate(who: str, wait: float) -> bool:
         except bus.ServerDown:
             return False
         except bus.Refused as refused:
+            if str(refused) == "the bus has no op web.close":
+                return False
             if time.monotonic() >= deadline:
                 raise SystemExit(f"{refused}; run it again once it ends, or pass --wait SECONDS"
                                  + (f" (waited {wait:g} seconds)" if wait else "")) from None
