@@ -50,6 +50,7 @@ flowchart TB
       quiet[quiet meeting]
       aqueue[Architect Queue]
     end
+    committer[main committer, one at a time *(gap 13)*]
   end
   disk[(tmp/bus/state.json, History day files)]
 
@@ -71,6 +72,8 @@ flowchart TB
   throttle -- Hard Limit exit, Lifecycle throttled --> herdr
   bus -- agent.start, refused at Soft Limit or server down --> herdr
   page -- Start meeting: interrupt review, back in queue, fresh Architect --> herdr
+  page -- Roles view save *(gap 12)* --> committer
+  committer -- role changed: reread roles/role.md, routed by FILE_RULES *(gap 12)* --> bus
   ow -- restart server on server=down --> srvpane
   srvpane --- server
 ```
@@ -98,7 +101,7 @@ flowchart LR
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end` |
-| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`) |
+| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
 | Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle, Reaper, quiet meeting, Architect Queue |
 
@@ -162,6 +165,26 @@ Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the
 - **Abandoning closes its Decisions.** An abandoned report closes every open Decision on the page in the same op, each recorded with the abandon reason in the Journal and the report, so nothing is dropped silently and no question about dropped work reaches Sean.
 - **Caught after the fact by the repair tool.** `effort_check` reports any done or abandoned page with an open Decision and its fix, so state from before the rule is found the same way as any later drift.
 
+## Roles
+
+Settled with Sean on 2026-11-01. Not built yet (gaps 12 and 13).
+
+**Behavior**
+
+- **Every agent knows its role from the start.** Each kind of agent has one role file, and the agent is given it at every start, resume, and compaction, never later by message.
+- **Convention over configuration.** The role file is `roles/<role>.md`, named for the role's row in the Agent Table; nothing names it anywhere else.
+- **Sean tunes roles himself.** The Web Page has a Roles view where Sean edits and saves any role file; a save lands on main at once.
+- **Agents hear their role changed.** When a role file changes, every running agent of that role is told through the bus that its role was updated and to reread it.
+
+**Design**
+
+- **One file per role, enforced.** A test fails when any Agent Table row has no `roles/<role>.md`. Review Agents have `roles/review.md` for what every Review Agent is, plus `roles/review-<angle>.md` for their angle (code-quality, security), both found by name.
+- **The hook injects it.** The start hook puts the role file's text into context and names its path, at start, resume, and compaction alike, so no agent can skip it and each knows where to reread it; this is the one way an agent gets its role.
+- **Briefs carry only the Task.** The opening message is the Task; a role sent as a brief, or a skill an agent must choose to load as its role (`coordinate`, `overwatch`), is a second way and goes away, folded into `roles/coordinator.md` and `roles/overwatch.md`.
+- **CLAUDE.md holds shared facts only.** What belongs to one role moves into its role file, so each agent reads what it is for first.
+- **A role change is a routed change.** Saving a role file publishes a `files` change; `routing.FILE_RULES` sends it to every running agent of that role, the same routing a Landing uses, never a second notifier.
+- **One committer for main.** Every change to the live main checkout (Landing's fast-forward, `architect save`, a role save from the Web Page) runs through one server op, one at a time, so two writers never race on main.
+
 ## Gaps and safe order
 
 1. **Closed 2026-11-01: agent starts need the server.** Every start runs as the server op `agent.start` and is refused when the server is down; only the Throttle's forced restart of the Overwatcher starts outside it.
@@ -175,7 +198,9 @@ Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
 11. **A page can show done with Decisions open.** Close with the invariant in Status Reports and Decisions. Order: the `effort_check` finding first, so today's pages are found and settled; then the shared check in the report and decide ops, with abandon closing its Decisions.
+12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test; then the hook injects it at start, resume, and compaction; then briefs and role skills stop carrying the role; then the Roles view saves through the one committer (gap 13 first) and publishes the change; CLAUDE.md slims last.
+13. **More than one writer to main.** Landing and `architect save` each change the live main checkout on their own, and a role save would be a third. Close with one committer op in the server that every change to main goes through, one at a time. Must land before the Roles view can save.
 
 ## Not yet reviewed
 
-Everything else in CLAUDE.md: roles and routing, Plans and Decisions, Landing and the Install Manifest, the Harness, Quality Reviews, Rotation. Each gets a section here as it is reviewed.
+Everything else in CLAUDE.md: routing, Plans and Decisions, Landing and the Install Manifest, the Harness, Quality Reviews, Rotation. Each gets a section here as it is reviewed.
