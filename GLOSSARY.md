@@ -269,8 +269,8 @@ _Code_: `BUS w<N>:` (`BUS w<N>: URGENT from ...` for an urgent message, which wa
 _Avoid_: nudge, ping
 
 **Failure**:
-Something the bus caught going wrong with an agent (a missed Wake-Up, an unasked exit, a failed setup or restart, a Session conflict) or an overdue reply; it goes to the right agent and stays open on the bus, repeated, until that agent closes it with what it did.
-_Code_: `failures` in the bus, id `f<N>`; `failures.py`; MCP `failures`, `failure.close`, the only way agents reach them (`coord failures`, `coord failure-close` for Sean and the system); `send --expect`
+Something the bus caught going wrong with an agent (a missed Wake-Up, an unasked exit, a failed setup or restart, a Session conflict, a usage limit) or an overdue reply; it goes to the right agent and stays open on the bus, repeated, until that agent closes it with what it did. The same kind about the same agent raised again while open counts on the open one, and many close in one call.
+_Code_: `failures` in the bus, id `f<N>`; `failures.py`, `usage.py`; MCP `failures`, `failure.close` (one id, `ids` with ranges, or `agent` and `kind`), the only way agents reach them (`coord failures`, `coord failure-close` for Sean and the system); `send --expect`
 _Avoid_: error, alert
 
 **Watcher**:

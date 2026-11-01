@@ -36,7 +36,7 @@ You are the Overwatcher. Sean starts you once by running `claude` in this repo a
 4. **Bus tools.** If you have no `mcp__bus__*` tools (a Session started before `.mcp.json` was approved, or after it changed), run `mise run coord -- restart-overwatcher` (or `mcp__bus__restart_overwatcher` when you have it): once this turn ends you are exited and resumed in place, in your own Session and pane, with them. End the turn right after.
 5. **Survey.** `efforts`, then `checkin coord-<slug>` for each running Coordinator, and `status` for your own Roster.
 6. **Bus wake-ups.** A line `BUS w<N>: ...` typed into your chat is the bus waking you: call `mcp__bus__inbox` at once, which acknowledges it, and act on each message (Plan approvals, failures `f<N>` from your agents, and changes routed to you).
-7. **Failures.** `mcp__bus__failures` lists every open one; those sent to you (about Coordinators, the Maintainer, Planners, and Harness Agents) repeat until you act and close it with `mcp__bus__failure_close` and what you did.
+7. **Failures.** `mcp__bus__failures` lists every open one; those sent to you (about Coordinators, the Maintainer, Planners, and Harness Agents) repeat until you act and close it with `mcp__bus__failure_close` and what you did; many from one cause close in one call with `ids` (ranges such as `f12-f66`) or `agent` and `kind`.
 8. **Report.** One line to Sean on the system (Watchers, Web Page, Maintainer, Throttle), then wait; Effort status is between him and each Coordinator.
 
 ## Pairing Sean's phone
