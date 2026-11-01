@@ -9,11 +9,15 @@ A bus-first repair found in server-jobs p3 bring-up: the LaunchAgent's Throttle 
 - **Stale job entries go.** New bus op `job.prune` (`jobs.prune()`) drops every `jobs.<name>` not in `jobs.registry()`. The web server runs it as it starts its jobs; `coord jobs` lists the entries, `coord jobs --prune` prunes by hand.
 - **`bus.Local()`** reads `bus.STATE` when made, not at import. No live effect: `STATE` never changes outside tests.
 - **Tests cannot reach the live bus or tmp/.** tests/conftest.py, before anything imports coordinator, sets `COORD_BUS_DIR` to a sandbox and moves every module-level path under the checkout's or the main checkout's `tmp/` into it (bus, efforts, maintenance, overwatch, harness, architect, keep, hooks, outbox, plans, throttle, web, install record), for the life of the process and never undone, so a thread a test left running still lands there; a `Remote` to port 8788 fails. `system.overwatch_pane` reads its hooks path at call time. `test_one_job_failing_never_stops_another` now runs bounded (`jobs.start(..., rounds=5)`) and joins its threads. No live effect.
+- **Gap 5 must drop `throttle-code`.** When server-jobs gap 5 retires the Throttle LaunchAgent, it must remove the `throttle-code` item from install.toml in the same change, since its `reload = "throttle"` names the LaunchAgent item and the manifest refuses a reload of an unknown item.
 - **Docs.** CLAUDE.md (Install Manifest, Throttle, Bus test isolation), FAILURES.md (two entries).
 
 ## Live bus and tmp/ audit
 
 Read-only, of `$MAIN/tmp/bus/state.json` and `$MAIN/tmp/` at 04:40Z:
+
+Nothing else was found: `jobs.fine` and `jobs.broken` are the only test writes on the live bus or in live tmp/, so `job.prune` (step 4) is the only removal step.
+
 
 - **Found, to remove:** `jobs.fine` and `jobs.broken`, last written 04:36:34Z, so a run of main's tests still leaks them: every `mise run test` on code before this change (a Landing's test run included) writes them again. Removal therefore runs after this lands (step 4).
 - **Agents and messages:** all 22 agent IDs are real workers, Planners, or leads; every inbox sender is an agent, `sean`, or `bus` (the system's Failures); all 13 expected replies are between real agents.
