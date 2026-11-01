@@ -16,6 +16,13 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: an MCP tool call during a planned web restart was refused
+
+- **What broke:** at 07:19 the Overwatcher's `mcp__bus__send`, made during a planned `coord web restart`, failed with ECONNREFUSED instead of riding the restart out.
+- **Impact:** every agent's bus MCP tool call failed for the few seconds the bus port 127.0.0.1:8788 was closed between the old server and the new one, so a message, land, or Failure close could be lost to a restart the system made on purpose.
+- **Root cause:** the bus port was owned by the server process alone, so it closed when the old server exited and opened only once the new one bound it. Claude Code does not retry a refused tools/call, and `bus.Client`'s retry covers only the system's own processes.
+- **Fix:** `web restart` holds the bus server's listening socket from the old server's stop to the new one's start ([handoff.py](src/coordinator/handoff.py)); a connection made in between waits in the kernel's queue and the new server answers it, and a stopping server finishes the requests it already took first. Commit `2629db2`.
+- **Lasting change:** `tests/test_handoff.py` drives a real tools/call across a handoff, including from an old listener in another process that has exited, and gets its answer; CLAUDE.md (Web Page) says the restart holds the port. A restart needs nothing new from any agent: `web restart` is already the one way to restart the server.
 ## 2026-11-01: web follow crashed at start once restart-quiet landed
 
 - **What broke:** from 07:19, every `coord web follow` crashed on its first pass with `TypeError: 'bool' object is not callable` at `up = not down()` in `web.follow`.
