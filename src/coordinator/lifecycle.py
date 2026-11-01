@@ -22,6 +22,8 @@ MOVES = {
     "retired": {"setting-up", "starting", "running"},
 }
 HISTORY_KEPT = 50
+# Roles the Reaper never moves to reaped: long-lived leads, and the Architect and Harness Agent, which wait on Sean.
+NEVER_REAPED = frozenset({"overwatch", "coordinator", "maintainer", "architect", "harness"})
 # How many agents each slot may hold at once (Sean's orders): a slot not named here holds one.
 CAPACITY = {"maintenance": 2}
 
@@ -42,6 +44,11 @@ def move(agent: dict, state: str, why: str = "") -> bool:
     agent["lifecycle_at"] = stamp()
     agent["history"] = [*agent.get("history", []), {"at": agent["lifecycle_at"], "state": state, **({"why": why} if why else {})}][-HISTORY_KEPT:]
     return True
+
+
+def reapable(agent: dict) -> bool:
+    """Whether the Reaper may end this agent's Session once it idles: running, a Claude Session, and of a role it may reap."""
+    return agent.get("lifecycle") == "running" and agent.get("kind", "claude") == "claude" and agent.get("role") not in NEVER_REAPED
 
 
 def occupies(agent: dict, running: list[str]) -> bool:
