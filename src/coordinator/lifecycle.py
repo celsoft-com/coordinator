@@ -83,8 +83,10 @@ def _request(state, caller, id, role, effort="", slot=None, running=None, **wher
         held = holding(state, slot, running)
         if id not in held and len(held) >= CAPACITY.get(slot, 1):
             raise Refused(f"the {slot} slot is full ({', '.join(held)}); land, retire, or release one first")
-        if id in held:
+        if id in held and agent.get("lifecycle") in ENDED:
             # Out of its Lifecycle yet holding the slot: its old Claude still runs in its pane, so a new one would be a second.
+            # (One still in its Lifecycle is refused above; a relaunch in place, such as rotate, revive, or a restart, never
+            # requests the agent again: it goes through agent.launch.)
             raise Refused(f"{id} still runs in its pane {agent.get('pane')}; end it first")
     if not agent:
         agent = agents[id] = {"id": id, "role": role, "effort": effort, "created": stamp(), "sessions": [], "tokens": []}

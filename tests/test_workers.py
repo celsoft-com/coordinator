@@ -97,3 +97,29 @@ def test_a_worker_in_a_linked_worktree_reaches_its_card_on_the_one_bus(tmp_path,
     cli.cmd_doing(argparse.Namespace(text="Tests passing, ready"))
     assert json.loads(capsys.readouterr().out)["agent"] == "sc-p2"
     assert work.roster["sc-p2"]["reported"] == "Tests passing, ready"
+
+
+def test_a_running_maintenance_agent_still_relaunches_in_place_and_revives(mac, monkeypatch):
+    # Rotation, revive, and a restart start a slotted agent again in its own pane through agent.launch, never agent.request,
+    # so the Slot's refusal of an agent out of its Lifecycle whose Claude still runs never touches them.
+    from coordinator import identity
+    cli.cmd_spawn(spawn("sc-p2"))
+    cli.cmd_spawn(spawn("sc-p3"))
+    pane = bus.call("agent.get", id="sc-p2")["pane"]
+    identity.launch("sc-p2", "maintenance", "maintenance:self-contained", "maintainer", pane=pane)
+    identity.claim("sc-p2", "s-1")
+    assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "running"
+    # Rotation's relaunch: the same agent, running, in a full Slot, is started again in its pane.
+    identity.launch("sc-p2", "maintenance", "maintenance:self-contained", "maintainer", pane=pane)
+    identity.claim("sc-p2", "s-2")
+    assert bus.call("agent.get", id="sc-p2")["lifecycle"] == "running" and bus.call("agent.get", id="sc-p2")["session"] == "s-2"
+    # Revive: its pane back at a shell, tell resumes it there.
+    mac["live"].discard(pane)
+    work = Effort.maintenance("self-contained")
+    work.update_member("sc-p2", session="s-2")
+    resumed = []
+    monkeypatch.setattr(cli, "start_in_pane", lambda e, name, p, kind, role, resume=None, **k: resumed.append((name, p, resume)) or mac["live"].add(p))
+    assert cli.revive(work, "sc-p2") == f"s-{pane}" and resumed == [("sc-p2", pane, "s-2")]
+    # A second spawn of a live agent is still refused by the Lifecycle check, as before.
+    with pytest.raises(bus.Refused, match="sc-p2 is already"):
+        bus.call("agent.request", id="sc-p2", role="maintenance", effort="maintenance:self-contained", slot="maintenance")
