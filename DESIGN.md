@@ -83,7 +83,7 @@ flowchart TB
   arch -- architect_call_meeting: review becomes a meeting, Decision posted, Remote Control on --> bus
   arch -- plan_review: verdict on the Plan as it stands, kept with its digest --> bus
   plan & ow -- plan handoff, plan route: refused by the Plan gate unless the latest review accepts the Plan as it stands --> bus
-  mcp -- land: rebase, test the branch's own code, fast-forward, install; unowned DESIGN.md edits set aside first; refusal kind worker, busy, system, or unknown; one result shape --> committer
+  mcp -- land: the one fit-to-land judge, shared with ready_check; rebase, test the branch's own code, fast-forward, install; unowned DESIGN.md edits set aside first; refusal kind worker, busy, system, or unknown; one result shape --> committer
   mcp -- land refused as worker: ready mark cleared --> bus
   arch -- architect_save: commit DESIGN.md alone and push --> committer
   page -- Start meeting: unsaved DESIGN.md edits set aside as a diff --> committer
@@ -120,7 +120,7 @@ flowchart LR
 | Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `architect_ask` (the one way to ask the Architect a question), `inbox`, `ack`, `failures`, `failure.close` (one id, `ids` with ranges, or `agent` and `kind`), `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
-| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem (Landing names the same reasons); `instruct`, `architect_meet`, `architect_orphans`, and `architect_queue_drop` (Overwatcher only) |
+| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `ready_check` for a worker on its own worktree before it reports ready to land, refused naming each problem by the same judge as Landing's first phase; `instruct`, `architect_meet`, `architect_orphans`, and `architect_queue_drop` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting`, `plan_review` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` |
 | System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start |
@@ -260,9 +260,9 @@ Settled with Sean on 2026-11-01. All built 2026-11-01 (gaps 12 and 13 closed).
 
 ## Landing
 
-Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); refusal kinds and one result shape built 2026-11-01, the rest not built (gap 16).
+Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); refusal kinds, one result shape, and the one judge built 2026-11-01, the rest not built (gap 16).
 
-- **One judge of fit to land.** One check decides whether a worker's branch may land (clean, on its branch, not mid-operation, has commits, on top of main, role rules such as the Harness Agent's allowed paths); `ready_check` and Landing's first phase both call it, so no rule lives in the CLI or in two places.
+- **One judge of fit to land (built 2026-11-01).** One check, `candidate.check`, decides whether a worker's branch may land (a linked worktree, clean, on its branch, not mid-operation, has commits, on top of main, role rules such as the Harness Agent's allowed paths); `ready_check` holds every rule and Landing's first phase all but the last two, since it rebases, so no rule lives in the CLI or in two places.
 - **Approval is bus state.** The worker's lead approves it at a head with `approve`, refused unless the bus already marks the worker ready at that same head; the approval records the head and its commits beside the ready mark. Only the lead approves (the Maintainer for a Maintenance Agent, the Overwatcher for a Harness Agent), never the worker.
 - **Approval lasts only as long as the ready mark.** Anything that clears the ready mark (`ready_clear`, a land refused for the worker's own fault) clears the approval with it, so a moved worktree can never land on an old approval.
 - **Land reads the approval.** `land(worker)` takes its head from the bus approval and is refused without one, or when the branch head differs; a head given by the caller must equal it. The rebase map matches against the recorded commits, never a list pasted in chat.
@@ -293,7 +293,7 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
 15. **Closed 2026-11-01: only a question starts an Architect run.** `architect_ask` and filing landed together, with the briefs and the overwatch skill naming `architect_ask`; `architect_queue_drop` landed after, on its own.
-16. **A Landing has no single owner.** Its bookkeeping runs after the main lock in another process, so a web restart mid-land can land main and tell, retire, and log nothing; and the approved head reaches `land` only as chat text. Close with Landing. Order: one fit-to-land judge first (no state change); then approval on the bus, with `land` reading it and the Maintainer's and Overwatcher's role files changed in the same landing; then the Landing record with its phases and resume, which retires `--since`. Refusal kinds and one result shape landed early on their own (2026-11-01); the approval joins the ready mark's clearing when it lands.
+16. **A Landing has no single owner.** Its bookkeeping runs after the main lock in another process, so a web restart mid-land can land main and tell, retire, and log nothing; and the approved head reaches `land` only as chat text. Close with Landing. Order: one fit-to-land judge first (no state change, built 2026-11-01); then approval on the bus, with `land` reading it and the Maintainer's and Overwatcher's role files changed in the same landing; then the Landing record with its phases and resume, which retires `--since`. Refusal kinds and one result shape landed early on their own (2026-11-01); the approval joins the ready mark's clearing when it lands.
 
 ## Not yet reviewed
 
