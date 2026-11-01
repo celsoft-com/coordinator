@@ -16,6 +16,30 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the Guard denied a quoted ; as shell syntax
+
+- **What broke:** the Architect's `--architect resolve q1 --answer "...; ..."` was denied twice, since the Guard's single-command check searched the whole command for `;` and other operators, quotes or not.
+- **Impact:** the Architect could not record Sean's answer from a Session without the bus MCP stream until it reworded the answer.
+- **Root cause:** a regex over the raw command cannot tell an argument from shell syntax.
+- **Fix:** `guard.shell_syntax` scans the quotes: operators count only outside them, a backtick or `$(` counts outside single quotes (the shell still runs those inside double quotes), and an unclosed quote counts; every role's single-command check (`keeps_cli`, the Overwatcher's, the Planner's and Architect's read-only checks) uses it. A scanner was chosen over `shlex`, which would pass `$(...)` inside double quotes as plain text. Commit `363ca15`.
+- **Lasting change:** tests `test_the_guard_reads_quoted_arguments_as_text_not_shell_syntax` and `test_an_architect_without_the_stream_may_resolve_with_a_semicolon_in_its_answer`; CLAUDE.md (Guard) states the rule.
+
+## 2026-11-01: the overwatch Watcher errored reading a working agent
+
+- **What broke:** the overwatch Watcher printed `agent_not_idle, cannot read 200 lines while w2K:p1 is working` (Overwatcher message 436).
+- **Impact:** a false error line for the Overwatcher to judge; the event it was reading was lost for that pass.
+- **Root cause:** `agents.brief` chose a scrollback read from a status taken a moment earlier, and Herdr refuses scrollback for any agent not idle, so an agent that started working in between made the read fail.
+- **Fix:** `herdr.read`, the one scrollback read, falls back to the visible screen on `agent_not_idle`, so every Watcher and system read of a working or blocked agent succeeds. Commit `0122e0c`.
+- **Lasting change:** tests `test_a_read_of_a_working_agent_shows_its_visible_screen_and_never_errors` and `test_a_read_still_raises_any_other_herdr_error`; CLAUDE.md (Herdr reads).
+
+## 2026-11-01: a lead could not see a working agent's screen (Failure f8)
+
+- **What broke:** `coord read` refused a working agent with Herdr's `agent_not_idle` and offered `--source visible`, which `coord read` does not take.
+- **Impact:** the Overwatcher could not see what a working agent was doing.
+- **Root cause:** no tool showed the visible screen whatever the agent's state; `read` chose visible only for a blocked agent.
+- **Fix:** the bus MCP tool `screen` (`coord screen <agent>`), for the agent's lead or the Overwatcher like `read`, returns the visible screen, side panel removed, and Herdr's state, never typing; `read` itself no longer errors (entry above). Commit `f91155b`.
+- **Lasting change:** test `test_the_screen_tool_is_for_leads_and_only_on_agents_they_lead` and `test_coord_screen_shows_the_visible_screen_and_state_whatever_the_state`; the coordinate skill names `screen` for an unparsed Dialog.
+
 ## 2026-11-01: a Landing's rebase left __pycache__ of a deleted directory, failing a test that reads the disk
 
 - **What broke:** after `coord land` rebased a worker branch onto a main that had deleted `harness/jobs`, `test_install` (`harness/jobs` must not exist) failed on the ignored `__pycache__` the worker's earlier test runs had left there.
