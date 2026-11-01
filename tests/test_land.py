@@ -67,14 +67,16 @@ def live(tmp_path, monkeypatch):
     return {"main": main, "origin": origin, "wt": wt, "work": work, "mise": mise, "panes": panes, "base": git(main, "rev-parse", "HEAD"), "closed": closed}
 
 
-def land(capsys, since=None):
+def land(live, capsys, since=None, head=None):
+    # The Maintainer approves the branch head as it stands unless a test names another.
+    head = head or (None if since else git(live["wt"], "rev-parse", "HEAD"))
     capsys.readouterr()
-    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=since))
+    cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=since, head=head))
     return json.loads(capsys.readouterr().out)
 
 
 def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
-    result = land(capsys)
+    result = land(live, capsys)
     main, work = live["main"], live["work"]
     assert git(main, "log", "-1", "--format=%s") == "docs: a rule"
     assert ["run", "test"] in live["mise"] and result["install"] == {"installed": [], "errors": []}
@@ -90,7 +92,7 @@ def test_land_runs_every_step_from_tests_to_retiring_the_worker(live, capsys):
 
 def test_land_finishes_one_that_crashed_after_its_fast_forward(live, capsys):
     git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
-    result = land(capsys, since=live["base"])
+    result = land(live, capsys, since=live["base"])
     assert ["run", "test"] not in live["mise"]
     assert result["commits"][0].endswith("docs: a rule") and "coord-x" in result["told"]
     assert any(e.get("piece") == "p1" for e in live["work"].journal(10)) and result["retired"]["branch"] == "deleted"
@@ -101,7 +103,7 @@ def test_land_closes_a_worker_whose_branch_is_already_on_main(live, capsys):
     (live["main"] / "b.txt").write_text("b")
     git(live["main"], "add", "b.txt")
     git(live["main"], "commit", "-q", "-m", "later")
-    result = land(capsys)
+    result = land(live, capsys)
     assert result["commits"] == [] and "told" not in result and ["run", "test"] not in live["mise"]
     assert result["retired"]["branch"] == "deleted" and "demo-p1" not in live["work"].roster
 
@@ -117,7 +119,7 @@ def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
     live["work"].discharge("demo-p1")
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1")
     setup.end("demo-p1", "released", "released from the Roster")
-    result = land(capsys, since=live["base"])
+    result = land(live, capsys, since=live["base"])
     # With no Herdr workspace on record, git removes the worktree and the pane, back at its shell, is closed.
     assert result["retired"] == {"exited": True, "worktree": "removed", "pane": "closed", "branch": "deleted"} and not live["wt"].exists()
     assert bus.call("agent.get", id="demo-p1")["lifecycle"] == "retired" and live["closed"] == ["w9:p1"]
@@ -126,7 +128,7 @@ def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
 
 def test_land_refuses_an_agent_neither_on_the_roster_nor_on_the_bus_there(live, capsys):
     with pytest.raises(SystemExit, match="not on maintenance:demo's Roster"):
-        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="nobody", since=None))
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="nobody", since=None, head="abc"))
 
 
 def design_commit(main, text):
@@ -139,7 +141,7 @@ def test_land_rebases_a_branch_main_moved_past_then_tests_and_fast_forwards(live
     git(live["main"], "config", "user.email", "a@b")
     git(live["main"], "config", "user.name", "a")
     design_commit(live["main"], "the Architect saved this")
-    result = land(capsys)
+    result = land(live, capsys)
     main = live["main"]
     assert git(main, "log", "--format=%s", "-2").splitlines() == ["docs: a rule", "docs(design): saved"]
     assert ["run", "test"] in live["mise"] and result["changed"] == ["CLAUDE.md"]
@@ -178,7 +180,7 @@ def test_an_architect_save_during_a_landings_test_run_waits_so_main_never_moves_
         return inner(cmd, *a, **k)
 
     monkeypatch.setattr(system.subprocess, "run", run)
-    land(capsys)
+    land(live, capsys)
     assert refused and git(main, "log", "-1", "--format=%s") == "docs: a rule"
     with mainlock.hold(main, "next", 0):
         pass
@@ -216,5 +218,42 @@ def test_land_clears_ignored_leftovers_of_directories_its_rebase_deleted_before_
         return inner(cmd, *a, **k)
 
     monkeypatch.setattr(system.subprocess, "run", run)
-    land(capsys)
+    land(live, capsys)
     assert seen == {"old": False, "kept": True}
+
+
+def test_land_takes_only_the_approved_head_and_names_commits_added_after_it(live, capsys):
+    approved = git(live["wt"], "rev-parse", "HEAD")
+    (live["wt"] / "extra.txt").write_text("unreviewed")
+    git(live["wt"], "add", "extra.txt")
+    git(live["wt"], "commit", "-q", "-m", "feat: added after ready")
+    with pytest.raises(system.LandError, match=r"1 commit\(s\) past the approved head .*feat: added after ready; the Maintainer reviews them"):
+        land(live, capsys, head=approved)
+    with pytest.raises(system.LandError, match="not the approved .*which is not on the branch"):
+        land(live, capsys, head=git(live["main"], "commit-tree", "-m", "elsewhere", "HEAD^{tree}"))
+    with pytest.raises(system.LandError, match="is not a commit"):
+        land(live, capsys, head="deadbeef")
+    assert ["run", "test"] not in live["mise"] and git(live["main"], "log", "-1", "--format=%s") == "base"
+    assert land(live, capsys)["commits"][0].endswith("feat: added after ready")
+
+
+def test_land_needs_a_head_unless_it_finishes_a_crashed_landing(live, capsys):
+    with pytest.raises(SystemExit, match="pass --head"):
+        cli.cmd_land(argparse.Namespace(effort="maintenance:demo", agent="demo-p1", since=None, head=None))
+    assert git(live["main"], "log", "-1", "--format=%s") == "base"
+
+
+def test_land_refuses_a_branch_that_moves_while_its_tests_run(live, capsys, monkeypatch):
+    inner = subprocess.run
+
+    def run(cmd, *a, **k):
+        if cmd[:3] == ["mise", "run", "test"]:
+            (live["wt"] / "late.txt").write_text("late")
+            git(live["wt"], "add", "late.txt")
+            git(live["wt"], "commit", "-q", "-m", "late")
+        return inner(cmd, *a, **k)
+
+    monkeypatch.setattr(system.subprocess, "run", run)
+    with pytest.raises(system.LandError, match="moved from .* while its tests ran"):
+        land(live, capsys)
+    assert git(live["main"], "log", "-1", "--format=%s") == "base"

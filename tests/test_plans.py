@@ -254,10 +254,10 @@ def test_guidance_reaches_the_overwatcher_and_its_reply_reaches_the_planner(worl
 def test_land_tells_running_planners_what_to_reread(world, capsys, monkeypatch):
     run(capsys, "new", slug="reaper", title="t", brief=None)
     plans.create("idle", "t")
-    monkeypatch.setattr(system, "land", lambda cwd, since=None: {"changed": ["roles/planner.md", ".claude/hooks/guard.py"], "commits": ["abc docs: risks first"]})
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None: {"changed": ["roles/planner.md", ".claude/hooks/guard.py"], "commits": ["abc docs: risks first"]})
     own = Effort.overwatch()
     own.enlist("maintainer", pane_id="w0:p2", cwd="/m")
-    cli.cmd_land(argparse.Namespace(effort="ow", agent="maintainer"))
+    cli.cmd_land(argparse.Namespace(effort="ow", agent="maintainer", head="abc"))
     result = json.loads(capsys.readouterr().out)
     assert result["told"] == ["planner-reaper"]
     text = bus.call("inbox", id="planner-reaper")[0]["text"]

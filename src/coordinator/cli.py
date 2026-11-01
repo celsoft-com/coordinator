@@ -761,7 +761,10 @@ def cmd_land(args):
         changed = system.git(member["cwd"], "diff", "--name-only", f"{main}...HEAD").splitlines()
         if strays := harness.outside(changed):
             raise SystemExit(f"{args.agent} changed paths a Harness Agent may not: {', '.join(strays)}; send it back")
-    result = system.land(member["cwd"], getattr(args, "since", None))
+    since, head = getattr(args, "since", None), getattr(args, "head", None)
+    if not head and not since:
+        raise SystemExit("pass --head: the branch head the Maintainer's ready-to-land approves (worker_diff shows the branch's head)")
+    result = system.land(member["cwd"], since, head)
     for slug, piece, sha in system.landed_pieces(ROOT, result["from"]) if result.get("from") else []:
         if slug in plans.all_slugs():
             work = Effort.maintenance(slug)
@@ -1120,7 +1123,7 @@ def cmd_model(args):
 def cmd_repair(args):
     # The same repair tools the bus serves over MCP, for whoever runs this (its token says who; none is Sean).
     from coordinator import repair
-    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore", "why") and v is not None}
+    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore", "why", "file") and v is not None}
     if "effort_token" in fields:
         fields["effort"] = fields.pop("effort_token")
     out(repair.run(args.tool, repair.caller(), **fields))
@@ -1459,9 +1462,10 @@ def parser() -> argparse.ArgumentParser:
     s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, worker_diff")
     rsub = s.add_subparsers(dest="tool", required=True)
     rsub.add_parser("agents_check", help="agents needing repair (no bus identity or tools, no claimed Session, a lead that left), each with its fix")
-    for tool, text in (("adopt", "restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools"),
-                       ("worker_diff", "a worker's commits, diff stat, uncommitted files, and diff against main")):
-        rsub.add_parser(tool, help=text).add_argument("agent")
+    rsub.add_parser("adopt", help="restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools").add_argument("agent")
+    r = rsub.add_parser("worker_diff", help="a worker's branch head, commits, diff stat, changed and uncommitted files against main; --file adds one file's diff")
+    r.add_argument("agent")
+    r.add_argument("--file", help="a changed file whose diff to show")
     r = rsub.add_parser("retire", help="close a landed or released worker: Claude exits, pane closes, worktree removed, branch deleted; needs no land")
     r.add_argument("agent")
     r.add_argument("--why", help="needed when it still runs a Work Queue item, which this closes")
@@ -1690,6 +1694,7 @@ def parser() -> argparse.ArgumentParser:
 
     s = add("land", cmd_land, "Overwatcher: test a Maintainer's worktree, fast-forward the live checkout, and tell Coordinators what changed")
     s.add_argument("agent")
+    s.add_argument("--head", help="the branch head the Maintainer's ready-to-land approves; refused when the branch head differs, naming the extra commits")
     s.add_argument("--since", help="finish a landing that crashed after its fast-forward: install, push, route, log, and retire everything after this commit")
 
     add("contract", cmd_contract, "check the Tool Contract (tools.toml): every tool the Overwatcher needs; exits 1 if any is missing")

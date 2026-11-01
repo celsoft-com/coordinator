@@ -120,10 +120,10 @@ def test_an_audit_reuses_the_audit_checks_and_its_findings_are_kept_on_close(mac
 def test_landing_a_harness_agent_retires_it(mac, monkeypatch, capsys):  # noqa: F811
     cli.cmd_harness_start(argparse.Namespace(slug="x", task=["t"]))
     monkeypatch.setattr(system, "git", lambda cwd, *args: "main" if args[0] == "branch" else "harness/skills/x/SKILL.md")
-    monkeypatch.setattr(system, "land", lambda cwd, since=None: {"changed": [], "commits": []})
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None: {"changed": [], "commits": []})
     monkeypatch.setattr(ending, "exit_session", lambda pane, *a: mac["live"].discard(pane) or "exited")
     capsys.readouterr()
-    cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
+    cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x", head="abc"))
     assert json.loads(capsys.readouterr().out)["retired"]["exited"] and not Effort.harness().roster
 
 
@@ -183,9 +183,9 @@ def test_landing_refuses_a_harness_branch_that_strays_and_names_the_paths(dirs, 
     Effort.harness().enlist("harness-x", pane_id="w9:p1", cwd=str(wt), role="harness")
     monkeypatch.setattr(cli, "ROOT", repo)
     landed = []
-    monkeypatch.setattr(system, "land", lambda cwd, since=None: landed.append(cwd) or {"changed": [], "commits": []})
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None: landed.append(cwd) or {"changed": [], "commits": []})
     monkeypatch.setattr(cli, "retire", lambda effort, name, member=None: {"exited": True})
-    cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
+    cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x", head="abc"))
     assert landed == [str(wt)]
     (wt / "src").mkdir()
     (wt / "src" / "x.py").write_text("x")
@@ -193,7 +193,7 @@ def test_landing_refuses_a_harness_branch_that_strays_and_names_the_paths(dirs, 
     git(wt, "commit", "-q", "-m", "stray")
     Effort.harness().enlist("harness-x", pane_id="w9:p1", cwd=str(wt), role="harness")
     with pytest.raises(SystemExit, match="harness-x changed paths a Harness Agent may not: src/x.py"):
-        cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x"))
+        cli.cmd_land(argparse.Namespace(effort=HARNESS_TOKEN, agent="harness-x", head="abc"))
     assert landed == [str(wt)]
 
 

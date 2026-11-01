@@ -153,7 +153,9 @@ ACTIONS: dict[str, Action] = {
     # The Overwatcher's own.
     "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it. "
                    "Answers at once with its run id r<N>; the result (done with what landed, or refused with why) comes to your inbox as a run message and to the Effort's Journal.", (
-        AGENT, P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
+        AGENT, P("head", "the branch head the Maintainer's ready-to-land approves (worker_diff shows it); refused when the branch differs. "
+                 "Needed unless since is given", flag="--head"),
+        P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
     "architect_start": Action(("architect", "start"), ("overwatch",), "Queue a Task for the Architect on the Architect Queue; a fresh Architect runs it without Remote Control. "

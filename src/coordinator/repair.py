@@ -260,19 +260,25 @@ def effort_check(caller: dict | None, effort: str, restore: bool = False) -> dic
     return {"effort": effort or "overwatch", "ok": not problems, "problems": problems, **({"fixed": fixed} if restore else {})}
 
 
-def worker_diff(caller: dict | None, agent: str) -> dict:
-    """A worker's commits and diff against main, for whoever lands it (the Overwatcher's Guard keeps it out of git)."""
+def worker_diff(caller: dict | None, agent: str, file: str | None = None) -> dict:
+    """A worker's branch head, commits, stat, and uncommitted files against main, for whoever lands it (the Overwatcher's Guard keeps it
+    out of git); the diff of one file only when asked, since a whole branch's diff is too big to read in one tool result."""
     rec = record(agent)
     may(caller, rec, f"read {agent}'s diff")
     cwd = rec.get("worktree") or rec.get("cwd")
     if not cwd or not Path(cwd).is_dir():
         raise Refused(f"{agent} has no checkout on disk ({cwd})")
     main = system.git(system.ROOT, "branch", "--show-current")
-    diff = system.git(cwd, "diff", f"{main}...HEAD")
-    return {"agent": agent, "branch": system.git(cwd, "branch", "--show-current"), "base": main,
+    files = system.git(cwd, "diff", "--name-only", f"{main}...HEAD").splitlines()
+    seen = {"agent": agent, "branch": system.git(cwd, "branch", "--show-current"), "head": system.git(cwd, "rev-parse", "HEAD"), "base": main,
             "commits": system.git(cwd, "log", "--oneline", f"{main}..HEAD").splitlines(),
-            "stat": system.git(cwd, "diff", "--stat", f"{main}...HEAD"), "uncommitted": agents.unsaved(cwd),
-            "diff": diff[:DIFF_LIMIT], **({"truncated": len(diff)} if len(diff) > DIFF_LIMIT else {})}
+            "stat": system.git(cwd, "diff", "--stat", f"{main}...HEAD"), "files": files, "uncommitted": agents.unsaved(cwd)}
+    if file is None:
+        return seen
+    if file not in files:
+        raise Refused(f"{file} is not changed on {agent}'s branch; its changed files are: {', '.join(files) or 'none'}")
+    diff = system.git(cwd, "diff", f"{main}...HEAD", "--", file)
+    return {**seen, "file": file, "diff": diff[:DIFF_LIMIT], **({"truncated": len(diff)} if len(diff) > DIFF_LIMIT else {})}
 
 
 NAME = {"type": "object", "properties": {"agent": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}
@@ -295,8 +301,10 @@ TOOLS = {
                      "restore true, put back what can be put back. The Overwatcher, its Coordinator, or the Maintainer for Maintenance Efforts.",
                      {"type": "object", "properties": {"effort": {"type": "string"}, "restore": {"type": "boolean"}}, "required": ["effort"],
                       "additionalProperties": False}, effort_check),
-    "worker_diff": ("A worker's commit list, diff stat, uncommitted files, and diff against main, to review before landing. The Overwatcher or "
-                    "the worker's lead.", NAME, worker_diff),
+    "worker_diff": ("A worker's branch head (pass it to land as head), commit list, diff stat, changed files, and uncommitted files against "
+                    "main, to review before landing; with file, also that one file's diff. The Overwatcher or the worker's lead.",
+                    {"type": "object", "properties": {"agent": {"type": "string"}, "file": {"type": "string"}}, "required": ["agent"],
+                     "additionalProperties": False}, worker_diff),
 }
 
 

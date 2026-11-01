@@ -22,18 +22,35 @@ def git(cwd: str | Path, *args: str) -> str:
 LAND_WAIT = 30
 
 
-def land(worktree: str, since: str | None = None) -> dict:
-    """Land a worker's branch on main, holding main (mainlock) from the first check through the push, so nothing moves it meanwhile."""
+def land(worktree: str, since: str | None = None, head: str | None = None) -> dict:
+    """Land a worker's branch on main, holding main (mainlock) from the first check through the push, so nothing moves it meanwhile.
+    head is the branch head the Maintainer approved: the land is refused when the branch has moved from it, so nothing lands unreviewed."""
     branch = git(worktree, "branch", "--show-current")
     runs.step("waiting on the main lock")
     try:
         with mainlock.hold(ROOT, f"the Landing of {branch}", LAND_WAIT):
-            return landing(worktree, branch, since)
+            return landing(worktree, branch, since, head)
     except mainlock.Busy as busy:
         raise LandError(f"{busy}; land again once it is done") from None
 
 
-def landing(worktree: str, branch: str, since: str | None) -> dict:
+def approved(worktree: str, branch: str, head: str) -> None:
+    """Refuse a branch whose head is not the one approved, naming what differs."""
+    proc = subprocess.run(["git", "-C", worktree, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise LandError(f"head {head} is not a commit in {branch}'s repo; pass the head the ready-to-land names")
+    want, have = proc.stdout.strip(), git(worktree, "rev-parse", "HEAD")
+    if want == have:
+        return
+    if ancestor(want, have):
+        extra = git(worktree, "log", "--oneline", f"{want}..{have}").splitlines()
+        raise LandError(f"{branch} has {len(extra)} commit(s) past the approved head {head[:12]}: {'; '.join(extra)}; "
+                        f"the Maintainer reviews them and names the new head ({have[:12]}) before it lands")
+    raise LandError(f"{branch}'s head is {have[:12]}, not the approved {head[:12]}, which is not on the branch (rebased or reset since); "
+                    f"the Maintainer reviews it again and names the new head")
+
+
+def landing(worktree: str, branch: str, since: str | None, head: str | None = None) -> dict:
     runs.step("checking the worktree and the live checkout")
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
@@ -47,20 +64,26 @@ def landing(worktree: str, branch: str, since: str | None) -> dict:
     before = git(ROOT, "rev-parse", "HEAD")
     if since and not ancestor(since, before):
         raise LandError(f"{since} is not on {main}")
+    if head:
+        approved(worktree, branch, head)
     # A branch already on main (a landing that crashed after its fast-forward, or work landed another way) has nothing left to test or merge.
     if not ancestor(branch, before):
         if not ancestor(before, branch):
-            head = git(worktree, "rev-parse", "HEAD")
+            old = git(worktree, "rev-parse", "HEAD")
             runs.step(f"rebasing {branch} onto {main}")
             rebase(worktree, main)
-            clear_leftovers(worktree, head, "HEAD")
+            clear_leftovers(worktree, old, "HEAD")
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
+        tested = git(worktree, "rev-parse", "HEAD")
         runs.step(f"running the tests in {worktree}")
         tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
         if tests.returncode != 0:
             raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
+        # Only the commit the tests ran on lands: one the worker added meanwhile was neither tested nor approved.
+        if (now := git(worktree, "rev-parse", "HEAD")) != tested:
+            raise LandError(f"{branch} moved from {tested[:12]} to {now[:12]} while its tests ran; the Maintainer reviews it and names the new head")
         runs.step(f"fast-forwarding {main}")
-        git(ROOT, "merge", "--ff-only", "-q", branch)
+        git(ROOT, "merge", "--ff-only", "-q", tested)
     base = git(ROOT, "rev-parse", since) if since else before
     commits, changed = git(ROOT, "log", "--oneline", f"{base}..HEAD").splitlines(), git(ROOT, "diff", "--name-only", f"{base}..HEAD").splitlines()
     runs.step("running the Install Manifest")

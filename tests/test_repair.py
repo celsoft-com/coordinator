@@ -5,7 +5,7 @@ import urllib.request
 import pytest
 
 from conftest import inbox, register
-from coordinator import agents, bus, busserver, herdr, identity, repair, restart, setup
+from coordinator import agents, bus, busserver, cli, herdr, identity, repair, restart, setup
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 from test_land import git, live  # noqa: F401
@@ -118,7 +118,22 @@ def test_worker_diff_shows_the_overwatcher_what_would_land(live):  # noqa: F811
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), branch="maint/demo-p1")
     seen = repair.worker_diff(OVERWATCH, "demo-p1")
     assert seen["branch"] == "maint/demo-p1" and seen["base"] == "main" and seen["commits"][0].endswith("docs: a rule")
-    assert "CLAUDE.md" in seen["stat"] and "+new rule" in seen["diff"] and seen["uncommitted"] == []
+    assert seen["head"] == git(live["wt"], "rev-parse", "HEAD") and seen["files"] == ["CLAUDE.md"]
+    # The summary is the default: no diff, so a big branch still reads in one tool result.
+    assert "CLAUDE.md" in seen["stat"] and "diff" not in seen and seen["uncommitted"] == []
+    one = repair.worker_diff(OVERWATCH, "demo-p1", file="CLAUDE.md")
+    assert one["file"] == "CLAUDE.md" and "+new rule" in one["diff"] and one["head"] == seen["head"]
+    with pytest.raises(bus.Refused, match="a.txt is not changed on demo-p1's branch; its changed files are: CLAUDE.md"):
+        repair.worker_diff(OVERWATCH, "demo-p1", file="a.txt")
+
+
+def test_coord_repair_worker_diff_takes_the_same_file_option(live, monkeypatch, capsys):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), branch="maint/demo-p1")
+    monkeypatch.setattr(repair, "caller", lambda: OVERWATCH)
+    args = cli.parser().parse_args(["repair", "worker_diff", "demo-p1", "--file", "CLAUDE.md"])
+    capsys.readouterr()
+    args.fn(args)
+    assert "+new rule" in json.loads(capsys.readouterr().out)["diff"]
 
 
 def test_settle_gives_an_agent_whose_lead_stopped_a_new_lead_or_stops_it(dirs, monkeypatch):  # noqa: F811

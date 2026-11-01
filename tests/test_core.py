@@ -95,17 +95,17 @@ def test_land_tells_exactly_the_agents_each_change_concerns(dirs, monkeypatch):
     from coordinator import bus, cli, identity, system
 
     landed = {"landed": "overwatch-maint", "commits": ["abc feat: x"], "changed": ["src/coordinator/cli.py"]}
-    monkeypatch.setattr(system, "land", lambda cwd, since=None: dict(landed))
+    monkeypatch.setattr(system, "land", lambda cwd, since=None, head=None: dict(landed))
     e = Effort.create("demo", "default")
     e.enlist("maintainer", pane_id="w1:p1", cwd="/wt")
     for agent_id, role, effort, lead in (("coord-demo", "coordinator", "demo", "overwatch"), ("demo-api", "repo", "demo", "coord-demo")):
         identity.launch(agent_id, role, effort, lead)
-    cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
+    cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer", head="abc"))
     assert e.journal(1)[0]["told"] == ["coord-demo"]
     assert "Restart your Watcher now" in bus.call("inbox", id="coord-demo")[0]["text"] and bus.call("inbox", id="demo-api") == []
 
     landed["changed"] = ["tests/test_core.py"]
-    cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer"))
+    cli.cmd_land(argparse.Namespace(effort="demo", agent="maintainer", head="abc"))
     assert e.journal(1)[0]["told"] == []
 
 
