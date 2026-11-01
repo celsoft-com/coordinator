@@ -158,12 +158,13 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 
 ## Status Reports and Decisions
 
-Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the web page marked Complete but that still have questions open. That's a system design flaw that needs to be impossible." Not built yet (gap 11).
+Accepted 2026-11-01 from Sean, via the Maintainer: "I have a lot of items in the web page marked Complete but that still have questions open. That's a system design flaw that needs to be impossible." Built 2026-11-01 (gap 11 closed): `report.add` and `decision.add` in `reports.py` hold the check under the bus lock.
 
 - **One invariant, in the bus.** No page (Effort, Maintenance Effort, Harness, Architect) has a done report and an open Decision at once; the report and decide ops share one check, never each caller.
 - **Both orders are guarded.** A done report is refused while a Decision on the page is open, naming them; a new Decision is refused on a page whose latest report is done or abandoned, until a working report reopens it.
 - **Abandoning closes its Decisions.** An abandoned report closes every open Decision on the page in the same op, each recorded with the abandon reason in the Journal and the report, so nothing is dropped silently and no question about dropped work reaches Sean.
 - **Caught after the fact by the repair tool.** `effort_check` reports any done or abandoned page with an open Decision and its fix, so state from before the rule is found the same way as any later drift.
+- **A done page shows what it rests on.** Beside a done or abandoned state, the page lists what was landed and reported, then anything still open (Decisions, a Hold, Failures, unlanded system pieces, a Plan not marked done), as text beside the chip, never part of it.
 
 ## Roles
 
@@ -197,7 +198,7 @@ Settled with Sean on 2026-11-01. Not built yet (gaps 12 and 13).
 8. **Closed 2026-11-01: a landed bus change tells the Architect and records Diagram Debt** until `architect save` or `diagram_clear` clears it.
 9. **Closed 2026-11-01: changed tools reach open Sessions without a restart.** The MCP endpoint declares `tools.listChanged` and holds one stream per Session; each stream sends `notifications/tools/list_changed` when the served tool list's hash changes, including after a web server restart, so a bring-up never starts or restarts an agent for tools. A Session that connected before this, or whose stream gave up, gets new tools at its next start.
 10. **Closed 2026-11-01: every agent action is a bus MCP tool** (Plan bus-repair, piece p4). Each tool is one row in `actions.ACTIONS` and runs the landed CLI as its caller, so the CLI's own checks are the only checks, never a second copy. The Guard refuses the `coord` CLI only to a Session the bus shows streaming under its newest launch token, so no agent is ever locked out of every action.
-11. **A page can show done with Decisions open.** Close with the invariant in Status Reports and Decisions. Order: the `effort_check` finding first, so today's pages are found and settled; then the shared check in the report and decide ops, with abandon closing its Decisions.
+11. **Closed 2026-11-01: no page shows done with Decisions open.** The report and decide ops share one check under the bus lock, abandon closes its Decisions, and `effort_check` finds pages from before the rule.
 12. **Agents start without their role.** The start hook gives only a name; the role arrives later as a bus brief, through a skill the agent may load, or only after compaction. Close with Roles. Order: every `roles/<role>.md` exists with its test; then the hook injects it at start, resume, and compaction; then briefs and role skills stop carrying the role; then the Roles view saves through the one committer (gap 13 first) and publishes the change; CLAUDE.md slims last.
 13. **More than one writer to main.** Landing and `architect save` each change the live main checkout on their own, and a role save would be a third. Close with one committer op in the server that every change to main goes through, one at a time. Must land before the Roles view can save.
 
