@@ -40,6 +40,7 @@ dialog h2{margin-top:0}
   nav{position:fixed;inset:0 auto 0 0;width:min(300px,85vw);transform:translateX(-100%);transition:transform .2s;z-index:10}
   body.open nav{transform:none;box-shadow:0 0 0 100vw rgba(0,0,0,.3)}
   #menu{display:inline-block}
+  header{gap:6px}header h1{font-size:18px}header button{padding:6px 8px;font-size:14px}
 }
 """
 
