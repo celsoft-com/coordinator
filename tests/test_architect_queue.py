@@ -1,0 +1,182 @@
+import pytest
+
+from coordinator import architect, architect_queue, bus, identity, jobs, web
+from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN
+from test_architect_page import architect_page
+from test_core import dirs  # noqa: F401
+from test_harness import page  # noqa: F401
+from test_routing import team
+
+
+def planner_says(text="Please judge my Plan", planner="planner-reaper"):
+    token = bus.call("agent.get", id=planner)
+    return bus.call("send", to=ARCHITECT_AGENT, text=text, auth=(identity.launch(planner, "planner", token["effort"], "overwatch")["token"], None))
+
+
+def architect_left(to="stopped"):
+    for state in ("stopping", to) if to == "stopped" else (to,):
+        bus.call("agent.state", id=ARCHITECT_AGENT, to=state, why="done")
+
+
+def architect_runs(session="s-arch"):
+    identity.launch(ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch")
+    identity.claim(ARCHITECT_AGENT, session)
+
+
+@pytest.fixture
+def started(monkeypatch):
+    calls = []
+
+    def start(task=""):
+        calls.append(task)
+        architect_runs(f"s-{len(calls)}")
+        return {"architect": "started", "pane": "w1:p9", "session": f"s-{len(calls)}", "remote_control": ARCHITECT_AGENT}
+
+    monkeypatch.setattr(architect, "start", start)
+    return calls
+
+
+def test_a_planners_message_queues_one_review_of_its_plan_even_while_the_architect_is_stopped():
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    planner_says("one more thing")
+    assert [m["text"] for m in bus.call("inbox", id=ARCHITECT_AGENT)] == ["Please judge my Plan", "one more thing"]
+    [item] = bus.call("architect.queue")["waiting"]
+    assert item["kind"] == "plan" and item["plan"] == "reaper" and item["planner"] == "planner-reaper"
+
+
+def test_only_a_planners_message_queues_work():
+    team()
+    architect_runs()
+    bus.call("send", to=ARCHITECT_AGENT, text="a design question", auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
+    assert bus.call("architect.queue")["waiting"] == []
+
+
+def test_the_job_starts_one_fresh_architect_per_item_and_the_next_once_it_ends(started):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    bus.call("agent.launch", id="planner-other", role="planner", effort="plan:other", lead="overwatch")
+    planner_says(planner="planner-other")
+    item = architect_queue.step()
+    assert item["plan"] == "reaper" and item["session"] == "s-1"
+    assert "Plan review (w1): judge Plan reaper" in started[0] and "planner-reaper" in started[0]
+    q = bus.call("architect.queue")
+    assert q["mode"] == "review" and q["running"]["id"] == "w1" and [i["plan"] for i in q["waiting"]] == ["other"]
+    # The Slot is held by the review, so nothing else starts.
+    assert architect_queue.step() is None and len(started) == 1
+    architect_left()
+    assert architect_queue.step()["plan"] == "other" and len(started) == 2
+
+
+def test_a_meeting_holds_the_slot_so_queued_work_waits():
+    team()
+    architect_runs()
+    planner_says()
+    q = bus.call("architect.queue")
+    assert q["mode"] == "meeting" and q["running"] is None and len(q["waiting"]) == 1
+    assert bus.call("architect.next") is None
+
+
+def test_an_architect_out_of_its_lifecycle_whose_claude_still_runs_holds_the_slot():
+    team()
+    identity.launch(ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch", pane="w1:p1")
+    identity.claim(ARCHITECT_AGENT, "s-arch")
+    architect_left("exited")
+    planner_says()
+    assert bus.call("architect.next", panes=["w1:p1"]) is None
+    assert bus.call("architect.next")["plan"] == "reaper"
+
+
+def test_diagram_debt_is_one_item_run_once(started):
+    team()
+    bus.call("publish", type="files", files=["src/coordinator/bus.py"], commits=["abc fix"])
+    bus.call("publish", type="files", files=["src/coordinator/wake.py"], commits=["def fix"])
+    [item] = bus.call("architect.queue")["waiting"]
+    assert item["kind"] == "debt" and item["debts"] == ["d1", "d2"]
+    ran = architect_queue.step()
+    assert ran["debts"] == ["d1", "d2"] and "Diagram debt" in started[0] and "mcp__bus__diagram_clear" in started[0]
+    assert bus.call("architect.queue")["waiting"] == []
+    # A run that ends with its debt still open is raised to the Overwatcher, not run again by itself.
+    architect_left()
+    assert architect_queue.step() is None and len(started) == 1
+    [failure] = bus.call("failures")
+    assert failure["kind"] == "debt-open" and failure["to"] == "overwatch" and "d1, d2" in failure["text"]
+    # New debt after the run is new work.
+    bus.call("publish", type="files", files=["src/coordinator/bus.py"], commits=["ghi fix"])
+    assert architect_queue.step()["debts"] == ["d3"]
+
+
+def test_plan_reviews_run_before_diagram_debt(started):
+    team()
+    architect_runs()
+    architect_left()
+    bus.call("publish", type="files", files=["src/coordinator/bus.py"], commits=["abc fix"])
+    planner_says()
+    assert [i["kind"] for i in bus.call("architect.queue")["waiting"]] == ["plan", "debt"]
+    assert architect_queue.step()["kind"] == "plan"
+
+
+def test_a_refused_start_puts_the_item_back(monkeypatch):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+
+    def refused(task=""):
+        raise bus.Refused("the Soft Limit holds new starts")
+
+    monkeypatch.setattr(architect, "start", refused)
+    with pytest.raises(bus.Refused):
+        architect_queue.step()
+    [item] = bus.call("architect.queue")["waiting"]
+    assert item["id"] == "w1" and "Soft Limit" in item["why"]
+
+
+def test_an_item_taken_but_never_started_waits_again():
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    assert bus.call("architect.next")["id"] == "w1"
+    # The server stopped before the start was recorded: the next look puts it back and takes it again.
+    assert bus.call("architect.next")["id"] == "w1"
+
+
+def test_a_paused_system_starts_no_architect_work(started):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    bus.call("pause")
+    assert architect_queue.step() is None and started == []
+
+
+def test_only_the_server_job_takes_or_starts_work():
+    team()
+    token = identity.launch("maintainer", "maintainer", "", "overwatch")["token"]
+    with pytest.raises(bus.Refused, match="only the server's architect job"):
+        bus.call("architect.next", auth=(token, None))
+    with pytest.raises(bus.Refused, match="only the server's architect job"):
+        bus.call("architect.started", id="w1", session="s", auth=(token, None))
+
+
+def test_the_architect_job_is_registered():
+    assert "architect" in [job.name for job in jobs.registry()]
+
+
+def test_the_page_shows_what_the_architect_is_doing_and_the_queue(page, started):  # noqa: F811
+    team()
+    html = web._effort_view(architect_page(), "csrf")
+    assert "Off; queued work starts a fresh Architect" in html and "Nothing queued" in html
+    architect_runs()
+    planner_says()
+    html = web._effort_view(architect_page(), "csrf")
+    assert "In a meeting with Sean" in html and "Queue (1)" in html and "Plan reaper for planner-reaper" in html
+    architect_left()
+    architect_queue.step()
+    html = web._effort_view(architect_page(), "csrf")
+    assert "Reviewing: Plan reaper for planner-reaper" in html and "Nothing queued" in html

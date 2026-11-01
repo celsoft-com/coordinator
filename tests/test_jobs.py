@@ -7,7 +7,7 @@ from coordinator import jobs, web
 
 
 def test_every_job_starts_from_the_one_registry():
-    assert [job.name for job in jobs.registry()] == ["throttle", "reaper", "quiet-meeting"]
+    assert [job.name for job in jobs.registry()] == ["throttle", "reaper", "quiet-meeting", "architect"]
 
 
 def test_a_failing_step_is_recorded_and_the_job_keeps_going():

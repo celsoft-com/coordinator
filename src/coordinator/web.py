@@ -158,6 +158,21 @@ PAGES = {
 }
 
 
+def queue_item(item: dict) -> str:
+    return f"Plan {item['plan']} for {item['planner']}" if item["kind"] == "plan" else f"Diagram debt {', '.join(item['debts'])}"
+
+
+def _architect_queue(q: dict) -> str:
+    # What the Architect is doing and the Architect Queue, from the bus alone (architect_queue.py).
+    now_doing = {"meeting": "In a meeting with Sean; queued work waits until it ends",
+                 "review": f"Reviewing: {queue_item(q['running'])}" if q.get("running") else "",
+                 "off": "Off; queued work starts a fresh Architect"}[q["mode"]]
+    rows = "".join(f'<div class="row">{escape(queue_item(i))}' + (f' · since {escape(activity.stamp(i["at"]))}' if i.get("at") else "") + "</div>"
+                   for i in q["waiting"])
+    return (f'<div class="card"><h3 class="dim">Architect</h3><div>{escape(now_doing)}</div>'
+            + (f'<h3 class="dim">Queue ({len(q["waiting"])})</h3>{rows}' if q["waiting"] else '<div class="dim">Nothing queued</div>') + "</div>")
+
+
 def page_lead(roster: dict, live: dict) -> str | None:
     # A permanent page has no lead pane of its own. The Architect page's chip is its long Session's pane while it is on the
     # Roster; otherwise, and on the Harness page, it is whichever of the page's agents Herdr shows running.
@@ -204,6 +219,7 @@ def overview() -> list[dict]:
                 "activity": activity.lines(effort.journal(300), effort.resolved(20)),
                 "failures": bus.call("failures", effort=effort.token),
                 "diagram_debt": bus.call("diagram.debt") if kind == "architect" else [],
+                "architect_queue": bus.call("architect.queue") if kind == "architect" else None,
                 "plans": effort.settings.get("plans") or ([slug] if kind == "maintenance" and slug in plans.all_slugs() else []),
             })
     return found
@@ -555,6 +571,7 @@ def _effort_view(e: dict, csrf: str, titles: dict[str, str] | None = None) -> st
             f'<div class="row"><b>{escape(d["id"])}</b> Landed {escape(activity.stamp(d["at"]))}: {escape(diagram.landing(d))}</div>'
             for d in e["diagram_debt"]) + '<div class="dim">DESIGN.md does not show these bus changes yet; architect save or the Architect confirming no change clears them.</div></div>'
            if e.get("diagram_debt") else "")
+        + (_architect_queue(e["architect_queue"]) if e.get("architect_queue") else "")
         + (f'<div class="card panel"><h3>Status Report</h3>{_report(e["report"])}</div>' if e.get("report") else "")
         + (f'<div class="card panel"><h3>Open Failures ({len(e["failures"])})</h3>' + "".join(
             f'<div class="row"><b>{escape(f["id"])}</b> {escape(f["text"])}<div class="facts">to {escape(f["to"])} · {escape(activity.stamp(f["at"]))}</div></div>'

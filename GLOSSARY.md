@@ -325,6 +325,11 @@ A landed bus change that the Design Document and its Mermaid diagram do not show
 _Code_: `diagram_debt` in the bus, id `d<N>`; `diagram.py`; `routing.BUS_FILES` (the one list of bus files, an entry in `FILE_RULES`); MCP `diagram_debt`, `diagram_clear`
 _Avoid_: stale diagram, design drift
 
+**Architect Queue**:
+Architect work waiting on the bus (Plan reviews a Planner's message queues, and open Diagram Debt), each item run by one fresh Architect Agent when no meeting holds its Slot.
+_Code_: `architect_queue` in the bus; `architect_queue.py`; job `architect` in `jobs.registry`; `architect.queue`, `architect.next`
+_Avoid_: review queue, backlog
+
 **Install Manifest**:
 The one file saying where every item this repo owns goes and how (its method and any reload), applied on every Landing; what it placed is recorded so drift is reported and dropped items are uninstalled.
 _Code_: `install.toml`; `install.py`; `coord install`; `tmp/install/record.json`

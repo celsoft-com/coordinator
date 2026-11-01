@@ -8,7 +8,7 @@ Every change is published by its type, and the bus puts it in the inbox of exact
 """
 from fnmatch import fnmatch
 
-from coordinator import diagram
+from coordinator import architect_queue, diagram
 from coordinator.bus import Refused, op
 from coordinator.lifecycle import ENDED
 
@@ -23,7 +23,7 @@ IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "
 # any of them leaves the Design Document's diagram behind (diagram.py).
 BUS_FILES = tuple(f"src/coordinator/{m}.py" for m in (
     "bus", "busserver", "routing", "repair", "jobs", "wake", "mirror", "failures", "liveness", "context", "lifecycle",
-    "registry", "identity", "holds", "blocked", "messages", "heartbeat", "diagram", "launch", "limits", "herdr")) + (".mcp.json",)
+    "registry", "identity", "holds", "blocked", "messages", "heartbeat", "diagram", "architect_queue", "launch", "limits", "herdr")) + (".mcp.json",)
 # Roles that run a Watcher, told to restart it when scripts land.
 WATCHERS = ("overwatch", "coordinator")
 FILE_RULES = (
@@ -92,7 +92,8 @@ def related(state: dict, agent_id: str) -> dict[str, str]:
         return {}
     found = {}
     for i, a in agents.items():
-        if i == agent_id or (a.get("lifecycle") in GONE and not still_led(me, a)):
+        # The Architect is started for the work sent to it (architect_queue), so it stays in reach out of its Lifecycle.
+        if i == agent_id or (a.get("lifecycle") in GONE and not still_led(me, a) and not architect_queue.reaches(a)):
             continue
         if how := relation(me, a):
             found[i] = how
@@ -205,9 +206,13 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
     if sender and to not in related(state, sender):
         raise Refused(f"{sender} does not talk to {to}; it talks to {', '.join(related(state, sender)) or 'no agent'}")
     from coordinator import holds
-    if why := holds.held(state, agents[to]):
+    target = agents[to]
+    if why := holds.held(state, {**target, "lifecycle": None} if architect_queue.reaches(target) else target):
         raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
     from coordinator import failures
+    if sender and architect_queue.reaches(target):
+        # A Planner's message is how its Plan enters the Architect Queue; it waits there for a fresh Architect.
+        architect_queue.enqueue(state, agents[sender])
     entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
     if sender:
         failures.answered(state, entry)

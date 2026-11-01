@@ -24,13 +24,14 @@ class Job:
 
 
 def registry() -> list[Job]:
-    from coordinator import architect, reaper, throttle
+    from coordinator import architect, architect_queue, reaper, throttle
 
     return [
         Job("throttle", throttle.INTERVAL_SECONDS, throttle.step, lambda: throttle.claim("server"),
             "another Throttle holds the lock, such as one `coord throttle start` began; this one takes over when it stops"),
         Job("reaper", reaper.INTERVAL_SECONDS, reaper.step),
         Job("quiet-meeting", architect.QUIET_EVERY, architect.quiet_step),
+        Job("architect", architect_queue.INTERVAL_SECONDS, architect_queue.step),
     ]
 
 

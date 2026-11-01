@@ -152,8 +152,8 @@ def quiet(rec: dict, view: dict, review: bool, now: float) -> int | None:
 
 
 def reviewing() -> bool:
-    """Whether the Architect is on a Plan review: the Architect Queue has an item running (Plan architect-meetings, piece p4)."""
-    return any(i.get("state") == "running" for i in (bus.read(["architect_queue", "items"]) or []))
+    """Whether the Architect is on queued work, not a meeting, as the Architect Queue says (architect_queue.py)."""
+    return bus.call("architect.queue")["mode"] == "review"
 
 
 def quiet_step(root: Path = ROOT) -> dict:
