@@ -14,7 +14,7 @@ import pytest
 
 import chrome
 from conftest import inbox, register
-from coordinator import agents, bus, cli, effort as effort_mod, herdr, messages, plans, system, web
+from coordinator import agents, bus, busserver, cli, effort as effort_mod, herdr, messages, plans, system, web
 from coordinator.effort import Effort
 
 # The real check, taken before conftest's web_server_up stands in for it in every test.
@@ -244,6 +244,7 @@ def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, mo
 
 
 def test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported(tmp_path, monkeypatch):
+    import signal
     import subprocess
     import sys
 
@@ -251,18 +252,21 @@ def test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported(tmp_pat
     monkeypatch.setattr(web, "public_url", lambda port: f"http://127.0.0.1:{port}/")
     stub = "import http.server,sys; http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
     monkeypatch.setattr(web, "running", RUNNING)
-    port, procs, shells, seen = free_port(), [], set(), []
+    # The restart checks the new server's bus answers; this stub serves only the page.
+    monkeypatch.setattr(busserver, "answers", lambda port=None: None)
+    port, pids, shells, seen = free_port(), [], set(), []
 
     def run_in(pane, command):
         # Each step of the restart, as the Watchers and the Stop hook would see it: never down.
         seen.append((web.restarting() is not None, web.down()))
         shells.discard(pane)
-        procs.append(subprocess.Popen([sys.executable, "-c", stub, str(port), "coord", "web"]))
+        # Started by a shell that exits, as in a pane, so the server is never this test's own child left a zombie.
+        out = subprocess.run(["sh", "-c", f'"{sys.executable}" -c "$0" {port} coord web >/dev/null 2>&1 & echo $!', stub],
+                             capture_output=True, text=True, check=True)
+        pids.append(int(out.stdout))
 
     def bare_shell(pane):
-        if procs and procs[-1].poll() is None and not web.listening(port):
-            procs[-1].wait(10)
-        return pane in shells or all(p.poll() is not None for p in procs)
+        return pane in shells or not any(bus.alive(p) for p in pids)
 
     monkeypatch.setattr(herdr, "create_tab", lambda workspace, cwd, label, env: ("w9:t1", "w9:p1"))
     monkeypatch.setattr(herdr, "bare_shell", bare_shell)
@@ -270,16 +274,20 @@ def test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported(tmp_pat
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
     try:
         web.start(port, local=True)
-        first = procs[0].pid
+        first = pids[0]
         result = web.restart()
         assert result["web"] == "restarted" and result["stopped"] == first and result["pane"] == "w9:p1"
-        assert procs[0].poll() is not None and web.listening(port) and len(procs) == 2 and web.server()["pane"] == "w9:p1"
+        assert not bus.alive(first) and web.listening(port) and len(pids) == 2 and web.server()["pane"] == "w9:p1"
         # Marked on the bus while it ran, and cleared once the new server answers.
         assert seen == [(False, True), (True, False)] and web.restarting() is None and not web.down()
     finally:
-        for proc in procs:
-            proc.kill()
-            proc.wait(10)
+        for pid in pids:
+            if bus.alive(pid):
+                os.kill(pid, signal.SIGKILL)
+        for _ in range(40):
+            if not web.listening(port):
+                break
+            time.sleep(0.25)
     assert web.down()
 
 

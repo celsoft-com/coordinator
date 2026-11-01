@@ -1053,13 +1053,15 @@ def settle(pane: str | None, wait: float = 5) -> None:
 
 def restart(port: int | None = None, local: bool | None = None) -> dict:
     """Stop the web server and start it again in its pane, marked on the bus as a planned restart for the whole time, so
-    no Watcher or Stop hook reports the outage and no other start races it."""
+    no Watcher or Stop hook reports the outage and no other start races it. Restarted only once the new server answers a
+    bus op; else it says why and leaves its mark unended, so the outage shows once this process is gone."""
     record = server()
     port = port or record.get("port", PORT)
     local = record.get("local", False) if local is None else local
     with starting("a web restart"), handoff.hold():
         mark = {"pid": os.getpid(), "started": time.time(), "at": now()}
         bus.write(["server_restart"], mark)
+        answering = True
         try:
             stopped = stop(port)
             for _ in range(int(START_SECONDS / 0.25)):
@@ -1068,12 +1070,29 @@ def restart(port: int | None = None, local: bool | None = None) -> dict:
                 time.sleep(0.25)
             else:
                 raise SystemExit(f"the web server on port {port} did not stop within {START_SECONDS}s")
+            # Until the old process is gone its server.json still routes bus calls to the port this restart holds, where
+            # only the next server answers: this process's own reads and writes below would wait on themselves.
+            if not exited(stopped.get("pid")):
+                raise SystemExit(f"the web server process {stopped.get('pid')} did not exit within {START_SECONDS}s")
             settle(record.get("pane"))
             started = start_held(port, local)
+            if why := busserver.answers():
+                answering = False
+                raise SystemExit(f"the new web server serves its page but its bus does not answer ({why}); "
+                                 f"the restart mark is left unended; stop it and start it again: {RESTART}")
         finally:
-            # Kept, marked ended, so a reader whose reads straddled the restart sees that one ran (down()).
-            bus.write(["server_restart"], {**mark, "ended": now()})
+            if answering:
+                # Kept, marked ended, so a reader whose reads straddled the restart sees that one ran (down()).
+                bus.write(["server_restart"], {**mark, "ended": now()})
     return {**started, "web": "restarted", "stopped": stopped.get("pid")}
+
+
+def exited(pid: int | None) -> bool:
+    for _ in range(int(START_SECONDS / 0.25)):
+        if not pid or not bus.alive(pid):
+            return True
+        time.sleep(0.25)
+    return False
 
 
 def url(port: int, local: bool) -> str:
