@@ -5,6 +5,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 ## Principles
 
 - **Free agents, rigid core.** No built-in roles, hierarchy, or rules about who talks to whom. Agents learn what agent types and message types exist and use them as they see fit. Only the core is fixed: identity, starting and stopping Sessions, message delivery, and the record of what happened.
+- **One MCP tool, ever.** The Port has exactly one MCP tool, `send`; every new capability is a new typed Message Type (body and reply as models), never another MCP tool.
 - **Everything through the bus.** Starting agents, stopping them, and every message between them go through the bus, which records all of it.
 - **The web server is the system.** One process holds the bus, serves the Web Page, talks to Herdr, and runs every background loop. With it down, nothing in the system runs.
 - **Agents are fully defined.** Each agent type is one file stating its model, permissions, settings, skills, MCP servers, and files it loads, so an agent runs in exactly that configuration.
