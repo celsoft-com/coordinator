@@ -5,6 +5,7 @@
 - A landing's files message names each file the landing deleted under `Deleted, so no longer read:` and never under `Re-read now:`.
 - `coord land` (run in a fresh process from main) returns `deleted` and passes it to the `publish` op only when the landing deleted something, so this landing's own publish works against the server still on the old `publish`.
 - The `publish` op takes a new optional `deleted` argument; it is not an MCP tool, so no tool list changes.
+- A detached run (a land) now stays running, so the same call stays refused, until its result is given and its files removed; before, it was freed a moment earlier, which flaked `tests/test_runs.py` and refused the first land of this piece. Loaded by the same web restart.
 - No state shape change on the bus.
 
 ## State migration
