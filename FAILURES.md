@@ -16,6 +16,22 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: a lead could not interrupt a worker building the wrong thing
+
+- **What broke:** a message to a working agent waited in its Inbox until the waker saw it idle or done, so a lead that saw its worker building the wrong thing could not reach it until the worker's turn ended.
+- **Impact:** a worker could spend a whole turn on the wrong work, and its lead could only wait or end its Session.
+- **Root cause:** the waker typed a Wake-Up only into an agent at rest, for every message alike, and `send` had no way to say a message could not wait.
+- **Fix:** `send` takes `urgent` (MCP `urgent`, `coord send --urgent`), allowed only for the agent's lead, its lead's lead, the Overwatcher, or Sean; the waker types an urgent Wake-Up (`BUS w<N>: URGENT from ...`) into an idle, done, or working agent at once, never into a Dialog, and allows it `wake.URGENT_ACK_SECONDS` to be read when typed into a working agent. Commit `f2232fe`.
+- **Lasting change:** roles/maintainer.md (Watch and answer) sends a worker building the wrong thing an urgent message; tests `test_an_urgent_message_wakes_a_working_agent_at_once_but_never_into_a_dialog`, `test_an_urgent_message_skips_the_retry_wait_after_a_missed_wake_up`, and `test_only_a_lead_its_lead_the_overwatcher_or_sean_sends_urgent`.
+
+## 2026-11-01: the Maintainer's queue lived in a scratchpad a fresh Session could not find
+
+- **What broke:** when the Maintainer was replaced at 03:43, its queue of pieces and their texts were in the old Session's scratchpad, and the Overwatcher had to dig them out of Session af6a12b6's files.
+- **Impact:** the new Maintainer started without its work, and the Overwatcher spent turns recovering it; the Web Page never showed what was queued.
+- **Root cause:** the bus had no place for a lead's queued work, so the Maintainer kept it in its own scratchpad, which belongs to one Session. The Overwatcher: "The queue and piece texts belong on the bus, where a fresh Session and the Web Page see them."
+- **Fix:** the Work Queue ([workqueue.py](src/coordinator/workqueue.py)): each item on the bus with its Maintenance Effort, piece, text word for word, priority band (bus, web, other), state, and notes; `coord work add|list|move|hold|start|note` and the matching bus MCP tools; `plan route --to maintainer` queues each piece; `work start` spawns with the item's text as the Task in one call; Landing marks it landed; Maintenance pages show it in order. Commit `f2232fe`.
+- **Lasting change:** roles/maintainer.md step 4 keeps every piece in the Work Queue and never in a scratchpad or memory; `cli.MAINTAINER_TASK` and the Maintainer's start-up and compaction recall (`recall.QUEUE`) read it first; tests in [tests/test_workqueue.py](tests/test_workqueue.py) and the routing assert in `test_route_sends_system_pieces_to_the_maintainer_and_repo_pieces_as_orders`.
+
 ## 2026-11-01: queue work reached a meeting with Sean
 
 - **What broke:** only a Planner's send went onto the Architect Queue. Diagram Debt notices from Landing and messages from the Maintainer and the Overwatcher went straight to the Architect's Inbox and woke whatever Architect was running. A restart or a `tell` also brought an Architect back with Remote Control on, which made it a meeting no one had asked for (DESIGN.md gap 14).
