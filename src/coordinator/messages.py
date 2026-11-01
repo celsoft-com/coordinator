@@ -1,42 +1,58 @@
-"""Every message between agents goes through the bus: this is the client side the commands use.
+"""Message Types: each a name, when to use it, and the schema its body must match."""
 
-Herdr typing is kept only for Wake-Ups (wake.py), Dialogs (approve, choose, keys), and Session control (/exit); a
-message to an agent is put in its Inbox, where the bus checks the sender talks to it, and the waker wakes it.
-"""
-from coordinator import agents, bus, herdr
+from dataclasses import dataclass, field
 
 
-def send(to: str, text: str, sean: bool = False, expect: float | None = None) -> dict:
-    """A message from whoever runs this (its token says who) to an agent it talks to; the web server marks Sean's own.
-    expect (seconds) says the sender waits for a reply, and an overdue one comes back to it as a Failure."""
-    sent = bus.call("send", to=to, text=text, **({"sean": True} if sean else {}), **({"expect": expect} if expect else {}))
-    return {"sent": sent["id"], "to": sent["to"]}
+class Invalid(ValueError):
+    pass
 
 
-def brief(agent: str, text: str) -> dict:
-    """An agent's brief, opening prompt, or Task from whoever started it, put in its Inbox."""
-    told = bus.call("publish", type="brief", agent=agent, text=text)
-    return {"briefed": agent, "sent": told["ids"]}
+@dataclass(frozen=True)
+class MessageType:
+    name: str
+    description: str
+    properties: dict = field(default_factory=dict)
+    required: tuple = ()
+
+    def schema(self) -> dict:
+        return {"type": "object", "properties": self.properties, "required": list(self.required), "additionalProperties": False}
+
+    def catalog(self) -> dict:
+        return {"name": self.name, "description": self.description, "body": self.schema()}
 
 
-def answer(agent: str, pane: str | None, text: str) -> dict:
-    """An answer to an agent: chosen in its question Dialog when one is open, else sent to its Inbox."""
-    try:
-        d = pane and agents.current_dialog(pane)
-    except (agents.AgentError, herdr.HerdrError):
-        d = None
-    if d and d["kind"] == "question":
-        return agents.choose(pane, text)
-    if d:
-        raise agents.AgentError(f"{agent} is blocked on a {d['kind']} Dialog; answer it with approve or choose first")
-    return send(agent, text)
+def _s(description: str) -> dict:
+    return {"type": "string", "description": description}
 
 
-def received(result: dict | str) -> str:
-    if isinstance(result, str):
-        return result
-    if "sent" in result:
-        return "yes"
-    if "queued" in result:
-        return "queued"
-    return "stuck" if result.get("after", {}).get("stuck") else "yes"
+TYPES = {t.name: t for t in (
+    MessageType("message", "Send a message to any Session, by its name. Use it to ask, answer, report, or hand off work.",
+                {"to": _s("the Session's name, or sean"), "text": _s("the message")}, ("to", "text")),
+    MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task. The reply names the new agent; "
+                         "it reports back to you by message.",
+                {"type": _s("an Agent Type's name"), "task": _s("everything the agent needs to do its work"),
+                 "cwd": _s("an absolute folder to start it in; default is your own")}, ("type", "task")),
+    MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", {"to": _s("the agent's name")}, ("to",)),
+    MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", {"text": _s("the status")}, ("text",)),
+)}
+
+PYTYPES = {"string": str, "boolean": bool, "integer": int, "object": dict, "array": list}
+
+
+def validate(type_name: str, body) -> MessageType:
+    kind = TYPES.get(type_name)
+    if not kind:
+        raise Invalid(f"unknown message type {type_name!r}; known: {', '.join(TYPES)}")
+    if not isinstance(body, dict):
+        raise Invalid("body must be an object")
+    extra = set(body) - set(kind.properties)
+    if extra:
+        raise Invalid(f"{type_name}: unknown fields {', '.join(sorted(extra))}")
+    missing = [name for name in kind.required if body.get(name) in (None, "")]
+    if missing:
+        raise Invalid(f"{type_name}: missing {', '.join(missing)}")
+    for name, value in body.items():
+        want = kind.properties[name]["type"]
+        if not isinstance(value, PYTYPES[want]) or (want == "integer" and isinstance(value, bool)):
+            raise Invalid(f"{type_name}: {name} must be a {want}")
+    return kind

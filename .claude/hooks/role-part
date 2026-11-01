@@ -1,6 +1,0 @@
-#!/usr/bin/env zsh
-# SessionStart: print part $1 of this Session's role files (coordinator.roles), for the Sessions the role hook gives a role.
-# Dev Sessions and linked worktrees get none, as in the role hook; the main checkout's environment runs the landed code.
-[[ "${COORD_ROLE:-}" == dev ]] && exit 0
-[[ $(git -C "$CLAUDE_PROJECT_DIR" rev-parse --git-dir) != $(git -C "$CLAUDE_PROJECT_DIR" rev-parse --git-common-dir) ]] && exit 0
-exec "$CLAUDE_PROJECT_DIR/.venv/bin/python" -m coordinator.roles part "$1"

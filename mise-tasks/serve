@@ -1,0 +1,5 @@
+#!/usr/bin/env zsh
+#MISE description="Run the coordinator server on the live bus (run it in its own Herdr pane)"
+set -euo pipefail
+unset PYTHONPATH VIRTUAL_ENV
+exec uv run --quiet --project "$MISE_PROJECT_ROOT" python -m coordinator serve --live "$@"

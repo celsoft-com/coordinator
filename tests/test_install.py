@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from coordinator import checkout, install
-from coordinator.effort import ROOT
+from coordinator import install
+from coordinator.paths import ROOT
 
 ALL = [item["name"] for item in install.manifest(ROOT)]
 LIVE_LAUNCHAGENTS = {"reaper": "com.seanodell.claude-reaper", "throttle": "com.seanodell.coordinator-throttle"}
@@ -93,23 +93,8 @@ def test_a_bad_manifest_is_refused(repo):
         install.run(root=repo.root)
 
 
-def test_land_installs_in_a_fresh_process_from_the_main_checkout(monkeypatch, tmp_path):
-    from coordinator import system
-    seen = {}
-
-    def fake(cmd, cwd, **kw):
-        seen.update(cmd=cmd, cwd=cwd)
-        return subprocess.CompletedProcess(cmd, 0, '[coord] noise\n{"check":false,"installed":["claude-style"]}\n', "")
-
-    monkeypatch.setattr(checkout.subprocess, "run", fake)
-    assert system.run_install(tmp_path) == {"check": False, "installed": ["claude-style"]}
-    assert seen == {"cmd": ["mise", "run", "-q", "coord", "--", "install"], "cwd": tmp_path}
 
 
-def test_a_failed_install_process_is_reported_not_raised(monkeypatch, tmp_path):
-    from coordinator import system
-    monkeypatch.setattr(checkout.subprocess, "run", lambda cmd, cwd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error: unknown method 'copy'"))
-    assert system.run_install(tmp_path) == {"errors": ["coord install exited 1: error: unknown method 'copy'"]}
 
 
 SETTINGS = "~/.claude/settings.json"

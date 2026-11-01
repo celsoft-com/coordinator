@@ -1,0 +1,4 @@
+#!/usr/bin/env zsh
+#MISE description="Print a one-time code for pairing a browser with the Web Page"
+set -euo pipefail
+exec uv run --quiet --project "$MISE_PROJECT_ROOT" python -m coordinator pair "$@"

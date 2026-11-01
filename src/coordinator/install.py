@@ -7,7 +7,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-from coordinator.effort import ROOT, now
+from coordinator.paths import ROOT, now
 
 HOME = Path.home()
 RECORD = ROOT / "tmp" / "install" / "record.json"

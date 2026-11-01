@@ -5,7 +5,7 @@ requires-python = ">=3.13"
 dependencies = []
 
 [project.scripts]
-coord = "coordinator.cli:main"
+coordinator = "coordinator.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

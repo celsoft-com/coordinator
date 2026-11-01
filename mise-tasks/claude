@@ -1,0 +1,6 @@
+#!/usr/bin/env zsh
+#MISE description="Start a Claude Session wired to the bus in this pane: mise run claude [agent type]"
+set -euo pipefail
+unset PYTHONPATH VIRTUAL_ENV
+[[ -n "${MISE_ORIGINAL_CWD:-}" ]] && cd "$MISE_ORIGINAL_CWD"
+exec uv run --quiet --project "$MISE_PROJECT_ROOT" python -m coordinator claude "$@"

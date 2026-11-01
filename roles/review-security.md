@@ -1,1 +1,0 @@
-Your angle is security: injection, authz and authn gaps, secret handling, unsafe deserialization, SSRF, path traversal, dependency risk, and anything that widens what an attacker can reach. Each finding gives file:line, the attack, and the fix.

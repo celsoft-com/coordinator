@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from coordinator.effort import ROOT
+from coordinator.paths import ROOT
 
 SKILLS = sorted(p for p in (ROOT / "harness/skills").iterdir() if p.is_dir())
 INDICATORS = tuple("-?:,[]{}#&*!|>'\"%@`")
