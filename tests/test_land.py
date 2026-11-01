@@ -49,13 +49,22 @@ def live(tmp_path, monkeypatch):
     panes = {"w9:p1"}
     monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: {"pane_id": pane} if pane in panes else None)
     monkeypatch.setattr(agents, "end", lambda name, pane: panes.discard(pane))
-    monkeypatch.setattr(herdr, "call", lambda *args: real(["git", "-C", str(main), "worktree", "remove", "--force", str(wt)], check=True) and {})
+    closed = []
+
+    def call(*args):
+        if args[:2] == ("pane", "process-info"):
+            return {"process_info": {"foreground_processes": [{"name": "zsh"}]}}
+        if args[:2] == ("pane", "close"):
+            return closed.append(args[2]) or {}
+        return real(["git", "-C", str(main), "worktree", "remove", "--force", str(wt)], check=True) and {}
+
+    monkeypatch.setattr(herdr, "call", call)
 
     identity.launch("coord-x", "coordinator", "x", "overwatch")
     identity.launch("demo-p1", "maintenance", "maintenance:demo", "maintainer")
     work = Effort.maintenance("demo")
     work.enlist("demo-p1", pane_id="w9:p1", cwd=str(wt), role="maintenance", mode="worktree:maint/demo-p1", workspace="w9")
-    return {"main": main, "origin": origin, "wt": wt, "work": work, "mise": mise, "panes": panes, "base": git(main, "rev-parse", "HEAD")}
+    return {"main": main, "origin": origin, "wt": wt, "work": work, "mise": mise, "panes": panes, "base": git(main, "rev-parse", "HEAD"), "closed": closed}
 
 
 def land(capsys, since=None):
@@ -107,8 +116,9 @@ def test_land_closes_a_released_worker_from_its_bus_record_alone(live, capsys):
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1")
     setup.end("demo-p1", "released", "released from the Roster")
     result = land(capsys, since=live["base"])
-    assert result["retired"] == {"exited": True, "worktree": "removed", "branch": "deleted"} and not live["wt"].exists()
-    assert bus.call("agent.get", id="demo-p1")["lifecycle"] == "retired"
+    # With no Herdr workspace on record, git removes the worktree and the pane, back at its shell, is closed.
+    assert result["retired"] == {"exited": True, "worktree": "removed", "pane": "closed", "branch": "deleted"} and not live["wt"].exists()
+    assert bus.call("agent.get", id="demo-p1")["lifecycle"] == "retired" and live["closed"] == ["w9:p1"]
     assert any(e.get("piece") == "p1" for e in live["work"].journal(10))
 
 

@@ -1,0 +1,296 @@
+"""Repair tools: every repair the system can make for itself is one call, as a bus MCP tool and a `coord repair` command.
+
+Sean: "The bus should have tools to repair things for you so you don't have to figure things out and do it yourself."
+And: "if you can't do something, an MCP tool is missing or broken."
+
+Each tool takes its caller, the agent the bus found by its token (None for Sean and the system's own processes), and
+checks who may use it: the Overwatcher always, an agent's lead for that agent, and a Coordinator or the Maintainer for
+its own Effort's state. They run outside the bus lock, since they drive Herdr and git, and change the bus only through
+its ops.
+"""
+import subprocess
+from pathlib import Path
+
+from coordinator import agents, bus, effort as efforts, herdr, legacy, restart, setup, system
+from coordinator.bus import Refused
+from coordinator.effort import MAINTENANCE_PREFIX, Effort, agent_name
+from coordinator.lifecycle import LIVE
+
+DIFF_LIMIT = 200_000
+ADOPTED = ("Your Session was restarted with its bus identity and the bus MCP tools (mcp__bus__*). Read your bus inbox, check git "
+           "status and your Task, then carry on from where you were; if you were waiting on something, say what and stop.")
+WORKERS = ("maintenance", "harness")
+
+
+def may(caller: dict | None, agent: dict | None = None, what: str = "do this") -> None:
+    """Sean, the system, and the Overwatcher may do anything here; an agent's lead may act on that agent."""
+    if not caller or caller["role"] == "overwatch":
+        return
+    if agent and caller["id"] == agent.get("lead"):
+        return
+    raise Refused(f"{caller['id']} may not {what}: only the Overwatcher" + (f" or {agent['id']}'s lead, {agent.get('lead')}," if agent else "") + " may")
+
+
+def record(agent_id: str) -> dict:
+    found = bus.call("agent.get", id=agent_id)
+    if not found:
+        raise Refused(f"no agent {agent_id} on the bus")
+    return found
+
+
+def live_agents() -> dict[str, dict]:
+    return {a["pane_id"]: a for a in herdr.snapshot().get("agents", [])}
+
+
+def in_repo(cwd: str | None) -> bool:
+    # A Session in this repo gets the bus MCP server from its .mcp.json, flags or not.
+    return bool(cwd) and Path(cwd).resolve().is_relative_to(bus.MAIN.resolve())
+
+
+def agents_check(caller: dict | None) -> list[dict]:
+    """Agents needing repair: running without a bus identity, without the bus MCP tools or a claimed Session (both
+    fixed by adopt), or with a lead that left its Lifecycle (fixed by settle)."""
+    live = live_agents()
+    known = bus.read(["agents"], {})
+    found = []
+    for agent_id, role, effort, lead, pane, where in restart.expected():
+        if agent_id not in known and pane in live:
+            found.append({"agent": agent_id, "role": role, "effort": effort, "pane": pane, "problems": ["no bus identity"], "fix": f"adopt {agent_id}"})
+    for a in known.values():
+        if a.get("lifecycle") not in LIVE or a.get("kind", "claude") != "claude":
+            continue
+        problems, fix = [], None
+        if not a.get("session"):
+            problems.append("no Session has claimed its ID")
+        if not a.get("mcp") and not in_repo(a.get("cwd")):
+            problems.append("launched without the bus MCP tools")
+        elif a.get("pane") in live and restart.bare(a["pane"]) and not in_repo(a.get("cwd")):
+            problems.append("running without its --mcp-config")
+        if problems:
+            fix = "Sean restarts his own Session; this repo's .mcp.json gives it the bus tools" if a["role"] == "overwatch" else f"adopt {a['id']}"
+        lead = a.get("lead")
+        if lead and (known.get(lead) or {}).get("lifecycle") not in LIVE:
+            problems.append(f"its lead {lead} is {(known.get(lead) or {}).get('lifecycle') or 'unknown to the bus'}")
+            fix = f"{fix}, then settle {a['id']}" if fix else f"settle {a['id']}"
+        if problems:
+            found.append({"agent": a["id"], "role": a["role"], "effort": a.get("effort", ""), "pane": a.get("pane"), "problems": problems, "fix": fix})
+    return found
+
+
+def overwatch_workspace(live: dict) -> str | None:
+    pane = (bus.call("agent.get", id="overwatch") or {}).get("pane")
+    return (live.get(pane) or {}).get("workspace_id")
+
+
+def adopt(caller: dict | None, agent: str) -> dict:
+    """Give a Session that predates the bus its identity and the bus MCP tools: register it if the bus does not know it,
+    then restart it in place resuming its own Session, with its full launch flags."""
+    rec = bus.call("agent.get", id=agent)
+    expected = next((e for e in restart.expected() if e[0] == agent), None)
+    if not rec and not expected:
+        raise Refused(f"{agent} is not on any Roster, nor a Coordinator or Planner the system started")
+    view = rec or {"id": agent, "role": expected[1], "effort": expected[2], "lead": expected[3], "pane": expected[4]}
+    may(caller, view, f"adopt {agent}")
+    if view["role"] == "overwatch":
+        raise Refused("the Overwatcher is Sean's own Session: Sean restarts it with `claude --resume <its Session>`, and this repo's .mcp.json gives it the bus tools")
+    live = live_agents()
+    here = live.get(view.get("pane") or "")
+    session = view.get("session") or ((here or {}).get("agent_session") or {}).get("value")
+    if not session:
+        raise Refused(f"{agent} has no Session to resume, so a restart would lose its work; start it fresh instead")
+    if here and here.get("agent_status") not in ("idle", "done"):
+        raise Refused(f"{agent} is {here.get('agent_status')}; adopt it once Herdr shows it idle, so no turn is cut off")
+    if here and not agents.at_prompt(view["pane"]):
+        raise Refused(f"{agent} is showing a Dialog; answer it first")
+    if not rec:
+        restart.register(agent, expected[1], expected[2], expected[3], expected[4], live, **expected[5])
+    where = restart.bring_back({**record(agent), "session": session}, live, brief=ADOPTED, workspace=overwatch_workspace(live))
+    return {"adopted": agent, "session": session, "pane": where, "agent": {k: record(agent).get(k) for k in ("lifecycle", "mcp", "session")}}
+
+
+def merged(branch: str) -> bool:
+    main = system.git(system.ROOT, "branch", "--show-current")
+    return subprocess.run(["git", "-C", str(system.ROOT), "merge-base", "--is-ancestor", branch, main], capture_output=True).returncode == 0
+
+
+def retire(caller: dict | None, agent: str) -> dict:
+    """Close a worker whose work is done: landed (its branch is on main, or equals it) or released. Its Claude exits, its
+    pane closes, its worktree is removed, and its branch is deleted; this needs nothing from land, so it works while
+    land is broken. Uncommitted work refuses it, and a released branch with commits not on main is kept."""
+    from coordinator import cli
+    rec = record(agent)
+    may(caller, rec, f"retire {agent}")
+    if rec["role"] not in WORKERS and not rec.get("branch"):
+        raise Refused(f"{agent} is a {rec['role']} agent, not a worker in its own worktree; retire closes only workers")
+    if rec.get("lifecycle") == "retired":
+        raise Refused(f"{agent} is already retired")
+    branch = rec.get("branch")
+    if rec.get("lifecycle") == "released":
+        why = "released"
+    elif branch and merged(branch):
+        why = "landed"
+    else:
+        raise Refused(f"{agent}'s branch {branch or '(none)'} has commits not on main; land it, or release it first")
+    cwd = rec.get("worktree") or rec.get("cwd")
+    if cwd and Path(cwd).is_dir() and (dirty := agents.unsaved(cwd)):
+        raise Refused(f"{agent} has uncommitted work in {cwd}: {', '.join(dirty[:10])}; commit or drop it first")
+    effort = Effort.current(rec["effort"])
+    member = cli.worker(effort, agent)
+    done = cli.retire(effort, agent, {**member, "mode": member.get("mode") or (f"worktree:{branch}" if branch else None)})
+    if branch and done.get("branch") != "deleted":
+        done["branch"] = "kept: it has commits not on main"
+    return {"retired": agent, "why": why, **done}
+
+
+def settle(caller: dict | None, agent: str, action: str = "lead", lead: str | None = None) -> dict:
+    """An agent whose lead left its Lifecycle: give it a new lead (the Overwatcher by default), stop it, or retire it."""
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only the Overwatcher or Sean settles an agent whose lead is gone")
+    rec = record(agent)
+    old = rec.get("lead")
+    state = (bus.call("agent.get", id=old) or {}).get("lifecycle") if old else None
+    if old and state in LIVE:
+        raise Refused(f"{agent}'s lead {old} is {state}; nothing to settle")
+    effort = Effort.current(rec.get("effort") or None)
+    if action == "lead":
+        new = lead or "overwatch"
+        if (bus.call("agent.get", id=new) or {}).get("lifecycle") not in LIVE:
+            raise Refused(f"{new} is not running, so it cannot lead {agent}")
+        bus.call("agent.update", id=agent, lead=new)
+        effort.log("settled", agent=agent, lead=new, was=old)
+        return {"settled": agent, "lead": new, "was": old}
+    if action == "stop":
+        if rec.get("pane") and herdr.agent_by_pane(rec["pane"]):
+            agents.end(rec["pane"], rec["pane"])
+        setup.end(agent, "stopping", f"its lead {old} is {state or 'gone'}")
+        setup.end(agent, "stopped", f"its lead {old} is {state or 'gone'}")
+        effort.log("settled", agent=agent, stopped=True, was=old)
+        return {"settled": agent, "stopped": True, "was": old}
+    if action == "retire":
+        return retire(caller, agent)
+    raise Refused("action is lead, stop, or retire")
+
+
+def effort_of(token: str) -> tuple[Effort, Path]:
+    # An Effort found by its token without creating it, and the folder its old files were moved to by the bus import.
+    if token in ("", "overwatch"):
+        return Effort("overwatch", efforts.OVERWATCH, ["overwatch"]), bus.DIR / "legacy" / "overwatch"
+    if token in ("harness:", "architect:"):
+        page = token[:-1]
+        return Effort(page, getattr(efforts, page.upper()), [page]), bus.DIR / "legacy" / page
+    if token.startswith(MAINTENANCE_PREFIX):
+        slug = token[len(MAINTENANCE_PREFIX):]
+        return Effort(slug, efforts.MAINTENANCE / slug, ["maintenance", slug]), bus.DIR / "legacy" / "maintenance" / slug
+    return Effort(token, efforts.EFFORTS / token), bus.DIR / "legacy" / "efforts" / token
+
+
+def roster_role(rec: dict) -> str:
+    return {"repo": "dev"}.get(rec["role"], rec["role"])
+
+
+def effort_check(caller: dict | None, effort: str, restore: bool = False) -> dict:
+    """Check an Effort's state against the bus and Herdr, and with restore put back what can be put back: state lost
+    from the bus but kept in tmp/bus/legacy, Roster entries of agents that left, Roster entries missing for agents in
+    their Lifecycle, and panes the Roster or settings have wrong."""
+    if caller and caller["role"] not in ("overwatch", "coordinator", "maintainer"):
+        raise Refused("only the Overwatcher, a Coordinator, or the Maintainer checks Effort state")
+    if caller and caller["role"] == "coordinator" and caller["effort"] != effort:
+        raise Refused("a Coordinator checks only its own Effort")
+    if caller and caller["role"] == "maintainer" and not effort.startswith(MAINTENANCE_PREFIX):
+        raise Refused("the Maintainer checks only Maintenance Efforts")
+    work, kept = effort_of(effort)
+    problems, fixed = [], []
+    if not work.exists:
+        if not (kept / "effort.json").exists():
+            raise Refused(f"no Effort {effort or 'overwatch'} on the bus, and no old files for it in {kept}")
+        problems.append(f"its state is missing from the bus; its old files are in {kept}")
+        if restore:
+            bus.write(work.key, legacy.effort_state(kept, []))
+            fixed.append(f"state imported from {kept}")
+    known = bus.read(["agents"], {})
+    roster = work.roster
+    for name, member in roster.items():
+        rec = known.get(name)
+        if not rec:
+            problems.append(f"{name} is on the Roster but unknown to the bus (adopt {name})")
+        elif rec.get("lifecycle") in ("retired", "released"):
+            problems.append(f"{name} is {rec['lifecycle']} but still on the Roster")
+            if restore:
+                work.discharge(name)
+                fixed.append(f"{name} discharged from the Roster")
+        elif rec.get("pane") and member.get("pane_id") != rec["pane"]:
+            problems.append(f"{name}'s Roster pane is {member.get('pane_id')}, the bus has {rec['pane']}")
+            if restore:
+                work.update_member(name, pane_id=rec["pane"])
+                fixed.append(f"{name}'s Roster pane set to {rec['pane']}")
+    for rec in known.values():
+        if rec.get("effort", "") != work.token or rec.get("lifecycle") not in LIVE or rec["role"] in ("coordinator", "planner", "overwatch") or rec["id"] in roster:
+            continue
+        problems.append(f"{rec['id']} is {rec['lifecycle']} for this Effort but missing from its Roster")
+        if restore:
+            work.enlist(rec["id"], pane_id=rec.get("pane"), repo=rec.get("repo") or rec.get("cwd"), cwd=rec.get("cwd"), role=roster_role(rec),
+                        kind=rec.get("kind", "claude"), mode=f"worktree:{rec['branch']}" if rec.get("branch") else "main",
+                        **({"session": rec["session"]} if rec.get("session") else {}), **({"workspace": rec["workspace"]} if rec.get("workspace") else {}))
+            fixed.append(f"{rec['id']} put back on the Roster")
+    if work.key[0] == "efforts":
+        coordinator = known.get(agent_name("coord", work.slug)) or {}
+        pane = work.settings.get("coordinator_pane")
+        if coordinator.get("pane") and coordinator.get("lifecycle") in LIVE and pane != coordinator["pane"]:
+            problems.append(f"its settings say the Coordinator is in {pane}, the bus has {coordinator['pane']}")
+            if restore:
+                work.update_settings(coordinator_pane=coordinator["pane"])
+                fixed.append(f"coordinator_pane set to {coordinator['pane']}")
+        for name in ("orders.md", "policy.md"):
+            if not (work.dir / name).exists():
+                problems.append(f"{work.dir / name} is missing; it is Sean's to rewrite, not restored")
+    if work.dir.is_dir() and (stale := sorted(n for n in [*legacy.JSON, *legacy.LINES] if (work.dir / n).exists())):
+        problems.append(f"old state files still in {work.dir}: {', '.join(stale)}; the bus is the authority and they are not read")
+    if fixed:
+        work.log("state-restored", fixed=fixed)
+    return {"effort": effort or "overwatch", "ok": not problems, "problems": problems, **({"fixed": fixed} if restore else {})}
+
+
+def worker_diff(caller: dict | None, agent: str) -> dict:
+    """A worker's commits and diff against main, for whoever lands it (the Overwatcher's Guard keeps it out of git)."""
+    rec = record(agent)
+    may(caller, rec, f"read {agent}'s diff")
+    cwd = rec.get("worktree") or rec.get("cwd")
+    if not cwd or not Path(cwd).is_dir():
+        raise Refused(f"{agent} has no checkout on disk ({cwd})")
+    main = system.git(system.ROOT, "branch", "--show-current")
+    diff = system.git(cwd, "diff", f"{main}...HEAD")
+    return {"agent": agent, "branch": system.git(cwd, "branch", "--show-current"), "base": main,
+            "commits": system.git(cwd, "log", "--oneline", f"{main}..HEAD").splitlines(),
+            "stat": system.git(cwd, "diff", "--stat", f"{main}...HEAD"), "uncommitted": agents.unsaved(cwd),
+            "diff": diff[:DIFF_LIMIT], **({"truncated": len(diff)} if len(diff) > DIFF_LIMIT else {})}
+
+
+NAME = {"type": "object", "properties": {"agent": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}
+# MCP tools that run here, outside the bus lock: name -> (description, input schema, function taking the caller first).
+TOOLS = {
+    "agents_check": ("Agents needing repair: running without a bus identity, without the bus MCP tools, with no claimed Session (fix: adopt), "
+                     "or with a lead that left its Lifecycle (fix: settle). Each entry names its fix.",
+                     {"type": "object", "properties": {}, "additionalProperties": False}, agents_check),
+    "adopt": ("Give a Session that predates the bus its bus identity and MCP tools: registers it if needed, then restarts it in its pane resuming its "
+              "own Session with its full flags. It must be idle at its prompt. The Overwatcher or the agent's lead.", NAME, adopt),
+    "retire": ("Close a worker that is landed (branch on main or equal to it) or released: Claude exits, pane closes, worktree removed, branch "
+               "deleted. Works while land is broken; refuses uncommitted work. The Overwatcher or the worker's lead.", NAME, retire),
+    "settle": ("Settle an agent whose lead left its Lifecycle: action lead (to lead, default the Overwatcher), stop, or retire. The Overwatcher only.",
+               {"type": "object", "properties": {"agent": {"type": "string"}, "action": {"type": "string", "enum": ["lead", "stop", "retire"]},
+                                                 "lead": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}, settle),
+    "effort_check": ("Check an Effort's state (by token: slug, maintenance:<slug>, harness:, architect:, or overwatch) against the bus and Herdr; with "
+                     "restore true, put back what can be put back. The Overwatcher, its Coordinator, or the Maintainer for Maintenance Efforts.",
+                     {"type": "object", "properties": {"effort": {"type": "string"}, "restore": {"type": "boolean"}}, "required": ["effort"],
+                      "additionalProperties": False}, effort_check),
+    "worker_diff": ("A worker's commit list, diff stat, uncommitted files, and diff against main, to review before landing. The Overwatcher or "
+                    "the worker's lead.", NAME, worker_diff),
+}
+
+
+def run(name: str, caller: dict | None, **arguments):
+    return TOOLS[name][2](caller, **arguments)
+
+
+def caller() -> dict | None:
+    """Who this process runs as, by its token; None for Sean and the system's own processes."""
+    return bus.call("identify")

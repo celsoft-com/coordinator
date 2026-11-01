@@ -1,0 +1,181 @@
+import json
+import threading
+import urllib.request
+
+import pytest
+
+from conftest import inbox, register
+from coordinator import agents, bus, busserver, herdr, identity, repair, restart, setup
+from coordinator.effort import Effort
+from test_core import dirs  # noqa: F401
+from test_land import git, live  # noqa: F401
+
+OVERWATCH = {"id": "overwatch", "role": "overwatch", "effort": ""}
+MAINTAINER = {"id": "maintainer", "role": "maintainer", "effort": ""}
+
+
+@pytest.fixture
+def snap(monkeypatch):
+    view = {"agents": []}
+    monkeypatch.setattr(herdr, "snapshot", lambda: view)
+    monkeypatch.setattr(restart, "bare", lambda pane: False)
+    return view
+
+
+def test_agents_check_names_each_agent_needing_repair_and_its_fix(dirs, snap):  # noqa: F811
+    conv = Effort.create("conv", "default")
+    conv.enlist("conv-api", pane_id="w2:p1", cwd="/elsewhere/api", role="dev")
+    conv.enlist("conv-web", pane_id="w2:p2", cwd="/elsewhere/web", role="dev")
+    snap["agents"] = [{"pane_id": "w2:p1", "agent_status": "idle", "agent_session": {"value": "s9"}}]
+    identity.launch("coord-conv", "coordinator", "conv", "overwatch", pane="w1:p1", cwd="/elsewhere")
+    identity.launch("conv-web", "repo", "conv", "coord-conv", mcp=False, pane="w2:p2", cwd="/elsewhere/web")
+    identity.claim("conv-web", "s-web")
+    bus.call("agent.state", id="coord-conv", to="exited")
+    found = {f["agent"]: f for f in repair.agents_check(None)}
+    assert found["conv-api"]["problems"] == ["no bus identity"] and found["conv-api"]["fix"] == "adopt conv-api"
+    assert found["conv-web"]["problems"] == ["launched without the bus MCP tools", "its lead coord-conv is exited"]
+    assert found["conv-web"]["fix"] == "adopt conv-web, then settle conv-web"
+
+
+def test_adopt_registers_a_session_the_bus_never_knew_and_restarts_it_with_its_flags(dirs, snap, monkeypatch):  # noqa: F811
+    conv = Effort.create("conv", "default")
+    conv.enlist("conv-api", pane_id="w2:p1", cwd="/elsewhere/api", role="dev")
+    register(("coord-conv", "coordinator", "conv", "overwatch", "w1:p1"))
+    snap["agents"] = [{"pane_id": "w2:p1", "agent_status": "working", "agent_session": {"value": "s9"}}]
+    with pytest.raises(bus.Refused, match="may not adopt conv-api"):
+        repair.adopt({"id": "conv-web", "role": "repo", "effort": "conv"}, "conv-api")
+    with pytest.raises(bus.Refused, match="conv-api is working; adopt it once Herdr shows it idle"):
+        repair.adopt({"id": "coord-conv", "role": "coordinator", "effort": "conv"}, "conv-api")
+    snap["agents"][0]["agent_status"] = "idle"
+    monkeypatch.setattr(agents, "at_prompt", lambda pane: True)
+    started = []
+    monkeypatch.setattr(restart, "bring_back", lambda agent, live, brief, workspace: started.append((agent, brief)) or agent["pane"])
+    result = repair.adopt(OVERWATCH, "conv-api")
+    agent, brief = started[0]
+    assert result["adopted"] == "conv-api" and result["session"] == "s9" and agent["session"] == "s9" and "bus MCP tools" in brief
+    assert bus.call("agent.get", id="conv-api")["lead"] == "coord-conv"
+    with pytest.raises(bus.Refused, match="Sean's own Session"):
+        register(("overwatch", "overwatch", "", None, "w0:p1"))
+        repair.adopt(None, "overwatch")
+
+
+def test_retire_closes_a_landed_worker_without_land_and_refuses_unlanded_work(live, capsys):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", worktree=str(live["wt"]), branch="maint/demo-p1")
+    with pytest.raises(bus.Refused, match="has commits not on main; land it, or release it first"):
+        repair.retire(MAINTAINER, "demo-p1")
+    with pytest.raises(bus.Refused, match="may not retire demo-p1"):
+        repair.retire({"id": "coord-x", "role": "coordinator", "effort": "x"}, "demo-p1")
+    git(live["main"], "merge", "--ff-only", "-q", "maint/demo-p1")
+    (live["wt"] / "scratch.txt").write_text("x")
+    with pytest.raises(bus.Refused, match="uncommitted work .*scratch.txt"):
+        repair.retire(MAINTAINER, "demo-p1")
+    (live["wt"] / "scratch.txt").unlink()
+    result = repair.retire(MAINTAINER, "demo-p1")
+    assert result == {"retired": "demo-p1", "why": "landed", "exited": True, "worktree": "removed", "branch": "deleted"}
+    assert bus.call("agent.get", id="demo-p1")["lifecycle"] == "retired" and "demo-p1" not in live["work"].roster
+    assert git(live["main"], "branch", "--list", "maint/demo-p1") == ""
+
+
+def test_retire_keeps_the_branch_of_a_released_worker_whose_work_is_not_on_main(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", branch="maint/demo-p1")
+    setup.end("demo-p1", "released", "released from the Roster")
+    result = repair.retire(None, "demo-p1")
+    assert result["why"] == "released" and result["branch"] == "kept: it has commits not on main"
+    assert git(live["main"], "branch", "--list", "maint/demo-p1").strip() == "maint/demo-p1"
+
+
+def test_worker_diff_shows_the_overwatcher_what_would_land(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), branch="maint/demo-p1")
+    seen = repair.worker_diff(OVERWATCH, "demo-p1")
+    assert seen["branch"] == "maint/demo-p1" and seen["base"] == "main" and seen["commits"][0].endswith("docs: a rule")
+    assert "CLAUDE.md" in seen["stat"] and "+new rule" in seen["diff"] and seen["uncommitted"] == []
+
+
+def test_settle_gives_an_agent_whose_lead_stopped_a_new_lead_or_stops_it(dirs, monkeypatch):  # noqa: F811
+    Effort.create("conv", "default")
+    register(("overwatch", "overwatch", "", None), ("coord-conv", "coordinator", "conv", "overwatch"), ("conv-api", "repo", "conv", "coord-conv", "w2:p1"))
+    with pytest.raises(bus.Refused, match="lead coord-conv is running; nothing to settle"):
+        repair.settle(None, "conv-api")
+    with pytest.raises(bus.Refused, match="only the Overwatcher or Sean settles"):
+        repair.settle(MAINTAINER, "conv-api")
+    bus.call("agent.state", id="coord-conv", to="stopping")
+    bus.call("agent.state", id="coord-conv", to="stopped")
+    assert repair.settle(OVERWATCH, "conv-api") == {"settled": "conv-api", "lead": "overwatch", "was": "coord-conv"}
+    assert bus.call("agent.get", id="conv-api")["lead"] == "overwatch"
+    register(("conv-web", "repo", "conv", "coord-conv", "w2:p2"))
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda pane: None)
+    assert repair.settle(OVERWATCH, "conv-web", action="stop")["stopped"]
+    assert bus.call("agent.get", id="conv-web")["lifecycle"] == "stopped"
+
+
+def test_effort_check_finds_and_restores_what_the_bus_and_roster_disagree_on(dirs):  # noqa: F811
+    conv = Effort.create("conv", "default")
+    register(("coord-conv", "coordinator", "conv", "overwatch", "w1:p7"), ("conv-api", "repo", "conv", "coord-conv", "w2:p1"),
+             ("conv-old", "repo", "conv", "coord-conv", "w2:p3"))
+    bus.call("agent.state", id="conv-old", to="released")
+    conv.enlist("conv-old", pane_id="w2:p3", role="dev")
+    conv.update_settings(coordinator_pane="w1:p1")
+    checked = repair.effort_check(None, "conv")
+    assert not checked["ok"] and checked["problems"] == [
+        "conv-old is released but still on the Roster", "conv-api is running for this Effort but missing from its Roster",
+        "its settings say the Coordinator is in w1:p1, the bus has w1:p7"]
+    with pytest.raises(bus.Refused, match="a Coordinator checks only its own Effort"):
+        repair.effort_check({"id": "coord-x", "role": "coordinator", "effort": "x"}, "conv")
+    restored = repair.effort_check({"id": "coord-conv", "role": "coordinator", "effort": "conv"}, "conv", restore=True)
+    assert len(restored["fixed"]) == 3 and repair.effort_check(None, "conv")["ok"]
+    assert conv.roster["conv-api"]["pane_id"] == "w2:p1" and conv.roster["conv-api"]["role"] == "dev" and "conv-old" not in conv.roster
+
+
+def test_effort_check_imports_state_the_bus_lost_from_its_legacy_files(dirs):  # noqa: F811
+    kept = bus.DIR / "legacy" / "maintenance" / "gone"
+    kept.mkdir(parents=True)
+    (kept / "effort.json").write_text(json.dumps({"slug": "gone", "kind": "maintenance"}))
+    (kept / "journal.jsonl").write_text(json.dumps({"at": "2026-10-31T00:00:00+00:00", "event": "created"}) + "\n")
+    checked = repair.effort_check(None, "maintenance:gone", restore=True)
+    assert checked["fixed"] == [f"state imported from {kept}"]
+    assert bus.read(["maintenance", "gone", "settings", "kind"]) == "maintenance"
+    with pytest.raises(bus.Refused, match="no Effort maintenance:none on the bus"):
+        repair.effort_check(None, "maintenance:none")
+
+
+def test_an_order_is_verified_as_the_overwatchers_and_only_it_or_sean_may_give_one():
+    tokens = register(("overwatch", "overwatch", "", None), ("maintainer", "maintainer", "", "overwatch"), ("bus-p1", "maintenance", "maintenance:bus", "maintainer"))
+    sent = bus.get().call("order", auth=(tokens["overwatch"], None), to="bus-p1", text="stop and rebase")
+    assert sent["type"] == "order" and sent["verified"] and sent["from"] == "overwatch"
+    assert inbox("bus-p1")[-1] == "ORDER from the Overwatcher, verified by the bus: stop and rebase"
+    with pytest.raises(bus.Refused, match="only the Overwatcher or Sean gives an order"):
+        bus.get().call("order", auth=(tokens["maintainer"], None), to="bus-p1", text="x")
+    with pytest.raises(bus.Refused, match="carries the Overwatcher's token or comes from Sean's Web Page"):
+        bus.get().call("order", auth=(None, None), to="bus-p1", text="x")
+    assert bus.get().call("order", auth=(None, None), to="bus-p1", text="x", sean=True)["from"] == "sean"
+
+
+def test_paused_shows_the_system_and_every_paused_or_stopped_effort(dirs):  # noqa: F811
+    Effort.create("conv", "default")
+    Effort.create("api", "default").update_settings(stopped="2026-11-01T00:00:00+00:00")
+    assert bus.call("pause.show") == {"system": None, "efforts": {"api": {"stopped": "2026-11-01T00:00:00+00:00"}}}
+    bus.call("pause", effort="conv")
+    bus.call("pause")
+    shown = bus.call("pause.show")
+    assert shown["system"]["by"] == "sean" and set(shown["efforts"]) == {"api", "conv"} and shown["efforts"]["conv"]["paused"]
+
+
+def test_the_repair_tools_are_bus_mcp_tools_run_as_the_caller(dirs, snap):  # noqa: F811
+    tokens = register(("overwatch", "overwatch", "", None), ("maintainer", "maintainer", "", "overwatch"))
+    server = busserver.make(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        def mcp(method, params=None, token=tokens["overwatch"]):
+            body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+            request = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/mcp", data=body, method="POST",
+                                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+            with urllib.request.urlopen(request, timeout=10) as reply:
+                return json.loads(reply.read())["result"]
+        names = {t["name"] for t in mcp("tools/list")["tools"]}
+        assert {"agents_check", "adopt", "retire", "settle", "effort_check", "worker_diff", "order", "pause.show"} <= names
+        assert json.loads(mcp("tools/call", {"name": "agents_check", "arguments": {}})["content"][0]["text"]) == []
+        refused = mcp("tools/call", {"name": "settle", "arguments": {"agent": "overwatch"}}, token=tokens["maintainer"])
+        assert refused["isError"] and "only the Overwatcher or Sean settles" in refused["content"][0]["text"]
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -3,7 +3,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from coordinator import bus
+from coordinator import bus, repair
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -25,6 +25,10 @@ TOOLS = {
             {"type": "object", "properties": {"wake": {"type": "string"}}, "additionalProperties": False}),
     "inbox": ("Your unread messages from the bus, oldest first; reading them marks them read and acknowledges the wake-up. Pass all to see read ones too.",
               {"type": "object", "properties": {"all": {"type": "boolean"}}, "additionalProperties": False}),
+    "order": ("Overwatcher only: give an agent an instruction it can trust as yours (or as Sean's words you pass on). The bus marks it type order, "
+              "verified, from you; it reaches any agent.",
+              {"type": "object", "properties": {"to": {"type": "string"}, "text": {"type": "string"}}, "required": ["to", "text"], "additionalProperties": False}),
+    "pause.show": ("Whether the whole system is paused, and every Effort Sean has paused or stopped.", NO_ARGS),
 }
 
 
@@ -89,7 +93,8 @@ class BusHandler(BaseHTTPRequestHandler):
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s) in TOOLS.items()]}
+            listed = [*TOOLS.items(), *((n, (d, s)) for n, (d, s, _) in repair.TOOLS.items())]
+            result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s) in listed]}
         elif method == "tools/call":
             params = message.get("params") or {}
             result = self.call_tool(params.get("name", ""), params.get("arguments") or {}, token)
@@ -98,14 +103,20 @@ class BusHandler(BaseHTTPRequestHandler):
         self.reply(200, {"jsonrpc": "2.0", "id": mid, "result": result})
 
     def call_tool(self, name: str, arguments: dict, token: str) -> dict:
-        if name not in TOOLS:
+        if name not in TOOLS and name not in repair.TOOLS:
             return {"content": [{"type": "text", "text": f"no tool {name}"}], "isError": True}
         try:
-            value = bus.get().call(name, (token, None), **arguments)
+            if name in repair.TOOLS:
+                # A repair drives Herdr and git, so it runs outside the bus lock, as the agent the token names.
+                value = repair.run(name, bus.get().call("identify", (token, None)), **arguments)
+            else:
+                value = bus.get().call(name, (token, None), **arguments)
         except SystemExit as e:
             return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         except TypeError as e:
             return {"content": [{"type": "text", "text": f"bad arguments: {e}"}], "isError": True}
+        except Exception as e:
+            return {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
         return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}], "isError": False}
 
     def known(self, token: str | None) -> bool:
@@ -119,6 +130,9 @@ class BusHandler(BaseHTTPRequestHandler):
         return (header[7:] if header.startswith("Bearer ") else None, self.headers.get("X-Coord-Session"))
 
     def handle_op(self, data: dict) -> None:
+        # Only the Web Page, which holds the bus in this same process, sends as Sean; no request from outside may.
+        if "sean" in (data.get("args") or {}):
+            return self.reply(409, {"error": "only the Web Page sends as Sean"})
         try:
             result = bus.get().call(data.get("op", ""), self.auth(), **(data.get("args") or {}))
         except SystemExit as e:

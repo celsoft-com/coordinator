@@ -729,9 +729,13 @@ def retire(effort: Effort, name: str, member: dict | None = None) -> dict:
         if member.get("workspace"):
             herdr.call("worktree", "remove", "--workspace", member["workspace"], "--force")
             done["worktree"] = "removed"
-        elif member.get("cwd") and subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", member["cwd"]], capture_output=True).returncode == 0:
-            # No Herdr workspace on record, so git removes the worktree, and refuses if it holds uncommitted work.
-            done["worktree"] = "removed"
+        else:
+            if member.get("cwd") and subprocess.run(["git", "-C", str(ROOT), "worktree", "remove", member["cwd"]], capture_output=True).returncode == 0:
+                # No Herdr workspace on record, so git removes the worktree, and refuses if it holds uncommitted work.
+                done["worktree"] = "removed"
+            if member.get("pane_id") and herdr.bare_shell(member["pane_id"]):
+                herdr.call("pane", "close", member["pane_id"])
+                done["pane"] = "closed"
     except (agents.AgentError, herdr.HerdrError) as e:
         done["error"] = str(e)
     branch = (member.get("mode") or "").removeprefix("worktree:")
@@ -1011,6 +1015,23 @@ def cmd_model(args):
     out({role: launch.model_for(role) for role in roles})
 
 
+def cmd_repair(args):
+    # The same repair tools the bus serves over MCP, for whoever runs this (its token says who; none is Sean).
+    from coordinator import repair
+    fields = {k: v for k, v in vars(args).items() if k in ("agent", "action", "lead", "effort_token", "restore") and v is not None}
+    if "effort_token" in fields:
+        fields["effort"] = fields.pop("effort_token")
+    out(repair.run(args.tool, repair.caller(), **fields))
+
+
+def cmd_order(args):
+    out(bus.call("order", to=args.agent, text=" ".join(args.text)))
+
+
+def cmd_paused(args):
+    out(bus.call("pause.show"))
+
+
 def cmd_where(args):
     # Who runs where, by the bus: every agent it launched, with its role, Effort, lead, pane, checkout, and Session.
     out(bus.call("where"))
@@ -1266,6 +1287,24 @@ def main():
     s = add("model", cmd_model, "the model each role launches with; `model <role> <model>` changes it (Sean's choice) and switches its running agents")
     s.add_argument("role", nargs="?")
     s.add_argument("model", nargs="?")
+    s = add("repair", cmd_repair, "repair tools, the same as the bus MCP tools: agents_check, adopt, retire, settle, effort_check, worker_diff")
+    rsub = s.add_subparsers(dest="tool", required=True)
+    rsub.add_parser("agents_check", help="agents needing repair (no bus identity or tools, no claimed Session, a lead that left), each with its fix")
+    for tool, text in (("adopt", "restart a Session that predates the bus in its pane, resuming it, with its bus identity and MCP tools"),
+                       ("retire", "close a landed or released worker: Claude exits, pane closes, worktree removed, branch deleted; needs no land"),
+                       ("worker_diff", "a worker's commits, diff stat, uncommitted files, and diff against main")):
+        rsub.add_parser(tool, help=text).add_argument("agent")
+    r = rsub.add_parser("settle", help="an agent whose lead left its Lifecycle: give it a new lead (default the Overwatcher), stop it, or retire it")
+    r.add_argument("agent")
+    r.add_argument("--action", choices=("lead", "stop", "retire"))
+    r.add_argument("--lead")
+    r = rsub.add_parser("effort_check", help="check an Effort's state (slug, maintenance:<slug>, harness:, architect:, or overwatch); --restore puts back what it can")
+    r.add_argument("effort_token", metavar="effort")
+    r.add_argument("--restore", action="store_true", default=None)
+    s = add("order", cmd_order, "Overwatcher: an instruction the agent can trust as yours or Sean's; the bus marks it verified, from you")
+    s.add_argument("agent")
+    s.add_argument("text", nargs="+")
+    add("paused", cmd_paused, "whether the whole system is paused, and every Effort Sean has paused or stopped")
     add("where", cmd_where, "who runs where, from the bus: every agent with its role, Effort, lead, pane, checkout, and Session")
     add("whoami", cmd_whoami, "this agent's own record on the bus, found by the token it was launched with")
     s = add("bus-import-check", cmd_bus_import_check, "dry run, reading only: what the bus's one-time import would take from the main checkout's tmp/ and move aside")

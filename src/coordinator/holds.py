@@ -60,3 +60,17 @@ def _paused(state, caller, effort=None):
     if effort is None:
         return state.get("system", {}).get("paused")
     return effort_settings(state, effort).get("paused")
+
+
+@op("pause.show", writes=False)
+def _show(state, caller):
+    """Whether the whole system is paused, and every Effort Sean has paused or stopped, by its token."""
+    found = {}
+    tokens = [(slug, e) for slug, e in state.get("efforts", {}).items()]
+    tokens += [(f"maintenance:{slug}", e) for slug, e in state.get("maintenance", {}).items()]
+    tokens += [(f"{page}:", state[page]) for page in ("harness", "architect") if page in state]
+    for token, effort in tokens:
+        settings = effort.get("settings", {})
+        if settings.get("paused") or settings.get("stopped"):
+            found[token] = {k: settings[k] for k in ("paused", "stopped") if settings.get(k)}
+    return {"system": state.get("system", {}).get("paused"), "efforts": found}

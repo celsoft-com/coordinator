@@ -39,28 +39,35 @@ def shutdown() -> dict:
     return {"stopped": stopped, **({"errors": errors} if errors else {}), "web": web.stop()}
 
 
+def expected():
+    """Every agent the system started that should be on the bus: Coordinators, Planners, and Roster agents, each as
+    (agent ID, role, Effort token, lead, pane, where)."""
+    for slug in Effort.all():
+        yield agent_name("coord", slug), "coordinator", slug, "overwatch", Effort(slug).settings.get("coordinator_pane"), {}
+    for slug in plans.all_slugs():
+        yield plans.name(slug), "planner", f"plan:{slug}", "overwatch", plans.session(slug).get("pane_id"), {}
+    for effort in Effort.every():
+        for name, m in effort.roster.items():
+            yield (name, launch.role_of(m), effort.token, identity.lead_of(effort, m.get("lead")), m.get("pane_id"),
+                   {"cwd": m.get("cwd"), "kind": m.get("kind", "claude")})
+
+
+def register(agent_id: str, role: str, effort: str, lead: str | None, pane: str | None, live: dict, **where) -> None:
+    # A Session running without the bus knowing it is registered under its ID, with the Session it already has.
+    identity.launch(agent_id, role, effort, lead, mcp=False, pane=pane, **where)
+    identity.claim(agent_id, (live[pane].get("agent_session") or {}).get("value"))
+
+
 def adopt() -> list[str]:
     """Register every Roster agent, Coordinator, and Planner running in Herdr that the bus does not know yet."""
     live = {a["pane_id"]: a for a in herdr.agents()}
     known = all_agents()
     adopted = []
-
-    def take(agent_id: str, role: str, effort: str, lead: str | None, pane: str | None, **where) -> None:
-        agent = live.get(pane or "")
-        if agent_id in known or not agent:
-            return
-        identity.launch(agent_id, role, effort, lead, mcp=False, pane=pane, **where)
-        identity.claim(agent_id, (agent.get("agent_session") or {}).get("value"))
-        adopted.append(agent_id)
-
-    for slug in Effort.all():
-        effort = Effort(slug)
-        take(agent_name("coord", slug), "coordinator", slug, "overwatch", effort.settings.get("coordinator_pane"))
-    for slug in plans.all_slugs():
-        take(plans.name(slug), "planner", f"plan:{slug}", "overwatch", plans.session(slug).get("pane_id"))
-    for effort in Effort.every():
-        for name, m in effort.roster.items():
-            take(name, launch.role_of(m), effort.token, identity.lead_of(effort, m.get("lead")), m.get("pane_id"), cwd=m.get("cwd"), kind=m.get("kind", "claude"))
+    for agent_id, role, effort, lead, pane, where in expected():
+        if agent_id not in known and pane in live:
+            register(agent_id, role, effort, lead, pane, live, **where)
+            adopted.append(agent_id)
+            known[agent_id] = {}
     return adopted
 
 
@@ -80,8 +87,9 @@ def due(agent: dict, live: dict) -> bool:
     return agent.get("lifecycle") in BACK and (agent.get("pane") not in live or (agent.get("mcp") and bare(agent["pane"])))
 
 
-def bring_back(agent: dict, live: dict) -> str:
-    """Start one agent again, resuming its Session with its full flags; returns where it runs."""
+def bring_back(agent: dict, live: dict, brief: str = RESUMED, workspace: str | None = None) -> str:
+    """Start one agent again, resuming its Session with its full flags; returns where it runs. A Coordinator or Planner
+    needing a new tab gets it in workspace (the Overwatcher's, by default from this Session's own env)."""
     from coordinator import cli
     agent_id, session, pane = agent["id"], agent.get("session"), agent.get("pane")
     if pane in live:
@@ -91,12 +99,12 @@ def bring_back(agent: dict, live: dict) -> str:
         if effort.settings.get("stopped"):
             return "stopped by Sean"
         effort.update_settings(session_id=session or effort.settings.get("session_id"))
-        cli.cmd_launch(_ns(slug=effort.slug, effort=None, brief=RESUMED))
+        cli.cmd_launch(_ns(slug=effort.slug, effort=None, brief=brief, workspace=workspace))
         return (bus.call("agent.get", id=agent_id) or {}).get("pane")
     if agent["role"] == "planner":
         slug = agent["effort"].removeprefix("plan:")
-        where = cli.start_planner(slug, resume=session)
-        messages.brief(agent_id, RESUMED)
+        where = cli.start_planner(slug, resume=session, workspace=workspace)
+        messages.brief(agent_id, brief)
         return where
     effort = Effort.current(agent["effort"])
     member = effort.roster.get(agent_id)
@@ -107,7 +115,7 @@ def bring_back(agent: dict, live: dict) -> str:
         effort.update_member(agent_id, pane_id=pane)
     cli.start_in_pane(effort, agent_id, pane, "claude", launch.role_of(member), resume=session, lead=member.get("lead"), cwd=member.get("cwd"))
     cli.record_session(effort, agent_id)
-    messages.brief(agent_id, RESUMED)
+    messages.brief(agent_id, brief)
     return pane
 
 
