@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: naming a Maintenance Effort that did not exist made one
+
+- **What broke:** at 11:33 the Maintainer's `mcp__bus__decide` with effort `no-such-effort-check` posted q1 and made a new Maintenance page in the sidebar instead of refusing.
+- **Impact:** a stray page on Sean's Web Page with a Decision on it, abandoned by hand to close q1; any typo in an Effort token from any agent or tool did the same.
+- **Root cause:** `Effort.maintenance(slug)` both found and made a Maintenance Effort, and `Effort.current`, which every Effort-scoped command and MCP tool runs through, called it for any `maintenance:` token; nothing checked a token named a real page.
+- **Fix:** [pages.py](src/coordinator/pages.py) is the one rule for tokens: `Effort.current`, `actions.check` (op `page.known`), and `work.add` refuse a token naming no page, listing the real ones; `Effort.maintenance` only finds, `Effort.open_maintenance` (called only by `plan route --to maintainer`) makes one. The stray page is removed by the new repair tool `page_remove` after Landing (rollouts/bus-repair-unknown-effort.md). Plan bus-repair, piece unknown-effort.
+- **Lasting change:** the `page_remove` repair tool for any page made by mistake, and tests in tests/test_pages.py; lesson: a lookup never creates, and creating is a named op of its own.
+
 ## 2026-11-01: a land refused by a run race in its own tests
 
 - **What broke:** land r32 was refused at 11:16 by `tests/test_runs.py` line 294: a run's `r.code` file still existed after its result was given.
