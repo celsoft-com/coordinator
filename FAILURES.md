@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: tests run during a Landing wrote into live state
+
+- **What broke:** a live land's run showed the step "waiting on the main lock", which came from the branch's own tests: `mise run test` inside the Landing inherited the committer's `COORD_RUN_STEPS`, so every fake land in the suite appended its steps to the live run's step file.
+- **Impact:** the live run's progress lines were false while its tests ran; the same inheritance had earlier made land's tests import the main checkout's code, not the branch's.
+- **Root cause:** every process a Landing started inherited the committer's environment, and `system.own_code_env` stripped a hand-kept list (`PYTHONPATH`, `VIRTUAL_ENV`) for the test run only, so any other variable the committer set, and every git and mise call, passed through.
+- **Fix:** landing-record removed `COORD_RUN_STEPS`; `checkout.run(path, argv)` is now the one way a Landing, a ready_check, or a committer change starts a process in a checkout, its environment built from a clean base plus what the caller names. Plan bus-repair, piece checkout-run (rollouts/bus-repair-checkout-run.md).
+- **Lasting change:** tests/test_checkout.py sets `COORD_*` variables, `PYTHONPATH`, `VIRTUAL_ENV`, and PATH entries naming the main checkout in the parent and proves none reaches a worktree's run or a Landing's test run, and fails any Landing, ready_check, or committer module that calls `subprocess` directly.
+
 ## 2026-10-31: a first spawn lost its pane, and the Watcher called it reaped
 
 - **What broke:** at 20:10Z (`harness/p3-install`, w2J:p1) and about 21:39Z (`~/.local/share/chezmoi`, w3:p1F) a spawned agent's Launch Check passed, then within about 20 seconds the Watcher printed `status=reaped`, the pane vanished from Herdr (`agent_not_found`), and `tell` timed out resuming it; a second spawn into the same place worked (Follow-Ups coordinator-4 and coordinator-5).
