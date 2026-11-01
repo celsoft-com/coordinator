@@ -36,13 +36,13 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test`: 489 passed, on the private test bus.
+- `mise run test`: 501 passed, after rebasing onto main, on the private test bus.
 - **tests/test_diagram.py:** the bus is exactly one `FILE_RULES` entry and holds every module that registers a bus op or server op; a bus landing tells a running Architect naming the commits, with no Watcher line, while the Overwatcher still gets its Watcher line; a landing with no bus file owes nothing; a stopped or never-registered Architect still gets the message in its Inbox and the debt stays; the Architect clears one landing by id with a note, others are refused, a cleared id is refused; `architect save` clears all open debt; the Architect page shows "Diagram behind" naming the landing, off the chip, gone once cleared; the brief states both rules.
 - **tests/test_architect_agent.py:** unchanged and passing (`src/coordinator/cli.py` still does not reach the Architect).
 
 ## Rollback
 
-1. **Code and docs (Maintainer, through a worker's revert branch that the Overwatcher lands).** `git revert --no-edit d515e46 db72aff` (or the rebased shas of `maint/bus-diagram-p1`, newest first), then `mise run test`.
+1. **Code and docs (Maintainer, through a worker's revert branch that the Overwatcher lands).** `git revert --no-edit 25bd597 db05ac9` (the landed shas of `maint/bus-diagram-p1` if a rebase at Landing changed them, newest first), then `mise run test`.
 2. **Server (Maintainer).** `mise -C $MAIN run coord -- web stop`, then `mise -C $MAIN run coord -- web start`.
 3. **Architect (Overwatcher).** `mise run coord -- architect stop`, then `mise run coord -- architect start`, so its tool list drops the two tools.
 4. **State (nobody).** Old code ignores `diagram_debt` and `diagram_debt_ids`; they may stay.
