@@ -295,3 +295,18 @@ def test_land_refuses_a_branch_that_moves_while_its_tests_run(live, capsys, monk
     with pytest.raises(system.LandError, match="moved from .* while its tests ran"):
         land(live, capsys)
     assert git(live["main"], "log", "-1", "--format=%s") == "base"
+
+
+def test_lands_tests_run_without_the_committers_pythonpath_so_they_import_the_branchs_code(live, capsys, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(live["main"] / "src"))
+    monkeypatch.setenv("VIRTUAL_ENV", str(live["main"] / ".venv"))
+    inner, envs = subprocess.run, []
+
+    def run(cmd, *a, **k):
+        if cmd[:3] == ["mise", "run", "test"]:
+            envs.append(k.get("env"))
+        return inner(cmd, *a, **k)
+
+    monkeypatch.setattr(system.subprocess, "run", run)
+    land(live, capsys)
+    assert envs and all(e is not None and "PYTHONPATH" not in e and "VIRTUAL_ENV" not in e for e in envs)

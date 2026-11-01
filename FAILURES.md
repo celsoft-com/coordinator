@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: land's tests imported the main checkout's code, not the branch's
+
+- **What broke:** since k20 moved Landing into the committer's child process, that child ran with `PYTHONPATH=<main>/src` (`committer.in_child`), and `system.landing`'s `mise run test` in the worker's worktree inherited it, so pytest imported `coordinator` from the main checkout; bus-repair-usage-limit's run r21 failed with `ImportError: cannot import name usage`.
+- **Impact:** no land was affected: k20 itself ran the old land, and r20 and r21 were refused. Any land after it would have tested main's code against the branch's tests, passing or failing for the wrong reason.
+- **Root cause:** an environment variable set to make the committer's own child import main's code leaked into a subprocess meant to run the branch's code, and nothing checked which code the tests imported.
+- **Fix:** `mise-tasks/test` unsets `PYTHONPATH` and `VIRTUAL_ENV` before `uv run`, and `system.landing` runs the tests with `system.own_code_env()`, which drops both. Carried as the first commit on branch `maint/bus-repair-usage-limit`, since only a fix on the branch is tested by the land that has the bug.
+- **Lasting change:** `tests/test_own_code.py` fails when `coordinator.__file__` is not under the tested checkout's `src`; `tests/test_land.py` checks land's test run has neither variable. Lesson: an environment set for one process must be dropped explicitly before it starts code from another checkout.
+
 ## 2026-11-01: three workers reported ready to land from worktrees land refused
 
 - **What broke:** bus-repair-land and bus-repair-land-named each reported ready to land with uncommitted changes in their worktree, and bus-repair-reset reported ready mid-rebase on a detached head with its docs uncommitted; each land was refused with only "worktree has uncommitted changes; have the Maintainer commit first".

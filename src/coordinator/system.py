@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -9,6 +10,15 @@ from coordinator.effort import ROOT, Effort, agent_name
 
 class LandError(RuntimeError):
     pass
+
+
+# The committer's child runs with PYTHONPATH on the main checkout's src (committer.in_child), so a branch's tests run without
+# it, and without a virtualenv from elsewhere, to import the branch's own code.
+NOT_INHERITED = ("PYTHONPATH", "VIRTUAL_ENV")
+
+
+def own_code_env() -> dict:
+    return {k: v for k, v in os.environ.items() if k not in NOT_INHERITED}
 
 
 def git(cwd: str | Path, *args: str) -> str:
@@ -116,7 +126,7 @@ def landing(root: Path, worktree: str, since: str | None = None, head: str | Non
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
         tested = git(worktree, "rev-parse", "HEAD")
         runs.step(f"running the tests in {worktree}")
-        tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
+        tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True, env=own_code_env())
         if tests.returncode != 0:
             raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
         # Only the commit the tests ran on lands: one the worker added meanwhile was neither tested nor approved.
