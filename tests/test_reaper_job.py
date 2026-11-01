@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from coordinator import agents, bus, ending, jobs, mirror, reaper
+from coordinator import agents, bus, ending, herdr, jobs, mirror, reaper
 
 HOUR_AGO = "2026-11-01T03:00:00+00:00"
 NOW = 1793505600.0  # 2026-11-01T04:00:00+00:00
@@ -24,6 +24,11 @@ def quiet_since(agent_id, at):
     bus.write(["agents", agent_id, "lifecycle_at"], at)
 
 
+def sample(*agent_ids, at="2026-11-01T03:59:30+00:00", busy=()):
+    """The Throttle's newest sample: one process tree per agent, two processes for each one in busy."""
+    return {"at": at, "agents": [{"pane": f"p-{a}", "procs": 2 if a in busy else 1} for a in agent_ids]}
+
+
 def view(*panes, ok=True):
     return {"ok": ok, "agents": list(panes)}
 
@@ -37,9 +42,34 @@ def test_only_a_reapable_agent_idle_at_its_prompt_an_hour_is_due():
     ]}
     herdr_view = view(pane("idle"), pane("done", "done"), pane("working", "working"), pane("recent"), pane("coord"), pane("maint"),
                       pane("arch"), pane("harn"), pane("ow"), pane("released"), pane("dialog"), pane("other-session", session="s-sean"))
-    assert [a["id"] for a in reaper.due(agents_, herdr_view, NOW)] == ["idle", "done"]
-    assert reaper.due(agents_, view(pane("idle"), ok=False), NOW) == []
-    assert reaper.due(agents_, herdr_view, NOW)[0] == {"id": "idle", "pane": "p-idle", "minutes": 60}
+    latest = sample(*agents_)
+    assert [a["id"] for a in reaper.due(agents_, herdr_view, NOW, latest)] == ["idle", "done"]
+    assert reaper.due(agents_, view(pane("idle"), ok=False), NOW, latest) == []
+    assert reaper.due(agents_, herdr_view, NOW, latest)[0] == {"id": "idle", "pane": "p-idle", "minutes": 60}
+
+
+def test_an_idle_agent_still_running_child_processes_is_kept():
+    agents_ = {a["id"]: a for a in [record("tests"), record("idle"), record("unsampled")]}
+    herdr_view = view(pane("tests"), pane("idle"), pane("unsampled"))
+    assert [a["id"] for a in reaper.due(agents_, herdr_view, NOW, sample("tests", "idle", busy=["tests"]))] == ["idle"]
+    # With no fresh sample of its process tree, no agent is known to be free of children.
+    assert reaper.due(agents_, herdr_view, NOW, sample("tests", "idle", at="2026-11-01T03:50:00+00:00")) == []
+    assert reaper.due(agents_, herdr_view, NOW, None) == []
+
+
+@pytest.mark.parametrize("footer", ["2 background tasks", "1 shell", "1 monitor", "3 bash"])
+def test_an_idle_agent_with_background_work_in_its_footer_is_kept(monkeypatch, footer):
+    from conftest import register
+    register(("api", "repo", "conv", None, "p-api"))
+    quiet_since("api", HOUR_AGO)
+    bus.write(["throttle", "latest"], sample("api"))
+    monkeypatch.setattr(mirror, "view", lambda max_age=None: view(pane("api")))
+    monkeypatch.setattr(mirror, "refresh", lambda: view(pane("api")))
+    monkeypatch.setattr(time, "time", lambda: NOW)
+    monkeypatch.setattr(herdr, "visible", lambda p: f"> done\n──────────\n  ⏵⏵ auto mode · {footer} · ctrl+t to hide")
+    monkeypatch.setattr(ending, "exit_session", lambda *a: pytest.fail("an agent with background work must not be reaped"))
+    result = reaper.step()
+    assert result["reaped"] == [] and result["kept"]["api"].startswith("background work") and bus.call("agent.get", id="api")["lifecycle"] == "running"
 
 
 def test_a_pass_reaps_through_the_one_end_op_and_records_why(monkeypatch):
@@ -48,6 +78,8 @@ def test_a_pass_reaps_through_the_one_end_op_and_records_why(monkeypatch):
     for agent_id in ("api", "coord-conv"):
         quiet_since(agent_id, HOUR_AGO)
     live = {"p-api": pane("api"), "p-coord-conv": pane("coord-conv")}
+    bus.write(["throttle", "latest"], sample("api", "coord-conv"))
+    monkeypatch.setattr(herdr, "visible", lambda p: "> done\n──────────\n  ⏵⏵ auto mode on")
     monkeypatch.setattr(mirror, "view", lambda max_age=None: view(*live.values()))
     monkeypatch.setattr(mirror, "refresh", lambda: view(*live.values()))
     monkeypatch.setattr(time, "time", lambda: NOW)
@@ -64,6 +96,7 @@ def test_an_agent_busy_again_by_the_fresh_check_is_left_alone(monkeypatch):
     from conftest import register
     register(("api", "repo", "conv", None, "p-api"))
     quiet_since("api", HOUR_AGO)
+    bus.write(["throttle", "latest"], sample("api"))
     monkeypatch.setattr(mirror, "view", lambda max_age=None: view(pane("api")))
     monkeypatch.setattr(mirror, "refresh", lambda: view(pane("api", "working")))
     monkeypatch.setattr(time, "time", lambda: NOW)
