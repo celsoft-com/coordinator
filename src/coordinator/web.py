@@ -874,10 +874,15 @@ def server_pane() -> str:
             return pane
     except herdr.HerdrError:
         pass
+    # Beside the Overwatcher whoever starts it (the Maintainer runs bring-ups), else in the caller's own workspace.
     overwatcher = (bus.call("agent.get", id="overwatch") or {}).get("pane")
-    workspace = os.environ.get("HERDR_WORKSPACE_ID") or (herdr.workspace_of(overwatcher) if overwatcher else None)
+    try:
+        workspace = herdr.workspace_of(overwatcher) if overwatcher else None
+    except herdr.HerdrError:
+        workspace = None
+    workspace = workspace or os.environ.get("HERDR_WORKSPACE_ID")
     if not workspace:
-        raise SystemExit("no Herdr workspace to open the web server in: run this from the Overwatcher's pane")
+        raise SystemExit("no Herdr workspace to open the web server in: the Overwatcher's pane is unknown, so run this from a Herdr pane")
     return herdr.create_tab(workspace, str(ROOT), "web", {})[1]
 
 

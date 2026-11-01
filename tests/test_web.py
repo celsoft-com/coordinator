@@ -220,9 +220,9 @@ def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, mo
         assert web.start(port, local=True)["pane"] == "w9:p1" and len(tabs) == 1
         web.stop(port)
         stopped()
-        # With that pane gone, it opens a new tab in the Overwatcher's workspace, found from its pane on the bus.
+        # With that pane gone, it opens a new tab in the Overwatcher's workspace, found from its pane on the bus,
+        # even when someone else (the Maintainer, in its own workspace) starts it.
         shells.clear()
-        monkeypatch.delenv("HERDR_WORKSPACE_ID")
         register(("overwatch", "overwatch", "overwatch", None, "w4:p1"))
         monkeypatch.setattr(herdr, "workspace_of", lambda pane: pane.split(":")[0])
         assert web.start(port, local=True)["pane"] == "w4:p2" and tabs[-1] == ("w4", "web") and web.server()["pane"] == "w4:p2"
