@@ -60,7 +60,7 @@ flowchart TB
   ow & arch & coord & plan & maint & workers -- MCP tools only --> mcp
   mcp --> bus
   mcp -- action tools: landed coord CLI run as the caller, outside the bus lock --> bus
-  mcp -- long call: land at once, others after 40 s, answer a run id r<N>; result later as a run message and Journal entry --> bus
+  mcp -- long call: land at once, others after 40 s, answer a run id r<N>; still-running notes with its step every few minutes, overdue Failure past 20 min, never killed; result later as a run message and Journal entry --> bus
   mcp -- tools/list_changed on an open stream when the tool list changes --> herdr
   page --> bus
   bus -- save every change --> disk
@@ -105,7 +105,7 @@ flowchart LR
 
 | For | Through | Capabilities |
 |---|---|---|
-| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`; a changed tool list arrives by `tools/list_changed` without a restart |
+| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`, `run_list` (its own long runs; every run for the Overwatcher); a changed tool list arrives by `tools/list_changed` without a restart |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
 | Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_close`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire` (a worker running a Work Queue item needs why, which closes the item), `settle`, `effort_check`, `worker_diff`; `instruct` and `architect_meet` (Overwatcher only) |
@@ -197,6 +197,9 @@ Built 2026-11-01, after `land` calls were cut off by Claude Code's 60-second MCP
 - **The result is bus state.** A run is recorded on the bus (`runs`), and its end reaches the caller as a `run` message in its Inbox and, for an Effort's tool, a Journal entry, so no result rides on a held connection.
 - **One run per key.** A second `land` of the same worker while one runs is refused naming the run, never started twice.
 - **A restart loses nothing silently.** A run still marked running when the server starts again is marked lost and its caller told.
+- **A run is never silent (built 2026-11-01, piece run-progress).** A run still going after 2 minutes, and every 5 after, tells its caller it is still running and the step its command last reported on the bus; past 20 minutes it is marked overdue and raised to its caller as a Failure naming that step.
+- **Overdue is never killed.** A Landing stopped midway could leave main half landed, so an overdue run keeps going, its result still comes, and the same call stays refused until it ends.
+- **Runs are readable.** `run_list` lists runs (id, tool, key, caller, state, last step, age), an agent's own or every one for the Overwatcher; a planned web restart checks for live runs first, since a restart marks a running run lost.
 
 ## Status Reports and Decisions
 
