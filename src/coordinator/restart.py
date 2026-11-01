@@ -76,7 +76,8 @@ def due(agent: dict, live: dict) -> bool:
     if agent.get("restore"):
         return True
     # A reboot ends every Session without a shutdown: one the bus still has in its Lifecycle is back only if its pane runs it fully.
-    return agent.get("lifecycle") in BACK and (agent.get("pane") not in live or bare(agent["pane"]))
+    # Only an agent the bus launched with its flags can lose them; one it adopted never had them and is left running.
+    return agent.get("lifecycle") in BACK and (agent.get("pane") not in live or (agent.get("mcp") and bare(agent["pane"])))
 
 
 def bring_back(agent: dict, live: dict) -> str:

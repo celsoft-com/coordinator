@@ -90,3 +90,12 @@ def test_an_agent_whose_pane_is_gone_comes_back_in_a_new_one(system):
     restart.restore()
     assert ("new pane", "/r/api") in system["started"] and ("conv-api", "w9:p1", "s-conv-api") in system["started"]
     assert Effort("conv").roster["conv-api"]["pane_id"] == "w9:p1"
+
+
+def test_agents_adopted_from_before_the_bus_are_never_restarted_for_lacking_its_flags(system):
+    Effort("conv").enlist("conv-web", pane_id="w3:p1", cwd="/r/web", repo="/r/web", role="dev")
+    system["live"]["w3:p1"] = {"pane_id": "w3:p1", "agent_session": {"value": "s-web"}}
+    system["argv"]["w3:p1"] = ["claude", "--model", "opus"]
+    system["panes"].add("w3:p1")
+    assert restart.adopt() == ["conv-web"]
+    assert "conv-web" not in restart.restore()["back"] and "w3:p1" not in system["ended"]
