@@ -64,7 +64,9 @@ flowchart TB
   page --> bus
   bus -- save every change --> disk
   throttle -- History fsync --> disk
-  waker -- Wake-Up line, Dialog read --> herdr
+  waker -- Wake-Up line at the prompt; urgent from a lead also into a working agent; Dialog read --> herdr
+  ow & maint & coord -- work_add, work_move, work_hold: the lead's Work Queue, piece text word for word --> bus
+  maint -- work_start: bus checks the item, then spawns its worker with the item text as its Task --> bus
   waker -- mirror of pane states --> bus
   reaper -- exit idle Session, Lifecycle reaped --> herdr
   quiet -- end Architect meeting quiet 10 min, Lifecycle stopped --> herdr
@@ -101,8 +103,9 @@ flowchart LR
 
 | For | Through | Capabilities |
 |---|---|---|
-| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`; a changed tool list arrives by `tools/list_changed` without a restart |
+| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`, and `urgent` for a lead, its lead's lead, or the Overwatcher), `inbox`, `ack`, `failures`, `failure.close`, `pause.show`; a changed tool list arrives by `tools/list_changed` without a restart |
 | Every agent, by role | MCP action tools | every `coord` action as its own tool (`report_set`, `tell_overwatch`, ...), one row each in `actions.ACTIONS` naming roles and scope, run as the caller; `restart_overwatcher` for the Overwatcher |
+| Leads | MCP Work Queue tools | `work_add`, `work_list`, `work_move`, `work_hold`, `work_start`, `work_note`; each lead changes only its own items, the Overwatcher any; `plan route` adds pieces and Landing marks them landed |
 | Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` and `architect_meet` (Overwatcher only) |
 | Architect | MCP tools | `diagram_debt`, `diagram_clear`, `architect_end`, `architect_call_meeting` |
 | Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts, Start meeting (`architect.meeting`), Roles view editing `roles/<role>.md` *(gap 12)* |
@@ -129,7 +132,7 @@ Settled with Sean on 2026-11-01.
 - **The silence timeout is in code.** A server job ends an Architect meeting left waiting on Sean past a set quiet time (default 10 minutes), shorter than the Reaper's hour.
 - **Fresh every time.** Every Architect start is a new Session briefed from the Design Document; no Architect Session is ever resumed, not after the Reaper, a stop, a crash, or a restart. Restarts and Rotation never resume one, and `coord architect start <task>` only queues its Task on the Architect Queue, refusing a start with no Task.
 - **Three ways to Sean, all one path.** Only Sean's Start meeting button, the Overwatcher's `architect_meet` when Sean asks for the Architect (the button's own code), and the Architect's `architect_call_meeting` open an Architect to Sean; every other start is a queue run without Remote Control.
-- **Diagram debt (Plan bus-diagram).** A landed bus change (bus state, ops, routing, MCP tools, or server jobs) messages the Architect, naming its commits, and is recorded on the bus as debt shown on the Architect page until `architect save` or a confirmed no-change clears it. Which files count as the bus is one entry in `routing.FILE_RULES`, the same table Landing already routes by, never a second list. Not-built marks at Plan approval are optional; the update after Landing is required.
+- **Diagram debt (Plan bus-diagram).** A landed bus change (bus state, ops, routing, MCP tools, or server jobs) is recorded on the bus as debt naming its commits, Architect Queue work never messaged to a meeting, shown on the Architect page until `architect save` or a confirmed no-change clears it. Which files count as the bus is one entry in `routing.FILE_RULES`, the same table Landing already routes by, never a second list. Not-built marks at Plan approval are optional; the update after Landing is required.
 - **One queue of Architect work.** Plan reviews and diagram debt are both Architect work waiting on the bus; when no meeting holds the Slot, the same mechanism starts one fresh Architect for whatever waits. Debt never waits for Sean to hold a meeting.
 - **Meetings (Plan architect-meetings, accepted 2026-11-01).** Sean starts one with a button on the Architect page; if a review holds the Slot, the button offers to interrupt it and the review goes back in the queue. An interrupted review saves or discards its DESIGN.md edits before it ends, and a meeting starts only on a clean DESIGN.md, since an unsaved edit blocks every Landing.
 - **A review can become a meeting.** Mid-review, the Architect asks for a meeting through a bus MCP tool naming the architecture issue; the system types `/remote-control architect` into its pane (Session control, the existing path) and posts the issue as a Decision with a push to Sean. Same Session and Slot, so still one Architect. If Sean does not join within the quiet time, the review finishes or ends and the Decision stays open.
@@ -162,6 +165,16 @@ Settled with Sean on 2026-11-01 (Architect page, q1). Built the same day: gaps 1
 - **One way to end a Session.** The Reaper, the Throttle's Hard Limit, `coord stop`, and `retire` end a Session through one operation (exit, wait, fall back, record the Lifecycle move), not three copies.
 - **The web server runs in its own Herdr pane.** It is recorded on the bus like an agent's pane, so the Overwatcher always knows where to start it again; it is no longer a detached process.
 - **Server down is detected in code.** The Overwatcher's Watcher prints `server=down` once per outage and its Stop hook names the exact command to run; the Overwatcher does not judge whether the server is up.
+
+## Work Queue and urgent messages (Plan bus-repair, piece queue)
+
+Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which lived in a scratchpad no new Session could find.
+
+- **A lead's work is bus state.** Each lead's pending pieces live on the bus, word for word as routed, owned by `workqueue.py` alone, so a fresh Session, the Web Page, and Landing all read the same list.
+- **Order is a rule, not judgment.** Items sit in priority bands (bus, then Web Page, then other), Sean's standing order; a lead moves an item only within its band or by changing its priority.
+- **One path from item to worker.** `work_start` checks the item on the bus, then spawns its worker with the item's text as its Task in one call, so the Task is never retyped and never arrives late.
+- **The queue closes itself.** `plan route` adds each system piece and Landing marks the landed worker's item landed; no one updates it by hand.
+- **Urgent reaches a working agent.** Only an agent's lead, its lead's lead, the Overwatcher, or Sean may mark a send urgent; the waker types that Wake-Up into a working agent too, never into a Dialog, and allows longer before it counts as missed.
 
 ## Status Reports and Decisions
 
