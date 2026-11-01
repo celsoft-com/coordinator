@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: the Overwatcher's Watcher crashed at start during a web restart
+
+- **What broke:** at 07:38, during a planned `coord web restart`, the Overwatcher's `coord overwatch` exited at start with `bus.Unanswered` (read, ConnectionResetError) from `watch.run_overwatch`.
+- **Impact:** the Overwatcher had no Watcher until it noticed and started one again, so Coordinator exits, `server=down`, and stuck lines went unreported meanwhile.
+- **Root cause:** the 05:02 fix made each Watcher's loop ride out an unreachable bus, but `watch.run` (`resume`) and `run_overwatch` (`Effort.overwatch`, `seen`, `resume`) read the bus before their loop, outside that ride-out, and no test made those reads fail.
+- **Fix:** `watch.ride_out` retries a Watcher's start-up reads on the same errors the loop rides out, printing `error=` and backing off; `web.follow` reads no bus before its loop. Commit `12efe7a`.
+- **Lasting change:** `test_watcher_reads_before_their_loop_ride_out_a_restart` (tests/test_hook.py) fails both Watchers' start-up reads with `Busy` and `Unanswered` and checks each keeps going; CLAUDE.md (Watchers) says the reads before the loop ride out a restart too.
+
 ## 2026-11-01: an MCP tool call during a planned web restart was refused
 
 - **What broke:** at 07:19 the Overwatcher's `mcp__bus__send`, made during a planned `coord web restart`, failed with ECONNREFUSED instead of riding the restart out.

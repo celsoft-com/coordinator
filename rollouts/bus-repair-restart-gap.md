@@ -27,7 +27,7 @@ None: no bus state, file, or setting changes. `tmp/bus/handoff.sock` exists only
 `MAIN` is `/Users/seanodell/Development/repos/seanodell/coordinator`. Each step names the one agent that runs it.
 
 1. **Land (Overwatcher).** `mcp__bus__land` for worker `bus-repair-restart-gap` on Maintenance Effort `bus-repair`; it answers with a run id and the result comes as a `run` message.
-2. **Check main (Maintainer).** `git -C $MAIN log --oneline -3` shows the three commits of this branch at the top.
+2. **Check main (Maintainer).** `git -C $MAIN log --oneline -3` shows this branch's commits at the top (it also carries piece follow, [bus-repair-follow.md](bus-repair-follow.md), whose bring-up runs first).
 3. **First restart (Maintainer).** `mise -C $MAIN run coord -- web restart`. The server still running is the old code, which gives no socket, so this one restart still has the old gap; it brings up the new code, listening with a queue of 128.
 4. **Check the restart closes the gap (Maintainer).** Unchecked: I may not touch the live bus, so this has run only against test servers. In one shell, ping the bus every 0.1 seconds and print any failure:
 
