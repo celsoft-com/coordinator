@@ -5,9 +5,12 @@ which it commits with `save`, so its edits never leave the live checkout dirty f
 Session started by `start`, never a resumed one, and the bus's architect Slot holds one at a time.
 """
 import subprocess
+import threading
+import time
 from pathlib import Path
 
-from coordinator import bus, herdr
+from coordinator import bus, ending, herdr
+from coordinator.agents import AgentError
 from coordinator.effort import ARCHITECT_AGENT, ROOT, Effort
 
 BRIEF = "roles/architect.md"
@@ -15,6 +18,8 @@ BRIEF = "roles/architect.md"
 DESIGN = "DESIGN.md"
 
 
+# How long the Architect's turn may run on after it asks to end before its Session is ended anyway.
+TURN_SECONDS = 120
 RESTARTED = "The whole system was restarted; any meeting or review before it ended. Wait for Sean or your next Task."
 
 
@@ -77,3 +82,55 @@ def save(message: str, root: Path = ROOT) -> dict:
     cleared = bus.call("diagram.clear", note=f"architect save {sha}: {message}")["cleared"]
     return {"saved": DESIGN, "commit": sha, "debt_cleared": cleared}
 
+
+
+def end(caller: dict | None, why: str, root: Path = ROOT) -> dict:
+    """The Architect ends its own Session once its work is saved; Sean, the system, and the Overwatcher may end it too.
+
+    Refused (bus.Refused) while the Design Document has unsaved edits, or when no Architect is running. The Session ends
+    in the background through ending.end, once the caller's turn is over (or after TURN_SECONDS), so the tool call that
+    asked for it can return first; why is kept on its Lifecycle and the Architect page's Journal.
+    """
+    if caller and caller["role"] not in ("overwatch", "architect"):
+        raise bus.Refused(f"{caller['id']} may not end the Architect: only the Architect itself, the Overwatcher, or Sean may")
+    if git(root, "status", "--porcelain", "--", DESIGN):
+        raise bus.Refused(f"{DESIGN} has unsaved edits; save them with `mise run coord -- architect save \"<what changed>\"`, then end")
+    rec = bus.call("agent.get", id=ARCHITECT_AGENT) or {}
+    if rec.get("lifecycle") not in ("starting", "running") or not rec.get("pane"):
+        raise bus.Refused(f"the Architect is not running (it is {rec.get('lifecycle') or 'unknown to the bus'})")
+    reason = f"ended itself: {why}" if caller and caller["role"] == "architect" else f"ended by {caller['id'] if caller else 'Sean'}: {why}"
+    background(finish, rec["pane"], reason)
+    return {"ending": ARCHITECT_AGENT, "pane": rec["pane"], "why": reason, "next": "end your turn now; the Session exits once it is over"}
+
+
+def background(fn, *args) -> None:
+    threading.Thread(target=fn, args=args, daemon=True).start()
+
+
+def finish(pane: str, why: str) -> None:
+    deadline = time.monotonic() + TURN_SECONDS
+    while time.monotonic() < deadline and working(pane):
+        time.sleep(1)
+    page = Effort.architect()
+    try:
+        how = ending.end(pane, ARCHITECT_AGENT, "stopped", why)
+    except AgentError as e:
+        page.log("end-failed", agent=ARCHITECT_AGENT, why=why, error=str(e))
+        return
+    page.log("ended", agent=ARCHITECT_AGENT, why=why, how=how)
+
+
+def working(pane: str) -> bool:
+    try:
+        return (herdr.agent_by_pane(pane) or {}).get("agent_status") == "working"
+    except herdr.HerdrError:
+        return False
+
+
+# MCP tools that run in the web server outside the bus lock, like repair.TOOLS: name -> (description, schema, function).
+TOOLS = {
+    "architect_end": ("Architect: end your own Session once your work is saved (DESIGN.md committed with architect save, or nothing to save) and "
+                      "Sean said ok, bye, or done. Refused while DESIGN.md has unsaved edits. Give why in a few words; it is kept on your "
+                      "Lifecycle. End your turn right after; the Session exits once it is over.",
+                      {"type": "object", "properties": {"why": {"type": "string"}}, "required": ["why"], "additionalProperties": False}, end),
+}

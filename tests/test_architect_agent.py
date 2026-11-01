@@ -14,10 +14,12 @@ from test_plans import load_guard
 from test_workers import mac  # noqa: F401
 
 GIT = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+# The real one, kept before the mac fixture stands in for subprocess.run.
+RUN = subprocess.run
 
 
 def git(cwd, *args):
-    return subprocess.run([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return RUN([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def test_the_architect_is_a_role_sean_opens_by_remote_control():
@@ -195,6 +197,54 @@ def test_landed_briefs_skills_and_docs_reach_the_architect():
 def test_the_brief_has_no_dashes_and_names_the_design_document():
     brief = (ROOT / "roles" / "architect.md").read_text()
     assert "—" not in brief and "–" not in brief
-    for rule in ("DESIGN.md", "architect save", "never write code", "Push back", "WEB>ARCHITECT:", "mcp__bus__inbox"):
+    for rule in ("DESIGN.md", "architect save", "never write code", "Push back", "WEB>ARCHITECT:", "mcp__bus__inbox", "mcp__bus__architect_end"):
         assert rule in brief, rule
 
+
+
+def test_the_architect_ends_itself_once_saved_after_its_turn_and_the_lifecycle_says_why(mac, tmp_path, monkeypatch, capsys):  # noqa: F811
+    tabs = iter(range(5, 99))
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: (f"w1:t{(n := next(tabs))}", f"w1:p{n}"))
+    monkeypatch.setattr(herdr, "bare_shell", lambda pane: pane not in mac["live"])
+    started = cli.start_in_pane
+    monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
+    git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "DESIGN.md").write_text("# Design\n")
+    git(tmp_path, "add", "DESIGN.md")
+    git(tmp_path, "commit", "-q", "-m", "design")
+    monkeypatch.setattr(architect.subprocess, "run", RUN)
+    me = {"id": ARCHITECT_AGENT, "role": "architect"}
+    with pytest.raises(bus.Refused, match="the Architect is not running"):
+        architect.end(me, "Sean said bye", tmp_path)
+    architect.start()
+    bus.call("agent.state", id=ARCHITECT_AGENT, to="running")
+    with pytest.raises(bus.Refused, match="only the Architect itself, the Overwatcher, or Sean"):
+        architect.end({"id": "maintainer", "role": "maintainer"}, "done", tmp_path)
+    (tmp_path / "DESIGN.md").write_text("# Design, edited\n")
+    with pytest.raises(bus.Refused, match="DESIGN.md has unsaved edits; save them with `mise run coord -- architect save"):
+        architect.end(me, "Sean said bye", tmp_path)
+    git(tmp_path, "commit", "-q", "-am", "saved")
+    # The tool call returns at once; the Session ends only once its turn is over, so its goodbye is never cut off.
+    later = []
+    monkeypatch.setattr(architect, "background", lambda fn, *a: later.append((fn, a)))
+    result = architect.end(me, "Sean said bye", tmp_path)
+    assert result["ending"] == ARCHITECT_AGENT and result["why"] == "ended itself: Sean said bye"
+    status = {"w1:p5": "working"}
+    monkeypatch.setattr(herdr, "agent_by_pane", lambda p: {"pane_id": p, "agent_status": status[p]} if p in status else None)
+    monkeypatch.setattr(architect.time, "sleep", lambda s: status.update({"w1:p5": "idle"}))
+    ended = []
+    monkeypatch.setattr(architect.ending, "exit_session", lambda pane, *a: ended.append((pane, status[pane])) or status.pop(pane) and "exited")
+    fn, args = later.pop()
+    fn(*args)
+    assert ended == [("w1:p5", "idle")]
+    record = bus.call("agent.get", id=ARCHITECT_AGENT)
+    assert record["lifecycle"] == "stopped" and record["history"][-1]["why"] == "ended itself: Sean said bye"
+    assert [h["state"] for h in record["history"]][-2:] == ["stopping", "stopped"]
+    assert Effort.architect().journal(1)[-1] | {"at": None} == {"at": None, "event": "ended", "agent": ARCHITECT_AGENT,
+                                                                 "why": "ended itself: Sean said bye", "how": "exited"}
+
+
+def test_the_architect_end_tool_is_on_the_bus_for_the_architect():
+    from coordinator import busserver
+    assert busserver.LOCAL["architect_end"][2] is architect.end
+    assert busserver.LOCAL["architect_end"][1]["required"] == ["why"]

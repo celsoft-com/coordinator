@@ -3,7 +3,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from coordinator import bus, repair
+from coordinator import architect, bus, repair
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -34,6 +34,8 @@ TOOLS = {
                       {"type": "object", "properties": {"id": {"type": "string"}, "note": {"type": "string"}}, "required": ["note"], "additionalProperties": False}),
     "pause.show": ("Whether the whole system is paused, and every Effort Sean has paused or stopped.", NO_ARGS),
 }
+# MCP tools that drive Herdr or git, run here outside the bus lock as the agent the token names: name -> (description, schema, function).
+LOCAL = {**repair.TOOLS, **architect.TOOLS}
 
 
 class BusHandler(BaseHTTPRequestHandler):
@@ -97,7 +99,7 @@ class BusHandler(BaseHTTPRequestHandler):
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            listed = [*TOOLS.items(), *((n, (d, s)) for n, (d, s, _) in repair.TOOLS.items())]
+            listed = [*TOOLS.items(), *((n, (d, s)) for n, (d, s, _) in LOCAL.items())]
             result = {"tools": [{"name": n, "description": d, "inputSchema": s} for n, (d, s) in listed]}
         elif method == "tools/call":
             params = message.get("params") or {}
@@ -107,12 +109,11 @@ class BusHandler(BaseHTTPRequestHandler):
         self.reply(200, {"jsonrpc": "2.0", "id": mid, "result": result})
 
     def call_tool(self, name: str, arguments: dict, token: str) -> dict:
-        if name not in TOOLS and name not in repair.TOOLS:
+        if name not in TOOLS and name not in LOCAL:
             return {"content": [{"type": "text", "text": f"no tool {name}"}], "isError": True}
         try:
-            if name in repair.TOOLS:
-                # A repair drives Herdr and git, so it runs outside the bus lock, as the agent the token names.
-                value = repair.run(name, bus.get().call("identify", (token, None)), **arguments)
+            if name in LOCAL:
+                value = LOCAL[name][2](bus.get().call("identify", (token, None)), **arguments)
             else:
                 value = bus.get().call(name, (token, None), **arguments)
         except SystemExit as e:
