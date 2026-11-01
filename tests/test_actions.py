@@ -99,14 +99,14 @@ def test_a_tool_runs_as_its_caller_with_its_token_pane_and_effort(monkeypatch):
     me = {**bus.call("identify", auth=(tokens["coord-conv"], None)), "token": tokens["coord-conv"]}
     seen = {}
 
-    def runner(words, env):
+    def runner(words, env, timeout=None):
         seen.update(words=words, env=env)
         return subprocess.CompletedProcess(words, 0, '{"held":"conv"}\n', "")
 
     monkeypatch.setattr(actions, "execute", runner)
     assert actions.run("hold", me, reason="bus first") == {"held": "conv"} and seen["words"] == ["--effort", "conv", "hold", "bus first"]
     assert seen["env"]["COORD_AGENT_TOKEN"] == tokens["coord-conv"] and seen["env"]["HERDR_PANE_ID"] == "w2:p1" and seen["env"]["COORD_AGENT_ID"] == "coord-conv"
-    monkeypatch.setattr(actions, "execute", lambda words, env: subprocess.CompletedProcess(words, 1, "", "no Effort named conv\n"))
+    monkeypatch.setattr(actions, "execute", lambda words, env, timeout=None: subprocess.CompletedProcess(words, 1, "", "no Effort named conv\n"))
     with pytest.raises(bus.Refused, match="no Effort named conv"):
         actions.run("hold", me, clear=True)
     with pytest.raises(bus.Refused, match="carries its agent's token"):
@@ -118,7 +118,7 @@ def test_an_action_past_its_timeout_says_it_may_have_partly_run(monkeypatch):
     tokens = register(("coord-conv", "coordinator", "conv", "overwatch", "w2:p1"))
     me = {**bus.call("identify", auth=(tokens["coord-conv"], None)), "token": tokens["coord-conv"]}
 
-    def slow(words, env):
+    def slow(words, env, timeout=None):
         raise subprocess.TimeoutExpired(words, actions.TIMEOUT)
 
     monkeypatch.setattr(actions, "execute", slow)
@@ -138,7 +138,7 @@ def in_process(monkeypatch):
     """Runs the CLI here, under this test's isolation, never as a process that would write the main checkout's tmp/."""
     from coordinator import cli
 
-    def runner(words, env):
+    def runner(words, env, timeout=None):
         out = io.StringIO()
         with monkeypatch.context() as m, redirect_stdout(out):
             for key, value in env.items():

@@ -76,7 +76,7 @@ def private_maintenance(tmp_path, monkeypatch):
     # Herdr runs Sean's live agents, so a test that reaches the real herdr CLI fails instead of touching them.
     monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
     # An action tool runs the CLI from the main checkout in its own process, outside this isolation, so a test runs it in process.
-    monkeypatch.setattr(actions, "execute", lambda words, env: pytest.fail(f"a test ran coord {' '.join(words)} as a process from the main checkout"))
+    monkeypatch.setattr(actions, "execute", lambda words, env, timeout=None: pytest.fail(f"a test ran coord {' '.join(words)} as a process from the main checkout"))
 
 
 @pytest.fixture(autouse=True)

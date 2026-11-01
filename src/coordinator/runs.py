@@ -6,10 +6,18 @@ in a thread of its own: a call that finishes within ANSWER_SECONDS answers as it
 or one in DETACHED (land) at once, answers with its run id `r<N>`, and its result (done, or refused with why) comes to
 the caller as a `run` message in its Inbox and, for an Effort's tool, in that Effort's Journal. The same call (by
 KEYS) while one runs is refused naming it, so a land is never started twice.
+
+A detached run is never silent: still going after STILL_SECONDS, and every STILL_EVERY after, it tells its caller how
+long it has run and its last step, which the command itself reports with `step` (a land: waiting on the main lock,
+rebasing, testing, installing, pushing). Past HARD_SECONDS it is marked overdue and raised as a Failure to its caller
+naming that step, but never killed: a land stopped midway could leave main half landed, so its result still comes if it
+finishes, and the same call stays refused while it runs.
 """
 import json
+import os
 import threading
 import time
+import uuid
 
 from coordinator import bus
 from coordinator.bus import Refused, op
@@ -22,6 +30,15 @@ DETACHED = {"land"}
 KEYS = {"land": ("agent",)}
 KEPT = 50
 RESULT_CHARS = 1500
+# The first word that a detached run is still going, then one every STILL_EVERY; past HARD_SECONDS, longer than any land
+# should take (its tests take a minute or two), it is overdue.
+STILL_SECONDS = 120
+STILL_EVERY = 300
+HARD_SECONDS = 1200
+# Where a run's command writes its steps; its path reaches the command's process as STEP_ENV.
+STEPS = bus.MAIN / "tmp" / "runs"
+STEP_ENV = "COORD_RUN_STEPS"
+LIVE = ("running", "overdue")
 
 
 class Run:
@@ -30,13 +47,43 @@ class Run:
         self.id: str | None = None
         self.done = threading.Event()
         self.value = self.error = None
+        self.began = time.monotonic()
+        self.steps = STEPS / f"{uuid.uuid4().hex}.jsonl"
 
     def label(self) -> str:
         return f"{self.tool} {self.key}".strip()
 
+    def doing(self) -> str:
+        """Its last step and since when, as the command reported it."""
+        try:
+            last = json.loads(self.steps.read_text().splitlines()[-1])
+        except (OSError, ValueError, IndexError):
+            return "it has reported no step"
+        return f"{last['step']} (since {last['at']})"
+
 
 _lock = threading.Lock()
 _running: dict[tuple[str, str], Run] = {}
+_local = threading.local()
+
+
+def env() -> dict:
+    """The environment a command run for the current run needs to report its steps; empty outside a run."""
+    run = getattr(_local, "run", None)
+    if run is None:
+        return {}
+    STEPS.mkdir(parents=True, exist_ok=True)
+    return {STEP_ENV: str(run.steps)}
+
+
+def step(text: str) -> None:
+    """In a command a run started: what it is doing now, for the run's still-running word and its Failure if overdue."""
+    if path := os.environ.get(STEP_ENV):
+        try:
+            with open(path, "a") as f:
+                f.write(json.dumps({"at": _stamp(), "step": text}) + "\n")
+        except OSError:
+            pass
 
 
 def key(tool: str, arguments: dict) -> str:
@@ -67,10 +114,12 @@ def call(tool: str, caller: dict | None, fn, arguments: dict, effort: str | None
 
 
 def _work(run: Run, fn, caller, arguments) -> None:
+    _local.run = run
     try:
         run.value = fn(caller, **arguments)
     except BaseException as e:  # noqa: BLE001  a SystemExit (Refused) is the answer too
         run.error = e
+    run.steps.unlink(missing_ok=True)
     with _lock:
         _running.pop((run.tool, run.key), None)
         run.done.set()
@@ -83,6 +132,22 @@ def _detach(run: Run) -> None:
     # Called under _lock, so the worker sees the id the moment it finishes.
     run.id = bus.call("run.detach", tool=run.tool, key=run.key, to=run.caller, effort=run.effort)["id"]
     _journal(run.effort, f"{run.tool}-started", run=run.id, key=run.key)
+    threading.Thread(target=_watch, args=(run,), daemon=True, name=f"run-watch-{run.id}").start()
+
+
+def _watch(run: Run) -> None:
+    due = STILL_SECONDS
+    while not run.done.wait(max(0.0, min(due, HARD_SECONDS) - (time.monotonic() - run.began))):
+        minutes = round((time.monotonic() - run.began) / 60)
+        try:
+            if time.monotonic() - run.began >= HARD_SECONDS:
+                if bus.call("run.overdue", id=run.id, minutes=minutes, doing=run.doing()):
+                    _journal(run.effort, f"{run.tool}-overdue", run=run.id, key=run.key, doing=run.doing())
+                return
+            bus.call("run.still", id=run.id, minutes=minutes, doing=run.doing())
+        except (Exception, bus.Refused):  # noqa: BLE001  a word lost to a bus restart is told again next time
+            pass
+        due += STILL_EVERY
 
 
 def _finish(run: Run) -> None:
@@ -151,7 +216,7 @@ def _run_detach(state, caller, tool, key, to, effort=None):
     runs = state.setdefault("runs", [])
     runs.append(run)
     # Finished runs beyond the newest KEPT go; running ones always stay.
-    while len(runs) > KEPT and runs[0]["state"] != "running":
+    while len(runs) > KEPT and runs[0]["state"] not in LIVE:
         runs.pop(0)
     return run
 
@@ -159,12 +224,46 @@ def _run_detach(state, caller, tool, key, to, effort=None):
 @op("run.end")
 def _run_end(state, caller, id, outcome, text):
     _system_only(caller)
-    run = next((r for r in state.get("runs", []) if r["id"] == id), None)
+    run = _find(state, id)
     if not run:
         return None
     short = text if len(text) <= RESULT_CHARS else text[:RESULT_CHARS] + " ..."
+    late = f" (after it was marked overdue as {run['failure']}, which you may now close)" if run["state"] == "overdue" else ""
     run.update(state=outcome, ended=_stamp(), result=short)
-    _tell(state, run, f"{id} {run['tool']} {run['key']}: {outcome}: {short}")
+    _tell(state, run, f"{id} {run['tool']} {run['key']}: {outcome}{late}: {short}")
+    return run
+
+
+def _find(state: dict, id: str) -> dict | None:
+    return next((r for r in state.get("runs", []) if r["id"] == id), None)
+
+
+@op("run.still")
+def _run_still(state, caller, id, minutes, doing):
+    _system_only(caller)
+    run = _find(state, id)
+    if not run or run["state"] != "running":
+        return None
+    run.update(doing=doing, still=_stamp())
+    _tell(state, run, f"{id} {run['tool']} {run['key']}: still running after {minutes} minutes: {doing}")
+    return run
+
+
+@op("run.overdue")
+def _run_overdue(state, caller, id, minutes, doing):
+    """A run past HARD_SECONDS: marked overdue and raised as a Failure to its caller (the Overwatcher for the system's own)."""
+    _system_only(caller)
+    run = _find(state, id)
+    if not run or run["state"] != "running":
+        return None
+    from coordinator import failures
+    to = run["to"] if run["to"] in state.get("agents", {}) else None
+    failure = failures.raise_failure(
+        state, run["to"], "run-overdue",
+        f"{id} {run['tool']} {run['key']} has run {minutes} minutes, longer than any {run['tool']} should take; its last step: {doing}. "
+        "It is not killed, since stopping it midway could leave its work half done: if it finishes, its result still comes as a run "
+        "message, and the same call stays refused while it runs. Check where it is stuck (screen, worker_diff, the Journal).", to=to)
+    run.update(state="overdue", doing=doing, failure=failure["id"])
     return run
 
 
@@ -173,7 +272,7 @@ def _run_restarted(state, caller):
     _system_only(caller)
     lost = []
     for run in state.get("runs", []):
-        if run["state"] == "running":
+        if run["state"] in LIVE:
             run.update(state="lost", ended=_stamp())
             _tell(state, run, f"{run['id']} {run['tool']} {run['key']}: lost: the web server restarted while it ran, so its result "
                               "never came; it may have finished or partly run, so check what it changed (the Journal, worker_diff) before running it again")

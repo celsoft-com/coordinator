@@ -11,11 +11,13 @@ import sys
 from dataclasses import dataclass
 from functools import partial
 
-from coordinator import bus
+from coordinator import bus, runs
 from coordinator.bus import MAIN, Refused
 from coordinator.effort import ARCHITECT_TOKEN, HARNESS_TOKEN
 
 TIMEOUT = 900
+# Never killed: a land stopped midway could leave main half landed; runs.py marks one past its hard limit overdue instead.
+UNTIMED = {"land": None}
 EFFORT_ROLES = ("coordinator", "maintainer", "harness", "architect", "overwatch")
 LEAD_ROLES = ("coordinator", "maintainer", "overwatch")
 EVERYONE = ("coordinator", "maintainer", "harness", "architect", "overwatch", "planner", "maintenance", "repo", "review", "quality")
@@ -288,10 +290,10 @@ def environment(record: dict, token: str, extra: dict) -> dict:
     return env
 
 
-def execute(words: list[str], env: dict) -> subprocess.CompletedProcess:
+def execute(words: list[str], env: dict, timeout: float | None = TIMEOUT) -> subprocess.CompletedProcess:
     # The landed CLI in the main checkout, in its own process, so a long command never holds the bus.
     return subprocess.run([sys.executable, "-c", "from coordinator.cli import main; main()", *words], cwd=MAIN, env=env,
-                          capture_output=True, text=True, timeout=TIMEOUT)
+                          capture_output=True, text=True, timeout=timeout)
 
 
 def run(name: str, caller: dict | None, **arguments):
@@ -302,7 +304,7 @@ def run(name: str, caller: dict | None, **arguments):
     record = bus.call("agent.get", id=caller["id"]) or {"id": caller["id"]}
     words, extra = command(name, caller, arguments, lambda agent_id: bus.call("agent.get", id=agent_id) if agent_id else None)
     try:
-        done = execute(words, environment(record, caller["token"], extra))
+        done = execute(words, environment(record, caller["token"], {**extra, **runs.env()}), UNTIMED.get(name, TIMEOUT))
     except subprocess.TimeoutExpired:
         # Killed mid-run, it may already have changed the bus or the machine: running it again blindly could do it twice.
         raise Refused(f"{name} for {caller['id']} took over {TIMEOUT} seconds and was killed; it may have partly run, "

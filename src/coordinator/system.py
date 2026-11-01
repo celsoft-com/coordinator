@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, decisions, herdr, mainlock, messages
+from coordinator import agents, architect, decisions, herdr, mainlock, messages, runs
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -25,6 +25,7 @@ LAND_WAIT = 30
 def land(worktree: str, since: str | None = None) -> dict:
     """Land a worker's branch on main, holding main (mainlock) from the first check through the push, so nothing moves it meanwhile."""
     branch = git(worktree, "branch", "--show-current")
+    runs.step("waiting on the main lock")
     try:
         with mainlock.hold(ROOT, f"the Landing of {branch}", LAND_WAIT):
             return landing(worktree, branch, since)
@@ -33,6 +34,7 @@ def land(worktree: str, since: str | None = None) -> dict:
 
 
 def landing(worktree: str, branch: str, since: str | None) -> dict:
+    runs.step("checking the worktree and the live checkout")
     if git(worktree, "rev-parse", "--git-dir") == git(worktree, "rev-parse", "--git-common-dir"):
         raise LandError(f"{worktree} is not a linked worktree")
     if git(worktree, "status", "--porcelain"):
@@ -49,16 +51,22 @@ def landing(worktree: str, branch: str, since: str | None) -> dict:
     if not ancestor(branch, before):
         if not ancestor(before, branch):
             head = git(worktree, "rev-parse", "HEAD")
+            runs.step(f"rebasing {branch} onto {main}")
             rebase(worktree, main)
             clear_leftovers(worktree, head, "HEAD")
         subprocess.run(["mise", "trust", "-q"], cwd=worktree, capture_output=True)
+        runs.step(f"running the tests in {worktree}")
         tests = subprocess.run(["mise", "run", "test"], cwd=worktree, capture_output=True, text=True)
         if tests.returncode != 0:
             raise LandError("tests failed:\n" + "\n".join((tests.stdout + tests.stderr).splitlines()[-15:]))
+        runs.step(f"fast-forwarding {main}")
         git(ROOT, "merge", "--ff-only", "-q", branch)
     base = git(ROOT, "rev-parse", since) if since else before
-    return {"landed": branch, "into": main, "from": base, "commits": git(ROOT, "log", "--oneline", f"{base}..HEAD").splitlines(),
-            "changed": git(ROOT, "diff", "--name-only", f"{base}..HEAD").splitlines(), "install": run_install(ROOT), **push(ROOT, main)}
+    commits, changed = git(ROOT, "log", "--oneline", f"{base}..HEAD").splitlines(), git(ROOT, "diff", "--name-only", f"{base}..HEAD").splitlines()
+    runs.step("running the Install Manifest")
+    install = run_install(ROOT)
+    runs.step(f"pushing {main}")
+    return {"landed": branch, "into": main, "from": base, "commits": commits, "changed": changed, "install": install, **push(ROOT, main)}
 
 
 def rebase(worktree: str, onto: str) -> None:

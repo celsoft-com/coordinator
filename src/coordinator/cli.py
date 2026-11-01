@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, recall, screen, system, watch, web, workqueue
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, recall, runs, screen, system, watch, web, workqueue
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
@@ -774,9 +774,11 @@ def cmd_land(args):
         result["work"] = bus.call("work.landed", worker=args.agent, commits=result.get("commits"))["landed"]
     # The landed worker is retired first, so the files change is never routed to an agent about to close.
     if member.get("role") in ("maintenance", "harness"):
+        runs.step(f"retiring {args.agent}")
         result["retired"] = retire(effort, args.agent, {**member, "mode": f"worktree:{result['landed']}"} if result.get("landed") else member)
     # The bus tells exactly the agents each changed file concerns (routing.FILE_RULES), each with only its own files.
     if result["changed"]:
+        runs.step("telling the agents the landed files concern")
         result["told"] = bus.call("publish", type="files", files=result["changed"], commits=result["commits"])["to"]
     effort.log("landed", agent=args.agent, **result)
     out(result)
