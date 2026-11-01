@@ -3,7 +3,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, decisions, harness, herdr, messages
+from coordinator import agents, architect, decisions, harness, herdr, messages
 from coordinator.effort import ROOT, Effort, agent_name
 
 
@@ -23,8 +23,10 @@ def land(worktree: str, since: str | None = None) -> dict:
         raise LandError(f"{worktree} is not a linked worktree")
     if git(worktree, "status", "--porcelain"):
         raise LandError("worktree has uncommitted changes; have the Maintainer commit first")
-    if git(ROOT, "status", "--porcelain", "--untracked-files=no"):
-        raise LandError("live checkout has uncommitted changes")
+    if files := git(ROOT, "diff", "--name-only", "HEAD").splitlines():
+        if files == [architect.DESIGN]:
+            raise LandError(f"the Architect has unsaved {architect.DESIGN} edits; it saves them with `coord architect save`, then land again")
+        raise LandError(f"live checkout has uncommitted changes: {', '.join(files)}")
     main = git(ROOT, "branch", "--show-current")
     branch = git(worktree, "branch", "--show-current")
     before = git(ROOT, "rev-parse", "HEAD")

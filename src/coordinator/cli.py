@@ -6,9 +6,9 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, bus, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, architect, bus, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
-from coordinator.effort import ARCHETYPES, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
+from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
 KEEP = ROOT / "tmp" / "keep"
 
@@ -573,6 +573,30 @@ def cmd_harness_close(args):
         raise SystemExit(f"{args.agent} is not on the Harness page's Roster")
     kept = harness.save_audit(effort.roster[args.agent]["cwd"])
     out({"agent": args.agent, **({"audit": str(kept)} if kept else {}), "retired": retire(effort, args.agent)})
+
+
+def cmd_architect_start(args):
+    # The one long design Session Sean opens by Remote Control: in the main checkout, beside the Overwatcher, on the Architect page.
+    effort = Effort.architect()
+    member = effort.roster.get(ARCHITECT_AGENT)
+    if member and herdr.agent_by_pane(member["pane_id"]):
+        return out({"architect": "running", "pane": member["pane_id"], "remote_control": ARCHITECT_AGENT})
+    if member and (session := revive(effort, ARCHITECT_AGENT)):
+        messages.brief(ARCHITECT_AGENT, "You were resumed. Reread the Design Document before anything else, then carry on.")
+        return out({"architect": "resumed", "pane": member["pane_id"], "session": session, "remote_control": ARCHITECT_AGENT})
+    if member:
+        effort.discharge(ARCHITECT_AGENT)
+    cmd_spawn(argparse.Namespace(effort=ARCHITECT_TOKEN, repo=str(ROOT), worktree=None, base=None, role="architect", for_agent=None,
+                                 name=ARCHITECT_AGENT, kind="claude", brief=architect.BRIEF))
+
+
+def cmd_architect_save(args):
+    main_checkout_only("save the Design Document")
+    try:
+        result = architect.save(" ".join(args.message))
+    except architect.SaveError as e:
+        raise SystemExit(str(e))
+    out({**result, **system.push(ROOT, system.git(ROOT, "branch", "--show-current"))})
 
 
 def live_workers() -> list[str]:
@@ -1395,6 +1419,14 @@ def main():
     h = hsub.add_parser("close", help="close a Harness Agent whose work is not landed, such as an audit; its findings are kept on the Harness page")
     h.set_defaults(fn=cmd_harness_close)
     h.add_argument("agent")
+
+    s = add("architect", None, "Overwatcher: the Architect, which Sean talks to by Remote Control about the system's design; it owns the Design Document")
+    asub = s.add_subparsers(required=True)
+    a = asub.add_parser("start", help="start or resume the Architect's design Session in the main checkout; Sean opens it by Remote Control as architect")
+    a.set_defaults(fn=cmd_architect_start)
+    a = asub.add_parser("save", help="the Architect: commit DESIGN.md alone on main and push it, so a Landing never meets it unsaved")
+    a.set_defaults(fn=cmd_architect_save)
+    a.add_argument("message", nargs="+", help="what changed in the design")
 
     s = add("issue", None, "Follow-Ups: side findings about a repo, unrelated to the Effort's goal, kept for later; never filed on GitHub")
     isub = s.add_subparsers(required=True)

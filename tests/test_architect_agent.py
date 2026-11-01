@@ -1,0 +1,149 @@
+import argparse
+import json
+import subprocess
+import sys
+
+import pytest
+
+from coordinator import architect, bus, cli, herdr, launch, recall, routing, setup, system
+from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, ROOT, Effort
+from test_core import dirs  # noqa: F401
+from test_hook import run_role_hook
+from test_land import live  # noqa: F401
+from test_plans import load_guard
+from test_workers import mac  # noqa: F401
+
+GIT = ["git", "-c", "user.email=a@b", "-c", "user.name=a"]
+
+
+def git(cwd, *args):
+    return subprocess.run([*GIT, "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_the_architect_is_a_role_sean_opens_by_remote_control():
+    assert launch.expected("architect") == {"role": "architect", "model": "opus", "remote_control": "architect"}
+    assert launch.role_of({"role": "architect"}) == "architect"
+    assert launch.claude_args("architect")[2:] == ["--remote-control", "architect", "-n", "architect"]
+
+
+def test_its_settings_mark_it_so_it_is_never_taken_for_the_overwatcher(dirs):  # noqa: F811
+    path = recall.settings_file(Effort.architect(), ARCHITECT_AGENT, "architect")
+    assert json.loads(path.read_text())["env"] == {"COORD_ROLE": "architect"}
+
+
+def test_every_architect_session_rereads_the_design_document_at_start_and_after_compaction(dirs, tmp_path, monkeypatch, capsys):  # noqa: F811
+    assert "There is no Design Document yet" in architect.recall(tmp_path)
+    (tmp_path / "DESIGN.md").write_text("# Design\n\nOne core server.\n")
+    assert architect.recall(tmp_path).endswith("# Design\n\nOne core server.")
+    monkeypatch.setattr(architect, "ROOT", tmp_path)
+    monkeypatch.setattr(architect.recall, "__defaults__", (tmp_path,))
+
+    def said(*argv):
+        monkeypatch.setattr(sys, "argv", ["recall", *argv])
+        recall.main()
+        return json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+
+    assert "One core server." in said(ARCHITECT_TOKEN, ARCHITECT_AGENT, "--start")
+    Effort.architect().enlist(ARCHITECT_AGENT, pane_id="w1:p9", cwd=str(ROOT), role="architect", brief=architect.BRIEF)
+    after = said(ARCHITECT_TOKEN, ARCHITECT_AGENT)
+    assert "One core server." in after and "You are the Architect" in after
+    Effort.create("conv", "default")
+    assert "One core server." not in said("conv", "conv-repo", "--start")
+
+
+def test_the_overwatcher_starts_the_architect_beside_it_and_never_twice(mac, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setattr(setup, "open_checkout", lambda cwd, label: ("w1:t5", "w1:p5"))
+    cli.cmd_architect_start(argparse.Namespace())
+    member = Effort.architect().roster[ARCHITECT_AGENT]
+    assert mac["started"] == [(ARCHITECT_AGENT, "architect")] and member["role"] == "architect" and member["mode"] == "main"
+    assert member["brief"] == "roles/architect.md" and "You are the Architect" in mac["prompts"][0]
+    capsys.readouterr()
+    cli.cmd_architect_start(argparse.Namespace())
+    assert json.loads(capsys.readouterr().out)["architect"] == "running" and len(mac["started"]) == 1
+    # The Reaper left its pane at a shell: the same Session is resumed there and told to reread the Design Document.
+    mac["live"].discard("w1:p5")
+    cli.cmd_architect_start(argparse.Namespace())
+    assert json.loads(capsys.readouterr().out)["architect"] == "resumed" and mac["started"][-1] == (ARCHITECT_AGENT, "architect")
+    assert "Reread the Design Document" in mac["prompts"][-1]
+
+
+def verdict(guard, capsys, tool, **tool_input):
+    try:
+        guard.guard({"session_id": "s1", "tool_name": tool, "tool_input": tool_input}, guard.role({"session_id": "s1"}))
+    except SystemExit:
+        pass
+    return "deny" if capsys.readouterr().out else "allow"
+
+
+def test_the_guard_lets_the_architect_edit_only_the_design_document(tmp_path, monkeypatch, capsys):
+    guard = load_guard(monkeypatch, tmp_path)
+    monkeypatch.setenv("COORD_ROLE", "architect")
+    assert guard.role({"session_id": "s1"}) == "architect" and guard.ARCHITECT_PATH == architect.DESIGN
+    assert verdict(guard, capsys, "Write", file_path=str(tmp_path / "DESIGN.md")) == "allow"
+    for path in ("src/coordinator/cli.py", "CLAUDE.md", "roles/architect.md", "tmp/plans/x/plan.json", "docs/DESIGN.md"):
+        assert verdict(guard, capsys, "Edit", file_path=str(tmp_path / path)) == "deny", path
+    for cmd in ("mise run coord -- architect save tighten the layers", "mise run coord -- --architect report set --state working",
+                "mise run coord -- doing Reading Plans", "mise run coord -- plan check web-page", "cat DESIGN.md", "git log --oneline"):
+        assert verdict(guard, capsys, "Bash", command=cmd) == "allow", cmd
+    for cmd in ("mise run coord -- land maintainer", "mise run coord -- spawn x", "mise run test", "git commit -am x",
+                "mise run coord -- architect save x; rm -rf src", "cat DESIGN.md > x", "mise run coord -- inbox"):
+        assert verdict(guard, capsys, "Bash", command=cmd) == "deny", cmd
+    assert verdict(guard, capsys, "Skill", skill="improve-codebase-architecture") == "allow"
+    assert verdict(guard, capsys, "Skill", skill="git-workflow") == "deny"
+    assert verdict(guard, capsys, "Artifact", action="delete") == "deny"
+
+
+def test_the_role_hook_knows_the_architect_by_its_settings_or_its_session(tmp_path):
+    project, out = run_role_hook(tmp_path, "s-arch", {"COORD_ROLE": "architect"})
+    hooks = project / "tmp" / "hooks"
+    assert (hooks / "s-arch.role").read_text().strip() == "architect" and (project / "tmp" / "keep" / "s-arch.role").exists()
+    assert "You are the Architect" in out and "Overwatcher" not in out
+    # Herdr restored the pane bare, without its env: the bus knows the Session as the Architect's.
+    bus.call("agent.launch", id=ARCHITECT_AGENT, role="architect", effort=ARCHITECT_TOKEN, lead="overwatch")
+    bus.call("agent.claim", id=ARCHITECT_AGENT, session="s-bare")
+    project, out = run_role_hook(tmp_path, "s-bare")
+    assert (hooks / "s-bare.role").read_text().strip() == "architect" and "You are the Architect" in out
+
+
+def test_saving_commits_the_design_document_alone(tmp_path, dirs):  # noqa: F811
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "a@b")
+    git(tmp_path, "config", "user.name", "a")
+    (tmp_path / "a.txt").write_text("a")
+    git(tmp_path, "add", "a.txt")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    with pytest.raises(architect.SaveError, match="no changes"):
+        architect.save("nothing", tmp_path)
+    (tmp_path / "DESIGN.md").write_text("# Design\n")
+    (tmp_path / "a.txt").write_text("changed")
+    git(tmp_path, "add", "a.txt")
+    result = architect.save("first layers", tmp_path)
+    assert git(tmp_path, "show", "--name-only", "--format=%s", "HEAD").splitlines() == ["docs(design): first layers", "", "DESIGN.md"]
+    assert result["commit"] == git(tmp_path, "rev-parse", "--short", "HEAD") and git(tmp_path, "diff", "--cached", "--name-only") == "a.txt"
+    assert Effort.architect().journal(1)[-1]["event"] == "design-saved"
+
+
+def test_landing_names_unsaved_design_edits(live):  # noqa: F811
+    (live["main"] / "DESIGN.md").write_text("# Design\n")
+    git(live["main"], "add", "DESIGN.md")
+    git(live["main"], "commit", "-q", "-m", "design")
+    (live["main"] / "DESIGN.md").write_text("# Design, edited\n")
+    with pytest.raises(system.LandError, match="the Architect has unsaved DESIGN.md edits"):
+        system.land(str(live["wt"]))
+    (live["main"] / "a.txt").write_text("b")
+    with pytest.raises(system.LandError, match="uncommitted changes: DESIGN.md, a.txt"):
+        system.land(str(live["wt"]))
+
+
+def test_landed_briefs_skills_and_docs_reach_the_architect():
+    for f in ("roles/architect.md", "CLAUDE.md", "GLOSSARY.md", "harness/skills/codebase-design/SKILL.md"):
+        assert routing.files_for("architect", [f]) == [f], f
+    assert routing.files_for("architect", ["roles/planner.md", "src/coordinator/cli.py"]) == []
+
+
+def test_the_brief_has_no_dashes_and_names_the_design_document():
+    brief = (ROOT / "roles" / "architect.md").read_text()
+    assert "—" not in brief and "–" not in brief
+    for rule in ("DESIGN.md", "architect save", "never write code", "Push back", "WEB>ARCHITECT:", "mcp__bus__inbox"):
+        assert rule in brief, rule
+

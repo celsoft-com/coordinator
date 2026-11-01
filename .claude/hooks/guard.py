@@ -11,6 +11,7 @@ REMINDERS = {
     "coordinator": "Coordinator: drive agents only through `mise run coord`; brief before acting, escalate what policy reserves for Sean, record every answer with resolve.",
     "planner": "Planner: research and write only your Plan's plan.json; questions for the Overwatcher go through `plan ask`; hand off only once Sean approves.",
     "harness": "Harness Agent: edit only harness/, install.toml, and their tests and docs; everything lives in this repo and installs by the manifest; never push or install for real.",
+    "architect": "Architect: edit only DESIGN.md and save it with `mise run coord -- architect save`; never write code; defend the design and push back.",
 }
 # The Harness Agent changes skills and config only: these, relative to its checkout, are all it may edit (harness.PATHS, which Landing checks too).
 HARNESS_PATHS = ("harness", "install.toml", "tests/test_install.py", "tests/test_skills.py", "tests/test_reaper.py", "tests/data",
@@ -25,13 +26,18 @@ SYSTEM_FILES = {"session.json", "log.jsonl"}
 ARTIFACT_ACTIONS = {"publish", "read", "quickstart", "open", "list"}
 DESIGN_SKILLS = {"artifact-design", "artifact-diagramming", "artifact-capabilities", "dataviz", "anatomy", "artifacts",
                  "codebase-design", "domain-modeling"}
+# The Architect owns the Design Document and writes nothing else (architect.DESIGN).
+ARCHITECT_PATH = "DESIGN.md"
+# Its own page, saving the Design Document, its card, and reading Plans and the system's state; nothing that acts on agents.
+ARCHITECT_COORD = re.compile(r"^mise run coord -- (--architect (report|hold|decide|note|resolve|journal)|architect save|doing|plan (list|check)|efforts|link)\b")
+ARCHITECT_SKILLS = DESIGN_SKILLS | {"improve-codebase-architecture", "grilling", "code-quality", "writing-style"}
 WRITES = re.compile(r"[;&|`\n<>]|\$\(|\s-(exec|execdir|delete|ok|fprint\w*)\b|\s--output\b")
 
 
 def role(event: dict) -> str:
     # A Harness Agent runs in a linked worktree, where the role hook writes nothing; its own settings set this instead.
-    if os.environ.get("COORD_ROLE") == "harness":
-        return "harness"
+    if os.environ.get("COORD_ROLE") in ("harness", "architect"):
+        return os.environ["COORD_ROLE"]
     path = ROOT / "tmp" / "hooks" / f"{event.get('session_id', 'none')}.role"
     return path.read_text().strip() if path.exists() else "dev"
 
@@ -96,6 +102,25 @@ def guard_harness(event: dict) -> None:
             deny(f"The Harness Agent edits only {', '.join(HARNESS_PATHS)} in its checkout; code changes belong to the Maintainer.")
 
 
+def guard_architect(event: dict) -> None:
+    tool, args = event.get("tool_name", ""), event.get("tool_input", {})
+    if tool == "Bash":
+        cmd = args.get("command", "").strip()
+        if not (ARCHITECT_COORD.match(cmd) and not re.search(r"[;&|`\n<>]|\$\(", cmd)) and (WRITES.search(cmd) or not READ_ONLY.match(cmd)):
+            deny("The Architect only reads and designs: `mise run coord -- --architect ...`, `architect save`, `doing`, `plan list|check`, "
+                 "or a single read-only command (ls, cat, grep, rg, find, git log/show/diff/status), with no pipes or redirection.")
+    elif tool in ("Edit", "Write", "NotebookEdit"):
+        path = Path(args.get("file_path") or args.get("notebook_path", "")).resolve()
+        if path != ROOT / ARCHITECT_PATH:
+            deny(f"The Architect edits only the Design Document, {ROOT / ARCHITECT_PATH}; code and every other file belong to the Maintainer.")
+    elif tool == "Artifact":
+        if args.get("action", "publish") not in ARTIFACT_ACTIONS:
+            deny(f"The Architect uses artifacts only to {', '.join(sorted(ARTIFACT_ACTIONS))} its designs.")
+    elif tool == "Skill":
+        if args.get("skill", "").split(":")[-1] not in ARCHITECT_SKILLS:
+            deny(f"The Architect's skills are the design ones: {', '.join(sorted(ARCHITECT_SKILLS))}.")
+
+
 def deny(reason: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
     sys.exit(0)
@@ -106,6 +131,8 @@ def guard(event: dict, who: str) -> None:
         return guard_planner(event)
     if who == "harness":
         return guard_harness(event)
+    if who == "architect":
+        return guard_architect(event)
     tool, args = event.get("tool_name", ""), event.get("tool_input", {})
     if tool == "Bash":
         cmd = args.get("command", "").strip()

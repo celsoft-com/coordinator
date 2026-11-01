@@ -39,3 +39,8 @@ remote_control = false
 [harness]
 model = "opus"
 remote_control = false
+
+[architect]
+model = "opus"
+remote_control = true
+name = "architect"

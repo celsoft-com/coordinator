@@ -149,13 +149,16 @@ def _identify(state, caller):
 
 @op("owner", writes=False)
 def _owner(state, caller, session):
-    # Which Coordinator or Planner a Session belongs to, for a pane Herdr restored without its env.
+    # Which Coordinator, Planner, or Architect a Session belongs to, for a pane Herdr restored without its env.
     for slug, effort in state.get("efforts", {}).items():
         if effort.get("settings", {}).get("session_id") == session:
             return {"effort": slug}
     for slug, plan in state.get("plans", {}).items():
         if plan.get("session", {}).get("session_id") == session:
             return {"plan": slug}
+    # The Architect works in the main checkout too, so a bare restore must not make it the Overwatcher.
+    if any(a.get("role") == "architect" and a.get("session") == session for a in state.get("agents", {}).values()):
+        return {"role": "architect"}
     return {}
 
 

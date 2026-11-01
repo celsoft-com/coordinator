@@ -18,7 +18,7 @@ def table() -> dict[str, dict]:
 
 def role_of(member: dict) -> str:
     role = member.get("role") or "dev"
-    return {"dev": "repo", "maintainer": "maintainer", "maintenance": "maintenance", "quality": "quality", "harness": "harness"}.get(role, "review")
+    return {"dev": "repo", "maintainer": "maintainer", "maintenance": "maintenance", "quality": "quality", "harness": "harness", "architect": "architect"}.get(role, "review")
 
 
 def model_for(role: str) -> str:

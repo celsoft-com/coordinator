@@ -38,6 +38,11 @@ A fresh worker the Overwatcher starts, one at a time in its own worktree, to add
 _Code_: role `harness`; `coord harness start|audit|close`, `coord --harness land`; brief `roles/harness.md`, checks `roles/harness-audit.md`; `harness.py`; the Harness page (`Effort.harness()`, `tmp/harness/`)
 _Avoid_: config agent, skills agent
 
+**Architect Agent** (short: Architect):
+The agent Sean talks to directly about how the system should work; it owns the Design Document, defends the design against weaknesses, judges every Plan against it, pushes back, and never writes code.
+_Code_: role `architect`, Roster name `architect` on the Architect page (`Effort.architect()`), Remote Control name `architect`; `coord architect start|save`; brief `roles/architect.md`; `architect.py`
+_Avoid_: designer, design agent
+
 **Repo Agent**:
 An agent on an Effort's Roster that does the Effort's work in one repo checkout or worktree.
 _Code_: Roster member with role `dev`; `coord spawn`, `coord attach`
@@ -107,6 +112,11 @@ _Code_: `tmp/efforts/<slug>/CLAUDE.md`; `lessons_file`
 A brief PRD for one change, kept as data: the problem, how Sean wants it to work, the approach, current limitations that may need to change, key details and constraints, open questions, Plan Pieces, and Plan Lessons. It sets what and why, not how; Coordinators and the Maintainer work out the implementation.
 _Code_: `tmp/plans/<slug>/plan.json`; `plans.py`; the Web Page's Plans section
 _Avoid_: spec, design doc
+
+**Design Document**:
+The system's written target design, owned and edited only by the Architect Agent: layers, owners, roles and how they interact, and gaps with their safe order; every Architect Session rereads it at start.
+_Code_: `DESIGN.md`; `architect.DESIGN`, `architect.recall`, `coord architect save`
+_Avoid_: design doc, architecture doc, spec
 
 **Plan Piece**:
 One part of a Plan, stated as what it delivers rather than how: `system` for the Maintainer, or `repo` for a Coordinator as Orders.

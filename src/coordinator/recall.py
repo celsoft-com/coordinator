@@ -2,9 +2,9 @@ import json
 import sys
 from pathlib import Path
 
-from coordinator import identity, launch
+from coordinator import architect, identity, launch
 from coordinator.agents import DESIGN, TERMS
-from coordinator.effort import ROOT, Effort
+from coordinator.effort import ARCHITECT_TOKEN, ROOT, Effort
 
 REREAD = "Re-read your repo's AGENTS.md and CLAUDE.md before any design decision; compaction dropped what you read of them earlier."
 
@@ -21,6 +21,8 @@ def context(effort: Effort, name: str) -> str:
     orders = effort.dir / "orders.md"
     if orders.exists():
         parts.append("# Orders\n" + orders.read_text().strip())
+    if effort.token == ARCHITECT_TOKEN:
+        parts.append(architect.recall())
     return "\n\n".join(parts)
 
 
@@ -42,9 +44,10 @@ def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | No
         # Its Maintenance Efforts' Status Reports are checked whenever it stops, as a Coordinator's are.
         hooks["Stop"] = [{"hooks": [{"type": "command", "command": f"{json.dumps(str(python))} -m coordinator.hook --role maintainer"}]}]
     settings = {"autoMemoryEnabled": False, "hooks": hooks, "env": dict(env or {})}
-    if role == "harness":
-        # A worktree Session gets no role file, so the Guard knows a Harness Agent by this, which survives a resume.
-        settings["env"]["COORD_ROLE"] = "harness"
+    if role in ("harness", "architect"):
+        # The Guard knows these roles by this, which survives a resume: a Harness Agent's worktree Session gets no role file,
+        # and the Architect's Session in the main checkout must not be taken for the Overwatcher.
+        settings["env"]["COORD_ROLE"] = role
     # The env carries the agent's bus token, so only Sean's user may read the file.
     return identity.private(path, settings)
 
@@ -59,6 +62,9 @@ def main() -> None:
     token, name = sys.argv[1:3]
     # At start or resume the Session has its brief already; it is reminded only of the design convention and the bus.
     text = start_text(name) if "--start" in sys.argv else context(Effort.current(token), name)
+    # Every Session on the Architect page rereads the Design Document; at its first start it is not on the Roster yet.
+    if "--start" in sys.argv and token == ARCHITECT_TOKEN:
+        text += "\n\n" + architect.recall()
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
 
 

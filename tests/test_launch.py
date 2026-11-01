@@ -14,7 +14,7 @@ def flag(args, name):
 
 def test_table_has_a_row_per_role_and_builds_args():
     rows = launch.table()
-    assert set(rows) == {"overwatch", "coordinator", "planner", "maintainer", "maintenance", "repo", "review", "quality", "harness"}
+    assert set(rows) == {"overwatch", "coordinator", "planner", "maintainer", "maintenance", "repo", "review", "quality", "harness", "architect"}
     assert all(r["model"] == "opus" for r in rows.values())
     assert launch.claude_args("coordinator", "conv") == ["--model", "opus", "--remote-control", "coord-conv", "-n", "coord-conv"]
     assert launch.claude_args("planner", "reaper", resume="s1") == ["--model", "opus", "--remote-control", "planner-reaper", "-n", "planner-reaper", "--resume", "s1"]

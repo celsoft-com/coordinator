@@ -11,7 +11,7 @@ from coordinator.lifecycle import ENDED
 
 GONE = ("released", "retired")
 # Which roles a changed file concerns, first match wins: a role re-reads what it follows; everyone in this repo reads CLAUDE.md.
-IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness")
+IN_REPO = ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "architect")
 FILE_RULES = (
     (".claude/skills/coordinate/*", ("coordinator",)),
     (".claude/skills/overwatch/*", ("overwatch",)),
@@ -19,11 +19,12 @@ FILE_RULES = (
     ("roles/maintainer.md", ("maintainer",)),
     ("roles/maintenance.md", ("maintenance",)),
     ("roles/harness*.md", ("harness",)),
+    ("roles/architect.md", ("architect",)),
     ("roles/quality.md", ("quality",)),
     ("roles/*.md", ("review",)),
     ("CLAUDE.md", IN_REPO),
     ("GLOSSARY.md", IN_REPO),
-    ("harness/skills/*", ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "repo", "review", "quality")),
+    ("harness/skills/*", ("overwatch", "coordinator", "planner", "maintainer", "maintenance", "harness", "architect", "repo", "review", "quality")),
     ("src/*", ("overwatch", "coordinator")),
     (".claude/hooks/*", ("overwatch", "coordinator", "planner")),
     (".claude/settings*", ("overwatch", "coordinator", "planner")),
