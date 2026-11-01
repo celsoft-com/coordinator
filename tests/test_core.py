@@ -161,7 +161,6 @@ def test_watch_restart_emits_only_changes_and_carries_blocked(dirs, monkeypatch,
     for name in ("a", "b", "c"):
         e.enlist(name, pane_id=f"p-{name}")
     live = {"a": "blocked", "b": "done", "c": "working"}
-    monkeypatch.setattr(agents, "flush_all", lambda: {})
     monkeypatch.setattr(watch, "roster_snapshot", lambda effort: (dict(live), {n: f"p-{n}" for n in live}, {}))
     monkeypatch.setattr(watch, "describe", lambda effort, name, pane, status, space=None: f"agent={name} status={status}")
 
@@ -253,7 +252,6 @@ def test_watch_reemits_stuck_agent_with_its_screen(dirs, monkeypatch, capsys):
     clock = {"now": 1000.0}
     review = {"agent": "p1", "need": "review", "part": "all 2 answered", "questions": ["Push", "Servers"], "answers": ["Push it? → Yes"], "options": ["1. Submit answers", "2. Cancel"]}
     monkeypatch.setattr(watch.time, "time", lambda: clock["now"])
-    monkeypatch.setattr(agents, "flush_all", lambda: {})
     monkeypatch.setattr(agents, "brief", lambda pane, limit, context: review)
     monkeypatch.setattr(watch, "roster_snapshot", lambda effort: ({"conv-platform": "blocked"}, {"conv-platform": "p1"}, {"p1": "cc/platform"}))
 

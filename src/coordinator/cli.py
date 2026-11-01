@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, plans, throttle, quality, recall, screen, system, watch, web
+from coordinator import agents, architect, bus, ending, messages, contract, drift, gate, harness, herdr, hook, identity, install, setup, issues, launch, limits, llm, outbox, plans, throttle, quality, recall, screen, system, watch, web
 from coordinator.setup import git_root, main_checkout, open_checkout  # noqa: F401  (re-exported for callers)
 from coordinator.effort import ARCHETYPES, ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, REPORT_STATES, ROOT, Effort, agent_name, headline, now
 
@@ -76,10 +76,10 @@ def cmd_stop(args):
         return out({"stopped": effort.slug, "was": "not running", "launch": f"coord launch {effort.slug}"})
     pane = live["pane_id"]
     if not agents.at_prompt(pane):
-        result = agents.send(pane, "/exit", hold=0)
+        outbox.queue(pane, "/exit")
         setup.end(name, "stopping", "Sean stopped it; /exit waits for its Dialog")
         effort.log("stopped", running=True, held=True)
-        return out({"held": effort.slug, "pane": pane, "reason": "it is showing a Dialog; the Overwatcher's Watcher types /exit once it is back at its prompt", **result})
+        return out({"held": effort.slug, "pane": pane, "reason": "it is showing a Dialog; the web server's outbox job types /exit once it is back at its prompt"})
     ending.end(pane, name, "stopped", "Sean stopped it")
     effort.log("stopped", running=True, pane=pane)
     out({"stopped": effort.slug, "pane": pane, "launch": f"coord launch {effort.slug}"})
@@ -214,7 +214,7 @@ def plan_handoff(args):
     result = tell_overwatcher(f"{plans.TO_OW}{plans.name(args.slug)}: handoff: {counts['system']} system, {counts['repo']} repo pieces; `plan list` and tmp/plans/{args.slug}/plan.json")
     pane = plans.session(args.slug).get("pane_id")
     if pane:
-        agents.queue(pane, "/exit")
+        outbox.queue(pane, "/exit")
         # Its exit is asked for, so the bus settles it as stopped (lifecycle.step) rather than reading it as a crash.
         setup.end(plans.name(args.slug), "stopping", "Plan Handoff: /exit queued for when its turn ends")
     out({**plan_link(args.slug), "handed_off": args.slug, **counts, "overwatcher": result, "exit": "queued for when this turn ends" if pane else "no pane"})

@@ -1,18 +1,14 @@
-import fcntl
 import json
 import re
 import subprocess
 import time
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from coordinator import herdr, llm, screen
-from coordinator.effort import ROOT, now
+from coordinator.effort import now
 
 PROJECTS = Path.home() / ".claude" / "projects"
-OUTBOX = ROOT / "tmp" / "outbox.json"
-HOLD_SECONDS = 10
 
 SAID_LIMIT = 800
 
@@ -248,74 +244,5 @@ def checkin(target: str, timeout_ms: int = 300000) -> dict:
     return brief(target)
 
 
-@contextmanager
-def outbox():
-    OUTBOX.parent.mkdir(parents=True, exist_ok=True)
-    with OUTBOX.with_suffix(".lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        box = json.loads(OUTBOX.read_text()) if OUTBOX.exists() else {}
-        yield box
-        OUTBOX.write_text(json.dumps({k: v for k, v in box.items() if v}, indent=2))
-
-
 def at_prompt(pane: str) -> bool:
     return status(pane) != "blocked" and screen.dialog(herdr.visible(pane)) is None
-
-
-def flush(pane: str) -> list[str]:
-    sent = []
-    with outbox() as box:
-        queue = box.get(pane, [])
-        # Typed text lands in whatever dialog is open, so look at the screen right before every message.
-        while queue and at_prompt(pane):
-            # Session control (/exit, /model, /remote-control) waits for the turn to finish rather than cutting into it.
-            if queue[0]["text"].startswith("/") and status(pane) not in ("idle", "done"):
-                break
-            herdr.prompt(pane, queue[0]["text"])
-            sent.append(queue.pop(0)["text"])
-    return sent
-
-
-def flush_all() -> dict[str, list[str]]:
-    with outbox() as box:
-        panes = list(box)
-    sent = {}
-    for pane in panes:
-        try:
-            if delivered := flush(pane):
-                sent[pane] = delivered
-        except herdr.HerdrError:
-            continue
-    return sent
-
-
-def queue(pane: str, text: str) -> None:
-    with outbox() as box:
-        box.setdefault(pane, []).append({"at": now(), "text": text})
-
-
-def send(target: str, text: str, hold: float = HOLD_SECONDS) -> dict:
-    pane = herdr.call("agent", "get", target)["agent"]["pane_id"]
-    with outbox() as box:
-        box.setdefault(pane, []).append({"at": now(), "text": text})
-    deadline = time.time() + hold
-    while True:
-        flush(pane)
-        with outbox() as box:
-            waiting = len(box.get(pane, []))
-        if not waiting:
-            return {"told": text}
-        if time.time() >= deadline:
-            return {"queued": text, "pending": waiting, "reason": f"{target} is showing a Dialog; the Watchers deliver it once it is back at its prompt"}
-        time.sleep(1)
-
-
-def deliver(target: str, text: str) -> dict:
-    d = current_dialog(target)
-    if d and d["kind"] == "question":
-        return choose(target, text)
-    if d:
-        raise AgentError(f"{target} is blocked on a {d['kind']} Dialog; answer it with approve or choose first")
-    seq = herdr.call("agent", "get", target)["agent"].get("state_change_seq")
-    result = send(target, text)
-    return {**result, "after": settle(target, None, seq=seq)} if "told" in result else result

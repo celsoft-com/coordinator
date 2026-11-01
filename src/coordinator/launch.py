@@ -51,10 +51,10 @@ def _model_set(state, caller, role, model):
 
 def set_model(role: str, model: str) -> dict:
     """Change a role's model, and switch its running agents with /model once each is at its prompt (Session control)."""
-    from coordinator import agents
+    from coordinator import outbox
     result = bus.call("model.set", role=role, model=model)
     for pane in result["panes"]:
-        agents.queue(pane, f"/model {model}")
+        outbox.queue(pane, f"/model {model}")
     return result
 
 

@@ -196,8 +196,8 @@ _Code_: watcher `status=reaped`; `cli.reaped`, `cli.revive`
 _Avoid_: stopped agent, dead agent
 
 **Outbox**:
-Session control held for an agent while it shows a Dialog (such as a queued /exit), typed once it is back at its prompt; messages go through the bus, never the Outbox.
-_Code_: `tmp/outbox.json`; `agents.outbox`
+Session control (such as a queued /exit or /model) held on the bus for the Session in a pane, typed by the web server's outbox job once that Session is at its prompt with no Dialog, and dropped once that Session has left the pane; messages go through the bus, never the Outbox.
+_Code_: `outbox` in the bus; `outbox.py`, `outbox.queue`; job `outbox` in `jobs.registry`
 _Avoid_: queue
 
 ## Running the system

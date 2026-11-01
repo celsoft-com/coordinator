@@ -151,9 +151,9 @@ ME = {"id": ARCHITECT_AGENT, "role": "architect"}
 
 @pytest.fixture
 def outbox(monkeypatch):
-    from coordinator import agents
+    from coordinator import outbox
     typed = []
-    monkeypatch.setattr(agents, "queue", lambda pane, text: typed.append((pane, text)))
+    monkeypatch.setattr(outbox, "queue", lambda pane, text: typed.append((pane, text)))
     return typed
 
 
@@ -220,14 +220,14 @@ def test_the_call_meeting_tool_is_on_the_bus_for_the_architect():
 
 
 def test_session_control_in_the_outbox_waits_for_the_turn_to_end(monkeypatch, tmp_path):
-    from coordinator import agents, herdr
-    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
+    from coordinator import agents, herdr, outbox
     status = {"now": "working"}
     typed = []
     monkeypatch.setattr(agents, "status", lambda pane: status["now"])
     monkeypatch.setattr(agents, "at_prompt", lambda pane: True)
     monkeypatch.setattr(herdr, "prompt", lambda pane, text: typed.append(text))
-    agents.queue("w1:p7", "/remote-control architect")
-    assert agents.flush("w1:p7") == [] and typed == []
+    monkeypatch.setattr(herdr, "agents", lambda: [{"pane_id": "w1:p7"}])
+    outbox.queue("w1:p7", "/remote-control architect")
+    assert outbox.step() == {} and typed == []
     status["now"] = "idle"
-    assert agents.flush("w1:p7") == ["/remote-control architect"]
+    assert outbox.step() == {"w1:p7": ["/remote-control architect"]}

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import with_tools
-from coordinator import agents, bus, cli, herdr, messages, plans, system, web
+from coordinator import agents, bus, cli, herdr, messages, outbox, plans, system, web
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 
@@ -61,11 +61,9 @@ def world(dirs, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(herdr, "prompt", lambda target, text: state["prompts"].append((target, text)))
     monkeypatch.setattr(herdr, "snapshot", lambda: {"agents": [], "tabs": []})
     monkeypatch.setattr(system, "overwatch_pane", lambda snap: "w0:p1")
-    monkeypatch.setattr(agents, "send", lambda target, text, hold=0: state["sent"].append((target, text)) or {"told": text})
     # Messages go through the bus, whose routing has its own tests; here they are recorded by agent ID.
     monkeypatch.setattr(messages, "send", lambda to, text, sean=False: state["sent"].append((to, text)) or {"sent": 1, "to": to})
     monkeypatch.setattr(messages, "brief", lambda agent, text: state["prompts"].append((agent, text)) or {"briefed": agent})
-    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
     return state
 
 
@@ -130,9 +128,10 @@ def test_handoff_tells_the_overwatcher_and_queues_exit_after_the_turn(world, cap
     monkeypatch.setattr(agents, "status", lambda pane: status["now"])
     monkeypatch.setattr(agents, "at_prompt", lambda pane: True)
     monkeypatch.setattr(herdr, "prompt", lambda pane, text: typed.append(text))
-    assert agents.flush("w1:p9") == [] and typed == []
+    monkeypatch.setattr(herdr, "agents", lambda: list(world["agents"].values()))
+    assert outbox.step() == {} and typed == []
     status["now"] = "done"
-    assert agents.flush("w1:p9") == ["/exit"]
+    assert outbox.step() == {"w1:p9": ["/exit"]} and outbox.pending() == {}
     # Its exit was asked for: the bus has it stopping, and settles it as stopped once Herdr shows its pane empty.
     assert bus.call("agent.get", id="planner-reaper")["lifecycle"] == "stopping"
     world["agents"].pop("w1:p9")

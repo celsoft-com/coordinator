@@ -62,7 +62,6 @@ def left_pane(reaped, monkeypatch):
     snap = {"agents": [], "panes": [{"pane_id": "w2:p3"}], "workspaces": []}
     monkeypatch.setattr(herdr, "snapshot", lambda: snap)
     monkeypatch.setattr(herdr, "space_names", lambda s: {})
-    monkeypatch.setattr(agents, "flush_all", lambda: {})
     register(("conv-pages", "repo", "conv", None, "w2:p3"))
     return snap, reaped[1]
 

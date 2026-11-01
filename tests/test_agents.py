@@ -36,45 +36,6 @@ def test_transcript_said_takes_text_after_last_prompt(tmp_path, monkeypatch):
     assert agents.transcript_said("/r/pages", "nope") is None
 
 
-def fake_pane(monkeypatch, tmp_path, screens):
-    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
-    monkeypatch.setattr(agents.time, "sleep", lambda s: None)
-    typed = []
-    state = {"screen": screens[0]}
-    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w2D:pD", "agent_status": "blocked" if dialog(state["screen"]) else "idle"}})
-    monkeypatch.setattr(herdr, "visible", lambda pane: state["screen"])
-    monkeypatch.setattr(herdr, "prompt", lambda pane, text: typed.append((pane, text)))
-    return state, typed
-
-
-def test_send_holds_message_while_question_is_open(monkeypatch, tmp_path):
-    from test_screen import DONE, EXPLAINED
-
-    state, typed = fake_pane(monkeypatch, tmp_path, [EXPLAINED])
-    result = agents.send("coord-conv", "OW>COORD: System update landed.", hold=0)
-    assert result["pending"] == 1 and "queued" in result
-    assert typed == []
-    agents.send("coord-conv", "WEB>COORD: q1: yes", hold=0)
-    assert agents.flush_all() == {} and typed == []
-
-    state["screen"] = DONE
-    assert agents.flush_all() == {"w2D:pD": ["OW>COORD: System update landed.", "WEB>COORD: q1: yes"]}
-    assert typed == [("w2D:pD", "OW>COORD: System update landed."), ("w2D:pD", "WEB>COORD: q1: yes")]
-    assert agents.flush_all() == {}
-
-
-def test_send_checks_screen_even_when_status_is_not_blocked(monkeypatch, tmp_path):
-    from test_screen import DONE, EXPLAINED
-
-    state, typed = fake_pane(monkeypatch, tmp_path, [DONE])
-    monkeypatch.setattr(herdr, "call", lambda *a: {"agent": {"pane_id": "w2D:pD", "agent_status": "working"}})
-    state["screen"] = EXPLAINED
-    assert agents.send("coord-conv", "hello", hold=0)["pending"] == 1
-    state["screen"] = DONE
-    assert agents.send("coord-conv", "again", hold=0) == {"told": "again"}
-    assert [t for _, t in typed] == ["hello", "again"]
-
-
 def scripted_pane(monkeypatch, screen, on_keys):
     from coordinator import llm
 
@@ -128,26 +89,6 @@ def test_choose_flags_an_agent_that_stays_on_the_dialog(monkeypatch):
     after = agents.choose("cc-platform", "1")["after"]
     assert after["stuck"] is True and after["status"] == "blocked"
     assert after["screen"]["need"] == "review"
-
-
-def test_deliver_at_prompt_checks_the_agent_started_working(monkeypatch, tmp_path):
-    from test_screen import DONE
-
-    monkeypatch.setattr(agents, "OUTBOX", tmp_path / "outbox.json")
-    state = scripted_pane(monkeypatch, DONE, lambda state: None)
-    state["status"] = "done"
-    prompted = []
-
-    def prompt(pane, text):
-        prompted.append(text)
-        state["status"], state["seq"] = "working", state["seq"] + 1
-
-    monkeypatch.setattr(herdr, "prompt", prompt)
-    assert agents.deliver("cc-platform", "Go ahead") == {"told": "Go ahead", "after": {"status": "working"}}
-    monkeypatch.setattr(herdr, "prompt", lambda pane, text: None)
-    state["status"] = "done"
-    after = agents.deliver("cc-platform", "Again")["after"]
-    assert after["stuck"] is True and after["status"] == "done"
 
 
 def test_read_uses_visible_screen_when_blocked_and_strips_panel(monkeypatch, capsys):

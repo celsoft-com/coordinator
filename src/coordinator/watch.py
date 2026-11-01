@@ -114,9 +114,6 @@ def remember(effort: Effort, key: str, states: dict[str, str]) -> None:
 
 
 def roster_step(effort: Effort, before: dict[str, str], carried: set[str] = frozenset()) -> dict[str, str]:
-    for pane, texts in agents.flush_all().items():
-        for text in texts:
-            print(fmt(delivered=pane, text=text[:120]), flush=True)
     after, panes, spaces = roster_snapshot(effort)
     events = transitions(before, after) + [(n, "blocked", "blocked") for n in sorted(carried) if after.get(n) == "blocked"]
     track, due = stuck_due(seen(effort, "stuck"), after, time.time())

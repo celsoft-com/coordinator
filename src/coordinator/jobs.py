@@ -24,7 +24,7 @@ class Job:
 
 
 def registry() -> list[Job]:
-    from coordinator import architect, architect_queue, reaper, throttle
+    from coordinator import architect, architect_queue, outbox, reaper, throttle
 
     return [
         Job("throttle", throttle.INTERVAL_SECONDS, throttle.step, lambda: throttle.claim("server"),
@@ -32,6 +32,7 @@ def registry() -> list[Job]:
         Job("reaper", reaper.INTERVAL_SECONDS, reaper.step),
         Job("quiet-meeting", architect.QUIET_EVERY, architect.quiet_step),
         Job("architect", architect_queue.INTERVAL_SECONDS, architect_queue.step),
+        Job("outbox", outbox.INTERVAL_SECONDS, outbox.step),
     ]
 
 

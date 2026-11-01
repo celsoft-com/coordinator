@@ -191,7 +191,7 @@ def call_meeting(caller: dict | None, issue: str) -> dict:
     or the quiet time ends it, and the Decision stays open. Refused (bus.Refused) to anyone but the Architect, or outside a
     running review.
     """
-    from coordinator import agents, setup
+    from coordinator import outbox, setup
     if not caller or caller["role"] != "architect":
         raise bus.Refused("only the Architect turns its review into a meeting with Sean")
     if not issue.strip():
@@ -201,7 +201,7 @@ def call_meeting(caller: dict | None, issue: str) -> dict:
     typed = None
     if (rec.get("launch") or {}).get("remote_control") != ARCHITECT_AGENT and rec.get("pane"):
         typed = f"/remote-control {ARCHITECT_AGENT}"
-        agents.queue(rec["pane"], typed)
+        outbox.queue(rec["pane"], typed)
     page = Effort.architect()
     if (page.reports(1) or [{}])[0].get("state") in FINAL_STATES:
         page.report("working", f"Asked Sean for a meeting about: {issue}", [], [], short="Meeting asked")
