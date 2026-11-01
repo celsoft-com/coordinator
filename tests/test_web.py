@@ -677,8 +677,6 @@ def test_web_follow_with_seconds_stops_by_itself(tmp_path, monkeypatch, capsys):
 
 # Taken at import, before conftest's autouse fixture puts a server that is always up in its place.
 REAL_RUNNING = web.running
-STARTED = time.time()
-MARKS = {"none": None, "on": {"pid": os.getpid(), "started": STARTED}, "ended": {"pid": os.getpid(), "started": STARTED, "ended": "t"}}
 
 # What a real `web restart` shows a reader, phase by phase: (page port listening, restart mark on the bus).
 RESTART_PHASES = [
@@ -706,13 +704,16 @@ def readings(phases, count):
 def down_landing(monkeypatch, landing):
     landing = iter(landing)
     now = {}
+    # The restart's mark in each state, started now, since a whole test run can outlast RESTART_SECONDS.
+    on = {"pid": os.getpid(), "started": time.time()}
+    marks = {"none": None, "on": on, "ended": {**on, "ended": "t"}}
 
     def land():
         now["phase"] = next(landing)
 
     def read(path, default=None):
         land()
-        return MARKS[now["phase"][1]] if path == ["server_restart"] else {"port": web.PORT}
+        return marks[now["phase"][1]] if path == ["server_restart"] else {"port": web.PORT}
 
     def listening(port):
         land()
