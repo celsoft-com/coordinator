@@ -123,8 +123,8 @@ def render_message(event: dict) -> str:
     return f"{event['type']} from {event['from']}: {json.dumps(body)}"
 
 
-def render_catalog(event: dict) -> str:
-    lines = ["The bus catalog changed. Agent Types you can start with a start message:"]
+def render_catalog(event: dict, changed: bool = True) -> str:
+    lines = [("The bus catalog changed. " if changed else "The bus catalog. ") + "Agent Types you can start with a start message:"]
     lines += [f"- {a['name']}: {a['description']}" for a in event["agents"]] or ["- (none)"]
     lines.append("Message Types you can send with the send tool (type, then body fields):")
     for t in event["messages"]:

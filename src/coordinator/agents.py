@@ -72,7 +72,7 @@ class Launch:
     claude_session: str
 
 
-def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, task: str | None, parent: str | None = None) -> Launch:
+def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, task: str | None, parent: str | None = None, catalog: str = "") -> Launch:
     """Write the agent's settings, MCP config, and prompt, and build its claude command."""
     folder = state / "agents" / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -88,6 +88,7 @@ def prepare(kind: AgentType, name: str, token: str, bus_url: str, state: Path, t
     parts = [kind.prompt] + [Path(f).expanduser().read_text() for f in kind.files]
     started = f"You were started by {parent}; send your results to it with a message." if parent else "Sean started you himself."
     parts.append(f"You are {name}, of Agent Type {kind.name}, on the coordinator bus. {started} {BRIEF}")
+    parts.append(catalog)
     prompt.write_text("\n\n".join(p for p in parts if p))
     # Flags taking a list (channels, MCP configs) or an optional value (Remote Control) come first, and a single-value
     # flag comes last, so the task is never read as one of their values.

@@ -142,6 +142,10 @@ class Bus:
             self.state["sessions"][sid]["catalog_seen"] = self.state["catalog"]
             self._changed()
 
+    def catalog_version(self) -> int:
+        with self.cond:
+            return self.state["catalog"]
+
     def bump_catalog(self) -> None:
         with self.cond:
             self.state["catalog"] += 1

@@ -9,6 +9,7 @@ from pathlib import Path
 from coordinator import agents as agent_types
 from coordinator import messages
 from coordinator.bus import SEAN, Bus, Unknown, token_hash
+from coordinator.channel import render_catalog
 from coordinator.herdr import Herdr, HerdrError
 from coordinator.paths import now
 
@@ -106,10 +107,12 @@ class System:
             raise Refused(f"no folder {cwd}")
         name = self.bus.next_name(kind.name)
         token = secrets.token_urlsafe(32)
-        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent)
+        version = self.bus.catalog_version()
+        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, task, parent, render_catalog(self.catalog(), changed=False))
         workspace = parent_rec.get("workspace") or self.workspace
         self.bus.add_session(name, kind="agent", type=kind.name, parent=parent, task=task, cwd=cwd,
-                             claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=None)
+                             claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=None,
+                             catalog_seen=version)
         if self.launches:
             try:
                 pane = self.herdr.new_tab(workspace, cwd, name)
@@ -156,9 +159,11 @@ class System:
             raise Refused(f"unknown Agent Type {type_name!r}; known: {', '.join(self.types)}")
         name = self.bus.next_name("sean")
         token = secrets.token_urlsafe(32)
-        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, None)
+        version = self.bus.catalog_version()
+        launch = agent_types.prepare(kind, name, token, self.bus_url, self.state, None, catalog=render_catalog(self.catalog(), changed=False))
         self.bus.add_session(name, kind="user", type=kind.name, parent=None, task=None, cwd=cwd, wired=True,
-                             claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=pane)
+                             claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=pane,
+                             catalog_seen=version)
         return launch
 
     # Herdr

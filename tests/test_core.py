@@ -148,3 +148,13 @@ def test_a_just_started_agent_is_not_ended_before_herdr_sees_it(system):
     system.bus.add_session("free-1", kind="agent", claude_session="c", herdr="starting")
     system.sync([])
     assert system.bus.session("free-1")["ended"] is None
+
+
+def test_a_new_agent_gets_the_catalog_in_its_prompt_not_as_a_push(system, tmp_path):
+    system.bus.add_session("a", kind="agent", cwd=str(tmp_path))
+    name = system.send("a", "start", {"type": "free", "task": "x"})["started"]
+    prompt = (system.state / "agents" / name / "prompt.md").read_text()
+    assert "The bus catalog." in prompt and "- free:" in prompt and "- start (type, task, cwd?)" in prompt
+    assert system.next_events(name, 0) == {"events": [], "catalog": False}
+    system.bus.bump_catalog()
+    assert system.next_events(name, 0)["catalog"] is True
