@@ -32,7 +32,7 @@ Each step names the one agent that runs it.
 
 1. **Land (Overwatcher).** `mcp__bus__land` with agent `bus-repair-spawn-pane-loss` and effort `maintenance:bus-repair`.
 2. **Restart the web server (Maintainer, from the main checkout's Bash).** The server imported the old `cli`, `setup`, and `watch` (the Architect Queue job starts Architects through `cli.spawn`): `mise run coord -- web restart`. CLI processes and MCP action tools pick up the code with no restart. No tool's schema changed.
-3. **Check (Maintainer).** `mise run coord -- jobs` shows every job `running`, `ok: true`. Start the next queued Work Queue item with `mcp__bus__work_start`: it returns `spawned` (or a run id whose `run` message says `spawned`), and `mcp__bus__worker_diff` or the Maintenance page shows the worker at its pane about 10 seconds later than before.
+3. **Check (Maintainer).** `mise run coord -- jobs` shows every job `running`, `ok: true`. Start the next queued Work Queue item, if a place is free, with `mcp__bus__work_start`: it returns `spawned` (or a run id whose `run` message says `spawned`), and `mcp__bus__worker_diff` or the Maintenance page shows the worker at its pane about 10 seconds later than before.
 4. **Coordinators' Watchers (Maintainer, nothing to run).** `coord watch` runs the landed CLI in its own process; a Watcher started before the Landing keeps the old `status=gone` line until its next restart, which the Landing's `files` change already asks of every Coordinator.
 5. **Follow-Ups (Overwatcher).** Close coordinator-4 and coordinator-5 with `mcp__bus__issue_close`, note `cause: the old LaunchAgent Reaper (fixed a5f4981); a lost pane is now replaced at start and on tell, and reads exited (piece spawn-pane-loss)`.
 
@@ -44,6 +44,6 @@ Each step names the one agent that runs it.
 
 ## Rollback
 
-1. **Maintainer:** in a worktree off main, revert this piece's commits, newest first: `git revert --no-edit $(git log --format=%h --grep="piece spawn-pane-loss" main)`, then ask the Overwatcher to land it.
+1. **Maintainer:** in a worktree off main, revert this piece's commits, newest first: `git revert --no-edit $(git log --format=%h --grep="piece spawn-pane-loss" main)`, then ask the Overwatcher to land it. `--grep` searches the whole message, and both commits carry `Plan bus-repair, piece spawn-pane-loss` in their body, so it finds them by whatever hash Landing gave them; on this branch it printed `a3a68e9` and `8e93ee8`, the docs and the code commit, newest first.
 2. **Overwatcher:** `mcp__bus__land` that worker.
 3. **Maintainer:** `mise run coord -- web restart` from the main checkout. No state to restore: agents this code settled as `exited` can start again under the old code, and a Roster `pane_id` it moved to a new pane stays valid.
