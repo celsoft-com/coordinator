@@ -4,6 +4,7 @@ ending the agent in a pane, and watching for changes. Built only on the typed AP
 import shlex
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from coordinator import log
@@ -14,6 +15,7 @@ from coordinator.herdr.types import EventKind as K
 
 LOG = log.get("herdr")
 END_SECONDS = 20
+START_SECONDS = 60
 RESYNC_SECONDS = 10
 CHANGES = (K.PANE_CREATED, K.PANE_CLOSED, K.PANE_UPDATED, K.PANE_EXITED, K.PANE_AGENT_DETECTED, K.TAB_CREATED, K.TAB_CLOSED)
 
@@ -26,6 +28,14 @@ class WorktreeBusy(HerdrError):
         self.branch, self.path, self.sessions = branch, path, sessions
 
 
+@dataclass(frozen=True)
+class Place:
+    """Where a lane's agent runs: its worktree's workspace and folder, and the default tab of a workspace just made."""
+    workspace: str
+    path: str
+    new_tab: str | None = None
+
+
 class Herdr:
     def __init__(self, api: HerdrApi | None = None):
         self.api = api or HerdrApi()
@@ -33,27 +43,55 @@ class Herdr:
     def panes(self) -> list[Pane]:
         return self.api.panes()
 
-    def launch_in_worktree(self, checkout: str, repo: str, branch: str, path: str, argv: list[str], ours: frozenset[str] = frozenset()) -> str:
-        """Run the command in the repo's worktree for branch, made by Herdr from the repo's own workspace so Herdr groups them.
-        A worktree the branch already has is reused unless a Claude Session not in ours is running in it. Returns the pane."""
+    def place(self, checkout: str, repo: str, branch: str, path: str, ours: frozenset[str] = frozenset()) -> Place:
+        """The workspace of the repo's worktree for branch: an existing one (which must have no Claude Session but ours in it),
+        or one Herdr makes, from the repo's own workspace so Herdr groups them, from the branch if it exists or as new."""
         repo_workspace = self.repo_workspace(checkout, repo)
         existing = self.api.worktrees(workspace=repo_workspace).branch(branch)
-        if existing:
-            path = existing.path
-            busy = [s for s in self.sessions_in(path) if s not in ours]
-            if busy:
-                raise WorktreeBusy(branch, path, busy)
-            workspace = existing.workspace or self.api.open_worktree(repo_workspace, path, branch)
-            default_tab = None
-        else:
+        if not existing:
             made = self.api.create_worktree(repo_workspace, branch, path, branch)
-            workspace, default_tab = made.workspace, made.tab
+            return Place(made.workspace, path, made.tab)
+        busy = [s for s in self.sessions_in(existing.path) if s not in ours]
+        if busy:
+            raise WorktreeBusy(branch, existing.path, busy)
+        return Place(existing.workspace or self.api.open_worktree(repo_workspace, existing.path, branch), existing.path)
+
+    def launch_in_worktree(self, checkout: str, repo: str, branch: str, path: str, argv: list[str], ours: frozenset[str] = frozenset()) -> str:
+        """Run the command in a tab of its own in the repo's worktree for branch (see place). Returns its pane."""
+        where = self.place(checkout, repo, branch, path, ours)
         # A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
-        pane = self.api.create_tab(workspace, path, branch)
-        self.run(pane, path, argv)
-        if default_tab:
-            self.close_if_bare(default_tab)
+        pane = self.api.create_tab(where.workspace, where.path, branch)
+        self.run(pane, where.path, argv)
+        if where.new_tab:
+            self.close_if_bare(where.new_tab)
         return pane
+
+    def relaunch_in_worktree(self, checkout: str, repo: str, branch: str, path: str, argv: list[str], ours: frozenset[str] = frozenset()) -> str:
+        """Run the command in the worktree for branch again: in an empty pane there if one is waiting, else in a new tab."""
+        where = self.place(checkout, repo, branch, path, ours)
+        pane = None if where.new_tab else self.bare_pane(where.workspace)
+        if not pane:
+            pane = self.api.create_tab(where.workspace, where.path, branch)
+            if where.new_tab:
+                self.close_if_bare(where.new_tab)
+        self.run(pane, where.path, argv)
+        return pane
+
+    def bare_pane(self, workspace: str) -> str | None:
+        """A pane in the workspace running nothing but its shell, ready to run a command."""
+        return next((p.id for p in self.panes() if p.workspace == workspace and not p.claude_session and self.api.is_bare_shell(p.id)), None)
+
+    def wait_for(self, pane: str, claude_session: str, seconds: float = START_SECONDS) -> bool:
+        """Whether the Claude Session shows in the pane within seconds; False once the pane is gone or the time is up."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            panes = {p.id: p for p in self.panes()}
+            if pane not in panes:
+                return False
+            if panes[pane].claude_session == claude_session:
+                return True
+            time.sleep(1)
+        return False
 
     def close_if_bare(self, tab: str) -> bool:
         """Close a tab we caused to open, only while it is one pane running nothing but its shell; a layout that split it,

@@ -3,9 +3,16 @@
 from dataclasses import dataclass
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from coordinator.model import Key
+from coordinator.model import SEAN, Address, IssueAddress, IssueState, Key, Slug, address_ok
+
+
+def recipient_ok(value: str) -> str:
+    return value if value == SEAN else address_ok(value)
+
+
+Recipient = Annotated[str, AfterValidator(recipient_ok)]
 
 
 class Invalid(ValueError):
@@ -21,8 +28,9 @@ class Body(BaseModel):
 
 
 class SendBody(Body):
-    to: text("the Session's id from the catalog, or sean")
+    to: Annotated[Recipient, Field(description="a lane address, org/repo@lane, or sean")]
     text: text("the message")
+    about: text("the issue it concerns, org/repo#slug") | None = None
 
 
 class StartBody(Body):
@@ -33,11 +41,71 @@ class StartBody(Body):
 
 
 class StopBody(Body):
-    to: text("the agent's id")
+    to: Annotated[Address, Field(description="the lane address of the agent to stop")]
 
 
 class ResumeBody(Body):
-    to: text("the ended agent's id")
+    to: Annotated[Address, Field(description="the lane address to bring back up")]
+
+
+def issue_field(description: str = "the issue, org/repo#slug"):
+    return Annotated[IssueAddress, Field(description=description)]
+
+
+class IssueOpenBody(Body):
+    slug: Annotated[Slug, Field(description="a short name unique in its repo, such as fix-login")]
+    title: text("what it is, in a line")
+    description: str = Field("", description="the details")
+    repo: text("the repo it is for, org/repo; default is your own") | None = None
+    holder: Annotated[Address | None, Field(description="a lane of that repo to hold it at once: your own, to come back to later, "
+                                                        "or one you work with")] = None
+
+
+class IssueBody(Body):
+    issue: issue_field()
+
+
+class IssueAssignBody(Body):
+    issue: issue_field()
+    to: Annotated[Address, Field(description="the lane of the issue's repo to hold it")]
+
+
+class IssueAskBody(Body):
+    issue: issue_field()
+    reason: text("why you need it")
+
+
+class IssueKeepBody(Body):
+    issue: issue_field()
+    reason: text("why you are keeping it")
+
+
+class IssueCommentBody(Body):
+    issue: issue_field()
+    text: text("the comment")
+
+
+class IssueCloseBody(Body):
+    issue: issue_field()
+    note: text("what was done, or why it is closed")
+
+
+class IssuesBody(Body):
+    repo: text("only this repo, org/repo") | None = None
+    state: IssueState | None = None
+    holder: Annotated[Address | None, Field(description="only issues this lane address holds")] = None
+
+
+class IssueTakeBody(IssueBody):
+    pass
+
+
+class IssueHandOverBody(IssueBody):
+    pass
+
+
+class IssueReleaseBody(IssueBody):
+    pass
 
 
 class StatusBody(Body):
@@ -66,12 +134,25 @@ class MessageType:
 
 
 TYPES = {t.name: t for t in (
-    MessageType("message", "Send a message to any Session, by its id. Use it to ask, answer, report, or hand off work.", SendBody),
+    MessageType("message", "Send a message to a lane, by its lane address, or to sean. Use it to ask, answer, report, or hand off work; "
+                           "name the issue it concerns in about. A message to a lane with no agent running is held, and the bus brings "
+                           "the lane back up.", SendBody),
     MessageType("start", "Start an agent of one of the Agent Types in the catalog with a task and a short key. The reply gives "
                          "its id; it reports back to you by message. A key may repeat, but not twice in one repo.", StartBody),
     MessageType("stop", "End an agent's Session when its work is done or it is no longer needed.", StopBody),
-    MessageType("resume", "Bring back an agent that ended, in its own worktree with its own conversation, to carry on its work.", ResumeBody),
+    MessageType("resume", "Bring a lane whose agent ended back up, in its own worktree, resuming its conversation where it can.", ResumeBody),
     MessageType("status", "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
+    MessageType("issue_open", "Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it "
+                              "to a lane of that repo at once: your own, as a note of work to come back to, or one you work with.", IssueOpenBody),
+    MessageType("issue_assign", "Give an issue to a lane of its repo, while no lane holds it or its holder has no agent running.", IssueAssignBody),
+    MessageType("issue_take", "Hold an issue of your own repo, while no lane holds it or its holder has no agent running.", IssueTakeBody),
+    MessageType("issue_ask", "Ask the lane holding an issue of your own repo, whose agent is running, to hand it to you.", IssueAskBody),
+    MessageType("issue_hand_over", "Hand an issue you hold to the lane that asked for it.", IssueHandOverBody),
+    MessageType("issue_keep", "Keep an issue you hold that a lane asked for, saying why.", IssueKeepBody),
+    MessageType("issue_release", "Stop holding an issue, leaving it open for any lane of its repo to take.", IssueReleaseBody),
+    MessageType("issue_comment", "Add a comment to an issue.", IssueCommentBody),
+    MessageType("issue_close", "Close an issue, saying what was done; only an explicit close ends an issue.", IssueCloseBody),
+    MessageType("issues", "List issues, by repo, state, or holding lane.", IssuesBody),
     MessageType("read", "Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are "
                         "waiting, and between steps of long work.", ReadBody),
 )}
@@ -92,7 +173,7 @@ def parse(type_name: str, body) -> Body:
 class Catalog:
     """What a wired Session can use: Agent Types, Message Types, the Sessions on the bus, and the repos to start in."""
     agents: list[dict]
-    sessions: list[str]  # each "key in org/repo: id"
+    sessions: list[str]  # lane addresses with an agent running
     repos: list[str]
 
     def render(self, changed: bool = True) -> str:
@@ -102,7 +183,6 @@ class Catalog:
         for t in TYPES.values():
             fields = ", ".join(f"{name}{'' if required else '?'}" for name, required in t.fields())
             lines.append(f"- {t.name} ({fields}): {t.description}")
-        lines.append("Sessions on the bus now (key in repo: id, which messages address):")
-        lines += [f"- {s}" for s in self.sessions] or ["- (none)"]
+        lines.append("Lanes with an agent running now: " + (", ".join(self.sessions) or "none") + ".")
         lines.append("Repos an agent can start in: " + (", ".join(self.repos) or "none") + ".")
         return "\n".join(lines)

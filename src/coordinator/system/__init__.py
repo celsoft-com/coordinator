@@ -1,5 +1,5 @@
-"""The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, messaging,
-Wake-Ups, and tracking Herdr."""
+"""The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, lanes, issues,
+messaging, Wake-Ups, and tracking Herdr."""
 
 from pathlib import Path
 
@@ -10,6 +10,8 @@ from coordinator.repos import Repos
 from coordinator.system.catalog import Catalogs
 from coordinator.system.config import Config
 from coordinator.system.errors import Refused
+from coordinator.system.issues import Issues
+from coordinator.system.lanes import Lanes
 from coordinator.system.launcher import Launcher
 from coordinator.system.messaging import Messaging
 from coordinator.system.tracker import Tracker
@@ -27,6 +29,11 @@ class System:
         self.config = Config(bus)
         self.catalogs = Catalogs(bus, self.types, Repos(), self.config)
         self.launcher = Launcher(bus, self.herdr, self.config, self.catalogs, self.types, state, bus_url, launches)
+        self.lanes = Lanes(bus, self.herdr, self.launcher)
+        self.issues = Issues(bus, self.catalogs)
         self.waker = Waker(bus, self.herdr, self.config)
-        self.messaging = Messaging(bus, self.launcher, self.catalogs, self.waker)
+        self.messaging = Messaging(bus, self.launcher, self.lanes, self.issues, self.catalogs, self.waker)
         self.tracker = Tracker(bus, self.herdr)
+        # A restart that brought new or changed Message or Agent Types tells every running agent.
+        if self.catalogs.check():
+            self.messaging.announce_catalog()

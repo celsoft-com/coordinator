@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import signal
 import sys
 import threading
@@ -11,7 +10,6 @@ from pathlib import Path
 
 from coordinator import install
 from coordinator.web.auth import Auth
-from coordinator.herdr import here
 from coordinator import paths
 from coordinator.web.server import BUS_PORT, WEB_PORT, LiveRefused, Server, ServerConfig
 
@@ -42,16 +40,20 @@ def cmd_serve(args) -> int:
 
 
 def cmd_claude(args) -> int:
-    pane, workspace = here()
-    body = json.dumps({"type": args.type, "key": args.key, "pane": pane, "workspace": workspace, "cwd": os.getcwd()}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{args.bus_port}/api/wire", data=body, method="POST", headers={"Content-Type": "application/json"})
+    """Ask the server to start an agent for Sean in a lane, as the Web Page's Start agent does; it opens in its own Herdr tab."""
+    start = {"type": args.type, "key": args.lane, "repo": args.repo, "task": args.task}
+    req = urllib.request.Request(f"http://127.0.0.1:{args.bus_port}/api/sean", data=json.dumps({"type": "start", "body": start}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            argv = json.loads(resp.read())["argv"]
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            print(json.dumps(json.loads(resp.read())))
+    except urllib.error.HTTPError as e:
+        print(f"refused: {json.loads(e.read()).get('error')}", file=sys.stderr)
+        return 1
     except OSError as e:
         print(f"the bus server is not reachable on port {args.bus_port}: {e}. Start it with mise run serve.", file=sys.stderr)
         return 2
-    os.execvp(argv[0], argv)
+    return 0
 
 
 def cmd_pair(args) -> int:
@@ -80,9 +82,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--bus-port", type=int, default=BUS_PORT)
     s.add_argument("--herdr-socket", help="the socket of a separate Herdr session, for a sandbox's agents")
     s.set_defaults(fn=cmd_serve)
-    c = sub.add_parser("claude", help="start a Claude Session wired to the bus in this pane")
-    c.add_argument("type", nargs="?", default="free")
-    c.add_argument("--key", help="its key, a git branch name (default: this folder's name)")
+    c = sub.add_parser("claude", help="have the server start an agent for you in a lane: mise run claude <org/repo> <lane>")
+    c.add_argument("repo", help="org/repo")
+    c.add_argument("lane", help="the lane, a git branch name such as web/login")
+    c.add_argument("--type", default="free", help="its Agent Type")
+    c.add_argument("--task", default="Sean started you. Tell him with a message that you are ready, then wait for his instructions.")
     c.add_argument("--bus-port", type=int, default=BUS_PORT)
     c.set_defaults(fn=cmd_claude)
     sub.add_parser("pair", help="a one-time code for pairing a browser").set_defaults(fn=cmd_pair)

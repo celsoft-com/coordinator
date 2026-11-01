@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from coordinator import log, messages, settings
-from coordinator.model import SEAN, Session, key_from
+from coordinator.model import SEAN, Session
 from coordinator.system import Refused, System
 from coordinator.web import page, view
 from coordinator.web.auth import COOKIE, SESSION_DAYS, Auth
@@ -78,20 +78,17 @@ class BusApi(Handler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path == "/api/wire":
-            return self.answer(lambda: self._wire(self.json_body()))
+        if path == "/api/sean":
+            # Sean's own commands on this Mac (mise run claude), which act as sean, as the Web Page does.
+            return self.answer(lambda: self._send(SEAN, self.json_body()))
         if path != "/api/send":
             return self.reply(404, {"error": "not found"})
         me = self.caller()
         if not me:
             return self.reply(401, {"error": "unknown token"})
-        self.answer(lambda: self._send(me.id, self.json_body()))
-
-    def _wire(self, data: dict) -> dict:
-        cwd = data.get("cwd") or str(Path.home())
-        key = data.get("key") or key_from(Path(cwd).name)
-        launch = self.system.launcher.wire_here(data.get("type") or "free", key, data.get("pane"), data.get("workspace"), cwd)
-        return {"argv": launch.argv}
+        if not me.address:
+            return self.reply(403, {"error": "this Session has no lane address, so it cannot use the bus"})
+        self.answer(lambda: self._send(me.address, self.json_body()))
 
     def _send(self, sender: str, data: dict) -> dict:
         return self.system.messaging.send(sender, data.get("type"), data.get("body") or {})

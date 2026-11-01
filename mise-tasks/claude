@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-#MISE description="Start a Claude Session wired to the bus in this pane: mise run claude [agent type]"
+#MISE description="Have the server start an agent for you in a lane: mise run claude <org/repo> <lane>"
 set -euo pipefail
 unset PYTHONPATH VIRTUAL_ENV
 [[ -n "${MISE_ORIGINAL_CWD:-}" ]] && cd "$MISE_ORIGINAL_CWD"

@@ -18,17 +18,21 @@ def server(tmp_path):
     s.system.config.change({"development_root": str(dev_root(tmp_path))})
     for session in (
         Session(id="u1", key="pages-backups", kind=U, title="pages: backups", state=SessionState.WORKING, cwd=str(tmp_path), pane="w1:p1"),
-        Session(id="s1", key="planning", kind=U, type="free", state=SessionState.IDLE, wired=True, token=token_hash("t-sean"), cwd=str(tmp_path)),
-        Session(id="r1", key="api/review", kind=A, type="free", parent="s1", repo="acme/api", task="Review the <b>API</b> & fix it",
+        Session(id="s1", key="planning", kind=A, type="free", parent=SEAN, repo="acme/api", state=SessionState.IDLE, token=token_hash("t-sean"),
+                cwd=str(tmp_path)),
+        Session(id="r1", key="api/review", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Review the <b>API</b> & fix it",
                 state=SessionState.WORKING, status="reading routes", token=token_hash("t1"), cwd=str(tmp_path)),
-        Session(id="r2", key="api/review", kind=A, type="free", parent="r1", repo="acme/web", task="Write tests", state=SessionState.BLOCKED,
-                token=token_hash("t2")),
-        Session(id="t1", key="api/tests", kind=A, type="free", parent="s1", repo="acme/api", task="Test it", state=SessionState.IDLE),
-        Session(id="x1", key="old", kind=A, type="free", parent="s1", task="Old work", state=SessionState.STOPPED, ended="2099-01-01T00:00:00+00:00"),
+        Session(id="r2", key="api/review", kind=A, type="free", parent="acme/api@api/review", repo="acme/web", task="Write tests",
+                state=SessionState.BLOCKED, token=token_hash("t2")),
+        Session(id="t1", key="api/tests", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Test it", state=SessionState.IDLE),
+        Session(id="x1", key="old", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Old work", state=SessionState.STOPPED,
+                ended="2099-01-01T00:00:00+00:00"),
     ):
         s.system.bus.add_session(session)
-    s.system.messaging.send("r1", "message", {"to": "r2", "text": "please add tests for /users"})
-    s.system.messaging.send("r2", "message", {"to": SEAN, "text": "Need a decision: keep v1 routes? " + "x" * 300})
+    s.system.messaging.send("acme/api@api/review", "message", {"to": "acme/web@api/review", "text": "please add tests for /users"})
+    s.system.messaging.send("acme/web@api/review", "message", {"to": SEAN, "text": "Need a decision: keep v1 routes? " + "x" * 300})
+    s.system.issues.open("acme/api@planning", "fix-login", "Fix the login redirect", "It loops.", None)
+    s.system.issues.take("acme/api@api/review", "acme/api#fix-login")
     s.start()
     yield s
     s.stop()
@@ -146,8 +150,9 @@ def test_selecting_a_session_shows_its_key_uuid_repo_task_and_only_its_messages(
         assert signed.text("[data-detail] [data-test=key]") == s.key
         assert signed.text("[data-detail] [data-test=uuid]") == sid
         assert signed.text("[data-detail] [data-test=repo]") == (s.repo or "your Session")
+        assert signed.text("[data-detail] [data-test=address]") == s.address
         assert signed.text("[data-detail] [data-test=task]") == s.task
-        want = [m.id for m in server.system.bus.snapshot().messages if sid in (m.sender, m.to)][::-1]
+        want = [m.id for m in server.system.bus.snapshot().messages if s.address in (m.sender, m.to)][::-1]
         assert [int(i) for i in signed.ids("#thread [data-msg]", "msg")] == want, sid
         assert signed.page.evaluate("() => document.querySelector('nav .item.sel').closest('[data-session]').dataset.session") == sid
 
@@ -157,7 +162,7 @@ def test_messages_to_sean_and_the_log_match_the_bus_and_name_sessions_by_key(sig
     assert [int(i) for i in signed.ids("#inbox [data-msg]", "msg")] == [m.id for m in msgs if m.to == SEAN][::-1]
     assert [int(i) for i in signed.ids("#log [data-msg]", "msg")] == [m.id for m in msgs][::-1]
     assert "keep v1 routes?" in signed.text("#inbox")
-    assert signed.text(f'#log [data-msg="{msgs[0].id}"] .name') == "api/review → api/review"
+    assert signed.text(f'#log [data-msg="{msgs[0].id}"] .name') == "acme/api@api/review → acme/web@api/review"
 
 
 def test_task_text_is_shown_as_text_never_html(signed):
@@ -168,15 +173,14 @@ def test_task_text_is_shown_as_text_never_html(signed):
 
 def test_sean_sends_a_message_from_the_page(signed, server):
     signed.select("r1")
-    signed.click('[data-to="r1"]')
+    signed.click('[data-to="acme/api@api/review"]')
     assert signed.run("document.getElementById('send-dialog').open") is True
-    assert signed.run("document.getElementById('to').value") == "r1"
-    assert "api/review · acme/api" in signed.text("#to")
+    assert signed.run("document.getElementById('to').value") == "acme/api@api/review"
     signed.fill(text="carry on")
     signed.submit("send")
     signed.wait("!document.getElementById('send-dialog').open")
     last = server.system.bus.snapshot().messages[-1]
-    assert (last.sender, last.to, last.body["text"]) == (SEAN, "r1", "carry on")
+    assert (last.sender, last.to, last.body["text"]) == (SEAN, "acme/api@api/review", "carry on")
     signed.wait("document.querySelector('#thread').textContent.includes('carry on')")
 
 
@@ -187,16 +191,16 @@ def test_sean_starts_and_stops_an_agent_from_the_page(signed, server):
     signed.fill(key="survey/api", task="survey the repo", repo="acme/api")
     signed.submit("start")
     signed.wait("document.querySelector('[data-detail] [data-test=key]')?.textContent === 'survey/api'")
-    rec = server.system.bus.find(key="survey/api")
+    rec = server.system.bus.live_at("acme/api@survey/api")
     assert (rec.parent, rec.task, rec.repo) == (SEAN, "survey the repo", "acme/api")
     assert signed.text('[data-key="survey/api"] [data-test=repo]') == "acme/api"
-    signed.click(f'[data-stop="{rec.id}"]')
+    signed.click(f'[data-stop="{rec.address}"]')
     signed.wait_for(f'nav [data-session="{rec.id}"]', gone=True)
     assert not server.system.bus.session(rec.id).is_live
 
 
 @pytest.mark.parametrize("key, repo, why", [("k", "acme/gone", "no repo acme/gone"), ("a..b", "acme/api", "git branch name"),
-                                            ("api/tests", "acme/api", "api/tests is already working in acme/api")])
+                                            ("api/tests", "acme/api", "acme/api@api/tests already has an agent running")])
 def test_a_refused_start_says_why_and_stays_open(signed, key, repo, why):
     signed.click("#open-start")
     signed.run("document.getElementById('repo').add(new Option('acme/gone'))")
@@ -273,3 +277,42 @@ def test_settings_are_changed_in_a_popup(signed, server, tmp_path):
                                                    "remote_control_for_sean": False}
     signed.click("#open-settings")
     assert signed.run("document.getElementById('set-wake_retry_seconds').value") == "30"
+
+
+def test_the_issues_view_lists_open_issues_by_repo_and_an_issue_shows_its_holder_and_comments(signed, server):
+    signed.click("#issues-link")
+    signed.wait_for('[data-view="issues"] [data-issue="acme/api#fix-login"]')
+    assert signed.text("#issue-count") == "1"
+    assert "held by acme/api@api/review" in signed.text('[data-issue="acme/api#fix-login"]')
+    signed.click('[data-issue="acme/api#fix-login"] a')
+    signed.wait_for('[data-issue-detail="acme/api#fix-login"]')
+    assert signed.text("[data-test=issue-title]") == "Fix the login redirect" and signed.text("[data-test=description]") == "It loops."
+    signed.click('[data-comment="acme/api#fix-login"]')
+    signed.fill(**{"comment-text": "try the new cookie path"})
+    signed.submit("comment")
+    signed.wait("document.querySelector('#comments').textContent.includes('try the new cookie path')")
+    assert server.system.bus.issue("acme/api#fix-login").comments[-1].by == SEAN
+    signed.click('[data-close-issue="acme/api#fix-login"]')
+    signed.fill(**{"close-text": "fixed"})
+    signed.submit("close")
+    signed.wait("document.querySelector('[data-test=issue-state]').textContent === 'closed'")
+    assert server.system.bus.issue("acme/api#fix-login").state == "closed"
+
+
+def test_sean_opens_an_issue_from_the_page_and_a_taken_slug_is_refused(signed, server):
+    signed.page.goto(signed.url("#issues"))
+    signed.wait_for("#open-issue")
+    for slug, expect in (("fix-login", "already exists"), ("new-thing", None)):
+        signed.click("#open-issue")
+        signed.fill(**{"issue-repo": "acme/api", "issue-slug": slug, "issue-title": "A thing", "issue-description": "d"})
+        signed.submit("issue")
+        if expect:
+            signed.wait(f"document.getElementById('issue-note').textContent.includes({json.dumps(expect)})")
+            signed.click('[data-close="issue-dialog"]')
+    signed.wait_for('[data-issue-detail="acme/api#new-thing"]')
+    assert server.system.bus.issue("acme/api#new-thing").opened_by == SEAN
+
+
+def test_a_session_shows_the_issues_its_lane_holds(signed):
+    signed.select("r1")
+    assert "acme/api#fix-login" in signed.text("[data-detail]")

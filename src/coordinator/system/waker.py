@@ -23,20 +23,20 @@ class Waker:
         retry = self.config.current().wake_retry_seconds
         woken = []
         for s in self.bus.sessions():
-            if not (s.is_wired and s.is_live and s.pane and s.state in AT_REST):
+            if not (s.is_wired and s.is_live and s.address and s.pane and s.state in AT_REST):
                 continue
-            pending = self.bus.pending(s.id)
-            if not pending or time.time() - self.woken.get(s.id, 0) < retry:
+            pending = self.bus.pending(s.address)
+            if not pending or time.time() - self.woken.get(s.address, 0) < retry:
                 continue
-            senders = ", ".join(sorted({self.bus.key_of(m.sender) for m in pending}))
+            senders = ", ".join(sorted({m.sender for m in pending}))
             if self.herdr.wake(s.pane, f"BUS: {len(pending)} new from {senders}. Read them with the bus send tool, type read."):
-                self.woken[s.id] = time.time()
-                woken.append(s.id)
+                self.woken[s.address] = time.time()
+                woken.append(s.address)
         return woken
 
-    def read(self, sid: str) -> None:
-        """The Session read its Messages, so the next one wakes it at once."""
-        self.woken.pop(sid, None)
+    def read(self, lane_address: str) -> None:
+        """The lane's agent read its Messages, so the next one wakes it at once."""
+        self.woken.pop(lane_address, None)
 
     def run(self, stop: Callable[[], bool]) -> None:
         while not stop():

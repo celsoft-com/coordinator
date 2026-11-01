@@ -7,7 +7,9 @@ from pathlib import Path
 
 from coordinator import paths
 
-REPO_LIST = paths.ROOT / "harness" / "skills" / "git-workflow" / "mise-tasks" / "repo-list"
+TASKS = paths.ROOT / "harness" / "skills" / "git-workflow" / "mise-tasks"
+REPO_LIST = TASKS / "repo-list"
+CLONE = TASKS / "clone"
 CACHE_SECONDS = 30
 
 
@@ -29,6 +31,15 @@ class Repos:
     def path(development_root: Path, repo: str) -> Path:
         """The repo's main checkout, on its default branch."""
         return development_root / "repos" / repo
+
+    def clone(self, development_root: Path, repo: str) -> None:
+        """Clone org/repo from GitHub to its place under repos, with the git-workflow skill's own clone task."""
+        org, name = repo.split("/", 1)
+        proc = subprocess.run(["mise", "run", "-q", str(CLONE), org, name], capture_output=True, text=True, timeout=600, cwd="/",
+                              env={**os.environ, "DEVELOPMENT_ROOT": str(development_root)})
+        self._cache = None
+        if proc.returncode or not (self.path(development_root, repo) / ".git").is_dir():
+            raise OSError(f"could not clone {repo}: {(proc.stderr or proc.stdout).strip()[-300:]}")
 
     def has_commits(self, development_root: Path, repo: str) -> bool:
         checkout = self.path(development_root, repo)

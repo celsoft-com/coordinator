@@ -41,7 +41,7 @@ def test_a_launch_runs_exactly_the_agent_type(tmp_path):
     assert set(mcp) == {"bus", "other"} and mcp["bus"]["env"]["COORD_TOKEN"] == "tok"
     assert json.loads((launch.folder / "settings.json").read_text())["env"] == {"A": "1"}
     prompt = (launch.folder / "prompt.md").read_text()
-    assert prompt.startswith("Body.") and "started by sean" in prompt and "You are fix-login (Session 1111-uuid)" in prompt and prompt.endswith("The bus catalog.")
+    assert prompt.startswith("Body.") and "Sean started you" in prompt and "Session 1111-uuid" in prompt and prompt.endswith("The bus catalog.")
     assert json.loads((launch.folder / "launch.json").read_text()) == argv
 
 

@@ -2,57 +2,82 @@ import pytest
 
 from conftest import add
 from coordinator import messages
-from coordinator.model import SEAN
+from coordinator.model import SEAN, SessionKind
 from coordinator.system import Refused
 
-
-def test_a_message_reaches_any_live_session_and_is_read_once(system):
-    add(system, "a")
-    add(system, "b")
-    assert system.messaging.send("a", "message", {"to": "b", "text": "hello"})["to"] == "b"
-    got = system.messaging.send("b", "read", {})
-    assert [(m["from"], m["from_key"], m["body"]["text"]) for m in got["messages"]] == [("a", "session", "hello")] and "catalog" in got
-    assert system.messaging.send("b", "read", {}) == {"messages": []}
-    assert system.bus.snapshot().messages[0].delivered
+A, B = "acme/api@a", "acme/api@b"
 
 
-def test_the_catalog_comes_with_a_read_again_only_when_it_changed(system):
-    add(system, "a")
-    system.messaging.send("a", "read", {})
-    assert "catalog" not in system.messaging.send("a", "read", {})
-    system.bus.bump_catalog()
-    assert system.messaging.send("a", "read", {})["catalog"].startswith("The bus catalog changed.")
+@pytest.fixture
+def two(system):
+    add(system, "sa", repo="acme/api", key="a")
+    add(system, "sb", repo="acme/api", key="b")
+    return system
 
 
-def test_a_message_to_an_unknown_or_ended_session_is_refused(system):
-    add(system, "a")
-    with pytest.raises(Refused, match="no Session"):
-        system.messaging.send("a", "message", {"to": "nobody", "text": "x"})
-    add(system, "gone", ended="2026-01-01T00:00:00+00:00")
-    with pytest.raises(Refused, match="ended"):
-        system.messaging.send("a", "message", {"to": "gone", "text": "x"})
+def test_a_message_reaches_a_lane_and_is_read_once(two):
+    assert two.messaging.send(A, "message", {"to": B, "text": "hello"})["to"] == B
+    got = two.messaging.send(B, "read", {})
+    assert [(m["from"], m["body"]["text"]) for m in got["messages"]] == [(A, "hello")]
+    assert two.messaging.send(B, "read", {}) == {"messages": []}
+    assert two.bus.snapshot().messages[0].delivered
 
 
-def test_a_message_to_sean_is_kept_for_the_page(system):
-    add(system, "a")
-    system.messaging.send("a", "message", {"to": SEAN, "text": "done"})
-    assert system.bus.snapshot().messages[-1].to == SEAN
+def test_a_message_to_a_lane_the_bus_never_knew_is_refused(two):
+    with pytest.raises(Refused, match="no record of the lane acme/api@nowhere"):
+        two.messaging.send(A, "message", {"to": "acme/api@nowhere", "text": "x"})
+    with pytest.raises(messages.Invalid, match="is not a lane address"):
+        two.messaging.send(A, "message", {"to": "sb", "text": "x"})
 
 
-def test_status_is_shown_and_logged(system):
-    add(system, "a")
-    system.messaging.send("a", "status", {"text": "reading"})
-    assert system.bus.session("a").status == "reading" and system.bus.snapshot().messages[-1].type == "status"
+def test_a_message_can_say_which_issue_it_is_about(two):
+    two.issues.open(A, "fix-login", "Fix login", "", None)
+    two.messaging.send(A, "message", {"to": B, "text": "see this", "about": "acme/api#fix-login"})
+    assert two.messaging.send(B, "read", {})["messages"][0]["body"]["about"] == "acme/api#fix-login"
+    with pytest.raises(Refused, match="no issue acme/api#nope"):
+        two.messaging.send(A, "message", {"to": B, "text": "x", "about": "acme/api#nope"})
 
 
-def test_start_and_stop_are_logged_with_what_they_did(system, tmp_path):
-    add(system, "a", cwd=str(tmp_path), repo="acme/api")
-    out = system.messaging.send("a", "start", {"type": "free", "key": "fix-login", "task": "x"})
-    assert out["key"] == "fix-login" and system.bus.snapshot().messages[-1].started == out["started"]
-    system.messaging.send(SEAN, "stop", {"to": out["started"]})
-    assert system.bus.snapshot().messages[-1].body == {"to": out["started"]}
+def test_a_message_to_sean_is_kept_for_the_page(two):
+    two.messaging.send(A, "message", {"to": SEAN, "text": "done"})
+    assert two.bus.snapshot().messages[-1].to == SEAN
 
 
-def test_a_bad_body_never_reaches_a_handler(system):
+def test_status_is_shown_and_logged(two):
+    two.messaging.send(A, "status", {"text": "reading"})
+    assert two.bus.session("sa").status == "reading" and two.bus.snapshot().messages[-1].type == "status"
+
+
+def test_start_and_stop_are_logged_by_lane_address(two):
+    out = two.messaging.send(A, "start", {"type": "free", "key": "fix-login", "task": "x"})
+    assert out["started"] == "acme/api@fix-login" and two.bus.snapshot().messages[-1].started == "acme/api@fix-login"
+    two.messaging.send(SEAN, "stop", {"to": "acme/api@fix-login"})
+    assert two.bus.snapshot().messages[-1].body == {"to": "acme/api@fix-login"}
+
+
+def test_a_catalog_change_is_a_message_to_every_running_lane_read_with_the_new_catalog(two):
+    add(two, "u", kind=SessionKind.USER)
+    two.messaging.announce_catalog()
+    assert [m.to for m in two.bus.snapshot().messages if m.type == "catalog"] == [A, B]
+    got = two.messaging.send(A, "read", {})
+    assert got["messages"] == [] and got["catalog"].startswith("The bus catalog changed.")
+    assert "catalog" not in two.messaging.send(A, "read", {})
+
+
+def test_a_restart_with_changed_types_announces_the_catalog_and_an_unchanged_one_does_not(tmp_path):
+    from coordinator.bus import Bus
+    from coordinator.model import Session
+    from coordinator.system import System
+    bus = Bus(tmp_path / "bus.json")
+    System(bus, tmp_path, "http://x", launches=False)
+    bus.add_session(Session(id="sa", kind=SessionKind.AGENT, repo="acme/api", key="a"))
+    System(bus, tmp_path, "http://x", launches=False)
+    assert not [m for m in bus.snapshot().messages if m.type == "catalog"]
+    bus.state.catalog_fingerprint = "an older catalog"
+    System(bus, tmp_path, "http://x", launches=False)
+    assert [m.to for m in bus.snapshot().messages if m.type == "catalog"] == [A]
+
+
+def test_a_bad_body_never_reaches_a_handler(two):
     with pytest.raises(messages.Invalid):
-        system.messaging.send("a", "start", {"type": "free"})
+        two.messaging.send(A, "start", {"type": "free"})

@@ -50,7 +50,9 @@ let st = null, last = "";
 const $ = id => document.getElementById(id);
 const esc = s => (s == null ? "" : String(s)).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const when = t => t ? new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "";
-const selected = () => decodeURIComponent((location.hash.match(/^#s=(.+)$/) || [])[1] || "");
+const hashOf = kind => decodeURIComponent((location.hash.match(new RegExp("^#" + kind + "=(.+)$")) || [])[1] || "");
+const selected = () => hashOf("s");
+const issueHash = i => "#i=" + encodeURIComponent(i);
 const stateOf = s => s.state || "unknown";
 const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}${s.status ? " : " + esc(s.status) : ""}</span>`;
 const waiting = s => !s.ended && s.state === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
@@ -73,26 +75,31 @@ function keyNode(n) {
 }
 function msgLine(m) {
   const pending = m.to !== st.bus && m.to !== "sean" && !m.delivered;
-  return `<div class="msg" data-msg="${m.id}"><div class="row"><span class="name">${esc(m.from_label)} → ${esc(m.to_label)}</span>
-    <span class="mute">${esc(m.type)} · ${when(m.at)}${pending ? " · not read yet" : ""}</span></div><div>${esc(m.text)}</div></div>`;
+  const about = m.about ? ` · <a href="${issueHash(m.about)}" data-test="about">${esc(m.about)}</a>` : "";
+  return `<div class="msg" data-msg="${m.id}"><div class="row"><span class="name">${esc(m.from)} → ${esc(m.to)}</span>
+    <span class="mute">${esc(m.type)} · ${when(m.at)}${about}${pending ? " · not read yet" : ""}</span></div><div>${esc(m.text)}</div></div>`;
 }
-const link = id => st.sessions[id] ? `<a href="#s=${encodeURIComponent(id)}">${esc(st.sessions[id].key)}</a>` : esc(id);
+const link = id => st.sessions[id] ? `<a href="#s=${encodeURIComponent(id)}">${esc(st.sessions[id].address || st.sessions[id].key)}</a>` : esc(id);
+const laneLink = a => st.addresses[a] ? link(st.addresses[a]) : esc(a);
 function detail(s) {
   const kind = s.kind === "user" ? (s.wired ? "your Session, wired to the bus" : "your Session") : `agent · ${esc(s.type)}`;
-  const thread = st.messages.filter(m => m.from === s.id || m.to === s.id).reverse();
-  const msg = s.wired && !s.ended ? `<button class="quiet" data-to="${esc(s.id)}">Message</button>` : "";
-  const stop = s.kind === "agent" && !s.ended ? `<button class="quiet" data-stop="${esc(s.id)}">Stop</button>` : "";
-  const by = s.parent === "sean" ? "you" : s.parent ? link(s.parent) : "";
+  const thread = s.address ? st.messages.filter(m => m.from === s.address || m.to === s.address).reverse() : [];
+  const msg = s.address && !s.ended ? `<button class="quiet" data-to="${esc(s.address)}">Message</button>` : "";
+  const stop = s.kind === "agent" && !s.ended ? `<button class="quiet" data-stop="${esc(s.address)}">Stop</button>` : "";
+  const by = s.parent === "sean" ? "you" : s.parent ? laneLink(s.parent) : "";
+  const held = st.issues.filter(i => i.holder && i.holder === s.address && i.state === "open");
   return `<div data-detail="${esc(s.id)}">
     <div class="row"><h2 style="margin:8px 0" data-test="key">${esc(s.key)}</h2>${chip(s)}</div>
     <div class="mute" data-test="uuid" style="font-size:11px">${esc(s.id)}</div>
     <div class="mute" data-test="repo">${esc(repoOf(s))}</div>
+    ${s.address ? `<div class="mute" data-test="address">${esc(s.address)}</div>` : ""}
     <div class="mute">${kind}${by ? " · started by " + by : ""}</div>
     <div class="mute">started ${when(s.started)}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
     ${waiting(s) ? `<div class="card" data-test="waiting">Waiting in its Herdr tab${s.pane ? " (pane " + esc(s.pane) + ")" : ""}, likely on Claude's folder trust screen. Answer it there.</div>` : ""}
     <div class="row" style="margin:8px 0">${msg}${stop}</div>
     ${s.task ? `<h2>Task</h2><div class="card" data-test="task">${esc(s.task)}</div>` : ""}
     ${s.started_ids.length ? `<h2>Agents it started</h2>${s.started_ids.map(id => `<div>${link(id)} ${chip(st.sessions[id])}</div>`).join("")}` : ""}
+    ${held.length ? `<h2>Issues it holds</h2>${held.map(i => `<div><a href="${issueHash(i.address)}">${esc(i.address)}</a> ${esc(i.title)}</div>`).join("")}` : ""}
     <h2>Messages</h2><div id="thread" class="card">${thread.map(msgLine).join("") || `<p class="mute">None yet.</p>`}</div>
   </div>`;
 }
@@ -100,12 +107,54 @@ function home() {
   return `<h2>For you</h2><div id="inbox">${st.inbox.length ? st.inbox.slice(-20).reverse().map(msgLine).join("") : `<p class="mute">Nothing for you.</p>`}</div>
     <h2>All Messages</h2><div id="log" class="card">${st.messages.slice(-100).reverse().map(msgLine).join("") || `<p class="mute">No Messages yet.</p>`}</div>`;
 }
+function issueLine(i) {
+  return `<div class="msg" data-issue="${esc(i.address)}"><a href="${issueHash(i.address)}"><span class="name">${esc(i.slug)}</span></a>
+    <span class="chip s-${i.state === "open" ? "working" : "gone"}">${esc(i.state)}</span> ${esc(i.title)}
+    <div class="mute">${i.holder ? "held by " + laneLink(i.holder) : "not held"}${i.request ? " · " + esc(i.request.by) + " asked for it" : ""}</div></div>`;
+}
+function issuesView() {
+  const show = $("issue-filter")?.value || "open";
+  const shown = st.issues.filter(i => show === "all" || i.state === show);
+  const repos = [...new Set(shown.map(i => i.repo))];
+  return `<div data-view="issues"><div class="row"><h2 style="margin:8px 0">Issues</h2>
+      <select id="issue-filter" aria-label="which issues">${["open", "closed", "all"].map(v => `<option ${v === show ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <button class="quiet" id="open-issue">Open an issue</button></div>
+    ${repos.map(r => `<h2 data-repo="${esc(r)}">${esc(r)}</h2><div class="card">${shown.filter(i => i.repo === r).map(issueLine).join("")}</div>`).join("")
+      || `<p class="mute">No ${show === "all" ? "" : show + " "}issues.</p>`}</div>`;
+}
+function issueDetail(i) {
+  const thread = st.messages.filter(m => m.about === i.address).reverse();
+  const actions = i.state === "open" ? `<button class="quiet" data-comment="${esc(i.address)}">Comment</button><button class="quiet" data-close-issue="${esc(i.address)}">Close</button>`
+    : `<button class="quiet" data-comment="${esc(i.address)}">Comment</button>`;
+  return `<div data-issue-detail="${esc(i.address)}">
+    <div class="row"><h2 style="margin:8px 0" data-test="issue-title">${esc(i.title)}</h2><span class="chip s-${i.state === "open" ? "working" : "gone"}" data-test="issue-state">${esc(i.state)}</span></div>
+    <div class="mute" data-test="issue-address">${esc(i.address)}</div>
+    <div class="mute">opened by ${esc(i.opened_by)} · ${when(i.opened_at)}</div>
+    <div class="mute" data-test="holder">${i.holder ? "held by " + laneLink(i.holder) : "not held"}</div>
+    ${i.request ? `<div class="card" data-test="request">${esc(i.request.by)} asked for it: ${esc(i.request.reason)}</div>` : ""}
+    ${i.state === "closed" ? `<div class="card" data-test="closed">Closed by ${esc(i.closed_by)}: ${esc(i.closing_note)}</div>` : ""}
+    <div class="row" style="margin:8px 0">${actions}</div>
+    ${i.description ? `<h2>Description</h2><div class="card" data-test="description">${esc(i.description)}</div>` : ""}
+    <h2>Comments</h2><div class="card" id="comments">${i.comments.map(c => `<div class="msg"><span class="name">${esc(c.by)}</span> <span class="mute">${when(c.at)}</span><div>${esc(c.text)}</div></div>`).join("") || `<p class="mute">None yet.</p>`}</div>
+    ${thread.length ? `<h2>Messages about it</h2><div class="card">${thread.map(msgLine).join("")}</div>` : ""}
+  </div>`;
+}
 function render() {
   if (!st) return;
   $("sessions").innerHTML = st.tree.length ? st.tree.map(keyNode).join("") : `<p class="mute">No Sessions in Herdr.</p>`;
   const s = st.sessions[selected()];
-  $("view").innerHTML = s ? detail(s) : home();
-  $("home").className = "item" + (s ? "" : " sel");
+  const issue = st.issues.find(i => i.address === hashOf("i"));
+  const listing = location.hash === "#issues";
+  const keepFilter = $("issue-filter")?.value;
+  $("view").innerHTML = s ? detail(s) : issue ? issueDetail(issue) : listing ? issuesView() : home();
+  if (listing && keepFilter && $("issue-filter")) { $("issue-filter").value = keepFilter; $("view").innerHTML = issuesView(); }
+  $("home").className = "item" + (s || issue || listing ? "" : " sel");
+  $("issues-link").className = "item" + (issue || listing ? " sel" : "");
+  $("issue-count").textContent = st.issues.filter(i => i.state === "open").length || "";
+  if ($("issue-repo").dataset.list !== st.repos.join(",")) {
+    $("issue-repo").innerHTML = `<option value="">Repo</option>` + st.repos.map(r => `<option>${esc(r)}</option>`).join("");
+    $("issue-repo").dataset.list = st.repos.join(",");
+  }
   if ($("type").options.length !== st.types.length) $("type").innerHTML = st.types.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
   if ($("repo").dataset.list !== st.repos.join(",")) {
     const keep = $("repo").value;
@@ -115,12 +164,12 @@ function render() {
   }
   const desc = st.types.find(t => t.name === $("type").value);
   $("type-desc").textContent = desc ? desc.description : "";
-  const live = Object.values(st.sessions).filter(s => s.wired).sort((a, b) => a.key.localeCompare(b.key));
-  const want = live.map(s => s.id).join(",");
+  const live = Object.keys(st.addresses).sort();
+  const want = live.join(",");
   if ($("to").dataset.live !== want) {
     const keep = $("to").value;
-    $("to").innerHTML = live.map(s => `<option value="${esc(s.id)}">${esc(s.key)} · ${esc(repoOf(s))}</option>`).join("");
-    if (live.some(s => s.id === keep)) $("to").value = keep;
+    $("to").innerHTML = live.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+    if (live.includes(keep)) $("to").value = keep;
     $("to").dataset.live = want;
   }
 }
@@ -145,10 +194,27 @@ document.addEventListener("click", e => {
   const t = e.target.closest("button, a") || e.target;
   if (t.dataset.stop) act({type: "stop", body: {to: t.dataset.stop}});
   if (t.dataset.to) openSend(t.dataset.to);
+  if (t.id === "open-issue") { $("issue-note").textContent = ""; $("issue-dialog").showModal(); $("issue-slug").focus(); }
+  if (t.dataset.comment) { $("comment-issue").value = t.dataset.comment; $("comment-note").textContent = ""; $("comment-dialog").showModal(); $("comment-text").focus(); }
+  if (t.dataset.closeIssue) { $("close-issue").value = t.dataset.closeIssue; $("close-note").textContent = ""; $("close-dialog").showModal(); $("close-text").focus(); }
   if (t.dataset.close) $(t.dataset.close).close();
   if (t.closest("nav a")) document.body.classList.remove("open");
 });
-$("open-send").onclick = () => openSend(st && st.sessions[selected()]?.wired ? selected() : "");
+$("open-send").onclick = () => openSend(st && st.sessions[selected()]?.address || "");
+document.addEventListener("change", e => { if (e.target.id === "issue-filter") $("view").innerHTML = issuesView(); });
+function dialogForm(form, note, dialog, build) {
+  $(form).addEventListener("submit", async e => {
+    e.preventDefault();
+    const out = await act(build());
+    if (out.error) { $(note).textContent = out.error; return; }
+    $(dialog).close(); $(form).reset();
+    if (out.issue && form === "issue") location.hash = issueHash(out.issue);
+  });
+}
+dialogForm("issue", "issue-note", "issue-dialog", () => ({type: "issue_open", body: Object.fromEntries(Object.entries({
+  slug: $("issue-slug").value.trim(), title: $("issue-title").value, description: $("issue-description").value, repo: $("issue-repo").value}).filter(([k, v]) => v))}));
+dialogForm("comment", "comment-note", "comment-dialog", () => ({type: "issue_comment", body: {issue: $("comment-issue").value, text: $("comment-text").value}}));
+dialogForm("close", "close-note", "close-dialog", () => ({type: "issue_close", body: {issue: $("close-issue").value, note: $("close-text").value}}));
 $("open-start").onclick = openStart;
 function field(f) {
   const id = "set-" + f.name, note = `<div class="mute">${esc(f.description)}</div>`;
@@ -185,7 +251,7 @@ $("start").addEventListener("submit", async e => {
   body.repo = $("repo").value;
   const out = await act({type: "start", body});
   if (out.error) { $("start-note").textContent = out.error; return; }
-  $("task").value = ""; $("key").value = ""; $("start-dialog").close(); location.hash = "#s=" + encodeURIComponent(out.started);
+  $("task").value = ""; $("key").value = ""; $("start-dialog").close(); location.hash = "#s=" + encodeURIComponent(out.session);
 });
 poll(); setInterval(poll, 2000);
 """
@@ -200,7 +266,8 @@ def shell(body: str, title: str = "Coordinator", csrf: str = "", script: str = "
 def page(csrf: str) -> str:
     body = """
 <div class="app">
-<nav aria-label="Sessions"><a id="home" class="item" href="#"><span class="name">Overview</span></a><h2>Sessions</h2><div id="sessions"></div></nav>
+<nav aria-label="Sessions"><a id="home" class="item" href="#"><span class="name">Overview</span></a>
+<a id="issues-link" class="item" href="#issues"><span class="name">Issues</span> <span class="mute" id="issue-count"></span></a><h2>Sessions</h2><div id="sessions"></div></nav>
 <main>
 <header><button id="menu" class="quiet" aria-label="Sessions">☰</button><h1>Coordinator</h1>
 <button id="open-send">Message</button><button id="open-start">Start agent</button><button id="open-settings" class="quiet" aria-label="Settings" title="Settings">⚙</button></header>
@@ -208,14 +275,25 @@ def page(csrf: str) -> str:
 <div id="view"></div>
 </main>
 </div>
-<dialog id="send-dialog"><h2>Message a Session</h2><div id="send-note" class="mute"></div>
+<dialog id="send-dialog"><h2>Message a lane</h2><div id="send-note" class="mute"></div>
 <form id="send"><select id="to" aria-label="to"></select><textarea id="text" rows="4" required aria-label="message"></textarea>
 <div class="actions"><button type="button" class="quiet" data-close="send-dialog">Cancel</button><button>Send</button></div></form></dialog>
+<dialog id="issue-dialog"><h2>Open an issue</h2><div id="issue-note" class="mute"></div>
+<form id="issue"><select id="issue-repo" aria-label="repo" required></select>
+<input id="issue-slug" required placeholder="Slug, such as fix-login" aria-label="slug" autocapitalize="off" autocorrect="off" spellcheck="false">
+<input id="issue-title" required placeholder="Title" aria-label="title"><textarea id="issue-description" rows="4" placeholder="Description" aria-label="description"></textarea>
+<div class="actions"><button type="button" class="quiet" data-close="issue-dialog">Cancel</button><button>Open</button></div></form></dialog>
+<dialog id="comment-dialog"><h2>Comment</h2><div id="comment-note" class="mute"></div>
+<form id="comment"><input type="hidden" id="comment-issue"><textarea id="comment-text" rows="4" required aria-label="comment"></textarea>
+<div class="actions"><button type="button" class="quiet" data-close="comment-dialog">Cancel</button><button>Comment</button></div></form></dialog>
+<dialog id="close-dialog"><h2>Close the issue</h2><div id="close-note" class="mute"></div>
+<form id="close"><input type="hidden" id="close-issue"><textarea id="close-text" rows="3" required placeholder="What was done, or why it is closed" aria-label="closing note"></textarea>
+<div class="actions"><button type="button" class="quiet" data-close="close-dialog">Cancel</button><button>Close it</button></div></form></dialog>
 <dialog id="settings-dialog"><h2>Server settings</h2><div id="settings-note" class="mute"></div>
 <form id="settings"><div id="settings-fields"></div>
 <div class="actions"><button type="button" class="quiet" data-close="settings-dialog">Cancel</button><button>Save</button></div></form></dialog>
 <dialog id="start-dialog"><h2>Start an agent</h2><div id="start-note" class="mute"></div>
-<form id="start"><input id="key" required placeholder="Key, such as fix-login or web/login" aria-label="key" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="type" aria-label="agent type"></select><div id="type-desc" class="mute"></div>
+<form id="start"><input id="key" required placeholder="Lane, such as fix-login or web/login" aria-label="lane" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="type" aria-label="agent type"></select><div id="type-desc" class="mute"></div>
 <textarea id="task" rows="4" required placeholder="Task" aria-label="task"></textarea>
 <select id="repo" aria-label="repo" required></select>
 <div class="actions"><button type="button" class="quiet" data-close="start-dialog">Cancel</button><button>Start</button></div></form></dialog>

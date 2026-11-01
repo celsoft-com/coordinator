@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from coordinator.model import Message, Session
+from coordinator.model import Issue, Message, Session
 
 KEEP_MESSAGES = 5000
 
@@ -25,7 +25,8 @@ class State(BaseModel):
     sessions: dict[str, Session] = Field(default_factory=dict)
     messages: list[Message] = Field(default_factory=list)
     seq: int = 0
-    catalog: int = 1
+    issues: dict[str, Issue] = Field(default_factory=dict)
+    catalog_fingerprint: str = ""
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -87,11 +88,16 @@ class Bus:
                     return s.model_copy()
         return None
 
-    def key_of(self, sid: str) -> str:
-        """A Session's key for showing it, or the id itself (sean, bus) when it names no Session."""
+    def live_at(self, lane_address: str) -> Session | None:
+        """The live Session working in a lane, if any; at most one is, since a lane is a branch and its worktree."""
         with self.cond:
-            s = self.state.sessions.get(sid)
-            return s.key if s else sid
+            return next((s.model_copy() for s in self.state.sessions.values() if s.is_live and s.address == lane_address), None)
+
+    def lane(self, lane_address: str) -> Session | None:
+        """The latest Session that ever worked in a lane: the bus's record of it, or None for a lane it never knew."""
+        with self.cond:
+            known = [s for s in self.state.sessions.values() if s.address == lane_address]
+            return max(known, key=lambda s: s.started).model_copy() if known else None
 
     def by_token(self, token: str) -> Session | None:
         found = self.find(token=token_hash(token))
@@ -108,33 +114,61 @@ class Bus:
             self._changed()
             return msg.model_copy()
 
-    def pending(self, sid: str) -> list[Message]:
+    def pending(self, to: str) -> list[Message]:
+        """Messages to a lane address (or sean) not yet read: they wait there, whichever Session works the lane."""
         with self.cond:
-            return [m.model_copy() for m in self.state.messages if m.to == sid and not m.delivered]
+            return [m.model_copy() for m in self.state.messages if m.to == to and not m.delivered]
 
-    def deliver(self, sid: str, ids: list[int], at: str) -> None:
+    def deliver(self, to: str, ids: list[int], at: str) -> None:
         with self.cond:
             wanted = set(ids)
             for m in self.state.messages:
-                if m.id in wanted and m.to == sid and not m.delivered:
+                if m.id in wanted and m.to == to and not m.delivered:
                     m.delivered = at
             self._changed()
 
-    # The catalog version and settings
+    # Issues
 
-    def catalog_version(self) -> int:
+    def issue(self, address: str) -> Issue | None:
         with self.cond:
-            return self.state.catalog
+            found = self.state.issues.get(address)
+            return found.model_copy(deep=True) if found else None
 
-    def catalog_seen(self, sid: str) -> None:
+    def issues(self) -> list[Issue]:
         with self.cond:
-            self.state.sessions[sid].catalog_seen = self.state.catalog
+            return [i.model_copy(deep=True) for i in self.state.issues.values()]
+
+    def add_issue(self, issue: Issue) -> bool:
+        """Add an issue unless its address is taken; False when it is."""
+        with self.cond:
+            if issue.address in self.state.issues:
+                return False
+            self.state.issues[issue.address] = issue.model_copy(deep=True)
             self._changed()
+            return True
 
-    def bump_catalog(self) -> None:
+    def change_issue(self, address: str, change) -> Issue:
+        """Apply change to the issue under the lock, so a check and its update (taking it, say) are one step."""
         with self.cond:
-            self.state.catalog += 1
+            issue = self.state.issues.get(address)
+            if not issue:
+                raise Unknown(f"no issue {address}")
+            working = issue.model_copy(deep=True)
+            change(working)
+            self.state.issues[address] = working
             self._changed()
+            return working.model_copy(deep=True)
+
+    # The catalog's fingerprint and the settings
+
+    def fingerprint_catalog(self, fingerprint: str) -> bool:
+        """Record what the catalog is now; True when it changed."""
+        with self.cond:
+            if fingerprint == self.state.catalog_fingerprint:
+                return False
+            self.state.catalog_fingerprint = fingerprint
+            self._changed()
+            return True
 
     def stored_settings(self) -> dict[str, Any]:
         with self.cond:

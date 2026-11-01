@@ -48,7 +48,7 @@ class FakeHerdr:
 
     def __init__(self, panes=(), blocked=()):
         self.panes_now, self.blocked = list(panes), set(blocked)
-        self.launched, self.woken, self.ended = [], [], []
+        self.launched, self.relaunched, self.woken, self.ended, self.fails = [], [], [], [], set()
 
     def panes(self) -> list[Pane]:
         return self.panes_now
@@ -62,6 +62,14 @@ class FakeHerdr:
             return False
         self.woken.append((pane, text))
         return True
+
+    def relaunch_in_worktree(self, checkout, repo, branch, path, argv, ours=frozenset()):
+        self.relaunched.append((branch, path, argv))
+        return f"w1:p{len(self.relaunched) + 50}"
+
+    def wait_for(self, pane, claude_session, seconds=0):
+        """Whether a launched Claude comes up: a test lists the ids that fail to."""
+        return claude_session not in self.fails
 
     def running(self, claude_session):
         return next((p for p in self.panes_now if p.claude_session == claude_session), None)

@@ -32,8 +32,10 @@ def api(server, path, body=None, token=None):
         return e.code, json.loads(e.read())
 
 
-def agent(server, name, token):
-    server.system.bus.add_session(Session(id=name, kind=SessionKind.AGENT, token=token_hash(token), state=SessionState.IDLE))
+def agent(server, lane, token):
+    """An agent in lane `lane` of acme/api, whose Port calls with token."""
+    server.system.bus.add_session(Session(id=f"id-{lane}", kind=SessionKind.AGENT, repo="acme/api", key=lane, token=token_hash(token),
+                                          state=SessionState.IDLE))
 
 
 def test_the_live_state_is_refused_without_live(tmp_path, monkeypatch):
@@ -52,10 +54,10 @@ def test_the_bus_api_needs_a_known_token(server):
 def test_send_and_receive_over_the_api(server):
     agent(server, "a", "ta")
     agent(server, "b", "tb")
-    code, out = api(server, "/api/send", {"type": "message", "body": {"to": "b", "text": "hi"}}, "ta")
-    assert code == 200 and out["to"] == "b"
+    code, out = api(server, "/api/send", {"type": "message", "body": {"to": "acme/api@b", "text": "hi"}}, "ta")
+    assert code == 200 and out["to"] == "acme/api@b"
     code, got = api(server, "/api/send", {"type": "read", "body": {}}, "tb")
-    assert got["messages"][0]["from"] == "a"
+    assert got["messages"][0]["from"] == "acme/api@a"
     assert server.system.bus.snapshot().messages[0].delivered
 
 
@@ -80,12 +82,12 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
     import asyncio
     agent(server, "a", "ta")
     agent(server, "b", "tb")
-    server.system.messaging.send("a", "message", {"to": "b", "text": "ping"})
+    server.system.messaging.send("acme/api@a", "message", {"to": "acme/api@b", "text": "ping"})
 
     async def use(session):
         tools = [t.name for t in (await session.list_tools()).tools]
         read = await session.call_tool("send", {"type": "read", "body": {}})
-        sent = await session.call_tool("send", {"type": "message", "body": {"to": "a", "text": "pong"}})
+        sent = await session.call_tool("send", {"type": "message", "body": {"to": "acme/api@a", "text": "pong"}})
         bad = await session.call_tool("send", {"type": "start", "body": {"type": "nope", "key": "k", "task": "x"}})
         return tools, read, sent, bad
 
@@ -93,22 +95,31 @@ def test_the_port_has_one_tool_and_does_everything_through_it(server):
     with ThreadPoolExecutor(1) as pool:
         tools, read, sent, bad = pool.submit(asyncio.run, port_session(server, "tb", use)).result()
     assert tools == ["send"]
-    assert [(m["from"], m["body"]["text"]) for m in json.loads(read.content[0].text)["messages"]] == [("a", "ping")]
-    assert not sent.is_error and server.system.bus.snapshot().messages[-1].sender == "b"
+    assert [(m["from"], m["body"]["text"]) for m in json.loads(read.content[0].text)["messages"]] == [("acme/api@a", "ping")]
+    assert not sent.is_error and server.system.bus.snapshot().messages[-1].sender == "acme/api@b"
     assert bad.is_error and "unknown Agent Type" in bad.content[0].text
 
 
-def test_wire_gives_sean_a_wired_session_command(server, tmp_path):
-    code, out = api(server, "/api/wire", {"type": "free", "key": "planning", "pane": "w1:p1", "workspace": "w1", "cwd": str(tmp_path)})
-    assert code == 200 and out["argv"][0] == "claude"
-    rec = server.system.bus.find(key="planning")
-    assert (rec.kind, rec.wired, rec.pane) == (SessionKind.USER, True, "w1:p1")
+def test_seans_own_commands_start_an_agent_in_a_lane_through_the_server(server, tmp_path):
+    from conftest import dev_root
+    server.system.config.change({"development_root": str(dev_root(tmp_path))})
+    code, out = api(server, "/api/sean", {"type": "start", "body": {"type": "free", "key": "planning", "repo": "acme/api", "task": "wait"}})
+    assert code == 200 and out["started"] == "acme/api@planning"
+    rec = server.system.bus.live_at("acme/api@planning")
+    assert (rec.kind, rec.parent) == (SessionKind.AGENT, "sean")
+    assert api(server, "/api/wire", {})[0] == 404
+
+
+def test_a_session_with_no_lane_address_cannot_use_the_bus(server):
+    server.system.bus.add_session(Session(id="mine", kind=SessionKind.USER, token=token_hash("tm")))
+    code, out = api(server, "/api/send", {"type": "read", "body": {}}, "tm")
+    assert code == 403 and "no lane address" in out["error"]
 
 
 def test_refusals_and_failed_requests_go_to_the_servers_log(server):
     agent(server, "a", "ta")
-    api(server, "/api/send", {"type": "message", "body": {"to": "nobody", "text": "x"}}, "ta")
+    api(server, "/api/send", {"type": "message", "body": {"to": "acme/api@nobody", "text": "x"}}, "ta")
     for handler in __import__("logging").getLogger("coordinator").handlers:
         handler.flush()
     text = (server.config.state / "server.log").read_text()
-    assert "WARNING coordinator.http: refused POST /api/send: no Session named 'nobody'" in text
+    assert "WARNING coordinator.http: refused POST /api/send: the bus has no record of the lane acme/api@nobody" in text

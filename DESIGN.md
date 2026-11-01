@@ -6,7 +6,9 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 
 - **Ordinary Sessions.** Sean starts Claude Sessions the way he always has; nothing is injected or enforced in them.
 - **A complete picture.** The Web Page shows every Session in Herdr: Sean's own at the top, every agent under the Session that started it, each with Herdr's state, its task, what it last reported, and every message it sent and got.
-- **Agents that use the system freely.** A Session wired to the bus is told which Agent Types and Message Types exist and uses them as it sees fit: starting agents, messaging any Session, stopping agents.
+- **Agents that use the system freely.** Every agent is told its repo, lane, and lane address, and which Agent Types and Message Types exist, and uses them as it sees fit: starting agents, messaging any lane, stopping agents, and working issues.
+- **Lasting lines of work.** A lane outlives any one agent: a message to a lane the bus knows brings it back up.
+- **An issue tracker.** Issues per repo, held by lanes, with clear rules for taking and handing them over.
 - **Exact configurations.** Each agent runs exactly as its Agent Type defines it.
 - **A safe place to work on the bus.** Bus work runs against a Sandbox, never the live bus.
 
@@ -14,7 +16,7 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 
 One process (`python -m coordinator serve`, `mise run serve`) is the whole system:
 
-- **Bus state:** one JSON document, kept in memory under one lock and written atomically on every change (`tmp/v1/bus.json` live). Sessions, Messages, and the catalog version live there.
+- **Bus state:** one JSON document of typed records, kept in memory under one lock and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, and the catalog's fingerprint.
 - **Two listeners:** the Web Page on 127.0.0.1:8787 (behind `tailscale serve`, tailnet only, paired cookie and CSRF token on every post) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use.
 - **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps every pane running Claude on the bus as a Session. A pane the bus did not start is a User Session.
 - **Launcher:** starts agents in Herdr tabs from their Agent Type.
@@ -23,9 +25,10 @@ One process (`python -m coordinator serve`, `mise run serve`) is the whole syste
 
 ## Sessions
 
-- **User Session:** started by Sean. Known by its Claude session id from Herdr. Not wired unless started with `mise run claude`, which wires it to the bus as an Agent Type (`free` by default) with no parent.
-- **Ids and keys:** every Session's id is its Claude session UUID (assigned at launch with `--session-id` for an agent, reported by Herdr for Sean's own). Its key is a git branch name, checked by `git check-ref-format --branch`: the label Sean sees, its Herdr tab and Claude name, and its worktree branch. Keys may repeat across repos but not within one, since the branch would collide. The sidebar groups by key, one level per slash; Sessions sharing a key show one entry per repo under it. Sean's own Sessions get a key made from their Herdr title.
-- **Agent:** started by the bus on a `start` Message with a type, key, task, and repo (default: its starter's). Its parent is the Session that sent the `start`.
+- **User Session:** one Sean started himself in Herdr; known by its Claude session id, shown with a key made from its title, never wired. Only the server wires a Session: there is no global bus MCP, and `mise run claude <org/repo> <lane>` asks the server to start an agent, as the page does.
+- **Ids, lanes, and lane addresses:** every Session's id is its Claude session UUID (assigned at launch with `--session-id`). An agent's lane is a git branch name, checked by `git check-ref-format --branch`: its label on the page, its Herdr tab and Claude name, and its worktree branch. Its lane address, `org/repo@lane`, is unique among live agents; lanes repeat across repos. The sidebar groups by lane, one level per slash, and agents sharing a lane show one entry per repo under it.
+- **Agent:** started by the bus on a `start` Message with a type, lane, task, and repo (default: its starter's). Its parent is the lane address (or sean) that sent the `start`. Its prompt states its repo, lane, lane address, and worktree.
+- **Lanes outlive agents:** the bus's Sessions are its record of every lane. A message to a lane the bus knows but no agent is running in is held, and the bus brings the lane back up, taking the first step that works: reconnect to its Claude if Herdr shows it still running; resume its conversation (`claude --resume`) in an empty pane of its worktree, else a new tab; start a fresh Claude there, told it was restarted and to work out where things stand, with its task; recreate the worktree from its branch through Herdr, and clone the repo with the git-workflow skill's `clone` task, when either is gone. A step fails when Claude does not show in its pane within a minute. A lane the bus never knew is refused. `resume` does the same on request.
 - **Worktrees through Herdr:** an agent works in `<development folder>/worktrees/<key>/<org>/<repo>` on branch `<key>`. The Herdr layer finds the workspace open on the repo's main checkout (its default branch), or makes one with no Claude in it, and asks Herdr to create the worktree from it (`worktree.create`), so Herdr groups every worktree under its repo; an existing worktree for the branch is reused only while no Claude Session runs in it other than one the bus knows as ours (a Session it started, kept as data on the bus), so two servers sharing one Herdr never put two Sessions on one branch; otherwise the start is refused, saying which Session is there. Claude runs in a new tab of the worktree's workspace, since Sean's Herdr layout may replace the panes a new workspace opens with. Stopping closes the tab; the worktree and branch stay.
 - **State for the page only:** Herdr's state (working, idle, blocked, done), the task, and the latest `status` text. Nothing else is decided from them.
 
@@ -49,10 +52,17 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 - **The Port** is a stdio MCP server per wired Session, with one tool, `send(type, body)`. Everything a Session does on the bus is a typed Message through it.
 - **Wake-Ups, not channels.** Sean's choice on 2026-11-01: no Claude Code channels, ever. When a wired Session has unread Messages and Herdr shows it idle or done, the server types one line, `BUS: N new from <senders>. Read them with the bus send tool, type read.`, through Herdr's `agent.prompt`, which refuses while the agent is blocked on a Dialog. It tries again after a minute while they stay unread. The Session reads them with `read`, which marks them delivered. Agents also read between steps of long work.
-- **The catalog:** the list of Agent Types and Message Types, each with its description and body. A new Session gets it in its start prompt; `read` returns it again when it has changed.
-- **Message Types (v1):**
-  - `message` (to, text): a message to any Session.
-  - `start` (type, task, repo?): start an agent in a repo, as `org/repo`; the bus answers with its name. Without a repo it starts where its starter is.
+- **The catalog:** the list of Agent Types and Message Types, each with its description and body, the running lanes, and the repos. A new agent gets it in its start prompt. At start the server fingerprints the Agent and Message Types; when that changed, every running lane gets a `catalog` Message from the bus, and the `read` that delivers it returns the new catalog.
+- **Addressing:** a Message goes to a lane address or sean, and may name the issue it is `about`. The sender is the lane address of the Port's token, never a field.
+- **Message Types:** `message` (to, text, about?), `start` (type, key, task, repo?), `stop` (to), `resume` (to), `status` (text), `read`; and for issues `issue_open` (slug, title, description?, repo?, holder?), `issue_take`, `issue_assign` (to), `issue_ask` (reason), `issue_hand_over`, `issue_keep` (reason), `issue_release`, `issue_comment` (text), `issue_close` (note), `issues` (repo?, state?, holder?).
+
+## Issues
+
+- **Identity:** `org/repo#slug`; the slug is lowercase letters, digits, and dashes, unique within its repo; a slug and a lane are never assumed equal.
+- **Opening and assigning:** anyone, sean or any lane, opens an issue in any repo (default: their own), and may name its holder at once: their own lane, as a note of work to come back to, or a lane they work with. Anyone assigns a free issue to a lane of its repo.
+- **Holding:** only a lane of the issue's own repo holds it. A lane takes, or anyone assigns, an issue no lane holds, or one whose holder has no live agent; a live holder must be asked (`issue_ask`), and answers by handing it over or keeping it, with the asker told either way. The holder may release it.
+- **Ending:** only an explicit close, by a lane or sean, ends an issue; nothing closes or frees it by itself.
+- **On the page:** an Issues view by repo (open, closed, or all), each issue with its holder, any request, its comments, and the messages about it; Sean opens, comments on, and closes issues there. An agent's view lists the issues its lane holds.
 - **Repos:** agents start only in git clones at `<development folder>/repos/<org>/<repo>`, the git-workflow skill's layout, listed by that skill's own `repo-list` task (a plain folder or a worktree is never a repo). The development folder is a server setting, `~/Development` by default; the catalog and the Start dialog list the repos.
   - `stop` (to): end an agent's Session.
   - `resume` (to): bring back one of our ended agents: `claude --resume <its id>` in its own worktree, as its Agent Type defines it; if Herdr shows its Claude still running, it is simply ours again.
@@ -78,7 +88,8 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 ## Open items
 
 - **Not built:** `sandbox` in an Agent Type (an agent with its own test server); resuming agents after a reboot; the Throttle (set aside); token and time metering.
-- **Page:** no Resume button (resume exists only as a Message); ended Sessions are not listed anywhere but All Messages; the agent's Herdr tab reads the repo name, not its key.
+- **Page:** no Resume button (resume exists only as a Message); ended lanes are not listed anywhere but All Messages; the agent's Herdr tab reads the repo name, not its lane.
+- **Security:** `/api/sean` (127.0.0.1 only, no token) lets Sean's own commands act as sean; any process on this Mac, an agent included, could call it.
 - **Worktrees:** stopping leaves the worktree and branch; nothing removes them yet.
 - **Test servers:** their agents start in real repos (development folder `~/Development` by default) and appear in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused), but a scratch development folder is the safe choice when testing starts.
 - **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree.
