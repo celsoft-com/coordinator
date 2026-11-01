@@ -49,7 +49,7 @@ def test_a_launch_runs_exactly_the_agent_type(tmp_path):
     assert argv[0] == "claude" and argv[-3:] == ["--name", "t-1", "do it"]
     for flag, value in (("--model", "sonnet"), ("--permission-mode", "auto"), ("--name", "t-1")):
         assert argv[argv.index(flag) + 1] == value
-    assert "--strict-mcp-config" in argv and argv[argv.index("--dangerously-load-development-channels") + 1] == "server:bus"
+    assert "--strict-mcp-config" in argv and not any("channels" in a for a in argv)
     mcp = json.loads((launch.folder / "mcp.json").read_text())["mcpServers"]
     assert set(mcp) == {"bus", "other"} and mcp["bus"]["env"]["COORD_TOKEN"] == "tok"
     assert json.loads((launch.folder / "settings.json").read_text()) == {"env": {"A": "1"}}
@@ -71,13 +71,13 @@ def test_a_message_reaches_any_live_session_and_is_delivered_once(system):
     assert system.next_events("b", 0) == {"events": [], "catalog": False}
 
 
-def test_the_catalog_is_pushed_again_when_it_changes(system):
+def test_the_catalog_comes_again_when_it_changes(system):
     system.bus.add_session("a", kind="agent")
     system.ack("a", [], True)
     system.bus.bump_catalog()
     got = system.next_events("a", 0)
     assert got["events"][0]["kind"] == "catalog"
-    assert {t["name"] for t in got["events"][0]["messages"]} == {"message", "start", "stop", "status"}
+    assert {t["name"] for t in got["events"][0]["messages"]} == {"message", "start", "stop", "status", "read"}
 
 
 def test_a_message_to_an_unknown_or_ended_session_is_refused(system):
@@ -158,3 +158,40 @@ def test_a_new_agent_gets_the_catalog_in_its_prompt_not_as_a_push(system, tmp_pa
     assert system.next_events(name, 0) == {"events": [], "catalog": False}
     system.bus.bump_catalog()
     assert system.next_events(name, 0)["catalog"] is True
+
+
+class FakeHerdr:
+    def __init__(self, blocked=()):
+        self.prompts, self.blocked = [], set(blocked)
+
+    def prompt(self, pane, text, wait_ms=None):
+        from coordinator.herdr import HerdrError
+        if pane in self.blocked:
+            raise HerdrError("agent.prompt: agent_blocked")
+        self.prompts.append((pane, text))
+        return {}
+
+
+def test_read_gives_unread_messages_once(system):
+    system.bus.add_session("a", kind="agent")
+    system.bus.add_session("b", kind="agent")
+    system.send("a", "message", {"to": "b", "text": "one"})
+    got = system.send("b", "read", {})
+    assert [m["body"]["text"] for m in got["messages"]] == ["one"] and "catalog" in got
+    assert system.send("b", "read", {}) == {"messages": []}
+
+
+def test_an_idle_session_with_mail_is_woken_once_and_a_dialog_is_skipped(system):
+    system.herdr = FakeHerdr(blocked={"w1:p9"})
+    system.bus.add_session("b", kind="agent", pane="w1:p2", herdr="idle")
+    system.bus.add_session("busy", kind="agent", pane="w1:p3", herdr="working")
+    system.bus.add_session("dialog", kind="agent", pane="w1:p9", herdr="idle")
+    system.bus.add_session("unwired", kind="user", pane="w1:p4", herdr="idle")
+    for to in ("b", "busy", "dialog", "unwired"):
+        system.send("sean", "message", {"to": to, "text": "hi"})
+    assert system.wake_step() == ["b"]
+    assert system.herdr.prompts == [("w1:p2", "BUS: 1 new from sean. Read them with the bus send tool, type read.")]
+    assert system.wake_step() == []
+    system.send("b", "read", {})
+    system.send("sean", "message", {"to": "b", "text": "again"})
+    assert system.wake_step() == ["b"]

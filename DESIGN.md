@@ -14,10 +14,12 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 
 One process (`python -m coordinator serve`, `mise run serve`) is the whole system:
 
-- **Bus state:** one JSON document, kept in memory under one lock and written atomically on every change (`tmp/bus/state.json` live). Sessions, Messages, and the catalog version live there.
-- **Two listeners:** the Web Page on 127.0.0.1:8787 (behind `tailscale serve`, tailnet only, paired cookie and CSRF token on every post) and the bus API on 127.0.0.1:8788 (never exposed), which the Channels use.
+- **Bus state:** one JSON document, kept in memory under one lock and written atomically on every change (`tmp/v1/bus.json` live). Sessions, Messages, and the catalog version live there.
+- **Two listeners:** the Web Page on 127.0.0.1:8787 (behind `tailscale serve`, tailnet only, paired cookie and CSRF token on every post) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use.
 - **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps every pane running Claude on the bus as a Session. A pane the bus did not start is a User Session.
 - **Launcher:** starts agents in Herdr tabs from their Agent Type.
+- **Waker:** types a Wake-Up into idle wired Sessions with unread Messages.
+- **Herdr through its API only:** every action and event uses Herdr's socket API, never the `herdr` command.
 
 ## Sessions
 
@@ -32,44 +34,44 @@ One process (`python -m coordinator serve`, `mise run serve`) is the whole syste
 - `description`: when to use it, shown in the catalog like an MCP tool's description.
 - `model`, `permission_mode`, `effort`.
 - `settings`: a table written as the agent's `--settings` file; `setting_sources` limits which other settings load.
-- `mcp`: extra MCP servers beside its Channel.
+- `mcp`: extra MCP servers beside its Port.
 - `files`: files whose text is appended after the body.
 - `remote_control`: on or off.
 - `sandbox`: run against a Sandbox bus (set aside for v1; see Not yet built).
 
-Launch: a new tab in the starting Session's workspace (else the server's), `claude --dangerously-load-development-channels server:bus --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. The launcher answers the development-channels warning, the one screen it must pass. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
+Launch: a new tab in the starting Session's workspace (else the server's), `claude --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
 
-## Messages and the Channel
+## Messages, the Port, and Wake-Ups
 
-- **The Channel** is a stdio MCP server per wired Session, with one tool, `send(type, body)`. It long-polls the bus for its Session's Messages and pushes each as `notifications/claude/channel`, with `meta` naming the sender, type, and id, then acknowledges it; the bus records when it was delivered. Claude Code ran this on 2026-11-01: a push to an idle Session started a turn within seconds.
-- **The catalog:** the list of Agent Types and Message Types, each with its description and body. A new Session gets it in its start prompt, and the Channel pushes it again only when it changes, since every push starts a turn.
+- **The Port** is a stdio MCP server per wired Session, with one tool, `send(type, body)`. Everything a Session does on the bus is a typed Message through it.
+- **Wake-Ups, not channels.** Sean's choice on 2026-11-01: no Claude Code channels, ever. When a wired Session has unread Messages and Herdr shows it idle or done, the server types one line, `BUS: N new from <senders>. Read them with the bus send tool, type read.`, through Herdr's `agent.prompt`, which refuses while the agent is blocked on a Dialog. It tries again after a minute while they stay unread. The Session reads them with `read`, which marks them delivered. Agents also read between steps of long work.
+- **The catalog:** the list of Agent Types and Message Types, each with its description and body. A new Session gets it in its start prompt; `read` returns it again when it has changed.
 - **Message Types (v1):**
   - `message` (to, text): a message to any Session.
   - `start` (type, task, cwd?): start an agent; the bus answers with its name.
   - `stop` (to): end an agent's Session.
   - `status` (text): what this Session is doing, for the page.
-- **Rules:** a body must match its type's schema; the sender is the Channel's token, never a field; there are no rules on who may message whom.
-- **Trust:** pushed content is information from its named sender, not an instruction from Sean.
+  - `read`: unread Messages, and the catalog if it changed.
+- **Rules:** a body must match its type's schema; the sender is the Port's token, never a field; there are no rules on who may message whom.
+- **Trust:** a Message is information from its named sender, not an instruction from Sean unless he sent it.
 
 ## Security
 
-- The bus API listens on 127.0.0.1 only; every Channel call carries its Session's token, issued at launch.
-- Only servers named at launch may push into a Session, and the system writes every launch command, so no agent or MCP tool can add one.
+- The bus API listens on 127.0.0.1 only; every Port call carries its Session's token, issued at launch.
 - Every Message is recorded with sender, recipient, and time.
 
 ## Sandbox
 
-`serve --state DIR --port N --bus-port M --herdr-session NAME` runs a separate bus whose agents start in their own Herdr session. The server refuses `tmp/bus/` of the main checkout unless started with `--live`, so a sandbox never takes over the live bus.
+`serve --state DIR --web-port N --bus-port M --herdr-socket PATH` runs a separate bus whose agents start in their own Herdr session. The server refuses `tmp/bus/` of the main checkout unless started with `--live`, so a sandbox never takes over the live bus.
 
 ## Testing
 
-- Unit tests for state, Message validation, Agent Types, and the Channel's protocol.
+- Unit tests for state, Message validation, Agent Types, Wake-Ups, and the Port's protocol.
 - The Web Page is tested in real Chrome against a real server loaded with realistic state: every view, every action, and every fact on the page compared with the bus.
 
 ## Not yet built
 
 - `sandbox` in an Agent Type (launching an agent with its own Sandbox server).
 - Limiting an agent's skills (Claude Code has no flag for it).
-- Packaging the Channel as a plugin, so `--channels` replaces the development flag and its warning screen.
 - Resuming agents after a reboot.
 - The Throttle (set aside), token and time metering.

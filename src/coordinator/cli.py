@@ -21,7 +21,7 @@ def state_of(args) -> Path:
 
 
 def cmd_serve(args) -> int:
-    config = Config(state_of(args), args.web_port, args.bus_port, args.herdr_session, live=args.live)
+    config = Config(state_of(args), args.web_port, args.bus_port, Path(args.herdr_socket) if args.herdr_socket else None, live=args.live)
     try:
         server = Server(config)
     except LiveRefused as e:
@@ -78,7 +78,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--live", action="store_true", help="serve the live state folder")
     s.add_argument("--web-port", type=int, default=WEB_PORT)
     s.add_argument("--bus-port", type=int, default=BUS_PORT)
-    s.add_argument("--herdr-session", help="a separate Herdr session for a sandbox's agents")
+    s.add_argument("--herdr-socket", help="the socket of a separate Herdr session, for a sandbox's agents")
     s.set_defaults(fn=cmd_serve)
     c = sub.add_parser("claude", help="start a Claude Session wired to the bus in this pane")
     c.add_argument("type", nargs="?", default="free")

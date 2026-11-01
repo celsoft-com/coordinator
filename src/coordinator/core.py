@@ -9,13 +9,16 @@ from pathlib import Path
 from coordinator import agents as agent_types
 from coordinator import messages
 from coordinator.bus import SEAN, Bus, Unknown, token_hash
-from coordinator.channel import render_catalog
+from coordinator.port import render_catalog
 from coordinator.herdr import Herdr, HerdrError
 from coordinator.paths import now
 
 WATCHED = ["pane.created", "pane.closed", "pane.updated", "pane.exited", "pane.agent_detected", "tab.created", "tab.closed"]
 RESYNC_SECONDS = 10
 STOP_SECONDS = 20
+WAKE_EVERY = 3
+WAKE_RETRY_SECONDS = 60
+WAKE_STATES = ("idle", "done")
 
 
 class Refused(ValueError):
@@ -34,6 +37,7 @@ class System:
 
     def __post_init__(self):
         self.types = agent_types.load(self.types_folder) if self.types_folder else agent_types.load()
+        self.woken: dict[str, float] = {}
 
     # The catalog
 
@@ -72,6 +76,15 @@ class System:
             self.bus.record(sender, "bus", "stop", body)
             self.stop(target["id"])
             return {"stopping": target["id"]}
+        if kind.name == "read":
+            got = self.next_events(sender, 0)
+            self.ack(sender, [e["id"] for e in got["events"] if e["kind"] == "message"], got["catalog"])
+            self.woken.pop(sender, None)
+            out = {"messages": [{"id": e["id"], "from": e["from"], "type": e["type"], "body": e["body"], "at": e["at"]}
+                                for e in got["events"] if e["kind"] == "message"]}
+            if got["catalog"]:
+                out["catalog"] = render_catalog(self.catalog())
+            return out
         raise Refused(f"no handler for {kind.name}")
 
     def _live(self, sid: str) -> dict:
@@ -121,12 +134,7 @@ class System:
             except HerdrError as e:
                 self.bus.update_session(name, ended=now(), herdr="failed", status=f"start failed: {e}")
                 raise Refused(f"could not start {name}: {e}") from e
-            threading.Thread(target=self._pass_screens, args=(name, pane), daemon=True).start()
         return name
-
-    def _pass_screens(self, name: str, pane: str) -> None:
-        if not agent_types.answer_screens(self.herdr, pane):
-            self.bus.update_session(name, status="did not get past Claude's start screens; see its pane")
 
     def stop(self, name: str) -> None:
         s = self.bus.session(name)
@@ -165,6 +173,36 @@ class System:
                              claude_session=launch.claude_session, token=token_hash(token), workspace=workspace, pane=pane,
                              catalog_seen=version)
         return launch
+
+    # Waking Sessions
+
+    def wake_step(self) -> list[str]:
+        """Type one short line into each idle wired Session with unread Messages; Herdr refuses it while a Dialog is open."""
+        woken = []
+        for s in self.bus.sessions():
+            sid = s["id"]
+            wired = s.get("kind") == "agent" or s.get("wired")
+            if not wired or s["ended"] or not s.get("pane") or s.get("herdr") not in WAKE_STATES:
+                continue
+            pending = self.bus.pending(sid)
+            if not pending or time.time() - self.woken.get(sid, 0) < WAKE_RETRY_SECONDS:
+                continue
+            senders = ", ".join(sorted({m["from"] for m in pending}))
+            try:
+                self.herdr.prompt(s["pane"], f"BUS: {len(pending)} new from {senders}. Read them with the bus send tool, type read.")
+            except HerdrError:
+                continue
+            self.woken[sid] = time.time()
+            woken.append(sid)
+        return woken
+
+    def wake(self, stop) -> None:
+        while not stop():
+            try:
+                self.wake_step()
+            except Exception:
+                pass
+            time.sleep(WAKE_EVERY)
 
     # Herdr
 

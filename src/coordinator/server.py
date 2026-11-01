@@ -1,4 +1,4 @@
-"""The one process: the bus, the bus API for Channels (127.0.0.1 only), the Web Page, and the Herdr tracker."""
+"""The one process: the bus, the bus API for Ports (127.0.0.1 only), the Web Page, and the Herdr tracker."""
 
 import json
 import shutil
@@ -19,7 +19,6 @@ from coordinator import paths
 WEB_PORT = 8787
 BUS_PORT = 8788
 MAX_BODY = 65536
-MAX_WAIT = 30
 
 
 class LiveRefused(RuntimeError):
@@ -31,7 +30,7 @@ class Config:
     state: Path
     web_port: int = WEB_PORT
     bus_port: int = BUS_PORT
-    herdr_session: str | None = None
+    herdr_socket: Path | None = None
     live: bool = False
     track: bool = True
     launches: bool = True
@@ -93,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class BusHandler(Handler):
-    """The bus API, for Channels and the CLI on this Mac."""
+    """The bus API, for Ports and the CLI on this Mac."""
 
     def caller(self) -> dict | None:
         auth = self.headers.get("Authorization", "")
@@ -101,12 +100,6 @@ class BusHandler(Handler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/api/next":
-            me = self.caller()
-            if not me:
-                return self.reply(401, {"error": "unknown token"})
-            wait = min(float(parse_qs(url.query).get("wait", ["0"])[0] or 0), MAX_WAIT)
-            return self.reply(200, self.system.next_events(me["id"], wait))
         if url.path == "/api/state":
             return self.reply(200, self.system.bus.snapshot() | {"catalog_now": self.system.catalog()})
         self.reply(404, {"error": "not found"})
@@ -123,9 +116,6 @@ class BusHandler(Handler):
                 return self.reply(401, {"error": "unknown token"})
             if path == "/api/send":
                 return self.reply(200, self.system.send(me["id"], data.get("type"), data.get("body") or {}))
-            if path == "/api/ack":
-                self.system.ack(me["id"], [int(i) for i in data.get("ids") or []], bool(data.get("catalog")))
-                return self.reply(200, {"ok": True})
             self.reply(404, {"error": "not found"})
         except (Refused, messages.Invalid) as e:
             self.reply(400, {"error": str(e)})
@@ -194,7 +184,7 @@ class Server:
         self.config = config
         self.stopping = threading.Event()
         bus = Bus(config.state / "bus.json")
-        herdr = Herdr(config.herdr_session)
+        herdr = Herdr(config.herdr_socket)
         self.system = System(bus, config.state, f"http://127.0.0.1:{config.bus_port}", herdr, config.types_folder,
                              workspace=here()[1], launches=config.launches)
         self.auth = Auth(config.state / "web")
@@ -213,6 +203,7 @@ class Server:
             threading.Thread(target=s.serve_forever, daemon=True).start()
         if self.config.track:
             threading.Thread(target=self.system.track, args=(self.stopping.is_set,), daemon=True).start()
+            threading.Thread(target=self.system.wake, args=(self.stopping.is_set,), daemon=True).start()
 
     def stop(self) -> None:
         self.stopping.set()

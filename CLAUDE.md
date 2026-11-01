@@ -8,6 +8,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 - **Everything through the bus.** Starting agents, stopping them, and every message between them go through the bus, which records all of it.
 - **The web server is the system.** One process holds the bus, serves the Web Page, talks to Herdr, and runs every background loop. With it down, nothing in the system runs.
 - **Agents are fully defined.** Each agent type is one file stating its model, permissions, settings, skills, MCP servers, and files it loads, so an agent runs in exactly that configuration.
+- **Herdr through its API only.** Every Herdr action and event goes through its socket API ([herdr.py](src/coordinator/herdr.py)), never the `herdr` command.
 - **No hooks.** This repo has no Claude Code hooks. Sessions Sean starts are ordinary and are seen through Herdr.
 
 ## Terms
@@ -15,12 +16,13 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 - **Session:** one Claude conversation in a Herdr pane. A **User Session** is one Sean started himself; an **Agent** is one the bus started.
 - **Agent Type:** a definition in `agents/<name>.md`: TOML front matter between `+++` lines (description, model, permission mode, skills, MCP servers, settings, files) and the text the agent is given at start.
 - **Message:** a typed record on the bus, from one Session to another or to the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.
-- **Channel:** the stdio MCP server each Agent runs (`python -m coordinator.channel`). It has one tool, `send`, and pushes every Message for its Session into it, along with the current catalog of Agent Types and Message Types.
+- **Port:** the stdio MCP server each wired Session runs (`python -m coordinator.port`), with one tool, `send`, through which it does everything on the bus.
+- **Wake-Up:** the short `BUS:` line the server types into an idle wired Session with unread Messages, through Herdr's `agent.prompt`, which refuses while a Dialog is open; the Session then reads them with `send` type `read`.
 - **Sandbox:** a separate bus (own state folder, port, and Herdr session) for work on the bus itself, so tests never touch the live one.
 
 ## Layout
 
-- [src/coordinator/](src/coordinator): the package. `server.py` (the one process), `bus.py` (state), `herdr.py` (Herdr's socket API and events), `agents.py` (Agent Types and launching), `channel.py` (the per-Agent MCP bridge), `messages.py` (Message Types), `web.py` (the Web Page).
+- [src/coordinator/](src/coordinator): the package. `server.py` (the one process), `bus.py` (state), `herdr.py` (Herdr's socket API and events), `agents.py` (Agent Types and launching), `port.py` (the per-Session MCP server), `messages.py` (Message Types), `web.py` (the Web Page).
 - [agents/](agents): Agent Type definitions.
 - [harness/](harness) and [install.toml](install.toml): Sean's skills and Claude config, placed by the Install Manifest ([install.py](src/coordinator/install.py)).
 - `tmp/bus/`: live bus state (git-ignored).
@@ -33,7 +35,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 - `mise run install`: apply the Install Manifest.
 - `mise run test`: the tests.
 
-mise tasks are for Sean and the system only; agents act on the system only through the Channel's `send` tool.
+mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool.
 
 ## Code conventions
 
