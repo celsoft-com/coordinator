@@ -39,7 +39,7 @@ The Overwatcher runs the land command; the Maintainer runs every other step, and
 
 ## How it was tested without live state
 
-- `mise run test` (422 passed): every test runs on a private bus with Herdr faked (`tests/conftest.py`).
+- `mise run test` (442 passed, after rebasing onto main): every test runs on a private bus with Herdr faked (`tests/conftest.py`).
 - `tests/test_architect_agent.py`: the Agent Table row and its flags; the settings file carries `COORD_ROLE=architect`; the start hook gives the Design Document to Architect Sessions (also before it is on the Roster) and not to others, and compaction recall gives it with the brief; `architect start` spawns once, reports `running` after, resumes in the same pane when it is at a shell, and `architect stop` exits it and keeps it on the Roster; the Guard allows only DESIGN.md and the listed commands, skills, and artifact actions; the real role hook, run in a temp project, gives role `architect` by env and by a bare restore the bus knows; `architect save` in a temp repo commits DESIGN.md alone, leaves other staged work staged, and refuses with nothing to save; Landing in a temp main checkout names unsaved DESIGN.md edits and lists other dirty files; landed files reach the Architect by `FILE_RULES`.
 - `tests/test_launch.py` covers the new row, and `test_every_role_in_the_agent_table_launches_with_the_bus_mcp_tools` now covers role `architect`.
 
