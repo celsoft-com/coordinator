@@ -968,6 +968,11 @@ def cmd_report_set(args):
     out({**effort.report(args.state, args.summary, results, args.drop or [], getattr(args, "short", None)), "link": web.effort_link(effort.slug, effort.settings.get("kind"))})
 
 
+def cmd_jobs(args):
+    from coordinator import jobs
+    out({"pruned": jobs.prune()} if args.prune else jobs.runs())
+
+
 def cmd_throttle(args):
     if args.action == "record":
         return throttle.record()
@@ -1295,6 +1300,9 @@ def main():
 
     s = add("close-pane", cmd_close_pane, "close a leftover bare-shell pane on the Roster or released from it; refuses while anything runs in it")
     s.add_argument("target", help="Roster name or pane id")
+
+    s = add("jobs", cmd_jobs, "the web server's jobs as the bus holds them; --prune drops entries for jobs no longer in the registry")
+    s.add_argument("--prune", action="store_true")
 
     s = add("throttle", cmd_throttle, "the Throttle's History of machine and per-agent resource use: start, stop, status, timeline, sample, record")
     s.add_argument("action", choices=["start", "stop", "status", "timeline", "sample", "record", "limits", "priorities"])

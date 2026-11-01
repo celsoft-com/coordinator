@@ -1,6 +1,8 @@
 import threading
 import time
 
+import pytest
+
 from coordinator import jobs, web
 
 
@@ -28,10 +30,28 @@ def test_one_job_failing_never_stops_another():
     def broken():
         raise SystemExit("refused")
 
-    threads = jobs.start([jobs.Job("broken", 0.01, broken), jobs.Job("fine", 0.01, lambda: ran.append(1))])
-    time.sleep(0.2)
-    assert all(t.is_alive() for t in threads) and len(ran) > 2
+    # A bounded run, so no job thread outlives this test and its bus.
+    threads = jobs.start([jobs.Job("broken", 0.01, broken), jobs.Job("fine", 0.01, lambda: ran.append(1))], rounds=5)
+    for thread in threads:
+        thread.join(2)
+    assert not any(t.is_alive() for t in threads) and len(ran) == 5
     assert jobs.runs()["broken"]["ok"] is False and jobs.runs()["fine"]["ok"] is True
+
+
+def test_starting_the_registry_drops_jobs_it_no_longer_runs(monkeypatch):
+    from coordinator import bus
+    bus.write(["jobs"], {"fine": {"ok": True}, "broken": {"ok": False}, "throttle": {"ok": True}})
+    monkeypatch.setattr(jobs, "registry", lambda: [jobs.Job("throttle", 60, lambda: None)])
+    assert jobs.prune() == ["broken", "fine"] and list(jobs.runs()) == ["throttle"]
+    assert jobs.prune() == []
+
+
+def test_the_live_bus_is_out_of_every_tests_reach(no_live_bus):
+    from coordinator import bus
+    live = bus.MAIN / "tmp" / "bus"
+    assert no_live_bus != live and bus.Local().path.parent != live and bus.SERVER.parent != live
+    with pytest.raises(pytest.fail.Exception):
+        bus.Remote(bus.PORT)
 
 
 def test_a_job_waits_on_its_claim_and_says_why():

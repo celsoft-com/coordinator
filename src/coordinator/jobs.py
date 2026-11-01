@@ -39,6 +39,21 @@ def _run(state, caller, job, entry):
     return jobs[job]
 
 
+@bus.op("job.prune")
+def _prune(state, caller, keep):
+    # A job no longer in the registry (renamed, dropped, or written by a test) has no thread to update it, so its last run would show forever.
+    jobs = state.get("jobs", {})
+    gone = sorted(set(jobs) - set(keep))
+    for name in gone:
+        del jobs[name]
+    return gone
+
+
+def prune() -> list[str]:
+    """Drop every job entry on the bus that is not in the registry; returns the names dropped."""
+    return bus.call("job.prune", keep=[job.name for job in registry()])
+
+
 def note(name: str, **entry) -> None:
     try:
         bus.call("job.run", job=name, entry=entry)
@@ -66,8 +81,14 @@ def run(job: Job, rounds: int | None = None) -> None:
             time.sleep(job.every)
 
 
-def start(jobs: list[Job] | None = None) -> list[threading.Thread]:
-    threads = [threading.Thread(target=run, args=(job,), name=f"job-{job.name}", daemon=True) for job in (registry() if jobs is None else jobs)]
+def start(jobs: list[Job] | None = None, rounds: int | None = None) -> list[threading.Thread]:
+    """Start each job in its own thread, for the life of the server unless `rounds` is given; the registry's start drops entries of jobs it no longer runs."""
+    if jobs is None:
+        try:
+            prune()
+        except (Exception, bus.Refused):
+            pass
+    threads = [threading.Thread(target=run, args=(job, rounds), name=f"job-{job.name}", daemon=True) for job in (registry() if jobs is None else jobs)]
     for thread in threads:
         thread.start()
     return threads

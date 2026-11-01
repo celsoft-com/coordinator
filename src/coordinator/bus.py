@@ -184,9 +184,10 @@ def plain(value):
 class Local:
     """Runs ops on the state file under its lock: the server's own bus, and every process's when no server is up."""
 
-    def __init__(self, path: Path = STATE, seed: bool = True):
-        self.path = path
-        self.lock_path = path.with_name("lock")
+    def __init__(self, path: Path | None = None, seed: bool = True):
+        # Read at call time, not import time, so a process (or test) that moves STATE moves every bus it makes after.
+        self.path = path or STATE
+        self.lock_path = self.path.with_name("lock")
         self.seed = seed
         self.state: dict | None = None
         self.mtime: int | None = None

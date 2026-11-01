@@ -31,11 +31,35 @@ def private_maintenance(tmp_path, monkeypatch):
     monkeypatch.setattr(herdr, "run", lambda *args: pytest.fail(f"a test ran herdr {' '.join(args)} for real"))
 
 
+@pytest.fixture(autouse=True, scope="session")
+def no_live_bus(tmp_path_factory):
+    # Every test's own bus is undone when it ends, and a thread a test left running would then reach the live bus
+    # through these defaults (server.json names the live server); so for the whole run they point at a private one,
+    # and a client of the live server's port fails the run.
+    home = tmp_path_factory.mktemp("session-bus")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(bus, "DIR", home)
+        mp.setattr(bus, "STATE", home / "state.json")
+        mp.setattr(bus, "SERVER", home / "server.json")
+        mp.setattr(bus, "_local", None)
+        mp.setenv("COORD_BUS_DIR", str(home))
+        real = bus.Remote.__init__
+
+        def remote(self, port, *args, **kwargs):
+            if port == bus.PORT:
+                pytest.fail(f"a test reached the live bus server on port {port}")
+            real(self, port, *args, **kwargs)
+
+        mp.setattr(bus.Remote, "__init__", remote)
+        yield home
+
+
 @pytest.fixture(autouse=True)
 def private_bus(tmp_path, monkeypatch):
     # Every test gets its own empty bus; nothing may reach the live one in the main checkout.
     monkeypatch.setattr(bus, "_bus", bus.Local(tmp_path / "bus" / "state.json", seed=False))
     monkeypatch.setattr(bus, "SERVER", tmp_path / "bus" / "server.json")
+    monkeypatch.setattr(bus, "STATE", tmp_path / "bus" / "state.json")
     monkeypatch.setattr(bus, "DIR", tmp_path / "bus")
     # A test's own subprocesses inherit this, so they too reach only the test's bus, never the live one.
     monkeypatch.setenv("COORD_BUS_DIR", str(tmp_path / "bus"))
