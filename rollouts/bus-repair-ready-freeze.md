@@ -34,7 +34,7 @@ None needed: new keys only (`ready` on agent records, `pid` and `files` on runs)
 
 ## How it was tested without live state
 
-- `mise run test`: all on conftest's private bus and temp dirs.
+- `mise run test` after rebasing onto main (804ef9b): 846 passed, all on conftest's private bus and temp dirs.
 - tests/test_runs.py: a real command in a run gets its own session, its pid and files on the run, and its files removed after; a failing command is refused with its stderr; a restart over a live process keeps the run, refuses the same land meanwhile, gives one `done` with one `land-done` Journal line once the result is written, and drops a late `run.end`; a result written before the restart is given, not lost; a dead pid with no result is lost.
 - tests/test_readiness.py: which git commands change a worktree and which only read; edits count only inside the worktree; a worker's own passing `ready_check` freezes it (the lead's check does not), the Guard names the head and `ready_clear`, a read passes; only the lead or the Overwatcher clears it, never the worker, and the worker is told; only the worker marks itself; a refused land clears the mark and says why; `coord repair ready_clear`.
 - The migration dry run above, on a copy.
