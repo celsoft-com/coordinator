@@ -225,7 +225,7 @@ _Avoid_: metrics, logs
 
 **Bus**:
 The one authority on system state, held by the web server in memory and saved on every change; every other process reaches it through the server, or under its lock when no server runs.
-_Code_: `bus.py`, `busserver.py`; `tmp/bus/state.json`; 127.0.0.1:8788
+_Code_: `bus.py`, `busserver.py`; `tmp/bus/state.json`; 127.0.0.1:8788; agents reach it only through its MCP tools (`mcp__bus__*`), from `--mcp-config` or the repo's `.mcp.json`
 _Avoid_: database, store, message queue
 
 **Agent ID**:
@@ -245,17 +245,17 @@ _Avoid_: lock, quota
 
 **Inbox**:
 The messages waiting on the bus for one agent: changes routed to it by type and messages from the agents it talks to.
-_Code_: `inbox` in the bus; `routing.py`; `coord inbox`, `coord send`, `coord talks-to`; MCP `inbox`, `send`, `talks_to`
+_Code_: `inbox` in the bus; `routing.py`; MCP `inbox`, `send`, `talks_to`, the only way agents reach it (`coord inbox`, `coord send`, `coord talks-to` are for Sean and the system's own processes)
 _Avoid_: mailbox, queue
 
 **Wake-Up**:
 The line the bus types into an agent's pane when its Inbox has unread messages; the agent must acknowledge it by reading the Inbox, or it is raised as a Failure.
-_Code_: `BUS w<N>:`; `wake.py`; `wakes` in the bus; `coord ack`, `coord wake`
+_Code_: `BUS w<N>:`; `wake.py`; `wakes` in the bus; MCP `ack` and `inbox` for agents; `coord ack`, `coord wake` for Sean and the system
 _Avoid_: nudge, ping
 
 **Failure**:
 Something the bus caught going wrong with an agent (a missed Wake-Up, an unasked exit, a failed setup or restart, a Session conflict) or an overdue reply; it goes to the right agent and stays open on the bus, repeated, until that agent closes it with what it did.
-_Code_: `failures` in the bus, id `f<N>`; `failures.py`; `coord failures`, `coord failure-close`; `send --expect`
+_Code_: `failures` in the bus, id `f<N>`; `failures.py`; MCP `failures`, `failure.close`, the only way agents reach them (`coord failures`, `coord failure-close` for Sean and the system); `send --expect`
 _Avoid_: error, alert
 
 **Watcher**:

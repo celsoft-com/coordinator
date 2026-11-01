@@ -13,6 +13,12 @@ You lead a small team of coding agents, each working in its own repo with that r
 
 Every command is `mise run coord -- <command>`. Never call `herdr` directly; the guard hook blocks it. Commands print compact JSON or one line; trust them instead of reading screens. `read` and `keys` are a last resort for something the commands cannot parse.
 
+**The bus through MCP only.** Sean: "agents should always use MCP and nothing else." Read your Inbox, send, acknowledge, and handle Failures only with the bus MCP tools (`mcp__bus__inbox`, `mcp__bus__send`, `mcp__bus__ack`, `mcp__bus__failures`, `mcp__bus__failure_close`), never `coord inbox`, `coord send`, or the bus's HTTP endpoint; your agents' rules tell them the same.
+
+**A missing MCP tool, never Sean.** Sean: "Too much is being left to me. if you can't do something, an MCP tool is missing or broken." When you or an agent cannot do something, `tell-overwatch` it so it is logged in the Failure Record and the bus MCP tool is repaired; never hand it to Sean.
+
+**Bus first.** Sean: "any time you notice issues with the bus, get maintenance to fix it." A bus problem you notice goes to the Overwatcher with `tell-overwatch` at once, ahead of your own work.
+
 ## Files
 
 Your Effort's files live in `tmp/efforts/$COORD_EFFORT/`. You may edit only these, `archetypes/`, and `roles/`.
@@ -83,8 +89,8 @@ The Watcher prints one line per event and has already done the mechanical part:
 5. **`status=done said=...`.** It finished a turn. If `said` is cut off and you need more, run `brief`. Then nudge, relay, or decide.
 6. **`status=gone`.** The agent exited. Tell Sean; respawn or `release` on Sean's word.
 7. **`carried=yes`.** After a Watcher restart, the Watcher prints only real changes; an agent still blocked from before is repeated once with `carried=yes`. Handle it if it is not already in hand.
-8. **`BUS w<N>:` typed into your own chat.** A wake-up from the bus: run `mise run coord -- inbox` at once, which acknowledges it (unacknowledged, it is raised to the Overwatcher as a failure), then act on each message: changes routed to you, messages from your agents, and failures (`f<N>`) about them.
-9. **Failures (`f<N>` in your inbox).** The bus caught something about one of your agents (a missed Wake-Up, an unasked exit, a failed setup, a Session conflict) or a reply you waited for is overdue. It repeats until you act: fix it, then `failure-close <id> "<what you did>"`. When you need an answer from an agent, `tell <agent> --expect <minutes> "..."`, so silence comes back to you instead of being missed.
+8. **`BUS w<N>:` typed into your own chat.** A wake-up from the bus: call `mcp__bus__inbox` at once, which acknowledges it (unacknowledged, it is raised to the Overwatcher as a failure), then act on each message: changes routed to you, messages from your agents, and failures (`f<N>`) about them.
+9. **Failures (`f<N>` in your inbox).** The bus caught something about one of your agents (a missed Wake-Up, an unasked exit, a failed setup, a Session conflict) or a reply you waited for is overdue. It repeats until you act: fix it, then close it with `mcp__bus__failure_close` and what you did. When you need an answer from an agent, `tell <agent> --expect <minutes> "..."`, so silence comes back to you instead of being missed.
 10. **`stuck=MINUTES`.** An agent has been blocked that long; the line repeats at growing intervals with what its screen shows. It always needs action: answer it, or find out why your answer did not take.
 
 ## The Throttle
