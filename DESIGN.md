@@ -83,7 +83,8 @@ flowchart TB
   arch -- architect_call_meeting: review becomes a meeting, Decision posted, Remote Control on --> bus
   arch -- plan_review: verdict on the Plan as it stands, kept with its digest --> bus
   plan & ow -- plan handoff, plan route: refused by the Plan gate unless the latest review accepts the Plan as it stands --> bus
-  mcp -- land: rebase, test the branch's own code, fast-forward, install; unowned DESIGN.md edits set aside first --> committer
+  mcp -- land: rebase, test the branch's own code, fast-forward, install; unowned DESIGN.md edits set aside first; refusal kind worker, busy, system, or unknown; one result shape --> committer
+  mcp -- land refused as worker: ready mark cleared --> bus
   arch -- architect_save: commit DESIGN.md alone and push --> committer
   page -- Start meeting: unsaved DESIGN.md edits set aside as a diff --> committer
   ow -- architect_orphans: set aside or commit an absent Architect's edits --> committer
@@ -259,7 +260,7 @@ Settled with Sean on 2026-11-01. All built 2026-11-01 (gaps 12 and 13 closed).
 
 ## Landing
 
-Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); not built (gap 16).
+Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing failures that day); refusal kinds and one result shape built 2026-11-01, the rest not built (gap 16).
 
 - **One judge of fit to land.** One check decides whether a worker's branch may land (clean, on its branch, not mid-operation, has commits, on top of main, role rules such as the Harness Agent's allowed paths); `ready_check` and Landing's first phase both call it, so no rule lives in the CLI or in two places.
 - **Approval is bus state.** The worker's lead approves it at a head with `approve`, refused unless the bus already marks the worker ready at that same head; the approval records the head and its commits beside the ready mark. Only the lead approves (the Maintainer for a Maintenance Agent, the Overwatcher for a Harness Agent), never the worker.
@@ -270,8 +271,8 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 - **Main is held only while main changes.** The main lock is held from `checked` through `pushed`; telling and retiring run after it, in the same process, under the same record.
 - **"Main is clean" is the first phase's.** Inside the hold, `checked` sets aside DESIGN.md edits no Architect owns (the same set-aside as everywhere) or refuses edits an Architect owns, so the check and the act are one hold.
 - **A restart finishes what it can.** A server that starts finds an unfinished Landing: one past `fast-forwarded` is finished from its phase (told, Work Queue item landed, worker retired, Journal), since main already moved; one before it whose process is gone ended with main untouched and is refused as `system`. `--since` goes away.
-- **A refusal says whose fault.** Every refusal carries a kind: `worker` (worktree, conflicts, tests, head moved) clears the ready mark and approval; `busy` and `system` keep them so a retry needs nothing from the worker. The kind crosses every hop unchanged.
-- **One result shape.** A Landing's result always carries the approved head, the landed head, main's head it went onto, and every commit as old and new hash with its subject (old equals new when nothing moved), so callers match one way.
+- **A refusal says whose fault (built 2026-11-01).** Every refusal carries a kind: `worker` (worktree, conflicts, tests, head moved) clears the ready mark (and, once built, the approval); `busy` (main held by another change), `system` (the live system or anything outside the branch), and `unknown` (a reply lost on the way back) keep them so a retry needs nothing from the worker. The kind leads the refusal's text as `[<kind>]`, so it crosses the committer, the bus, the CLI, and the run message unchanged (`system.LandError`).
+- **One result shape (built 2026-11-01).** A Landing's result always carries the approved head, the landed head, main's head it went onto, and every commit as old and new hash with its subject (old equals new when nothing moved; new is none for a commit main already had), so callers match one way.
 - **The run is the caller's view.** The `land` tool still answers with a run; the run's step is the Landing's phase and its result the Landing's result, never a second record of progress.
 
 ## Gaps and safe order
@@ -292,7 +293,7 @@ Accepted 2026-11-01 from the Maintainer's design review of Landing (10 Landing f
 
 14. **Closed 2026-11-01: Architect work never reaches meetings.** Every agent's message to the Architect and every Diagram Debt is an Architect Queue item, run by a fresh Architect without Remote Control; `architect start` only queues a Task, and only Sean's button, the Overwatcher's `architect_meet`, and `architect_call_meeting` open an Architect to Sean.
 15. **Closed 2026-11-01: only a question starts an Architect run.** `architect_ask` and filing landed together, with the briefs and the overwatch skill naming `architect_ask`; `architect_queue_drop` landed after, on its own.
-16. **A Landing has no single owner.** Its bookkeeping runs after the main lock in another process, so a web restart mid-land can land main and tell, retire, and log nothing; and the approved head reaches `land` only as chat text. Close with Landing. Order: one fit-to-land judge first (no state change); then approval on the bus, with `land` reading it and the Maintainer's and Overwatcher's role files changed in the same landing; then the Landing record with its phases, resume, refusal kinds, and one result shape, which retires `--since`.
+16. **A Landing has no single owner.** Its bookkeeping runs after the main lock in another process, so a web restart mid-land can land main and tell, retire, and log nothing; and the approved head reaches `land` only as chat text. Close with Landing. Order: one fit-to-land judge first (no state change); then approval on the bus, with `land` reading it and the Maintainer's and Overwatcher's role files changed in the same landing; then the Landing record with its phases and resume, which retires `--since`. Refusal kinds and one result shape landed early on their own (2026-11-01); the approval joins the ready mark's clearing when it lands.
 
 ## Not yet reviewed
 
