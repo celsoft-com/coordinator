@@ -79,9 +79,16 @@ def test_retire_closes_a_landed_worker_without_land_and_refuses_unlanded_work(li
 def test_retire_keeps_the_branch_of_a_released_worker_whose_work_is_not_on_main(live):  # noqa: F811
     bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), pane="w9:p1", branch="maint/demo-p1")
     setup.end("demo-p1", "released", "released from the Roster")
+    (live["wt"] / "scratch.txt").write_text("x")
+    with pytest.raises(bus.Refused, match="uncommitted work .*scratch.txt"):
+        repair.retire(MAINTAINER, "demo-p1")
+    (live["wt"] / "scratch.txt").unlink()
     result = repair.retire(None, "demo-p1")
     assert result["why"] == "released" and result["branch"] == "kept: it has commits not on main"
-    assert git(live["main"], "branch", "--list", "maint/demo-p1").strip() == "maint/demo-p1"
+    assert git(live["main"], "branch", "--list", "maint/demo-p1").strip() == "maint/demo-p1" and not live["wt"].exists()
+    # A later worker resumes it: worktree-add checks out the existing branch, so the commits are all there.
+    git(live["main"], "worktree", "add", "-q", str(live["wt"]), "maint/demo-p1")
+    assert (live["wt"] / "CLAUDE.md").read_text() == "new rule"
 
 
 def test_worker_diff_shows_the_overwatcher_what_would_land(live):  # noqa: F811
@@ -186,3 +193,13 @@ def test_the_repair_tools_are_bus_mcp_tools_run_as_the_caller(dirs, snap):  # no
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_the_architect_page_is_covered_like_the_harness_page(dirs):  # noqa: F811
+    page = Effort.architect()
+    page.enlist("architect", pane_id="w5:p1", role="architect")
+    register(("overwatch", "overwatch", "", None))
+    assert repair.effort_check(OVERWATCH, "architect:")["problems"] == [
+        "architect is on the Roster but neither on the bus nor running; resume it with tell, or release it"]
+    bus.call("pause", effort="architect:")
+    assert "architect:" in bus.call("pause.show")["efforts"]
