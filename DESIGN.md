@@ -21,6 +21,75 @@ Areas not yet reviewed against this document are listed at the end; until they a
 - **The Overwatcher** is Sean's Session; it keeps the system running, including the web server.
 - **Agents** (Coordinators, Planners, the Maintainer and its workers, the Harness Agent, the Architect) each reach the bus only through its MCP tools.
 
+## Bus diagram (target)
+
+How the system should look once the gaps below are closed. The Architect redraws it whenever the bus design changes; items marked *(gap N)* are not built yet.
+
+```mermaid
+flowchart TB
+  sean([Sean: Claude app, phone])
+  subgraph herdr[Herdr panes]
+    ow[Overwatcher]
+    arch[Architect]
+    coord[Coordinators]
+    plan[Planners]
+    maint[Maintainer]
+    workers[Repo, Review, Maintenance, Harness, Quality Agents]
+    srvpane[web server pane *gap 2*]
+  end
+  subgraph server[web server: one process]
+    bus[(bus state in memory)]
+    mcp[MCP endpoint :8788]
+    page[Web Page :8787]
+    subgraph jobs[server jobs, one thread each]
+      waker[waker + mirror + failures + liveness + context]
+      status[status lines]
+      throttle[Throttle *gap 3*]
+      reaper[Reaper *gap 4*]
+    end
+  end
+  disk[(tmp/bus/state.json, History day files)]
+
+  sean -- Remote Control --> ow & arch & coord & plan
+  sean -- answers, Models, Pause --> page
+  ow & arch & coord & plan & maint & workers -- MCP tools only --> mcp
+  mcp --> bus
+  page --> bus
+  bus -- save every change --> disk
+  throttle -- History fsync --> disk
+  waker -- Wake-Up line, Dialog read --> herdr
+  waker -- mirror of pane states --> bus
+  reaper -- exit idle Session, Lifecycle reaped --> herdr
+  throttle -- Hard Limit exit, Lifecycle throttled --> herdr
+  bus -- agent.start, refused at Soft Limit or server down *gap 1* --> herdr
+  ow -- restart server on server=down *gap 2* --> srvpane
+  srvpane --- server
+```
+
+**Who talks to whom** (enforced by the bus on every `send`)
+
+```mermaid
+flowchart LR
+  sean([Sean via Web Page]) --> ow & coord & arch & harness
+  ow[Overwatcher] <--> coord[Coordinator] <--> repo[Repo Agent] <--> review[Review Agent]
+  ow <--> maint[Maintainer] <--> mw[Maintenance Agent]
+  ow <--> harness[Harness Agent]
+  ow <--> plan[Planner, after Plan handoff]
+  ow <--> arch[Architect]
+  arch <-. gap 6 .-> maint
+  arch <-. gap 6 .-> plan
+```
+
+**Bus capabilities**
+
+| For | Through | Capabilities |
+|---|---|---|
+| Every agent | MCP tools | `whoami`, `where`, `talks_to`, `send` (with `expect`), `inbox`, `ack`, `failures`, `failure.close`, `pause.show` |
+| Overwatcher and leads | MCP repair tools | `agents_check`, `adopt`, `retire`, `settle`, `effort_check`, `worker_diff`; `instruct` (Overwatcher only) |
+| Sean | Web Page | answers as `sean`, Models, Pause and Unpause, receipts |
+| System processes | bus ops | identity and claim, Lifecycle and Slots, routing and `publish`, Failures and checks, launch facts and models, Throttle level and events, agent start *(gap 1)* |
+| Server jobs | in process | Wake-Ups, Herdr mirror, Dialog reads, liveness, context and Rotation, status lines, Throttle *(gap 3)*, Reaper *(gap 4)* |
+
 ## Server jobs (Maintenance Effort server-jobs)
 
 Settled with Sean on 2026-11-01 (Architect page, q1).
@@ -52,6 +121,8 @@ Settled with Sean on 2026-11-01 (Architect page, q1).
 4. **The Reaper as a server job, on the bus,** with reaping as a Lifecycle move and the one way to end a Session. Same overlap rule: the server's Reaper does not act while the LaunchAgent's runs.
 5. **Drop both LaunchAgents from the Install Manifest,** which boots them out and removes their plists. Only after 1 to 4 are live and checked.
 6. **The Architect is unreachable on the bus.** The Maintainer and Planners must reach the Architect directly (Plans to judge, design questions), and it them; today they go through the Overwatcher. Independent of 1 to 5.
+7. **Raw state ops.** `read`, `write`, `merge`, `append`, and `remove` let any system process change any part of bus state, so a rule an op enforces can be bypassed by writing the state directly. Each piece of state should change only through its own typed op. Not urgent; review before more state moves onto the bus.
+8. **The diagram is kept current by hand.** Nothing tells the Architect when the bus design changes. A Planner is designing the trigger.
 
 ## Not yet reviewed
 
