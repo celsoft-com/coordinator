@@ -5,7 +5,7 @@ import threading
 import uuid
 from http.server import ThreadingHTTPServer
 
-from coordinator import actions, architect, bus, registry, repair, serving
+from coordinator import actions, architect, bus, registry, repair, runs, serving
 
 MAX_BODY = 1 << 20
 PROTOCOL = "2025-06-18"
@@ -181,15 +181,15 @@ class BusHandler(serving.Handler):
         try:
             if name in LOCAL:
                 caller = bus.get().call("identify", (token, None))
-                value = LOCAL[name][2](caller and {**caller, "token": token}, **arguments)
+                caller = caller and {**caller, "token": token}
+                # Checked here, so a call refused for its role or arguments is told at once, never by a later run message.
+                effort = actions.check(name, caller, arguments) if name in actions.ACTIONS else None
+                # Claude Code cuts a call off at 60 seconds, so a long one answers with its run id instead (runs.py).
+                value = runs.call(name, caller, LOCAL[name][2], arguments, effort)
             else:
                 value = bus.get().call(name, (token, None), **arguments)
-        except SystemExit as e:
-            return {"content": [{"type": "text", "text": str(e)}], "isError": True}
-        except TypeError as e:
-            return {"content": [{"type": "text", "text": f"bad arguments: {e}"}], "isError": True}
-        except Exception as e:
-            return {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
+        except (SystemExit, Exception) as e:
+            return {"content": [{"type": "text", "text": runs.message(e)}], "isError": True}
         return {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}], "isError": False}
 
     def known(self, token: str | None) -> bool:
@@ -261,6 +261,8 @@ def start(port: int = bus.PORT) -> BusServer:
     from coordinator import jobs, wake
     # A wake-up typed before this start had no server to acknowledge it with, so it is typed again, never raised as missed.
     bus.call("wake.restarted")
+    # A long tool call cut off by the restart never answers, so its caller is told now (runs.py).
+    runs.restarted()
     threading.Thread(target=wake.loop, daemon=True).start()
     # Server jobs run beside the waker, each in its own thread, never inside its loop.
     jobs.start()

@@ -147,7 +147,8 @@ ACTIONS: dict[str, Action] = {
     "plan_done": Action(("plan", "done"), ("overwatch",), "Mark a Plan done once every piece is delivered.", (PLAN,), "plan"),
     "plan_list": Action(("plan", "list"), ("architect", "overwatch"), "Every Plan: status, open questions, and where each piece went."),
     # The Overwatcher's own.
-    "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it.", (
+    "land": Action(("land",), ("overwatch",), "Land a Maintenance or Harness Agent's branch: tests, fast-forward main, install, push, tell agents, retire it. "
+                   "Answers at once with its run id r<N>; the result (done with what landed, or refused with why) comes to your inbox as a run message and to the Effort's Journal.", (
         AGENT, P("since", "finish a landing that crashed after its fast-forward", flag="--since")), "effort"),
     "restart_overwatcher": Action(("restart-overwatcher",), ("overwatch",), "Restart yourself in place once this turn ends: exit, then resume your own Session in your own pane with your bus tools."),
     "efforts": Action(("efforts",), ("architect", "overwatch"), "Every Effort and whether its Coordinator is running."),
@@ -265,6 +266,15 @@ def command(name: str, caller: dict, arguments: dict, lookup) -> tuple[list[str]
         elif not arguments.get("slug"):
             raise TypeError("missing: slug")
     return words + argv(action, arguments), env
+
+
+def check(name: str, caller: dict | None, arguments: dict) -> str | None:
+    """Refuse a call its caller may not make, as run would, without running it; returns the Effort token it acts on
+    (None for a tool with no Effort), whose Journal records it should it outlast its answer (runs.py)."""
+    if not caller or not caller.get("token"):
+        raise Refused("every action tool call carries its agent's token")
+    command(name, caller, arguments, lambda agent_id: bus.call("agent.get", id=agent_id) if agent_id else None)
+    return scope(caller, dict(arguments)) if ACTIONS[name].scope in ("effort", "lead") else None
 
 
 def environment(record: dict, token: str, extra: dict) -> dict:
