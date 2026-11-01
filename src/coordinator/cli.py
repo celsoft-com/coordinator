@@ -1278,6 +1278,8 @@ def cmd_web(args):
         return web.serve(args.port, args.local)
     if args.action == "follow":
         return web.follow()
+    if args.action == "restart":
+        return out(web.restart())
     out(web.start(args.port, args.local) if args.action == "start" else web.stop(args.port))
 
 
@@ -1631,8 +1633,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("id")
     s.add_argument("text", nargs="+")
 
-    s = add("web", cmd_web, "Overwatcher: Sean's Web Page. start (idempotent, in its own Herdr pane, recorded on the bus), stop, follow (event lines for Monitor), pair, revoke; serve runs it in the foreground")
-    s.add_argument("action", nargs="?", choices=["start", "stop", "follow", "pair", "revoke", "serve"], default="start")
+    s = add("web", cmd_web, "Overwatcher: Sean's Web Page. start (idempotent, in its own Herdr pane, recorded on the bus), stop, restart (stop then start, marked on the bus so no outage is reported), follow (event lines for Monitor), pair, revoke; serve runs it in the foreground")
+    s.add_argument("action", nargs="?", choices=["start", "stop", "restart", "follow", "pair", "revoke", "serve"], default="start")
     s.add_argument("--port", type=int, default=web.PORT)
     s.add_argument("--local", action="store_true", help="localhost only, leave the tailscale serve rule alone (testing)")
 

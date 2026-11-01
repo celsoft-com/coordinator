@@ -226,6 +226,13 @@ def test_overwatch_prints_server_down_once_per_outage(dirs, monkeypatch, capsys)
         up["now"] = True
         watch.overwatch_step(own, {}, {}, set())
         assert capsys.readouterr().out == ""
+    # A planned restart is no outage: nothing is printed while it is marked on the bus.
+    import os
+    import time
+    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time()})
+    up["now"] = False
+    watch.overwatch_step(own, {}, {}, set())
+    assert capsys.readouterr().out == ""
 
 
 def test_stuck_due_reemits_at_growing_intervals():

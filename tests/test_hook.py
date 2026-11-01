@@ -97,6 +97,16 @@ def test_the_overwatcher_is_told_to_start_a_down_web_server_in_its_own_pane(env,
     assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
 
 
+def test_a_planned_web_restart_is_never_reported_as_down(env, monkeypatch, capsys):
+    import os
+    heartbeat.beat("overwatch")
+    heartbeat.beat("web-follow")
+    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time()})
+    assert run(monkeypatch, capsys, "overwatch", stop(), slug=None) is None
+    bus.write(["server_restart"], None)
+    assert "The web server is down" in run(monkeypatch, capsys, "overwatch", stop(), slug=None)["reason"]
+
+
 def test_pause_silences_watcher_reminders_until_resume(env, monkeypatch, capsys):
     cli.cmd_pause(argparse.Namespace(slug=None))
     capsys.readouterr()

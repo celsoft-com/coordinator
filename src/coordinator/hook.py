@@ -20,7 +20,7 @@ def watchers(role: str, slug: str | None) -> list[tuple[str, str]]:
         return []
     if role == "coordinator":
         return [(f"watch-{slug}", "mise run coord -- watch")]
-    follow = [("web-follow", "mise run coord -- web follow")] if web.running() else []
+    follow = [("web-follow", "mise run coord -- web follow")] if not web.down() else []
     return [("overwatch", "mise run coord -- overwatch"), *follow]
 
 
@@ -32,7 +32,7 @@ def stopped_watchers(role: str, slug: str | None) -> str | None:
 
 
 def server_down() -> str | None:
-    if web.running():
+    if not web.down():
         return None
     pane = web.server().get("pane")
     where = f" in Herdr pane {pane}" if pane else ""

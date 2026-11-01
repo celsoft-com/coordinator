@@ -243,6 +243,83 @@ def test_start_runs_the_server_in_its_own_pane_and_reopens_it_there(tmp_path, mo
         assert web.stop(port) == {"web": "not running"}
 
 
+def test_a_planned_restart_is_marked_on_the_bus_so_no_outage_is_reported(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    monkeypatch.setattr(web, "WEB", tmp_path / "web")
+    monkeypatch.setattr(web, "public_url", lambda port: f"http://127.0.0.1:{port}/")
+    stub = "import http.server,sys; http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), http.server.BaseHTTPRequestHandler).serve_forever()"
+    monkeypatch.setattr(web, "running", RUNNING)
+    port, procs, shells, seen = free_port(), [], set(), []
+
+    def run_in(pane, command):
+        # Each step of the restart, as the Watchers and the Stop hook would see it: never down.
+        seen.append((web.restarting() is not None, web.down()))
+        shells.discard(pane)
+        procs.append(subprocess.Popen([sys.executable, "-c", stub, str(port), "coord", "web"]))
+
+    def bare_shell(pane):
+        if procs and procs[-1].poll() is None and not web.listening(port):
+            procs[-1].wait(10)
+        return pane in shells or all(p.poll() is not None for p in procs)
+
+    monkeypatch.setattr(herdr, "create_tab", lambda workspace, cwd, label, env: ("w9:t1", "w9:p1"))
+    monkeypatch.setattr(herdr, "bare_shell", bare_shell)
+    monkeypatch.setattr(herdr, "run_in", run_in)
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
+    try:
+        web.start(port, local=True)
+        first = procs[0].pid
+        result = web.restart()
+        assert result["web"] == "restarted" and result["stopped"] == first and result["pane"] == "w9:p1"
+        assert procs[0].poll() is not None and web.listening(port) and len(procs) == 2 and web.server()["pane"] == "w9:p1"
+        # Marked on the bus while it ran, and cleared once the new server answers.
+        assert seen == [(False, True), (True, False)] and web.restarting() is None and not web.down()
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait(10)
+    assert web.down()
+
+
+def test_a_restart_mark_lasts_only_while_its_process_lives_and_is_not_overdue(monkeypatch):
+    monkeypatch.setattr(web, "running", lambda: None)
+    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time()})
+    assert web.restarting()["pid"] == os.getpid() and not web.down()
+    bus.write(["server_restart"], {"pid": os.getpid(), "started": time.time() - web.RESTART_SECONDS - 1})
+    assert web.restarting() is None and web.down()
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    bus.write(["server_restart"], {"pid": gone.pid, "started": time.time()})
+    assert web.restarting() is None and web.down()
+
+
+def test_a_start_during_a_restart_waits_for_it_and_never_opens_a_second_server(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "WEB", tmp_path / "web")
+    monkeypatch.setattr(web, "LOCK_WAIT", 0.6)
+    port, started = free_port(), []
+    monkeypatch.setattr(web, "start_held", lambda port, local: started.append(port) or {"web": "started"})
+    held, release = threading.Event(), threading.Event()
+
+    def restarting():
+        with web.starting("a web restart"):
+            held.set()
+            release.wait(5)
+
+    other = threading.Thread(target=restarting)
+    other.start()
+    held.wait(5)
+    try:
+        with pytest.raises(SystemExit, match="held by a web restart since"):
+            web.start(port, local=True)
+        assert started == []
+    finally:
+        release.set()
+        other.join(5)
+    assert web.start(port, local=True) == {"web": "started"} and started == [port]
+
+
 def test_running_is_decided_by_the_recorded_port(monkeypatch):
     monkeypatch.setattr(web, "running", RUNNING)
     port = free_port()
