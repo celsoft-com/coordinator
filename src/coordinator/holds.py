@@ -14,14 +14,19 @@ def stamp() -> str:
     return now()
 
 
-def effort_settings(state: dict, token: str) -> dict:
+def page(state: dict, token: str) -> dict | None:
+    """The bus record of the page an Effort token names (an Effort, maintenance:<slug>, harness:, or architect:), or None."""
     if not token or token.startswith("plan:"):
-        return {}
+        return None
     if token in ("harness:", "architect:"):
-        return state.get(token[:-1], {}).get("settings", {})
+        return state.get(token[:-1])
     if token.startswith("maintenance:"):
-        return state.get("maintenance", {}).get(token.split(":", 1)[1], {}).get("settings", {})
-    return state.get("efforts", {}).get(token, {}).get("settings", {})
+        return state.get("maintenance", {}).get(token.split(":", 1)[1])
+    return state.get("efforts", {}).get(token)
+
+
+def effort_settings(state: dict, token: str) -> dict:
+    return (page(state, token) or {}).get("settings", {})
 
 
 def held(state: dict, agent: dict) -> str | None:
@@ -58,10 +63,10 @@ def _pause(state, caller, effort=None, on=True):
     if effort is None:
         state.setdefault("system", {})["paused"] = {"at": stamp(), "by": (caller or {}).get("id") or "sean"} if on else None
         return {"system": "paused" if on else "running"}
-    settings = effort_settings(state, effort)
-    if not settings and effort not in state.get("efforts", {}):
-        raise Refused(f"no Effort {effort}")
-    settings["paused"] = {"at": stamp(), "by": (caller or {}).get("id") or "sean"} if on else None
+    record = page(state, effort)
+    if record is None:
+        raise Refused(f"no page {effort!r} to pause: name an Effort slug, maintenance:<slug>, harness:, or architect:")
+    record.setdefault("settings", {})["paused"] = {"at": stamp(), "by": (caller or {}).get("id") or "sean"} if on else None
     return {"effort": effort, "paused": bool(on)}
 
 

@@ -75,3 +75,25 @@ def test_the_page_says_an_effort_is_paused(team, monkeypatch):
     cli.cmd_pause(argparse.Namespace(slug="conv"))
     conv = next(e for e in web.overview() if e["slug"] == "conv")
     assert conv["paused"] and "Paused by Sean" in web._effort_view(conv, "csrf")
+
+
+@pytest.mark.parametrize("token, key", [("conv", ["efforts", "conv"]), ("maintenance:bus", ["maintenance", "bus"]),
+                                        ("harness:", ["harness"]), ("architect:", ["architect"])])
+def test_pause_writes_the_settings_every_kind_of_page_reads_even_when_empty(team, token, key):
+    Effort.maintenance("bus")
+    Effort.harness()
+    Effort.architect()
+    bus.remove(key, "settings")
+    bus.call("pause", effort=token)
+    assert bus.read([*key, "settings", "paused"])["by"] == "sean"
+    assert bus.call("paused", effort=token)["by"] == "sean"
+    assert token in bus.call("pause.show")["efforts"]
+    bus.call("pause", effort=token, on=False)
+    assert bus.call("paused", effort=token) is None
+
+
+@pytest.mark.parametrize("token", ["nope", "maintenance:nope", "plan:conv", ""])
+def test_pause_refuses_a_token_that_names_no_page(team, token):
+    with pytest.raises(bus.Refused, match=f"no page {token!r} to pause"):
+        bus.call("pause", effort=token)
+    assert bus.call("pause.show")["efforts"] == {}
