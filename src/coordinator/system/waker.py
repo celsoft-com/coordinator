@@ -3,12 +3,14 @@
 import time
 from collections.abc import Callable
 
+from coordinator import log
 from coordinator.bus import Bus
 from coordinator.herdr import Herdr
 from coordinator.model import SessionState
 from coordinator.system.config import Config
 
 EVERY_SECONDS = 3
+LOG = log.get("waker")
 AT_REST = (SessionState.IDLE, SessionState.DONE)
 
 
@@ -41,5 +43,5 @@ class Waker:
             try:
                 self.step()
             except Exception:
-                pass
+                LOG.exception("a Wake-Up pass failed")
             time.sleep(EVERY_SECONDS)

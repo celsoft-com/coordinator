@@ -6,11 +6,13 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from coordinator import log
 from coordinator.herdr.api import HerdrApi, Subscription
 from coordinator.herdr.pane import Pane
 from coordinator.herdr.transport import HerdrError
 from coordinator.herdr.types import EventKind as K
 
+LOG = log.get("herdr")
 END_SECONDS = 20
 RESYNC_SECONDS = 10
 CHANGES = (K.PANE_CREATED, K.PANE_CLOSED, K.PANE_UPDATED, K.PANE_EXITED, K.PANE_AGENT_DETECTED, K.TAB_CREATED, K.TAB_CLOSED)
@@ -93,5 +95,6 @@ class Herdr:
                 deadline = time.time() + RESYNC_SECONDS
                 for _ in self.api.subscribe(subs, stop=lambda: stop() or time.time() > deadline):
                     break
-            except (HerdrError, OSError, ValueError):
+            except (HerdrError, OSError, ValueError) as e:
+                LOG.warning("watching Herdr: %s; trying again", e)
                 time.sleep(3)

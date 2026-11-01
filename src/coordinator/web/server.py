@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from coordinator import paths
+from coordinator import log, paths
 from coordinator.bus import Bus
 from coordinator.herdr import Herdr, HerdrApi, Transport
 from coordinator.system import System
@@ -52,19 +52,23 @@ def carry_pairing(config: ServerConfig) -> None:
                 shutil.copy2(old / name, new / name)
 
 
+LOG = log.get("server")
+
+
 class Quiet(ThreadingHTTPServer):
-    """A browser or Port hanging up mid-request is normal, not an error worth a traceback."""
+    """A browser or Port hanging up mid-request is normal; any other error a request raises is logged with its traceback."""
     daemon_threads = True
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], OSError):
-            super().handle_error(request, client_address)
+            LOG.exception("a request from %s failed", client_address[0] if client_address else "?")
 
 
 class Server:
     def __init__(self, config: ServerConfig):
         check_state(config)
         carry_pairing(config)
+        log.to_file(config.state)
         self.config = config
         self.stopping = threading.Event()
         self.auth = Auth(config.state / "web")

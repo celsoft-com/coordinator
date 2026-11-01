@@ -6,13 +6,14 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from coordinator import messages, settings
+from coordinator import log, messages, settings
 from coordinator.model import SEAN, Session, key_from
 from coordinator.system import Refused, System
 from coordinator.web import page, view
 from coordinator.web.auth import COOKIE, SESSION_DAYS, Auth
 
 MAX_BODY = 65536
+LOG = log.get("http")
 REFUSALS = (Refused, messages.Invalid, settings.Invalid)
 
 
@@ -59,6 +60,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.reply(200, act())
         except (*REFUSALS, BadRequest) as e:
+            LOG.warning("refused %s %s: %s", self.command, self.path, e)
             self.reply(400, {"error": str(e)})
 
 

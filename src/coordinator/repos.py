@@ -30,6 +30,10 @@ class Repos:
         """The repo's main checkout, on its default branch."""
         return development_root / "repos" / repo
 
+    def has_commits(self, development_root: Path, repo: str) -> bool:
+        checkout = self.path(development_root, repo)
+        return subprocess.run(["git", "-C", str(checkout), "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True).returncode == 0
+
     @staticmethod
     def worktree(development_root: Path, branch: str, repo: str) -> Path:
         """Where the repo's worktree for a branch lives, branch first, as the git-workflow skill lays them out."""

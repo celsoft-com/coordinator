@@ -5,6 +5,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from coordinator import log
 from coordinator.agent_types import AgentType
 from coordinator.bus import Bus, Unknown, token_hash
 from coordinator.herdr import Herdr, HerdrError
@@ -13,6 +14,9 @@ from coordinator.model import SEAN, Session, SessionKind, SessionState, key_ok, 
 from coordinator.system.catalog import Catalogs
 from coordinator.system.config import Config
 from coordinator.system.errors import Refused
+
+
+LOG = log.get("launcher")
 
 
 class Launcher:
@@ -59,6 +63,7 @@ class Launcher:
             pane = self.herdr.launch_in_worktree(str(checkout), session.repo, session.key, session.cwd, launch.argv, ours=frozenset({session.id}))
             self.bus.update_session(session.id, pane=pane)
         except HerdrError as e:
+            LOG.warning("start of %s in %s failed: %s", session.key, session.repo, e)
             self.bus.update_session(session.id, ended=now(), state=SessionState.FAILED, status=f"start failed: {e}")
             raise Refused(f"could not start {session.key}: {e}") from e
 
@@ -120,6 +125,8 @@ class Launcher:
         known = self.catalogs.repo_list()
         if repo not in known:
             raise Refused(f"no repo {repo}; known: {', '.join(known) or 'none'}")
+        if not self.catalogs.repos.has_commits(self.config.current().development_path, repo):
+            raise Refused(f"{repo} has no commits yet, so there is no branch to make a worktree from; commit to it first")
         return repo
 
     def _prepare(self, kind: AgentType, session: Session, resume: bool) -> tuple[Launch, str]:

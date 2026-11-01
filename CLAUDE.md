@@ -32,7 +32,7 @@ Layered by responsibility; each layer uses only the ones below it, and every rec
 - [web/](src/coordinator/web): `server.py` (the process and its loops), `handlers.py` (the bus API and the Web Page), `view.py`, `page.py`, `auth.py`.
 - [port.py](src/coordinator/port.py): the per-Session MCP server, on the `mcp` SDK.
 - [agents/](agents): Agent Type definitions. [harness/](harness): Sean's skills (also a plugin, `harness/.claude-plugin`) and Claude config, placed for his own Sessions by the Install Manifest ([install.py](src/coordinator/install.py), [install.toml](install.toml)).
-- `tmp/v1/`: live bus state (git-ignored).
+- `tmp/v1/`: live bus state, and `server.log`: every refusal, failed start, and unexpected error, one line each (git-ignored).
 
 ## Running
 

@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from coordinator import install, paths
@@ -24,11 +26,21 @@ def isolated(tmp_path, monkeypatch):
 def dev_root(tmp_path):
     """A development folder like Sean's: one clone, one plain folder, and one linked worktree (its .git is a file)."""
     root = tmp_path / "Development"
-    (root / "repos" / "acme" / "api" / ".git").mkdir(parents=True, exist_ok=True)
+    clone(root / "repos" / "acme" / "api")
     (root / "repos" / "acme" / "notes").mkdir(parents=True, exist_ok=True)
     (root / "repos" / "acme" / "wt").mkdir(parents=True, exist_ok=True)
     (root / "repos" / "acme" / "wt" / ".git").write_text("gitdir: elsewhere\n")
     return root
+
+
+def clone(path, commit=True):
+    """A real git repository, with one commit unless asked for none."""
+    if not (path / ".git").exists():
+        path.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
+        if commit:
+            subprocess.run(["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    return path
 
 
 class FakeHerdr:

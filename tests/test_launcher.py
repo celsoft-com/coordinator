@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from conftest import add
+from conftest import add, clone
 from coordinator.model import SEAN, SessionKind, SessionState
 from coordinator.system import Refused
 
@@ -88,7 +88,7 @@ def test_only_live_agents_are_stopped(system, herdr):
 
 
 def test_a_key_may_repeat_across_repos_but_not_within_one(system, tmp_path):
-    (tmp_path / "Development" / "repos" / "acme" / "web" / ".git").mkdir(parents=True)
+    clone(tmp_path / "Development" / "repos" / "acme" / "web")
     system.catalogs.repos._cache = None
     first = system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/api")
     system.launcher.start("free", "web/login", "x", parent=SEAN, repo="acme/web")
@@ -165,3 +165,10 @@ def test_our_agent_seen_running_again_is_live_again(system):
     system.launcher.stop(sid)
     system.tracker.sync([Pane("w1:p9", claude_session=sid)])
     assert system.bus.session(sid).is_live
+
+
+def test_a_repo_with_no_commits_is_refused_up_front(system, tmp_path):
+    clone(tmp_path / "Development" / "repos" / "acme" / "empty", commit=False)
+    system.catalogs.repos._cache = None
+    with pytest.raises(Refused, match="acme/empty has no commits yet"):
+        system.launcher.start("free", "k", "x", parent=SEAN, repo="acme/empty")

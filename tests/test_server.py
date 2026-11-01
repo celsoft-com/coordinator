@@ -103,3 +103,12 @@ def test_wire_gives_sean_a_wired_session_command(server, tmp_path):
     assert code == 200 and out["argv"][0] == "claude"
     rec = server.system.bus.find(key="planning")
     assert (rec.kind, rec.wired, rec.pane) == (SessionKind.USER, True, "w1:p1")
+
+
+def test_refusals_and_failed_requests_go_to_the_servers_log(server):
+    agent(server, "a", "ta")
+    api(server, "/api/send", {"type": "message", "body": {"to": "nobody", "text": "x"}}, "ta")
+    for handler in __import__("logging").getLogger("coordinator").handlers:
+        handler.flush()
+    text = (server.config.state / "server.log").read_text()
+    assert "WARNING coordinator.http: refused POST /api/send: no Session named 'nobody'" in text
