@@ -51,7 +51,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test`: 510 passed, on a private bus (conftest), with no real Herdr call.
+- `mise run test`: 498 passed after rebasing onto main with server-jobs p5 landed, on a private bus (conftest), with no real Herdr call.
 - **tests/test_architect_agent.py.**
   - Start, `running` on a second start, stop, then start again: a fresh Session in a new tab, the old shell pane closed, briefed from `roles/architect.md` alone, the record carrying `slot: architect`.
   - `revive` of an Architect at a shell starts it fresh (`reaped`, `exited`, `setting-up` in its history); a crash still raises an `exited` Failure before the fresh start; `rotate` is refused; an Architect released while its Claude still runs is refused by the bus; a second Agent ID of the role is refused as `the architect slot is full`.
