@@ -1,11 +1,12 @@
 import json
+import subprocess
 import threading
 import urllib.request
 
 import pytest
 
 from conftest import inbox, register
-from coordinator import agents, bus, busserver, cli, herdr, identity, repair, restart, setup
+from coordinator import agents, bus, busserver, cli, herdr, identity, repair, restart, setup, system
 from coordinator.effort import Effort
 from test_core import dirs  # noqa: F401
 from test_land import git, live  # noqa: F401
@@ -136,6 +137,66 @@ def test_coord_repair_worker_diff_takes_the_same_file_option(live, monkeypatch, 
     assert "+new rule" in json.loads(capsys.readouterr().out)["diff"]
 
 
+WORKER = {"id": "demo-p1", "role": "maintenance", "effort": "maintenance:demo"}
+
+
+def test_ready_check_gives_a_clean_rebased_worker_its_head_and_commits_to_paste(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    seen = repair.ready_check(WORKER)
+    head = git(live["wt"], "rev-parse", "HEAD")
+    assert seen["ready"] and seen["agent"] == "demo-p1" and seen["branch"] == "maint/demo-p1" and seen["head"] == head
+    assert seen["base"] == "main" and seen["base_head"] == live["base"] and seen["commits"][0].endswith("docs: a rule")
+    assert seen["report"].splitlines()[0] == f"Branch maint/demo-p1, head {head}, on main {live['base'][:12]}, worktree clean."
+    assert repair.ready_check(MAINTAINER, "demo-p1")["head"] == head
+    with pytest.raises(bus.Refused, match="may not check demo-p1's worktree"):
+        repair.ready_check({"id": "coord-x", "role": "coordinator", "effort": "x"}, "demo-p1")
+    with pytest.raises(bus.Refused, match="name the worker"):
+        repair.ready_check(None)
+
+
+def test_coord_repair_ready_check_checks_the_callers_own_worktree(live, monkeypatch, capsys):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    monkeypatch.setattr(repair, "caller", lambda: WORKER)
+    args = cli.parser().parse_args(["repair", "ready_check"])
+    capsys.readouterr()
+    args.fn(args)
+    assert json.loads(capsys.readouterr().out)["head"] == git(live["wt"], "rev-parse", "HEAD")
+
+
+def test_ready_check_names_uncommitted_files_a_detached_head_and_a_main_that_moved(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    (live["wt"] / "rollout.md").write_text("x")
+    with pytest.raises(bus.Refused, match="uncommitted files: rollout.md; commit them or drop them"):
+        repair.ready_check(WORKER)
+    (live["wt"] / "rollout.md").unlink()
+    git(live["wt"], "checkout", "-q", "--detach")
+    with pytest.raises(bus.Refused, match="detached head, not its branch"):
+        repair.ready_check(WORKER)
+    git(live["wt"], "checkout", "-q", "maint/demo-p1")
+    (live["main"] / "b.txt").write_text("b")
+    git(live["main"], "add", "b.txt")
+    git(live["main"], "commit", "-q", "-m", "main moved")
+    with pytest.raises(bus.Refused, match=r"not on top of local main \(.{12}\); rebase onto main"):
+        repair.ready_check(WORKER)
+    git(live["wt"], "rebase", "-q", "main")
+    assert repair.ready_check(WORKER)["base_head"] == git(live["main"], "rev-parse", "HEAD")
+
+
+def test_ready_check_and_land_say_a_worktree_is_mid_rebase(live):  # noqa: F811
+    bus.call("agent.update", id="demo-p1", cwd=str(live["wt"]), worktree=str(live["wt"]), branch="maint/demo-p1")
+    (live["main"] / "CLAUDE.md").write_text("main's rule")
+    git(live["main"], "add", "CLAUDE.md")
+    git(live["main"], "commit", "-q", "-m", "a clashing rule")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(live["wt"], "rebase", "-q", "main")
+    for check in (lambda: repair.ready_check(WORKER), lambda: system.land(str(live["wt"]))):
+        with pytest.raises((bus.Refused, system.LandError)) as refused:
+            check()
+        why = str(refused.value)
+        assert "is not ready to land: it is mid-rebase; finish it (git rebase --continue) or drop it (git rebase --abort)" in why
+        assert "detached head" in why and "uncommitted files: CLAUDE.md" in why
+
+
 def test_settle_gives_an_agent_whose_lead_stopped_a_new_lead_or_stops_it(dirs, monkeypatch):  # noqa: F811
     Effort.create("conv", "default")
     register(("overwatch", "overwatch", "", None), ("coord-conv", "coordinator", "conv", "overwatch"), ("conv-api", "repo", "conv", "coord-conv", "w2:p1"))
@@ -224,7 +285,7 @@ def test_the_repair_tools_are_bus_mcp_tools_run_as_the_caller(dirs, snap):  # no
             with urllib.request.urlopen(request, timeout=10) as reply:
                 return json.loads(reply.read())["result"]
         names = {t["name"] for t in mcp("tools/list")["tools"]}
-        assert {"agents_check", "adopt", "retire", "settle", "effort_check", "worker_diff", "instruct", "pause.show"} <= names
+        assert {"agents_check", "adopt", "retire", "settle", "effort_check", "worker_diff", "ready_check", "instruct", "pause.show"} <= names
         assert json.loads(mcp("tools/call", {"name": "agents_check", "arguments": {}})["content"][0]["text"]) == []
         refused = mcp("tools/call", {"name": "settle", "arguments": {"agent": "overwatch"}}, token=tokens["maintainer"])
         assert refused["isError"] and "only the Overwatcher or Sean settles" in refused["content"][0]["text"]

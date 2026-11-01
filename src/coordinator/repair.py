@@ -281,6 +281,25 @@ def worker_diff(caller: dict | None, agent: str, file: str | None = None) -> dic
     return {**seen, "file": file, "diff": diff[:DIFF_LIMIT], **({"truncated": len(diff)} if len(diff) > DIFF_LIMIT else {})}
 
 
+def ready_check(caller: dict | None, agent: str | None = None) -> dict:
+    """A worker's check before it reports ready to land (system.ready), on its own worktree by default; its lead and the Overwatcher may
+    check any worker they could land."""
+    if agent is None:
+        if not caller:
+            raise Refused("name the worker to check")
+        agent = caller["id"]
+    rec = record(agent)
+    if not caller or caller["id"] != agent:
+        may(caller, rec, f"check {agent}'s worktree")
+    cwd = rec.get("worktree") or rec.get("cwd")
+    if not cwd or not Path(cwd).is_dir():
+        raise Refused(f"{agent} has no checkout on disk ({cwd})")
+    try:
+        return {"agent": agent, **system.ready(cwd)}
+    except system.LandError as e:
+        raise Refused(str(e)) from None
+
+
 NAME = {"type": "object", "properties": {"agent": {"type": "string"}}, "required": ["agent"], "additionalProperties": False}
 # MCP tools that run here, outside the bus lock: name -> (description, input schema, function taking the caller first).
 TOOLS = {
@@ -305,6 +324,10 @@ TOOLS = {
                     "main, to review before landing; with file, also that one file's diff. The Overwatcher or the worker's lead.",
                     {"type": "object", "properties": {"agent": {"type": "string"}, "file": {"type": "string"}}, "required": ["agent"],
                      "additionalProperties": False}, worker_diff),
+    "ready_check": ("Run before reporting ready to land: refused, naming each problem and its fix, unless your worktree is clean, on its "
+                    "branch, not mid-rebase, with commits of its own, and on top of local main; else your branch, head, and commits, with "
+                    "a report block to paste into the ready-to-land. Checks your own worktree; the Overwatcher or a worker's lead may name agent.",
+                    {"type": "object", "properties": {"agent": {"type": "string"}}, "additionalProperties": False}, ready_check),
 }
 
 
