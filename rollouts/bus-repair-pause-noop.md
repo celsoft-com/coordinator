@@ -26,6 +26,6 @@ No agent needs a restart or re-read: no brief, skill, or CLAUDE.md rule changed 
 
 ## Rollback
 
-1. Overwatcher: `git -C <main checkout> revert --no-edit <landed fix commit>` is not available to it; Maintainer runs it in the main checkout through a Maintenance Agent branch and lands that.
+1. Maintainer: start a Maintenance Agent to `git revert --no-edit 8dcf6e8` (the landed fix, matched by subject if the land rehashed it) on a branch, and ask the Overwatcher to land it.
 2. Then the bring-up steps 1 to 3 above.
 3. State: nothing to roll back; a pause recorded by the new code is the same `settings.paused` the old code reads.
