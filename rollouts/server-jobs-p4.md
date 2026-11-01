@@ -63,7 +63,7 @@ Each step names the one agent that runs it. `MAIN` is `/Users/seanodell/Developm
 
 ## How it was tested without live state
 
-- `mise run test`: 489 passed, on a private bus. `tests/conftest.py` now fails any real signal (`ending.signal_pid`) and points `reaper.LAUNCHAGENT_LOCK` into the test's temp dir; the old `limits.exit_agent` guard went with the function.
+- `mise run test`: 492 passed, on a private bus. `tests/conftest.py` now fails any real signal (`ending.signal_pid`) and points `reaper.LAUNCHAGENT_LOCK` into the test's temp dir; the old `limits.exit_agent` guard went with the function.
 - **tests/test_reaper_job.py:**
   - `due` picks only reapable agents idle at their prompt an hour, in their own pane with their own Session, never on a Dialog, and nothing when the mirror says Herdr failed.
   - A pass reaps through `ending.end`, records `reaped` with why, and leaves a Coordinator alone.
