@@ -51,3 +51,22 @@ def test_the_architect_gets_the_long_limit_of_a_session_sean_talks_to():
     assert liveness.step(now + liveness.DEFAULT_LIMIT + 5) == []
     assert liveness.step(now + liveness.LIMITS["architect"] + 5) == ["architect"]
 
+
+def test_a_transcript_change_on_any_page_is_a_sign_of_life(monkeypatch, tmp_path):
+    # f10: the Architect was editing DESIGN.md while the bus saw no transcript change, since only Effort Rosters were read.
+    from coordinator import agents, herdr, llm, status
+    from coordinator.effort import Effort
+    monkeypatch.setattr(agents, "PROJECTS", tmp_path)
+    monkeypatch.setattr(herdr, "agents", lambda: [])
+    monkeypatch.setattr(llm, "available", lambda: False)
+    register(("architect", "architect", "architect:", "overwatch", "w9:p1"), ("gap6", "maintenance", "maintenance:bus", "maintainer", "w9:p2"))
+    cwd = "/repo/coordinator"
+    for work, name in ((Effort.architect(), "architect"), (Effort.maintenance("bus"), "gap6")):
+        work.enlist(name, pane_id=f"w9:p{1 if name == 'architect' else 2}", cwd=cwd, session=f"s-{name}")
+        path = agents.transcript(cwd, f"s-{name}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"type": "user", "message": {"content": "go"}}\n')
+    before = {i: bus.call("agent.get", id=i).get("seen") for i in ("architect", "gap6")}
+    time.sleep(1.1)
+    status.refresh_all()
+    assert all(bus.call("agent.get", id=i)["seen"] > (before[i] or "") for i in ("architect", "gap6"))

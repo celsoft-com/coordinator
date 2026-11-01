@@ -98,11 +98,8 @@ def refresh(cwd: str | None, session: str | None, at: float | None = None, herdr
 
 
 def members() -> list[dict]:
-    found = []
-    for slug in Effort.all():
-        found += Effort(slug).roster.values()
-    found += [m for m in Effort.overwatch().roster.values()]
-    return found
+    # Every page's Roster: Maintenance, Harness, and Architect pages too, or their agents' transcripts are never a sign of life.
+    return [m for work in Effort.every() for m in work.roster.values()]
 
 
 def refresh_all() -> int:
