@@ -80,14 +80,14 @@ def git(root: Path, *args: str) -> str:
 
 def save(message: str) -> dict:
     """Commit the Design Document alone on main and push it, through the one committer (committer.py), so it waits for any
-    Landing holding main and main never moves between a Landing's rebase and its fast-forward; then clear open Diagram Debt."""
+    Landing holding main and main never moves between a Landing's rebase and its fast-forward; then clear the Diagram Debt its
+    run covered (diagram.covered), leaving debt landed mid-run open for a run of its own."""
     from coordinator import committer
     try:
         saved = committer.change("design-save", message=message)
     except bus.Refused as e:
         raise SaveError(str(e)) from None
     Effort.architect().log("design-saved", commit=saved["commit"], message=message)
-    # A save brings DESIGN.md up to date with everything landed so far, so it clears every open diagram debt.
     cleared = bus.call("diagram.clear", note=f"architect save {saved['commit']}: {message}")["cleared"]
     return {**saved, "debt_cleared": cleared}
 

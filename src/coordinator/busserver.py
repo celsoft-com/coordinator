@@ -47,8 +47,8 @@ TOOLS = {
                              {"type": "object", "properties": {"id": {"type": "string"}, "why": {"type": "string"}}, "required": ["id", "why"],
                               "additionalProperties": False}),
     "diagram.debt": ("Architect: every landed bus change DESIGN.md's diagram does not show yet, oldest first, each with its commits and bus files.", NO_ARGS),
-    "diagram.clear": ("Architect: clear diagram debt once DESIGN.md shows a landed bus change as built (architect save clears all of it), or "
-                      "confirm a landing needs no diagram change; give its id, or none for every open one, and a note saying why.",
+    "diagram.clear": ("Architect: clear diagram debt once DESIGN.md shows a landed bus change as built (architect save clears the debt its run covered), or "
+                      "confirm a landing needs no diagram change; give its id, or none for the debt your run covered (a debt run's own, else debt recorded before your run began), and a note saying why.",
                       {"type": "object", "properties": {"id": {"type": "string"}, "note": {"type": "string"}}, "required": ["note"], "additionalProperties": False}),
     "run.list": ("Long tool calls (runs r<N>) the bus keeps: yours, or every one for the Overwatcher; each with id, tool, key, caller (to), "
                  "state (running, overdue, done, refused, lost), its last step, and age in seconds. Pass live for only those still running or overdue.",
