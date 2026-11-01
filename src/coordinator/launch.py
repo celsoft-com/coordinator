@@ -26,9 +26,11 @@ def model_for(role: str) -> str:
     return (bus.read(["models", role]) or {}).get("model") or table()[role]["model"]
 
 
-def expected(role: str, slug: str | None = None) -> dict:
+def expected(role: str, slug: str | None = None, remote_control: bool = True) -> dict:
+    """What a Session of this role must run with; remote_control False keeps Remote Control off whatever the Agent Table says,
+    as for an Architect Queue run, which is never opened to Sean."""
     row = table()[role]
-    name = agent_name(row["name"].format(slug=slug or "")) if row["remote_control"] else None
+    name = agent_name(row["name"].format(slug=slug or "")) if row["remote_control"] and remote_control else None
     return {"role": role, "model": model_for(role), "remote_control": name}
 
 
@@ -81,10 +83,10 @@ def _launch_state(state, caller, session):
 FRESH_ONLY = frozenset({"architect"})
 
 
-def claude_args(role: str, slug: str | None = None, resume: str | None = None) -> list[str]:
+def claude_args(role: str, slug: str | None = None, resume: str | None = None, remote_control: bool = True) -> list[str]:
     if resume and role in FRESH_ONLY:
         raise ValueError(f"a {role} Session is never resumed; start a fresh one")
-    want = expected(role, slug)
+    want = expected(role, slug, remote_control)
     rc = ["--remote-control", want["remote_control"], "-n", want["remote_control"]] if want["remote_control"] else []
     return ["--model", want["model"], *rc, *(["--resume", resume] if resume else [])]
 
@@ -164,8 +166,8 @@ def wait_for_prompt(pane: str, seconds: int = 90) -> bool:
     return False
 
 
-def check(role: str, slug: str | None, session: str, pane: str, reported_model: str | None) -> dict:
-    want = expected(role, slug)
+def check(role: str, slug: str | None, session: str, pane: str, reported_model: str | None, remote_control: bool = True) -> dict:
+    want = expected(role, slug, remote_control)
     argv = claude_argv(pane) if pane else []
     result = {"at": now(), "session": session, "pane": pane, "expected": want, "argv": argv, **plan_check(want, argv, reported_model)}
     record(session, result)
@@ -177,29 +179,36 @@ def check(role: str, slug: str | None, session: str, pane: str, reported_model: 
     return result
 
 
-def hook(role: str, slug: str | None) -> None:
+def hook(role: str, slug: str | None, remote_control: bool = True) -> None:
     # SessionStart must return at once, so the check waits for the prompt in a detached child.
     event = json.load(sys.stdin)
     if event.get("source", "startup") not in CHECK_ON:
         return
     model = event.get("model")
     model = model.get("id") if isinstance(model, dict) else model
-    cmd = [sys.executable, "-m", "coordinator.launch", "check", role, slug or "", event.get("session_id", "none"), os.environ.get("HERDR_PANE_ID", ""), model or ""]
+    cmd = [sys.executable, "-m", "coordinator.launch", "check", role, slug or "", event.get("session_id", "none"), os.environ.get("HERDR_PANE_ID", ""), model or "",
+           *([] if remote_control else [OFF])]
     subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def hook_entry(role: str, slug: str | None) -> dict:
+# The last argument of the hook and check commands when Remote Control stays off whatever the Agent Table says.
+OFF = "remote-control-off"
+
+
+def hook_entry(role: str, slug: str | None, remote_control: bool = True) -> dict:
     command = f"{json.dumps(str(ROOT / '.venv' / 'bin' / 'python'))} -m coordinator.launch hook {role} {json.dumps(slug or '')}"
+    command += "" if remote_control else f" {OFF}"
     return {"matcher": "startup|resume", "hooks": [{"type": "command", "command": command}]}
 
 
 def main() -> None:
     mode, role, slug = sys.argv[1], sys.argv[2], sys.argv[3] or None
+    remote_control = sys.argv[-1] != OFF
     if mode == "hook":
-        hook(role, slug)
+        hook(role, slug, remote_control)
     else:
         session, pane, model = sys.argv[4:7]
-        check(role, slug, session, pane, model or None)
+        check(role, slug, session, pane, model or None, remote_control)
 
 
 if __name__ == "__main__":

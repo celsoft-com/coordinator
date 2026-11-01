@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote
 
-from coordinator import activity, architect, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
+from coordinator import activity, architect, architect_queue, bus, busserver, context, decisions, diagram, jobs, mirror, heartbeat, herdr, issues, launch, limits, plans, quality, reporting, status, system, throttle
 from coordinator import agents as agents_mod
 from coordinator.effort import ARCHITECT_AGENT, ARCHITECT_TOKEN, HARNESS_TOKEN, ROOT, Effort, headline, now
 from coordinator.watch import fmt
@@ -159,7 +159,7 @@ PAGES = {
 
 
 def queue_item(item: dict) -> str:
-    return f"Plan {item['plan']} for {item['planner']}" if item["kind"] == "plan" else f"Diagram debt {', '.join(item['debts'])}"
+    return architect_queue.describe(item)
 
 
 def _meeting_button(mode: str, csrf: str) -> str:

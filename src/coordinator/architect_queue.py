@@ -1,12 +1,15 @@
 """The Architect Queue: Architect work waiting on the bus, each item run by one fresh Architect when no meeting holds the Slot.
 
-Two kinds of work wait here. A Plan review enters when a Planner sends the Architect a message (`send`, the one path), one
-item per Plan while it waits or runs. Diagram debt is never copied in: open debt (diagram.py owns it) no run has covered
-yet is one item, built when asked. The `architect` server job takes the next item whenever the Slot is free and starts it
-through architect.start, the one way an Architect starts; a running item is done once the Architect leaves its Lifecycle.
-The Slot held with no running item is a meeting with Sean, so the queue waits for it to end. Sean asks for a meeting from
-the Web Page (`architect.meeting`): a running review is put back to wait, and the queue takes nothing while the meeting
-starts. A Planner's messages belong to its review, so they wait with it, unseen and unwoken, until it runs.
+Every message to the Architect passes `admit` (routing.deliver calls it), so this module is the one path in. A message from
+any agent is queued work: a Planner's belongs to the review of its Plan, any other agent's to one item per sender, and a reply
+to someone the running Architect asked joins its run. Diagram debt is never copied in: open debt (diagram.py owns it) no run
+has covered yet is one item, built when asked. Only Sean's own input, its brief, and its own Decisions and Failures reach
+whatever Architect runs, so a meeting with Sean never gets queue work (DESIGN.md gap 14). The `architect` server job takes
+the next item whenever the Slot is free and starts it through architect.start without Remote Control, so a queue run is never
+opened to Sean; a running item is done once the Architect leaves its Lifecycle. The Slot held with no running item is a
+meeting with Sean, so the queue waits for it to end. Sean asks for a meeting from the Web Page (`architect.meeting`): a
+running review is put back to wait, and the queue takes nothing while the meeting starts. Messages belong to their item, so
+they wait with it, unseen and unwoken, until it runs.
 """
 from coordinator.bus import Refused, op
 from coordinator.lifecycle import holding
@@ -37,16 +40,62 @@ def reaches(agent: dict) -> bool:
     return agent.get("role") == AGENT
 
 
-def enqueue(state: dict, sender: dict) -> dict | None:
-    """The review of the sending Planner's Plan its message belongs to, queued unless one waits or runs for it already;
-    None for any other sender."""
-    if sender.get("role") != "planner":
-        return None
-    plan = sender.get("effort", "").removeprefix("plan:")
+def admit(state: dict, message: dict) -> dict | None:
+    """What becomes of a message to the Architect: delivered as it is (Sean's own input, its brief, its own Decisions and
+    Failures), tied to the queue item it belongs to (anything an agent or the system sends), or None when no Architect needs it
+    (a landing's re-read notice with no review running, since every Architect starts fresh from the landed files)."""
+    if message.get("from") == "sean" or message.get("type") in OWN:
+        return message
+    if message.get("type") == "files":
+        return message if reviewing(state) else None
+    return {**message, "review": item_for(state, message.get("from") or "system")["id"]}
+
+
+# Message types that reach whatever Architect runs, a meeting included: its brief and Task, and what is about its own work.
+OWN = ("brief", "decision", "failure", "dialog")
+
+
+def item_for(state: dict, sender: str) -> dict:
+    """The item a sender's message belongs to, queued unless one waits or runs for it already: the running item when the
+    running Architect asked the sender, a Planner's Plan review, else one item for that sender."""
     q = queued(state)
-    if found := next((i for i in q["items"] if i["kind"] == "plan" and i["plan"] == plan and i["state"] in ("waiting", "running")), None):
-        return found
-    return add(q, kind="plan", plan=plan, planner=sender["id"])
+    live = [i for i in q["items"] if i["state"] in ("waiting", "running")]
+    if (now := running(state)) and sender in now.get("asked", []):
+        return now
+    rec = state.get("agents", {}).get(sender, {})
+    if rec.get("role") == "planner":
+        plan = rec.get("effort", "").removeprefix("plan:")
+        return next((i for i in live if i["kind"] == "plan" and i["plan"] == plan), None) or add(q, kind="plan", plan=plan, planner=sender)
+    return next((i for i in live if i["kind"] == "message" and i["sender"] == sender), None) or add(q, kind="message", sender=sender)
+
+
+def asked(state: dict, to: str) -> None:
+    """The running Architect sent to an agent, so that agent's reply joins its run rather than waiting for the next."""
+    if (now := running(state)) and to not in now.setdefault("asked", []):
+        now["asked"].append(to)
+
+
+def reviewing(state: dict) -> bool:
+    """Whether queue work, not a meeting, holds the Architect: an item runs and no meeting was called on it."""
+    now = running(state)
+    return bool(now and not now.get("meeting"))
+
+
+def opens(state: dict, pane: str, text: str) -> str | None:
+    """Why Session control may not be queued for a pane: Remote Control turned on for a queue run, which only
+    architect.call_meeting may do once it has made the run a meeting; None when it may."""
+    if not text.startswith("/remote-control") or state.get("agents", {}).get(AGENT, {}).get("pane") != pane:
+        return None
+    return "a queue run of the Architect is never opened to Sean; only architect_call_meeting turns one into a meeting" if reviewing(state) else None
+
+
+def describe(item: dict) -> str:
+    """One item as the Architect page and its Decisions name it."""
+    if item["kind"] == "plan":
+        return f"Plan {item['plan']} for {item['planner']}"
+    if item["kind"] == "message":
+        return f"Messages from {item['sender']}"
+    return f"Diagram debt {', '.join(item['debts'])}"
 
 
 def standin(agent_id: str) -> dict | None:
@@ -56,7 +105,7 @@ def standin(agent_id: str) -> dict | None:
 
 
 def waits(state: dict, message: dict) -> bool:
-    """Whether a message waits with its review: sent for a Plan review that has not started, so no Architect sees it yet."""
+    """Whether a message waits with its item: sent for queue work that has not started, so no Architect sees it yet."""
     return bool(message.get("review")) and any(i["id"] == message["review"] and i["state"] == "waiting" for i in items(state))
 
 
@@ -77,7 +126,7 @@ def debt_waiting(state: dict) -> list[str]:
 
 
 def waiting(state: dict) -> list[dict]:
-    """The work waiting, in the order it runs: Plan reviews oldest first, then the diagram debt."""
+    """The work waiting, in the order it runs: Plan reviews and agents' messages oldest first, then the diagram debt."""
     found = [i for i in items(state) if i["state"] == "waiting"]
     if debts := debt_waiting(state):
         found.append({"id": "debt", "kind": "debt", "debts": debts, "state": "waiting"})
@@ -113,6 +162,7 @@ def put_back(state: dict, item: dict, why: str) -> None:
     else:
         item.update(state="waiting", why=why)
         item.pop("started", None)
+        item.pop("asked", None)
         # Its next run starts from nothing, so what its Planner sent is new to it again.
         for m in state.get("inbox", {}).get(AGENT, []):
             if m.get("review") == item["id"]:
@@ -218,6 +268,17 @@ def _next(state, caller, panes=None):
     return item
 
 
+@op("architect.requeue")
+def _requeue(state, caller, why):
+    """The running item waits again, as when the whole system restarts: its Architect ended with it, and a fresh one takes it
+    up from the queue rather than being brought back."""
+    if caller and caller["role"] != "overwatch":
+        raise Refused("only the system or the Overwatcher puts Architect work back in the queue")
+    if item := running(state):
+        put_back(state, item, why)
+    return {"requeued": item["id"] if item else None}
+
+
 @op("architect.started")
 def _started(state, caller, id, session=None, why=""):
     """Record that the item's Architect started (its Session), or put the item back with why it did not."""
@@ -233,15 +294,23 @@ def _started(state, caller, id, session=None, why=""):
     return item
 
 
+QUEUE_RUN = ("Remote Control is off and Sean is not here: no one reads your chat, so what you settle reaches him only as bus state "
+             "(a saved Design Document, your Status Report, a Decision). ")
+
+
 def task(item: dict) -> str:
     """The Task a fresh Architect starts with for one item."""
     if item["kind"] == "plan":
         return (f"Plan review ({item['id']}): judge Plan {item['plan']} (tmp/plans/{item['plan']}/plan.json) against the Design Document "
-                f"for its Planner, {item['planner']}. Read your Inbox (mcp__bus__inbox) for what it sent, go back and forth with it "
+                f"for its Planner, {item['planner']}. {QUEUE_RUN}Read your Inbox (mcp__bus__inbox) for what it sent, go back and forth with it "
                 f"through mcp__bus__send, save any design change with architect save, and once the review is done end your Session with mcp__bus__architect_end.")
-    return (f"Diagram debt ({item['id']}): {', '.join(item['debts'])} open. List them with mcp__bus__diagram_debt, update DESIGN.md and "
-            f"its diagram to show what landed and run architect save, or confirm a landing needs no change with mcp__bus__diagram_clear; "
-            f"then end your Session with mcp__bus__architect_end.")
+    if item["kind"] == "message":
+        return (f"Messages ({item['id']}) from {item['sender']}. {QUEUE_RUN}Read your Inbox (mcp__bus__inbox) for what it sent, answer "
+                f"through mcp__bus__send, save any design change with architect save, and once it is answered end your Session with "
+                f"mcp__bus__architect_end.")
+    return (f"Diagram debt ({item['id']}): {', '.join(item['debts'])} open. {QUEUE_RUN}List them with mcp__bus__diagram_debt, update "
+            f"DESIGN.md and its diagram to show what landed and run architect save, or confirm a landing needs no change with "
+            f"mcp__bus__diagram_clear; then end your Session with mcp__bus__architect_end.")
 
 
 def step() -> dict | None:
@@ -251,7 +320,7 @@ def step() -> dict | None:
     if not item:
         return None
     try:
-        started = architect.start(task=task(item))
+        started = architect.start(task=task(item), remote_control=False)
     except (Exception, SystemExit) as e:
         bus.call("architect.started", id=item["id"], why=f"{type(e).__name__}: {e}"[:300])
         raise

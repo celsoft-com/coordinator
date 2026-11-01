@@ -114,11 +114,14 @@ def test_an_architect_reaped_or_crashed_starts_fresh_and_a_second_one_is_refused
     # A real launch moves the agent to starting (identity.launch); the fixture's start does not.
     monkeypatch.setattr(cli, "start_in_pane", lambda e, name, *a, **k: started(e, name, *a, **k) or bus.call("agent.state", id=name, to="starting"))
     architect.start()
-    # tell found its pane at a shell: the Architect is started fresh, never resumed (cli.revive).
+    # tell found its pane at a shell: the Architect is never brought back for a message (cli.revive), since what is sent
+    # to it waits in the Architect Queue; the queue's fresh start moves it on from reaped.
     mac["live"].discard("w1:p5")
-    session = cli.revive(Effort.architect(), ARCHITECT_AGENT)
+    assert cli.revive(Effort.architect(), ARCHITECT_AGENT) is None
+    assert bus.call("agent.get", id=ARCHITECT_AGENT)["lifecycle"] == "reaped" and len(mac["started"]) == 1
+    assert architect.start(task="Messages (w1) from maintainer.", remote_control=False)["remote_control"] is None
     record = bus.call("agent.get", id=ARCHITECT_AGENT)
-    assert session == "s-w1:p6" and record["lifecycle"] == "running" and record["session"] == "s-w1:p6"
+    assert record["lifecycle"] == "running" and record["session"] == "s-w1:p6"
     assert [h["state"] for h in record["history"]][-5:-2] == ["reaped", "exited", "setting-up"]
     # A crash nobody asked for is still raised as a Failure before the fresh start.
     mac["live"].discard("w1:p6")

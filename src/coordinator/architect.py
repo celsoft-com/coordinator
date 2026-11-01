@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from coordinator import bus, ending, herdr, mainlock
+from coordinator import architect_queue, bus, ending, herdr, mainlock
 from coordinator.agents import AgentError
 from coordinator.effort import ARCHITECT_AGENT, FINAL_STATES, ROOT, Effort
 
@@ -23,17 +23,17 @@ DESIGN = "DESIGN.md"
 TURN_SECONDS = 120
 # A save waits this long for a Landing holding main (mainlock), longer than a test run and under actions.TIMEOUT.
 SAVE_WAIT = 600
-RESTARTED = "The whole system was restarted; any meeting or review before it ended. Wait for Sean or your next Task."
 
 
 class SaveError(RuntimeError):
     pass
 
 
-def start(task: str | None = None) -> dict:
+def start(task: str | None = None, remote_control: bool = True) -> dict:
     """The one way an Architect starts: a fresh Session in the main checkout, briefed with its brief and Task as one message.
 
-    With no other Task it is a meeting with Sean (MEETING).
+    With no other Task it is a meeting with Sean (MEETING). remote_control False starts it with Remote Control off, as the
+    Architect Queue does for every queue run, so Sean is never opened to for queue work, and its Launch Check keeps it off.
 
     It is never resumed, so the Design Document is all it knows. One already running is reported, not started again; the
     bus's architect Slot refuses a second start any other way (bus.Refused). Every pane the last one had, by the Roster or
@@ -59,8 +59,8 @@ def start(task: str | None = None) -> dict:
     setup.settle_gone(ARCHITECT_AGENT)
     if (bus.call("agent.get", id=ARCHITECT_AGENT) or {}).get("lifecycle") == "reaped":
         setup.end(ARCHITECT_AGENT, "exited", "reaped; the Architect starts fresh")
-    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task or MEETING)
-    return {"architect": "started", "pane": started["pane"], "session": started["session"], "remote_control": ARCHITECT_AGENT}
+    started = cli.spawn(effort, ARCHITECT_AGENT, "architect", str(ROOT), brief=BRIEF, task=task or MEETING, remote_control=remote_control)
+    return {"architect": "started", "pane": started["pane"], "session": started["session"], "remote_control": ARCHITECT_AGENT if remote_control else None}
 
 
 def recall(root: Path = ROOT) -> str:
@@ -215,7 +215,7 @@ def call_meeting(caller: dict | None, issue: str) -> dict:
     page = Effort.architect()
     if (page.reports(1) or [{}])[0].get("state") in FINAL_STATES:
         page.report("working", f"Asked Sean for a meeting about: {issue}", [], [], short="Meeting asked")
-    work = f"Plan {item['plan']} for {item['planner']}" if item["kind"] == "plan" else f"diagram debt {', '.join(item['debts'])}"
+    work = architect_queue.describe(item)
     pid = page.add_pending(agent=ARCHITECT_AGENT, about="Architecture meeting",
                            context=(f"The Architect, reviewing {work} ({item['id']}), asks for a meeting about: {issue}. Join it in the "
                                     f"Claude app as {ARCHITECT_AGENT}. If you do not join within {QUIET_SECONDS // 60} quiet minutes, the "

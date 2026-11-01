@@ -1,9 +1,10 @@
 """Diagram debt: a landed bus change the Design Document's diagram does not show yet.
 
 Landing publishes its changed files; when any is a bus file (routing.BUS_FILES, the one list), the bus records one debt
-entry for that landing and tells the Architect, naming the commits. The entry stays open, shown on the Architect page, until
-`architect save` clears every open one or the Architect confirms a landing needs no diagram change. Open entries are
-Architect work waiting on the bus, so the queue of Architect work can take them from `diagram_debt` as they are.
+entry for that landing, naming the commits. The entry stays open, shown on the Architect page, until `architect save` clears
+every open one or the Architect confirms a landing needs no diagram change. Open entries are Architect work waiting on the
+bus: the Architect Queue takes them from `diagram_debt` as they are and starts a fresh Architect for them, so no message about
+them ever reaches a meeting with Sean (DESIGN.md gap 14).
 """
 from coordinator.bus import Refused, op
 
@@ -30,12 +31,6 @@ def owe(state: dict, files: list[str], commits: list[str]) -> dict | None:
     for d in cleared[:-KEPT] if len(cleared) > KEPT else []:
         debts.remove(d)
     return entry
-
-
-def notice(entry: dict) -> str:
-    return (f"Bus change landed ({entry['id']}): {landing(entry)}. DESIGN.md and its diagram are behind until they show it as built: "
-            f"update them and run architect save, or, if this landing needs no diagram change, confirm that with "
-            f"mcp__bus__diagram_clear (id {entry['id']}, a note saying why).")
 
 
 def landing(entry: dict) -> str:

@@ -23,12 +23,20 @@ def architect_runs(session="s-arch"):
     identity.claim(ARCHITECT_AGENT, session)
 
 
+class Starts(list):
+    """Each fresh Architect's Task, with whether it started with Remote Control in remotes."""
+    def __init__(self):
+        super().__init__()
+        self.remotes = []
+
+
 @pytest.fixture
 def started(monkeypatch):
-    calls = []
+    calls = Starts()
 
-    def start(task=""):
+    def start(task="", remote_control=True):
         calls.append(task)
+        calls.remotes.append(remote_control)
         architect_runs(f"s-{len(calls)}")
         return {"architect": "started", "pane": "w1:p9", "session": f"s-{len(calls)}", "remote_control": ARCHITECT_AGENT}
 
@@ -48,11 +56,91 @@ def test_a_planners_message_queues_one_review_of_its_plan_even_while_the_archite
     assert [m["text"] for m in box] == ["Please judge my Plan", "one more thing"] and {m["review"] for m in box} == {item["id"]}
 
 
-def test_only_a_planners_message_queues_work():
+def maintainer_says(text="a design question"):
+    return bus.call("send", to=ARCHITECT_AGENT, text=text, auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
+
+
+def test_every_agents_message_queues_work_one_item_per_sender_and_never_reaches_a_meeting():
     team()
     architect_runs()
-    bus.call("send", to=ARCHITECT_AGENT, text="a design question", auth=(identity.launch("maintainer", "maintainer", "", "overwatch")["token"], None))
+    maintainer_says()
+    maintainer_says("and another")
+    bus.call("instruct", to=ARCHITECT_AGENT, text="look at gap 7", auth=(identity.launch("overwatch", "overwatch", "", None)["token"], None))
+    q = bus.call("architect.queue")
+    assert q["mode"] == "meeting" and [(i["kind"], i["sender"]) for i in q["waiting"]] == [("message", "maintainer"), ("message", "overwatch")]
+    # The meeting with Sean reads none of it and is woken for none of it.
+    assert bus.call("inbox", id=ARCHITECT_AGENT) == []
+    assert ARCHITECT_AGENT not in [d["agent"] for d in bus.call("wake.plan", now=0)["due"]]
+
+
+def test_only_sean_its_brief_and_its_own_decisions_reach_a_meeting():
+    team()
+    architect_runs()
+    bus.call("send", to=ARCHITECT_AGENT, text="WEB>ARCHITECT: q1: yes", sean=True)
+    bus.call("publish", type="brief", agent=ARCHITECT_AGENT, text="your Task")
+    bus.call("publish", type="decision", agent=ARCHITECT_AGENT, text="q2 answered")
+    assert [m["text"] for m in bus.call("inbox", id=ARCHITECT_AGENT)] == ["WEB>ARCHITECT: q1: yes", "your Task", "q2 answered"]
     assert bus.call("architect.queue")["waiting"] == []
+
+
+def test_a_reply_to_the_running_architect_joins_its_run(started):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    architect_queue.step()
+    bus.get().call("send", auth=(None, "s-1"), to="maintainer", text="what does the Outbox drop?")
+    maintainer_says("entries for a Session that left")
+    q = bus.call("architect.queue")
+    assert q["waiting"] == [] and q["running"]["asked"] == ["maintainer"]
+    assert [m["text"] for m in bus.call("inbox", id=ARCHITECT_AGENT)][-1] == "entries for a Session that left"
+    # Anyone it did not ask still waits for a run of their own.
+    bus.call("send", to=ARCHITECT_AGENT, text="from a terminal")
+    assert [(i["kind"], i["sender"]) for i in bus.call("architect.queue")["waiting"]] == [("message", "system")]
+
+
+def test_queue_runs_start_without_remote_control_and_say_no_one_reads_the_chat(started):
+    team()
+    architect_runs()
+    architect_left()
+    maintainer_says()
+    item = architect_queue.step()
+    assert item["kind"] == "message" and started.remotes == [False]
+    assert started[0].startswith("Messages (w1) from maintainer.") and "Remote Control is off" in started[0]
+    assert architect_queue.describe(item) == "Messages from maintainer"
+
+
+def test_a_landing_notice_reaches_only_a_running_review():
+    team()
+    architect_runs()
+    bus.call("publish", type="files", files=["roles/architect.md"], commits=["abc fix"])
+    assert bus.call("inbox", id=ARCHITECT_AGENT) == [] and bus.call("architect.queue")["waiting"] == []
+
+
+def test_remote_control_is_never_queued_for_a_queue_run(started):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    architect_queue.step()
+    bus.write(["agents", ARCHITECT_AGENT, "pane"], "w1:p7")
+    with pytest.raises(bus.Refused, match="never opened to Sean"):
+        bus.call("outbox.add", pane="w1:p7", text="/remote-control architect")
+    assert bus.call("outbox.add", pane="w1:p7", text="/model opus")["text"] == "/model opus"
+    # Once the review is made a meeting (architect_call_meeting), Remote Control may be turned on.
+    bus.call("architect.call_meeting", issue="the bus owns too much", panes=["w1:p7"])
+    assert bus.call("outbox.add", pane="w1:p7", text="/remote-control architect")["text"] == "/remote-control architect"
+
+
+def test_a_restart_puts_the_running_item_back_for_a_fresh_architect(started):
+    team()
+    architect_runs()
+    architect_left()
+    planner_says()
+    architect_queue.step()
+    assert bus.call("architect.requeue", why="the system restarted")["requeued"] == "w1"
+    [item] = bus.call("architect.queue")["waiting"]
+    assert item["id"] == "w1" and item["why"] == "the system restarted" and "asked" not in item
 
 
 def test_the_job_starts_one_fresh_architect_per_item_and_the_next_once_it_ends(started):
@@ -127,7 +215,7 @@ def test_a_refused_start_puts_the_item_back(monkeypatch):
     architect_left()
     planner_says()
 
-    def refused(task=""):
+    def refused(task="", remote_control=True):
         raise bus.Refused("the Soft Limit holds new starts")
 
     monkeypatch.setattr(architect, "start", refused)

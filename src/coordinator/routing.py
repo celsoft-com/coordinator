@@ -172,7 +172,12 @@ def drop(state: dict, agent_id: str, why: str) -> int:
     return n
 
 
-def deliver(state: dict, to: str, message: dict) -> dict:
+def deliver(state: dict, to: str, message: dict) -> dict | None:
+    """Put a message in an agent's Inbox; one to the Architect goes through the Architect Queue first (architect_queue.admit),
+    which may tie it to queued work or find no Architect needs it (None)."""
+    if architect_queue.reaches(state.get("agents", {}).get(to) or architect_queue.standin(to) or {}):
+        if (message := architect_queue.admit(state, message)) is None:
+            return None
     n = state["message_ids"] = state.get("message_ids", 0) + 1
     entry = {"id": n, "at": stamp(), "to": to, **message}
     box = state.setdefault("inbox", {}).setdefault(to, [])
@@ -210,12 +215,10 @@ def _send(state, caller, to, text, kind="message", ref=None, sean=False, expect=
     if why := holds.held(state, {**target, "lifecycle": None} if architect_queue.reaches(target) else target):
         raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
     from coordinator import failures
-    review = None
-    if sender and architect_queue.reaches(target):
-        # A Planner's message is how its Plan enters the Architect Queue; it waits there, with its review, for a fresh Architect.
-        review = architect_queue.enqueue(state, agents[sender])
-    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {}),
-                                **({"review": review["id"]} if review else {})})
+    if sender and architect_queue.reaches(agents.get(sender, {})):
+        architect_queue.asked(state, to)
+    # A message to the Architect becomes Architect Queue work there (deliver), so a meeting with Sean never gets it.
+    entry = deliver(state, to, {"from": sender or ("sean" if sean else "system"), "type": kind, "text": text, **({"ref": ref} if ref else {})})
     if sender:
         failures.answered(state, entry)
         if expect:
@@ -235,11 +238,13 @@ def _instruct(state, caller, to, text, sean=False):
         raise Refused("only the Web Page sends as Sean")
     if not caller and not sean:
         raise Refused("an instruction carries the Overwatcher's token or comes from Sean's Web Page")
-    agents = state.get("agents", {})
-    if to not in agents or agents[to].get("lifecycle") in GONE:
+    target = state.get("agents", {}).get(to) or architect_queue.standin(to)
+    # The Architect is started for the work sent to it, so an instruction to it queues even while none runs.
+    queued = bool(target) and architect_queue.reaches(target)
+    if not target or (target.get("lifecycle") in GONE and not queued):
         raise Refused(f"no agent {to} on the bus to instruct")
     from coordinator import failures, holds
-    if why := holds.held(state, agents[to]):
+    if why := holds.held(state, {**target, "lifecycle": None} if queued else target):
         raise Refused(f"not sent: {why}; nothing paused or stopped is routed to")
     sender = caller["id"] if caller else "sean"
     who = "Sean" if sender == "sean" else "the Overwatcher"
@@ -258,12 +263,12 @@ def _publish(state, caller, type, text="", agent=None, files=None, commits=None,
     if type == "plan" and agent in state.get("agents", {}):
         state["agents"][agent]["cleared"] = stamp()
     routes = recipients(state, change)
-    if type == "files" and (debt := diagram.owe(state, change["files"], change["commits"])):
-        # The Architect is told even when it is not running: the message waits in its Inbox and the debt on its page.
-        routes[diagram.AGENT] = " ".join(filter(None, [routes.get(diagram.AGENT), diagram.notice(debt)]))
-    sent = [deliver(state, to, {"from": (caller or {}).get("id") or "system", "type": type, "text": body,
-                               **({"about": about} if about else {}), **({"agent": agent} if agent else {})})
-            for to, body in routes.items()]
+    if type == "files":
+        # The debt is Architect Queue work by itself (architect_queue.debt_waiting), shown on its page; no message carries it.
+        diagram.owe(state, change["files"], change["commits"])
+    sent = [m for m in (deliver(state, to, {"from": (caller or {}).get("id") or "system", "type": type, "text": body,
+                                            **({"about": about} if about else {}), **({"agent": agent} if agent else {})})
+                        for to, body in routes.items()) if m]
     return {"type": type, "to": [m["to"] for m in sent], "ids": [m["id"] for m in sent]}
 
 

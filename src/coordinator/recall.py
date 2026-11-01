@@ -30,7 +30,7 @@ def start_text(name: str) -> str:
     return f"You are {name}. {DESIGN} Reach the bus only through its MCP tools (mcp__bus__*)."
 
 
-def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | None = None) -> Path:
+def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | None = None, remote_control: bool = True) -> Path:
     python = ROOT / ".venv" / "bin" / "python"
     command = f"{json.dumps(str(python))} -m coordinator.recall {json.dumps(effort.token)} {json.dumps(name)}"
     path = effort.dir / "agents" / f"{name}.settings.json"
@@ -39,7 +39,7 @@ def settings_file(effort: Effort, name: str, role: str, env: dict[str, str] | No
     start = {"matcher": "startup|resume", "hooks": [{"type": "command", "command": f"{command} --start"}]}
     # Agents must never keep effort guidance in Claude auto memory, where it would outlive the effort.
     own = identity.hooks()
-    hooks = {"SessionStart": [hook, launch.hook_entry(role, None), start, *own["SessionStart"]], "PreToolUse": own["PreToolUse"]}
+    hooks = {"SessionStart": [hook, launch.hook_entry(role, None, remote_control), start, *own["SessionStart"]], "PreToolUse": own["PreToolUse"]}
     if role == "maintainer":
         # Its Maintenance Efforts' Status Reports are checked whenever it stops, as a Coordinator's are.
         hooks["Stop"] = [{"hooks": [{"type": "command", "command": f"{json.dumps(str(python))} -m coordinator.hook --role maintainer"}]}]

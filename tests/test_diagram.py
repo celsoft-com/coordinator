@@ -28,25 +28,17 @@ def test_the_bus_is_one_entry_in_the_file_rules():
         assert routing.bus_files([fn.__module__.replace(".", "/").join(["src/", ".py"])]), name
 
 
-def test_a_landed_bus_change_tells_the_running_architect_naming_its_commits():
+def test_a_landed_bus_change_records_debt_and_sends_no_message_to_a_running_architect():
     team()
     identity.launch(ARCHITECT_AGENT, "architect", "architect:", "overwatch")
     identity.claim(ARCHITECT_AGENT, "s-arch")
     told = land(["src/coordinator/wake.py", "src/coordinator/cli.py", "rollouts/x.md"])
-    assert sorted(told["to"]) == [ARCHITECT_AGENT, "coord-conv", "overwatch"]
-    text = bus.call("inbox", id=ARCHITECT_AGENT)[0]["text"]
-    assert "Bus change landed (d1): abc1234 fix: a Wake-Up is typed again; def5678 docs: Rollout Plan" in text
-    assert "architect save" in text and "mcp__bus__diagram_clear" in text and "Watcher" not in text
+    # A meeting with Sean is never told: the debt is Architect Queue work by itself (DESIGN.md gap 14).
+    assert sorted(told["to"]) == ["coord-conv", "overwatch"] and bus.call("inbox", id=ARCHITECT_AGENT) == []
     assert "Restart your Watcher" in bus.call("inbox", id="overwatch")[0]["text"]
     [debt] = bus.call("diagram.debt")
     assert debt["id"] == "d1" and debt["commits"] == COMMITS and debt["files"] == ["src/coordinator/wake.py"]
-
-
-def test_the_architect_brief_and_the_debt_reach_it_together():
-    identity.launch(ARCHITECT_AGENT, "architect", "architect:", "overwatch")
-    land(["roles/architect.md", "src/coordinator/bus.py"])
-    text = bus.call("inbox", id=ARCHITECT_AGENT)[0]["text"]
-    assert "Re-read now: roles/architect.md." in text and "Bus change landed (d1)" in text
+    assert [i["debts"] for i in bus.call("architect.queue")["waiting"]] == [["d1"]]
 
 
 def test_a_landing_with_no_bus_change_owes_nothing():
@@ -56,16 +48,17 @@ def test_a_landing_with_no_bus_change_owes_nothing():
     assert bus.call("diagram.debt") == []
 
 
-def test_when_the_architect_is_not_running_the_message_waits_and_the_debt_stays():
+def test_when_the_architect_is_not_running_the_debt_waits_in_the_queue():
     team()
-    assert ARCHITECT_AGENT in land(["src/coordinator/bus.py"])["to"]
+    land(["src/coordinator/bus.py"])
     identity.launch(ARCHITECT_AGENT, "architect", "architect:", "overwatch")
     identity.claim(ARCHITECT_AGENT, "s-arch")
     bus.call("agent.state", id=ARCHITECT_AGENT, to="stopping", why="stopped on request")
     bus.call("agent.state", id=ARCHITECT_AGENT, to="stopped", why="stopped on request")
-    assert ARCHITECT_AGENT in land(["src/coordinator/routing.py"])["to"]
-    assert [m["text"][:28] for m in bus.call("inbox", id=ARCHITECT_AGENT)] == ["Bus change landed (d1): abc1", "Bus change landed (d2): abc1"]
+    land(["src/coordinator/routing.py"])
+    assert bus.call("inbox", id=ARCHITECT_AGENT) == []
     assert [d["id"] for d in bus.call("diagram.debt")] == ["d1", "d2"]
+    assert [i["debts"] for i in bus.call("architect.queue")["waiting"]] == [["d1", "d2"]]
 
 
 def test_the_architect_confirms_a_landing_needs_no_diagram_change():

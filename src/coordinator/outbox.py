@@ -7,7 +7,7 @@ pane the entry is dropped, never typed into whatever Session holds the pane next
 """
 import json
 
-from coordinator import agents, bus, herdr
+from coordinator import agents, architect_queue, bus, herdr
 from coordinator.effort import ROOT, now
 
 INTERVAL_SECONDS = 3
@@ -44,6 +44,8 @@ def _append(state, pane, at, text, session):
 @bus.op("outbox.add")
 def _add(state, caller, pane, text):
     _may_queue(state, caller, pane)
+    if why := architect_queue.opens(state, pane, text):
+        raise bus.Refused(why)
     # The Session the bus's mirror of Herdr shows in the pane is the one this is for.
     held = next((a for a in (state.get("herdr") or {}).get("agents", []) if a.get("pane_id") == pane), None)
     return _append(state, pane, now(), text, _session(held))

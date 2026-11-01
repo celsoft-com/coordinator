@@ -101,17 +101,15 @@ def test_agents_adopted_from_before_the_bus_are_never_restarted_for_lacking_its_
     assert "conv-web" not in restart.restore()["back"] and "w3:p1" not in system["ended"]
 
 
-def test_a_restart_brings_the_architect_back_as_a_fresh_session_never_resumed(system, monkeypatch):
-    monkeypatch.setattr(cli, "follow_up", lambda repo: {})
-    monkeypatch.setattr(herdr, "label_tab", lambda pane, label: True)
+def test_a_restart_never_brings_the_architect_back_its_work_waits_in_the_queue(system, monkeypatch):
     Effort.architect().enlist(ARCHITECT_AGENT, pane_id="w1:p3", cwd=str(ROOT), repo=str(ROOT), role="architect", brief="roles/architect.md")
     register((ARCHITECT_AGENT, "architect", ARCHITECT_TOKEN, "overwatch", "w1:p3"))
-    # A reboot ended its Session: the bus still has it running, its pane gone.
+    # A reboot ended its Session: the bus still has it running, its pane gone. Bringing it back would open a meeting no one
+    # asked for (DESIGN.md gap 14), so it is moved out and a fresh one is the Architect Queue's to start.
     back = restart.restore()
-    assert back["back"][ARCHITECT_AGENT] == "w9:p1" and not back.get("errors")
-    assert (ARCHITECT_AGENT, "w9:p1", None) in system["started"] and ARCHITECT_AGENT in system["briefs"]
-    history = [h["state"] for h in bus.call("agent.get", id=ARCHITECT_AGENT)["history"]]
-    assert history[-2:] == ["exited", "setting-up"] and Effort.architect().roster[ARCHITECT_AGENT]["pane_id"] == "w9:p1"
+    assert back["back"][ARCHITECT_AGENT] == "its work waits in the Architect Queue for a fresh Architect" and not back.get("errors")
+    assert not any(s[0] == ARCHITECT_AGENT for s in system["started"]) and ARCHITECT_AGENT not in system["briefs"]
+    assert bus.call("agent.get", id=ARCHITECT_AGENT)["lifecycle"] == "exited"
 
 
 def test_the_overwatcher_restarts_in_place_once_its_turn_ends(system, monkeypatch):

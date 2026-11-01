@@ -86,6 +86,30 @@ def test_every_launch_path_takes_model_and_remote_control_from_the_table(dirs, m
     assert "--model" not in started[-1][1]
 
 
+def test_an_architect_queue_run_keeps_remote_control_off_and_its_launch_check_never_types_it_back(dirs, monkeypatch):  # noqa: F811
+    assert launch.expected("architect")["remote_control"] == "architect"
+    assert "--remote-control" not in launch.claude_args("architect", remote_control=False)
+    want = launch.expected("architect", remote_control=False)
+    assert want["remote_control"] is None and launch.plan_check(want, ["claude", "--model", "opus"], None)["typed"] == []
+    # Started with it on anyway, the run is a launch bug and exits rather than being opened to Sean.
+    assert launch.plan_check(want, ["claude", "--model", "opus", "--remote-control", "architect"], None)["exit"]
+    effort = Effort.architect()
+    started = []
+    monkeypatch.setattr(herdr, "start_agent", lambda name, pane, kind, args: started.append(args))
+    cli.start_in_pane(effort, "architect", "w3:p1", "claude", "architect", remote_control=False)
+    hook = json.loads((effort.dir / "agents" / "architect.settings.json").read_text())["hooks"]["SessionStart"][1]["hooks"][0]["command"]
+    assert "--remote-control" not in started[-1] and hook.endswith(f"coordinator.launch hook architect \"\" {launch.OFF}")
+    cli.start_in_pane(effort, "architect", "w3:p1", "claude", "architect")
+    hook = json.loads((effort.dir / "agents" / "architect.settings.json").read_text())["hooks"]["SessionStart"][1]["hooks"][0]["command"]
+    assert flag(started[-1], "--remote-control") == "architect" and launch.OFF not in hook
+    # The hook passes it on to the check it starts.
+    popen = []
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda cmd, **kw: popen.append(cmd))
+    monkeypatch.setattr(launch.sys, "stdin", __import__("io").StringIO(json.dumps({"source": "startup", "session_id": "s1"})))
+    launch.hook("architect", None, remote_control=False)
+    assert popen[-1][-1] == launch.OFF
+
+
 def test_revive_and_rotate_use_the_members_role(dirs, monkeypatch):  # noqa: F811
     effort = Effort.create("conv", "default")
     effort.enlist("conv-sec", pane_id="w2:p3", cwd="/x", kind="claude", role="security", session="s-old")

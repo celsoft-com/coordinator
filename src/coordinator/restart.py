@@ -110,10 +110,11 @@ def bring_back(agent: dict, live: dict, brief: str = RESUMED, workspace: str | N
         cli.cmd_launch(_ns(slug=effort.slug, effort=None, brief=brief, workspace=workspace))
         return (bus.call("agent.get", id=agent_id) or {}).get("pane")
     if agent["role"] == "architect":
-        # Never resumed: whatever it was doing ended with the restart, and a fresh one starts from the Design Document.
+        # Never resumed, and never brought back as a meeting nobody asked for: its queue work waits again for a fresh Architect
+        # the Architect Queue starts, and a meeting is Sean's to start again.
+        bus.call("architect.requeue", why="the system restarted")
         setup.end(agent_id, "exited", "the system restarted; an Architect is never resumed")
-        from coordinator import architect
-        return architect.start(task=architect.RESTARTED)["pane"]
+        return "its work waits in the Architect Queue for a fresh Architect"
     if agent["role"] == "planner":
         slug = agent["effort"].removeprefix("plan:")
         where = cli.start_planner(slug, resume=session, workspace=workspace)

@@ -372,13 +372,14 @@ def follow_up(repo: str) -> dict:
 
 
 def start_in_pane(effort: Effort, name: str, pane_id: str, kind: str, role: str, resume: str | None = None, lead: str | None = None,
-                  cwd: str | None = None) -> None:
+                  cwd: str | None = None, remote_control: bool = True) -> None:
     try:
         base = launch.without_overrides(effort.settings.get("agent_args", ["--permission-mode", "auto"]))
         extra = []
         me = identity.launch(name, role, effort.token, identity.lead_of(effort, lead), pane=pane_id, cwd=cwd, kind=kind)
         if kind == "claude":
-            extra = ["--settings", str(recall.settings_file(effort, name, role, me["env"])), *launch.claude_args(role, resume=resume), *me["args"]]
+            extra = ["--settings", str(recall.settings_file(effort, name, role, me["env"], remote_control)),
+                     *launch.claude_args(role, resume=resume, remote_control=remote_control), *me["args"]]
         herdr.start_agent(name, pane_id, kind, [*base, *extra])
     except herdr.HerdrError as e:
         if "agent_not_ready" not in str(e):
@@ -416,7 +417,8 @@ def revive(effort: Effort, name: str) -> str | None:
     if not member:
         return None
     if launch.role_of(member) in launch.FRESH_ONLY:
-        return architect.start()["session"]
+        # The Architect is never brought back for a message: what is sent to it waits in the Architect Queue for a fresh one.
+        return None
     start_in_pane(effort, name, member["pane_id"], "claude", launch.role_of(member), resume=member["session"], lead=member.get("lead"), cwd=member.get("cwd"))
     session = record_session(effort, name)
     effort.log("revived", agent=name, session=session)
@@ -621,8 +623,9 @@ def cmd_spawn(args):
 
 
 def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "claude", brief: str | None = None, task: str = "",
-          worktree: str | None = None, base: str | None = None, for_agent: str | None = None) -> dict:
-    """Start one agent on an Effort's Roster in a place the bus sets up, and brief it with its brief and Task as one message.
+          worktree: str | None = None, base: str | None = None, for_agent: str | None = None, remote_control: bool = True) -> dict:
+    """Start one agent on an Effort's Roster in a place the bus sets up, and brief it with its brief and Task as one message;
+    remote_control False keeps Remote Control off whatever the Agent Table says (launch.expected).
 
     Refused without a Task: one sent after the start is a race the agent can lose, asking for its work before it arrives.
     """
@@ -640,7 +643,7 @@ def spawn(effort: Effort, name: str | None, role: str, repo: str, kind: str = "c
     # The bus takes the agent's slot (two Maintenance Agents, one Harness Agent, Maintainer, or Architect) and makes its space and worktree.
     placed = setup.space(effort, name, role, identity.lead_of(effort, for_agent), repo, worktree, base, beside)
     repo, cwd, mode, pane_id, workspace = placed["repo"], placed["cwd"], placed["mode"], placed["pane_id"], placed["workspace"]
-    start_in_pane(effort, name, pane_id, kind, launch.role_of({"role": role}), lead=for_agent, cwd=cwd)
+    start_in_pane(effort, name, pane_id, kind, launch.role_of({"role": role}), lead=for_agent, cwd=cwd, remote_control=remote_control)
     effort.enlist(name, pane_id=pane_id, repo=repo, cwd=cwd, mode=mode, role=role, kind=kind, brief=brief, lead=for_agent,
                   **({"workspace": workspace} if workspace else {}))
     session = record_session(effort, name)
