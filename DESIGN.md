@@ -67,7 +67,7 @@ flowchart TB
   throttle -- History fsync --> disk
   waker -- Wake-Up line at the prompt; urgent from a lead also into a working agent; Dialog read --> herdr
   ow & maint & coord -- work_add, work_move, work_hold, work_close: the lead's Work Queue, piece text word for word --> bus
-  maint -- work_start: bus checks the item, then spawns its worker with the item text as its Task --> bus
+  maint -- work_start: bus checks the item, then spawns its worker with the item text and notes as its Task --> bus
   waker -- mirror of pane states --> bus
   reaper -- exit idle Session, Lifecycle reaped --> herdr
   quiet -- end Architect meeting quiet 10 min, Lifecycle stopped --> herdr
@@ -177,7 +177,7 @@ Built 2026-11-01, after a fresh Maintainer lost its queue and piece texts, which
 
 - **A lead's work is bus state.** Each lead's pending pieces live on the bus, word for word as routed, owned by `workqueue.py` alone, so a fresh Session, the Web Page, and Landing all read the same list.
 - **Order is a rule, not judgment.** Items sit in priority bands (bus, then Web Page, then other), Sean's standing order; a lead moves an item only within its band or by changing its priority.
-- **One path from item to worker.** `work_start` checks the item on the bus, then spawns its worker with the item's text as its Task in one call, so the Task is never retyped and never arrives late.
+- **One path from item to worker.** `work_start` checks the item on the bus, then spawns its worker with the item's text as its Task in one call, so the Task is never retyped and never arrives late. The Task is the item's text then every note added to it, each with its time and author (`workqueue.task`, built 2026-11-01), so nothing said about a piece after routing is lost or sent by hand.
 - **The queue closes itself.** `plan route` adds each system piece and Landing marks the landed worker's item landed; no one updates it by hand.
 - **Every item ends on record (built 2026-11-01).** An item is queued, held with a reason, running with its worker, landed, or closed with why; work that ends without a land is closed by `work_close`, or by `retire`, which refuses a worker still running an item unless given why and closes the item with it, so no item is left running for a worker that is gone.
 - **A failed start leaves nothing behind (built 2026-11-01).** A `work_start` whose spawn fails leaves the item queued with a `start failed:` note.
