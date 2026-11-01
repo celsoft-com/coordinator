@@ -50,8 +50,8 @@ class Request:
     worktree: str | None = None
 
     @property
-    def remote_name(self) -> str:
-        """The Remote Control name: the lane address, since the Claude app lists sessions flat and lanes repeat across repos."""
+    def title(self) -> str:
+        """Claude's session title, set by --name and shown in the Claude app: the lane address, since the app lists sessions flat and lanes repeat across repos."""
         return address(self.repo, self.key) if self.repo else self.key
 
 
@@ -73,12 +73,12 @@ def prepare(kind: AgentType, req: Request) -> Launch:
     # last, so the task is never read as one of their values.
     argv = ["claude", "--mcp-config", str(mcp), "--strict-mcp-config"]
     if kind.remote_control or req.remote_control:
-        argv += ["--remote-control", req.remote_name]
+        argv += ["--remote-control", req.title]
     for flag, value in (("--model", kind.model), ("--permission-mode", kind.permission_mode), ("--effort", kind.effort),
                         ("--setting-sources", SETTING_SOURCES), ("--plugin-dir", str(PLUGIN))):
         if value:
             argv += [flag, value]
-    argv += ["--settings", str(settings), "--append-system-prompt-file", str(prompt), "--resume" if req.resume else "--session-id", req.id, "--name", req.key]
+    argv += ["--settings", str(settings), "--append-system-prompt-file", str(prompt), "--resume" if req.resume else "--session-id", req.id, "--name", req.title]
     if req.task and not req.resume:
         argv.append(req.task)
     (folder / "launch.json").write_text(json.dumps(argv, indent=1))

@@ -75,7 +75,7 @@ def test_a_launch_runs_in_a_worktree_named_by_its_lane_with_claudes_name_and_id_
     assert (folder / "launch.sh").read_text() == f"exec {shlex.join(argv(system, s))}\n"
     assert system.bus.session(s.id).pane == "w1:p11"
     launched = argv(system, s)
-    assert launched[launched.index("--session-id") + 1] == s.id and launched[launched.index("--name") + 1] == "web/login"
+    assert launched[launched.index("--session-id") + 1] == s.id and launched[launched.index("--name") + 1] == "acme/api@web/login"
 
 
 def test_an_agent_is_told_its_repo_lane_address_and_worktree_and_the_catalog(system, tmp_path):
