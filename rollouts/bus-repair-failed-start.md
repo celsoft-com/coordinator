@@ -37,6 +37,6 @@ No job moved. The Throttle check on every start (`agent.start` in the server, `l
 
 ## Rollback
 
-1. **Maintainer:** in a worktree off main, `git revert --no-edit <the docs commit> b52702f`, then ask the Overwatcher to land it.
+1. **Maintainer:** in a worktree off main, `git revert --no-edit aef20d6 b52702f` (the docs commit, then the fix), then ask the Overwatcher to land it.
 2. **Overwatcher:** `mcp__bus__land` that worker.
 3. **Maintainer:** `mise -C $MAIN run coord -- web restart`. No state to restore: agents this change moved to `failed` stay there, which the old code also allows to start again.
