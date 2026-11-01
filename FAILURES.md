@@ -16,6 +16,14 @@ Entry shape:
 
 ## Entries
 
+## 2026-11-01: work_start named a worker Herdr refused, and its name argument broke
+
+- **What broke:** at 12:21 `mcp__bus__work_start` for k47 named its worker `bus-repair-restart-waits-for-land`, 33 characters, which Herdr refused (`invalid_agent_name`) only after the worktree and pane were set up, failing the agent; passing work_start's own `name` failed with "run() got multiple values for argument 'name'".
+- **Impact:** k47 could not start through the bus at all; `spawn`, `attach`, and `save_archetype` with `name` were broken the same way through MCP.
+- **Root cause:** work start built `<slug>-<piece>` by hand, skipping `agent_name`'s fit, and nothing checked Herdr's name rule before setup; `actions.run(name, caller, **arguments)` took a tool argument called `name` as its own first parameter.
+- **Fix:** `actions.run` and `repair.run` take their tool name and caller positional only; the default worker name is `effort.fitted_name` (a prefix and four hex digits of its hash when over 32), which `work add` warns of; `effort.check_name` refuses a name breaking Herdr's rule in `setup.space`, `setup.tab`, and `attach`, before anything is set up, naming the limit. Plan bus-repair, piece work-start-name (rollouts/bus-repair-work-start-name.md).
+- **Lasting change:** tests: a tool whose own argument is `name` runs; a too-long default is fitted and warned of; `work start --name` overrides it; `setup.space` and `setup.tab` refuse a bad name with nothing on the bus.
+
 ## 2026-11-01: a Work Queue note spread one word per character
 
 - **What broke:** at 12:17 the Maintainer found k41's note reading "s e r v e r - s t a t u s ...": `mcp__bus__work_note`'s `text` was declared an array of words (from the CLI's `nargs="+"`), and a plain string sent to it was walked one character at a time into the command's words.
