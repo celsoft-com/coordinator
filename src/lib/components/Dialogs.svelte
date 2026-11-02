@@ -52,6 +52,12 @@
 	let trackType = $state('');
 	let trackTask = $state('');
 	let trackNote = $state('');
+	let naming = $state(false);
+	let trackHint = $state('');
+	/** The repos already on a track by that name, which a new agent on it would join. */
+	const trackRepos = $derived(
+		st ? [...new Set(Object.values(st.sessions).filter((s) => s.track === trackName.trim()).map((s) => s.repo ?? ''))].sort() : []
+	);
 	let passTo = $state('');
 	let passText = $state('');
 	let passNote = $state('');
@@ -102,6 +108,8 @@
 				(i?.description ? `\n\n${i.description}` : '') +
 				`\n\nYou hold this issue. Close it with issue_close, saying what was done, when it is finished.`;
 			trackNote = '';
+			trackHint = '';
+			void nameTrack(arg);
 		} else if (kind === 'pass') {
 			target = arg;
 			passTo = '';
@@ -126,6 +134,17 @@
 
 	function close(kind: DialogKind): void {
 		dialogs[kind]?.close();
+	}
+
+	/** The issue's slug as its track, unless a track already has that name: then a distinctive one Haiku names. */
+	async function nameTrack(issue: string): Promise<void> {
+		naming = true;
+		const out = await page.post('track-draft', { issue });
+		naming = false;
+		if (out.error || target !== issue) return;
+		if (out.track) trackName = out.track;
+		if (out.suggested) trackHint = `${out.slug} is already a track, so this name was suggested.`;
+		else if (!out.track) trackHint = `${out.slug} is already a track. Name this one something else.`;
 	}
 
 	/** Start an agent on a new track in the issue's repo, then give the issue to its slot. */
@@ -313,11 +332,16 @@
 </Dialog>
 
 <Dialog id="track-dialog" form="issue-track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
-	icon={Bot} action="Start track" note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
+	icon={Bot} action={naming ? 'Naming…' : 'Start track'} disabled={naming} note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="track-name">Track</label>
-		<input class="sd-input sd-input-mono" id="track-name" required autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={trackName} />
-		<span class="sd-field-hint">{workedIssue?.repo ?? 'org/repo'}@{trackName || 'track'}</span>
+		<input class="sd-input sd-input-mono" id="track-name" required autocapitalize="off" autocomplete="off" spellcheck="false"
+			aria-describedby="track-name-help" bind:value={trackName} />
+		<span id="track-name-help" class="sd-field-hint">
+			{#if trackRepos.length}<span class="sd-field-error">{trackName.trim()} is already a track in {trackRepos.join(', ')}; starting here joins it.</span>
+			{:else if trackHint}{trackHint}
+			{:else}{workedIssue?.repo ?? 'org/repo'}@{trackName || 'track'}{/if}
+		</span>
 	</div>
 	<div class="sd-field">
 		<label class="sd-field-label" for="track-type">Agent type</label>

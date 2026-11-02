@@ -1,7 +1,7 @@
 /** The one place SvelteKit routes get their server from. Several servers may run in one process (tests do), so each request
  * carries its server's id in a header the server itself sets, after removing any a client sent. */
 
-import type { Drafter } from '../drafting';
+import type { Drafter, TrackNamer } from '../drafting';
 import type { System } from '../system';
 import type { Auth } from './auth';
 
@@ -13,6 +13,7 @@ export interface Served {
 	title: string;
 	cookie: string;
 	drafter: Drafter;
+	namer: TrackNamer;
 }
 
 const KEY = Symbol.for('coordinator.servers');

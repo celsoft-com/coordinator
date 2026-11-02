@@ -33,7 +33,9 @@ const test = base.extend<Fixtures>({
 		// Haiku's stand-in: its first slug is one the fixture already has, so a draft must try again; "cannot say" drafts nothing.
 		const drafter = async (text: string, avoid: string[] = []) =>
 			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
-		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter });
+		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
+		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
+		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer });
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [
@@ -443,4 +445,19 @@ test('an issue whose holder has an agent running is not passed, and the dialog s
 	await signed.locator('#issue-pass button:not([type])').click();
 	await expect(signed.locator('#issue-pass-note')).toContainText('has an agent running; ask it to hand the issue over');
 	expect(server.bus.issue('acme/api#fix-login')!.holder).toBe('acme/api@api/review');
+});
+
+test("Start track names a distinctive track when the issue's slug is already one, and warns of joining an existing track", async ({ signed, server }) => {
+	// "old" is already a track (acme/api@old), so the slug cannot simply be the track.
+	await server.system.issues.open(SEAN, 'old', 'Old routes', 'Remove the v1 routes.', 'acme/api', null, 'chore');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#old')));
+	await signed.locator('[data-track-issue="acme/api#old"]').click();
+	await expect(signed.locator('#track-name')).toHaveValue('old-routes-cleanup');
+	await expect(signed.locator('#track-name-help')).toHaveText('old is already a track, so this name was suggested.');
+	await signed.locator('#track-name').fill('planning');
+	await expect(signed.locator('#track-name-help')).toHaveText('planning is already a track in acme/api; starting here joins it.');
+	await signed.locator('#track-name').fill('old-routes-cleanup');
+	await signed.locator('#issue-track button:not([type])').click();
+	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('old-routes-cleanup');
+	expect(server.bus.issue('acme/api#old')!.holder).toBe('acme/api@old-routes-cleanup');
 });

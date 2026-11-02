@@ -3,7 +3,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { argv, claudeDrafter, draftFree, type Draft, type Runner } from '../src/lib/server/drafting';
+import { argv, claudeDrafter, claudeTrackNamer, draftFree, trackArgv, trackFor, type Draft, type Runner } from '../src/lib/server/drafting';
 
 const reply = (draft: Partial<Draft>) => JSON.stringify({ structured_output: { title: 'T', type: 'bug', slug: 's', ...draft } });
 
@@ -56,4 +56,30 @@ test("a taken slug is drafted again, avoiding every taken one, and numbered only
 
 test('no draft from Haiku is no draft at all', async () => {
 	expect(await draftFree(async () => null, 'text', () => false)).toBeNull();
+});
+
+test("an issue's slug is its track when no track has that name, with no call to Haiku", async () => {
+	const asked: string[][] = [];
+	const namer = async (_text: string, avoid: string[] = []) => (asked.push(avoid), 'never');
+	expect(await trackFor(namer, 'fix-login', 'Fix login', () => false)).toEqual({ track: 'fix-login', suggested: false });
+	expect(asked).toEqual([]);
+});
+
+test('a slug already a track gets a distinctive name from Haiku, told what is taken, free of every track', async () => {
+	const asked: string[][] = [];
+	const names = ['login-fix', 'safari-sso-login-loop'];
+	const namer = async (_text: string, avoid: string[] = []) => (asked.push([...avoid]), names[asked.length - 1]);
+	const tracks = new Set(['fix-login', 'login-fix']);
+	expect(await trackFor(namer, 'fix-login', 'Login loops', (t) => tracks.has(t))).toEqual({ track: 'safari-sso-login-loop', suggested: true });
+	expect(asked).toEqual([['fix-login'], ['fix-login', 'login-fix']]);
+	expect(await trackFor(async () => null, 'fix-login', 'Login loops', (t) => tracks.has(t))).toBeNull();
+});
+
+test('the track call names what is taken, and its answer is always a valid branch', async () => {
+	const prompt = trackArgv(['fix-login'])[trackArgv(['fix-login']).indexOf('--system-prompt') + 1];
+	expect(prompt).toContain('These are taken: fix-login.');
+	expect(trackArgv()).toContain('haiku');
+	const namer = claudeTrackNamer(async () => JSON.stringify({ structured_output: { track: 'Safari SSO/Login Loop!' } }));
+	expect(await namer('Login loops', ['fix-login'])).toBe('safari-sso-login-loop');
+	expect(await claudeTrackNamer(async () => 'nope')('Login loops')).toBeNull();
 });
