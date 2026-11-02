@@ -1,89 +1,148 @@
 ---
 name: plan
-description: "The process every Claude planning session must follow: read this before producing any plan"
+description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan Sean approves before it is built, sized to the work's effort and risk, from a few lines to a full design. Plans are written as data, plan.json, and published to a Claude artifact whose renderer this skill owns, where Sean comments on any line."
 ---
 
 # Plan
 
-Every Claude planning session must follow this skill. Read it before producing any plan.
+Every piece of work that changes something starts with a plan, and Sean approves it before
+anything is built. The plan scales with the work: never skip it, never pad it.
 
-## How planning works
+## Sizing
 
-Plan in **plan mode** by writing a new plan file, revealed **one section at a time**: write a section, stop, let the user review it, then move on. The plan is built top-down under strict rules:
+Pick the size by effort and risk, whichever is higher. Say the size in the plan's `status`, so
+Sean can ask for more or less.
 
-1. **One purpose:** each section serves a single purpose; no two cover the same ground.
-2. **Increasing detail:** each section is more concrete than the one above; the top is the highest altitude.
-3. **Depends up, feeds down:** each section follows from those above it and sets up those below it.
-4. **Implementation last:** no implementation details anywhere except the final section.
-5. **Cascade:** if a section changes, re-analyze and update every section below it so the document stays coherent and gap-free.
-6. **Numbered lists:** every list is a numbered list, never bullets or loose sentences.
-7. **Mnemonics:** every list item, at every level including nested sub-steps, begins with a **bold mnemonic** of 1 to 3 words. It aids scanning while reading; it is not a phrase or sentence summarizing the point.
+1. **Small:** a few files, nothing shared, easy to undo. Problem (one or two bullets), Approach
+   (a few lines), Files. One screen.
+2. **Medium:** a feature or fix across a few layers. Add Behavior, Design, and Open questions.
+3. **Large:** new concepts, many layers, or work other parts depend on. Add Terms, Scope, Layers,
+   and Contracts. Past about 15 files, split into phases, each its own plan.
 
-### About mnemonics
+Risk raises the size even when the effort is small: changing a contract, a stored format, a shared
+schema, security, anything that deletes or publishes, or anything hard to undo.
 
-The numbered lists throughout this skill are themselves examples of rule 7: each item leads with a bold mnemonic. A mnemonic is a short handle, not a mini-summary:
+Every section is there because this work needs it; leave out any that would only restate another
+or say nothing new. Use any other section the work calls for.
 
-1. **Good:** `**Out of scope**`, `**Shared key**`, `**CLI args**`: 1 to 3 words, instantly scannable.
-2. **Bad:** `**What the plan deliberately excludes**`: a full phrase restating the point, not a handle.
+## The page
 
-When you write any list in a plan, lead each item the same way.
+A plan is a Claude artifact made of two files:
 
-## Sections
+1. **`index.html`:** this skill's `assets/index.html`, the renderer. Change it only here.
+2. **`plan.json`:** the plan, which you write and rewrite.
 
-| # | Section | Purpose |
-|---|---------|---------|
-| 1 | Context | The problem **or** the goal: never both. Highest altitude. |
-| 2 | Approach | General direction, from the user. No specifics. |
-| 3 | Project Requirements | Hard guardrails the plan must satisfy. |
-| 4 | Use Cases | How it should behave, as `trigger: outcome`. |
-| 5 | Functional Requirements | The system's logic and behavior: the design. |
-| 6 | Components | Every part the design touches. |
-| 7 | Contracts | Critical shared behaviors between components. |
-| 8 | Implementation | How it gets built: the only section with implementation. |
+```json
+{
+  "title": "Agent approval gates",
+  "eyebrow": "seanodell/coordinator#agent-approval-gates",
+  "marks": {
+    "in": { "icon": "check", "color": "ok", "label": "In scope" }
+  },
+  "sections": [
+    {
+      "title": "Behavior",
+      "summary": "What the lines below add up to, in a sentence or two.",
+      "lines": [
+        { "mnemonic": "Gated start", "text": "A gated agent asks Sean to approve its approach first.", "lines": [] },
+        { "mark": "in", "text": "A plain line, led by its mark's icon, or a bullet without one." }
+      ]
+    }
+  ]
+}
+```
 
-### 1. Context
+1. **Free form:** sections, their titles, and how lines nest are yours to choose, within Sizing.
+2. **Text:** plain text, plus `` `code` `` and `**bold**`.
+3. **Indented:** lines show indented under their section's heading and summary, each led by its
+   mark's icon, its bold mnemonic, or else a bullet.
+4. **Nesting:** when a line has parts, options, or cases, give it `lines` of its own; they show one
+   step further in with a rule down their left, like a small table under it. Use it on purpose.
+5. **Marks:** a line may name a `mark`, a kind of line drawn as a colored icon before its text,
+   such as in scope, out of scope, or a constraint, instead of words like "In:" in the text. Define
+   every mark in `marks`: an `icon` (`check`, `x`, `shield`, `alert`, `question`, `dot`, `arrow`,
+   `link`, `file`, `layers`, `plus`, `sparkle`, `book`, `pencil`), a `color` (`ok`, `bad`,
+   `warn`, `info`, `muted`), and a `label`; a section using marks shows their legend under its
+   summary. Mark every line of a section or none.
 
-State **either** the problem/current situation **or** the goal: never both. Write it succinctly: clear, complete, short. Cut filler, restatement, and unnecessary definite articles.
+## Mnemonics
 
-### 2. Approach
+1. **When:** give a line a `mnemonic` when it will be discussed, changed, or traced: behavior,
+   design, layers, contracts, open questions. Leave it out where a plain line reads better: problem,
+   terms, scope, and files.
+2. **Shape:** one to three words in sentence case, such as `Close guard`, shown bold in its own column before the text.
+   The text then says the rest without restating it, and never leads with a bold label of its own.
+3. **Unique:** across the whole plan, since comments anchor to it; the page warns of a duplicate.
+4. **Steady:** keep a mnemonic through rewording and moves, so its comments stay with it; change it
+   only when the line's meaning changes.
 
-A very short, **very general** direction: not a map. Zero specifications, requirements, or implementation. It comes from the **user**, not from investigation, e.g. "new mise tasks for X and Y, supporting skills, and setup changes for credentials." How those parts work is not explored here.
+## Files
 
-### 3. Project Requirements
+The Files section lists each file the plan changes, one line per change: `files` the paths, in
+full, and `text` briefly how. A line with `files` shows as two columns: the files, one per line,
+and the description.
 
-Hard guardrails the rest of the plan must satisfy: **not** a description of the implementation. Keep them high-level: hard, non-obvious constraints only. No implementation detail, no restated goals, and no expected behaviors (those are Use Cases).
+## Problem lines
 
-This is **new information**, largely from an **interview with the user**; surface requirements even when they already live in `CLAUDE.md` or other skills. Never assume: ask. A simple numbered list: no subsections, no grouping.
+Every line stating a problem says why it is one: what it costs, breaks, or risks, in the same line.
 
-1. **In scope:** what the plan covers. Infer candidates, but confirm with the user.
-2. **Out of scope:** what it deliberately excludes. (Scope is two separate points, never one combined.)
-3. **Constraints:** other hard guardrails, e.g. auth or security. Never assume these: interview the user.
+## Terms
 
-### 4. Use Cases
+A medium or large plan has a Terms section near the top naming each term or concept it uses, one line each:
+`term` the term, `text` what it means here. A line with `term` shows as three columns: its mark's
+icon, the term, and the meaning. Write each term in title case, as style guides capitalize
+headings, and avoid articles where possible: `Closing Issue`, not "Closing an issue". Prepositions
+stay where the term reads better with one, as in `Waiting on Sean`. Fold related terms that share a
+stem into one, with the optional part in brackets: `Message [Type]`, not "Message and Message
+Type". Mark each as `new` (this plan adds it), `changed` (it exists and this plan changes it,
+saying how), or `existing` (there for reference), defined in `marks` as:
 
-A flat numbered list, no subsections, of how the implementation should **behave**. Behavior only: no technical or implementation detail. Cover edge cases, not just the happy path. Written by **Claude after deep thinking**; interview the user wherever behavior is unclear: don't guess.
+```json
+"new": { "icon": "sparkle", "color": "info", "label": "New in this plan" },
+"changed": { "icon": "pencil", "color": "warn", "label": "Exists, changed by this plan" },
+"existing": { "icon": "book", "color": "muted", "label": "Exists, for reference" }
+```
 
-Each item takes the form **trigger**: outcome, with the event or user intent before the colon (bold), what the system does after. Avoid indefinite articles ("a"/"an") and keep each item succinct.
+## Summaries
 
-### 5. Functional Requirements
+Every section has a `summary`: one sentence saying what its lines add up to, the "so what", never a
+list of them. Whenever a line is added, changed, or removed, rewrite its section's summary to match.
 
-The true design section, where the logic lives and most of the work goes. **Technical but free of implementation details**: describe the **behavior of the system** as a coherent, logical whole for both human and AI analysis, and keep it easy for a human to read. Name the technical components that act or are affected (this feeds Components and Implementation), but stop at what the system does and how its parts relate, never how the code is written.
+## Saying it once
 
-No walls of text: break dense prose into discrete points. Each point gets a **bold mnemonic** and stays succinct without losing clarity.
+Say each thing in one place. A term is defined in Terms and only used elsewhere; a number or rule
+appears in Design and nowhere else; Behavior says what happens, Design how.
 
-### 6. Components
+## Header
 
-A simple numbered list of every component the design touches, new or existing, each with a **super short description of its role**. List at the **concept level, not the file level**: each new task, each service, each skill to update; group several into one line when individual detail doesn't matter (e.g. "all these kinds of skills"). Almost entirely inferable from Functional Requirements: derive it, don't interview.
+`status` is one line saying what Sean is asked to do, such as `Waiting for your approval`. Mark the
+section of questions he must answer with `"ask": true`; the header adds its count and a link to it.
 
-### 7. Contracts
+## Comments
 
-Only the **key interactions:** the underlying, often hidden behaviors components depend on from one another. A contract is critical shared behavior, not what a component does on its own. Almost entirely inferable from Functional Requirements: derive it, don't interview.
+Comments are the artifact's own threads; the page builds no comment UI of its own (see
+`artifacts`). In comment mode a tap on any line comments on it. The page takes over anchoring
+(`customAnchors`): a line with a mnemonic anchors its threads to `line:<mnemonic>`, so they follow
+it through any move or restructure; any other line anchors by its place on the page. A thread whose
+line is gone is left unplaced, in the shell's comment list.
 
-1. **Shared key:** a system built around a unique key shared across components is a contract.
-2. **Depended-on script:** a script others rely on to play a key role is a contract.
-3. **CLI args:** command-line arguments are **not** contracts.
-4. **Self-description:** what a script does that merely describes its own function is **not** a contract.
+## Publish
 
-### 8. Implementation
+1. **Stage:** run this skill's `scripts/stage <out-dir>`, with `<out-dir>` a folder for this plan
+   in the session's scratch directory. It prints the `PAGE` and `PLAN` paths.
+2. **Write** the plan into `plan.json`.
+3. **Publish** with the Artifact tool: `file_path` the `PAGE` path, `files`
+   `{"plan.json": "<PLAN path>"}`, and on the first publish only `capabilities`
+   `{"comments": {"customAnchors": true}}` and `icon` `checklist`.
+4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
 
-A normal Claude implementation plan, **the only section with implementation details**. It is informed by every section above: it realizes the Functional Requirements, touches exactly the Components, honors the Contracts, satisfies the Use Cases, stays within Project Requirements, follows the Approach, and serves the Context. It must **not** replay any section above, no restating context, no redefining requirements, no redesigning the system. It only fills in how the design is built.
+## Reading comments
+
+When woken by a thread sent to Claude, or told in chat, read the threads with `ArtifactComments`;
+each thread's anchor names its line. Work each into `plan.json`, republish, reply in each thread with
+one line on what changed, and resolve it.
+
+## Later sessions
+
+Read the artifact with `action: "read"`, fetch `plan.json` with `path: "plan.json"`, stage into a
+fresh folder, put the fetched `plan.json` there, and publish with the artifact's `url`.

@@ -1,0 +1,384 @@
+<title>Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column; each section a heading and its summary, its lines indented beneath, each line led by
+   its mark's icon or a bullet, then its bold mnemonic where it has one. */
+:root {
+  --bg: #0f1216; --surface: #161a20; --raised: #1c212a; --line: #262c35; --fg: #e3e7ec; --muted: #8b95a3;
+  --accent: #6aa8ff; --accent-ink: #0b1a30; --warn: #e0b453; --hover: rgba(106, 168, 255, .08);
+  --ok: #5cc28a; --bad: #ef7a7a; --info: #6aa8ff; --soft: #c5ccd5;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  --bg: #f6f7f9; --surface: #ffffff; --raised: #eef1f5; --line: #dde1e7; --fg: #1a1f26; --muted: #5d6673;
+  --accent: #2563c9; --accent-ink: #ffffff; --warn: #9a6a00; --hover: rgba(37, 99, 201, .07);
+  --ok: #1f8a52; --bad: #c23b3b; --info: #2563c9; --soft: #343c47; color-scheme: light; } }
+:root[data-theme="light"] {
+  --bg: #f6f7f9; --surface: #ffffff; --raised: #eef1f5; --line: #dde1e7; --fg: #1a1f26; --muted: #5d6673;
+  --accent: #2563c9; --accent-ink: #ffffff; --warn: #9a6a00; --hover: rgba(37, 99, 201, .07);
+  --ok: #1f8a52; --bad: #c23b3b; --info: #2563c9; --soft: #343c47; color-scheme: light; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans); margin: 0; }
+/* Spacing scale 4 8 12 16 24 32 48. Edges: E0 heading, summary, lead; E1 = E0 + 28 label; E2 = E1 + label column + 16 text. */
+:root { --lead: 16px; --lead-gap: 12px; --col-gap: 16px; --lh: 22px; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 32px 96px; display: grid; gap: 32px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { display: grid; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 24px; }
+.eyebrow { font: 500 12px/1.3 var(--mono); color: var(--muted); letter-spacing: .03em; overflow-wrap: anywhere; }
+h1 { margin: 0 0 4px; font-size: 26px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--muted); font-size: 13px; }
+.bar .grow { flex: 1; }
+.status { color: var(--fg); font-size: 14px; font-weight: 500; }
+.status a { color: var(--info); }
+.hint { font-size: 12px; }
+button { font: inherit; color: inherit; }
+.done { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); border-radius: 4px; padding: 5px 12px; font-size: 13px; font-weight: 500; cursor: pointer; }
+.done:disabled { opacity: .6; cursor: default; }
+.notice { border: 1px solid var(--warn); color: var(--warn); border-radius: 4px; padding: 8px 12px; font-size: 13px; }
+main { display: grid; min-width: 0; }
+section { display: grid; min-width: 0; scroll-margin-top: 16px; }
+section + section { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 32px; }
+h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+.summary { margin: 6px 0 0; max-width: 64ch; font-size: 16px; line-height: 1.5; color: var(--fg); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; color: var(--muted); font-size: 13px; line-height: 20px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .mark { margin-top: 0; }
+section > .lines { margin-top: 16px; }
+.lines { display: grid; gap: 10px; min-width: 0; font-size: 14.5px; line-height: var(--lh); }
+.lines .text { color: var(--soft); }
+.lines .lines { margin-top: 8px; gap: 6px; padding-left: 12px; border-left: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: var(--lead) minmax(0, 1fr) 1rem; column-gap: var(--lead-gap); row-gap: 4px; align-items: start; border-radius: 4px; min-width: 0; }
+:root { --pad: calc(var(--col-gap) - var(--lead-gap)); }
+.row.named, .row.term-row { grid-template-columns: var(--lead) min(calc(var(--labelw, 8rem) + var(--pad)), 40%) minmax(0, 1fr) 1rem; }
+.lines .lines > .row.named:not(:has(> .mark)) { grid-template-columns: min(var(--subw, 6rem), 40%) minmax(0, 1fr) 1rem; column-gap: var(--col-gap); }
+.lines .lines > .row.named:not(:has(> .mark)) > :first-child { display: none; }
+.row.file-row { grid-template-columns: var(--lead) min(calc(var(--filew, 16rem) + var(--pad)), 55%) minmax(0, 1fr) 1rem; }
+.row > .body { min-width: 0; }
+.commenting .row:hover { background: var(--hover); cursor: pointer; }
+.text { margin: 0; overflow-wrap: anywhere; }
+.text strong { font-weight: 600; }
+.mnemonic, .term { font-weight: 600; overflow-wrap: anywhere; }
+.mark { width: 16px; height: 16px; margin-top: calc((var(--lh) - 16px) / 2); }
+.mark svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.c-ok { color: var(--ok); } .c-bad { color: var(--bad); } .c-warn { color: var(--warn); } .c-info { color: var(--info); } .c-muted { color: var(--muted); }
+code { font: 13px var(--mono); color: var(--info); }
+.files { display: grid; justify-items: start; min-width: 0; }
+.files code { color: var(--fg); line-height: var(--lh); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.bullet { justify-self: center; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); margin-top: calc((var(--lh) - 5px) / 2); }
+.pin { width: 1px; height: var(--lh); justify-self: end; }
+nav.toc { display: none; }
+@media (min-width: 1180px) {
+  .wrap { max-width: 1000px; grid-template-columns: 176px minmax(0, 760px); column-gap: 64px; justify-content: center; }
+  .wrap > header, .wrap > main { grid-column: 2; }
+  nav.toc { display: grid; grid-column: 1; grid-row: 1 / span 2; align-self: start; position: sticky; top: 32px; gap: 2px; font-size: 13px; line-height: 20px; padding-top: 2px; }
+  nav.toc a { color: var(--muted); text-decoration: none; padding: 4px 0 4px 12px; border-left: 2px solid transparent; display: flex; justify-content: space-between; gap: 8px; }
+  nav.toc a:hover { color: var(--fg); }
+  nav.toc a.on { color: var(--fg); border-left-color: var(--accent); }
+  nav.toc a span { font: 12px var(--mono); color: var(--muted); }
+}
+@media (max-width: 600px) {
+  .row.file-row { grid-template-columns: var(--lead) minmax(0, 1fr) 1rem; }
+  .row.file-row > .text { grid-column: 2; }
+}
+@media (max-width: 480px) {
+  :root { --lead-gap: 8px; }
+  .row.term-row, .row.named { grid-template-columns: var(--lead) minmax(0, 1fr) 1rem; }
+  .row.term-row > .text, .row.named > .body { grid-column: 2; }
+  .lines .lines > .row.named:not(:has(> .mark)) { grid-template-columns: minmax(0, 1fr) 1rem; }
+  .lines .lines > .row.named:not(:has(> .mark)) > .body { grid-column: 1; }
+}
+</style>
+
+<div class="wrap">
+  <nav class="toc" id="toc" aria-label="Sections"></nav>
+  <header>
+    <div class="eyebrow" id="eyebrow"></div>
+    <h1 id="title">Plan</h1>
+    <div class="bar">
+      <span id="status" class="status"></span><span class="grow"></span><span id="hint" class="hint">To comment, turn on comment mode and tap a line</span>
+      <button class="done" id="done" type="button" hidden>Done, tell Claude</button>
+    </div>
+    <div class="notice" id="notice" hidden></div>
+  </header>
+  <main id="main"></main>
+</div>
+
+<script>
+// The plan skill's renderer: plan.json is Claude's data. A line with a mnemonic anchors its comment threads to it
+// ("line:<mnemonic>"), so they follow it wherever it moves; any other line anchors by its place on the page.
+// The shell draws every thread.
+let PLAN = { sections: [] };
+let api = null;
+let anchors = null;
+let threads = [];
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// The icons a mark may name, Lucide's paths at 24px; plan.json's marks pick one and a color for each kind of line.
+const ICONS = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  question: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  dot: '<circle cx="12" cy="12" r="4"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  sparkle: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+  pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
+  arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+};
+const COLORS = new Set(["ok", "bad", "warn", "info", "muted"]);
+
+function inline(target, text) {
+  for (const part of String(text ?? "").split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+    if (!part) continue;
+    if (part.startsWith("**") && part.endsWith("**")) target.append(el("strong", null, part.slice(2, -2)));
+    else if (part.startsWith("`") && part.endsWith("`")) target.append(el("code", null, part.slice(1, -1)));
+    else target.append(part);
+  }
+  return target;
+}
+
+const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+function notice(text) {
+  const n = document.getElementById("notice");
+  n.textContent = text;
+  n.hidden = false;
+}
+
+function allLines(lines, out = []) {
+  for (const l of lines || []) { out.push(l); allLines(l.lines, out); }
+  return out;
+}
+
+function problems() {
+  const lines = PLAN.sections.flatMap((s) => allLines(s.lines));
+  const seen = new Set();
+  const dup = new Set();
+  for (const l of lines) {
+    if (!l.mnemonic) continue;
+    if (seen.has(l.mnemonic)) dup.add(l.mnemonic);
+    seen.add(l.mnemonic);
+  }
+  const out = [];
+  if (dup.size) out.push("These mnemonics are used more than once, so their comments collide: " + [...dup].join(", ") + ".");
+  const unknown = [...new Set(lines.map((l) => l.mark).filter((m) => m && !PLAN.marks?.[m]))];
+  if (unknown.length) out.push("These marks are not defined in marks: " + unknown.join(", ") + ".");
+  return out.join(" ");
+}
+
+function markIcon(name) {
+  const m = PLAN.marks?.[name];
+  if (!m) return null;
+  const span = el("span", "mark c-" + (COLORS.has(m.color) ? m.color : "muted"));
+  span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[m.icon] ?? ICONS.dot}</svg>`;
+  span.title = m.label || name;
+  span.setAttribute("role", "img");
+  span.setAttribute("aria-label", m.label || name);
+  return span;
+}
+
+function lead(l) {
+  const icon = l.mark && markIcon(l.mark);
+  if (icon) return icon;
+  if (l.mnemonic) return el("span");
+  const b = el("span", "bullet");
+  b.setAttribute("aria-hidden", "true");
+  return b;
+}
+
+function legend(lines) {
+  const used = [...new Set(allLines(lines).map((l) => l.mark).filter((m) => PLAN.marks?.[m]))];
+  if (!used.length) return null;
+  const box = el("div", "legend");
+  for (const name of used) { const item = el("span"); item.append(markIcon(name), PLAN.marks[name].label || name); box.append(item); }
+  return box;
+}
+
+function lineRows(lines) {
+  const box = el("div", "lines");
+  for (const l of lines || []) {
+    const r = el("div", l.files ? "row file-row" : l.term ? "row term-row" : "row");
+    if (l.mnemonic) r.dataset.anchor = `line:${l.mnemonic}`;
+    if (l.mnemonic && !l.term && !l.files) r.classList.add("named");
+    r.dataset.label = l.mnemonic || l.term || l.files?.join(", ") || String(l.text ?? "").slice(0, 60);
+    r.addEventListener("click", (ev) => { if (ev.target.closest(".row") === r && document.body.classList.contains("commenting")) comment(r, ev); });
+    if (l.files) {
+      const cell = el("div", "files");
+      for (const f of l.files) cell.append(el("code", null, f));
+      r.append(el("span"), cell, inline(el("p", "text"), l.text), el("span", "pin"));
+    } else if (l.term) {
+      r.append(lead(l), inline(el("span", "term"), l.term), inline(el("p", "text"), l.text), el("span", "pin"));
+    } else {
+      const body = el("div", "body");
+      body.append(inline(el("p", "text"), l.text));
+      if (l.lines?.length) body.append(lineRows(l.lines));
+      if (l.mnemonic) r.append(lead(l), el("span", "mnemonic", l.mnemonic), body, el("span", "pin"));
+      else r.append(lead(l), body, el("span", "pin"));
+    }
+    box.append(r);
+  }
+  return box;
+}
+
+function render() {
+  const main = document.getElementById("main");
+  main.replaceChildren();
+  for (const s of PLAN.sections) {
+    const sec = el("section");
+    sec.id = slug(s.title);
+    sec.append(inline(el("h2"), s.title));
+    if (s.summary) sec.append(inline(el("p", "summary"), s.summary));
+    const key = legend(s.lines);
+    if (key) sec.append(key);
+    sec.append(lineRows(s.lines));
+    main.append(sec);
+  }
+  fitTerms();
+  toc();
+}
+
+function natural(e) {
+  const keep = [e.style.width, e.style.whiteSpace];
+  e.style.width = "max-content";
+  e.style.whiteSpace = "nowrap";
+  const w = e.getBoundingClientRect().width;
+  [e.style.width, e.style.whiteSpace] = keep;
+  return w;
+}
+
+// Each section's file, term, and mnemonic columns as wide as their widest entry.
+function fitTerms() {
+  const widest = (els) => Math.ceil(Math.max(0, ...[...els].map(natural)));
+  const main = document.getElementById("main");
+  main.style.setProperty("--labelw", widest(main.querySelectorAll("section > .lines > .row > .term, section > .lines > .row > .mnemonic")) + "px");
+  main.style.setProperty("--filew", widest(main.querySelectorAll(".files code")) + "px");
+  for (const sub of main.querySelectorAll(".lines .lines")) sub.style.setProperty("--subw", widest(sub.querySelectorAll(":scope > .row > .mnemonic")) + "px");
+}
+
+function toc() {
+  const nav = document.getElementById("toc");
+  const links = PLAN.sections.map((s) => {
+    const a = el("a", null, s.title);
+    a.href = "#" + slug(s.title);
+    a.append(el("span", null, String(allLines(s.lines).length)));
+    return a;
+  });
+  nav.replaceChildren(...links);
+  const secs = [...document.querySelectorAll("section")];
+  const mark = () => {
+    const at = secs.filter((x) => x.getBoundingClientRect().top <= 120).pop() || secs[0];
+    links.forEach((a) => a.classList.toggle("on", a.hash === "#" + at?.id));
+  };
+  addEventListener("scroll", mark, { passive: true });
+  mark();
+}
+
+function anchorFor(r) {
+  return r.dataset.anchor || (anchors ? anchors.domAnchor(r)[0] : null);
+}
+
+function pinPoint(r) {
+  const pin = r.querySelector(":scope > .pin").getBoundingClientRect();
+  const lead = r.firstElementChild.getBoundingClientRect();
+  return { x: pin.left + window.scrollX, y: lead.top + lead.height / 2 + window.scrollY };
+}
+
+// Pins for threads on lines still in the plan; a thread whose line was removed is left unplaced, in the shell's list.
+function report() {
+  if (!anchors) return;
+  const byAnchor = new Map([...document.querySelectorAll(".row")].map((r) => [anchorFor(r), r]));
+  const map = {};
+  for (const t of threads) {
+    const r = byAnchor.get(t.anchor);
+    if (r) map[t.id] = pinPoint(r);
+  }
+  anchors.placed(map);
+}
+
+async function comment(r) {
+  try {
+    if (anchors) await anchors.compose(anchorFor(r), r.querySelector(":scope > .pin"), { label: r.dataset.label });
+    else if (api) await api.openComposer({ element: r });
+  } catch (e) {
+    if (e?.code === "unavailable" || e?.code === "forbidden") document.getElementById("hint").textContent = "Commenting is off in this view";
+  }
+}
+
+async function offerDone() {
+  const button = document.getElementById("done");
+  if (!api?.sendToClaude) return;
+  const check = async () => { try { return (await api.canSendToClaude()) === "available"; } catch { return false; } };
+  button.hidden = !(await check());
+  button.addEventListener("click", async () => {
+    const hint = document.getElementById("hint");
+    if (!(await check())) { hint.textContent = "Claude is not listening"; return; }
+    button.disabled = true;
+    try {
+      const anchor = await api.anchorFor(document.getElementById("title"));
+      await api.sendToClaude({ anchor, text: "Done reviewing. Read the comments on the plan's lines and work them in." });
+      hint.textContent = "Sent to Claude";
+    } catch {
+      hint.textContent = "Could not reach Claude";
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+async function wireComments() {
+  try { api = await window.claude?.use?.("comments"); } catch { api = null; }
+  const hint = document.getElementById("hint");
+  if (!api) { hint.textContent = "Commenting is unavailable in this view"; return; }
+  try {
+    anchors = await api.customAnchors({
+      mode: (on) => { document.body.classList.toggle("commenting", on); if (!on) { threads = []; report(); } },
+      threads: (list) => { threads = list; report(); },
+      reveal: (id) => {
+        const t = threads.find((x) => x.id === id);
+        const r = t && [...document.querySelectorAll(".row")].find((x) => anchorFor(x) === t.anchor);
+        if (r) r.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      },
+    });
+    report();
+    window.addEventListener("resize", report);
+  } catch {
+    anchors = null;
+  }
+  offerDone();
+}
+
+(async () => {
+  try {
+    PLAN = await (await fetch("plan.json", { cache: "no-cache" })).json();
+    PLAN.sections = Array.isArray(PLAN.sections) ? PLAN.sections : [];
+  } catch (error) {
+    return notice("Could not read plan.json: " + error.message);
+  }
+  if (PLAN.title) { document.getElementById("title").textContent = PLAN.title; document.title = PLAN.title; }
+  document.getElementById("eyebrow").textContent = PLAN.eyebrow || "";
+  const status = document.getElementById("status");
+  if (PLAN.status) inline(status, PLAN.status);
+  const ask = PLAN.sections.find((x) => x.ask);
+  if (ask) {
+    const n = allLines(ask.lines).length;
+    if (PLAN.status) status.append(", ");
+    const a = el("a", null, `${n} ${ask.title.toLowerCase()}`);
+    a.href = "#" + slug(ask.title);
+    status.append(a);
+  }
+  const bad = problems();
+  if (bad) notice(bad);
+  render();
+  document.fonts?.ready.then(() => { fitTerms(); report(); });
+  wireComments();
+})();
+</script>
