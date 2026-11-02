@@ -72,3 +72,9 @@ def test_the_sandboxs_page_says_it_is_the_sandbox(served):
     with urllib.request.urlopen(req, timeout=10) as r:
         html = r.read().decode()
     assert "<title>Coordinator sandbox</title>" in html and '<h1 data-test="title">Coordinator sandbox</h1>' in html
+
+
+def test_the_instructions_name_the_link_the_pairing_code_and_how_to_restart_on_the_same_ports():
+    text = sandbox.instructions("https://mac.ts.net:9001/", "ABCD1234", 9001, 9002)
+    assert "https://mac.ts.net:9001/" in text and "ABCD1234" in text
+    assert "mise run sandbox --web-port 9001 --bus-port 9002" in text and "SIGTERM" in text

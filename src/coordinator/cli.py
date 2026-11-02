@@ -50,6 +50,7 @@ def serve(make, sandboxed: bool = False) -> int:
     if sandboxed:
         out |= {"development": str(config.development_root), "pair": server.auth.new_code(),
                 "start_agent": f"mise run claude <org/repo> <lane> --bus-port {bus_port}"}
+        out["instructions"] = sandbox.instructions(out["web"], out["pair"], web_port, bus_port)
     print(json.dumps(out, indent=1 if sandboxed else None), flush=True)
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *a: done.set())

@@ -16,6 +16,13 @@ def live_development() -> Path:
     return Config(Bus(paths.live_state() / "bus.json")).current().development_path
 
 
+def instructions(web: str, pair: str, web_port: int, bus_port: int) -> str:
+    """What the agent that started the Sandbox does with it, printed at its start."""
+    return (f"Give Sean this link every time you mention the Sandbox: {web} (pairing code {pair}). Restart it after each change "
+            f"you commit, and whenever it exits: stop it with SIGTERM to the process listening on {web_port}, so it gives up its "
+            f"tailnet port, then run mise run sandbox --web-port {web_port} --bus-port {bus_port}, and give Sean the link again.")
+
+
 def config(state: Path | None = None, development: Path | None = None, web_port: int = 0, bus_port: int = 0,
            herdr_socket: Path | None = None) -> ServerConfig:
     state = (state or paths.sandbox_state()).resolve()
