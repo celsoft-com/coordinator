@@ -106,7 +106,7 @@ export class Launcher {
 	}
 
 	checkout(repo: string): string {
-		return Repos.path(this.config.developmentPath(), repo);
+		return this.catalogs.repos.checkout(repo);
 	}
 
 	worktree(repo: string, track: string): string {
@@ -129,7 +129,7 @@ export class Launcher {
 		if (!repo) throw new Refused('name the repo to start it in, as org/repo');
 		const known = await this.catalogs.repoList();
 		if (!known.includes(repo)) throw new Refused(`no repo ${repo}; known: ${known.join(', ') || 'none'}`);
-		if (!(await this.catalogs.repos.hasCommits(this.config.developmentPath(), repo)))
+		if (!(await this.catalogs.repos.git.hasCommits(this.checkout(repo))))
 			throw new Refused(`${repo} has no commits yet, so there is no branch to make a worktree from; commit to it first`);
 		return repo;
 	}

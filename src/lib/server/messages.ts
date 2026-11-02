@@ -106,6 +106,14 @@ export const SlotsBody = z.strictObject({
 	repo: text('only slots of this repo, org/repo').optional(),
 	live: z.boolean().describe('only slots with an agent running').optional()
 });
+export const ReposBody = z.strictObject({
+	repo: text('one repo, org/repo: its branches and worktrees, each joined to its slot, agent, and issues').optional(),
+	fresh: z.boolean().describe('read git again now, and the default branch, rather than what was read in the last few seconds').optional()
+});
+export const RepoAddBody = z.strictObject({
+	repo: text('org/repo, or any GitHub URL to the repo or a page in it')
+});
+export const RepoForgetBody = z.strictObject({ repo: text('the repo to stop keeping, org/repo') });
 export const HISTORY_LIMIT = 100;
 export const HistoryBody = z.strictObject({
 	with: Recipient.describe('only Messages to or from this slot, or sean').optional(),
@@ -202,6 +210,13 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issues', "List issues, by repo, state, or holding slot, in each repo's order.", IssuesBody),
 		t('slots', "List the slots the bus knows, each with its agent's Agent Type, state, task, and latest status; by track, " +
 			'repo, or only those with an agent running.', SlotsBody),
+		t('repos', "List the repos the bus keeps, each with its checkout, default branch, agents running, slots, and open issues; " +
+			"name one for its local branches and worktrees from git, each branch with the slot on it, its agent's state and " +
+			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
+		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
+			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
+		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open issues.",
+			RepoForgetBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +

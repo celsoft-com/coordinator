@@ -75,9 +75,10 @@ test('a missing clone is cloned before the fresh start', async () => {
 	const cloned: string[] = [];
 	herdr.fails = new Set([ended.id]);
 	rmSync(system.launcher.checkout(API), { recursive: true, force: true });
-	system.catalogs.repos.clone = async (_root: string, repo: string) => {
+	system.catalogs.repos.git.clone = async (_root: string, repo: string) => {
 		cloned.push(repo);
 		mkdirSync(join(system.launcher.checkout(repo), '.git'), { recursive: true });
+		return system.launcher.checkout(repo);
 	};
 	await system.slots.bringUp(slot, true);
 	expect(cloned).toEqual([API]);

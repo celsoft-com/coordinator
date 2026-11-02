@@ -39,7 +39,7 @@ test('only real clones with commits are repos, and Sean must name one', async ()
 		await expect(system.launcher.start('free', 'k', 'x', SEAN, bad)).rejects.toThrow(/no repo/);
 	await expect(system.launcher.start('free', 'k', 'x', SEAN)).rejects.toThrow(/name the repo/);
 	clone(join(tmp, 'Development', 'repos', 'acme', 'empty'), false);
-	system.catalogs.repos.forget();
+	await system.repos.add(SEAN, 'acme/empty');
 	await expect(system.launcher.start('free', 'k', 'x', SEAN, 'acme/empty')).rejects.toThrow(/acme\/empty has no commits yet/);
 	vi.stubEnv('HOME', tmp);
 	system.config.change({ development_root: '~/Development' });
@@ -49,14 +49,12 @@ test('only real clones with commits are repos, and Sean must name one', async ()
 test('repos are listed in case-insensitive order', async () => {
 	const { system, tmp } = makeSystem();
 	for (const repo of ['Zeta/b', 'alpha/a']) clone(join(tmp, 'Development', 'repos', repo));
-	system.catalogs.repos.forget();
 	expect(await system.catalogs.repoList()).toEqual([API, 'alpha/a', 'Zeta/b']);
 });
 
 test('a slot has one live agent, and a track has one slot per repo', async () => {
 	const { system, tmp } = makeSystem();
 	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
-	system.catalogs.repos.forget();
 	const first = await system.launcher.start('free', 'web/login', 'x', SEAN, API);
 	await system.launcher.start('free', 'web/login', 'x', SEAN, 'acme/web');
 	await expect(system.launcher.start('free', 'web/login', 'x', SEAN, API)).rejects.toThrow(

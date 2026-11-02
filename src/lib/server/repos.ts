@@ -1,4 +1,5 @@
-/** The repos agents start in: the clones at <development folder>/repos/<org>/<repo>, as the git-workflow skill lays them out and lists them. */
+/** The repos' git: clones at <development folder>/repos/<org>/<repo>, as the git-workflow skill lays them out, and what
+ * git says of a checkout's branches and worktrees. Which repos there are is the bus's record (system/repos.ts). */
 
 import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -9,7 +10,6 @@ import { ROOT } from './paths';
 
 const run = promisify(execFile);
 const TASKS = join(ROOT, 'harness', 'skills', 'git-workflow', 'mise-tasks');
-const CACHE_SECONDS = 30;
 
 interface Result {
 	code: number;
@@ -27,54 +27,122 @@ async function exec(cmd: string, args: string[], opts: { cwd?: string; env?: Nod
 	}
 }
 
-export class Repos {
-	private cache: { root: string; at: number; found: string[] } | null = null;
+/** A local branch as git has it. Ahead and behind count against the default branch; unpushed counts commits on no remote. */
+export interface Branch {
+	name: string;
+	sha: string;
+	subject: string;
+	date: string;
+	upstream: string | null;
+	ahead: number;
+	behind: number;
+	unpushed: number;
+}
 
-	/** Every clone as org/repo, from the skill's own repo-list task (a folder, or a worktree, is never one). */
-	async list(developmentRoot: string): Promise<string[]> {
-		if (this.cache && this.cache.root === developmentRoot && Date.now() - this.cache.at < CACHE_SECONDS * 1000) return this.cache.found;
+/** A worktree as `git worktree list` has it: the main checkout first. */
+export interface Worktree {
+	path: string;
+	head: string;
+	branch: string | null;
+	date: string | null;
+}
+
+const SEP = '\x1f';
+
+/** The repos' git: the one place that runs git or the git-workflow skill's tasks on them. Every method but the import and a
+ * clone takes the repo's checkout, wherever it is. */
+export class Repos {
+	/** Every clone under the development folder as org/repo, from the skill's own repo-list task (a folder, or a worktree, is
+	 * never one): only the one-time import asks. */
+	async found(developmentRoot: string): Promise<string[]> {
 		const proc = await exec('mise', ['run', '-q', join(TASKS, 'repo-list')], {
 			cwd: '/',
 			timeout: 30_000,
 			env: { ...process.env, DEVELOPMENT_ROOT: developmentRoot }
 		});
-		const found = proc.stdout
+		return proc.stdout
 			.split('\n')
 			.map((l) => l.trim())
 			.filter((l) => l && l.split('/').length === 2)
 			.sort((a, b) => cmp(a.toLowerCase(), b.toLowerCase()));
-		this.cache = { root: developmentRoot, at: Date.now(), found };
-		return found;
 	}
 
-	forget(): void {
-		this.cache = null;
-	}
-
-	/** The repo's main checkout, on its default branch. */
+	/** Where a repo is cloned to: its place under repos, as the git-workflow skill lays them out. */
 	static path(developmentRoot: string, repo: string): string {
 		return join(developmentRoot, 'repos', repo);
 	}
 
+	static isClone(path: string): boolean {
+		const git = join(path, '.git');
+		return existsSync(git) && statSync(git).isDirectory();
+	}
+
 	/** Clone org/repo from GitHub to its place under repos, with the git-workflow skill's own clone task. */
-	async clone(developmentRoot: string, repo: string): Promise<void> {
+	async clone(developmentRoot: string, repo: string): Promise<string> {
 		const [org, name] = repo.split('/', 2);
 		const proc = await exec('mise', ['run', '-q', join(TASKS, 'clone'), org, name], {
 			cwd: '/',
 			timeout: 600_000,
 			env: { ...process.env, DEVELOPMENT_ROOT: developmentRoot }
 		});
-		this.cache = null;
-		const git = join(Repos.path(developmentRoot, repo), '.git');
-		if (proc.code || !(existsSync(git) && statSync(git).isDirectory()))
-			throw new Error(`could not clone ${repo}: ${(proc.stderr || proc.stdout).trim().slice(-300)}`);
+		const path = Repos.path(developmentRoot, repo);
+		if (proc.code || !Repos.isClone(path)) throw new Error(`could not clone ${repo}: ${(proc.stderr || proc.stdout).trim().slice(-300)}`);
+		return path;
+	}
+
+	/** The default branch: the remote's, as origin/HEAD records it, else the branch the checkout is on, else main. */
+	async defaultBranch(checkout: string): Promise<string> {
+		const origin = await exec('git', ['-C', checkout, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+		if (!origin.code && origin.stdout.trim()) return origin.stdout.trim().replace(/^origin\//, '');
+		const current = await exec('git', ['-C', checkout, 'branch', '--show-current']);
+		return current.stdout.trim() || 'main';
+	}
+
+	async remote(checkout: string): Promise<string | null> {
+		const proc = await exec('git', ['-C', checkout, 'remote', 'get-url', 'origin']);
+		return proc.code ? null : proc.stdout.trim() || null;
+	}
+
+	/** Every local branch, with its last commit, how it stands against the default branch, and its commits on no remote. */
+	async branches(checkout: string, defaultBranch: string): Promise<Branch[]> {
+		const base = (await exec('git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', `refs/heads/${defaultBranch}`])).code ? null : defaultBranch;
+		const fields = ['%(refname:short)', '%(objectname:short)', '%(subject)', '%(committerdate:iso-strict)', '%(upstream:short)'];
+		if (base) fields.push(`%(ahead-behind:${base})`);
+		const proc = await exec('git', ['-C', checkout, 'for-each-ref', 'refs/heads', `--format=${fields.join(SEP)}`]);
+		const rows = proc.stdout.split('\n').filter((l) => l.trim());
+		return Promise.all(
+			rows.map(async (row) => {
+				const [name, sha, subject, date, upstream, counts] = row.split(SEP);
+				const [ahead, behind] = (counts ?? '0 0').split(' ').map(Number);
+				const unpushed = await exec('git', ['-C', checkout, 'rev-list', '--count', `refs/heads/${name}`, '--not', '--remotes']);
+				return { name, sha, subject, date, upstream: upstream || null, ahead, behind, unpushed: Number(unpushed.stdout.trim()) || 0 };
+			})
+		);
+	}
+
+	/** Every worktree of the repo, the main checkout first, each with its last commit's date. */
+	async worktrees(checkout: string): Promise<Worktree[]> {
+		const proc = await exec('git', ['-C', checkout, 'worktree', 'list', '--porcelain']);
+		const found: Worktree[] = [];
+		for (const block of proc.stdout.split('\n\n')) {
+			const line = (key: string) => block.split('\n').find((l) => l.startsWith(key + ' '))?.slice(key.length + 1) ?? null;
+			const path = line('worktree');
+			if (!path || block.split('\n').includes('bare')) continue;
+			const ref = line('branch');
+			found.push({ path, head: (line('HEAD') ?? '').slice(0, 7), branch: ref ? ref.replace(/^refs\/heads\//, '') : null, date: null });
+		}
+		return Promise.all(
+			found.map(async (w) => {
+				const log = w.head ? await exec('git', ['-C', checkout, 'log', '-1', '--format=%cI', w.head]) : null;
+				return { ...w, date: log && !log.code ? log.stdout.trim() || null : null };
+			})
+		);
 	}
 
 	/** Delete the branch; one that does not exist is already deleted. */
-	async deleteBranch(developmentRoot: string, repo: string, branch: string): Promise<void> {
-		const root = Repos.path(developmentRoot, repo);
-		if ((await exec('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code) return;
-		const proc = await exec('git', ['-C', root, 'branch', '-D', branch]);
+	async deleteBranch(checkout: string, repo: string, branch: string): Promise<void> {
+		if ((await exec('git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code) return;
+		const proc = await exec('git', ['-C', checkout, 'branch', '-D', branch]);
 		if (proc.code) throw new Error(`could not delete branch ${branch} of ${repo}: ${proc.stderr.trim()}`);
 	}
 
@@ -86,13 +154,13 @@ export class Repos {
 	}
 
 	/** The branch's commits on no remote, one line each: what deleting the branch would lose. */
-	async unpushed(developmentRoot: string, repo: string, branch: string): Promise<string[]> {
-		const proc = await exec('git', ['-C', Repos.path(developmentRoot, repo), 'log', '--oneline', branch, '--not', '--remotes']);
+	async unpushed(checkout: string, branch: string): Promise<string[]> {
+		const proc = await exec('git', ['-C', checkout, 'log', '--oneline', branch, '--not', '--remotes']);
 		return proc.code === 0 ? proc.stdout.split('\n').filter((l) => l.trim()) : [];
 	}
 
-	async hasCommits(developmentRoot: string, repo: string): Promise<boolean> {
-		return (await exec('git', ['-C', Repos.path(developmentRoot, repo), 'rev-parse', '--verify', '--quiet', 'HEAD'])).code === 0;
+	async hasCommits(checkout: string): Promise<boolean> {
+		return (await exec('git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', 'HEAD'])).code === 0;
 	}
 
 	/** Where the repo's worktree for a branch lives, branch first, as the git-workflow skill lays them out. */

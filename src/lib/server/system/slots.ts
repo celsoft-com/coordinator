@@ -1,8 +1,6 @@
 /** Slots: one repo's place on a track, which outlasts any one Session driving it. The bus brings a slot it knows back up when
  * a Message or a resume needs it, taking the first step that works. */
 
-import { existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
@@ -93,9 +91,7 @@ export class Slots {
 	/** A new Claude Session in the slot, told it was restarted and to work out where things stand. Recreates the worktree
 	 * from its branch, and clones the repo first, when either is gone. */
 	async fresh(last: Session): Promise<boolean> {
-		const development = this.launcher.config.developmentPath();
-		const git = join(this.launcher.checkout(last.repo!), '.git');
-		if (!(existsSync(git) && statSync(git).isDirectory())) await this.launcher.catalogs.repos.clone(development, last.repo!);
+		await this.launcher.catalogs.repos.restore(last.repo!);
 		if (isLive(this.bus.session(last.id))) this.bus.updateSession(last.id, { ended: now(), state: 'gone' });
 		if (last.adopted) this.bus.forget(new Set([last.id]), null);
 		const session: Session = {

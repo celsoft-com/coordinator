@@ -5,9 +5,9 @@ import { catalogOf, startable, type AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { Catalog, catalogEntry, TYPES } from '../messages';
 import { isLive, slotOf } from '../model';
-import type { Repos } from '../repos';
 import { allStages } from '../stages';
 import type { Config } from './config';
+import type { RepoRegistry } from './repos';
 
 function stable(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
@@ -20,7 +20,7 @@ export class Catalogs {
 	constructor(
 		readonly bus: Bus,
 		readonly types: Record<string, AgentType>,
-		readonly repos: Repos,
+		readonly repos: RepoRegistry,
 		readonly config: Config
 	) {}
 
@@ -46,6 +46,6 @@ export class Catalogs {
 	}
 
 	repoList(): Promise<string[]> {
-		return this.repos.list(this.config.developmentPath());
+		return this.repos.names();
 	}
 }

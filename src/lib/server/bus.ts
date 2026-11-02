@@ -11,6 +11,8 @@ import {
 	isLive,
 	issueOrder,
 	MessageSchema,
+	RepoSchema,
+	type Repo,
 	session as makeSession,
 	SessionSchema,
 	slotOf,
@@ -40,7 +42,9 @@ const StateSchema = z.object({
 	settings: z.record(z.string(), z.any()).default({}),
 	throttle: ThrottleStateSchema.default(() => ThrottleStateSchema.parse({})),
 	/** Stages agents registered, beside the fixed ones, oldest first. */
-	stages: z.array(StageSchema).default([])
+	stages: z.array(StageSchema).default([]),
+	/** The repos the bus keeps, by org/repo; null until the one-time import from the development folder has run. */
+	repos: z.record(z.string(), RepoSchema).nullable().default(null)
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -231,6 +235,39 @@ export class Bus {
 		this.state.issues[address] = IssueSchema.parse(working);
 		this.changed();
 		return copy(this.state.issues[address]);
+	}
+
+	// Repos
+
+	/** Every repo kept, by name; null before the one-time import. */
+	repos(): Repo[] | null {
+		return this.state.repos ? Object.values(this.state.repos).map(copy) : null;
+	}
+
+	repo(name: string): Repo | null {
+		const found = this.state.repos?.[name];
+		return found ? copy(found) : null;
+	}
+
+	/** Record a repo, or replace its record; the first record also marks the import done. */
+	putRepo(repo: Repo): Repo {
+		const parsed = RepoSchema.parse(repo);
+		this.state.repos = { ...(this.state.repos ?? {}), [parsed.repo]: parsed };
+		this.changed();
+		return copy(parsed);
+	}
+
+	/** The one-time import: these repos become the record, which also marks it done even when there are none. */
+	importRepos(repos: Repo[]): void {
+		if (this.state.repos) return;
+		this.state.repos = Object.fromEntries(repos.map((r) => RepoSchema.parse(r)).map((r) => [r.repo, r]));
+		this.changed();
+	}
+
+	forgetRepo(name: string): void {
+		if (!this.state.repos?.[name]) throw new Unknown(`no repo ${name}`);
+		delete this.state.repos[name];
+		this.changed();
 	}
 
 	// The catalog's fingerprint and the settings

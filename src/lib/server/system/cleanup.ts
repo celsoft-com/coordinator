@@ -45,7 +45,7 @@ export class Cleanup {
 		const s = this.sessionOf(id);
 		const hasSlot = !!s.repo;
 		const landed = s.stage === LANDED;
-		const unpushed = hasSlot ? await this.launcher.catalogs.repos.unpushed(this.launcher.config.developmentPath(), s.repo!, s.track) : [];
+		const unpushed = hasSlot ? await this.launcher.catalogs.repos.git.unpushed(this.launcher.checkout(s.repo!), s.track) : [];
 		const ticked = (step: Step) => (landed ? !(step === 'branch' && unpushed.length) : !KEEPS_WORK.has(step));
 		return {
 			session: s.id,
@@ -99,7 +99,7 @@ export class Cleanup {
 	}
 
 	private async branch(s: Session, _pane: string | null): Promise<void> {
-		await this.launcher.catalogs.repos.deleteBranch(this.launcher.config.developmentPath(), s.repo!, s.track);
+		await this.launcher.catalogs.repos.git.deleteBranch(this.launcher.checkout(s.repo!), s.repo!, s.track);
 	}
 
 	/** Release the issues the slot holds, tell every slot it exchanged messages with, then remove it and its messages. An

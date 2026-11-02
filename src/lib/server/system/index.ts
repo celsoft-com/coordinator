@@ -1,15 +1,15 @@
 /** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, slots, issues,
- * messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
+ * the repos, messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
 
 import * as agentTypes from '../agentTypes';
 import type { Bus } from '../bus';
 import { Herdr, type HerdrService } from '../herdr';
-import { Repos } from '../repos';
 import { Catalogs } from './catalog';
 import { Cleanup } from './cleanup';
 import { Config } from './config';
 import { Console } from './console';
 import { Issues } from './issues';
+import { RepoRegistry } from './repos';
 import { Slots } from './slots';
 import { Launcher } from './launcher';
 import { Messaging } from './messaging';
@@ -31,6 +31,7 @@ export class System {
 	readonly herdr: HerdrService;
 	readonly types: Record<string, agentTypes.AgentType>;
 	readonly config: Config;
+	readonly repos: RepoRegistry;
 	readonly catalogs: Catalogs;
 	readonly launcher: Launcher;
 	readonly slots: Slots;
@@ -51,7 +52,7 @@ export class System {
 		this.herdr = options.herdr ?? new Herdr();
 		this.types = options.typesFolder ? agentTypes.load(options.typesFolder) : agentTypes.load();
 		this.config = new Config(bus);
-		this.catalogs = new Catalogs(bus, this.types, new Repos(), this.config);
+		this.catalogs = new Catalogs(bus, this.types, (this.repos = new RepoRegistry(bus, this.config)), this.config);
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
 		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);

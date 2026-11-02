@@ -16,7 +16,6 @@ type Answer = Record<string, any>;
 function slots(): System {
 	const { system, tmp } = makeSystem();
 	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
-	system.catalogs.repos.forget();
 	add(system, 'sa', { repo: 'acme/api', track: 'a' });
 	add(system, 'sb', { repo: 'acme/api', track: 'b' });
 	add(system, 'sc', { repo: 'acme/web', track: 'c' });

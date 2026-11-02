@@ -1,0 +1,191 @@
+/** The repos the bus keeps: imported once from the development folder, then added and forgotten only on request, and
+ * each one's branches and worktrees from git, joined to the slots, agents, and issues the bus knows. */
+
+import { existsSync, realpathSync } from 'node:fs';
+import type { Bus } from '../bus';
+import { addressOfIssue, cmp, isLive, now, Refused, SEAN, slotName, slotOf, type Repo } from '../model';
+import { Repos, type Branch, type Worktree } from '../repos';
+import { isRepo, REPO_RULE, repoFrom } from '../../schemas/repo';
+import type { Config } from './config';
+
+/** How long a repo's git reads are kept before they are read again. */
+const FRESH_MS = 5000;
+
+export interface RepoSummary extends Repo {
+	live: number;
+	slots: number;
+	open_issues: number;
+}
+
+export interface BranchView extends Branch {
+	default: boolean;
+	worktree: string | null;
+	slot: { slot: string; session: string; live: boolean; state: string; stage: string; holds: string[] } | null;
+}
+
+export interface RepoDetail extends RepoSummary {
+	remote: string | null;
+	branches: BranchView[];
+	/** Worktrees outside the layout, listed only: the bus never adopts them. */
+	unknown_worktrees: Worktree[];
+	issues: { issue: string; title: string; holder: string | null }[];
+}
+
+interface GitRead {
+	at: number;
+	remote: string | null;
+	branches: Branch[];
+	worktrees: Worktree[];
+}
+
+const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+
+export class RepoRegistry {
+	private importing: Promise<void> | null = null;
+	private reads = new Map<string, GitRead>();
+
+	constructor(
+		readonly bus: Bus,
+		readonly config: Config,
+		readonly git = new Repos()
+	) {}
+
+	/** Every repo kept, by name; the first ask on a bus that never imported imports the development folder's clones. */
+	async list(): Promise<Repo[]> {
+		if (!this.bus.repos()) await (this.importing ??= this.importFolder().finally(() => (this.importing = null)));
+		return (this.bus.repos() ?? []).sort((a, b) => cmp(a.repo.toLowerCase(), b.repo.toLowerCase()));
+	}
+
+	async names(): Promise<string[]> {
+		return (await this.list()).map((r) => r.repo);
+	}
+
+	/** The repo's main checkout: its record's, or its place under repos for a repo no longer kept. */
+	checkout(repo: string): string {
+		return this.bus.repo(repo)?.path ?? Repos.path(this.config.developmentPath(), repo);
+	}
+
+	/** Clone the repo again when its checkout is gone, to its place under repos, and keep that as its checkout. */
+	async restore(name: string): Promise<void> {
+		if (Repos.isClone(this.checkout(name))) return;
+		const path = await this.git.clone(this.config.developmentPath(), name);
+		const kept = this.bus.repo(name);
+		if (kept && kept.path !== path) this.bus.putRepo({ ...kept, path });
+	}
+
+	/** Record a repo named by org/repo or a GitHub URL: the clone already at its place under repos, or one cloned there. */
+	async add(sender: string, input: string): Promise<{ repo: Repo; added: boolean; cloned: boolean }> {
+		const name = repoFrom(input);
+		if (!name) throw new Refused(`'${input}': ${REPO_RULE}`);
+		const kept = (await this.list()).find((r) => r.repo.toLowerCase() === name.toLowerCase());
+		if (kept) return { repo: kept, added: false, cloned: false };
+		const development = this.config.developmentPath();
+		let path = Repos.path(development, name);
+		const cloned = !Repos.isClone(path);
+		if (cloned) {
+			try {
+				path = await this.git.clone(development, name);
+			} catch (e) {
+				throw new Refused((e as Error).message);
+			}
+		}
+		const repo = this.bus.putRepo({ repo: name, path, default_branch: await this.git.defaultBranch(path), added: now(), added_by: sender, imported: false });
+		return { repo, added: true, cloned };
+	}
+
+	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open issues, which would name a repo the bus no longer keeps. */
+	async forget(sender: string, name: string): Promise<Repo> {
+		if (sender !== SEAN) throw new Refused('only sean forgets a repo');
+		await this.list();
+		const repo = this.bus.repo(name);
+		if (!repo) throw new Refused(`no repo ${name}`);
+		const live = this.bus.sessions().filter((s) => s.repo === name && isLive(s)).map(slotOf);
+		if (live.length) throw new Refused(`${name} has agents running at ${live.join(', ')}; stop them first`);
+		const open = this.bus.issues().filter((i) => i.repo === name && i.state === 'open').map(addressOfIssue);
+		if (open.length) throw new Refused(`${name} has open issues: ${open.join(', ')}; close them first`);
+		this.bus.forgetRepo(name);
+		this.reads.delete(name);
+		return repo;
+	}
+
+	/** Every repo with what the bus knows of it: agents running, slots, and open issues. */
+	async summaries(): Promise<RepoSummary[]> {
+		return (await this.list()).map((r) => this.summary(r));
+	}
+
+	/** A repo's record, its branches and worktrees from git, each branch joined to the slot on it. Fresh reads git now and
+	 * the default branch again. */
+	async detail(name: string, fresh = false): Promise<RepoDetail> {
+		if (!isRepo(name)) throw new Refused(`'${name}': ${REPO_RULE}`);
+		await this.list();
+		let repo = this.bus.repo(name);
+		if (!repo) throw new Refused(`no repo ${name}; add it first`);
+		if (fresh) {
+			const default_branch = await this.git.defaultBranch(repo.path);
+			if (default_branch !== repo.default_branch) repo = this.bus.putRepo({ ...repo, default_branch });
+		}
+		const read = await this.read(repo, fresh);
+		const development = this.config.developmentPath();
+		const main = real(repo.path);
+		const placeOf = (branch: string) => real(Repos.worktree(development, branch, name));
+		const known = (w: Worktree) => real(w.path) === main || (w.branch !== null && real(w.path) === placeOf(w.branch));
+		const branches = read.branches.map((b) => this.branchView(repo!, b, read.worktrees.find((w) => w.branch === b.name && known(w)) ?? null, main));
+		branches.sort((a, b) => Number(b.default) - Number(a.default) || cmp(b.date, a.date));
+		return {
+			...this.summary(repo),
+			remote: read.remote,
+			branches,
+			unknown_worktrees: read.worktrees.filter((w) => !known(w)),
+			issues: this.bus.issues().filter((i) => i.repo === name && i.state === 'open')
+				.sort((a, b) => a.rank - b.rank).map((i) => ({ issue: addressOfIssue(i), title: i.title, holder: i.holder }))
+		};
+	}
+
+	private summary(repo: Repo): RepoSummary {
+		const slots = new Set(this.bus.sessions().filter((s) => s.repo === repo.repo).map(slotOf));
+		return {
+			...repo,
+			live: this.bus.sessions().filter((s) => s.repo === repo.repo && isLive(s)).length,
+			slots: slots.size,
+			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && i.state === 'open').length
+		};
+	}
+
+	private branchView(repo: Repo, b: Branch, worktree: Worktree | null, main: string): BranchView {
+		const slot = slotName(repo.repo, b.name);
+		const latest = this.bus.latestAt(slot);
+		return {
+			...b,
+			default: b.name === repo.default_branch,
+			worktree: worktree && (real(worktree.path) === main ? repo.path : worktree.path),
+			slot: latest && {
+				slot, session: latest.id, live: isLive(latest), state: latest.state, stage: latest.stage,
+				holds: this.bus.issues().filter((i) => i.holder === slot && i.state === 'open').map(addressOfIssue)
+			}
+		};
+	}
+
+	private async read(repo: Repo, fresh: boolean): Promise<GitRead> {
+		const kept = this.reads.get(repo.repo);
+		if (kept && !fresh && Date.now() - kept.at < FRESH_MS) return kept;
+		const [remote, branches, worktrees] = await Promise.all([
+			this.git.remote(repo.path), this.git.branches(repo.path, repo.default_branch), this.git.worktrees(repo.path)
+		]);
+		const read = { at: Date.now(), remote, branches, worktrees };
+		this.reads.set(repo.repo, read);
+		return read;
+	}
+
+	private async importFolder(): Promise<void> {
+		const development = this.config.developmentPath();
+		const found = await this.git.found(development);
+		const at = now();
+		const repos = await Promise.all(
+			found.map(async (repo) => {
+				const path = Repos.path(development, repo);
+				return { repo, path, default_branch: await this.git.defaultBranch(path), added: at, added_by: SEAN, imported: true };
+			})
+		);
+		this.bus.importRepos(repos);
+	}
+}

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { z } from 'zod';
 import { ISSUE_TYPES, isSlug, SLUG_RULE } from '../schemas/issue';
+import { REPO_PATTERN } from '../schemas/repo';
 import { now } from './paths';
 
 export const SEAN = 'sean';
@@ -47,7 +48,7 @@ const valid = (check: (v: string) => unknown) => (value: string, ctx: z.Refineme
 
 export const Track = z.string().superRefine(valid(trackOk));
 
-export const REPO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export { REPO_PATTERN };
 
 /** A slot: one repo's place on a track, org/repo@track, where one agent at a time drives that repo's part of the work. */
 export function slotName(repo: string, track: string): string {
@@ -277,6 +278,19 @@ export const IssueSchema = z.object({
 	closing_note: z.string().nullable().default(null)
 });
 export type Issue = z.infer<typeof IssueSchema>;
+
+/** A repo the bus keeps: where its main checkout is and its default branch. Its branches and worktrees are git's, read
+ * when asked, never stored. */
+export const RepoSchema = z.object({
+	repo: z.string().regex(REPO_PATTERN),
+	path: z.string(),
+	default_branch: z.string(),
+	added: z.string().default(() => now()),
+	added_by: z.string(),
+	/** Found by the one-time import of the clones under the development folder, rather than added. */
+	imported: z.boolean().default(false)
+});
+export type Repo = z.infer<typeof RepoSchema>;
 
 export function issue(fields: z.input<typeof IssueSchema>): Issue {
 	return IssueSchema.parse(fields);
