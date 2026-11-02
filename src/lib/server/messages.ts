@@ -71,6 +71,18 @@ export const IssueMoveBody = z.strictObject({
 });
 export const IssueHandOverBody = IssueBody;
 export const IssueReleaseBody = IssueBody;
+export const SlotsBody = z.strictObject({
+	track: Track.describe('only slots on this track').optional(),
+	repo: text('only slots of this repo, org/repo').optional(),
+	live: z.boolean().describe('only slots with an agent running').optional()
+});
+export const HISTORY_LIMIT = 100;
+export const HistoryBody = z.strictObject({
+	with: Recipient.describe('only Messages to or from this slot, or sean').optional(),
+	about: issueField('only Messages about this issue, org/repo#slug').optional(),
+	unread: z.boolean().describe('only Messages not yet read').optional(),
+	limit: z.number().int().min(1).max(HISTORY_LIMIT).default(20).describe('how many, the latest; default 20')
+});
 export const StatusBody = z.strictObject({ text: text('the status') });
 export const PausedBody = z.strictObject({ note: text('where you stopped, if it helps you pick up again').optional() });
 export const ReadBody = z.strictObject({});
@@ -128,6 +140,10 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),
 		t('issues', "List issues, by repo, state, or holding slot, in each repo's order.", IssuesBody),
+		t('slots', "List the slots the bus knows, each with its agent's Agent Type, state, task, and latest status; by track, " +
+			'repo, or only those with an agent running.', SlotsBody),
+		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +
+			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +
 			'waiting, and between steps of long work.', ReadBody)
 	].map((kind) => [kind.name, kind])
@@ -152,14 +168,16 @@ export class Catalog {
 	constructor(
 		readonly agents: { name: string; description: string }[],
 		readonly sessions: string[],
-		readonly repos: string[]
+		readonly repos: string[],
+		/** The Message Types the reader may send; all of them when null. */
+		readonly allowed: readonly string[] | null = null
 	) {}
 
 	render(changed = true): string {
 		const lines = [(changed ? 'The bus catalog changed. ' : 'The bus catalog. ') + 'Agent Types you can start with a start message:'];
 		lines.push(...(this.agents.length ? this.agents.map((a) => `- ${a.name}: ${a.description}`) : ['- (none)']));
 		lines.push('Message Types you can send with the send tool (type, then body fields):');
-		for (const kind of Object.values(TYPES)) {
+		for (const kind of Object.values(TYPES).filter((k) => !this.allowed || this.allowed.includes(k.name))) {
 			const fields = fieldsOf(kind).map(([name, required]) => name + (required ? '' : '?')).join(', ');
 			lines.push(`- ${kind.name} (${fields}): ${kind.description}`);
 		}

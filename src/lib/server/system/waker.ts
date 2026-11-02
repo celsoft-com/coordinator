@@ -3,7 +3,7 @@
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { isLive, slotOf } from '../model';
+import { inboxOf, isLive } from '../model';
 import type { Config } from './config';
 
 const EVERY_MS = 3000;
@@ -23,7 +23,7 @@ export class Waker {
 		const retry = this.config.current().wake_retry_seconds * 1000;
 		const woken: string[] = [];
 		for (const s of this.bus.sessions()) {
-			const slot = slotOf(s);
+			const slot = inboxOf(s);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
 			const pending = this.bus.pending(slot);
 			if (!pending.length || Date.now() - (this.woken.get(slot) ?? 0) < retry) continue;

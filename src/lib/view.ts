@@ -118,6 +118,8 @@ export interface PageState {
 	settings: SettingView[];
 	resources: Resources | null;
 	throttle: ThrottleView;
+	/** Sean's console, while the setting keeps it running. */
+	console: SessionView | null;
 }
 
 export const stateOf = (s: SessionView) => s.state || 'unknown';

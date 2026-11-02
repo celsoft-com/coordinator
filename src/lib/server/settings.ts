@@ -38,6 +38,15 @@ export const FIELDS: Record<string, Field> = {
 		default: true,
 		schema: z.boolean()
 	},
+	console: {
+		label: 'Console',
+		description:
+			'Keep your console running: a Claude Session with Remote Control, for the Claude app, that can do through the bus only ' +
+			'what this page can, and nothing else.',
+		type: 'boolean',
+		default: true,
+		schema: z.boolean()
+	},
 	wake_retry_seconds: {
 		label: 'Wake-Up retry (seconds)',
 		description: 'How long to wait before typing a Wake-Up again into a Session that has not read its Messages.',
@@ -73,6 +82,7 @@ function percent(label: string, description: string, value: number): Field {
 export interface Settings {
 	development_root: string;
 	remote_control_for_sean: boolean;
+	console: boolean;
 	wake_retry_seconds: number;
 	throttle: boolean;
 	soft_available_percent: number;

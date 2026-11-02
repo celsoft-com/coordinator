@@ -12,7 +12,6 @@ import { expandHome } from './settings';
 // A Session the bus starts loads no user-level settings, skills, or plugins: only the repo it works in, and what its
 // launch names, so a server run from a worktree tests that worktree's skills and nothing installed for Sean.
 const SETTING_SOURCES = 'project,local';
-const PLUGIN = join(ROOT, 'harness');
 export const PORT_ENTRY = join(ROOT, 'src', 'port', 'main.ts');
 
 export const BRIEF =
@@ -74,21 +73,23 @@ export function prepare(kind: AgentType, req: Request): Launch {
 	writeFileSync(mcp, JSON.stringify({ mcpServers: { bus: portServer(req), ...kind.mcp } }, null, 1));
 	chmodSync(mcp, 0o600);
 	const prompt = join(folder, 'prompt.md');
-	const parts = [kind.prompt, ...kind.files.map((f) => readFileSync(expandHome(f), 'utf8')), identity(kind, req), BRIEF, req.catalog];
+	// The brief is for agents on slots; a Session outside one (the console) has its own text.
+	const parts = [kind.prompt, ...kind.files.map((f) => readFileSync(expandHome(f), 'utf8')), identity(kind, req), req.repo ? BRIEF : '', req.catalog];
 	writeFileSync(prompt, parts.filter(Boolean).join('\n\n'));
 	const title = titleOf(req);
 	// Flags taking a list (MCP configs) or an optional value (Remote Control) come first, and a single-value flag comes
 	// last, so the task is never read as one of their values.
 	const argv = ['claude', '--mcp-config', mcp, '--strict-mcp-config'];
+	if (kind.tools) argv.push('--tools', kind.tools.join(','));
 	if (kind.remote_control || req.remoteControl) argv.push('--remote-control', title);
 	for (const [flag, value] of [
 		['--model', kind.model],
 		['--permission-mode', kind.permission_mode],
 		['--effort', kind.effort],
-		['--setting-sources', SETTING_SOURCES],
-		['--plugin-dir', PLUGIN]
+		['--setting-sources', SETTING_SOURCES]
 	] as const)
 		if (value) argv.push(flag, value);
+	for (const plugin of kind.plugins) argv.push('--plugin-dir', join(ROOT, plugin));
 	argv.push('--settings', settings, '--append-system-prompt-file', prompt, req.resume ? '--resume' : '--session-id', req.id, '--name', title);
 	if (req.task && !req.resume) argv.push(req.task);
 	writeFileSync(join(folder, 'launch.json'), JSON.stringify(argv, null, 1));

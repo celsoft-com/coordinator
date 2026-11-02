@@ -1,5 +1,5 @@
 /** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, slots, issues,
- * messaging, Wake-Ups, tracking Herdr, cleanup, and the throttle. */
+ * messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
 
 import * as agentTypes from '../agentTypes';
 import type { Bus } from '../bus';
@@ -8,6 +8,7 @@ import { Repos } from '../repos';
 import { Catalogs } from './catalog';
 import { Cleanup } from './cleanup';
 import { Config } from './config';
+import { Console } from './console';
 import { Issues } from './issues';
 import { Slots } from './slots';
 import { Launcher } from './launcher';
@@ -22,6 +23,8 @@ export interface SystemOptions {
 	launches?: boolean;
 	/** Each agent's memory, for the throttle: from ps, unless a test stands in. */
 	agentMemory?: (ids: string[]) => Promise<Map<string, number>>;
+	/** The console's name: its title in the Claude app. */
+	console?: string;
 }
 
 export class System {
@@ -37,6 +40,7 @@ export class System {
 	readonly tracker: Tracker;
 	readonly cleanup: Cleanup;
 	readonly throttle: Throttle;
+	readonly console: Console;
 
 	constructor(
 		readonly bus: Bus,
@@ -57,6 +61,7 @@ export class System {
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);
+		this.console = new Console(bus, this.herdr, this.launcher, this.config, state, options.console);
 		// A restart that brought new or changed Message or Agent Types tells every running agent.
 		if (this.catalogs.check()) this.messaging.announceCatalog();
 	}

@@ -93,3 +93,25 @@ test("Herdr's hooks are read as installed and given to every agent", () => {
 	]);
 	expect(claudeHooks(join(tmp, 'missing.json'))).toEqual({});
 });
+
+test("the console's launch has only the Skill tool, the console plugin, Remote Control, and no agent brief", () => {
+	const kind = agentTypes.load().console;
+	expect([kind.tools, kind.plugins, kind.remote_control, kind.permission_mode]).toEqual([['Skill'], ['console'], true, 'dontAsk']);
+	const launch = prepare(kind, { id: '1', track: 'console', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: 'Cat.' });
+	const argv = launch.argv;
+	expect(argv[argv.indexOf('--tools') + 1]).toBe('Skill');
+	expect(argv.indexOf('--tools')).toBeLessThan(argv.indexOf('--model'));
+	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'console'));
+	expect(argv.filter((a) => a === '--plugin-dir')).toHaveLength(1);
+	expect(argv[argv.indexOf('--remote-control') + 1]).toBe('console');
+	expect(argv.slice(-2)).toEqual(['--name', 'console']);
+	expect(json(join(launch.folder, 'settings.json')).permissions.allow).toEqual(['mcp__bus__send', 'Skill']);
+	const prompt = readFileSync(join(launch.folder, 'prompt.md'), 'utf8');
+	expect(prompt).not.toContain('report what you are doing with a status message');
+	expect(existsSync(join(ROOT, 'console', 'skills', 'bus', 'SKILL.md'))).toBe(true);
+});
+
+test('an Agent Type names only Message Types that exist', () => {
+	expect(() => agentTypes.parse('x', '+++\ndescription = "d"\nmessages = ["read", "fly"]\n+++\n')).toThrow(/no Message Type fly/);
+	expect(agentTypes.parse('x', '+++\ndescription = "d"\nmessages = ["read"]\n+++\n').messages).toEqual(['read']);
+});

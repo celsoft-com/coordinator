@@ -306,8 +306,9 @@ test('settings are changed in a popup', async ({ signed, server, tmp }) => {
 	await signed.locator('#settings button:not([type])').click();
 	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', false);
 	expect(server.bus.storedSettings()).toMatchObject({
-		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false, throttle: true, soft_available_percent: 20
+		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false, throttle: true, soft_available_percent: 20, console: true
 	});
+	await expect(signed.locator('#set-console')).toBeChecked();
 	await signed.locator('#open-settings').click();
 	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('30');
 });
@@ -472,6 +473,17 @@ test("Start track names a distinctive track when the issue's slug is already one
 	await signed.locator('#issue-track button:not([type])').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('old-routes-cleanup');
 	expect(server.bus.issue('acme/api#old')!.holder).toBe('acme/api@old-routes-cleanup');
+});
+
+test('the sidebar shows the console and its state while the setting keeps it, and never as a slot', async ({ signed, server }) => {
+	await expect(signed.locator('[data-test=console]')).toHaveCount(0);
+	server.bus.addSession({ id: 'c1', type: 'console', track: 'console', state: 'idle', cwd: '/c' });
+	await expect(signed.locator('[data-test=console]')).toContainText('Console');
+	await expect(signed.locator('[data-test=console] .sd-nav-badge')).toHaveText('idle');
+	await expect(signed.locator('[data-test=console] [data-test=dot]')).toHaveAttribute('data-state', 'idle');
+	await expect(signed.locator('#sessions [data-session=c1]')).toHaveCount(0);
+	server.system.config.change({ console: false });
+	await expect(signed.locator('[data-test=console]')).toHaveCount(0);
 });
 
 test("the sidebar shows this Mac's resources, each a row and a bar, memory's pressure in its words and color", async ({ signed, server, reading }) => {

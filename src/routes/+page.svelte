@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Detail from '#lib/components/Detail.svelte';
+	import Dot from '#lib/components/Dot.svelte';
 	import Dialogs from '#lib/components/Dialogs.svelte';
 	import Home from '#lib/components/Home.svelte';
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
@@ -8,7 +9,7 @@
 	import ThrottleBanner from '#lib/components/ThrottleBanner.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
-	import { issueHash } from '#lib/view.ts';
+	import { issueHash, stateOf } from '#lib/view.ts';
 	import { Bot, ChevronRight, House, ListTodo, Menu, MessageSquare, Settings } from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
@@ -58,6 +59,11 @@
 		</div>
 		<div class="sd-side-foot">
 			{#if st?.resources}<ResourceMeters r={st.resources} throttle={st.throttle} />{/if}
+			{#if st?.console}
+				<div class="sd-nav-item console" data-test="console" title="Your console, in the Claude app as {st.console.track}">
+					<Dot session={st.console} />Console<span class="sd-nav-badge">{stateOf(st.console)}</span>
+				</div>
+			{/if}
 			<button class="sd-nav-item" id="open-settings" aria-label="Settings" title="Settings" onclick={() => page.open('settings')}><Settings {...icon} />Settings</button>
 		</div>
 	</nav>

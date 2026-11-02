@@ -7,6 +7,8 @@ import { now } from './paths';
 
 export const SEAN = 'sean';
 export const BUS = 'bus';
+/** Sean's console: the one Agent Type the server runs itself, always, outside any slot. Its Port speaks as sean. */
+export const CONSOLE = 'console';
 export const KEY_LIMIT = 100;
 
 const branchNames = new Map<string, boolean>();
@@ -97,6 +99,24 @@ export function session(fields: SessionInput): Session {
 /** Its slot, org/repo@track, which Messages and issues use; none for a Session outside a repo. */
 export function slotOf(s: Session): string | null {
 	return s.repo ? slotName(s.repo, s.track) : null;
+}
+
+/** Whose Messages a Session reads: its slot's, or sean's for the console. */
+export function inboxOf(s: Session): string | null {
+	return s.type === CONSOLE && !s.repo ? SEAN : slotOf(s);
+}
+
+/** Every slot the bus still knows until it is forgotten, each once: its live agent, else its latest. */
+export function latestPerSlot(sessions: Session[]): Session[] {
+	const slots = new Map<string, Session>();
+	for (const s of sessions) {
+		const slot = slotOf(s);
+		if (!slot) continue;
+		const other = slots.get(slot);
+		const later = (a: Session, b: Session) => Number(isLive(a)) - Number(isLive(b)) || cmp(a.started, b.started);
+		if (!other || later(s, other) > 0) slots.set(slot, s);
+	}
+	return [...slots.values()];
 }
 
 export function isLive(s: Session): boolean {

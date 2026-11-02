@@ -42,6 +42,7 @@ export interface HerdrService {
 	panes(): Promise<Pane[]>;
 	launchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours?: Set<string>): Promise<string>;
 	relaunchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours?: Set<string>): Promise<string>;
+	launchInFolder(folder: string, label: string, argv: string[]): Promise<string>;
 	waitFor(pane: string, claudeSession: string, seconds?: number): Promise<boolean>;
 	running(claudeSession: string): Promise<Pane | null>;
 	wake(pane: string, text: string): Promise<boolean>;
@@ -111,6 +112,23 @@ export class Herdr implements HerdrService {
 			if (where.newTab) await this.closeIfBare(where.newTab);
 		}
 		await this.run(pane, where.path, argv);
+		return pane;
+	}
+
+	/** Run the command in a plain folder, not a repo's worktree: in a pane there running nothing but its shell, else in a new
+	 * tab of the workspace open on it, made when there is none. Returns its pane. */
+	async launchInFolder(folder: string, label: string, argv: string[]): Promise<string> {
+		const root = real(folder);
+		const there = (await this.panes()).filter((p) => p.workspace && p.cwd && real(p.cwd) === root);
+		let pane: string | null = null;
+		for (const p of there) if (!p.claudeSession && (await this.api.isBareShell(p.id))) pane ??= p.id;
+		if (!pane) {
+			const made = there[0]?.workspace ? null : await this.api.createWorkspace(folder, label);
+			// A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
+			pane = await this.api.createTab(made ?? there[0].workspace!, folder, label);
+			if (made) for (const p of await this.panes()) if (p.workspace === made && p.id !== pane && p.tab) await this.closeIfBare(p.tab);
+		}
+		await this.run(pane, folder, argv);
 		return pane;
 	}
 

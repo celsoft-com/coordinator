@@ -2,7 +2,10 @@
 
 import type { Bus } from '../bus';
 import * as messages from '../messages';
-import { addressOfIssue, BUS, isLive, now, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove, type IssueState } from '../model';
+import {
+	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, now, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove,
+	type IssueState, type Message, type Session
+} from '../model';
 import type { Catalogs } from './catalog';
 import type { Issues } from './issues';
 import type { Slots } from './slots';
@@ -14,13 +17,15 @@ export const CATALOG = 'catalog';
 
 type Body = Record<string, any>;
 type Answer = Record<string, unknown>;
+/** The Message Types the sender may use; all of them when null. */
+type Allowed = readonly string[] | null;
 
 function issueAnswer(issue: Issue): Answer {
 	return { ...issue, issue: addressOfIssue(issue) };
 }
 
 export class Messaging {
-	private handlers: Record<string, (sender: string, body: Body) => Promise<Answer> | Answer>;
+	private handlers: Record<string, (sender: string, body: Body, allowed: Allowed) => Promise<Answer> | Answer>;
 
 	constructor(
 		readonly bus: Bus,
@@ -39,7 +44,9 @@ export class Messaging {
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
 			paused: (s) => this.throttle.pausedBy(s),
-			read: (s) => this.read(s),
+			read: (s, _b, allowed) => this.read(s, allowed),
+			slots: (_s, b) => this.slotList(b),
+			history: (_s, b) => this.history(b),
 			issue_open: async (s, b) => issueAnswer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type)),
 			issue_assign: (s, b) => issueAnswer(this.issues.assign(s, b.issue, b.to)),
 			issue_take: (s, b) => issueAnswer(this.issues.take(s, b.issue)),
@@ -55,16 +62,25 @@ export class Messaging {
 	}
 
 	/** Act on one typed Message from a slot (or sean) and return the bus's answer. */
-	async send(sender: string, typeName: unknown, body: unknown): Promise<Answer> {
+	async send(sender: string, typeName: unknown, body: unknown, allowed: Allowed = null): Promise<Answer> {
+		if (allowed && !allowed.includes(String(typeName)))
+			throw new Refused(`'${String(typeName)}' is not yours to send; you may send ${allowed.join(', ')}`);
 		const parsed = messages.parse(typeName, body ?? {});
-		return this.handlers[parsed.type](sender, parsed.body);
+		return this.handlers[parsed.type](sender, parsed.body, allowed);
 	}
 
-	/** Tell every slot with an agent running that the catalog changed; each hears of it with its next read. */
+	/** A Message from a Session's Port: from its slot, or as sean for the console, within its Agent Type's Message Types. */
+	sendFrom(session: Session, typeName: unknown, body: unknown): Promise<Answer> {
+		const sender = inboxOf(session);
+		if (!sender) throw new Refused('this Session has no slot, so it cannot use the bus');
+		return this.send(sender, typeName, body, this.launcher.types[session.type ?? '']?.messages ?? null);
+	}
+
+	/** Tell every Session with an agent running that the catalog changed; each hears of it with its next read. */
 	announceCatalog(): void {
 		for (const s of this.bus.sessions()) {
-			const slot = slotOf(s);
-			if (isLive(s) && slot) this.bus.record(BUS, slot, CATALOG, {});
+			const inbox = inboxOf(s);
+			if (isLive(s) && inbox) this.bus.record(BUS, inbox, CATALOG, {});
 		}
 	}
 
@@ -146,14 +162,34 @@ export class Messaging {
 		return { status: body.text };
 	}
 
-	private async read(sender: string): Promise<Answer> {
+	private slotList(body: Body): Answer {
+		const slots = latestPerSlot(this.bus.sessions())
+			.filter((s) => (!body.track || s.track === body.track) && (!body.repo || s.repo === body.repo) && (!body.live || isLive(s)))
+			.sort((a, b) => (slotOf(a)! < slotOf(b)! ? -1 : 1));
+		return {
+			slots: slots.map((s) => ({
+				slot: slotOf(s), type: s.type, live: isLive(s), state: s.state, task: s.task, status: s.status, status_at: s.status_at,
+				parent: s.parent, started: s.started, ended: s.ended
+			}))
+		};
+	}
+
+	private history(body: Body): Answer {
+		const about = (m: Message) => m.body.about === body.about || m.body.issue === body.about;
+		const found = this.bus
+			.messages()
+			.filter((m) => (!body.with || m.from === body.with || m.to === body.with) && (!body.about || about(m)) && (!body.unread || !m.delivered));
+		return { messages: found.slice(-body.limit).map((m) => ({ id: m.id, at: m.at, from: m.from, to: m.to, type: m.type, body: m.body, delivered: m.delivered })) };
+	}
+
+	private async read(sender: string, allowed: Allowed): Promise<Answer> {
 		const pending = this.bus.pending(sender);
 		this.bus.deliver(sender, pending.map((m) => m.id), now());
 		this.waker.read(sender);
 		const out: Answer = {
 			messages: pending.filter((m) => m.type !== CATALOG).map((m) => ({ id: m.id, from: m.from, type: m.type, body: m.body, at: m.at }))
 		};
-		if (pending.some((m) => m.type === CATALOG)) out.catalog = (await this.catalogs.current()).render();
+		if (pending.some((m) => m.type === CATALOG)) out.catalog = (await this.catalogs.current(allowed)).render();
 		return out;
 	}
 }

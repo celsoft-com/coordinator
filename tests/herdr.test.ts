@@ -306,3 +306,28 @@ test.each([
 	expect(await herdrFor(f).closeIfBare('t')).toBe(false);
 	expect(f.requests.some(([m]) => m === 'tab.close')).toBe(false);
 });
+
+test("the console's folder gets a workspace of its own, and a tab there, the workspace's first one closed", async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [] },
+			'workspace.create': { workspace: { workspace_id: 'w5' } },
+			'tab.create': { root_pane: { pane_id: 'w5:p2' } }
+		}
+	});
+	expect(await herdrFor(f).launchInFolder('/c', 'console', ['claude'])).toBe('w5:p2');
+	expect(f.requests).toContainEqual(['workspace.create', { cwd: '/c', label: 'console', focus: false }]);
+	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w5', cwd: '/c', label: 'console', focus: false }]);
+	expect(f.requests.at(-1)).toEqual(['pane.send_input', { pane_id: 'w5:p2', keys: ['Enter'], text: 'cd /c && claude' }]);
+});
+
+test('a bare shell already in the folder runs the console, with no new workspace', async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [{ pane_id: 'w5:p1', workspace_id: 'w5', tab_id: 'w5:t1', cwd: '/c', agent: null }] },
+			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 10 } }
+		}
+	});
+	expect(await herdrFor(f).launchInFolder('/c', 'console', ['claude'])).toBe('w5:p1');
+	expect(f.requests.map(([m]) => m)).toEqual(['pane.list', 'pane.process_info', 'pane.send_input']);
+});

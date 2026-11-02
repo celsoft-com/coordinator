@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
+import { TYPES } from './messages';
+import { CONSOLE } from './model';
 import { AGENTS } from './paths';
 
 const FENCE = '+++';
@@ -21,12 +23,23 @@ export const AgentTypeSchema = z.strictObject({
 	mcp: z.record(z.string(), z.record(z.string(), z.any())).default({}),
 	files: z.array(z.string()).default([]),
 	remote_control: z.boolean().default(false),
+	/** The built-in tools it has, as claude's --tools names them; all of them when unset, none when empty. */
+	tools: z.array(z.string()).nullable().default(null),
+	/** Plugin folders it loads, relative to the server's checkout. */
+	plugins: z.array(z.string()).default(['harness']),
+	/** The Message Types its Port may send; all of them when unset. */
+	messages: z.array(z.string().refine((m) => m in TYPES, { error: (i) => `no Message Type ${String(i.input)}` })).nullable().default(null),
 	sandbox: z.boolean().default(false)
 });
 export type AgentType = z.infer<typeof AgentTypeSchema>;
 
 export function catalogOf(t: AgentType): { name: string; description: string } {
 	return { name: t.name, description: t.description };
+}
+
+/** Whether a start or adopt may name it: every type but the console, which the server alone runs. */
+export function startable(t: AgentType): boolean {
+	return t.name !== CONSOLE;
 }
 
 export function parse(name: string, text: string): AgentType {

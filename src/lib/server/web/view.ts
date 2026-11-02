@@ -1,8 +1,9 @@
 /** What the Web Page shows, computed from the bus alone: every slot the bus still knows, grouped by their tracks, every
  * Message, and the settings. */
 
+import { startable } from '../agentTypes';
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, isLive, issueOrder, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
+import { addressOfIssue, BUS, cmp, isLive, issueOrder, latestPerSlot, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
 import * as settings from '../settings';
 import type { System } from '../system';
 
@@ -73,15 +74,13 @@ function issueView(i: Issue): Record<string, unknown> {
 
 /** Every slot the bus still knows until it is forgotten: its live agent, else its latest. */
 export function shown(sessions: Record<string, Session>): Session[] {
-	const slots = new Map<string, Session>();
-	for (const s of Object.values(sessions)) {
-		const slot = slotOf(s);
-		if (!slot) continue;
-		const other = slots.get(slot);
-		const later = (a: Session, b: Session) => Number(isLive(a)) - Number(isLive(b)) || cmp(a.started, b.started);
-		if (!other || later(s, other) > 0) slots.set(slot, s);
-	}
-	return [...slots.values()];
+	return latestPerSlot(Object.values(sessions));
+}
+
+/** Sean's console as the sidebar shows it: its latest Session, live or not, while the setting keeps it. */
+function consoleView(system: System, all: Session[]): Record<string, unknown> | null {
+	const latest = system.console.latest();
+	return latest && system.config.current().console ? sessionView(latest, all) : null;
 }
 
 export async function model(system: System): Promise<Record<string, unknown>> {
@@ -99,8 +98,9 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		inbox: msgs.filter((m) => m.to === SEAN),
 		bus: BUS,
 		issues: Object.values(state.issues).sort(issueOrder).map(issueView),
-		types: Object.values(system.types).map((t) => ({ name: t.name, description: t.description })),
+		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),
 		repos: await system.catalogs.repoList(),
-		settings: settings.describe(system.config.current())
+		settings: settings.describe(system.config.current()),
+		console: consoleView(system, all)
 	};
 }

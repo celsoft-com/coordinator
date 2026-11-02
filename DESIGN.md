@@ -58,11 +58,25 @@ Resources run short when agents run together; the throttle, a server job fed by 
 - `mcp`: extra MCP servers beside its Port.
 - `files`: files whose text is appended after the body.
 - `remote_control`: on or off.
+- `tools`: the built-in tools it has (claude's `--tools`); all when unset.
+- `plugins`: plugin folders it loads, relative to the checkout; `["harness"]` when unset.
+- `messages`: the Message Types its Port may send; all when unset. A Session reads a catalog of only these.
 - `sandbox`: run against a Sandbox bus (set aside for v1; see Not yet built).
 
 Isolation: a launched Session loads no user-level settings, skills, or plugins (`--setting-sources project,local`, checked on 2026-11-01: only built-in skills, org-managed plugins, the repo's own, and what the launch names remain). Its skills are the server checkout's `harness/` as a plugin (`--plugin-dir`), so a server run from a worktree tests that worktree's skills. Herdr's Claude hook, which reports the Session id from its pane, comes from user settings, so the Herdr layer reads the hooks Herdr installed and the launch copies them into the agent's settings.
 
 Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mcp-config --model ... --permission-mode ... --setting-sources project,local --plugin-dir <checkout>/harness --settings <file> --append-system-prompt-file <file> --session-id <uuid> --name <agent> "<task>"`. Flags taking a list come first and a single-value flag last, so the task is never read as a flag's value. An agent started in a folder Claude does not trust yet waits at Claude's trust screen until Sean answers it in Herdr; the page says so once it has been starting for 20 seconds. Stopping types `/exit` and closes the tab; the Claude session stays on disk to resume.
+
+## The console
+
+Sean's own interface to the system from the Claude app, settled with Sean on 2026-11-02 ([agents/console.md](agents/console.md)).
+
+- **Always running:** while the Console setting is on (the live server's default; a Sandbox starts with it off so Sean can try it there first), the server's console loop ([console.ts](src/lib/server/system/console.ts)) keeps one console Session up, with Remote Control, every 15 seconds taking the first step that works: reconnect to it in Herdr, resume its conversation, or start a fresh one; after a failed try it waits five minutes. Turning the setting off ends it. It runs in `<state>/console`, an empty folder outside any repo, in a Herdr workspace of its own, and is named `console` in the Claude app (`console-sandbox` from a Sandbox).
+- **No more than the page:** its built-in tools are only Skill (`--tools Skill`), its only MCP server is the Port, its permission mode is `dontAsk` with only the bus and Skill allowed, and its mod refuses any other tool. Its Port speaks as sean, limited to the Message Types the page uses (`message`, `start`, `stop`, `issue_open`, `issue_assign`, `issue_comment`, `issue_close`, `issue_move`) and the read-only ones (`read`, `slots`, `issues`, `history`). No `start` or `adopt` may name the console's Agent Type, from an agent or from sean.
+- **Its role:** the interface, never the worker: it reports, relays, and acts on the bus at Sean's word, and sends real work to agents.
+- **Sean's inbox:** it reads sean's Messages (`read` marks them delivered, as Sean reading them) and the waker wakes it when sean has unread ones.
+- **Claude Mod:** its plugin, [console/](console), holds the `bus` skill and a mod: a Bus pane (running slots with their state and status, open issues, sean's unread Messages, refreshed every 15 seconds and after each turn, read through the console's own `send`), `/bus-view` to open it, and a status line. Only the console's Agent Type names the plugin, so no other Session loads it.
+- **On the page:** the sidebar's foot shows the console's state; its setting is in the settings dialog.
 
 ## Messages, the Port, and Wake-Ups
 
@@ -70,7 +84,7 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 - **Wake-Ups, not channels.** Sean's choice on 2026-11-01: no Claude Code channels, ever. When a wired Session has unread Messages and Herdr shows it idle or done, the server types one line, `BUS: N new from <senders>. Read them with the bus send tool, type read.`, through Herdr's `agent.prompt`, which refuses while the agent is blocked on a Dialog. It tries again after a minute while they stay unread. The Session reads them with `read`, which marks them delivered. Agents also read between steps of long work.
 - **The catalog:** the list of Agent Types and Message Types, each with its description and body, the running slots, and the repos. A new agent gets it in its start prompt. At start the server fingerprints the Agent and Message Types; when that changed, every running slot gets a `catalog` Message from the bus, and the `read` that delivers it returns the new catalog.
 - **Addressing:** a Message goes to a slot or sean, and may name the issue it is `about`. The sender is the slot of the Port's token, never a field.
-- **Message Types:** `message` (to, text, about?), `start` (type, track, task, repo?), `adopt` (type, track, repo, task), `stop` (to), `resume` (to), `status` (text), `paused` (note?), `read`; and for issues `issue_open` (slug, title, description?, repo?, holder?), `issue_take` (issue?), `issue_move` (to), `issue_assign` (to), `issue_ask` (reason), `issue_hand_over`, `issue_keep` (reason), `issue_release`, `issue_comment` (text), `issue_close` (note), `issues` (repo?, state?, holder?).
+- **Message Types:** `message` (to, text, about?), `start` (type, track, task, repo?), `adopt` (type, track, repo, task), `stop` (to), `resume` (to), `status` (text), `paused` (note?), `read`, `slots` (track?, repo?, live?), `history` (with?, about?, unread?, limit?); and for issues `issue_open` (slug, title, description?, repo?, holder?), `issue_take` (issue?), `issue_move` (to), `issue_assign` (to), `issue_ask` (reason), `issue_hand_over`, `issue_keep` (reason), `issue_release`, `issue_comment` (text), `issue_close` (note), `issues` (repo?, state?, holder?).
 
 ## Issues
 

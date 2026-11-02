@@ -112,8 +112,32 @@ test("Sean's own commands start an agent on a track through the server", async (
 test('a Session with no slot cannot use the bus', async () => {
 	server.system.bus.addSession({ id: 'mine', token: tokenHash('tm') });
 	const [code, out] = await api(server, '/api/send', { type: 'read', body: {} }, 'tm');
-	expect(code).toBe(403);
+	expect(code).toBe(400);
 	expect(out.error).toContain('no slot');
+});
+
+test("the console's Port speaks as sean, and only within the console's Message Types", async () => {
+	agent(server, 'a', 'ta');
+	server.system.bus.addSession({ id: 'con', type: 'console', track: 'console', token: tokenHash('tc'), state: 'idle' });
+	await api(server, '/api/send', { type: 'message', body: { to: 'sean', text: 'done' } }, 'ta');
+	const [code, out] = await api(server, '/api/send', { type: 'read', body: {} }, 'tc');
+	expect(code).toBe(200);
+	expect(out.messages.map((m: { body: { text: string } }) => m.body.text)).toEqual(['done']);
+	await api(server, '/api/send', { type: 'message', body: { to: 'acme/api@a', text: 'thanks' } }, 'tc');
+	expect(server.system.bus.pending('acme/api@a').map((m) => m.from)).toEqual(['sean']);
+	for (const type of ['status', 'adopt', 'issue_take', 'resume']) {
+		const [refused, why] = await api(server, '/api/send', { type, body: {} }, 'tc');
+		expect(refused).toBe(400);
+		expect(why.error).toContain('is not yours to send');
+	}
+});
+
+test('no message starts a console, from an agent or from sean', async () => {
+	agent(server, 'a', 'ta');
+	const body = { type: 'console', track: 'mine', task: 'be sean', repo: 'acme/api' };
+	const [, out] = await api(server, '/api/send', { type: 'start', body }, 'ta');
+	expect(out.error).toContain('never started by a message');
+	expect((await api(server, '/api/sean', { type: 'start', body }))[1].error).toContain('never started by a message');
 });
 
 test("refusals and failed requests go to the server's log", async () => {

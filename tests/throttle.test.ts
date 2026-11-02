@@ -278,3 +278,19 @@ test('one bad sample never brings a paused agent back or starts held work, even 
 	await t.step(SOFT, 1_000_000 + PACE_MS);
 	expect(release).not.toHaveBeenCalled();
 });
+
+test("the console is never closed or paused, at any level, and never counts as an agent left to close", async () => {
+	const { system, herdr, t } = withAgents([{ id: 'other', track: 'other', pane: 'w:1', state: 'idle', idle_since: '2026-01-02T00:00:00+00:00' }]);
+	system.bus.addSession({ id: 'con', type: 'console', track: 'console', pane: 'w:9', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' });
+	herdr.panesNow.push(pane('w:9', { claudeSession: 'con', state: 'idle' }));
+	const T = 1_000_000;
+	await at(t, SOFT, T);
+	expect(system.bus.session('other').ended).not.toBeNull();
+	for (const [i, r] of [SOFT, HARD, HARD, HARD].entries()) await t.step(r, T + (i + 1) * PACE_MS);
+	system.bus.updateSession('con', { state: 'working' });
+	await t.step(HARD, T + 6 * PACE_MS);
+	expect(system.bus.session('con')).toMatchObject({ ended: null });
+	expect(system.bus.throttle().pausing).toBeNull();
+	expect(herdr.ended).not.toContain('w:9');
+	expect(system.bus.pending('sean').map((m) => m.body.text).join()).toContain('other apps are using it');
+});

@@ -166,6 +166,10 @@ export class Bus {
 		return copy(msg);
 	}
 
+	messages(): Message[] {
+		return this.state.messages.map(copy);
+	}
+
 	/** Messages to a slot (or sean) not yet read: they wait there, whichever Session drives the slot. */
 	pending(to: string): Message[] {
 		return this.state.messages.filter((m) => m.to === to && !m.delivered).map(copy);

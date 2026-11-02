@@ -41,6 +41,7 @@ export class FakeHerdr implements HerdrService {
 	blocked: Set<string>;
 	launched: Launched[] = [];
 	relaunched: [string, string, string[]][] = [];
+	inFolder: [string, string, string[]][] = [];
 	woken: [string, string][] = [];
 	ended: string[] = [];
 	closed: string[] = [];
@@ -64,6 +65,11 @@ export class FakeHerdr implements HerdrService {
 	async relaunchInWorktree(_checkout: string, _repo: string, branch: string, path: string, argv: string[]): Promise<string> {
 		this.relaunched.push([branch, path, argv]);
 		return `w1:p${this.relaunched.length + 50}`;
+	}
+
+	async launchInFolder(folder: string, label: string, argv: string[]): Promise<string> {
+		this.inFolder.push([folder, label, argv]);
+		return `w9:p${this.inFolder.length + 90}`;
 	}
 
 	async wake(pane: string, text: string): Promise<boolean> {

@@ -100,3 +100,36 @@ test('a bad body never reaches a handler', async () => {
 	expect(s.bus.snapshot().messages).toEqual([]);
 	expect(s.bus.sessions().map((x) => x.id)).toEqual(['sa', 'sb']);
 });
+
+test('slots lists each slot once, by track, repo, or live', async () => {
+	const system = two();
+	add(system, 'old', { repo: 'acme/api', track: 'a', started: '2020-01-01T00:00:00+00:00', ended: '2020-01-02T00:00:00+00:00' });
+	add(system, 'gone', { repo: 'acme/api', track: 'c', ended: '2020-01-02T00:00:00+00:00', state: 'stopped' });
+	const all = await send(system, SEAN, 'slots', {});
+	expect(all.slots.map((s: Answer) => s.slot)).toEqual([A, B, 'acme/api@c']);
+	expect((await send(system, SEAN, 'slots', { live: true })).slots.map((s: Answer) => s.slot)).toEqual([A, B]);
+	expect((await send(system, SEAN, 'slots', { track: 'c' })).slots[0]).toMatchObject({ live: false, state: 'stopped' });
+	expect((await send(system, SEAN, 'slots', { repo: 'acme/other' })).slots).toEqual([]);
+});
+
+test('history shows Messages with a slot, about an issue, or unread, and marks nothing read', async () => {
+	const system = two();
+	await send(system, SEAN, 'issue_open', { slug: 'x', title: 'X', repo: 'acme/api' });
+	await send(system, A, 'message', { to: B, text: 'one' });
+	await send(system, B, 'message', { to: SEAN, text: 'two', about: 'acme/api#x' });
+	const texts = (out: Answer) => out.messages.filter((m: Answer) => m.type === 'message').map((m: Answer) => m.body.text);
+	expect(texts(await send(system, SEAN, 'history', { with: B }))).toEqual(['one', 'two']);
+	expect(texts(await send(system, SEAN, 'history', { about: 'acme/api#x' }))).toEqual(['two']);
+	expect(texts(await send(system, SEAN, 'history', { with: SEAN, unread: true }))).toEqual(['two']);
+	expect(texts(await send(system, SEAN, 'history', { limit: 1 }))).toEqual(['two']);
+	expect(system.bus.pending(SEAN)).toHaveLength(1);
+});
+
+test("the console's catalog shows only its Message Types and never the console itself", async () => {
+	const system = two();
+	const text = (await system.catalogs.current(system.types.console.messages)).render(false);
+	expect(text).toContain('- slots (');
+	expect(text).not.toContain('- status (');
+	expect(text).not.toContain('- console:');
+	expect((await system.catalogs.current()).render(false)).toContain('- status (');
+});

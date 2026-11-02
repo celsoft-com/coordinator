@@ -1,7 +1,7 @@
 /** What every wired Session is told it can use: Agent Types, Message Types, the Sessions on the bus, and the repos. */
 
 import { createHash } from 'node:crypto';
-import { catalogOf, type AgentType } from '../agentTypes';
+import { catalogOf, startable, type AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { Catalog, catalogEntry, TYPES } from '../messages';
 import { isLive, slotOf } from '../model';
@@ -23,9 +23,10 @@ export class Catalogs {
 		readonly config: Config
 	) {}
 
-	async current(): Promise<Catalog> {
+	/** The catalog as a Session reads it: only the Message Types it may send, all of them when null. */
+	async current(allowed: readonly string[] | null = null): Promise<Catalog> {
 		const slots = this.bus.sessions().filter(isLive).map(slotOf).filter((a): a is string => !!a).sort();
-		return new Catalog(Object.values(this.types).map(catalogOf), slots, await this.repoList());
+		return new Catalog(Object.values(this.types).filter(startable).map(catalogOf), slots, await this.repoList(), allowed);
 	}
 
 	/** What a change to the catalog's tools means: every Agent Type as defined, and every Message Type with its schema. */

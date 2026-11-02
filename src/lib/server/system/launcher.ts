@@ -1,7 +1,7 @@
 /** Starting agents in their slots on a track, adopting existing worktrees as slots, and stopping agents. */
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AgentType } from '../agentTypes';
+import { startable, type AgentType } from '../agentTypes';
 import { tokenHash, type Bus } from '../bus';
 import { HerdrError, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
@@ -27,7 +27,7 @@ export class Launcher {
 
 	/** Start an agent on a track, in its repo's slot: unique among live agents, since the track names the slot's branch. */
 	async start(typeName: string, track: string, task: string, parent: string, repo?: string | null): Promise<Session> {
-		const kind = this.typeNamed(typeName);
+		const kind = this.startableType(typeName);
 		track = checkedTrack(track);
 		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
 		repo = await this.repoOk(repo || starter?.repo || null);
@@ -49,7 +49,7 @@ export class Launcher {
 
 	/** Record a worktree already at its slot's place, on its track's branch, as a slot with no agent running. */
 	async adopt(typeName: string, track: string, task: string, parent: string, repo: string): Promise<Session> {
-		const kind = this.typeNamed(typeName);
+		const kind = this.startableType(typeName);
 		track = checkedTrack(track);
 		repo = await this.repoOk(repo);
 		const slot = slotName(repo, track);
@@ -81,10 +81,10 @@ export class Launcher {
 		const token = randomBytes(32).toString('base64url');
 		// Sean answers the agents he starts himself from his phone, so they run with Remote Control when his setting says so.
 		const remote = session.parent === SEAN && this.config.current().remote_control_for_sean;
-		const task = note ? `${note}\n\nYour task was: ${session.task}` : session.task;
+		const task = note && session.task ? `${note}\n\nYour task was: ${session.task}` : (note ?? session.task);
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
-			catalog: (await this.catalogs.current()).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd
+			catalog: (await this.catalogs.current(kind.messages)).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd
 		});
 		return [launch, tokenHash(token)];
 	}
@@ -107,7 +107,13 @@ export class Launcher {
 		return Repos.worktree(this.config.developmentPath(), track, repo);
 	}
 
-	private typeNamed(name: string | null): AgentType {
+	private startableType(name: string): AgentType {
+		const kind = this.typeNamed(name);
+		if (!startable(kind)) throw new Refused(`the server runs the ${kind.name} itself; it is never started by a message`);
+		return kind;
+	}
+
+	typeNamed(name: string | null): AgentType {
 		const kind = this.types[name ?? ''];
 		if (!kind) throw new Refused(`unknown Agent Type '${name}'; known: ${Object.keys(this.types).join(', ')}`);
 		return kind;

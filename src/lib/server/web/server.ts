@@ -1,5 +1,5 @@
 /** The one process: the bus, its API for Ports on 127.0.0.1, the Web Page, and the loops that track Herdr, wake Sessions,
- * and sample the machine's resources. */
+ * keep the console up, and sample the machine's resources. */
 
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { Bus } from '../bus';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
 import * as log from '../log';
-import { isRefusal, SEAN, slotOf } from '../model';
+import { isRefusal, SEAN } from '../model';
 import { mainRoot, paths, ROOT } from '../paths';
 import { claudeDrafter, claudeTrackNamer, type Drafter, type TrackNamer } from '../drafting';
 import { ResourceJob } from '../resources';
@@ -47,6 +47,10 @@ export interface ServerConfig {
 	drafter?: Drafter;
 	/** Who names a new track when an issue's slug is already one: Haiku through claude, unless a test stands in. */
 	namer?: TrackNamer;
+	/** Whether the console runs on a new bus, until Sean changes the setting: a Sandbox's starts off. */
+	console?: boolean;
+	/** The console's name, its title in the Claude app. */
+	consoleName?: string;
 	/** How the resources job samples the machine: from macOS, unless a test stands in. */
 	sample?: () => Promise<Resources>;
 }
@@ -134,9 +138,12 @@ export class Server {
 		this.resources = new ResourceJob(config.sample);
 		const herdr = config.herdr ?? new Herdr(new HerdrApi(new Transport(config.herdrSocket)));
 		// The bus URL needs the bus port, known once it listens; launches read it only after start.
-		this.system = new System(this.bus, config.state, '', { herdr, typesFolder: config.typesFolder, launches: config.launches ?? true });
+		this.system = new System(this.bus, config.state, '', {
+			herdr, typesFolder: config.typesFolder, launches: config.launches ?? true, console: config.consoleName
+		});
 		if (config.developmentRoot && !('development_root' in this.bus.storedSettings()))
 			this.system.config.change({ development_root: config.developmentRoot });
+		if (config.console !== undefined && !('console' in this.bus.storedSettings())) this.system.config.change({ console: config.console });
 	}
 
 	get cookie(): string {
@@ -163,7 +170,11 @@ export class Server {
 		});
 		this.loops.push(this.resources.run(() => this.stopping, (r) => void this.system.throttle.step(r)));
 		if (this.config.track ?? true)
-			this.loops.push(this.system.tracker.run(() => this.stopping), this.system.waker.run(() => this.stopping));
+			this.loops.push(
+				this.system.tracker.run(() => this.stopping),
+				this.system.waker.run(() => this.stopping),
+				this.system.console.run(() => this.stopping)
+			);
 	}
 
 	private async pageHandler(): Promise<(req: IncomingMessage, res: ServerResponse) => void> {
@@ -210,10 +221,8 @@ export class Server {
 			const auth = req.headers.authorization ?? '';
 			const me = auth.startsWith('Bearer ') ? this.bus.byToken(auth.slice(7)) : null;
 			if (!me) return reply(res, 401, { error: 'unknown token' });
-			const slot = slotOf(me);
-			if (!slot) return reply(res, 403, { error: 'this Session has no slot, so it cannot use the bus' });
 			const data = await readJson(req);
-			reply(res, 200, await this.system.messaging.send(slot, data.type, data.body ?? {}));
+			reply(res, 200, await this.system.messaging.sendFrom(me, data.type, data.body ?? {}));
 		} catch (e) {
 			if (isRefusal(e)) {
 				LOG.warning('refused %s %s: %s', req.method, path, e.message);

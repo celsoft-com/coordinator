@@ -16,3 +16,14 @@ test('an idle slot with mail is woken once, and a Dialog is skipped', async () =
 	await system.messaging.send(SEAN, 'message', { to: 'acme/api@b', text: 'again' });
 	expect(await system.waker.step()).toEqual(['acme/api@b']);
 });
+
+test("the console is woken for sean's unread Messages, and reading them marks them read", async () => {
+	const { system, herdr } = makeSystem();
+	add(system, 'a', { repo: 'acme/api', track: 'a' });
+	add(system, 'con', { type: 'console', track: 'console', pane: 'w9:p1', state: 'idle' });
+	await system.messaging.send('acme/api@a', 'message', { to: SEAN, text: 'done' });
+	expect(await system.waker.step()).toEqual([SEAN]);
+	expect(herdr.woken).toEqual([['w9:p1', 'BUS: 1 new from acme/api@a. Read them with the bus send tool, type read.']]);
+	await system.messaging.sendFrom(system.bus.session('con'), 'read', {});
+	expect(system.bus.pending(SEAN)).toEqual([]);
+});
