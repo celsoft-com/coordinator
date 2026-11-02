@@ -1,6 +1,7 @@
 /** Drafting with Haiku from what Sean typed: an issue's title, type, and slug, or a distinctive name for a new track. Each is
  * one bare `claude -p` call, with no tools, MCP servers, settings, skills, session, or thinking, from an empty folder so no
- * CLAUDE.md is found; about 1,400 input tokens. Sean's own text is never changed. */
+ * CLAUDE.md is found; one round trip, about 860 input tokens and a second. Haiku only names: Sean's own text is its input,
+ * never its output, and is never changed. */
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -14,16 +15,15 @@ const LOG = get('drafting');
 const TIMEOUT_MS = 60_000;
 const TRIES = 3;
 
-const ISSUE_PROMPT = 'Name the issue: a short sentence-case title, its type, and a slug of 1 to 40 lowercase letters, digits, or dashes.';
-const ISSUE_SCHEMA = {
-	type: 'object',
-	properties: { title: { type: 'string' }, type: { type: 'string', enum: ISSUE_TYPES }, slug: { type: 'string' } },
-	required: ['title', 'type', 'slug'],
-	additionalProperties: false
-};
+// Plain JSON replies, not --json-schema: the schema's tool call costs a second round trip (about 2.3 s against 1.1 s). A
+// reply is checked here instead, and one that does not parse is asked for again, once.
+const ASKS = 2;
+const ISSUE_PROMPT =
+	'Name the issue. Reply with only JSON, no prose: {"title": a short sentence-case title, "type": ' +
+	`${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": 1 to 40 lowercase letters, digits, or dashes}.`;
 const TRACK_PROMPT =
-	'Name a git branch for this work: 3 to 40 lowercase letters, digits, or dashes, specific to this work so it is not confused with existing branches.';
-const TRACK_SCHEMA = { type: 'object', properties: { track: { type: 'string' } }, required: ['track'], additionalProperties: false };
+	'Name a git branch for this work: 3 to 40 lowercase letters, digits, or dashes, specific to this work so it is not confused ' +
+	'with existing branches. Reply with only JSON, no prose: {"track": the name}.';
 
 export interface Draft {
 	title: string;
@@ -40,23 +40,31 @@ export type TrackNamer = (text: string, avoid?: string[]) => Promise<string | nu
 /** Runs a command with text on its stdin; its stdout, or throws. */
 export type Runner = (argv: string[], input: string, cwd: string) => Promise<string>;
 
-/** The bare claude call: Haiku with this system prompt and this reply schema, and nothing else. */
-function bare(prompt: string, schema: object): string[] {
+/** The bare claude call: Haiku with this system prompt, and nothing else. */
+function bare(prompt: string): string[] {
 	return [
 		'claude', '-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
 		'--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json',
-		'--json-schema', JSON.stringify(schema), '--system-prompt', prompt
+		'--system-prompt', prompt
 	];
 }
 
 /** The issue call, its system prompt naming any slugs to avoid. */
 export function argv(avoid: string[] = []): string[] {
-	return bare(avoid.length ? `${ISSUE_PROMPT} Not these slugs, which are taken: ${avoid.join(', ')}.` : ISSUE_PROMPT, ISSUE_SCHEMA);
+	return bare(avoid.length ? `${ISSUE_PROMPT} Not these slugs, which are taken: ${avoid.join(', ')}.` : ISSUE_PROMPT);
 }
 
 /** The track call, its system prompt naming the tracks that exist under similar names. */
 export function trackArgv(avoid: string[] = []): string[] {
-	return bare(avoid.length ? `${TRACK_PROMPT} These are taken: ${avoid.join(', ')}.` : TRACK_PROMPT, TRACK_SCHEMA);
+	return bare(avoid.length ? `${TRACK_PROMPT} These are taken: ${avoid.join(', ')}.` : TRACK_PROMPT);
+}
+
+/** The JSON object in a reply, whatever prose or code fence surrounds it. */
+export function objectIn(reply: string): unknown {
+	const start = reply.indexOf('{');
+	const end = reply.lastIndexOf('}');
+	if (start < 0 || end < start) throw new Error(`no JSON object in the reply: ${reply.slice(0, 120)}`);
+	return JSON.parse(reply.slice(start, end + 1));
 }
 
 /** A name nothing has yet: drafted, then drafted again with every taken one to avoid, up to TRIES times, and only then
@@ -113,15 +121,19 @@ function emptyFolder(): string {
 	return (empty ??= mkdtempSync(join(tmpdir(), 'coordinator-draft-')));
 }
 
-/** Haiku's structured reply to one bare call, or null on any failure, logged. */
+/** Haiku's JSON reply to a bare call, checked against its shape: asked again once when it does not parse or fit, and null
+ * when it never does, logged. */
 async function ask<T>(runner: Runner, argv: string[], text: string, shape: z.ZodType<T>, what: string): Promise<T | null> {
 	if (!text.trim()) return null;
-	try {
-		return z.object({ structured_output: shape }).parse(JSON.parse(await runner(argv, text, emptyFolder()))).structured_output;
-	} catch (e) {
-		LOG.warning('%s failed: %s', what, (e as Error).message);
-		return null;
+	for (let n = 1; n <= ASKS; n++) {
+		try {
+			const { result } = z.object({ result: z.string() }).parse(JSON.parse(await runner(argv, text, emptyFolder())));
+			return shape.parse(objectIn(result));
+		} catch (e) {
+			LOG.warning('%s, try %s of %s, failed: %s', what, n, ASKS, (e as Error).message);
+		}
 	}
+	return null;
 }
 
 /** An issue drafter on the real claude, or on a runner a test stands in for it. Any failure is null: the page then asks for

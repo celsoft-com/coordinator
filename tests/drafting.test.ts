@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { argv, claudeDrafter, claudeTrackNamer, draftFree, trackArgv, trackFor, type Draft, type Runner } from '../src/lib/server/drafting';
 
-const reply = (draft: Partial<Draft>) => JSON.stringify({ structured_output: { title: 'T', type: 'bug', slug: 's', ...draft } });
+/** claude's JSON envelope around Haiku's reply text. */
+const envelope = (result: string) => JSON.stringify({ type: 'result', result });
+const reply = (draft: Partial<Draft>) => envelope(JSON.stringify({ title: 'T', type: 'bug', slug: 's', ...draft }));
 
 test('the call is bare: Haiku, low effort, no tools, MCP servers, settings, skills, or session, from an empty folder', async () => {
 	const calls: { argv: string[]; input: string; cwd: string }[] = [];
@@ -16,8 +18,10 @@ test('the call is bare: Haiku, low effort, no tools, MCP servers, settings, skil
 	expect(call.argv.slice(0, 6)).toEqual(['claude', '-p', '--model', 'haiku', '--effort', 'low']);
 	for (const [flag, value] of [['--tools', ''], ['--setting-sources', ''], ['--mcp-config', '{"mcpServers":{}}']])
 		expect(call.argv[call.argv.indexOf(flag) + 1]).toBe(value);
-	for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', '--json-schema'])
+	for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'])
 		expect(call.argv).toContain(flag);
+	// No --json-schema: its tool call costs a second round trip.
+	expect(call.argv).not.toContain('--json-schema');
 	expect(call.argv).not.toContain('-the login page loops');
 	expect(existsSync(call.cwd) && readdirSync(call.cwd)).toEqual([]);
 	expect(existsSync(join(call.cwd, 'CLAUDE.md'))).toBe(false);
@@ -28,10 +32,20 @@ test("a slug Haiku gets wrong is made valid, and a title is kept to a line", asy
 	expect(draft).toEqual({ title: 'x'.repeat(120), type: 'bug', slug: 'fix-the-login' });
 });
 
-test('any failure is no draft: claude refusing, bad JSON, a wrong shape, or empty text', async () => {
-	for (const runner of [async () => { throw new Error('exit 1'); }, async () => 'not json', async () => JSON.stringify({ result: 'hi' })] as Runner[])
-		expect(await claudeDrafter(runner)('text')).toBeNull();
+test('any failure, asked twice, is no draft: claude refusing, bad JSON, no object, a wrong shape, or empty text', async () => {
+	for (const answer of [() => { throw new Error('exit 1'); }, () => 'not json', () => envelope('hi'), () => envelope('{"title": "T", "type": "epic", "slug": "s"}')]) {
+		let calls = 0;
+		expect(await claudeDrafter(async () => (calls++, answer()))('text')).toBeNull();
+		expect(calls).toBe(2);
+	}
 	expect(await claudeDrafter(async () => reply({}))('   ')).toBeNull();
+});
+
+test('a reply wrapped in prose or a code fence still reads, and a bad first reply is asked for again', async () => {
+	const fenced = envelope('Here it is:\n```json\n{"title": "Login loops", "type": "bug", "slug": "login-loops"}\n```');
+	expect(await claudeDrafter(async () => fenced)('text')).toEqual({ title: 'Login loops', type: 'bug', slug: 'login-loops' });
+	const answers = [envelope('Sure, I can help.'), reply({ slug: 'second-try' })];
+	expect((await claudeDrafter(async () => answers.shift()!)('text'))!.slug).toBe('second-try');
 });
 
 test('slugs to avoid are named in the system prompt', () => {
@@ -79,7 +93,7 @@ test('the track call names what is taken, and its answer is always a valid branc
 	const prompt = trackArgv(['fix-login'])[trackArgv(['fix-login']).indexOf('--system-prompt') + 1];
 	expect(prompt).toContain('These are taken: fix-login.');
 	expect(trackArgv()).toContain('haiku');
-	const namer = claudeTrackNamer(async () => JSON.stringify({ structured_output: { track: 'Safari SSO/Login Loop!' } }));
+	const namer = claudeTrackNamer(async () => envelope('{"track": "Safari SSO/Login Loop!"}'));
 	expect(await namer('Login loops', ['fix-login'])).toBe('safari-sso-login-loop');
 	expect(await claudeTrackNamer(async () => 'nope')('Login loops')).toBeNull();
 });
