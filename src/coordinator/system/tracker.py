@@ -1,20 +1,30 @@
-"""Keeping every Session on the bus in step with what Herdr shows in its panes."""
+"""Keeping every Session on the bus in step with what Herdr shows in its panes. Only a Claude working in a worktree under the
+development folder's worktrees is the bus's concern; Sean's other Claudes are never recorded."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 from coordinator.bus import Bus
 from coordinator.herdr import Herdr, Pane
 from coordinator.model import Session, SessionKind, SessionState, key_from, now
+from coordinator.system.config import Config
 
 START_GRACE_SECONDS = 120
 
 
 class Tracker:
-    def __init__(self, bus: Bus, herdr: Herdr):
-        self.bus, self.herdr = bus, herdr
+    def __init__(self, bus: Bus, herdr: Herdr, config: Config):
+        self.bus, self.herdr, self.config = bus, herdr, config
+
+    def in_scope(self, cwd: str | None) -> bool:
+        """A folder inside a worktree under the development folder's worktrees."""
+        return bool(cwd) and Path(cwd).resolve().is_relative_to((self.config.current().development_path / "worktrees").resolve())
 
     def sync(self, panes: list[Pane]) -> None:
-        seen = {self._match(p) for p in panes if p.claude_session}
+        for s in self.bus.sessions():
+            if s.kind == SessionKind.USER and not self.in_scope(s.cwd):
+                self.bus.forget({s.id}, None)
+        seen = {self._match(p) for p in panes if p.claude_session and (self.bus.find(id=p.claude_session) or self.in_scope(p.cwd))}
         open_panes = {p.id for p in panes}
         for s in self.bus.sessions():
             if s.id in seen or not s.is_live:

@@ -18,7 +18,7 @@ def server(tmp_path):
     s = Server(ServerConfig(tmp_path / "state", 0, 0, track=False, launches=False))
     s.system.config.change({"development_root": str(dev_root(tmp_path))})
     for session in (
-        Session(id="u1", key="pages-backups", kind=U, title="pages: backups", state=SessionState.WORKING, cwd=str(tmp_path), pane="w1:p1"),
+        Session(id="u1", key="pages-backups", kind=U, title="pages: backups", state=SessionState.WORKING, cwd=str(dev_root(tmp_path) / "worktrees" / "pages-backups" / "acme" / "pages"), pane="w1:p1"),
         Session(id="s1", key="planning", kind=A, type="free", parent=SEAN, repo="acme/api", state=SessionState.IDLE, token=token_hash("t-sean"),
                 cwd=str(tmp_path)),
         Session(id="r1", key="api/review", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Review the <b>API</b> & fix it",

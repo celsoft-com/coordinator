@@ -1,10 +1,30 @@
+import pytest
+
 from conftest import add
 from coordinator.herdr import AgentState, Pane
 from coordinator.model import SessionKind, SessionState
 
 
-def pane(pid, cs, state=AgentState.IDLE, title="t"):
-    return Pane(pid, "w1", "/x", title, cs, state)
+WORKTREE = None
+
+
+def pane(pid, cs, state=AgentState.IDLE, title="t", cwd=None):
+    return Pane(pid, "w1", cwd or WORKTREE, title, cs, state)
+
+
+@pytest.fixture(autouse=True)
+def worktree(system):
+    global WORKTREE
+    path = system.config.current().development_path / "worktrees" / "lane" / "acme" / "api"
+    path.mkdir(parents=True)
+    WORKTREE = str(path)
+
+
+def test_only_a_claude_in_a_worktree_is_recorded_and_others_are_dropped(system, tmp_path):
+    add(system, "outside", kind=SessionKind.USER, cwd=str(tmp_path))
+    system.tracker.sync([pane("w1:p1", "home-claude", cwd=str(tmp_path)), pane("w1:p2", "lane-claude")])
+    assert system.bus.find(id="home-claude") is None and system.bus.find(id="outside") is None
+    assert system.bus.session("lane-claude").kind is SessionKind.USER
 
 
 def test_panes_become_sessions_and_agents_are_matched_by_their_claude_session(system):

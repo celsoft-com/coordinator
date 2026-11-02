@@ -111,7 +111,7 @@ def test_settings_keys_are_written_and_every_other_key_is_kept(repo):
     install.run(root=repo.root)
     data = settings()
     assert data["model"] == "opus" and data["theme"] == "dark"
-    assert set(data) == {"model", "theme", "hooks", "permissions", "attribution", "enabledPlugins", "extraKnownMarketplaces"}
+    assert set(data) == {"model", "theme", "hooks", "permissions", "attribution"}
     commands = [h["command"] for groups in data["hooks"].values() for g in groups for h in g["hooks"]]
     assert f'sh "{repo.root}/harness/claude/hooks/deny-secret-reads.sh"' in commands
     assert not any("{{" in c for c in commands)
@@ -149,10 +149,10 @@ def test_a_key_the_source_stops_owning_is_removed(repo):
     install.run(root=repo.root)
     source = repo.root / "harness/claude/settings.json"
     owned = json.loads(source.read_text())
-    del owned["enabledPlugins"]
+    del owned["attribution"]
     source.write_text(json.dumps(owned))
     assert install.run(root=repo.root)["changed"] == ["claude-settings"]
-    assert "enabledPlugins" not in settings() and "hooks" in settings()
+    assert "attribution" not in settings() and "hooks" in settings()
 
 
 def test_dropping_the_settings_item_removes_only_its_keys(repo):
@@ -466,51 +466,6 @@ def test_1password_scripts_need_no_shim_service_account_or_org():
     for gone in ("_heal_shim", "install_shim", "OP_SERVICE_ACCOUNT_TOKEN", "token-set", "OP_DEV_VAULT", "widgetco"):
         assert gone not in text, gone
 
-
-def test_an_allowed_plugin_stays_enabled_across_installs(repo):
-    path = install.expand(SETTINGS)
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"enabledPlugins": {"shiny@market": True, "seanodell-personal@seanodell-personal": False}}))
-    install.run(root=repo.root)
-    assert settings()["enabledPlugins"] == {"shiny@market": True, "seanodell-personal@seanodell-personal": True}
-    assert "claude-settings" in install.run(root=repo.root)["unchanged"]
-    data = settings()
-    data["enabledPlugins"]["another@market"] = True
-    path.write_text(json.dumps(data))
-    assert "claude-settings" in install.run(root=repo.root)["unchanged"], "a plugin someone else enabled is not drift"
-    assert settings()["enabledPlugins"]["another@market"] is True and settings()["enabledPlugins"]["shiny@market"] is True
-
-
-def test_an_edited_owned_plugin_entry_is_drift_and_put_back(repo):
-    install.run(root=repo.root)
-    data = settings()
-    data["enabledPlugins"]["seanodell-personal@seanodell-personal"] = False
-    install.expand(SETTINGS).write_text(json.dumps(data))
-    assert install.run(root=repo.root)["drift"] == ["claude-settings"]
-    assert settings()["enabledPlugins"]["seanodell-personal@seanodell-personal"] is True
-
-
-def test_a_plugin_the_source_stops_enabling_is_removed_and_others_stay(repo):
-    path = install.expand(SETTINGS)
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"enabledPlugins": {"shiny@market": True}}))
-    install.run(root=repo.root)
-    source = repo.root / "harness/claude/settings.json"
-    owned = json.loads(source.read_text())
-    del owned["enabledPlugins"]
-    source.write_text(json.dumps(owned))
-    install.run(root=repo.root)
-    assert settings()["enabledPlugins"] == {"shiny@market": True}
-
-
-def test_the_whole_key_record_moves_to_entries_without_losing_an_allowed_plugin(repo):
-    # Today's record owns enabledPlugins whole; the first install after this change must keep what Sean allowed.
-    path = install.expand(SETTINGS)
-    path.parent.mkdir(parents=True)
-    old = install.render_values(json.loads((repo.root / "harness/claude/settings.json").read_text()), repo.root)
-    live = {**old, "enabledPlugins": {**old["enabledPlugins"], "shiny@market": True}}
-    path.write_text(json.dumps(live))
-    install.save_record({"claude-settings": {"method": "json-keys", "source": "harness/claude/settings.json", "source_hash": "old", "path": str(path),
-                                             "keys": sorted(k for k in old if k != "hooks"), "units": {}, "hash": "old"}})
-    install.run(root=repo.root)
-    assert settings()["enabledPlugins"]["shiny@market"] is True
+def test_the_settings_source_enables_nothing_from_outside_this_repo():
+    data = json.loads((ROOT / "harness/claude/settings.json").read_text())
+    assert "enabledPlugins" not in data and "extraKnownMarketplaces" not in data
