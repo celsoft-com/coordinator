@@ -82,7 +82,7 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 - **State:** the checkout's `tmp/sandbox`, never the live `tmp/v1`. The server refuses the live state folder without `--live`, and `--live` anywhere but the main checkout.
 - **Ports:** any free ones, printed with the page's address and a pairing code.
-- **Development folder:** pinned, so the Web Page cannot change it: by default a scratch one in its state with one demo repo, so its agents' worktrees, its cleanup, and its tracker never touch Sean's repos or Sessions. Another may be named, never the live bus's.
+- **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused, so it never takes one over. Another may be named, and its settings can change it.
 - **Herdr:** Sean's own by default; `--herdr-socket` names a separate Herdr session.
 - **Page:** titled "Coordinator sandbox", so its tab is never mistaken for the live one.
 
@@ -100,5 +100,5 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 - **Restarting the server:** there is no task for it; it was restarted by typing C-c and `mise run serve` into its Herdr pane through the API.
 - **Herdr spaces:** Herdr refuses to close a repo's space while worktree spaces are grouped under it; a repo space reopened as a plain space carries no repo record, so its worktree spaces no longer nest under it.
 - **deny-secret-reads hook:** refuses some harmless commands as credential reads (a Python heredoc that built JSON); run such scripts from a file.
-- **Test servers:** `mise run sandbox` works in a scratch development folder of its own and opens its agents in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused). A plain `serve --state DIR` still defaults to `~/Development`, so the sandbox task is the safe way.
+- **Test servers:** `mise run sandbox` works in the real repos and opens its agents in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused).
 - **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree; macOS cuts a line typed into a starting shell at 1024 bytes, so a launch types a short line running `launch.sh`; Claude's app titles a Remote Control session by `--name`, so both are the lane address; forgetting an older Session of a lane must touch only its record.

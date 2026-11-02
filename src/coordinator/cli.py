@@ -43,7 +43,7 @@ def serve(make, sandboxed: bool = False) -> int:
     out = {"serving": True, "state": str(config.state), "web": f"http://127.0.0.1:{web_port}/", "bus": f"http://127.0.0.1:{bus_port}/"}
     if sandboxed:
         out |= {"development": str(config.development_root), "pair": server.auth.new_code(),
-                "start_agent": f"mise run claude {sandbox.DEMO} <lane> --bus-port {bus_port}"}
+                "start_agent": f"mise run claude <org/repo> <lane> --bus-port {bus_port}"}
     print(json.dumps(out, indent=1 if sandboxed else None), flush=True)
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *a: done.set())
@@ -100,7 +100,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--herdr-socket", help="the socket of a separate Herdr session, for a sandbox's agents")
     s.set_defaults(fn=cmd_serve)
     b = sub.add_parser("sandbox", help="run this checkout's server on a Sandbox bus of its own (state: this checkout's tmp/sandbox)")
-    b.add_argument("--dev", help="its development folder (default: a scratch one in its state, with one demo repo)")
+    b.add_argument("--dev", help="its development folder (default: the live bus's)")
     b.add_argument("--web-port", type=int, default=0, help="default: any free port")
     b.add_argument("--bus-port", type=int, default=0, help="default: any free port")
     b.add_argument("--herdr-socket", help="the socket of a separate Herdr session for its agents")

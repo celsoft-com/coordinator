@@ -1,13 +1,12 @@
-"""A Sandbox runs beside the live bus from any worktree: its own state and ports, and a pinned development folder never the live one's."""
+"""A Sandbox runs beside the live bus from any worktree: its own state and ports, on the live bus's development folder."""
 
 import urllib.request
 
 import pytest
 
 from conftest import dev_root
-from coordinator import paths, sandbox, settings
+from coordinator import paths, sandbox
 from coordinator.bus import Bus
-from coordinator.system.config import Config
 from coordinator.web.server import LiveRefused, Server, ServerConfig
 
 
@@ -43,35 +42,28 @@ def test_a_sandbox_defaults_to_this_checkouts_tmp_sandbox_and_free_ports(tmp_pat
     assert (config.web_port, config.bus_port, config.live) == (0, 0, False)
 
 
-def test_a_sandbox_works_in_a_scratch_development_folder_with_one_demo_repo(tmp_path, served):
-    development = tmp_path / "sandbox" / "dev"
-    assert served.system.config.current().development_path == development
-    assert served.system.catalogs.repo_list() == [sandbox.DEMO]
-    assert served.system.catalogs.repos.has_commits(development, sandbox.DEMO)
-    assert sandbox.scratch_development(tmp_path / "sandbox") == development
+def test_a_sandbox_works_in_the_live_bus_development_folder(served, live_dev):
+    assert served.system.config.current().development_path == live_dev.resolve()
+    assert served.system.catalogs.repo_list() == ["acme/api"]
 
 
-def test_a_sandboxs_development_folder_is_pinned(served):
-    with pytest.raises(settings.Invalid, match="Development folder: fixed for this Sandbox"):
-        served.system.config.change({"development_root": "~/Development"})
-    assert served.system.config.change({"wake_retry_seconds": 30}).wake_retry_seconds == 30
-    assert "development_root" not in served.system.bus.stored_settings()
+def test_a_changed_development_folder_stays_changed_across_restarts(tmp_path, live_dev):
+    other = tmp_path / "other"
+    (other / "repos").mkdir(parents=True)
+    for expected in (live_dev.resolve(), other):
+        config = sandbox.config(tmp_path / "sandbox")
+        config.track = config.launches = False
+        s = Server(config)
+        assert s.system.config.current().development_path == expected
+        s.system.config.change({"development_root": str(other)})
+        s.start()
+        s.stop()
 
 
-def test_a_sandbox_is_refused_on_the_live_development_folder_or_one_with_no_repos(tmp_path, live_dev):
-    with pytest.raises(LiveRefused, match="live bus's development folder"):
-        sandbox.config(tmp_path / "sandbox", live_dev)
+def test_a_sandbox_is_refused_on_a_folder_with_no_repos(tmp_path, live_dev):
     (tmp_path / "empty").mkdir()
     with pytest.raises(LiveRefused, match="no repos folder"):
         sandbox.config(tmp_path / "sandbox", tmp_path / "empty")
-
-
-def test_pinned_settings_win_over_stored_ones(tmp_path):
-    bus = Bus(None)
-    bus.set_settings({"development_root": str(dev_root(tmp_path))})
-    other = tmp_path / "other"
-    (other / "repos").mkdir(parents=True)
-    assert Config(bus, {"development_root": str(other)}).current().development_path == other
 
 
 def test_the_sandboxs_page_says_it_is_the_sandbox(served):

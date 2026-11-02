@@ -23,11 +23,11 @@ __all__ = ["Refused", "System"]
 
 class System:
     def __init__(self, bus: Bus, state: Path, bus_url: str, herdr: Herdr | None = None, types_folder: Path | None = None,
-                 launches: bool = True, pinned: dict | None = None):
+                 launches: bool = True):
         self.bus = bus
         self.herdr = herdr or Herdr()
         self.types = agent_types.load(types_folder) if types_folder else agent_types.load()
-        self.config = Config(bus, pinned)
+        self.config = Config(bus)
         self.catalogs = Catalogs(bus, self.types, Repos(), self.config)
         self.launcher = Launcher(bus, self.herdr, self.config, self.catalogs, self.types, state, bus_url, launches)
         self.lanes = Lanes(bus, self.herdr, self.launcher)

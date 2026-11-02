@@ -83,8 +83,9 @@ class Server:
         self.web_http = Quiet(("127.0.0.1", config.web_port), web_page)
         herdr = Herdr(HerdrApi(Transport(config.herdr_socket)))
         self.system = System(Bus(config.state / "bus.json"), config.state, f"http://127.0.0.1:{self.ports[0]}", herdr,
-                             config.types_folder, launches=config.launches,
-                             pinned={"development_root": str(config.development_root)} if config.development_root else None)
+                             config.types_folder, launches=config.launches)
+        if config.development_root and "development_root" not in self.system.bus.stored_settings():
+            self.system.config.change({"development_root": str(config.development_root)})
         bus_api.system = web_page.system = self.system
 
     @property

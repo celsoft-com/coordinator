@@ -57,9 +57,9 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 - **To see a change run, `mise run sandbox`.** It serves this worktree's code on a bus of its own and prints JSON: `web` (open it), `pair` (a one-time code to type on that page), `bus`, `development`, and `start_agent` (the command that starts an agent on it). C-c stops it.
   - **State:** this checkout's `tmp/sandbox` (git-ignored); delete it for a fresh bus.
   - **Ports:** any free ones, so sandboxes in several worktrees never collide with each other or the live server (8787, 8788).
-  - **Development folder:** pinned to `tmp/sandbox/dev`, made with one scratch repo, `sandbox/demo`, so its agents, worktrees, and cleanup never touch real repos and its tracker never records Sean's Sessions. `--dev DIR` picks another (it must have a `repos` folder); the live bus's own is refused, and the Web Page cannot change it.
-  - **Herdr:** its agents open in Sean's Herdr under the scratch repo's workspace; `--herdr-socket` sends them to a separate Herdr session instead.
-  - **Starting an agent on it:** the page's Start agent, or the printed `start_agent` command (`mise run claude sandbox/demo <lane> --bus-port <its bus port>`).
+  - **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused. `--dev DIR` picks another (it must have a `repos` folder), and its settings dialog can change it.
+  - **Herdr:** its agents open in Sean's Herdr; `--herdr-socket` sends them to a separate Herdr session instead.
+  - **Starting an agent on it:** the page's Start agent, or the printed `start_agent` command (`mise run claude <org/repo> <lane> --bus-port <its bus port>`).
 
 ## Code conventions
 
