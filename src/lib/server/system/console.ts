@@ -20,7 +20,7 @@ const RETRY_MS = 5 * 60_000;
 export const INTRO =
 	'Introduce yourself to Sean in two or three lines: you are his console for the coordinator, and you can do on the bus ' +
 	'only what his Web Page can. Then sum up the bus now: what is running, anything blocked or waiting on him, open issues, ' +
-	'and unread Messages (look, but leave them unread). Mention the Bus band above the prompt, and /bus-view for the pane.';
+	'and unread Messages (look, but leave them unread).';
 
 export class Console {
 	private busy = false;

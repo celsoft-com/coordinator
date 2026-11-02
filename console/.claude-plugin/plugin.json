@@ -1,6 +1,5 @@
 {
   "name": "coordinator-console",
-  "version": "0.1.0",
-  "description": "Sean's console for the coordinator: the bus skill, and a mod with a bus pane and a guard that lets no tool but the bus and skills run.",
-  "types": "./types/index.d.ts"
+  "version": "0.2.0",
+  "description": "Sean's console for the coordinator: the bus skill, and a guard that lets no tool but the bus and skills run."
 }

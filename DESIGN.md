@@ -76,7 +76,8 @@ Sean's own interface to the system from the Claude app, settled with Sean on 202
 - **Its role:** the interface, never the worker: it reports, relays, and acts on the bus at Sean's word, and sends real work to agents.
 - **Sean's inbox:** it reads sean's Messages (`read` marks them delivered, as Sean reading them) and the waker wakes it when sean has unread ones.
 - **Introduced:** a fresh console's first prompt asks it to introduce itself and sum up the bus, so Sean finds it ready when he opens it in the app; a resumed one carries on its conversation.
-- **Claude Mod:** its plugin, [console/](console), holds the `bus` skill and a mod: a band above the prompt on every surface, the phone included (running, working, and blocked agents, open issues, unread Messages, with Read and Bus buttons); a Bus pane (running slots with their state and status, open issues, sean's unread Messages), opened at start and again when a surface such as the Claude app attaches, where that surface docks panes (the mobile app does not); `/bus-view` to open it; and a status line. Everything it shows is read through the console's own `send`, every 15 seconds and after each turn. Only the console's Agent Type names the plugin, so no other Session loads it.
+- **Its plugin:** [console/](console) holds the `bus` skill and a hooks module that refuses every tool but the bus and Skill, a third guard beside `--tools` and `dontAsk`. Only the console's Agent Type names the plugin, so no other Session loads it.
+- **No UI in the app:** a band and pane drawn by a Claude Mod were built and dropped on 2026-11-02: with Claude Code 2.1.316 the Claude app never attaches to a Remote Control session as a mod surface (only local sessions the desktop app starts draw mods), so they showed only in Herdr. The console's replies are its interface.
 - **On the page:** the sidebar's foot shows the console's state; its setting is in the settings dialog.
 
 ## Messages, the Port, and Wake-Ups
