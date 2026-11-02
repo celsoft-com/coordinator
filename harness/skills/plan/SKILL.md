@@ -14,8 +14,9 @@ Pick the size by effort and risk, whichever is higher. Say the size in the plan'
 Sean can ask for more or less.
 
 1. **Small:** a few files, nothing shared, easy to undo. Problem (one or two bullets), Approach
-   (a few lines), Files. One screen.
-2. **Medium:** a feature or fix across a few layers. Add Behavior, Design, and Open questions.
+   (a few lines), Experience, Files. One screen.
+2. **Medium:** a feature or fix across a few layers. Add edge cases to the journey, Design, and
+   Open questions.
 3. **Large:** new concepts, many layers, or work other parts depend on. Add Terms, Scope, Layers,
    and Contracts. Past about 15 files, split into phases, each its own plan.
 
@@ -41,10 +42,10 @@ A plan is a Claude artifact made of two files:
   },
   "sections": [
     {
-      "title": "Behavior",
+      "title": "Experience",
       "summary": "What the lines below add up to, in a sentence or two.",
       "lines": [
-        { "mnemonic": "Gated start", "text": "A gated agent asks Sean to approve its approach first.", "lines": [] },
+        { "label": "Plan", "text": "The agent stops on a prompt in its session asking Sean to approve its approach.", "lines": [] },
         { "mark": "in", "text": "A plain line, led by its mark's icon, or a bullet without one." }
       ]
     }
@@ -55,7 +56,7 @@ A plan is a Claude artifact made of two files:
 1. **Free form:** sections, their titles, and how lines nest are yours to choose, within Sizing.
 2. **Text:** plain text, plus `` `code` `` and `**bold**`.
 3. **Indented:** lines show indented under their section's heading and summary, each led by its
-   mark's icon, its bold mnemonic, or else a bullet.
+   mark's icon, its bold label, or else a bullet.
 4. **Nesting:** when a line has parts, options, or cases, give it `lines` of its own; they show one
    step further in with a rule down their left, like a small table under it. Use it on purpose.
 5. **Marks:** a line may name a `mark`, a kind of line drawn as a colored icon before its text,
@@ -65,22 +66,50 @@ A plan is a Claude artifact made of two files:
    `warn`, `info`, `muted`), and a `label`; a section using marks shows their legend under its
    summary. Mark every line of a section or none.
 
-## Mnemonics
+## Labels
 
-1. **When:** give a line a `mnemonic` when it will be discussed, changed, or traced: behavior,
-   design, layers, contracts, open questions. Leave it out where a plain line reads better: problem,
-   terms, scope, and files.
-2. **Shape:** one to three words in sentence case, such as `Close guard`, shown bold in its own column before the text.
-   The text then says the rest without restating it, and never leads with a bold label of its own.
-3. **Unique:** across the whole plan, since comments anchor to it; the page warns of a duplicate.
-4. **Steady:** keep a mnemonic through rewording and moves, so its comments stay with it; change it
-   only when the line's meaning changes.
+1. **When:** give a line a `label` where a short bold name helps it scan: design, layers,
+   contracts, open questions. Leave it out where a plain line reads better: problem, terms, scope,
+   and files.
+2. **Shape:** one to three words in sentence case, such as `Close guard`, shown bold in its own
+   column before the text. The text says the rest without restating it.
+3. **Comments:** a labelled line's comments anchor to its section and label, so they survive
+   reordering; the same label may appear in two sections.
 
 ## Files
 
 The Files section lists each file the plan changes, one line per change: `files` the paths, in
 full, and `text` briefly how. A line with `files` shows as two columns: the files, one per line,
 and the description.
+
+## Experience
+
+Right after Problem, every plan shows what Sean will experience as a `journey`, drawn as a
+swimlane: one lane per place he moves between, steps running down in order, each a card in its
+place's lane. This is where the plan's behavior lives; there is no separate Behavior section.
+
+```json
+"journey": {
+  "places": [{ "id": "web", "name": "Web Page", "icon": "globe" }],
+  "steps": [{
+    "id": "plan", "title": "Plan", "place": "session", "who": "Agent",
+    "via": "the agent reads, then",
+    "does": "Stops on an approval prompt with its approach.",
+    "sees": "Approve, Change, or type a reply.",
+    "edges": [{ "title": "Free agent", "text": "Skips this prompt.", "rejoin": "build" }]
+  }]
+}
+```
+
+1. **Happy path only:** the steps are the main line, seven or so at most; a step headline is a verb.
+2. **Places:** the lanes, two to four, such as Web Page, Claude app, Herdr, console; icons
+   `globe`, `phone`, `terminal`, `chat`, or any mark icon.
+3. **Cards:** `who` acts, `does` is one plain sentence, `sees` is what Sean sees; no internals.
+4. **Hops:** `via` labels the move into a step, most of all when the place changes.
+5. **Edge cases:** only what the path does not already make apparent, folded under the step they
+   leave from, each with `rejoin` naming the step it returns to, or `null` when it ends there.
+6. **Size:** a small plan may have two steps; work Sean never sees says so in the summary, with no
+   journey.
 
 ## Problem lines
 
@@ -111,7 +140,7 @@ list of them. Whenever a line is added, changed, or removed, rewrite its section
 ## Saying it once
 
 Say each thing in one place. A term is defined in Terms and only used elsewhere; a number or rule
-appears in Design and nowhere else; Behavior says what happens, Design how.
+appears in one section and nowhere else; Experience says what happens, Design how.
 
 ## Header
 
@@ -122,8 +151,8 @@ section of questions he must answer with `"ask": true`; the header adds its coun
 
 Comments are the artifact's own threads; the page builds no comment UI of its own (see
 `artifacts`). In comment mode a tap on any line comments on it. The page takes over anchoring
-(`customAnchors`): a line with a mnemonic anchors its threads to `line:<mnemonic>`, so they follow
-it through any move or restructure; any other line anchors by its place on the page. A thread whose
+(`customAnchors`): a line with a label anchors its threads to `line:<section>/<label>`, so they survive
+reordering; a journey step anchors to `step:<id>`; any other line anchors by its place on the page. A thread whose
 line is gone is left unplaced, in the shell's comment list.
 
 ## Publish

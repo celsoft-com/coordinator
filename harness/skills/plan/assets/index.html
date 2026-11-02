@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* Layout: one reading column; each section a heading and its summary, its lines indented beneath, each line led by
-   its mark's icon or a bullet, then its bold mnemonic where it has one. */
+   its mark's icon or a bullet, then its bold label where it has one. */
 :root {
   --bg: #0f1216; --surface: #161a20; --raised: #1c212a; --line: #262c35; --fg: #e3e7ec; --muted: #8b95a3;
   --accent: #6aa8ff; --accent-ink: #0b1a30; --warn: #e0b453; --hover: rgba(106, 168, 255, .08);
@@ -60,7 +60,7 @@ section > .lines { margin-top: 16px; }
 .commenting .row:hover { background: var(--hover); cursor: pointer; }
 .text { margin: 0; overflow-wrap: anywhere; }
 .text strong { font-weight: 600; }
-.mnemonic, .term { font-weight: 600; overflow-wrap: anywhere; }
+.label, .term { font-weight: 600; overflow-wrap: anywhere; }
 .mark { width: 16px; height: 16px; margin-top: calc((var(--lh) - 16px) / 2); }
 .mark svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .c-ok { color: var(--ok); } .c-bad { color: var(--bad); } .c-warn { color: var(--warn); } .c-info { color: var(--info); } .c-muted { color: var(--muted); }
@@ -90,6 +90,45 @@ nav.toc { display: none; }
   .lines .lines > .row.named:not(:has(> .mark)) { grid-template-columns: minmax(0, 1fr) 1rem; }
   .lines .lines > .row.named:not(:has(> .mark)) > .body { grid-column: 1; }
 }
+
+/* Journey: the happy path as a swimlane, one column per place, time running down; each step a card in its
+   place's column, the hop to the next step labelled; edge cases fold under the step they leave from. */
+.journey { display: grid; gap: 0; margin-top: 16px; --lanes: 3; }
+.j-lanes, .j-row { display: grid; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr)); column-gap: 12px; }
+.j-lanes { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; background: var(--bg); padding-block: 6px 10px; }
+.j-lane { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--lane); border-bottom: 2px solid var(--lane); padding-bottom: 6px; }
+.j-lane svg, .j-chip svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.j-hop { display: grid; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr)); column-gap: 12px; min-height: 30px; align-items: center; position: relative; }
+.j-hop > div { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding-left: 14px; }
+.j-hop svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; flex: none; }
+.step { position: relative; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--lane); border-radius: 6px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.step .j-n { font: 600 11px/1 var(--mono); color: var(--lane); }
+.step h3 { margin: 0; font-size: 15px; line-height: 1.3; font-weight: 600; }
+.step p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--soft); overflow-wrap: anywhere; }
+.step .who { color: var(--muted); font-size: 12px; }
+.step .sees { color: var(--fg); }
+.step .sees::before { content: "Sees: "; color: var(--muted); }
+.j-chip { display: none; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--lane); }
+.step details { margin-top: 4px; }
+.step summary { cursor: pointer; font-size: 12px; color: var(--warn); list-style: none; display: inline-flex; gap: 6px; align-items: center; }
+.step summary::-webkit-details-marker { display: none; }
+.step summary::before { content: "+"; font: 600 12px var(--mono); }
+.step details[open] summary::before { content: "\2212"; }
+.edges { display: grid; gap: 6px; margin-top: 6px; }
+.edge { border: 1px dashed var(--line); border-radius: 5px; padding: 6px 8px; display: grid; gap: 2px; }
+.edge b { font-size: 13px; }
+.edge p { font-size: 13px; }
+.edge .to { font-size: 11.5px; color: var(--muted); }
+.step > .pin { position: absolute; top: 10px; right: 8px; width: 1px; height: 1px; }
+.commenting .step:hover { border-color: var(--info); cursor: pointer; }
+.l-0 { --lane: var(--info); } .l-1 { --lane: var(--ok); } .l-2 { --lane: var(--warn); } .l-3 { --lane: var(--bad); }
+@media (max-width: 640px) {
+  .j-lanes { display: none; }
+  .j-row, .j-hop { grid-template-columns: minmax(0, 1fr); }
+  .j-row > .step { grid-column: 1 !important; }
+  .j-hop > div { grid-column: 1 !important; }
+  .j-chip { display: inline-flex; }
+}
 </style>
 
 <div class="wrap">
@@ -107,8 +146,8 @@ nav.toc { display: none; }
 </div>
 
 <script>
-// The plan skill's renderer: plan.json is Claude's data. A line with a mnemonic anchors its comment threads to it
-// ("line:<mnemonic>"), so they follow it wherever it moves; any other line anchors by its place on the page.
+// The plan skill's renderer: plan.json is Claude's data. A line with a label anchors its comment threads to its
+// section and label ("line:<section>/<label>"), so they survive reordering; any other line anchors by its place.
 // The shell draws every thread.
 let PLAN = { sections: [] };
 let api = null;
@@ -130,6 +169,11 @@ const ICONS = {
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
   arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
+  terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+  chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
@@ -161,15 +205,7 @@ function allLines(lines, out = []) {
 
 function problems() {
   const lines = PLAN.sections.flatMap((s) => allLines(s.lines));
-  const seen = new Set();
-  const dup = new Set();
-  for (const l of lines) {
-    if (!l.mnemonic) continue;
-    if (seen.has(l.mnemonic)) dup.add(l.mnemonic);
-    seen.add(l.mnemonic);
-  }
   const out = [];
-  if (dup.size) out.push("These mnemonics are used more than once, so their comments collide: " + [...dup].join(", ") + ".");
   const unknown = [...new Set(lines.map((l) => l.mark).filter((m) => m && !PLAN.marks?.[m]))];
   if (unknown.length) out.push("These marks are not defined in marks: " + unknown.join(", ") + ".");
   return out.join(" ");
@@ -189,7 +225,7 @@ function markIcon(name) {
 function lead(l) {
   const icon = l.mark && markIcon(l.mark);
   if (icon) return icon;
-  if (l.mnemonic) return el("span");
+  if (l.label) return el("span");
   const b = el("span", "bullet");
   b.setAttribute("aria-hidden", "true");
   return b;
@@ -203,13 +239,13 @@ function legend(lines) {
   return box;
 }
 
-function lineRows(lines) {
+function lineRows(lines, scope) {
   const box = el("div", "lines");
   for (const l of lines || []) {
     const r = el("div", l.files ? "row file-row" : l.term ? "row term-row" : "row");
-    if (l.mnemonic) r.dataset.anchor = `line:${l.mnemonic}`;
-    if (l.mnemonic && !l.term && !l.files) r.classList.add("named");
-    r.dataset.label = l.mnemonic || l.term || l.files?.join(", ") || String(l.text ?? "").slice(0, 60);
+    if (l.label) r.dataset.anchor = `line:${scope}/${l.label}`;
+    if (l.label && !l.term && !l.files) r.classList.add("named");
+    r.dataset.label = l.label || l.term || l.files?.join(", ") || String(l.text ?? "").slice(0, 60);
     r.addEventListener("click", (ev) => { if (ev.target.closest(".row") === r && document.body.classList.contains("commenting")) comment(r, ev); });
     if (l.files) {
       const cell = el("div", "files");
@@ -220,12 +256,69 @@ function lineRows(lines) {
     } else {
       const body = el("div", "body");
       body.append(inline(el("p", "text"), l.text));
-      if (l.lines?.length) body.append(lineRows(l.lines));
-      if (l.mnemonic) r.append(lead(l), el("span", "mnemonic", l.mnemonic), body, el("span", "pin"));
+      if (l.lines?.length) body.append(lineRows(l.lines, `${scope}/${l.label ?? ""}`));
+      if (l.label) r.append(lead(l), el("span", "label", l.label), body, el("span", "pin"));
       else r.append(lead(l), body, el("span", "pin"));
     }
     box.append(r);
   }
+  return box;
+}
+
+const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ICONS.dot}</svg>`;
+
+// The happy path: places are lanes, steps run down in order, each in its place's lane; a step's edge cases fold
+// beneath it, each saying where it rejoins the path or that it ends.
+function journey(j) {
+  const places = j.places || [];
+  const lane = (id) => Math.max(0, places.findIndex((p) => p.id === id));
+  const box = el("div", "journey");
+  box.style.setProperty("--lanes", Math.max(1, places.length));
+  const head = el("div", "j-lanes");
+  places.forEach((p, i) => { const h = el("div", `j-lane l-${i % 4}`); h.innerHTML = svg(p.icon); h.append(p.name); head.append(h); });
+  box.append(head);
+  const titles = new Map((j.steps || []).map((st, i) => [st.id ?? st.title, `${i + 1}. ${st.title}`]));
+  (j.steps || []).forEach((st, i) => {
+    const li = lane(st.place);
+    if (i > 0) {
+      const hop = el("div", "j-hop");
+      const label = el("div");
+      label.style.gridColumn = String(li + 1);
+      label.innerHTML = svg("down");
+      if (st.via) inline(label, st.via);
+      hop.append(label);
+      box.append(hop);
+    }
+    const row = el("div", "j-row");
+    const card = el("div", `step l-${li % 4}`);
+    card.style.gridColumn = String(li + 1);
+    card.dataset.anchor = `step:${st.id ?? st.title}`;
+    card.dataset.label = `Step ${i + 1}, ${st.title}`;
+    card.addEventListener("click", (ev) => { if (!ev.target.closest("summary") && document.body.classList.contains("commenting")) comment(card); });
+    const chip = el("span", "j-chip");
+    chip.innerHTML = svg(places[li]?.icon);
+    chip.append(places[li]?.name ?? "");
+    card.append(el("span", "j-n", String(i + 1)), chip, inline(el("h3"), st.title));
+    if (st.who) card.append(el("span", "who", st.who));
+    if (st.does) card.append(inline(el("p"), st.does));
+    if (st.sees) card.append(inline(el("p", "sees"), st.sees));
+    if (st.edges?.length) {
+      const d = el("details");
+      d.append(el("summary", null, `${st.edges.length} edge case${st.edges.length === 1 ? "" : "s"}`));
+      const list = el("div", "edges");
+      for (const e of st.edges) {
+        const item = el("div", "edge");
+        item.append(el("b", null, e.title), inline(el("p"), e.text));
+        item.append(el("span", "to", e.rejoin ? `Rejoins at ${titles.get(e.rejoin) ?? e.rejoin}` : "Ends here"));
+        list.append(item);
+      }
+      d.append(list);
+      card.append(d);
+    }
+    card.append(el("span", "pin"));
+    row.append(card);
+    box.append(row);
+  });
   return box;
 }
 
@@ -239,7 +332,8 @@ function render() {
     if (s.summary) sec.append(inline(el("p", "summary"), s.summary));
     const key = legend(s.lines);
     if (key) sec.append(key);
-    sec.append(lineRows(s.lines));
+    if (s.journey) sec.append(journey(s.journey));
+    if (s.lines?.length) sec.append(lineRows(s.lines, slug(s.title)));
     main.append(sec);
   }
   fitTerms();
@@ -255,13 +349,13 @@ function natural(e) {
   return w;
 }
 
-// Each section's file, term, and mnemonic columns as wide as their widest entry.
+// Each section's file, term, and label columns as wide as their widest entry.
 function fitTerms() {
   const widest = (els) => Math.ceil(Math.max(0, ...[...els].map(natural)));
   const main = document.getElementById("main");
-  main.style.setProperty("--labelw", widest(main.querySelectorAll("section > .lines > .row > .term, section > .lines > .row > .mnemonic")) + "px");
+  main.style.setProperty("--labelw", widest(main.querySelectorAll("section > .lines > .row > .term, section > .lines > .row > .label")) + "px");
   main.style.setProperty("--filew", widest(main.querySelectorAll(".files code")) + "px");
-  for (const sub of main.querySelectorAll(".lines .lines")) sub.style.setProperty("--subw", widest(sub.querySelectorAll(":scope > .row > .mnemonic")) + "px");
+  for (const sub of main.querySelectorAll(".lines .lines")) sub.style.setProperty("--subw", widest(sub.querySelectorAll(":scope > .row > .label")) + "px");
 }
 
 function toc() {
@@ -269,7 +363,7 @@ function toc() {
   const links = PLAN.sections.map((s) => {
     const a = el("a", null, s.title);
     a.href = "#" + slug(s.title);
-    a.append(el("span", null, String(allLines(s.lines).length)));
+    a.append(el("span", null, String(allLines(s.lines).length + (s.journey?.steps?.length ?? 0))));
     return a;
   });
   nav.replaceChildren(...links);
@@ -288,6 +382,7 @@ function anchorFor(r) {
 
 function pinPoint(r) {
   const pin = r.querySelector(":scope > .pin").getBoundingClientRect();
+  if (r.classList.contains("step")) return { x: pin.left + window.scrollX, y: pin.top + window.scrollY };
   const lead = r.firstElementChild.getBoundingClientRect();
   return { x: pin.left + window.scrollX, y: lead.top + lead.height / 2 + window.scrollY };
 }
@@ -295,7 +390,7 @@ function pinPoint(r) {
 // Pins for threads on lines still in the plan; a thread whose line was removed is left unplaced, in the shell's list.
 function report() {
   if (!anchors) return;
-  const byAnchor = new Map([...document.querySelectorAll(".row")].map((r) => [anchorFor(r), r]));
+  const byAnchor = new Map([...document.querySelectorAll(".row, .step")].map((r) => [anchorFor(r), r]));
   const map = {};
   for (const t of threads) {
     const r = byAnchor.get(t.anchor);
@@ -344,7 +439,7 @@ async function wireComments() {
       threads: (list) => { threads = list; report(); },
       reveal: (id) => {
         const t = threads.find((x) => x.id === id);
-        const r = t && [...document.querySelectorAll(".row")].find((x) => anchorFor(x) === t.anchor);
+        const r = t && [...document.querySelectorAll(".row, .step")].find((x) => anchorFor(x) === t.anchor);
         if (r) r.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       },
     });
