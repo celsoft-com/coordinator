@@ -34,7 +34,7 @@ test("the repo's Agent Types all load", () => {
 test('a launch runs exactly the Agent Type', () => {
 	const kind = kindOf({ prompt: 'Body.', model: 'sonnet', permission_mode: 'auto', settings: { env: { A: '1' } }, mcp: { other: { command: 'x' } } });
 	const launch = prepare(kind, {
-		id: '1111-uuid', key: 'fix-login', token: 'tok', busUrl: 'http://127.0.0.1:9', state: tmpPath(), task: 'do it', parent: 'sean', catalog: 'The bus catalog.'
+		id: '1111-uuid', track: 'fix-login', token: 'tok', busUrl: 'http://127.0.0.1:9', state: tmpPath(), task: 'do it', parent: 'sean', catalog: 'The bus catalog.'
 	});
 	const argv = launch.argv;
 	expect(argv[0]).toBe('claude');
@@ -57,7 +57,7 @@ test('a launch runs exactly the Agent Type', () => {
 });
 
 test("the Port is this checkout's TypeScript Port, run by this Node with tsx", () => {
-	const launch = prepare(kindOf({}), { id: '1', key: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' });
+	const launch = prepare(kindOf({}), { id: '1', track: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' });
 	const bus = json(join(launch.folder, 'mcp.json')).mcpServers.bus;
 	expect(bus.command).toBe(process.execPath);
 	expect(bus.args).toEqual(['--import', TSX_LOADER, join(ROOT, 'src', 'port', 'main.ts')]);
@@ -65,7 +65,7 @@ test("the Port is this checkout's TypeScript Port, run by this Node with tsx", (
 });
 
 test("a launch loads no user settings and this checkout's skills", () => {
-	const launch = prepare(kindOf({}), { id: '1111-uuid', key: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' });
+	const launch = prepare(kindOf({}), { id: '1111-uuid', track: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' });
 	const argv = launch.argv;
 	expect(argv[argv.indexOf('--setting-sources') + 1]).toBe('project,local');
 	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'harness'));
@@ -85,7 +85,7 @@ test("Herdr's hooks are read as installed and given to every agent", () => {
 	expect(claudeHooks(user)).toEqual({ SessionStart: [herdrGroup] });
 	claudeDefaults.claudeSettings = user;
 	const kind = kindOf({ settings: { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'mine.sh' }] }] }, env: { A: '1' } } });
-	const launch = prepare(kind, { id: '1111-uuid', key: 'k', token: 'tok', busUrl: 'http://x', state: tmp, task: null, parent: null, catalog: '' });
+	const launch = prepare(kind, { id: '1111-uuid', track: 'k', token: 'tok', busUrl: 'http://x', state: tmp, task: null, parent: null, catalog: '' });
 	const written = json(join(launch.folder, 'settings.json'));
 	expect(written.env).toEqual({ A: '1' });
 	expect(written.hooks.SessionStart.map((g: { hooks: { command: string }[] }) => g.hooks[0].command)).toEqual([

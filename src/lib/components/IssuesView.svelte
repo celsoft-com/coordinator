@@ -3,7 +3,7 @@
 	import { issueHash } from '#lib/view.ts';
 	import { ArrowDown, ArrowUp, ArrowUpToLine, Plus } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
-	import LaneLink from './LaneLink.svelte';
+	import SlotLink from './SlotLink.svelte';
 	import Panel from './Panel.svelte';
 
 	/** Issues by repo, in each repo's order, with tabs for open, closed, and all. */
@@ -53,7 +53,7 @@
 								<span>{i.title}</span>
 							</div>
 							<div class="body-sm sub">
-								{#if i.holder}Held by <LaneLink lane={i.holder} />{:else}Not held{/if}{i.request ? ` · ${i.request.by} asked for it` : ''}
+								{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}{i.request ? ` · ${i.request.by} asked for it` : ''}
 							</div>
 						</div>
 						{#if i.state === 'open'}

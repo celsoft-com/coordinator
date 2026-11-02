@@ -1,5 +1,5 @@
-/** Lanes: a lane address names one line of work that outlasts any one Session. The bus brings a lane it knows back up when a
- * Message or a resume needs it, taking the first step that works. */
+/** Slots: one repo's place on a track, which outlasts any one Session driving it. The bus brings a slot it knows back up when
+ * a Message or a resume needs it, taking the first step that works. */
 
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,20 +7,20 @@ import { randomUUID } from 'node:crypto';
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { isLive, now, Refused, sessionAddress, type Session } from '../model';
+import { isLive, now, Refused, slotOf, type Session } from '../model';
 import type { Launcher } from './launcher';
 
-const LOG = get('lanes');
+const LOG = get('slots');
 export const ADOPTED =
-	'You were given this lane: its worktree and branch already existed before the bus knew it, and no agent has worked it on ' +
+	'You were given this slot: its worktree and branch already existed before the bus knew it, and no agent has driven it on ' +
 	'the bus. Work out where things stand from the branch, its commits, and the worktree, then carry on.';
 export const RESTARTED =
-	'You were restarted in your lane: the agent before you in this worktree ended and its conversation could not be ' +
+	'You were restarted in your slot: the agent before you in this worktree ended and its conversation could not be ' +
 	'resumed. Work out where things stand from the branch, its commits, and the worktree, then carry on.';
 
 type Step = { name: string; run: (last: Session) => Promise<boolean> };
 
-export class Lanes {
+export class Slots {
 	private busy = new Set<string>();
 
 	constructor(
@@ -29,43 +29,43 @@ export class Lanes {
 		readonly launcher: Launcher
 	) {}
 
-	known(laneAddress: string): Session {
-		const last = this.bus.lane(laneAddress);
-		if (!last) throw new Refused(`the bus has no record of the lane ${laneAddress}`);
+	known(slot: string): Session {
+		const last = this.bus.latestAt(slot);
+		if (!last) throw new Refused(`the bus has no record of the slot ${slot}`);
 		return last;
 	}
 
-	/** Bring a known lane with no live agent back up, in the background unless wait; refused for a lane never known. */
-	async bringUp(laneAddress: string, wait = false): Promise<void> {
-		const last = this.known(laneAddress);
-		if (this.bus.liveAt(laneAddress) || !this.launcher.launches) return;
-		if (this.busy.has(laneAddress)) return;
-		this.busy.add(laneAddress);
+	/** Bring a known slot with no live agent back up, in the background unless wait; refused for a slot never known. */
+	async bringUp(slot: string, wait = false): Promise<void> {
+		const last = this.known(slot);
+		if (this.bus.liveAt(slot) || !this.launcher.launches) return;
+		if (this.busy.has(slot)) return;
+		this.busy.add(slot);
 		const work = this.run(last);
 		if (wait) await work;
 		else void work;
 	}
 
 	private async run(last: Session): Promise<void> {
-		const laneAddress = sessionAddress(last)!;
+		const slot = slotOf(last)!;
 		try {
 			for (const step of this.steps()) {
 				try {
 					if (await step.run(last)) {
-						LOG.info('%s is back up: %s', laneAddress, step.name);
+						LOG.info('%s is back up: %s', slot, step.name);
 						return;
 					}
 				} catch (e) {
-					LOG.warning('bringing %s back up, %s failed: %s', laneAddress, step.name, (e as Error).message);
+					LOG.warning('bringing %s back up, %s failed: %s', slot, step.name, (e as Error).message);
 				}
 			}
-			LOG.warning('could not bring %s back up', laneAddress);
+			LOG.warning('could not bring %s back up', slot);
 		} finally {
-			this.busy.delete(laneAddress);
+			this.busy.delete(slot);
 		}
 	}
 
-	/** In order, each tried only when the one before did not bring the lane up. */
+	/** In order, each tried only when the one before did not bring the slot up. */
 	steps(): Step[] {
 		return [
 			{ name: 'reconnect', run: (s) => this.reconnect(s) },
@@ -81,7 +81,7 @@ export class Lanes {
 		return !!pane;
 	}
 
-	/** Its own conversation, resumed in its worktree: an empty pane there, else a new tab. An adopted lane has none. */
+	/** Its own conversation, resumed in its worktree: an empty pane there, else a new tab. An adopted slot has none. */
 	async resume(last: Session): Promise<boolean> {
 		if (last.adopted) return false;
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeOf(last), last, true);
@@ -89,7 +89,7 @@ export class Lanes {
 		return this.started(last, launch.command, last.id);
 	}
 
-	/** A new Claude Session in the lane, told it was restarted and to work out where things stand. Recreates the worktree
+	/** A new Claude Session in the slot, told it was restarted and to work out where things stand. Recreates the worktree
 	 * from its branch, and clones the repo first, when either is gone. */
 	async fresh(last: Session): Promise<boolean> {
 		const development = this.launcher.config.developmentPath();
@@ -106,7 +106,7 @@ export class Lanes {
 	}
 
 	private async started(session: Session, argv: string[], claudeSession: string): Promise<boolean> {
-		const pane = await this.herdr.relaunchInWorktree(this.launcher.checkout(session.repo!), session.repo!, session.key, session.cwd!, argv,
+		const pane = await this.herdr.relaunchInWorktree(this.launcher.checkout(session.repo!), session.repo!, session.track, session.cwd!, argv,
 			new Set([session.id]));
 		this.bus.updateSession(session.id, { pane });
 		if (await this.herdr.waitFor(pane, claudeSession)) return true;

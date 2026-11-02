@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { Bus } from '../bus';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
 import * as log from '../log';
-import { isRefusal, SEAN, sessionAddress } from '../model';
+import { isRefusal, SEAN, slotOf } from '../model';
 import { mainRoot, paths, ROOT } from '../paths';
 import { System } from '../system';
 import { Auth, COOKIE } from './auth';
@@ -192,10 +192,10 @@ export class Server {
 			const auth = req.headers.authorization ?? '';
 			const me = auth.startsWith('Bearer ') ? this.bus.byToken(auth.slice(7)) : null;
 			if (!me) return reply(res, 401, { error: 'unknown token' });
-			const lane = sessionAddress(me);
-			if (!lane) return reply(res, 403, { error: 'this Session has no lane address, so it cannot use the bus' });
+			const slot = slotOf(me);
+			if (!slot) return reply(res, 403, { error: 'this Session has no slot, so it cannot use the bus' });
 			const data = await readJson(req);
-			reply(res, 200, await this.system.messaging.send(lane, data.type, data.body ?? {}));
+			reply(res, 200, await this.system.messaging.send(slot, data.type, data.body ?? {}));
 		} catch (e) {
 			if (isRefusal(e)) {
 				LOG.warning('refused %s %s: %s', req.method, path, e.message);

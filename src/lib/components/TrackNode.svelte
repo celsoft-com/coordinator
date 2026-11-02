@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { repoOf, sessionHash, type KeyNode as Node, type SessionView } from '#lib/view.ts';
+	import { repoOf, sessionHash, type TrackNode as Node, type SessionView } from '#lib/view.ts';
 	import Dot from './Dot.svelte';
-	import KeyNode from './KeyNode.svelte';
+	import TrackNode from './TrackNode.svelte';
 
-	/** One level of the lanes in the sidebar: a lane's agent as a nav item, or a group of keys that share a path. */
+	/** One level of the tracks in the sidebar: a track with one slot as a nav item, or a track whose slots (one per repo)
+	 * and deeper tracks sit under it. */
 	let { node }: { node: Node } = $props();
 	const page = usePage();
 	const sessions = $derived(node.sessions.map((id) => page.st!.sessions[id]));
@@ -12,22 +13,22 @@
 </script>
 
 {#snippet item(s: SessionView, name: string, repo: boolean)}
-	<a class="sd-nav-item" class:ended={!!s.ended} aria-current={page.selected === s.id ? 'page' : undefined} href={sessionHash(s.id)} title={s.address}>
+	<a class="sd-nav-item" class:ended={!!s.ended} aria-current={page.selected === s.id ? 'page' : undefined} href={sessionHash(s.id)} title={s.slot}>
 		<Dot session={s} /><span class="name">{name}</span>{#if repo}<span class="repo" data-test="repo">{repoOf(s)}</span>{/if}
 	</a>
 {/snippet}
 
 {#if single}
-	<div data-key={node.path} data-session={sessions[0].id}>{@render item(sessions[0], node.name, true)}</div>
+	<div data-track={node.path} data-session={sessions[0].id}>{@render item(sessions[0], node.name, true)}</div>
 {:else}
-	<div class="lane-group" data-key={node.path}>
-		<div class="lane-label"><span class="name">{node.name}</span></div>
-		<div class="lane-kids">
+	<div class="track-group" data-track={node.path}>
+		<div class="track-label"><span class="name">{node.name}</span></div>
+		<div class="track-kids">
 			{#each sessions as s (s.id)}
 				<div data-session={s.id}>{@render item(s, repoOf(s), false)}</div>
 			{/each}
 			{#each node.children as child (child.path)}
-				<KeyNode node={child} />
+				<TrackNode node={child} />
 			{/each}
 		</div>
 	</div>

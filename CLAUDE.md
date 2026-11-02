@@ -5,7 +5,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
 ## Principles
 
 - **Free agents, rigid core.** No built-in roles, hierarchy, or rules about who talks to whom. Agents learn what agent types and message types exist and use them as they see fit. Only the core is fixed: identity, starting and stopping Sessions, message delivery, and the record of what happened.
-- **Freedom, with helpful services.** A clean implementation, clear pathways, enablement, and helpful services, but freedom wherever it can be given. A rule in code exists only to prevent corruption, keeping state consistent (one live agent per lane, a holder in its issue's repo, a slug unique in its repo), never to force a way of working.
+- **Freedom, with helpful services.** A clean implementation, clear pathways, enablement, and helpful services, but freedom wherever it can be given. A rule in code exists only to prevent corruption, keeping state consistent (one live agent per slot, a holder in its issue's repo, a slug unique in its repo), never to force a way of working.
 - **One MCP tool, ever.** The Port has exactly one MCP tool, `send`; every new capability is a new typed Message Type (body and reply as models), never another MCP tool.
 - **Everything through the bus.** Starting agents, stopping them, and every message between them go through the bus, which records all of it.
 - **The web server is the system.** One process holds the bus, serves the Web Page, talks to Herdr, and runs every background loop. With it down, nothing in the system runs.
@@ -17,15 +17,16 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
 
 ## Terms
 
-- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout ([repos.ts](src/lib/server/repos.ts)). Every agent works in its own worktree of one, `<development folder>/worktrees/<key>/<org>/<repo>` on branch `<key>`, made by Herdr from a workspace open on the repo's default branch (no Claude runs there), and runs in a tab of its own in the worktree's workspace.
-- **Parity:** every worktree under `<development folder>/worktrees` is a lane the bus knows with a Herdr space, and every Herdr space on a worktree is one; anything else is adopted (`adopt`) or removed. Claude Code's own worktrees (`<repo>/.claude/worktrees/`, made by subagents and `--worktree`) are outside it and ignored.
-- **Lane:** a key, a git branch name such as `web/login`, unique only together with its repo. A **Lane address**, `org/repo@lane`, names one line of work in one repo: its branch, its worktree, and whichever agent is working there now. Messages, issues, and parents name lanes, never Session ids.
-- **Session:** one Claude conversation in a Herdr pane, with a unique id (its Claude session UUID). Every Session is an **Agent**: one the server started, always in a lane. A lane has at most one live agent, and agents come and go in it.
-- **Issue:** a piece of work in one repo, `org/repo#slug`, its slug unique in that repo. Anyone opens one in any repo; only a lane of its own repo holds it; a live holder hands it over only when asked and willing; only an explicit close ends it ([issues.ts](src/lib/server/system/issues.ts)).
+- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout ([repos.ts](src/lib/server/repos.ts)). Every agent works in its own worktree of one, `<development folder>/worktrees/<track>/<org>/<repo>` on branch `<track>`, made by Herdr from a workspace open on the repo's default branch (no Claude runs there), and runs in a tab of its own in the worktree's workspace.
+- **Parity:** every worktree under `<development folder>/worktrees` is a slot the bus knows with a Herdr space, and every Herdr space on a worktree is one; anything else is adopted (`adopt`) or removed. Claude Code's own worktrees (`<repo>/.claude/worktrees/`, made by subagents and `--worktree`) are outside it and ignored.
+- **Track:** the shared road agents go down together toward one goal, named by a git branch name such as `platform-conversion`. Agents in several repos are on the same track by naming the same one; each repo's part of it is a slot. Like a slot car set: a track of slots, each with a car whose driver can change.
+- **Slot:** one repo's place on a track, `org/repo@track`: its branch (named for the track), its worktree, its Messages and issues, and whichever agent is driving it now. A slot outlives any one agent, and has at most one live agent. Messages, issues, and parents name slots, never Session ids.
+- **Session:** one Claude conversation in a Herdr pane, with a unique id (its Claude session UUID). Every Session is an **Agent**: one the server started, driving one slot. Agents come and go in a slot.
+- **Issue:** a piece of work in one repo, `org/repo#slug`, its slug unique in that repo. Anyone opens one in any repo; only a slot of its own repo holds it; a live holder hands it over only when asked and willing; only an explicit close ends it ([issues.ts](src/lib/server/system/issues.ts)).
 - **Agent Type:** a definition in `agents/<name>.md`: TOML front matter between `+++` lines (description, model, permission mode, skills, MCP servers, settings, files) and the text the agent is given at start.
-- **Message:** a typed record on the bus, from a lane address (or sean) to a lane address, sean, or the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.
+- **Message:** a typed record on the bus, from a slot (or sean) to a slot, sean, or the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.
 - **Port:** the stdio MCP server each wired Session runs ([src/port/](src/port), run by the server's Node with tsx), with one tool, `send`, through which it does everything on the bus.
-- **Wake-Up:** the short `BUS:` line the server types into an idle agent whose lane has unread Messages, through Herdr's `agent.prompt`, which refuses while a Dialog is open; the Session then reads them with `send` type `read`.
+- **Wake-Up:** the short `BUS:` line the server types into an idle agent whose slot has unread Messages, through Herdr's `agent.prompt`, which refuses while a Dialog is open; the Session then reads them with `send` type `read`.
 - **Sandbox:** a separate bus (own state folder, port, and Herdr session) for work on the bus itself, so tests never touch the live one.
 
 ## Layout
@@ -34,7 +35,7 @@ TypeScript on SvelteKit (Node 22, pnpm), layered by responsibility; each layer u
 
 - [src/lib/server/herdr/](src/lib/server/herdr): the only code that knows Herdr. `transport.ts` (its socket), `api.ts` (one typed method per call, typed events and `Subscription`s), `types.ts` (Herdr's own names), `pane.ts`, `service.ts` (what the system asks of Herdr: panes, launch, wake, end, watch), `integration.ts` (the hooks Herdr installed for Claude).
 - [src/lib/server/](src/lib/server): `model.ts` (Session, Message, Issue), `bus.ts` (the typed store, `tmp/v1/bus.json`), `messages.ts` (Message Types, each body a zod schema that is also its catalog schema), `settings.ts`, `agentTypes.ts`, `launch.ts` (an agent's files and claude command), `repos.ts`, `tailnet.ts`, `sandbox.ts`, `paths.ts`, `log.ts`.
-- [src/lib/server/system/](src/lib/server/system): the services, one responsibility each: `config`, `catalog`, `launcher`, `lanes` (bringing a known lane back up), `issues`, `messaging` (one handler per Message Type), `waker`, `tracker`, `cleanup`; `System` wires them together.
+- [src/lib/server/system/](src/lib/server/system): the services, one responsibility each: `config`, `catalog`, `launcher`, `slots` (bringing a known slot back up), `issues`, `messaging` (one handler per Message Type), `waker`, `tracker`, `cleanup`; `System` wires them together.
 - [src/lib/server/web/](src/lib/server/web): `server.ts` (the process's listeners: the bus API and the page, built or Vite dev), `auth.ts` (pairing, shared with Python's `pair`), `view.ts` (what the page shows), `registry.ts` (how routes find their server), `answer.ts`.
 - [src/routes/](src/routes) and [src/hooks.server.ts](src/hooks.server.ts): the page's endpoints and its pairing and CSRF checks; [src/lib/components/](src/lib/components) and [src/lib/page.svelte.ts](src/lib/page.svelte.ts): the Svelte page. SvelteKit 3: configured in `vite.config.ts`, and `#lib/...` (with the file's extension) replaces `$lib`.
 - [src/server/main.ts](src/server/main.ts): the process (`serve` and `sandbox`). [src/port/](src/port): the per-Session MCP server, on the MCP TypeScript SDK.
@@ -46,7 +47,7 @@ TypeScript on SvelteKit (Node 22, pnpm), layered by responsibility; each layer u
 
 - `mise run serve`: build the page and start the live server (run it in its own Herdr pane). Only from the main checkout; a worktree is refused.
 - `mise run sandbox`: run this checkout's server on a Sandbox, safe in any worktree beside the live one (see Working in a worktree).
-- `mise run claude <org/repo> <lane>`: have the server start an agent for Sean in a lane, as the Web Page's Start agent does.
+- `mise run claude <org/repo> <track>`: have the server start an agent for Sean on a track, in the repo's slot, as the Web Page's Start agent does.
 - `mise run pair`: a one-time code for pairing Sean's phone with the Web Page.
 - `mise run install`: apply the Install Manifest.
 - `mise run test`: every test: Vitest (`tests/*.test.ts`), Playwright in Chrome (`tests/page.spec.ts`), and pytest for the Python commands. While working, run only yours: `pnpm exec vitest run tests/<file>.test.ts` or `pnpm exec playwright test` (after `pnpm exec vite build`).
@@ -63,7 +64,7 @@ mise tasks are for Sean and the system only; agents act on the system only throu
   - **Tailnet:** with Tailscale installed and connected, its page is also served at `https://<this Mac's tailnet name>:<its web port>/` (printed as `web`; `local` is the 127.0.0.1 one), given up when it stops. A port already proxied elsewhere is never taken over.
   - **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused. `--dev DIR` picks another (it must have a `repos` folder), and its settings dialog can change it.
   - **Herdr:** its agents open in Sean's Herdr; `--herdr-socket` sends them to a separate Herdr session instead.
-  - **Starting an agent on it:** the page's Start agent, or the printed `start_agent` command (`mise run claude <org/repo> <lane> --bus-port <its bus port>`).
+  - **Starting an agent on it:** the page's Start agent, or the printed `start_agent` command (`mise run claude <org/repo> <track> --bus-port <its bus port>`).
 
 ## Code conventions
 

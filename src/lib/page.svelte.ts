@@ -13,7 +13,7 @@ export class Page {
 	hash = $state('');
 	note = $state('');
 	navOpen = $state(false);
-	/** The dialog asked for, and what it is for: a lane, a Session, or an issue. n changes on every ask, so asking again reopens it. */
+	/** The dialog asked for, and what it is for: a slot, a Session, or an issue. n changes on every ask, so asking again reopens it. */
 	dialog = $state<{ kind: DialogKind; arg: string; n: number } | null>(null);
 	private last = '';
 	private asked = 0;

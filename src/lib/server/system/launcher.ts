@@ -1,4 +1,4 @@
-/** Starting agents in their lanes, adopting existing worktrees as lanes, and stopping agents. */
+/** Starting agents in their slots on a track, adopting existing worktrees as slots, and stopping agents. */
 
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AgentType } from '../agentTypes';
@@ -6,7 +6,7 @@ import { tokenHash, type Bus } from '../bus';
 import { HerdrError, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
 import { get } from '../log';
-import { address, keyOk, now, Refused, SEAN, sessionAddress, session as makeSession, type Session } from '../model';
+import { now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Session } from '../model';
 import { Repos } from '../repos';
 import type { Catalogs } from './catalog';
 import type { Config } from './config';
@@ -25,19 +25,19 @@ export class Launcher {
 		public launches = true
 	) {}
 
-	/** Start an agent in a new lane: repo plus lane, unique among live agents, since the lane names its branch. */
-	async start(typeName: string, lane: string, task: string, parent: string, repo?: string | null): Promise<Session> {
+	/** Start an agent on a track, in its repo's slot: unique among live agents, since the track names the slot's branch. */
+	async start(typeName: string, track: string, task: string, parent: string, repo?: string | null): Promise<Session> {
 		const kind = this.typeNamed(typeName);
-		lane = laneOk(lane);
+		track = checkedTrack(track);
 		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
 		repo = await this.repoOk(repo || starter?.repo || null);
-		this.free(address(repo, lane));
-		const session = makeSession({ id: randomUUID(), key: lane, type: kind.name, parent, task, repo, cwd: this.worktree(repo, lane) });
+		this.free(slotName(repo, track));
+		const session = makeSession({ id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track) });
 		const [launch, token] = await this.prepare(kind, session, false);
 		this.bus.addSession({ ...session, token });
 		if (this.launches) {
 			try {
-				const pane = await this.herdr.launchInWorktree(this.checkout(repo), repo, lane, session.cwd!, launch.command);
+				const pane = await this.herdr.launchInWorktree(this.checkout(repo), repo, track, session.cwd!, launch.command);
 				this.bus.updateSession(session.id, { pane });
 			} catch (e) {
 				if (e instanceof HerdrError) this.failed(session, e);
@@ -47,23 +47,23 @@ export class Launcher {
 		return this.bus.session(session.id);
 	}
 
-	/** Record a worktree already at its lane's place, on its lane's branch, as a lane with no agent running. */
-	async adopt(typeName: string, lane: string, task: string, parent: string, repo: string): Promise<Session> {
+	/** Record a worktree already at its slot's place, on its track's branch, as a slot with no agent running. */
+	async adopt(typeName: string, track: string, task: string, parent: string, repo: string): Promise<Session> {
 		const kind = this.typeNamed(typeName);
-		lane = laneOk(lane);
+		track = checkedTrack(track);
 		repo = await this.repoOk(repo);
-		const laneAddress = address(repo, lane);
-		if (this.bus.lane(laneAddress)) throw new Refused(`the bus already knows ${laneAddress}`);
-		const path = this.worktree(repo, lane);
-		if ((await Repos.branchAt(path)) !== lane) throw new Refused(`no worktree of ${repo} on branch ${lane} at ${path}`);
+		const slot = slotName(repo, track);
+		if (this.bus.latestAt(slot)) throw new Refused(`the bus already knows ${slot}`);
+		const path = this.worktree(repo, track);
+		if ((await Repos.branchAt(path)) !== track) throw new Refused(`no worktree of ${repo} on branch ${track} at ${path}`);
 		return this.bus.addSession({
-			id: randomUUID(), key: lane, type: kind.name, parent, task, repo, cwd: path, state: 'stopped', ended: now(), adopted: true
+			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: path, state: 'stopped', ended: now(), adopted: true
 		});
 	}
 
-	async stop(laneAddress: string): Promise<void> {
-		const target = this.bus.liveAt(laneAddress);
-		if (!target) throw new Refused(`no agent is running at ${laneAddress}`);
+	async stop(slot: string): Promise<void> {
+		const target = this.bus.liveAt(slot);
+		if (!target) throw new Refused(`no agent is running at ${slot}`);
 		const pane = this.launches ? await this.herdr.running(target.id) : null;
 		if (!pane) {
 			this.bus.updateSession(target.id, { ended: now(), state: 'stopped' });
@@ -72,7 +72,7 @@ export class Launcher {
 		void this.end(target.id, pane.id);
 	}
 
-	// What starting and bringing a lane back up share
+	// What starting and bringing a slot back up share
 
 	/** Write the Session's launch files and claude command; its token, hashed for the bus. */
 	async prepare(kind: AgentType, session: Session, resume: boolean, note?: string): Promise<[Launch, string]> {
@@ -81,16 +81,16 @@ export class Launcher {
 		const remote = session.parent === SEAN && this.config.current().remote_control_for_sean;
 		const task = note ? `${note}\n\nYour task was: ${session.task}` : session.task;
 		const launch = prepare(kind, {
-			id: session.id, key: session.key, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
+			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
 			catalog: (await this.catalogs.current()).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd
 		});
 		return [launch, tokenHash(token)];
 	}
 
 	failed(session: Session, error: Error): never {
-		LOG.warning('start of %s failed: %s', sessionAddress(session), error.message);
+		LOG.warning('start of %s failed: %s', slotOf(session), error.message);
 		this.bus.updateSession(session.id, { ended: now(), state: 'failed', status: `start failed: ${error.message}` });
-		throw new Refused(`could not start ${sessionAddress(session)}: ${error.message}`);
+		throw new Refused(`could not start ${slotOf(session)}: ${error.message}`);
 	}
 
 	typeOf(session: Session): AgentType {
@@ -101,8 +101,8 @@ export class Launcher {
 		return Repos.path(this.config.developmentPath(), repo);
 	}
 
-	worktree(repo: string, lane: string): string {
-		return Repos.worktree(this.config.developmentPath(), lane, repo);
+	worktree(repo: string, track: string): string {
+		return Repos.worktree(this.config.developmentPath(), track, repo);
 	}
 
 	private typeNamed(name: string | null): AgentType {
@@ -120,10 +120,10 @@ export class Launcher {
 		return repo;
 	}
 
-	/** A lane has at most one live agent, since it is a branch and its worktree. */
-	private free(laneAddress: string): void {
-		const clash = this.bus.liveAt(laneAddress);
-		if (clash) throw new Refused(`${laneAddress} already has an agent running (Session ${clash.id}); choose another lane`);
+	/** A slot has at most one live agent, since it is a branch and its worktree. */
+	private free(slot: string): void {
+		const clash = this.bus.liveAt(slot);
+		if (clash) throw new Refused(`${slot} already has an agent running (Session ${clash.id}); choose another track`);
 	}
 
 	private async end(id: string, pane: string): Promise<void> {
@@ -136,10 +136,10 @@ export class Launcher {
 	}
 }
 
-function laneOk(lane: string): string {
+function checkedTrack(track: string): string {
 	try {
-		return keyOk(lane);
+		return trackOk(track);
 	} catch (e) {
-		throw new Refused(`lane '${lane}': ${(e as Error).message}`);
+		throw new Refused(`track '${track}': ${(e as Error).message}`);
 	}
 }

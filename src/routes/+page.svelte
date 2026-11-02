@@ -4,7 +4,7 @@
 	import Home from '#lib/components/Home.svelte';
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
 	import IssuesView from '#lib/components/IssuesView.svelte';
-	import KeyNode from '#lib/components/KeyNode.svelte';
+	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { issueHash } from '#lib/view.ts';
 	import { Bot, ChevronRight, House, ListTodo, Menu, MessageSquare, Settings } from 'lucide-svelte';
@@ -37,7 +37,7 @@
 
 <div class="shell">
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-	<nav class="sd-sidebar" aria-label="Lanes" onclick={navClick}>
+	<nav class="sd-sidebar" aria-label="Tracks" onclick={navClick}>
 		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
@@ -47,10 +47,10 @@
 			>
 		</div>
 		<div class="sd-side-group">
-			<div class="sd-side-label">Lanes</div>
-			<div id="sessions" class="lanes">
+			<div class="sd-side-label">Tracks</div>
+			<div id="sessions" class="tracks">
 				{#if st}
-					{#each st.tree as node (node.path)}<KeyNode {node} />{:else}<p class="side-empty body-sm">No agents yet.</p>{/each}
+					{#each st.tree as node (node.path)}<TrackNode {node} />{:else}<p class="side-empty body-sm">No agents yet.</p>{/each}
 				{/if}
 			</div>
 		</div>
@@ -60,11 +60,11 @@
 	</nav>
 	<main class="main">
 		<header class="topbar">
-			<button id="menu" class="sd-iconbtn" aria-label="Lanes" onclick={() => (page.navOpen = !page.navOpen)}><Menu {...icon} /></button>
+			<button id="menu" class="sd-iconbtn" aria-label="Tracks" onclick={() => (page.navOpen = !page.navOpen)}><Menu {...icon} /></button>
 			<nav class="crumbs body-sm" aria-label="Breadcrumb">
 				{#if session}
 					<!-- svelte-ignore a11y_invalid_attribute -->
-					<a href="#">Lanes</a><ChevronRight {...icon} /><span class="here mono-sm">{session.address ?? session.key}</span>
+					<a href="#">Tracks</a><ChevronRight {...icon} /><span>{session.track}</span><ChevronRight {...icon} /><span class="here mono-sm">{session.slot ?? session.track}</span>
 				{:else if issue}
 					<a href="#issues">Issues</a><ChevronRight {...icon} /><a class="here mono-sm" href={issueHash(issue.address)}>{issue.address}</a>
 				{:else if listing}
@@ -74,7 +74,7 @@
 				{/if}
 			</nav>
 			<div class="actions">
-				<button class="sd-btn sd-btn-secondary" id="open-send" onclick={() => page.open('send', session?.address ?? '')}><MessageSquare {...icon} />Message</button>
+				<button class="sd-btn sd-btn-secondary" id="open-send" onclick={() => page.open('send', session?.slot ?? '')}><MessageSquare {...icon} />Message</button>
 				<button class="sd-btn sd-btn-primary" id="open-start" onclick={() => page.open('start')}><Bot {...icon} />Start agent</button>
 			</div>
 		</header>

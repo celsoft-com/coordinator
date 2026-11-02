@@ -3,7 +3,7 @@
 	import { when, type IssueView } from '#lib/view.ts';
 	import { CircleCheck, MessageSquare } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
-	import LaneLink from './LaneLink.svelte';
+	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -20,7 +20,7 @@
 	]);
 </script>
 
-{#snippet holder()}{#if i.holder}held by <LaneLink lane={i.holder} />{:else}not held{/if}{/snippet}
+{#snippet holder()}{#if i.holder}held by <SlotLink slot={i.holder} />{:else}not held{/if}{/snippet}
 
 <div class="content-stack" data-issue-detail={i.address}>
 	<div class="page-head">

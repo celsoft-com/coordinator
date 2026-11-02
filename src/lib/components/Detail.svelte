@@ -3,19 +3,20 @@
 	import { issueHash, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
 	import { MessageSquare, Square, Trash2, TriangleAlert } from 'lucide-svelte';
 	import Chip from './Chip.svelte';
-	import LaneLink from './LaneLink.svelte';
+	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
 
-	/** One lane's agent: what it is, what it is doing, and every Message it sent and got. */
+	/** One slot and the agent driving it: what it is, what it is doing, and every Message it sent and got. */
 	let { s }: { s: SessionView } = $props();
 	const page = usePage();
 	const st = $derived(page.st!);
-	const thread = $derived(s.address ? st.messages.filter((m) => m.from === s.address || m.to === s.address).reverse() : []);
-	const held = $derived(st.issues.filter((i) => i.holder && i.holder === s.address && i.state === 'open'));
+	const thread = $derived(s.slot ? st.messages.filter((m) => m.from === s.slot || m.to === s.slot).reverse() : []);
+	const held = $derived(st.issues.filter((i) => i.holder && i.holder === s.slot && i.state === 'open'));
 	const rows = $derived([
-		{ key: 'Lane address', value: s.address, mono: true, test: 'address' },
+		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
+		{ key: 'Track', value: s.track, mono: true },
 		{ key: 'Repo', value: repoOf(s), mono: true, test: 'repo' },
 		{ key: 'Agent type', value: s.type },
 		{ key: 'Started by', show: startedBy },
@@ -25,20 +26,20 @@
 	]);
 </script>
 
-{#snippet startedBy()}{#if s.parent === 'sean'}you{:else if s.parent}<LaneLink lane={s.parent} />{:else}not recorded{/if}{/snippet}
+{#snippet startedBy()}{#if s.parent === 'sean'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
 
 <div class="content-stack" data-detail={s.id}>
 	<div class="page-head">
 		<div class="titles">
-			<div class="title-row"><h1 class="title" data-test="key">{s.key}</h1><Chip session={s} /></div>
+			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} /></div>
 			<p class="body-sm sub">Agent · {s.type}</p>
 		</div>
 		<div class="actions">
-			{#if s.address}
-				<button class="sd-btn sd-btn-secondary" data-to={s.address} onclick={() => page.open('send', s.address!)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Message</button>
+			{#if s.slot}
+				<button class="sd-btn sd-btn-secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Message</button>
 			{/if}
 			{#if !s.ended}
-				<button class="sd-btn sd-btn-secondary" data-stop={s.address} onclick={() => page.act({ type: 'stop', body: { to: s.address } })}><Square class="sd-icon" size={16} strokeWidth={2} />Stop</button>
+				<button class="sd-btn sd-btn-secondary" data-stop={s.slot} onclick={() => page.act({ type: 'stop', body: { to: s.slot } })}><Square class="sd-icon" size={16} strokeWidth={2} />Stop</button>
 			{/if}
 			<button class="sd-btn sd-btn-danger" data-trash={s.id} aria-label="Clean up" title="Clean up" onclick={() => page.open('cleanup', s.id)}><Trash2 class="sd-icon" size={16} strokeWidth={2} />Clean up</button>
 		</div>
@@ -70,7 +71,7 @@
 			<div class="rows">
 				{#each s.started_ids as id (id)}
 					{@const child = st.sessions[id]}
-					<div class="row-item"><div class="row-line"><LaneLink {id} />{#if child}<Chip session={child} />{/if}</div></div>
+					<div class="row-item"><div class="row-line"><SlotLink {id} />{#if child}<Chip session={child} />{/if}</div></div>
 				{/each}
 			</div>
 		</Panel>

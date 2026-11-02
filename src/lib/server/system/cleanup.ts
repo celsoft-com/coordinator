@@ -3,7 +3,7 @@
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { BUS, isLive, now, Refused, SEAN, sessionAddress, type Session } from '../model';
+import { BUS, isLive, now, Refused, SEAN, slotOf, type Session } from '../model';
 import { Repos } from '../repos';
 import type { Issues } from './issues';
 import type { Launcher } from './launcher';
@@ -38,13 +38,13 @@ export class Cleanup {
 
 	async preview(id: string): Promise<Preview> {
 		const s = this.sessionOf(id);
-		const hasLane = !!s.repo;
+		const hasSlot = !!s.repo;
 		return {
 			session: s.id,
-			label: sessionAddress(s) ?? s.key,
+			label: slotOf(s) ?? s.track,
 			steps: stepsFor(s).map((step) => ({ step, label: LABELS[step], ticked: !NOT_BY_DEFAULT.has(step) })),
-			changes: hasLane && s.cwd ? await Repos.changes(s.cwd) : [],
-			unpushed: hasLane ? await this.launcher.catalogs.repos.unpushed(this.launcher.config.developmentPath(), s.repo!, s.key) : []
+			changes: hasSlot && s.cwd ? await Repos.changes(s.cwd) : [],
+			unpushed: hasSlot ? await this.launcher.catalogs.repos.unpushed(this.launcher.config.developmentPath(), s.repo!, s.track) : []
 		};
 	}
 
@@ -57,7 +57,7 @@ export class Cleanup {
 		const work = this.runSteps(s, steps);
 		if (wait) await work;
 		else void work;
-		return { cleaning: sessionAddress(s) ?? s.id, steps };
+		return { cleaning: slotOf(s) ?? s.id, steps };
 	}
 
 	private async runSteps(s: Session, steps: Step[]): Promise<void> {
@@ -68,7 +68,7 @@ export class Cleanup {
 				await this[step](s, pane?.id ?? null);
 			} catch (e) {
 				const why = (e as Error).message;
-				LOG.warning('cleaning up %s, %s failed: %s', sessionAddress(s) ?? s.id, LABELS[step], why);
+				LOG.warning('cleaning up %s, %s failed: %s', slotOf(s) ?? s.id, LABELS[step], why);
 				if (step !== 'forget' && this.bus.find({ id: s.id })) this.bus.updateSession(s.id, { status: `cleanup stopped at ${LABELS[step]}: ${why}` });
 				return;
 			}
@@ -85,33 +85,33 @@ export class Cleanup {
 	}
 
 	private async worktree(s: Session, _pane: string | null): Promise<void> {
-		if (this.launcher.launches) await this.herdr.removeWorktree(this.launcher.checkout(s.repo!), s.repo!, s.key, true);
+		if (this.launcher.launches) await this.herdr.removeWorktree(this.launcher.checkout(s.repo!), s.repo!, s.track, true);
 	}
 
 	private async branch(s: Session, _pane: string | null): Promise<void> {
-		await this.launcher.catalogs.repos.deleteBranch(this.launcher.config.developmentPath(), s.repo!, s.key);
+		await this.launcher.catalogs.repos.deleteBranch(this.launcher.config.developmentPath(), s.repo!, s.track);
 	}
 
-	/** Release the issues the lane holds, tell every lane it exchanged messages with, then remove it and its messages. An
-	 * older Session of a lane a newer one holds is only its own record: the lane, its messages, and its issues stay. */
+	/** Release the issues the slot holds, tell every slot it exchanged messages with, then remove it and its messages. An
+	 * older Session of a slot a newer one holds is only its own record: the slot, its messages, and its issues stay. */
 	private async forget(s: Session, _pane: string | null): Promise<void> {
-		const lane = sessionAddress(s);
-		if (lane && this.bus.sessions().some((o) => o.id !== s.id && o.started > s.started && sessionAddress(o) === lane)) {
+		const slot = slotOf(s);
+		if (slot && this.bus.sessions().some((o) => o.id !== s.id && o.started > s.started && slotOf(o) === slot)) {
 			this.bus.forget(new Set([s.id]), null);
 			return;
 		}
-		if (lane) {
-			for (const issue of this.issues.find(null, null, lane)) this.issues.release(lane, `${issue.repo}#${issue.slug}`);
+		if (slot) {
+			for (const issue of this.issues.find(null, null, slot)) this.issues.release(slot, `${issue.repo}#${issue.slug}`);
 			const messages = this.bus.snapshot().messages;
-			const others = new Set([...messages.filter((m) => m.to === lane).map((m) => m.from), ...messages.filter((m) => m.from === lane).map((m) => m.to)]);
-			for (const other of [...others].filter((o) => ![lane, SEAN, BUS].includes(o)).sort())
+			const others = new Set([...messages.filter((m) => m.to === slot).map((m) => m.from), ...messages.filter((m) => m.from === slot).map((m) => m.to)]);
+			for (const other of [...others].filter((o) => ![slot, SEAN, BUS].includes(o)).sort())
 				this.bus.record(BUS, other, 'message', {
 					to: other,
-					text: `Sean cleaned up the lane ${lane} and removed it: messages to it are refused now, and its messages are gone.`
+					text: `Sean cleaned up the slot ${slot} and removed it: messages to it are refused now, and its messages are gone.`
 				});
 		}
-		const ids = new Set([...this.bus.sessions().filter((x) => lane && sessionAddress(x) === lane).map((x) => x.id), s.id]);
-		this.bus.forget(ids, lane);
+		const ids = new Set([...this.bus.sessions().filter((x) => slot && slotOf(x) === slot).map((x) => x.id), s.id]);
+		this.bus.forget(ids, slot);
 	}
 
 	private sessionOf(id: string): Session {

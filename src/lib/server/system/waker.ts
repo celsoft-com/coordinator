@@ -3,7 +3,7 @@
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { isLive, sessionAddress } from '../model';
+import { isLive, slotOf } from '../model';
 import type { Config } from './config';
 
 const EVERY_MS = 3000;
@@ -23,22 +23,22 @@ export class Waker {
 		const retry = this.config.current().wake_retry_seconds * 1000;
 		const woken: string[] = [];
 		for (const s of this.bus.sessions()) {
-			const lane = sessionAddress(s);
-			if (!(isLive(s) && lane && s.pane && AT_REST.has(s.state))) continue;
-			const pending = this.bus.pending(lane);
-			if (!pending.length || Date.now() - (this.woken.get(lane) ?? 0) < retry) continue;
+			const slot = slotOf(s);
+			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
+			const pending = this.bus.pending(slot);
+			if (!pending.length || Date.now() - (this.woken.get(slot) ?? 0) < retry) continue;
 			const senders = [...new Set(pending.map((m) => m.from))].sort().join(', ');
 			if (await this.herdr.wake(s.pane, `BUS: ${pending.length} new from ${senders}. Read them with the bus send tool, type read.`)) {
-				this.woken.set(lane, Date.now());
-				woken.push(lane);
+				this.woken.set(slot, Date.now());
+				woken.push(slot);
 			}
 		}
 		return woken;
 	}
 
-	/** The lane's agent read its Messages, so the next one wakes it at once. */
-	read(laneAddress: string): void {
-		this.woken.delete(laneAddress);
+	/** The slot's agent read its Messages, so the next one wakes it at once. */
+	read(slot: string): void {
+		this.woken.delete(slot);
 	}
 
 	async run(stop: () => boolean): Promise<void> {

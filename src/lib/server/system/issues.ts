@@ -1,5 +1,5 @@
-/** The issue tracker: issues named org/repo#slug, opened by anyone in any repo, held by at most one lane of their own repo,
- * handed between lanes only by their holder's agreement or once their holder has no live agent, and ended only by a close. */
+/** The issue tracker: issues named org/repo#slug, opened by anyone in any repo, held by at most one slot of their own repo,
+ * handed between slots only by their holder's agreement or once their holder has no live agent, and ended only by a close. */
 
 import { Unknown, type Bus } from '../bus';
 import {
@@ -8,7 +8,7 @@ import {
 	issueAddress,
 	issueOrder,
 	now,
-	parseAddress,
+	parseSlot,
 	parseIssue,
 	Refused,
 	SEAN,
@@ -25,7 +25,7 @@ export class Issues {
 	) {}
 
 	async open(actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null): Promise<Issue> {
-		repo = repo || (actor !== SEAN ? parseAddress(actor)[0] : null);
+		repo = repo || (actor !== SEAN ? parseSlot(actor)[0] : null);
 		if (!repo) throw new Refused('name the repo the issue is for, as org/repo');
 		if (!(await this.catalogs.repoList()).includes(repo)) throw new Refused(`no repo ${repo}`);
 		const issue = makeIssue({
@@ -34,7 +34,7 @@ export class Issues {
 			title,
 			description,
 			opened_by: actor,
-			holder: holder ? laneOfRepo(holder, issueAddress(repo, slug)) : null
+			holder: holder ? slotOfRepo(holder, issueAddress(repo, slug)) : null
 		});
 		if (!this.bus.addIssue(issue)) throw new Refused(`${addressOfIssue(issue)} already exists; choose another slug`);
 		return this.bus.issue(addressOfIssue(issue))!;
@@ -43,7 +43,7 @@ export class Issues {
 	/** Hold the issue named, or with none named, the first free open issue in the order of the actor's repo. */
 	take(actor: string, address?: string | null): Issue {
 		if (address) return this.assign(actor, address, actor);
-		const repo = actor !== SEAN ? parseAddress(actor)[0] : null;
+		const repo = actor !== SEAN ? parseSlot(actor)[0] : null;
 		if (!repo) throw new Refused('name the issue to take');
 		for (const issue of this.find(repo, 'open')) {
 			if (!issue.holder || !this.bus.liveAt(issue.holder)) {
@@ -71,25 +71,25 @@ export class Issues {
 		return this.get(address);
 	}
 
-	/** Anyone gives an issue to a lane of its repo, while it is free: no holder, or one with no live agent. */
+	/** Anyone gives an issue to a slot of its repo, while it is free: no holder, or one with no live agent. */
 	assign(actor: string, address: string, to: string): Issue {
-		const lane = laneOfRepo(to, address);
+		const slot = slotOfRepo(to, address);
 		return this.change(address, (issue) => {
 			mustBeOpen(issue);
-			if (issue.holder && issue.holder !== lane && this.bus.liveAt(issue.holder))
+			if (issue.holder && issue.holder !== slot && this.bus.liveAt(issue.holder))
 				throw new Refused(`${addressOfIssue(issue)} is held by ${issue.holder}, which has an agent running; ask it to hand the issue over`);
-			issue.holder = lane;
+			issue.holder = slot;
 			issue.request = null;
 		});
 	}
 
 	ask(actor: string, address: string, reason: string): Issue {
-		const lane = laneOfRepo(actor, address);
+		const slot = slotOfRepo(actor, address);
 		const issue = this.change(address, (issue) => {
 			mustBeOpen(issue);
 			if (!issue.holder || !this.bus.liveAt(issue.holder)) throw new Refused(`${addressOfIssue(issue)} has no live holder; take it instead`);
-			if (issue.holder === lane) throw new Refused(`${lane} already holds ${addressOfIssue(issue)}`);
-			issue.request = { by: lane, reason, at: now() };
+			if (issue.holder === slot) throw new Refused(`${slot} already holds ${addressOfIssue(issue)}`);
+			issue.request = { by: slot, reason, at: now() };
 		});
 		this.tell(actor, issue.holder!, issue, 'asked', reason);
 		return issue;
@@ -183,12 +183,12 @@ function mustBeOpen(issue: Issue): void {
 	if (issue.state !== 'open') throw new Refused(`${addressOfIssue(issue)} is closed`);
 }
 
-/** Only a lane of the issue's own repo may hold it: a lane of another repo is no place its work can happen. */
-function laneOfRepo(lane: string, address: string): string {
-	if (lane === SEAN) throw new Refused('an issue is held by a lane, and sean is not one; give it to a lane of its repo');
+/** Only a slot of the issue's own repo may hold it: a slot of another repo is no place its work can happen. */
+function slotOfRepo(slot: string, address: string): string {
+	if (slot === SEAN) throw new Refused('an issue is held by a slot, and sean is not one; give it to a slot of its repo');
 	const repo = parseIssue(address)[0];
-	if (parseAddress(lane)[0] !== repo) throw new Refused(`${lane} works in another repo; only a lane of ${repo} may hold ${address}`);
-	return lane;
+	if (parseSlot(slot)[0] !== repo) throw new Refused(`${slot} works in another repo; only a slot of ${repo} may hold ${address}`);
+	return slot;
 }
 
 function holderWithRequest(actor: string, issue: Issue): void {

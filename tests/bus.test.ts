@@ -10,8 +10,8 @@ test('Sessions Sean started himself in an older bus are dropped on load', () => 
 		path,
 		JSON.stringify({
 			sessions: {
-				a: { id: 'a', key: 'work', kind: 'agent', repo: 'acme/api', wired: false },
-				u: { id: 'u', key: 'mine', kind: 'user', title: 'my work', cwd: '/x' }
+				a: { id: 'a', track: 'work', kind: 'agent', repo: 'acme/api', wired: false },
+				u: { id: 'u', track: 'mine', kind: 'user', title: 'my work', cwd: '/x' }
 			}
 		})
 	);
@@ -37,12 +37,18 @@ test('a bad state value is refused', () => {
 	expect(() => bus.updateSession('a', { state: 'sleeping' as never })).toThrow();
 });
 
-test("a Python server's bus.json loads with every record intact", () => {
+test('a bus from before tracks and slots, naming tracks "key", is refused until converted', () => {
+	const path = join(tmpPath(), 'bus.json');
+	writeFileSync(path, JSON.stringify({ sessions: { a: { id: 'a', key: 'web/login', repo: 'acme/api' } } }));
+	expect(() => new Bus(path)).toThrow(/convert it before serving it/);
+});
+
+test('a saved bus.json loads with every record intact', () => {
 	const path = join(tmpPath(), 'bus.json');
 	const saved = {
 		sessions: {
 			s1: {
-				id: 's1', key: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
+				id: 's1', track: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
 				ended: null, adopted: false
 			}

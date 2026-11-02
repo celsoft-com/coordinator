@@ -13,7 +13,7 @@
 	let text = $state('');
 	let sendNote = $state('');
 
-	let key = $state('');
+	let track = $state('');
 	let type = $state('');
 	let task = $state('');
 	let repo = $state('');
@@ -38,7 +38,7 @@
 	let fields = $state<(SettingView & { input: string | boolean })[]>([]);
 	let settingsNote = $state('');
 
-	const live = $derived(st ? Object.keys(st.addresses).sort() : []);
+	const live = $derived(st ? Object.keys(st.slots).sort() : []);
 
 	$effect(() => {
 		if (st && !type && st.types.length) type = st.types[0].name;
@@ -93,10 +93,10 @@
 
 	async function start(e: SubmitEvent) {
 		e.preventDefault();
-		const out = await page.act({ type: 'start', body: { type, key: key.trim(), task, repo } });
+		const out = await page.act({ type: 'start', body: { type, track: track.trim(), task, repo } });
 		if (out.error) return void (startNote = out.error);
 		task = '';
-		key = '';
+		track = '';
 		close('start');
 		page.go(sessionHash(out.session));
 	}
@@ -151,7 +151,7 @@
 	}
 </script>
 
-<Dialog id="send-dialog" form="send" title="Message a lane" sub="It reaches whichever agent works the lane; a lane with no agent is brought back up."
+<Dialog id="send-dialog" form="send" title="Message a slot" sub="It reaches whichever agent drives the slot; a slot with no agent is brought back up."
 	icon={Send} action="Send" note={sendNote} bind:el={dialogs.send} onsubmit={send}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="to">To</label>
@@ -165,12 +165,12 @@
 	</div>
 </Dialog>
 
-<Dialog id="start-dialog" form="start" title="Start agent" sub="It works in its own worktree of the repo, on a branch named for its lane."
+<Dialog id="start-dialog" form="start" title="Start agent" sub="It drives the repo's slot on the track: its own worktree, on a branch named for the track."
 	icon={Bot} action="Start agent" note={startNote} bind:el={dialogs.start} onsubmit={start}>
 	<div class="sd-field">
-		<label class="sd-field-label" for="key">Lane</label>
-		<input class="sd-input sd-input-mono" id="key" required placeholder="web/login" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={key} />
-		<span class="sd-field-hint">A git branch name; slashes group lanes in the sidebar.</span>
+		<label class="sd-field-label" for="track">Track</label>
+		<input class="sd-input sd-input-mono" id="track" required placeholder="web/login" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={track} />
+		<span class="sd-field-hint">A git branch name. Agents in several repos share a track by naming the same one.</span>
 	</div>
 	<div class="sd-field">
 		<label class="sd-field-label" for="repo">Repo</label>
@@ -231,7 +231,7 @@
 	</div>
 </Dialog>
 
-<Dialog id="cleanup-dialog" form="cleanup" title="Clean up {cleanup?.label ?? ''}" sub="Steps run in this order. Forget tells every lane it messaged, then removes it and its messages."
+<Dialog id="cleanup-dialog" form="cleanup" title="Clean up {cleanup?.label ?? ''}" sub="Steps run in this order. Forget tells every slot it messaged, then removes it and its messages."
 	icon={Trash2} action="Clean up" danger note={cleanupNote} bind:el={dialogs.cleanup} onsubmit={runCleanup}>
 	<div id="cleanup-steps" class="content-stack" style="gap: var(--space-2)">
 		{#each cleanup?.steps ?? [] as s (s.step)}

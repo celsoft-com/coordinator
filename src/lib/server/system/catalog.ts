@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { catalogOf, type AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { Catalog, catalogEntry, TYPES } from '../messages';
-import { isLive, sessionAddress } from '../model';
+import { isLive, slotOf } from '../model';
 import type { Repos } from '../repos';
 import type { Config } from './config';
 
@@ -24,8 +24,8 @@ export class Catalogs {
 	) {}
 
 	async current(): Promise<Catalog> {
-		const lanes = this.bus.sessions().filter(isLive).map(sessionAddress).filter((a): a is string => !!a).sort();
-		return new Catalog(Object.values(this.types).map(catalogOf), lanes, await this.repoList());
+		const slots = this.bus.sessions().filter(isLive).map(slotOf).filter((a): a is string => !!a).sort();
+		return new Catalog(Object.values(this.types).map(catalogOf), slots, await this.repoList());
 	}
 
 	/** What a change to the catalog's tools means: every Agent Type as defined, and every Message Type with its schema. */

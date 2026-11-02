@@ -1,37 +1,37 @@
-/** What the Web Page shows, computed from the bus alone: every lane the bus still knows, grouped by their keys, every Message,
- * and the settings. */
+/** What the Web Page shows, computed from the bus alone: every slot the bus still knows, grouped by their tracks, every
+ * Message, and the settings. */
 
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, isLive, issueOrder, SEAN, sessionAddress, type Issue, type Message, type Session } from '../model';
+import { addressOfIssue, BUS, cmp, isLive, issueOrder, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
 import * as settings from '../settings';
 import type { System } from '../system';
 
 const SHOW_MESSAGES = 300;
 
-export interface KeyNode {
+export interface TrackNode {
 	name: string;
 	path: string;
 	sessions: string[];
-	children: KeyNode[];
+	children: TrackNode[];
 }
 
-/** Sessions by key, each slash a level; Sessions sharing a key sit together under it, one per repo. */
-export function keyTree(sessions: Session[]): KeyNode[] {
+/** Sessions by track, each slash a level; the slots on one track sit together under it, one per repo. */
+export function trackTree(sessions: Session[]): TrackNode[] {
 	type Node = { name: string; path: string; sessions: string[]; children: Map<string, Node> };
 	const root: Node = { name: '', path: '', sessions: [], children: new Map() };
 	const sorted = [...sessions].sort(
-		(a, b) => cmp(a.key.toLowerCase(), b.key.toLowerCase()) || cmp(a.repo ?? '', b.repo ?? '') || cmp(a.started, b.started)
+		(a, b) => cmp(a.track.toLowerCase(), b.track.toLowerCase()) || cmp(a.repo ?? '', b.repo ?? '') || cmp(a.started, b.started)
 	);
 	for (const s of sorted) {
 		let node = root;
-		const parts = s.key.split('/');
+		const parts = s.track.split('/');
 		parts.forEach((part, depth) => {
 			if (!node.children.has(part)) node.children.set(part, { name: part, path: parts.slice(0, depth + 1).join('/'), sessions: [], children: new Map() });
 			node = node.children.get(part)!;
 		});
 		node.sessions.push(s.id);
 	}
-	const view = (n: Node): KeyNode => ({
+	const view = (n: Node): TrackNode => ({
 		name: n.name,
 		path: n.path,
 		sessions: n.sessions,
@@ -61,27 +61,27 @@ function pythonish(value: unknown): string {
 }
 
 function sessionView(s: Session, sessions: Session[]): Record<string, unknown> {
-	const lane = sessionAddress(s);
-	const started = sessions.filter((o) => lane && o.parent === lane && isLive(o)).sort((a, b) => cmp(a.started, b.started));
+	const slot = slotOf(s);
+	const started = sessions.filter((o) => slot && o.parent === slot && isLive(o)).sort((a, b) => cmp(a.started, b.started));
 	const { token: _, ...shown } = s;
-	return { ...shown, address: lane, started_ids: started.map((o) => o.id) };
+	return { ...shown, slot, started_ids: started.map((o) => o.id) };
 }
 
 function issueView(i: Issue): Record<string, unknown> {
 	return { ...i, address: addressOfIssue(i) };
 }
 
-/** Every lane the bus still knows until it is forgotten: its live agent, else its latest. */
+/** Every slot the bus still knows until it is forgotten: its live agent, else its latest. */
 export function shown(sessions: Record<string, Session>): Session[] {
-	const lanes = new Map<string, Session>();
+	const slots = new Map<string, Session>();
 	for (const s of Object.values(sessions)) {
-		const lane = sessionAddress(s);
-		if (!lane) continue;
-		const other = lanes.get(lane);
+		const slot = slotOf(s);
+		if (!slot) continue;
+		const other = slots.get(slot);
 		const later = (a: Session, b: Session) => Number(isLive(a)) - Number(isLive(b)) || cmp(a.started, b.started);
-		if (!other || later(s, other) > 0) lanes.set(lane, s);
+		if (!other || later(s, other) > 0) slots.set(slot, s);
 	}
-	return [...lanes.values()];
+	return [...slots.values()];
 }
 
 export async function model(system: System): Promise<Record<string, unknown>> {
@@ -92,9 +92,9 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		id: m.id, at: m.at, from: m.from, to: m.to, type: m.type, text: textOf(m), about: m.body.about || m.body.issue || null, delivered: m.delivered
 	}));
 	return {
-		tree: keyTree(live),
+		tree: trackTree(live),
 		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all)])),
-		addresses: Object.fromEntries(live.map((s) => [sessionAddress(s), s.id])),
+		slots: Object.fromEntries(live.map((s) => [slotOf(s), s.id])),
 		messages: msgs,
 		inbox: msgs.filter((m) => m.to === SEAN),
 		bus: BUS,

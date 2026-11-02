@@ -71,7 +71,7 @@ const out: Record<string, unknown> = { serving: true, state: config.state, web: 
 if (sandboxed) {
 	out.development = config.developmentRoot;
 	out.pair = server.auth.newCode();
-	out.start_agent = `mise run claude <org/repo> <lane> --bus-port ${busPort}`;
+	out.start_agent = `mise run claude <org/repo> <track> --bus-port ${busPort}`;
 	out.instructions = sandbox.instructions(out.web as string, out.pair as string, webPort, busPort);
 }
 console.log(JSON.stringify(out, null, sandboxed ? 1 : undefined));

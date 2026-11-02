@@ -25,12 +25,12 @@ export function isBranchName(value: string): boolean {
 	return ok;
 }
 
-const KEY_RULE = `a key must be a git branch name of at most ${KEY_LIMIT} characters, such as fix-login or web/login`;
+const TRACK_RULE = `a track must be a git branch name of at most ${KEY_LIMIT} characters, such as fix-login or web/login`;
 
-/** A Session's key labels it, names its Herdr tab, and is used as-is for its worktree branch, so it must be a valid
- * branch name; slashes group keys on the page. */
-export function keyOk(value: string): string {
-	if (!value || value.length > KEY_LIMIT || value.startsWith('-') || !isBranchName(value)) throw new Error(KEY_RULE);
+/** A track is the shared road agents go down together, one slot per repo; it names each slot's Herdr tab and is used
+ * as-is for each slot's worktree branch, so it must be a valid branch name; slashes group tracks on the page. */
+export function trackOk(value: string): string {
+	if (!value || value.length > KEY_LIMIT || value.startsWith('-') || !isBranchName(value)) throw new Error(TRACK_RULE);
 	return value;
 }
 
@@ -42,32 +42,32 @@ const valid = (check: (v: string) => unknown) => (value: string, ctx: z.Refineme
 	}
 };
 
-export const Key = z.string().superRefine(valid(keyOk));
+export const Track = z.string().superRefine(valid(trackOk));
 
 export const REPO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** A lane address: the repo and the lane, which together name one line of work. */
-export function address(repo: string, lane: string): string {
-	return `${repo}@${lane}`;
+/** A slot: one repo's place on a track, org/repo@track, where one agent at a time drives that repo's part of the work. */
+export function slotName(repo: string, track: string): string {
+	return `${repo}@${track}`;
 }
 
-/** The repo and lane of a lane address such as seanodell/coordinator@web/login. */
-export function parseAddress(value: string): [string, string] {
+/** The repo and track of a slot such as seanodell/coordinator@web/login. */
+export function parseSlot(value: string): [string, string] {
 	const at = value.indexOf('@');
 	const repo = at < 0 ? '' : value.slice(0, at);
-	if (at < 0 || !REPO_PATTERN.test(repo)) throw new Error(`'${value}' is not a lane address, org/repo@lane`);
-	return [repo, keyOk(value.slice(at + 1))];
+	if (at < 0 || !REPO_PATTERN.test(repo)) throw new Error(`'${value}' is not a slot, org/repo@track`);
+	return [repo, trackOk(value.slice(at + 1))];
 }
 
-export const Address = z.string().superRefine(valid(parseAddress));
+export const Slot = z.string().superRefine(valid(parseSlot));
 
 export const SessionState = z.enum(['starting', 'idle', 'working', 'blocked', 'done', 'unknown', 'gone', 'stopped', 'failed']);
 export type SessionState = z.infer<typeof SessionState>;
 
-/** An agent: a Claude Session the server started in a lane. Only Sessions the server started are ever recorded. */
+/** An agent: a Claude Session the server started in a slot, on its track. Only Sessions the server started are ever recorded. */
 export const SessionSchema = z.object({
 	id: z.string(),
-	key: Key.default('session'),
+	track: Track.default('session'),
 	type: z.string().nullable().default(null),
 	parent: z.string().nullable().default(null),
 	task: z.string().nullable().default(null),
@@ -90,9 +90,9 @@ export function session(fields: SessionInput): Session {
 	return SessionSchema.parse(fields);
 }
 
-/** Its lane address, org/repo@lane, which Messages and issues use; none for a Session outside a repo. */
-export function sessionAddress(s: Session): string | null {
-	return s.repo ? address(s.repo, s.key) : null;
+/** Its slot, org/repo@track, which Messages and issues use; none for a Session outside a repo. */
+export function slotOf(s: Session): string | null {
+	return s.repo ? slotName(s.repo, s.track) : null;
 }
 
 export function isLive(s: Session): boolean {
@@ -148,10 +148,10 @@ export type IssueMove = z.infer<typeof IssueMove>;
 export const NoteSchema = z.object({ by: z.string(), at: z.string().default(() => now()), text: z.string() });
 export type Note = z.infer<typeof NoteSchema>;
 
-/** A lane asking the issue's live holder to hand it over. */
+/** A slot asking the issue's live holder to hand it over. */
 export const RequestSchema = z.object({ by: z.string(), reason: z.string(), at: z.string().default(() => now()) });
 
-/** A piece of work in one repo, named by a slug unique in that repo, held by at most one lane of that repo. */
+/** A piece of work in one repo, named by a slug unique in that repo, held by at most one slot of that repo. */
 export const IssueSchema = z.object({
 	repo: z.string(),
 	slug: Slug,
@@ -161,7 +161,7 @@ export const IssueSchema = z.object({
 	opened_by: z.string(),
 	opened_at: z.string().default(() => now()),
 	rank: z.number().int().default(0),
-	holder: Address.nullable().default(null),
+	holder: Slot.nullable().default(null),
 	request: RequestSchema.nullable().default(null),
 	comments: z.array(NoteSchema).default([]),
 	closed_by: z.string().nullable().default(null),

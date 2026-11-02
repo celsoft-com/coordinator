@@ -2,7 +2,7 @@
 
 export interface SessionView {
 	id: string;
-	key: string;
+	track: string;
 	type: string | null;
 	parent: string | null;
 	task: string | null;
@@ -13,15 +13,15 @@ export interface SessionView {
 	status_at: string | null;
 	started: string;
 	ended: string | null;
-	address: string | null;
+	slot: string | null;
 	started_ids: string[];
 }
 
-export interface KeyNode {
+export interface TrackNode {
 	name: string;
 	path: string;
 	sessions: string[];
-	children: KeyNode[];
+	children: TrackNode[];
 }
 
 export interface MessageView {
@@ -60,9 +60,9 @@ export interface SettingView {
 }
 
 export interface PageState {
-	tree: KeyNode[];
+	tree: TrackNode[];
 	sessions: Record<string, SessionView>;
-	addresses: Record<string, string>;
+	slots: Record<string, string>;
 	messages: MessageView[];
 	inbox: MessageView[];
 	bus: string;

@@ -3,7 +3,7 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
-import { addressOfIssue, SEAN, sessionAddress, type Session } from '../src/lib/server/model';
+import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
 import { paths } from '../src/lib/server/paths';
 import { shown } from '../src/lib/server/web/view';
 import { Server } from '../src/lib/server/web/server';
@@ -34,14 +34,14 @@ const test = base.extend<Fixtures>({
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [
-			{ id: 'u1', key: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', pane: 'w1:p1', cwd },
-			{ id: 's1', key: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', token: tokenHash('t-sean'), cwd: tmp },
-			{ id: 'r1', key: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the <b>API</b> & fix it',
+			{ id: 'u1', track: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', pane: 'w1:p1', cwd },
+			{ id: 's1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', token: tokenHash('t-sean'), cwd: tmp },
+			{ id: 'r1', track: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the <b>API</b> & fix it',
 				state: 'working', status: 'reading routes', token: tokenHash('t1'), cwd: tmp },
-			{ id: 'r2', key: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests', state: 'blocked',
+			{ id: 'r2', track: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests', state: 'blocked',
 				token: tokenHash('t2') },
-			{ id: 't1', key: 'api/tests', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Test it', state: 'idle' },
-			{ id: 'x1', key: 'old', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Old work', state: 'stopped',
+			{ id: 't1', track: 'api/tests', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Test it', state: 'idle' },
+			{ id: 'x1', track: 'old', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Old work', state: 'stopped',
 				ended: '2099-01-01T00:00:00+00:00' }
 		] as const)
 			s.bus.addSession(session);
@@ -101,12 +101,14 @@ test('the pairing code is typed one box per character, skipping characters the a
 	await page.keyboard.press('Backspace');
 	await expect.poll(cells).toBe('ABC');
 	await expect(page.getByRole('button', { name: 'Pair browser' })).toBeDisabled();
-	const code = server.auth.newCode();
-	await page.keyboard.type(code.slice(3));
-	await expect.poll(cells).toBe(('ABC' + code.slice(3)).slice(0, 8));
+	// The eighth character submits it; a wrong code says so and clears the boxes for another try.
+	server.auth.newCode();
+	await page.keyboard.type('DEFGH');
+	await expect(page.locator('body')).toContainText("That code didn't work");
+	await expect.poll(cells).toBe('');
 });
 
-test('every Session is shown under its key with a dot for its state and no chip', async ({ signed, server }) => {
+test('every Session is shown under its track with a dot for its state and no chip', async ({ signed, server }) => {
 	const sessions = live(server);
 	expect((await dataOf(signed, 'nav [data-session]', 'session')).sort()).toEqual(Object.keys(sessions).sort());
 	await expect(signed.locator('nav [data-test=chip]')).toHaveCount(0);
@@ -114,40 +116,40 @@ test('every Session is shown under its key with a dot for its state and no chip'
 		expect(await dataOf(signed, `nav [data-session="${id}"] [data-test=dot]`, 'state')).toEqual([s.state]);
 		const next = await signed.evaluate((id) => document.querySelector(`nav [data-session="${id}"] [data-test=dot]`)!.nextElementSibling!.classList.contains('name'), id);
 		expect(next).toBe(true);
-		const key = await signed.evaluate((id) => (document.querySelector(`nav [data-session="${id}"]`)!.closest('[data-key]') as HTMLElement).dataset.key, id);
-		expect(key).toBe(s.key);
+		const track = await signed.evaluate((id) => (document.querySelector(`nav [data-session="${id}"]`)!.closest('[data-track]') as HTMLElement).dataset.track, id);
+		expect(track).toBe(s.track);
 	}
 });
 
-test('keys nest by slash and a shared key lists one entry per repo', async ({ signed }) => {
-	expect(await dataOf(signed, '#sessions > [data-key]', 'key')).toEqual(['api', 'old', 'pages-backups', 'planning']);
-	expect(await dataOf(signed, '[data-key="api"] [data-key]', 'key')).toEqual(['api/review', 'api/tests']);
+test('tracks nest by slash, and a shared track lists one slot per repo', async ({ signed }) => {
+	expect(await dataOf(signed, '#sessions > [data-track]', 'track')).toEqual(['api', 'old', 'pages-backups', 'planning']);
+	expect(await dataOf(signed, '[data-track="api"] [data-track]', 'track')).toEqual(['api/review', 'api/tests']);
 	const entries = await signed.evaluate(() =>
-		[...document.querySelectorAll<HTMLElement>('[data-key="api/review"] [data-session]')].map((e) => [e.dataset.session, e.querySelector('.name')!.textContent])
+		[...document.querySelectorAll<HTMLElement>('[data-track="api/review"] [data-session]')].map((e) => [e.dataset.session, e.querySelector('.name')!.textContent])
 	);
 	expect(entries).toEqual([['r1', 'acme/api'], ['r2', 'acme/web']]);
-	await expect(signed.locator('[data-key="api/tests"] .name')).toHaveText('tests');
-	await expect(signed.locator('[data-key="api/tests"] [data-test=repo]')).toHaveText('acme/api');
+	await expect(signed.locator('[data-track="api/tests"] .name')).toHaveText('tests');
+	await expect(signed.locator('[data-track="api/tests"] [data-test=repo]')).toHaveText('acme/api');
 });
 
-test('selecting a Session shows its key, uuid, repo, task, and only its messages', async ({ signed, server }) => {
+test('selecting a Session shows its track, uuid, repo, task, and only its messages', async ({ signed, server }) => {
 	for (const [id, s] of Object.entries(live(server))) {
 		await select(signed, id);
-		await expect(signed.locator('[data-detail] [data-test=key]')).toHaveText(s.key);
+		await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText(s.track);
 		await expect(signed.locator('[data-detail] [data-test=uuid]')).toHaveText(id);
 		await expect(signed.locator('[data-detail] [data-test=repo]')).toHaveText(s.repo!);
-		await expect(signed.locator('[data-detail] [data-test=address]')).toHaveText(sessionAddress(s)!);
+		await expect(signed.locator('[data-detail] [data-test=slot]')).toHaveText(slotOf(s)!);
 		if (s.task) await expect(signed.locator('[data-detail] [data-test=task]')).toHaveText(s.task);
 		else await expect(signed.locator('[data-detail] [data-test=task]')).toHaveCount(0);
-		const lane = sessionAddress(s);
-		const want = server.bus.snapshot().messages.filter((m) => m.from === lane || m.to === lane).map((m) => String(m.id)).reverse();
+		const slot = slotOf(s);
+		const want = server.bus.snapshot().messages.filter((m) => m.from === slot || m.to === slot).map((m) => String(m.id)).reverse();
 		expect(await dataOf(signed, '#thread [data-msg]', 'msg')).toEqual(want);
 		const selected = await signed.evaluate(() => (document.querySelector('nav [aria-current=page]')!.closest('[data-session]') as HTMLElement).dataset.session);
 		expect(selected).toBe(id);
 	}
 });
 
-test('messages to sean and the log match the bus and name Sessions by key', async ({ signed, server }) => {
+test('messages to sean and the log match the bus and name Sessions by slot', async ({ signed, server }) => {
 	const msgs = server.bus.snapshot().messages;
 	expect(await dataOf(signed, '#inbox [data-msg]', 'msg')).toEqual(msgs.filter((m) => m.to === SEAN).map((m) => String(m.id)).reverse());
 	expect(await dataOf(signed, '#log [data-msg]', 'msg')).toEqual(msgs.map((m) => String(m.id)).reverse());
@@ -178,28 +180,28 @@ test('Sean starts and stops an agent from the page', async ({ signed, server }) 
 	await signed.locator('#open-start').click();
 	await expect(signed.locator('#start-dialog')).toHaveJSProperty('open', true);
 	expect(await signed.locator('#repo option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))).toEqual(['', 'acme/api']);
-	await signed.locator('#key').fill('survey/api');
+	await signed.locator('#track').fill('survey/api');
 	await signed.locator('#task').fill('survey the repo');
 	await signed.locator('#repo').selectOption('acme/api');
 	await signed.locator('#start button:not([type])').click();
-	await expect(signed.locator('[data-detail] [data-test=key]')).toHaveText('survey/api');
+	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('survey/api');
 	const rec = server.bus.liveAt('acme/api@survey/api')!;
 	expect([rec.parent, rec.task, rec.repo]).toEqual([SEAN, 'survey the repo', 'acme/api']);
-	await expect(signed.locator('[data-key="survey/api"] [data-test=repo]')).toHaveText('acme/api');
-	await signed.locator(`[data-stop="${sessionAddress(rec)}"]`).click();
+	await expect(signed.locator('[data-track="survey/api"] [data-test=repo]')).toHaveText('acme/api');
+	await signed.locator(`[data-stop="${slotOf(rec)}"]`).click();
 	await signed.locator(`nav [data-session="${rec.id}"] a.ended`).waitFor();
 	expect(server.bus.session(rec.id).ended).not.toBeNull();
 });
 
-for (const [key, repo, why] of [
+for (const [track, repo, why] of [
 	['k', 'acme/gone', 'no repo acme/gone'],
 	['a..b', 'acme/api', 'git branch name'],
 	['api/tests', 'acme/api', 'acme/api@api/tests already has an agent running']
 ] as const) {
-	test(`a refused start says why and stays open: ${key}`, async ({ signed }) => {
+	test(`a refused start says why and stays open: ${track}`, async ({ signed }) => {
 		await signed.locator('#open-start').click();
 		await signed.evaluate(() => (document.getElementById('repo') as HTMLSelectElement).add(new Option('acme/gone')));
-		await signed.locator('#key').fill(key);
+		await signed.locator('#track').fill(track);
 		await signed.locator('#task').fill('x');
 		await signed.locator('#repo').selectOption(repo);
 		await signed.locator('#start button:not([type])').click();
@@ -223,7 +225,7 @@ test('a Session whose pane closes stays in the sidebar dimmed until forgotten', 
 	await signed.locator('nav [data-session="u1"] a.ended').waitFor();
 });
 
-test('a lane shows once as its live agent else its latest, and an ended lane can be messaged', async ({ signed, server }) => {
+test('a slot shows once as its live agent else its latest, and an ended slot can be messaged', async ({ signed, server }) => {
 	await expect(signed.locator('nav [data-session="x1"] a.ended')).toHaveCount(1);
 	await select(signed, 'x1');
 	await expect(signed.locator('[data-detail] [data-to="acme/api@old"]')).toHaveCount(1);
@@ -268,7 +270,7 @@ test('the status is shown in the main area beside the state chip and never in th
 });
 
 test('an agent stuck before Claude says where to answer', async ({ page, server }) => {
-	server.bus.addSession({ id: 'z9', key: 'stuck', type: 'free', parent: SEAN, repo: 'acme/api', task: 'x', pane: 'w1:p7', started: '2020-01-01T00:00:00+00:00' });
+	server.bus.addSession({ id: 'z9', track: 'stuck', type: 'free', parent: SEAN, repo: 'acme/api', task: 'x', pane: 'w1:p7', started: '2020-01-01T00:00:00+00:00' });
 	await signIn(page, server);
 	await select(page, 'z9');
 	await expect(page.locator('[data-test=waiting]')).toContainText('pane w1:p7');
@@ -333,7 +335,7 @@ test('Sean opens an issue from the page, and a taken slug is refused', async ({ 
 	expect(server.bus.issue('acme/api#new-thing')!.opened_by).toBe(SEAN);
 });
 
-test('a Session shows the issues its lane holds', async ({ signed }) => {
+test('a Session shows the issues its slot holds', async ({ signed }) => {
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail]')).toContainText('acme/api#fix-login');
 });
@@ -351,7 +353,7 @@ test('the trash can cleans up a Session with all but the branch ticked, and forg
 	expect(server.bus.find({ id: 'r1' })).toBeNull();
 	expect(server.bus.issue('acme/api#fix-login')!.holder).toBeNull();
 	const told = server.bus.snapshot().messages.filter((m) => m.to === 'acme/web@api/review' && m.from === 'bus');
-	expect(told[0].body.text).toContain('cleaned up the lane acme/api@api/review');
+	expect(told[0].body.text).toContain('cleaned up the slot acme/api@api/review');
 });
 
 test('Sean orders open issues with top, up, and down', async ({ signed, server }) => {

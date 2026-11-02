@@ -1,23 +1,23 @@
-/** Cleaning up a Session: chosen steps run in order, the preview shows what deleting loses, and forgetting tells the lanes it messaged. */
+/** Cleaning up a Session: chosen steps run in order, the preview shows what deleting loses, and forgetting tells the slots it messaged. */
 
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { pane } from '../src/lib/server/herdr/pane';
-import { isLive, SEAN, sessionAddress, type Session } from '../src/lib/server/model';
+import { isLive, SEAN, slotOf, type Session } from '../src/lib/server/model';
 import type { System } from '../src/lib/server/system';
 import { add, makeSystem, type FakeHerdr } from './helpers';
 
 const API = 'acme/api';
 
 /** A system with launches on and an agent started in acme/api@web/login. */
-async function withAgent(): Promise<{ system: System; herdr: FakeHerdr; tmp: string; agent: Session; lane: string }> {
+async function withAgent(): Promise<{ system: System; herdr: FakeHerdr; tmp: string; agent: Session; slot: string }> {
 	const { system, herdr, tmp } = makeSystem();
 	system.launcher.launches = true;
 	const s = await system.launcher.start('free', 'web/login', 'x', SEAN, API);
 	const agent = system.bus.session(s.id);
-	return { system, herdr, tmp, agent, lane: sessionAddress(agent)! };
+	return { system, herdr, tmp, agent, slot: slotOf(agent)! };
 }
 
 test('an agent can have every step, and all but the branch are ticked', async () => {
@@ -46,8 +46,8 @@ test('the preview shows uncommitted changes and commits on no remote', async () 
 	expect(p.unpushed.map((line) => line.split(' ').slice(1).join(' '))).toEqual(['local work', 'init']);
 });
 
-test('chosen steps run in order, and a partial cleanup keeps the lane', async () => {
-	const { system, herdr, agent, lane } = await withAgent();
+test('chosen steps run in order, and a partial cleanup keeps the slot', async () => {
+	const { system, herdr, agent, slot } = await withAgent();
 	herdr.panesNow = [pane(agent.pane!, { workspace: 'w1', cwd: agent.cwd, claudeSession: agent.id })];
 	await system.cleanup.run(agent.id, ['worktree', 'stop'], true);
 	expect(herdr.ended).toEqual([agent.pane]);
@@ -56,25 +56,25 @@ test('chosen steps run in order, and a partial cleanup keeps the lane', async ()
 	const rec = system.bus.session(agent.id);
 	expect(rec.state).toBe('stopped');
 	expect(isLive(rec)).toBe(false);
-	expect(system.bus.lane(lane)).toBeTruthy();
+	expect(system.bus.latestAt(slot)).toBeTruthy();
 });
 
-test('forget releases its issues, tells the lanes it messaged, then removes it and its messages', async () => {
-	const { system, agent, lane } = await withAgent();
-	add(system, 'other', { repo: API, key: 'other' });
-	await system.messaging.send('acme/api@other', 'message', { to: lane, text: 'hi' });
-	await system.messaging.send(lane, 'message', { to: SEAN, text: 'for sean' });
-	await system.issues.open(lane, 'fix', 'Fix it', '', null, lane);
+test('forget releases its issues, tells the slots it messaged, then removes it and its messages', async () => {
+	const { system, agent, slot } = await withAgent();
+	add(system, 'other', { repo: API, track: 'other' });
+	await system.messaging.send('acme/api@other', 'message', { to: slot, text: 'hi' });
+	await system.messaging.send(slot, 'message', { to: SEAN, text: 'for sean' });
+	await system.issues.open(slot, 'fix', 'Fix it', '', null, slot);
 	await system.cleanup.run(agent.id, ['stop', 'forget'], true);
-	expect(system.bus.lane(lane)).toBeNull();
+	expect(system.bus.latestAt(slot)).toBeNull();
 	expect(system.bus.find({ id: agent.id })).toBeNull();
 	expect(system.bus.issue('acme/api#fix')!.holder).toBeNull();
 	const msgs = system.bus.snapshot().messages;
-	expect(msgs.filter((m) => m.to === lane || m.from === lane)).toEqual([]);
+	expect(msgs.filter((m) => m.to === slot || m.from === slot)).toEqual([]);
 	const told = msgs.filter((m) => m.to === 'acme/api@other');
 	expect(told.at(-1)!.from).toBe('bus');
-	expect(told.at(-1)!.body.text).toContain('cleaned up the lane acme/api@web/login');
-	await expect(system.messaging.send(SEAN, 'message', { to: lane, text: 'x' })).rejects.toThrow(/no record of the lane/);
+	expect(told.at(-1)!.body.text).toContain('cleaned up the slot acme/api@web/login');
+	await expect(system.messaging.send(SEAN, 'message', { to: slot, text: 'x' })).rejects.toThrow(/no record of the slot/);
 });
 
 test('a cleanup with no steps or an unknown step is refused', async () => {
@@ -98,12 +98,12 @@ test('a pane that now runs another Claude is never stopped or closed', async () 
 	expect(system.bus.find({ id: agent.id })).toBeNull();
 });
 
-test('forgetting an older Session of a lane removes only its record', async () => {
-	const { system, agent, lane } = await withAgent();
+test('forgetting an older Session of a slot removes only its record', async () => {
+	const { system, agent, slot } = await withAgent();
 	system.bus.addSession({ ...agent, id: 'newer', started: '2099-01-01T00:00:00+00:00' });
-	await system.messaging.send(SEAN, 'message', { to: lane, text: 'keep me' });
+	await system.messaging.send(SEAN, 'message', { to: slot, text: 'keep me' });
 	await system.cleanup.run(agent.id, ['forget'], true);
 	expect(system.bus.find({ id: agent.id })).toBeNull();
-	expect(system.bus.lane(lane)!.id).toBe('newer');
-	expect(system.bus.snapshot().messages.filter((m) => m.to === lane).map((m) => m.body.text)).toEqual(['keep me']);
+	expect(system.bus.latestAt(slot)!.id).toBe('newer');
+	expect(system.bus.snapshot().messages.filter((m) => m.to === slot).map((m) => m.body.text)).toEqual(['keep me']);
 });

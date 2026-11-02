@@ -18,8 +18,9 @@ def state_of(args) -> Path:
 
 
 def cmd_claude(args) -> int:
-    """Ask the server to start an agent for Sean in a lane, as the Web Page's Start agent does; it opens in its own Herdr tab."""
-    start = {"type": args.type, "key": args.lane, "repo": args.repo, "task": args.task}
+    """Ask the server to start an agent for Sean on a track, in the repo's slot, as the Web Page's Start agent does; it opens in
+    its own Herdr tab."""
+    start = {"type": args.type, "track": args.track, "repo": args.repo, "task": args.task}
     req = urllib.request.Request(f"http://127.0.0.1:{args.bus_port}/api/sean", data=json.dumps({"type": "start", "body": start}).encode(),
                                  method="POST", headers={"Content-Type": "application/json"})
     try:
@@ -54,9 +55,9 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="coordinator")
     p.add_argument("--state", help="state folder (default: the live one, tmp/v1 in the main checkout)")
     sub = p.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("claude", help="have the server start an agent for you in a lane: mise run claude <org/repo> <lane>")
+    c = sub.add_parser("claude", help="have the server start an agent for you on a track: mise run claude <org/repo> <track>")
     c.add_argument("repo", help="org/repo")
-    c.add_argument("lane", help="the lane, a git branch name such as web/login")
+    c.add_argument("track", help="the track, a git branch name such as web/login")
     c.add_argument("--type", default="free", help="its Agent Type")
     c.add_argument("--task", default="Sean started you. Tell him with a message that you are ready, then wait for his instructions.")
     c.add_argument("--bus-port", type=int, default=BUS_PORT)

@@ -1,11 +1,11 @@
-/** Acting on typed Messages, sent by a lane address or sean: each Message Type's body is handled by the one method registered for it. */
+/** Acting on typed Messages, sent by a slot or sean: each Message Type's body is handled by the one method registered for it. */
 
 import type { Bus } from '../bus';
 import * as messages from '../messages';
-import { addressOfIssue, BUS, isLive, now, Refused, SEAN, sessionAddress, type Issue, type IssueMove, type IssueState } from '../model';
+import { addressOfIssue, BUS, isLive, now, Refused, SEAN, slotOf, type Issue, type IssueMove, type IssueState } from '../model';
 import type { Catalogs } from './catalog';
 import type { Issues } from './issues';
-import type { Lanes } from './lanes';
+import type { Slots } from './slots';
 import type { Launcher } from './launcher';
 import type { Waker } from './waker';
 
@@ -24,7 +24,7 @@ export class Messaging {
 	constructor(
 		readonly bus: Bus,
 		readonly launcher: Launcher,
-		readonly lanes: Lanes,
+		readonly slots: Slots,
 		readonly issues: Issues,
 		readonly catalogs: Catalogs,
 		readonly waker: Waker
@@ -51,43 +51,43 @@ export class Messaging {
 		};
 	}
 
-	/** Act on one typed Message from a lane address (or sean) and return the bus's answer. */
+	/** Act on one typed Message from a slot (or sean) and return the bus's answer. */
 	async send(sender: string, typeName: unknown, body: unknown): Promise<Answer> {
 		const parsed = messages.parse(typeName, body ?? {});
 		return this.handlers[parsed.type](sender, parsed.body);
 	}
 
-	/** Tell every lane with an agent running that the catalog changed; each hears of it with its next read. */
+	/** Tell every slot with an agent running that the catalog changed; each hears of it with its next read. */
 	announceCatalog(): void {
 		for (const s of this.bus.sessions()) {
-			const lane = sessionAddress(s);
-			if (isLive(s) && lane) this.bus.record(BUS, lane, CATALOG, {});
+			const slot = slotOf(s);
+			if (isLive(s) && slot) this.bus.record(BUS, slot, CATALOG, {});
 		}
 	}
 
-	// Messages and lanes
+	// Messages and slots
 
 	private async message(sender: string, body: Body): Promise<Answer> {
 		if (body.about) this.issues.exists(body.about);
-		if (body.to !== SEAN) this.lanes.known(body.to);
+		if (body.to !== SEAN) this.slots.known(body.to);
 		const msg = this.bus.record(sender, body.to, 'message', body);
 		if (body.to !== SEAN && !this.bus.liveAt(body.to)) {
-			await this.lanes.bringUp(body.to);
-			return { sent: msg.id, to: body.to, held: 'no agent is running there, so the bus is bringing the lane back up' };
+			await this.slots.bringUp(body.to);
+			return { sent: msg.id, to: body.to, held: 'no agent is running there, so the bus is bringing the slot back up' };
 		}
 		return { sent: msg.id, to: body.to };
 	}
 
 	private async start(sender: string, body: Body): Promise<Answer> {
-		const session = await this.launcher.start(body.type, body.key, body.task, sender, body.repo);
-		this.bus.record(sender, BUS, 'start', body, { started: sessionAddress(session) });
-		return { started: sessionAddress(session), session: session.id };
+		const session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo);
+		this.bus.record(sender, BUS, 'start', body, { started: slotOf(session) });
+		return { started: slotOf(session), session: session.id };
 	}
 
 	private async adopt(sender: string, body: Body): Promise<Answer> {
-		const session = await this.launcher.adopt(body.type, body.key, body.task, sender, body.repo);
+		const session = await this.launcher.adopt(body.type, body.track, body.task, sender, body.repo);
 		this.bus.record(sender, BUS, 'adopt', body);
-		return { adopted: sessionAddress(session) };
+		return { adopted: slotOf(session) };
 	}
 
 	private async stop(sender: string, body: Body): Promise<Answer> {
@@ -97,9 +97,9 @@ export class Messaging {
 	}
 
 	private async resume(sender: string, body: Body): Promise<Answer> {
-		this.lanes.known(body.to);
+		this.slots.known(body.to);
 		if (this.bus.liveAt(body.to)) throw new Refused(`${body.to} already has an agent running`);
-		await this.lanes.bringUp(body.to);
+		await this.slots.bringUp(body.to);
 		this.bus.record(sender, BUS, 'resume', body);
 		return { resuming: body.to };
 	}

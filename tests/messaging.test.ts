@@ -9,11 +9,11 @@ const [A, B] = ['acme/api@a', 'acme/api@b'];
 
 type Answer = Record<string, any>;
 
-/** A system with two lanes of acme/api, each with an agent running. */
+/** A system with two slots of acme/api, each with an agent running. */
 function two(): System {
 	const { system } = makeSystem();
-	add(system, 'sa', { repo: 'acme/api', key: 'a' });
-	add(system, 'sb', { repo: 'acme/api', key: 'b' });
+	add(system, 'sa', { repo: 'acme/api', track: 'a' });
+	add(system, 'sb', { repo: 'acme/api', track: 'b' });
 	return system;
 }
 
@@ -27,7 +27,7 @@ async function refused(act: () => unknown, why: string): Promise<void> {
 	expect(e.message).toContain(why);
 }
 
-test('a message reaches a lane and is read once', async () => {
+test('a message reaches a slot and is read once', async () => {
 	const s = two();
 	expect((await send(s, A, 'message', { to: B, text: 'hello' })).to).toBe(B);
 	const got = await send(s, B, 'read', {});
@@ -36,10 +36,10 @@ test('a message reaches a lane and is read once', async () => {
 	expect(s.bus.snapshot().messages[0].delivered).toBeTruthy();
 });
 
-test('a message to a lane the bus never knew is refused', async () => {
+test('a message to a slot the bus never knew is refused', async () => {
 	const s = two();
-	await refused(() => send(s, A, 'message', { to: 'acme/api@nowhere', text: 'x' }), 'no record of the lane acme/api@nowhere');
-	await refused(() => send(s, A, 'message', { to: 'sb', text: 'x' }), 'is not a lane address');
+	await refused(() => send(s, A, 'message', { to: 'acme/api@nowhere', text: 'x' }), 'no record of the slot acme/api@nowhere');
+	await refused(() => send(s, A, 'message', { to: 'sb', text: 'x' }), 'is not a slot');
 });
 
 test('a message can say which issue it is about', async () => {
@@ -63,16 +63,16 @@ test('status is shown and logged', async () => {
 	expect(s.bus.snapshot().messages.at(-1)!.type).toBe('status');
 });
 
-test('start and stop are logged by lane address', async () => {
+test('start and stop are logged by slot', async () => {
 	const s = two();
-	const out = await send(s, A, 'start', { type: 'free', key: 'fix-login', task: 'x' });
+	const out = await send(s, A, 'start', { type: 'free', track: 'fix-login', task: 'x' });
 	expect(out.started).toBe('acme/api@fix-login');
 	expect(s.bus.snapshot().messages.at(-1)!.started).toBe('acme/api@fix-login');
 	await send(s, SEAN, 'stop', { to: 'acme/api@fix-login' });
 	expect(s.bus.snapshot().messages.at(-1)!.body).toEqual({ to: 'acme/api@fix-login' });
 });
 
-test('a catalog change is a message to every running lane, read with the new catalog', async () => {
+test('a catalog change is a message to every running slot, read with the new catalog', async () => {
 	const s = two();
 	s.messaging.announceCatalog();
 	expect(s.bus.snapshot().messages.filter((m) => m.type === 'catalog').map((m) => m.to)).toEqual([A, B]);
@@ -86,7 +86,7 @@ test('a restart with changed types announces the catalog and an unchanged one do
 	const tmp = tmpPath();
 	const bus = new Bus(join(tmp, 'bus.json'));
 	new System(bus, tmp, 'http://x', { launches: false });
-	bus.addSession({ id: 'sa', repo: 'acme/api', key: 'a' });
+	bus.addSession({ id: 'sa', repo: 'acme/api', track: 'a' });
 	new System(bus, tmp, 'http://x', { launches: false });
 	expect(bus.snapshot().messages.filter((m) => m.type === 'catalog')).toEqual([]);
 	bus.fingerprintCatalog('an older catalog');

@@ -1,4 +1,4 @@
-/** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, lanes, issues,
+/** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, slots, issues,
  * messaging, Wake-Ups, tracking Herdr, and cleanup. */
 
 import * as agentTypes from '../agentTypes';
@@ -9,7 +9,7 @@ import { Catalogs } from './catalog';
 import { Cleanup } from './cleanup';
 import { Config } from './config';
 import { Issues } from './issues';
-import { Lanes } from './lanes';
+import { Slots } from './slots';
 import { Launcher } from './launcher';
 import { Messaging } from './messaging';
 import { Tracker } from './tracker';
@@ -27,7 +27,7 @@ export class System {
 	readonly config: Config;
 	readonly catalogs: Catalogs;
 	readonly launcher: Launcher;
-	readonly lanes: Lanes;
+	readonly slots: Slots;
 	readonly issues: Issues;
 	readonly waker: Waker;
 	readonly messaging: Messaging;
@@ -45,10 +45,10 @@ export class System {
 		this.config = new Config(bus);
 		this.catalogs = new Catalogs(bus, this.types, new Repos(), this.config);
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
-		this.lanes = new Lanes(bus, this.herdr, this.launcher);
+		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);
 		this.waker = new Waker(bus, this.herdr, this.config);
-		this.messaging = new Messaging(bus, this.launcher, this.lanes, this.issues, this.catalogs, this.waker);
+		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);
 		// A restart that brought new or changed Message or Agent Types tells every running agent.

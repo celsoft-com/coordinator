@@ -28,13 +28,13 @@ h1, h2, h3, p { margin: 0; }
 .page-head .title-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .sub { color: var(--ink-300); }
 
-/* Sidebar lanes */
-.lanes { display: flex; flex-direction: column; gap: 2px; }
+/* Sidebar tracks and their slots */
+.tracks { display: flex; flex-direction: column; gap: 2px; }
 .sd-nav-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-nav-item .repo { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px/1 var(--font-mono); color: var(--ink-300); }
 .sd-nav-item.ended { color: var(--ink-300); }
-.lane-group > .lane-label { display: flex; align-items: center; height: 28px; padding: 0 var(--space-2); color: var(--ink-300); font: 500 12px/1 var(--font-sans); }
-.lane-kids { margin-left: var(--space-3); padding-left: var(--space-2); border-left: 1px solid var(--line-100); display: flex; flex-direction: column; gap: 2px; }
+.track-group > .track-label { display: flex; align-items: center; height: 28px; padding: 0 var(--space-2); color: var(--ink-300); font: 500 12px/1 var(--font-sans); }
+.track-kids { margin-left: var(--space-3); padding-left: var(--space-2); border-left: 1px solid var(--line-100); display: flex; flex-direction: column; gap: 2px; }
 .state-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-pill); background: currentColor; }
 .s-working { color: var(--success); }
 .s-blocked { color: var(--warning); }

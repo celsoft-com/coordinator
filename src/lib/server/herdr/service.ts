@@ -30,7 +30,7 @@ export class WorktreeBusy extends HerdrError {
 	}
 }
 
-/** Where a lane's agent runs: its worktree's workspace and folder, and the default tab of a workspace just made. */
+/** Where a slot's agent runs: its worktree's workspace and folder, and the default tab of a workspace just made. */
 interface Place {
 	workspace: string;
 	path: string;

@@ -11,7 +11,7 @@ function claudePane(id: string, claudeSession: string, state: AgentState = 'idle
 
 test('a Claude the server did not start is never recorded', () => {
 	const { system } = makeSystem();
-	const worktree = join(system.config.developmentPath(), 'worktrees', 'lane', 'acme', 'api');
+	const worktree = join(system.config.developmentPath(), 'worktrees', 'slot', 'acme', 'api');
 	system.tracker.sync([claudePane('w1:p1', 'not-ours', 'idle', worktree), claudePane('w1:p2', 'elsewhere')]);
 	expect(system.bus.sessions()).toEqual([]);
 });

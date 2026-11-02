@@ -36,9 +36,9 @@ async function api(s: Server, path: string, body?: unknown, token?: string): Pro
 	return [r.status, await r.json()];
 }
 
-/** An agent in lane `lane` of acme/api, whose Port calls with token. */
-function agent(s: Server, lane: string, token: string): void {
-	s.system.bus.addSession({ id: `id-${lane}`, repo: 'acme/api', key: lane, token: tokenHash(token), state: 'idle' });
+/** An agent on track `track`, in acme/api's slot, whose Port calls with token. */
+function agent(s: Server, track: string, token: string): void {
+	s.system.bus.addSession({ id: `id-${track}`, repo: 'acme/api', track, token: tokenHash(token), state: 'idle' });
 }
 
 test('the live state is refused without --live', async () => {
@@ -86,7 +86,7 @@ test('the Port has one tool and does everything through it', async () => {
 		const tools = (await client.listTools()).tools.map((t) => t.name);
 		const read = await client.callTool({ name: 'send', arguments: { type: 'read', body: {} } });
 		const sent = await client.callTool({ name: 'send', arguments: { type: 'message', body: { to: 'acme/api@a', text: 'pong' } } });
-		const bad = await client.callTool({ name: 'send', arguments: { type: 'start', body: { type: 'nope', key: 'k', task: 'x' } } });
+		const bad = await client.callTool({ name: 'send', arguments: { type: 'start', body: { type: 'nope', track: 'k', task: 'x' } } });
 		const text = (r: typeof read) => (r.content as { text: string }[])[0].text;
 		expect(tools).toEqual(['send']);
 		expect(JSON.parse(text(read)).messages.map((m: any) => [m.from, m.body.text])).toEqual([['acme/api@a', 'ping']]);
@@ -100,27 +100,27 @@ test('the Port has one tool and does everything through it', async () => {
 	}
 });
 
-test("Sean's own commands start an agent in a lane through the server", async () => {
+test("Sean's own commands start an agent on a track through the server", async () => {
 	server.system.config.change({ development_root: devRoot(tmp) });
-	const [code, out] = await api(server, '/api/sean', { type: 'start', body: { type: 'free', key: 'planning', repo: 'acme/api', task: 'wait' } });
+	const [code, out] = await api(server, '/api/sean', { type: 'start', body: { type: 'free', track: 'planning', repo: 'acme/api', task: 'wait' } });
 	expect(code).toBe(200);
 	expect(out.started).toBe('acme/api@planning');
 	expect(server.system.bus.liveAt('acme/api@planning')!.parent).toBe('sean');
 	expect((await api(server, '/api/wire', {}))[0]).toBe(404);
 });
 
-test('a Session with no lane address cannot use the bus', async () => {
+test('a Session with no slot cannot use the bus', async () => {
 	server.system.bus.addSession({ id: 'mine', token: tokenHash('tm') });
 	const [code, out] = await api(server, '/api/send', { type: 'read', body: {} }, 'tm');
 	expect(code).toBe(403);
-	expect(out.error).toContain('no lane address');
+	expect(out.error).toContain('no slot');
 });
 
 test("refusals and failed requests go to the server's log", async () => {
 	agent(server, 'a', 'ta');
 	await api(server, '/api/send', { type: 'message', body: { to: 'acme/api@nobody', text: 'x' } }, 'ta');
 	const text = readFileSync(join(server.config.state, 'server.log'), 'utf8');
-	expect(text).toContain('WARNING coordinator.http: refused POST /api/send: the bus has no record of the lane acme/api@nobody');
+	expect(text).toContain('WARNING coordinator.http: refused POST /api/send: the bus has no record of the slot acme/api@nobody');
 });
 
 test('each server names its cookie by its port, so pairing one keeps the others', async () => {

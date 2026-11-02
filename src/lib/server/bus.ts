@@ -13,7 +13,7 @@ import {
 	MessageSchema,
 	session as makeSession,
 	SessionSchema,
-	sessionAddress,
+	slotOf,
 	type Issue,
 	type Message,
 	type Session,
@@ -48,6 +48,16 @@ function withoutUserSessions(data: Record<string, unknown>): Record<string, unkn
 	return { ...data, sessions: kept };
 }
 
+export class Unconverted extends Error {}
+
+/** A bus saved before tracks and slots names each Session's track `key`; loading it would drop every track, so it is
+ * refused until converted. */
+function refuseUnconverted(path: string, data: Record<string, unknown>): void {
+	const sessions = Object.values((data.sessions as Record<string, Record<string, unknown>>) ?? {});
+	if (sessions.some((s) => s && 'key' in s && !('track' in s)))
+		throw new Unconverted(`${path} names Sessions' tracks "key", from before tracks and slots; convert it before serving it`);
+}
+
 const copy = <T>(value: T): T => structuredClone(value);
 
 export class Bus {
@@ -58,6 +68,7 @@ export class Bus {
 	constructor(path: string | null) {
 		this.path = path;
 		const raw = path && existsSync(path) ? withoutUserSessions(JSON.parse(readFileSync(path, 'utf8'))) : {};
+		if (path) refuseUnconverted(path, raw);
 		this.state = StateSchema.parse(raw);
 	}
 
@@ -123,15 +134,15 @@ export class Bus {
 		return found ? copy(found) : null;
 	}
 
-	/** The live Session working in a lane, if any; at most one is, since a lane is a branch and its worktree. */
-	liveAt(laneAddress: string): Session | null {
-		const found = Object.values(this.state.sessions).find((s) => isLive(s) && sessionAddress(s) === laneAddress);
+	/** The live Session driving a slot, if any; at most one is, since a slot is a branch and its worktree. */
+	liveAt(slot: string): Session | null {
+		const found = Object.values(this.state.sessions).find((s) => isLive(s) && slotOf(s) === slot);
 		return found ? copy(found) : null;
 	}
 
-	/** The latest Session that ever worked in a lane: the bus's record of it, or null for a lane it never knew. */
-	lane(laneAddress: string): Session | null {
-		const known = Object.values(this.state.sessions).filter((s) => sessionAddress(s) === laneAddress);
+	/** The latest Session that ever drove a slot: the bus's record of it, or null for a slot it never knew. */
+	latestAt(slot: string): Session | null {
+		const known = Object.values(this.state.sessions).filter((s) => slotOf(s) === slot);
 		if (!known.length) return null;
 		return copy(known.reduce((a, b) => (b.started > a.started ? b : a)));
 	}
@@ -152,7 +163,7 @@ export class Bus {
 		return copy(msg);
 	}
 
-	/** Messages to a lane address (or sean) not yet read: they wait there, whichever Session works the lane. */
+	/** Messages to a slot (or sean) not yet read: they wait there, whichever Session drives the slot. */
 	pending(to: string): Message[] {
 		return this.state.messages.filter((m) => m.to === to && !m.delivered).map(copy);
 	}
@@ -163,10 +174,10 @@ export class Bus {
 		this.changed();
 	}
 
-	/** Remove Sessions, and every Message to or from the lane address, from the record. */
-	forget(sessionIds: Set<string>, address: string | null): void {
+	/** Remove Sessions, and every Message to or from the slot, from the record. */
+	forget(sessionIds: Set<string>, slot: string | null): void {
 		for (const id of sessionIds) delete this.state.sessions[id];
-		if (address) this.state.messages = this.state.messages.filter((m) => m.to !== address && m.from !== address);
+		if (slot) this.state.messages = this.state.messages.filter((m) => m.to !== slot && m.from !== slot);
 		this.changed();
 	}
 
