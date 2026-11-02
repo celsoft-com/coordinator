@@ -123,3 +123,24 @@ def test_refusals_and_failed_requests_go_to_the_servers_log(server):
         handler.flush()
     text = (server.config.state / "server.log").read_text()
     assert "WARNING coordinator.http: refused POST /api/send: the bus has no record of the lane acme/api@nobody" in text
+
+
+def test_each_server_names_its_cookie_by_its_port_so_pairing_one_keeps_the_others(tmp_path):
+    servers = [Server(Config(tmp_path / f"state{n}", 0, 0, track=False, launches=False)) for n in (1, 2)]
+    for s in servers:
+        s.start()
+    try:
+        tokens = [s.auth.redeem(s.auth.new_code()) for s in servers]
+        both = "; ".join(f"coord_session_{s.ports[1]}={t}" for s, t in zip(servers, tokens))
+        for s in servers:
+            req = urllib.request.Request(f"http://127.0.0.1:{s.ports[1]}/state.json", headers={"Cookie": both})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                assert r.status == 200
+        req = urllib.request.Request(f"http://127.0.0.1:{servers[0].ports[1]}/pair", data=f"code={servers[0].auth.new_code()}".encode(), method="POST")
+        opener = urllib.request.build_opener(type("NoRedirect", (urllib.request.HTTPRedirectHandler,), {"redirect_request": lambda *a: None}))
+        with pytest.raises(urllib.error.HTTPError) as redirect:
+            opener.open(req, timeout=10)
+        assert redirect.value.code == 303 and redirect.value.headers["Set-Cookie"].startswith(f"coord_session_{servers[0].ports[1]}=")
+    finally:
+        for s in servers:
+            s.stop()

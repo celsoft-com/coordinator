@@ -90,7 +90,7 @@ class Tab:
 
     def sign_in(self):
         token = self.server.auth.redeem(self.server.auth.new_code())
-        self.page.context.add_cookies([{"name": "coord_session", "value": token, "url": self.url(), "secure": True, "httpOnly": True}])
+        self.page.context.add_cookies([{"name": f"coord_session_{self.server.ports[1]}", "value": token, "url": self.url(), "secure": True, "httpOnly": True}])
         self.page.goto(self.url())
         self.wait_for("nav [data-session]")
 

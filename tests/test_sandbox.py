@@ -68,7 +68,7 @@ def test_a_sandbox_is_refused_on_a_folder_with_no_repos(tmp_path, live_dev):
 
 def test_the_sandboxs_page_says_it_is_the_sandbox(served):
     token = served.auth.redeem(served.auth.new_code())
-    req = urllib.request.Request(f"http://127.0.0.1:{served.ports[1]}/", headers={"Cookie": f"coord_session={token}"})
+    req = urllib.request.Request(f"http://127.0.0.1:{served.ports[1]}/", headers={"Cookie": f"coord_session_{served.ports[1]}={token}"})
     with urllib.request.urlopen(req, timeout=10) as r:
         html = r.read().decode()
     assert "<title>Coordinator sandbox</title>" in html and '<h1 data-test="title">Coordinator sandbox</h1>' in html

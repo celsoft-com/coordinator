@@ -97,10 +97,11 @@ class BusApi(Handler):
 
 class WebPage(Handler):
     """Sean's page; every request but pairing needs the paired cookie, and every post its CSRF token."""
+    cookie = COOKIE
 
     def token(self) -> str | None:
         cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        return cookie[COOKIE].value if COOKIE in cookie else None
+        return cookie[self.cookie].value if self.cookie in cookie else None
 
     def paired(self) -> str | None:
         token = self.token()
@@ -151,5 +152,5 @@ class WebPage(Handler):
         token = self.auth.redeem(code)
         if not token:
             return self.reply(403, page.pair_page("That code did not work."), "text/html")
-        cookie = f"{COOKIE}={token}; Max-Age={SESSION_DAYS * 86400}; Path=/; HttpOnly; Secure; SameSite=Strict"
+        cookie = f"{self.cookie}={token}; Max-Age={SESSION_DAYS * 86400}; Path=/; HttpOnly; Secure; SameSite=Strict"
         self.reply(303, "", "text/plain", {"Location": "./", "Set-Cookie": cookie})

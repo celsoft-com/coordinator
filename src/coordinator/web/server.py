@@ -11,7 +11,7 @@ from coordinator import log, paths
 from coordinator.bus import Bus
 from coordinator.herdr import Herdr, HerdrApi, Transport
 from coordinator.system import System
-from coordinator.web.auth import Auth
+from coordinator.web.auth import COOKIE, Auth
 from coordinator.web.handlers import BusApi, WebPage
 
 WEB_PORT = 8787
@@ -81,6 +81,8 @@ class Server:
         web_page = type("Web", (WebPage,), {"auth": self.auth, "title": config.title})
         self.bus_http = Quiet(("127.0.0.1", config.bus_port), bus_api)
         self.web_http = Quiet(("127.0.0.1", config.web_port), web_page)
+        # Browsers keep cookies by host, not port, so each server's cookie is named by its port to keep pairings apart.
+        web_page.cookie = f"{COOKIE}_{self.ports[1]}"
         herdr = Herdr(HerdrApi(Transport(config.herdr_socket)))
         self.system = System(Bus(config.state / "bus.json"), config.state, f"http://127.0.0.1:{self.ports[0]}", herdr,
                              config.types_folder, launches=config.launches)
