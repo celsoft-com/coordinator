@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AgentType } from './agentTypes';
 import { claudeHooks } from './herdr/integration';
+import { followerBrief, leaderBrief } from './leads';
 import { slotName, type Leash } from './model';
 import { ROOT } from './paths';
 import { expandHome } from './settings';
@@ -43,6 +44,9 @@ export interface Request {
 	worktree?: string | null;
 	leash?: Leash;
 	keepOpen?: boolean;
+	/** The slot Sean gave control of this one, and the slots this one leads. */
+	lead?: string | null;
+	followers?: string[];
 }
 
 const ASK =
@@ -54,20 +58,26 @@ const LAND =
 	'git-workflow skill, then send landed with the PR link or commit and about: your issue. landed closes the issue; never close ' +
 	'an issue your work is for with issue_close.';
 
-/** How the agent works under its slot's leash: when it asks Sean, how it lands its work, and what happens after. */
-export function working(leash: Leash = 'gated', keepOpen = false): string {
+const LEAD_ASK =
+	'Ask your lead anything by bus message, never with AskUserQuestion, and act on its answers as Sean\'s; for a decision only Sean ' +
+	'can make, ask your lead, which asks him.';
+
+/** How the agent works under its slot's leash: when it asks Sean, or its lead in his place, how it lands, and what happens after. */
+export function working(leash: Leash = 'gated', keepOpen = false, lead: string | null = null): string {
+	const approver = lead ? 'your lead, by bus message,' : 'Sean';
 	const steps =
 		leash === 'gated'
 			? 'Your leash is gated. Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan, ' +
-				'and ask Sean to approve it (kind plan); once he does, record it again with approved: true. ' +
-				'build only once he approves, revising and asking again when he asks for changes. When the work is done, ask him to ' +
-				'approve landing it (kind done), saying what you did and exactly what you will push or open; land it only once he approves.'
-			: 'Your leash is free: build and land without asking Sean first, though every push still needs his approval as the ' +
-				'git-workflow skill says.';
+				`and ask ${approver} to approve it${lead ? '' : ' (kind plan)'}; once approved, record it again with approved: true. ` +
+				`build only once approved, revising and asking again when changes are asked for. When the work is done, ask ${approver} ` +
+				`to approve landing it${lead ? '' : ' (kind done)'}, saying what you did and exactly what you will push or open; land it only once approved.`
+			: 'Your leash is free: build and land without asking first, though every push still needs Sean\'s approval as the ' +
+				`git-workflow skill says${lead ? ', which your lead gets from him for you' : ''}.`;
 	const after = keepOpen
 		? 'Your slot is kept open: after landing, stay up for more work.'
 		: 'Once your work has landed and you come to rest, the bus ends your Session; the slot stays, and a message brings it back.';
-	return ['Working.', steps, ASK, 'For any decision only Sean can make, ask him (kind question).', LAND, after].join(' ');
+	const asking = lead ? [LEAD_ASK] : [ASK, 'For any decision only Sean can make, ask him (kind question).'];
+	return ['Working.', steps, ...asking, LAND, after].join(' ');
 }
 
 const shellQuote = (s: string) => (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(s) && s ? s : `'${s.replace(/'/g, `'"'"'`)}'`);
@@ -97,7 +107,7 @@ export function prepare(kind: AgentType, req: Request): Launch {
 	// The brief is for agents on slots; a Session outside one (the console) has its own text.
 	const parts = [
 		kind.prompt, ...kind.files.map((f) => readFileSync(expandHome(f), 'utf8')), identity(kind, req), req.repo ? BRIEF : '',
-		req.repo ? working(req.leash, req.keepOpen) : '', req.catalog
+		req.repo ? working(req.leash, req.keepOpen, req.lead ?? null) : '', req.catalog
 	];
 	writeFileSync(prompt, parts.filter(Boolean).join('\n\n'));
 	// Claude's app titles a session by --name and groups sessions by repo, so the track alone names it there.
@@ -137,6 +147,8 @@ export function identity(kind: AgentType, req: Request): string {
 				? `You were started by ${req.parent}; send your results there with a message.`
 				: 'Sean started you; send your results to sean with a message.'
 		);
+	if (req.lead) lines.push(followerBrief(req.lead));
+	if (req.followers?.length) lines.push(leaderBrief(req.followers));
 	return lines.join(' ');
 }
 

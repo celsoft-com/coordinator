@@ -27,6 +27,9 @@ export interface SessionView {
 	started_ids: string[];
 	leash: 'gated' | 'free';
 	keep_open: boolean;
+	/** The slot Sean gave control of this one, and the slots this one leads. */
+	lead: string | null;
+	followers: string[];
 	/** What it waits on Sean for, while it does. */
 	ask: { id: number; at: string; kind: 'plan' | 'done' | 'question'; text: string; about: string | null } | null;
 	/** At rest past the nudge and the alert, with nothing asked. */

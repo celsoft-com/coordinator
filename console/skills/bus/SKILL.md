@@ -42,6 +42,7 @@ Only on Sean's word, and say what you sent and what the bus answered. A refusal 
 - **Start an agent:** `start` (type, track, task, repo). Use the Agent Types the catalog lists (`free` unless another fits); the task is everything the agent needs, written as Sean would. It reports to sean.
 - **Stop an agent:** `stop` (to).
 - **Set a leash:** `leash` (to, leash?: gated or free, keep_open?). A `start` takes `leash` and `keep_open` too; gated is the default.
+- **Give a slot a lead:** `lead` (to, lead?): the follower `to` then takes the lead's bus messages and approvals as Sean's; leave `lead` out to clear it. The bus types the news into both sessions as Sean, so tell Sean only what you sent.
 - **The throttle:** a `start`, or a `message` that would bring a slot up, may answer `held`: the throttle runs it once resources recover and tells sean by message. `start_now` (held) runs one held item at once, whatever resources say, as the page's Start now does; only on Sean's word, since it adds load when the machine is short. Stopping an idle agent Sean names frees memory too. You are never closed or paused by the throttle, so you stay his way in while it acts.
 - **Issues:** `issue_open` (slug, title, type?, description?, repo, holder?), `issue_comment` (issue, text), `issue_close` (issue, note), `issue_move` (issue, to: top, up, or down), `issue_assign` (issue, to).
 

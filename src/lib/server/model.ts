@@ -100,7 +100,11 @@ export const SessionSchema = z.object({
 	/** After its work lands the agent stays up, instead of the bus ending it. */
 	keep_open: z.boolean().default(false),
 	/** When it last reported its work landed; the bus ends it once it comes to rest, unless keep_open. */
-	landed_at: z.string().nullable().default(null)
+	landed_at: z.string().nullable().default(null),
+	/** The slot Sean gave control of this one: its bus messages count as his. */
+	lead: z.string().nullable().default(null),
+	/** Words the bus types into the agent's prompt as Sean once it is at rest, oldest first. */
+	prompts: z.array(z.string()).default([])
 });
 export type Session = z.infer<typeof SessionSchema>;
 export type SessionInput = z.input<typeof SessionSchema>;
@@ -130,6 +134,25 @@ export function latestPerSlot(sessions: Session[]): Session[] {
 		if (!other || later(s, other) > 0) slots.set(slot, s);
 	}
 	return [...slots.values()];
+}
+
+/** The slots a slot leads, each once, in order. */
+export function followersOf(sessions: Session[], lead: string): string[] {
+	return latestPerSlot(sessions)
+		.filter((s) => s.lead === lead)
+		.map((s) => slotOf(s)!)
+		.sort();
+}
+
+/** Whether follower already leads lead, at any depth, so making it lead's follower would close a loop. */
+export function leadsAtAnyDepth(sessions: Session[], follower: string, lead: string): boolean {
+	const leadOf = new Map(latestPerSlot(sessions).map((s) => [slotOf(s)!, s.lead]));
+	const seen = new Set<string>();
+	for (let at: string | null | undefined = lead; at && !seen.has(at); at = leadOf.get(at)) {
+		if (at === follower) return true;
+		seen.add(at);
+	}
+	return false;
 }
 
 export function isLive(s: Session): boolean {

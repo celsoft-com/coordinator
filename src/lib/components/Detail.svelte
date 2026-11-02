@@ -3,6 +3,7 @@
 	import { ASK_LABEL, issueHash, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
 	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from 'lucide-svelte';
 	import LeashControl from './LeashControl.svelte';
+	import LeadControl from './LeadControl.svelte';
 	import Chip from './Chip.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
@@ -70,6 +71,7 @@
 		<div class="content-stack">
 			<Panel title="Properties"><PropertyList {rows} /></Panel>
 			{#if s.slot && !s.ended}<Panel title="Leash"><div class="panel-body"><LeashControl {s} /></div></Panel>{/if}
+			{#if s.slot}<Panel title="Lead"><div class="panel-body"><LeadControl {s} /></div></Panel>{/if}
 		</div>
 		<div class="content-stack">
 			{#if s.status}

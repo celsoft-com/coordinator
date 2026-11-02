@@ -50,7 +50,7 @@ test('a saved bus.json loads with every record intact', () => {
 			s1: {
 				id: 's1', track: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
-				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null
+				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: []
 			}
 		},
 		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'sean', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],

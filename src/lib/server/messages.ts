@@ -46,6 +46,11 @@ export const LeashBody = z.strictObject({
 	keep_open: z.boolean().describe('keep its agent running after its work lands').optional()
 });
 
+export const LeadBody = z.strictObject({
+	to: Slot.describe('the slot that follows'),
+	lead: Slot.describe('the slot that leads it; leave it out to clear its lead').optional()
+});
+
 export const LandedBody = z.strictObject({
 	link: text('where the work landed: the PR link, or the pushed or merged commit'),
 	note: text('what was done, in a line or two').optional(),
@@ -163,6 +168,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'named in about, and the bus ends your Session once you come to rest unless your slot is kept open.', LandedBody),
 		t('leash', "Sean's alone: set a slot's leash, gated or free, and whether its agent stays open after landing; the slot is told.",
 			LeashBody),
+		t('lead', "Sean's alone: give a slot a lead, another slot whose bus messages and approvals it then takes as Sean's, " +
+			'or clear its lead by leaving lead out; the bus tells both in their own sessions, as Sean.', LeadBody),
 		t('status', "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
 		t('issue_open', 'Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it ' +
 			'to a slot of that repo at once: your own, as a note of work to come back to, or one you work with.', IssueOpenBody),

@@ -1,9 +1,10 @@
 /** Acting on typed Messages, sent by a slot or sean: each Message Type's body is handled by the one method registered for it. */
 
 import type { Bus } from '../bus';
+import { briefing, handover, released, unled } from '../leads';
 import * as messages from '../messages';
 import {
-	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, now, openAsk, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove,
+	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove,
 	type IssueState, type Message, type Session
 } from '../model';
 import type { Catalogs } from './catalog';
@@ -46,6 +47,7 @@ export class Messaging {
 			ask: (s, b) => this.ask(s, b),
 			landed: (s, b) => this.landed(s, b),
 			leash: (s, b) => this.leash(s, b),
+			lead: (s, b) => this.lead(s, b),
 			paused: (s) => this.throttle.pausedBy(s),
 			throttle: () => ({ ...this.throttle.view(), last: this.bus.throttle().last, pausing: this.bus.throttle().pausing }),
 			start_now: (s, b) => this.startHeld(s, b.held),
@@ -99,16 +101,20 @@ export class Messaging {
 		// New word to an agent whose work landed is new work, so the bus no longer ends it at rest.
 		const there = body.to !== SEAN ? this.bus.liveAt(body.to) : null;
 		if (there?.landed_at) this.bus.updateSession(there.id, { landed_at: null });
-		if (body.to !== SEAN && !this.bus.liveAt(body.to)) {
-			const short = this.throttle.holding();
-			if (short) {
-				this.throttle.hold('bring_up', sender, { to: body.to });
-				return { sent: msg.id, to: body.to, held: `no agent is running there, and ${short}, so the throttle brings the slot back up once resources recover` };
-			}
-			await this.slots.bringUp(body.to);
-			return { sent: msg.id, to: body.to, held: 'no agent is running there, so the bus is bringing the slot back up' };
+		const held = body.to !== SEAN ? await this.wakeSlot(sender, body.to) : null;
+		return held ? { sent: msg.id, to: body.to, held } : { sent: msg.id, to: body.to };
+	}
+
+	/** Bring a slot with no agent running back up, or have the throttle hold that while resources are short; what happened, or null when it runs. */
+	private async wakeSlot(sender: string, slot: string): Promise<string | null> {
+		if (this.bus.liveAt(slot)) return null;
+		const short = this.throttle.holding();
+		if (short) {
+			this.throttle.hold('bring_up', sender, { to: slot });
+			return `no agent is running there, and ${short}, so the throttle brings the slot back up once resources recover`;
 		}
-		return { sent: msg.id, to: body.to };
+		await this.slots.bringUp(slot);
+		return 'no agent is running there, so the bus is bringing the slot back up';
 	}
 
 	private async start(sender: string, body: Body): Promise<Answer> {
@@ -196,6 +202,7 @@ export class Messaging {
 		const closed = body.about ? addressOfIssue(this.issues.close(sender, body.about, note, true)) : null;
 		this.bus.updateSession(me.id, { landed_at: now() });
 		this.bus.record(sender, SEAN, 'landed', body);
+		if (me.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${sender}, which you lead, landed its work: ${note}`, ...(body.about ? { about: body.about } : {}) });
 		return {
 			landed: body.link, closed,
 			next: me.keep_open ? 'your slot is kept open, so stay up for more work' : 'the bus ends your Session once you come to rest'
@@ -217,6 +224,42 @@ export class Messaging {
 		return { to: body.to, leash: s.leash, keep_open: s.keep_open };
 	}
 
+	/** Sean gives a slot a lead, or clears it; each slot it concerns is told in its own session, as Sean, once at rest. */
+	private async lead(sender: string, body: Body): Promise<Answer> {
+		if (sender !== SEAN) throw new Refused("only sean gives a slot its lead");
+		const follower = this.slots.known(body.to);
+		const lead: string | null = body.lead ?? null;
+		if (lead) {
+			this.slots.known(lead);
+			if (lead === body.to) throw new Refused(`${body.to} cannot lead itself`);
+			if (leadsAtAnyDepth(this.bus.sessions(), body.to, lead)) throw new Refused(`${body.to} already leads ${lead}, so ${lead} cannot lead it`);
+		}
+		const was = follower.lead;
+		if (was === lead) return { to: body.to, lead };
+		this.bus.updateSession(follower.id, { lead });
+		this.bus.record(SEAN, BUS, 'lead', body);
+		if (was) {
+			this.say(body.to, released(was));
+			this.say(was, unled(body.to));
+		}
+		const held: Answer = {};
+		if (lead) {
+			this.say(body.to, handover(lead));
+			this.say(lead, briefing(body.to));
+			for (const slot of [body.to, lead]) {
+				const why = await this.wakeSlot(sender, slot);
+				if (why) held[slot] = why;
+			}
+		}
+		return { to: body.to, lead, ...(Object.keys(held).length ? { held } : {}) };
+	}
+
+	/** Queue words to type into a slot's agent as Sean, once it is at rest; the slot's latest Session carries them to its next agent. */
+	private say(slot: string, text: string): void {
+		const s = this.bus.liveAt(slot) ?? this.slots.known(slot);
+		this.bus.updateSession(s.id, { prompts: [...s.prompts, text] });
+	}
+
 	private liveOrRefuse(slot: string): Session {
 		const me = this.bus.liveAt(slot);
 		if (!me) throw new Refused(`${slot} has no agent running`);
@@ -230,7 +273,7 @@ export class Messaging {
 		return {
 			slots: slots.map((s) => ({
 				slot: slotOf(s), type: s.type, live: isLive(s), state: s.state, task: s.task, status: s.status, status_at: s.status_at,
-				leash: s.leash, keep_open: s.keep_open, waiting_on_sean: !!openAsk(this.bus.messages(), slotOf(s)!),
+				leash: s.leash, keep_open: s.keep_open, lead: s.lead, waiting_on_sean: !!openAsk(this.bus.messages(), slotOf(s)!),
 				parent: s.parent, started: s.started, ended: s.ended
 			}))
 		};

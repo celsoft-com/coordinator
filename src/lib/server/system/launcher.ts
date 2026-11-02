@@ -6,7 +6,7 @@ import { tokenHash, type Bus } from '../bus';
 import { HerdrError, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
 import { get } from '../log';
-import { now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
+import { followersOf, now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
 import { Repos } from '../repos';
 import type { Catalogs } from './catalog';
 import type { Config } from './config';
@@ -89,7 +89,8 @@ export class Launcher {
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
 			catalog: (await this.catalogs.current(kind.messages)).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd,
-			leash: session.leash, keepOpen: session.keep_open
+			leash: session.leash, keepOpen: session.keep_open, lead: session.lead,
+			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : []
 		});
 		return [launch, tokenHash(token)];
 	}

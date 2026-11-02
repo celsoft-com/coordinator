@@ -606,6 +606,21 @@ test("Sean sets an agent's leash and keep open on its view, and the slot is told
 	expect(server.bus.pending('acme/api@api/review').at(-1)?.body.text).toMatch(/Your leash is now free/);
 });
 
+test("Sean gives a slot its lead on its view, the lead lists it, and clearing it hands it back", async ({ signed, server }) => {
+	await select(signed, 'r2');
+	await expect(signed.locator('[data-detail] [data-lead]')).toHaveAttribute('data-lead', '');
+	await signed.locator('[data-detail] [data-set-lead]').selectOption('acme/api@api/review');
+	await expect(signed.locator('[data-detail] [data-lead]')).toHaveAttribute('data-lead', 'acme/api@api/review');
+	expect(server.bus.session('r2').lead).toBe('acme/api@api/review');
+	expect(server.bus.session('r2').prompts.at(-1)).toMatch(/^From Sean: acme\/api@api\/review is now your lead/);
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] [data-test=followers]')).toContainText('acme/web@api/review');
+	await select(signed, 'r2');
+	await signed.locator('[data-detail] [data-set-lead]').selectOption('');
+	await expect(signed.locator('[data-detail] [data-lead]')).toHaveAttribute('data-lead', '');
+	expect(server.bus.session('r2').lead).toBeNull();
+});
+
 test('Sean picks the leash and keep open when he starts an agent', async ({ signed, server }) => {
 	await signed.locator('#open-start').click();
 	await signed.locator('#track').fill('loose/api');

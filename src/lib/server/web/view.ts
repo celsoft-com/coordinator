@@ -3,7 +3,7 @@
 
 import { startable } from '../agentTypes';
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
+import { addressOfIssue, BUS, cmp, followersOf, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
 import type { Settings } from '../settings';
 import { quiet } from '../system/waker';
 import * as settings from '../settings';
@@ -71,7 +71,8 @@ function sessionView(s: Session, sessions: Session[], messages: Message[], setti
 	const { token: _, ...shown } = s;
 	const asked = slot && isLive(s) ? openAsk(messages, slot) : null;
 	const ask = asked ? { id: asked.id, at: asked.at, kind: asked.body.kind, text: asked.body.text, about: asked.body.about ?? null } : null;
-	return { ...shown, slot, started_ids: started.map((o) => o.id), ask, quiet: quiet(s, messages, settings) };
+	const followers = slot ? followersOf(sessions, slot) : [];
+	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings) };
 }
 
 function issueView(i: Issue): Record<string, unknown> {
