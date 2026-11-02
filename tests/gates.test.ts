@@ -113,3 +113,12 @@ test("an issue's holder records its plan, then its approval; a new link starts o
 	await system.messaging.send(SEAN, 'issue_plan', { issue: ISSUE, link, approved: true });
 	expect(system.bus.pending(SLOT).at(-1)?.body).toMatchObject({ event: 'plan approved', text: link });
 });
+
+test('a closed issue keeps taking its plan from the slot that closed it, and from sean', async () => {
+	const { system } = await withIssue();
+	await system.messaging.send(SLOT, 'landed', { link: 'abc123', about: ISSUE });
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/p', approved: true });
+	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link: 'https://claude.ai/artifact/p' });
+	add(system, 'b', { repo: 'acme/api', track: 'b' });
+	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link: 'x' }))).message).toMatch(/did not close it/);
+});

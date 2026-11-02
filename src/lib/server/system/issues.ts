@@ -136,11 +136,13 @@ export class Issues {
 		return issue;
 	}
 
-	/** Record the issue's plan: its holder or sean. The same link approved keeps the plan and marks it; a new link starts over. */
+	/** Record the issue's plan: its holder or sean, or once closed the slot that closed it, so finished work keeps its plan.
+	 * The same link approved keeps the plan and marks it; a new link starts over. */
 	plan(actor: string, address: string, link: string, approved: boolean): Issue {
 		const issue = this.change(address, (issue) => {
-			mustBeOpen(issue);
-			if (actor !== SEAN && issue.holder !== actor) throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}, so its plan is not yours to record`);
+			const owner = issue.state === 'open' ? issue.holder : issue.closed_by;
+			if (actor !== SEAN && owner !== actor)
+				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${issue.state === 'open' ? '' : ' and did not close it'}, so its plan is not yours to record`);
 			const same = issue.plan?.link === link ? issue.plan : null;
 			issue.plan = {
 				link, by: same?.by ?? actor, at: same?.at ?? now(), approved_at: approved ? (same?.approved_at ?? now()) : null
