@@ -1,0 +1,233 @@
+/** The bus: the typed store of every Session, Message, and Issue, held in memory and saved atomically on every change.
+ * Node runs it on one thread, so each method is one uninterrupted step. */
+
+import { createHash } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { z } from 'zod';
+import {
+	addressOfIssue,
+	IssueSchema,
+	isLive,
+	issueOrder,
+	MessageSchema,
+	session as makeSession,
+	SessionSchema,
+	sessionAddress,
+	type Issue,
+	type Message,
+	type Session,
+	type SessionInput
+} from './model';
+
+export const KEEP_MESSAGES = 5000;
+
+export class Unknown extends Error {}
+
+export function tokenHash(token: string): string {
+	return createHash('sha256').update(token).digest('hex');
+}
+
+const StateSchema = z.object({
+	sessions: z.record(z.string(), SessionSchema).default({}),
+	messages: z.array(MessageSchema).default([]),
+	seq: z.number().int().default(0),
+	issues: z.record(z.string(), IssueSchema).default({}),
+	catalog_fingerprint: z.string().default(''),
+	settings: z.record(z.string(), z.any()).default({})
+});
+export type State = z.infer<typeof StateSchema>;
+
+/** A bus saved before every Session was an agent may hold Sessions Sean started himself (kind user); they are dropped. */
+function withoutUserSessions(data: Record<string, unknown>): Record<string, unknown> {
+	const sessions = data.sessions;
+	if (!sessions || typeof sessions !== 'object') return data;
+	const kept = Object.fromEntries(
+		Object.entries(sessions as Record<string, { kind?: string }>).filter(([, s]) => !(s && s.kind === 'user'))
+	);
+	return { ...data, sessions: kept };
+}
+
+const copy = <T>(value: T): T => structuredClone(value);
+
+export class Bus {
+	readonly path: string | null;
+	private state: State;
+	private listeners = new Set<() => void>();
+
+	constructor(path: string | null) {
+		this.path = path;
+		const raw = path && existsSync(path) ? withoutUserSessions(JSON.parse(readFileSync(path, 'utf8'))) : {};
+		this.state = StateSchema.parse(raw);
+	}
+
+	private changed(): void {
+		if (this.path) {
+			mkdirSync(dirname(this.path), { recursive: true });
+			const tmp = this.path.replace(/\.json$/, '') + '.tmp';
+			const fd = openSync(tmp, 'w');
+			try {
+				writeSync(fd, JSON.stringify(this.state, null, 1));
+				fsyncSync(fd);
+			} finally {
+				closeSync(fd);
+			}
+			renameSync(tmp, this.path);
+		}
+		for (const listener of this.listeners) listener();
+	}
+
+	/** Be told after every change. */
+	onChange(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
+	snapshot(): State {
+		return copy(this.state);
+	}
+
+	// Sessions
+
+	session(id: string): Session {
+		const s = this.state.sessions[id];
+		if (!s) throw new Unknown(`no Session named '${id}'`);
+		return copy(s);
+	}
+
+	sessions(): Session[] {
+		return Object.values(this.state.sessions).map(copy);
+	}
+
+	addSession(session: SessionInput): Session {
+		const s = makeSession(session);
+		this.state.sessions[s.id] = s;
+		this.changed();
+		return copy(s);
+	}
+
+	/** Change fields of a Session; the result must still be a valid Session, so a bad value is refused. */
+	updateSession(id: string, fields: Partial<Session>): void {
+		const s = this.state.sessions[id];
+		if (!s) throw new Unknown(`no Session named '${id}'`);
+		if (!Object.entries(fields).some(([k, v]) => s[k as keyof Session] !== v)) return;
+		this.state.sessions[id] = SessionSchema.parse({ ...s, ...fields });
+		this.changed();
+	}
+
+	/** The first Session whose fields all equal the given ones. */
+	find(match: Partial<Session>): Session | null {
+		const found = Object.values(this.state.sessions).find((s) =>
+			Object.entries(match).every(([k, v]) => s[k as keyof Session] === v)
+		);
+		return found ? copy(found) : null;
+	}
+
+	/** The live Session working in a lane, if any; at most one is, since a lane is a branch and its worktree. */
+	liveAt(laneAddress: string): Session | null {
+		const found = Object.values(this.state.sessions).find((s) => isLive(s) && sessionAddress(s) === laneAddress);
+		return found ? copy(found) : null;
+	}
+
+	/** The latest Session that ever worked in a lane: the bus's record of it, or null for a lane it never knew. */
+	lane(laneAddress: string): Session | null {
+		const known = Object.values(this.state.sessions).filter((s) => sessionAddress(s) === laneAddress);
+		if (!known.length) return null;
+		return copy(known.reduce((a, b) => (b.started > a.started ? b : a)));
+	}
+
+	byToken(token: string): Session | null {
+		const found = this.find({ token: tokenHash(token) });
+		return found && isLive(found) ? found : null;
+	}
+
+	// Messages
+
+	record(from: string, to: string, type: string, body: Record<string, unknown>, extra: Partial<Message> = {}): Message {
+		this.state.seq += 1;
+		const msg = MessageSchema.parse({ id: this.state.seq, from, to, type, body, ...extra });
+		this.state.messages.push(msg);
+		if (this.state.messages.length > KEEP_MESSAGES) this.state.messages.splice(0, this.state.messages.length - KEEP_MESSAGES);
+		this.changed();
+		return copy(msg);
+	}
+
+	/** Messages to a lane address (or sean) not yet read: they wait there, whichever Session works the lane. */
+	pending(to: string): Message[] {
+		return this.state.messages.filter((m) => m.to === to && !m.delivered).map(copy);
+	}
+
+	deliver(to: string, ids: number[], at: string): void {
+		const wanted = new Set(ids);
+		for (const m of this.state.messages) if (wanted.has(m.id) && m.to === to && !m.delivered) m.delivered = at;
+		this.changed();
+	}
+
+	/** Remove Sessions, and every Message to or from the lane address, from the record. */
+	forget(sessionIds: Set<string>, address: string | null): void {
+		for (const id of sessionIds) delete this.state.sessions[id];
+		if (address) this.state.messages = this.state.messages.filter((m) => m.to !== address && m.from !== address);
+		this.changed();
+	}
+
+	// Issues
+
+	issue(address: string): Issue | null {
+		const found = this.state.issues[address];
+		return found ? copy(found) : null;
+	}
+
+	issues(): Issue[] {
+		return Object.values(this.state.issues).map(copy);
+	}
+
+	/** Add an issue, last in its repo's order, unless its address is taken; false when it is. */
+	addIssue(issue: Issue): boolean {
+		const address = addressOfIssue(issue);
+		if (address in this.state.issues) return false;
+		const ranks = Object.values(this.state.issues).filter((i) => i.repo === issue.repo).map((i) => i.rank);
+		this.state.issues[address] = IssueSchema.parse({ ...issue, rank: Math.max(-1, ...ranks) + 1 });
+		this.changed();
+		return true;
+	}
+
+	/** Give change the repo's open issues' addresses in order, and rank them as it returns them, first first. */
+	reorderIssues(repo: string, change: (order: string[]) => string[]): void {
+		const ordered = Object.values(this.state.issues)
+			.filter((i) => i.repo === repo && i.state === 'open')
+			.sort(issueOrder)
+			.map(addressOfIssue);
+		change(ordered).forEach((address, rank) => (this.state.issues[address].rank = rank));
+		this.changed();
+	}
+
+	/** Apply change to a copy of the issue and keep it only if change succeeds, so a check and its update are one step. */
+	changeIssue(address: string, change: (issue: Issue) => void): Issue {
+		const found = this.state.issues[address];
+		if (!found) throw new Unknown(`no issue ${address}`);
+		const working = copy(found);
+		change(working);
+		this.state.issues[address] = IssueSchema.parse(working);
+		this.changed();
+		return copy(this.state.issues[address]);
+	}
+
+	// The catalog's fingerprint and the settings
+
+	/** Record what the catalog is now; true when it changed. */
+	fingerprintCatalog(fingerprint: string): boolean {
+		if (fingerprint === this.state.catalog_fingerprint) return false;
+		this.state.catalog_fingerprint = fingerprint;
+		this.changed();
+		return true;
+	}
+
+	storedSettings(): Record<string, unknown> {
+		return { ...this.state.settings };
+	}
+
+	setSettings(changes: Record<string, unknown>): void {
+		Object.assign(this.state.settings, changes);
+		this.changed();
+	}
+}

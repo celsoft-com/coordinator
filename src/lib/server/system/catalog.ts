@@ -1,0 +1,45 @@
+/** What every wired Session is told it can use: Agent Types, Message Types, the Sessions on the bus, and the repos. */
+
+import { createHash } from 'node:crypto';
+import { catalogOf, type AgentType } from '../agentTypes';
+import type { Bus } from '../bus';
+import { Catalog, catalogEntry, TYPES } from '../messages';
+import { isLive, sessionAddress } from '../model';
+import type { Repos } from '../repos';
+import type { Config } from './config';
+
+function stable(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+	if (value && typeof value === 'object')
+		return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable((value as Record<string, unknown>)[k])}`).join(',')}}`;
+	return JSON.stringify(value);
+}
+
+export class Catalogs {
+	constructor(
+		readonly bus: Bus,
+		readonly types: Record<string, AgentType>,
+		readonly repos: Repos,
+		readonly config: Config
+	) {}
+
+	async current(): Promise<Catalog> {
+		const lanes = this.bus.sessions().filter(isLive).map(sessionAddress).filter((a): a is string => !!a).sort();
+		return new Catalog(Object.values(this.types).map(catalogOf), lanes, await this.repoList());
+	}
+
+	/** What a change to the catalog's tools means: every Agent Type as defined, and every Message Type with its schema. */
+	fingerprint(): string {
+		const tools = { agents: Object.values(this.types), messages: Object.values(TYPES).map(catalogEntry) };
+		return createHash('sha256').update(stable(tools)).digest('hex');
+	}
+
+	/** Note a changed catalog, as after a restart that brought new or changed Message or Agent Types. */
+	check(): boolean {
+		return this.bus.fingerprintCatalog(this.fingerprint());
+	}
+
+	repoList(): Promise<string[]> {
+		return this.repos.list(this.config.developmentPath());
+	}
+}

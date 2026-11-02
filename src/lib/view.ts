@@ -1,0 +1,87 @@
+/** What the page polls from state.json, and the small helpers its views share. */
+
+export interface SessionView {
+	id: string;
+	key: string;
+	type: string | null;
+	parent: string | null;
+	task: string | null;
+	repo: string | null;
+	pane: string | null;
+	state: string;
+	status: string | null;
+	status_at: string | null;
+	started: string;
+	ended: string | null;
+	address: string | null;
+	started_ids: string[];
+}
+
+export interface KeyNode {
+	name: string;
+	path: string;
+	sessions: string[];
+	children: KeyNode[];
+}
+
+export interface MessageView {
+	id: number;
+	at: string;
+	from: string;
+	to: string;
+	type: string;
+	text: string;
+	about: string | null;
+	delivered: string | null;
+}
+
+export interface IssueView {
+	repo: string;
+	slug: string;
+	title: string;
+	description: string;
+	state: 'open' | 'closed';
+	opened_by: string;
+	opened_at: string;
+	holder: string | null;
+	request: { by: string; reason: string } | null;
+	comments: { by: string; at: string; text: string }[];
+	closed_by: string | null;
+	closing_note: string | null;
+	address: string;
+}
+
+export interface SettingView {
+	name: string;
+	label: string;
+	description: string;
+	type: 'string' | 'boolean' | 'integer';
+	value: string | boolean | number;
+}
+
+export interface PageState {
+	tree: KeyNode[];
+	sessions: Record<string, SessionView>;
+	addresses: Record<string, string>;
+	messages: MessageView[];
+	inbox: MessageView[];
+	bus: string;
+	issues: IssueView[];
+	types: { name: string; description: string }[];
+	repos: string[];
+	settings: SettingView[];
+}
+
+export const stateOf = (s: SessionView) => s.state || 'unknown';
+export const when = (t: string | null) => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+export const repoOf = (s: SessionView) => s.repo || 'no repo';
+export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
+export const sessionHash = (id: string) => '#s=' + encodeURIComponent(id);
+
+/** An agent still starting after 20 seconds is likely waiting on Claude's folder trust screen. */
+export const waiting = (s: SessionView) => !s.ended && s.state === 'starting' && Date.now() - new Date(s.started).getTime() > 20000;
+
+export function hashOf(hash: string, kind: string): string {
+	const match = hash.match(new RegExp('^#' + kind + '=(.+)$'));
+	return match ? decodeURIComponent(match[1]) : '';
+}

@@ -1,0 +1,41 @@
+/** A Sandbox: a server of this checkout's own code on a bus of its own, safe to run beside the live one from any worktree.
+ *
+ * Its state is this checkout's tmp/sandbox and its ports are any free ones. It starts on the live bus's development folder,
+ * so its agents work in the real repos; a worktree with a Claude Session already running in it is never reused. It runs in
+ * dev mode: page changes hot-reload in the browser, and the process restarts when the server's code changes. */
+
+import { existsSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { Bus } from './bus';
+import { paths } from './paths';
+import { developmentPath, expandHome, load } from './settings';
+import { LiveRefused, type ServerConfig } from './web/server';
+
+/** The live bus's development folder, read from its state and never written. */
+export function liveDevelopment(): string {
+	return developmentPath(load(new Bus(join(paths.liveState(), 'bus.json')).storedSettings()));
+}
+
+export function instructions(web: string, pair: string, webPort: number, busPort: number): string {
+	return (
+		`Give Sean this link every time you mention the Sandbox: ${web} (pairing code ${pair}). It reloads the page and ` +
+		`restarts itself when its code changes; if it exits, run mise run sandbox --web-port ${webPort} --bus-port ${busPort} ` +
+		'and give Sean the link again.'
+	);
+}
+
+export function config(options: { state?: string; development?: string; webPort?: number; busPort?: number; herdrSocket?: string | null } = {}): ServerConfig {
+	const state = resolve(options.state ?? paths.sandboxState());
+	const development = options.development ? resolve(expandHome(options.development)) : liveDevelopment();
+	const repos = join(development, 'repos');
+	if (!(existsSync(repos) && statSync(repos).isDirectory())) throw new LiveRefused(`no repos folder in ${development}`);
+	return {
+		state,
+		webPort: options.webPort ?? 0,
+		busPort: options.busPort ?? 0,
+		herdrSocket: options.herdrSocket ?? null,
+		developmentRoot: development,
+		title: 'Coordinator sandbox',
+		page: 'dev'
+	};
+}

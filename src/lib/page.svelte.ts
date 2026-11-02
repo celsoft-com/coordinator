@@ -1,0 +1,92 @@
+/** The page's state and actions: the polled bus view, the location hash it routes on, and posting Sean's actions. */
+
+import { getContext, setContext } from 'svelte';
+import { hashOf, type PageState } from './view';
+
+const KEY = Symbol('page');
+
+export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'settings';
+const POLL_MS = 2000;
+
+export class Page {
+	st = $state<PageState | null>(null);
+	hash = $state('');
+	note = $state('');
+	navOpen = $state(false);
+	/** The dialog asked for, and what it is for: a lane, a Session, or an issue. n changes on every ask, so asking again reopens it. */
+	dialog = $state<{ kind: DialogKind; arg: string; n: number } | null>(null);
+	private last = '';
+	private asked = 0;
+
+	open(kind: DialogKind, arg = ''): void {
+		this.dialog = { kind, arg, n: ++this.asked };
+	}
+
+	constructor(readonly csrf: string) {}
+
+	get selected(): string {
+		return hashOf(this.hash, 's');
+	}
+
+	get selectedIssue(): string {
+		return hashOf(this.hash, 'i');
+	}
+
+	go(hash: string): void {
+		location.hash = hash;
+	}
+
+	async poll(): Promise<void> {
+		try {
+			const r = await fetch('state.json', { cache: 'no-store' });
+			if (r.status === 401) {
+				location.href = 'pair';
+				return;
+			}
+			const text = await r.text();
+			if (text !== this.last) {
+				this.last = text;
+				this.st = JSON.parse(text);
+			}
+		} catch {
+			// The next poll tries again.
+		}
+	}
+
+	start(): () => void {
+		const onHash = () => (this.hash = location.hash);
+		onHash();
+		window.addEventListener('hashchange', onHash);
+		void this.poll();
+		const timer = setInterval(() => void this.poll(), POLL_MS);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener('hashchange', onHash);
+		};
+	}
+
+	async post(path: string, body: unknown): Promise<Record<string, any>> {
+		const r = await fetch(path, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'X-CSRF': this.csrf },
+			body: JSON.stringify(body)
+		});
+		return r.json();
+	}
+
+	/** Send a Message as sean; the note under the header says why when it is refused. */
+	async act(body: { type: string; body: Record<string, unknown> }): Promise<Record<string, any>> {
+		const out = await this.post('act', body);
+		this.note = out.error || '';
+		await this.poll();
+		return out;
+	}
+}
+
+export function providePage(page: Page): Page {
+	return setContext(KEY, page);
+}
+
+export function usePage(): Page {
+	return getContext<Page>(KEY);
+}

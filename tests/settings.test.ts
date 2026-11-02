@@ -1,0 +1,31 @@
+import { expect, test } from 'vitest';
+import * as settings from '../src/lib/server/settings';
+import { makeSystem } from './helpers';
+
+test('settings have defaults, are checked, and are saved', () => {
+	const { system } = makeSystem();
+	expect(system.config.current().wake_retry_seconds).toBe(60);
+	for (const [changes, why] of [
+		[{ wake_retry_seconds: 'soon' }, /Wake-Up retry \(seconds\): Invalid input: expected number/],
+		[{ wake_retry_seconds: 2 }, /Too small: expected number to be >=5/],
+		[{ development_root: '/no/such' }, /Development folder: no repos folder in \/no\/such/],
+		[{ colour: 'red' }, /colour: not a setting/]
+	] as const)
+		expect(() => system.config.change(changes)).toThrow(why);
+	system.config.change({ wake_retry_seconds: 30 });
+	expect(system.config.current().wake_retry_seconds).toBe(30);
+	expect(system.bus.storedSettings().wake_retry_seconds).toBe(30);
+});
+
+test('a stored value that no longer fits falls back to its default', () => {
+	const loaded = settings.load({ default_folder: '/old', development_root: '/gone/now', wake_retry_seconds: 45 });
+	expect(loaded.wake_retry_seconds).toBe(45);
+	expect(loaded.development_root).toBe(settings.FIELDS.development_root.default);
+});
+
+test('describe gives the page each setting typed', () => {
+	const rows = Object.fromEntries(settings.describe(settings.load({})).map((r) => [r.name, r]));
+	expect(rows.wake_retry_seconds.type).toBe('integer');
+	expect(rows.remote_control_for_sean.type).toBe('boolean');
+	expect(rows.development_root.label).toBe('Development folder');
+});

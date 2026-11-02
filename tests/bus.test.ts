@@ -1,0 +1,63 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { Bus, tokenHash } from '../src/lib/server/bus';
+import { tmpPath } from './helpers';
+
+test('Sessions Sean started himself in an older bus are dropped on load', () => {
+	const path = join(tmpPath(), 'bus.json');
+	writeFileSync(
+		path,
+		JSON.stringify({
+			sessions: {
+				a: { id: 'a', key: 'work', kind: 'agent', repo: 'acme/api', wired: false },
+				u: { id: 'u', key: 'mine', kind: 'user', title: 'my work', cwd: '/x' }
+			}
+		})
+	);
+	expect(new Bus(path).sessions().map((s) => s.id)).toEqual(['a']);
+});
+
+test('the bus survives a restart, typed', () => {
+	const path = join(tmpPath(), 'bus.json');
+	const bus = new Bus(path);
+	bus.addSession({ id: 'a', token: tokenHash('t') });
+	bus.record('sean', 'a', 'message', { to: 'a', text: 'hi' });
+	const again = new Bus(path);
+	expect(again.session('a').state).toBe('starting');
+	expect(again.pending('a').map((m) => [m.from, m.body.text])).toEqual([['sean', 'hi']]);
+	expect(readFileSync(path, 'utf8')).toContain('"from": "sean"');
+	expect(again.byToken('t')?.id).toBe('a');
+	expect(again.byToken('nope')).toBeNull();
+});
+
+test('a bad state value is refused', () => {
+	const bus = new Bus(null);
+	bus.addSession({ id: 'a' });
+	expect(() => bus.updateSession('a', { state: 'sleeping' as never })).toThrow();
+});
+
+test("a Python server's bus.json loads with every record intact", () => {
+	const path = join(tmpPath(), 'bus.json');
+	const saved = {
+		sessions: {
+			s1: {
+				id: 's1', key: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
+				token: 'h', state: 'idle', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
+				ended: null, adopted: false
+			}
+		},
+		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'sean', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
+		seq: 1,
+		issues: {
+			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', description: '', state: 'open', opened_by: 'sean', opened_at: '2026-01-01T00:00:00+00:00',
+				rank: 0, holder: null, request: null, comments: [], closed_by: null, closed_at: null, closing_note: null }
+		},
+		catalog_fingerprint: 'abc',
+		settings: { wake_retry_seconds: 30 }
+	};
+	writeFileSync(path, JSON.stringify(saved));
+	const bus = new Bus(path);
+	bus.setSettings({});
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(saved);
+});

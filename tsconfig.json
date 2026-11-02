@@ -1,0 +1,10 @@
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"strict": true,
+		"skipLibCheck": true,
+		"types": ["node", "$app/types"]
+	},
+	"include": ["src", "tests", "*"],
+	"exclude": ["src/service-worker", "src/coordinator"]
+}

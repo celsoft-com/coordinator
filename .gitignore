@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 .env
 .env.secrets
+node_modules/
+.svelte-kit/
+build/
+test-results/
+playwright-report/

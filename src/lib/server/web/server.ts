@@ -1,0 +1,207 @@
+/** The one process: the bus, its API for Ports on 127.0.0.1, the Web Page, and the loops that track Herdr and wake Sessions. */
+
+import { randomUUID } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Bus } from '../bus';
+import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
+import * as log from '../log';
+import { isRefusal, SEAN, sessionAddress } from '../model';
+import { mainRoot, paths, ROOT } from '../paths';
+import { System } from '../system';
+import { Auth, COOKIE } from './auth';
+import { HEADER, register, unregister } from './registry';
+
+export const WEB_PORT = 8787;
+export const BUS_PORT = 8788;
+const MAX_BODY = 65536;
+const LOG = log.get('http');
+const SERVER_LOG = log.get('server');
+
+export class LiveRefused extends Error {}
+
+/** How the page is served: the built SvelteKit app, Vite's dev server with hot reload, or not at all. */
+export type PageMode = 'build' | 'dev' | 'none';
+
+export interface ServerConfig {
+	state: string;
+	webPort?: number;
+	busPort?: number;
+	herdrSocket?: string | null;
+	live?: boolean;
+	track?: boolean;
+	launches?: boolean;
+	typesFolder?: string;
+	developmentRoot?: string | null;
+	title?: string;
+	page?: PageMode;
+	herdr?: HerdrService;
+}
+
+/** A server never takes the live state folder unless told it is the live one, so a sandbox cannot take it over. */
+export function checkState(config: ServerConfig): void {
+	const state = resolve(config.state);
+	const live = resolve(paths.liveState());
+	if (state === live && !config.live) throw new LiveRefused(`${config.state} is the live bus; start with --live to serve it`);
+	if (config.live && state !== live) throw new LiveRefused(`--live serves only ${paths.liveState()}`);
+	if (config.live && !paths.isMainCheckout())
+		throw new LiveRefused(
+			`${ROOT} is a worktree; the live bus runs only from the main checkout, ${mainRoot()}. Run mise run sandbox here instead`
+		);
+}
+
+/** Paired browsers stay paired across the move to v1: the old web folder's cookie store and secret are copied once. */
+function carryPairing(config: ServerConfig): void {
+	const old = join(mainRoot(), 'tmp', 'web');
+	const fresh = join(config.state, 'web');
+	if (config.live && !existsSync(fresh) && existsSync(old)) {
+		mkdirSync(fresh, { recursive: true });
+		for (const name of ['sessions.json', 'secret']) if (existsSync(join(old, name))) cpSync(join(old, name), join(fresh, name));
+	}
+}
+
+function listen(server: HttpServer, port: number): Promise<number> {
+	return new Promise((ok, fail) => {
+		server.once('error', fail);
+		server.listen(port, '127.0.0.1', () => ok((server.address() as AddressInfo).port));
+	});
+}
+
+function reply(res: ServerResponse, code: number, body: unknown): void {
+	const data = JSON.stringify(body);
+	res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(data), 'Cache-Control': 'no-store' });
+	res.end(data);
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+	let size = 0;
+	const chunks: Buffer[] = [];
+	for await (const chunk of req) {
+		size += (chunk as Buffer).length;
+		if (size > MAX_BODY) throw new BadRequest('request too large');
+		chunks.push(chunk as Buffer);
+	}
+	let data: unknown;
+	try {
+		data = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
+	} catch {
+		throw new BadRequest('body is not JSON');
+	}
+	if (!data || typeof data !== 'object' || Array.isArray(data)) throw new BadRequest('body must be an object');
+	return data as Record<string, unknown>;
+}
+
+export class BadRequest extends Error {
+	readonly refusal = true;
+}
+
+export class Server {
+	readonly config: ServerConfig;
+	readonly id = randomUUID();
+	readonly auth: Auth;
+	readonly bus: Bus;
+	readonly system: System;
+	readonly busHttp: HttpServer;
+	readonly webHttp: HttpServer;
+	ports: [number, number] = [0, 0];
+	private stopping = false;
+	private loops: Promise<void>[] = [];
+	private closePage: (() => Promise<void>) | null = null;
+
+	constructor(config: ServerConfig) {
+		checkState(config);
+		carryPairing(config);
+		log.toFile(config.state);
+		this.config = config;
+		this.auth = new Auth(join(config.state, 'web'));
+		this.bus = new Bus(join(config.state, 'bus.json'));
+		this.busHttp = createServer((req, res) => void this.busApi(req, res));
+		this.webHttp = createServer();
+		const herdr = config.herdr ?? new Herdr(new HerdrApi(new Transport(config.herdrSocket)));
+		// The bus URL needs the bus port, known once it listens; launches read it only after start.
+		this.system = new System(this.bus, config.state, '', { herdr, typesFolder: config.typesFolder, launches: config.launches ?? true });
+		if (config.developmentRoot && !('development_root' in this.bus.storedSettings()))
+			this.system.config.change({ development_root: config.developmentRoot });
+	}
+
+	get cookie(): string {
+		// Browsers keep cookies by host, not port, so each server's cookie is named by its port to keep pairings apart.
+		return `${COOKIE}_${this.ports[1]}`;
+	}
+
+	async start(): Promise<void> {
+		const busPort = await listen(this.busHttp, this.config.busPort ?? BUS_PORT);
+		this.system.launcher.busUrl = `http://127.0.0.1:${busPort}`;
+		const page = await this.pageHandler();
+		this.webHttp.on('request', (req: IncomingMessage, res: ServerResponse) => {
+			delete req.headers[HEADER];
+			req.headers[HEADER] = this.id;
+			page(req, res);
+		});
+		const webPort = await listen(this.webHttp, this.config.webPort ?? WEB_PORT);
+		this.ports = [busPort, webPort];
+		register(this.id, { system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie });
+		if (this.config.track ?? true)
+			this.loops.push(this.system.tracker.run(() => this.stopping), this.system.waker.run(() => this.stopping));
+	}
+
+	private async pageHandler(): Promise<(req: IncomingMessage, res: ServerResponse) => void> {
+		const mode = this.config.page ?? 'build';
+		const notFound = (_req: IncomingMessage, res: ServerResponse) => reply(res, 404, { error: 'not found' });
+		if (mode === 'none') return notFound;
+		if (mode === 'dev') {
+			const { createServer: vite } = await import('vite');
+			const dev = await vite({ root: ROOT, appType: 'custom', server: { middlewareMode: true, hmr: { server: this.webHttp } } });
+			this.closePage = () => dev.close();
+			return (req, res) => dev.middlewares(req, res, () => notFound(req, res));
+		}
+		const built = join(ROOT, 'build', 'handler.js');
+		if (!existsSync(built)) throw new Error(`the page is not built: run vite build (no ${built})`);
+		const { handler } = await import(pathToFileURL(built).href);
+		return (req, res) => handler(req, res, () => notFound(req, res));
+	}
+
+	async stop(): Promise<void> {
+		this.stopping = true;
+		unregister(this.id);
+		await this.closePage?.();
+		for (const s of [this.busHttp, this.webHttp]) {
+			s.closeAllConnections();
+			await new Promise<void>((ok) => s.close(() => ok()));
+		}
+	}
+
+	/** For Ports and Sean's commands on this Mac; every Session's call carries its token. */
+	private async busApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
+		const path = new URL(req.url ?? '/', 'http://x').pathname;
+		try {
+			if (req.method === 'GET') {
+				if (path === '/api/state') return reply(res, 200, this.bus.snapshot());
+				return reply(res, 404, { error: 'not found' });
+			}
+			if (path === '/api/sean') {
+				// Sean's own commands on this Mac (mise run claude), which act as sean, as the Web Page does.
+				const data = await readJson(req);
+				return reply(res, 200, await this.system.messaging.send(SEAN, data.type, data.body ?? {}));
+			}
+			if (path !== '/api/send') return reply(res, 404, { error: 'not found' });
+			const auth = req.headers.authorization ?? '';
+			const me = auth.startsWith('Bearer ') ? this.bus.byToken(auth.slice(7)) : null;
+			if (!me) return reply(res, 401, { error: 'unknown token' });
+			const lane = sessionAddress(me);
+			if (!lane) return reply(res, 403, { error: 'this Session has no lane address, so it cannot use the bus' });
+			const data = await readJson(req);
+			reply(res, 200, await this.system.messaging.send(lane, data.type, data.body ?? {}));
+		} catch (e) {
+			if (isRefusal(e)) {
+				LOG.warning('refused %s %s: %s', req.method, path, e.message);
+				return reply(res, 400, { error: e.message });
+			}
+			SERVER_LOG.exception(e, 'a request from %s failed', req.socket.remoteAddress ?? '?');
+			reply(res, 500, { error: 'internal error' });
+		}
+	}
+}

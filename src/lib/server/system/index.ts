@@ -1,0 +1,57 @@
+/** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, lanes, issues,
+ * messaging, Wake-Ups, tracking Herdr, and cleanup. */
+
+import * as agentTypes from '../agentTypes';
+import type { Bus } from '../bus';
+import { Herdr, type HerdrService } from '../herdr';
+import { Repos } from '../repos';
+import { Catalogs } from './catalog';
+import { Cleanup } from './cleanup';
+import { Config } from './config';
+import { Issues } from './issues';
+import { Lanes } from './lanes';
+import { Launcher } from './launcher';
+import { Messaging } from './messaging';
+import { Tracker } from './tracker';
+import { Waker } from './waker';
+
+export interface SystemOptions {
+	herdr?: HerdrService;
+	typesFolder?: string;
+	launches?: boolean;
+}
+
+export class System {
+	readonly herdr: HerdrService;
+	readonly types: Record<string, agentTypes.AgentType>;
+	readonly config: Config;
+	readonly catalogs: Catalogs;
+	readonly launcher: Launcher;
+	readonly lanes: Lanes;
+	readonly issues: Issues;
+	readonly waker: Waker;
+	readonly messaging: Messaging;
+	readonly tracker: Tracker;
+	readonly cleanup: Cleanup;
+
+	constructor(
+		readonly bus: Bus,
+		readonly state: string,
+		busUrl: string,
+		options: SystemOptions = {}
+	) {
+		this.herdr = options.herdr ?? new Herdr();
+		this.types = options.typesFolder ? agentTypes.load(options.typesFolder) : agentTypes.load();
+		this.config = new Config(bus);
+		this.catalogs = new Catalogs(bus, this.types, new Repos(), this.config);
+		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
+		this.lanes = new Lanes(bus, this.herdr, this.launcher);
+		this.issues = new Issues(bus, this.catalogs);
+		this.waker = new Waker(bus, this.herdr, this.config);
+		this.messaging = new Messaging(bus, this.launcher, this.lanes, this.issues, this.catalogs, this.waker);
+		this.tracker = new Tracker(bus, this.herdr);
+		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);
+		// A restart that brought new or changed Message or Agent Types tells every running agent.
+		if (this.catalogs.check()) this.messaging.announceCatalog();
+	}
+}
