@@ -278,7 +278,8 @@ test('nothing overflows at phone width', async ({ page, server }) => {
 	}
 	// The top bar stays one row, its actions on it.
 	expect(await page.evaluate(() => document.querySelector('.topbar')!.getBoundingClientRect().height)).toBeLessThanOrEqual(48);
-	expect(await page.evaluate(() => document.getElementById('open-start')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(48);
+	for (const id of ['open-issue', 'open-send', 'open-start'])
+		expect(await page.evaluate((id) => document.getElementById(id)!.getBoundingClientRect().bottom, id), id).toBeLessThanOrEqual(48);
 	await page.locator('#menu').click();
 	await expect.poll(() => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
 	await page.locator('nav [data-session="r2"] a').click();
@@ -389,6 +390,20 @@ test('Sean says what an issue is in one box, edits the drafted title, type, and 
 	await expect(signed.locator('[data-test=issue-type]')).toHaveText('Feature');
 	const opened = server.bus.issue('acme/api#login-loops')!;
 	expect([opened.title, opened.type, opened.description, opened.opened_by]).toEqual(['Login loops', 'feature', text, SEAN]);
+});
+
+test('Open issue is in the top bar on every view, its repo the selected agent\'s', async ({ signed }) => {
+	await expect(signed.locator('[data-view=issues] #open-issue')).toHaveCount(0);
+	await signed.locator('.topbar #open-issue').click();
+	await expect(signed.locator('#issue-repo')).toHaveValue('');
+	await signed.keyboard.press('Escape');
+	await select(signed, 'r1');
+	await signed.locator('.topbar #open-issue').click();
+	await expect(signed.locator('#issue-repo')).toHaveValue('acme/api');
+	await signed.keyboard.press('Escape');
+	await signed.goto(signed.url().replace(/#.*$/, '') + '#issues');
+	await signed.locator('[data-view=issues]').waitFor();
+	await expect(signed.locator('[data-view=issues] #open-issue')).toHaveCount(0);
 });
 
 test('when no draft comes back, Sean fills in the title and slug himself', async ({ signed, server }) => {

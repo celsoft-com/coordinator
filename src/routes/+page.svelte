@@ -10,7 +10,7 @@
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { issueHash, stateOf } from '#lib/view.ts';
-	import { Bot, ChevronRight, House, ListTodo, Menu, MessageSquare, Settings } from 'lucide-svelte';
+	import { Bot, ChevronRight, House, ListTodo, Menu, MessageSquare, Plus, Settings } from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
 
@@ -83,8 +83,9 @@
 				{/if}
 			</nav>
 			<div class="actions">
-				<button class="sd-btn sd-btn-secondary" id="open-send" onclick={() => page.open('send', session?.slot ?? '')}><MessageSquare {...icon} />Message</button>
-				<button class="sd-btn sd-btn-primary" id="open-start" onclick={() => page.open('start')}><Bot {...icon} />Start agent</button>
+				<button class="sd-btn sd-btn-secondary" id="open-issue" aria-label="Open issue" onclick={() => page.open('issue', session?.repo ?? issue?.repo ?? '')}><Plus {...icon} /><span class="label">Open issue</span></button>
+				<button class="sd-btn sd-btn-secondary" id="open-send" aria-label="Message" onclick={() => page.open('send', session?.slot ?? '')}><MessageSquare {...icon} /><span class="label">Message</span></button>
+				<button class="sd-btn sd-btn-primary" id="open-start" aria-label="Start agent" onclick={() => page.open('start')}><Bot {...icon} /><span class="label">Start agent</span></button>
 			</div>
 		</header>
 		{#if st}<ThrottleBanner notices={st.throttle.notices} />{/if}

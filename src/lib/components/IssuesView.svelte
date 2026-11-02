@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
 	import { issueHash, TYPE_BADGE } from '#lib/view.ts';
-	import { ArrowDown, ArrowUp, ArrowUpToLine, Bot, Forward, Plus } from 'lucide-svelte';
+	import { ArrowDown, ArrowUp, ArrowUpToLine, Bot, Forward } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import Panel from './Panel.svelte';
@@ -32,7 +32,6 @@
 			<h1 class="title">Issues</h1>
 			<p class="body-sm sub">Work in each repo, in order; the first free open issue is the next one taken.</p>
 		</div>
-		<button class="sd-btn sd-btn-secondary" id="open-issue" onclick={() => page.open('issue', '')}><Plus class="sd-icon" size={16} strokeWidth={2} />Open issue</button>
 	</div>
 	<div class="sd-tabs" role="tablist" id="issue-filter" aria-label="Which issues">
 		{#each tabs as tab (tab.id)}

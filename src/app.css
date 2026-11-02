@@ -114,4 +114,5 @@ textarea.sd-input { height: auto; padding: var(--space-2) var(--space-3); resize
   .sd-prop { grid-template-columns: 1fr auto; }
   .sd-prop dt { grid-column: 1 / -1; padding-top: var(--space-2); }
 }
+@media (max-width: 600px) { .actions .label { display: none; } }
 @media (prefers-reduced-motion: reduce) { .shell > .sd-sidebar { transition: none; } }

@@ -93,6 +93,7 @@
 			sendNote = '';
 		} else if (kind === 'start') startNote = '';
 		else if (kind === 'issue') {
+			issueRepo = arg;
 			issueNote = '';
 			issueStep = 'write';
 		}
