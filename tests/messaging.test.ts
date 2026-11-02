@@ -58,7 +58,7 @@ test('a message to sean is kept for the page', async () => {
 
 test('status is shown and logged', async () => {
 	const s = two();
-	await send(s, A, 'status', { text: 'reading' });
+	await send(s, A, 'status', { stage: 'planning', text: 'reading' });
 	expect(s.bus.session('sa').status).toBe('reading');
 	expect(s.bus.snapshot().messages.at(-1)!.type).toBe('status');
 });

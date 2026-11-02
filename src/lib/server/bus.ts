@@ -21,6 +21,7 @@ import {
 	type Session,
 	type SessionInput
 } from './model';
+import { StageSchema, type Stage } from './stages';
 
 export const KEEP_MESSAGES = 5000;
 
@@ -37,7 +38,9 @@ const StateSchema = z.object({
 	issues: z.record(z.string(), IssueSchema).default({}),
 	catalog_fingerprint: z.string().default(''),
 	settings: z.record(z.string(), z.any()).default({}),
-	throttle: ThrottleStateSchema.default(() => ThrottleStateSchema.parse({}))
+	throttle: ThrottleStateSchema.default(() => ThrottleStateSchema.parse({})),
+	/** Stages agents registered, beside the fixed ones, oldest first. */
+	stages: z.array(StageSchema).default([])
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -238,6 +241,17 @@ export class Bus {
 		this.state.catalog_fingerprint = fingerprint;
 		this.changed();
 		return true;
+	}
+
+	// Stages
+
+	registeredStages(): Stage[] {
+		return this.state.stages.map(copy);
+	}
+
+	addStage(stage: Stage): void {
+		this.state.stages.push(StageSchema.parse(stage));
+		this.changed();
 	}
 
 	// The throttle

@@ -89,6 +89,9 @@ export const SessionSchema = z.object({
 	workspace: z.string().nullable().default(null),
 	token: z.string().nullable().default(null),
 	state: SessionState.default('starting'),
+	/** Which part of its work the slot is in, from the Stage registry (stages.ts); carried to the slot's next agent. */
+	stage: z.string().default('planning'),
+	/** The stage's description: the agent's own words on what it is doing. */
 	status: z.string().nullable().default(null),
 	status_at: z.string().nullable().default(null),
 	/** When Herdr last saw it come to rest (idle or done), or null while it works. */

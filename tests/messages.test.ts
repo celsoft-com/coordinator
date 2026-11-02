@@ -15,7 +15,8 @@ test.each([
 	['issue_open', { slug: 'Fix Login', title: 't' }, /A slug is 1 to 40 lowercase/],
 	['issue_open', { slug: 'fix', title: 't', type: 'epic' }, /type: Invalid option/],
 	['issue_take', { issue: 'acme/api@x' }, /is not an issue/],
-	['status', { text: 3 }, /text: Invalid input: expected string/],
+	['status', { stage: 'planning', text: 3 }, /text: Invalid input: expected string/],
+	['status', { text: 'x' }, /stage: /],
 	['message', { to: 'acme/api@a', text: '' }, /text: Too small/],
 	['shout', {}, /unknown message type 'shout'/]
 ])('a bad %s body is refused with why', (type, body, why) => {

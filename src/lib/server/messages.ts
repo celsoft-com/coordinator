@@ -113,7 +113,15 @@ export const HistoryBody = z.strictObject({
 	unread: z.boolean().describe('only Messages not yet read').optional(),
 	limit: z.number().int().min(1).max(HISTORY_LIMIT).default(20).describe('how many, the latest; default 20')
 });
-export const StatusBody = z.strictObject({ text: text('the status') });
+export const StatusBody = z.strictObject({
+	stage: z.string().min(1).describe('a registered stage, from the catalog or stages; never a gated one'),
+	text: text("what you are doing now, in a few words: the stage's description on Sean's page").optional()
+});
+export const StagesBody = z.strictObject({});
+export const StageAddBody = z.strictObject({
+	name: z.string().min(1).describe('the new stage: lowercase snake_case, one to three words, at most 24 characters, not a Herdr state'),
+	usage: text('when to use it, in a sentence, so other agents choose it rightly')
+});
 export const ThrottleBody = z.strictObject({});
 export const StartNowBody = z.strictObject({ held: z.number().int().min(1).describe("the held work's id, as throttle lists it") });
 export const PausedBody = z.strictObject({ note: text('where you stopped, if it helps you pick up again').optional() });
@@ -170,7 +178,12 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			LeashBody),
 		t('lead', "Sean's alone: give a slot a lead, another slot whose bus messages and approvals it then takes as Sean's, " +
 			'or clear its lead by leaving lead out; the bus tells both in their own sessions, as Sean.', LeadBody),
-		t('status', "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
+		t('status', "Name the stage your work is in, from the stages below, and say in a few words what you are doing; both show " +
+			"on Sean's Web Page beside Herdr's state. Send it at each change of work. The bus alone sets the gated stages, as you " +
+			'pass their gates, and refuses status once your work has landed.', StatusBody),
+		t('stages', 'List every stage with its usage: the fixed ones, and those agents registered. Check it before adding one.', StagesBody),
+		t('stage_add', 'Register a stage, with when to use it, only when none in stages fits your work; every agent can name it after.',
+			StageAddBody),
 		t('issue_open', 'Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it ' +
 			'to a slot of that repo at once: your own, as a note of work to come back to, or one you work with.', IssueOpenBody),
 		t('issue_assign', 'Give an issue to a slot of its repo, while no slot holds it or its holder has no agent running.', IssueAssignBody),
@@ -217,7 +230,9 @@ export class Catalog {
 		readonly sessions: string[],
 		readonly repos: string[],
 		/** The Message Types the reader may send; all of them when null. */
-		readonly allowed: readonly string[] | null = null
+		readonly allowed: readonly string[] | null = null,
+		/** Every stage status may name, gated ones marked. */
+		readonly stages: { name: string; usage: string }[] = []
 	) {}
 
 	render(changed = true): string {
@@ -227,6 +242,10 @@ export class Catalog {
 		for (const kind of Object.values(TYPES).filter((k) => !this.allowed || this.allowed.includes(k.name))) {
 			const fields = fieldsOf(kind).map(([name, required]) => name + (required ? '' : '?')).join(', ');
 			lines.push(`- ${kind.name} (${fields}): ${kind.description}`);
+		}
+		if (this.stages.length && (!this.allowed || this.allowed.includes('status'))) {
+			lines.push('Stages, for status (land_review, landing, and landed are set by the bus only):');
+			lines.push(...this.stages.map((st) => `- ${st.name}: ${st.usage}`));
 		}
 		lines.push('Slots with an agent running now: ' + (this.sessions.join(', ') || 'none') + '.');
 		lines.push('Repos an agent can start in: ' + (this.repos.join(', ') || 'none') + '.');

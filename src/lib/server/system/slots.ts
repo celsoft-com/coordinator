@@ -8,6 +8,7 @@ import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
 import { isLive, now, Refused, slotOf, type Session } from '../model';
+import { LANDED, PLANNING } from '../stages';
 import type { Launcher } from './launcher';
 
 const LOG = get('slots');
@@ -85,7 +86,7 @@ export class Slots {
 	async resume(last: Session): Promise<boolean> {
 		if (last.adopted) return false;
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeOf(last), last, true);
-		this.bus.updateSession(last.id, { token, ended: null, state: 'starting', status: null, landed_at: null });
+		this.bus.updateSession(last.id, { token, ended: null, state: 'starting', status: null, landed_at: null, stage: afterLanding(last) });
 		return this.started(last, launch.command, last.id);
 	}
 
@@ -98,7 +99,8 @@ export class Slots {
 		if (isLive(this.bus.session(last.id))) this.bus.updateSession(last.id, { ended: now(), state: 'gone' });
 		if (last.adopted) this.bus.forget(new Set([last.id]), null);
 		const session: Session = {
-			...last, id: randomUUID(), ended: null, state: 'starting', status: null, pane: null, started: now(), adopted: false, landed_at: null
+			...last, id: randomUUID(), ended: null, state: 'starting', status: null, pane: null, started: now(), adopted: false, landed_at: null,
+			stage: afterLanding(last)
 		};
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeOf(session), session, false, last.adopted ? ADOPTED : RESTARTED);
 		this.bus.addSession({ ...session, token });
@@ -113,4 +115,9 @@ export class Slots {
 		this.bus.updateSession(session.id, { ended: now(), state: 'failed', status: 'did not come up' });
 		return false;
 	}
+}
+
+/** A slot brought back up keeps its stage, except that work after landing is new work. */
+function afterLanding(last: Session): string {
+	return last.stage === LANDED ? PLANNING : last.stage;
 }

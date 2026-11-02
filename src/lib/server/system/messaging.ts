@@ -3,6 +3,7 @@
 import type { Bus } from '../bus';
 import { briefing, handover, released, unled } from '../leads';
 import * as messages from '../messages';
+import { allStages, BUILDING, LAND_REVIEW, LANDED, LANDING, nameable, PLAN_REVIEW, PLANNING, registrable } from '../stages';
 import {
 	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove,
 	type IssueState, type Message, type Session
@@ -44,6 +45,8 @@ export class Messaging {
 			resume: (s, b) => this.resume(s, b),
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
+			stages: () => ({ stages: allStages(this.bus.registeredStages()) }),
+			stage_add: (s, b) => this.stageAdd(s, b),
 			ask: (s, b) => this.ask(s, b),
 			landed: (s, b) => this.landed(s, b),
 			leash: (s, b) => this.leash(s, b),
@@ -63,7 +66,7 @@ export class Messaging {
 			issue_keep: (s, b) => issueAnswer(this.issues.keep(s, b.issue, b.reason)),
 			issue_release: (s, b) => issueAnswer(this.issues.release(s, b.issue)),
 			issue_comment: (s, b) => issueAnswer(this.issues.comment(s, b.issue, b.text)),
-			issue_plan: (s, b) => issueAnswer(this.issues.plan(s, b.issue, b.link, b.approved ?? false)),
+			issue_plan: (s, b) => this.plan(s, b),
 			issue_close: (s, b) => issueAnswer(this.issues.close(s, b.issue, b.note)),
 			issues: (_s, b) => ({ issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map(issueAnswer) })
 		};
@@ -74,7 +77,15 @@ export class Messaging {
 		if (allowed && !allowed.includes(String(typeName)))
 			throw new Refused(`'${String(typeName)}' is not yours to send; you may send ${allowed.join(', ')}`);
 		const parsed = messages.parse(typeName, body ?? {});
+		this.carriedOn(sender, parsed.type);
 		return this.handlers[parsed.type](sender, parsed.body, allowed);
+	}
+
+	/** Sean answered a landing ask once the agent sends anything after it: its work is landing. */
+	private carriedOn(sender: string, type: string): void {
+		const me = sender !== SEAN ? this.bus.liveAt(sender) : null;
+		if (me?.stage === LAND_REVIEW && type !== 'ask' && openAsk(this.bus.messages(), sender)?.body.kind === 'done')
+			this.bus.updateSession(me.id, { stage: LANDING });
 	}
 
 	/** A Message from a Session's Port: from its slot, or as sean for the console, within its Agent Type's Message Types. */
@@ -100,7 +111,7 @@ export class Messaging {
 		const msg = this.bus.record(sender, body.to, 'message', body);
 		// New word to an agent whose work landed is new work, so the bus no longer ends it at rest.
 		const there = body.to !== SEAN ? this.bus.liveAt(body.to) : null;
-		if (there?.landed_at) this.bus.updateSession(there.id, { landed_at: null });
+		if (there?.landed_at) this.bus.updateSession(there.id, { landed_at: null, stage: PLANNING });
 		const held = body.to !== SEAN ? await this.wakeSlot(sender, body.to) : null;
 		return held ? { sent: msg.id, to: body.to, held } : { sent: msg.id, to: body.to };
 	}
@@ -179,18 +190,39 @@ export class Messaging {
 		return { resuming: body.to };
 	}
 
+	/** The stage an agent names and what it is doing; refused once its work landed, until new work arrives. */
 	private status(sender: string, body: Body): Answer {
 		const me = this.bus.liveAt(sender);
 		if (!me) throw new Refused(`${sender} has no agent running`);
-		this.bus.updateSession(me.id, { status: body.text, status_at: now() });
+		if (me.landed_at) throw new Refused('your work landed, so there is nothing more to report; a new message to you is new work');
+		const stage = nameable(this.bus.registeredStages(), body.stage);
+		this.bus.updateSession(me.id, { stage, status: body.text ?? null, status_at: now() });
 		this.bus.record(sender, BUS, 'status', body);
-		return { status: body.text };
+		return { stage, status: body.text ?? null };
+	}
+
+	/** Register a stage for every agent, and tell them through the catalog. */
+	private stageAdd(sender: string, body: Body): Answer {
+		const stage = registrable(this.bus.registeredStages(), body.name, body.usage, sender, now());
+		this.bus.addStage(stage);
+		if (this.catalogs.check()) this.announceCatalog();
+		return { added: stage, next: 'name it with status' };
+	}
+
+	/** Record a plan; once approved, the holder's work is building. */
+	private plan(sender: string, body: Body): Answer {
+		const issue = this.issues.plan(sender, body.issue, body.link, body.approved ?? false);
+		const holder = body.approved && issue.holder ? this.bus.liveAt(issue.holder) : null;
+		if (holder && !holder.landed_at) this.bus.updateSession(holder.id, { stage: BUILDING });
+		return issueAnswer(issue);
 	}
 
 	/** An agent about to ask Sean in its own session: recorded to him, so his console hears of it and his page shows it waiting. */
 	private ask(sender: string, body: Body): Answer {
-		this.liveOrRefuse(sender);
+		const me = this.liveOrRefuse(sender);
 		if (body.about) this.issues.exists(body.about);
+		const stage = body.kind === 'plan' ? PLAN_REVIEW : body.kind === 'done' ? LAND_REVIEW : null;
+		if (stage) this.bus.updateSession(me.id, { stage });
 		const msg = this.bus.record(sender, SEAN, 'ask', body);
 		return { asked: msg.id, next: 'Sean is told you are waiting; ask him now with your AskUserQuestion tool, and wait for his answer' };
 	}
@@ -200,7 +232,7 @@ export class Messaging {
 		const me = this.liveOrRefuse(sender);
 		const note = `Landed: ${body.link}` + (body.note ? `. ${body.note}` : '');
 		const closed = body.about ? addressOfIssue(this.issues.close(sender, body.about, note, true)) : null;
-		this.bus.updateSession(me.id, { landed_at: now() });
+		this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: note, status_at: now() });
 		this.bus.record(sender, SEAN, 'landed', body);
 		if (me.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${sender}, which you lead, landed its work: ${note}`, ...(body.about ? { about: body.about } : {}) });
 		return {
@@ -272,7 +304,7 @@ export class Messaging {
 			.sort((a, b) => (slotOf(a)! < slotOf(b)! ? -1 : 1));
 		return {
 			slots: slots.map((s) => ({
-				slot: slotOf(s), type: s.type, live: isLive(s), state: s.state, task: s.task, status: s.status, status_at: s.status_at,
+				slot: slotOf(s), type: s.type, live: isLive(s), state: s.state, stage: s.stage, task: s.task, status: s.status, status_at: s.status_at,
 				leash: s.leash, keep_open: s.keep_open, lead: s.lead, waiting_on_sean: !!openAsk(this.bus.messages(), slotOf(s)!),
 				parent: s.parent, started: s.started, ended: s.ended
 			}))

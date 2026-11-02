@@ -20,7 +20,7 @@ test('an ask reaches sean and stays open until the agent sends anything else', a
 	const asked = system.bus.pending(SEAN).find((m) => m.type === 'ask');
 	expect(asked?.body).toMatchObject({ kind: 'plan', text: 'Approve the login fix?' });
 	expect(openAsk(system.bus.messages(), SLOT)?.id).toBe(asked!.id);
-	await system.messaging.send(SLOT, 'status', { text: 'building' });
+	await system.messaging.send(SLOT, 'status', { stage: 'building', text: 'building' });
 	expect(openAsk(system.bus.messages(), SLOT)).toBeNull();
 });
 

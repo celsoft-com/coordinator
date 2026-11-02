@@ -101,7 +101,7 @@ export class Console {
 		if (last && isLive(this.bus.session(last.id))) this.bus.updateSession(last.id, { ended: now(), state: 'gone' });
 		const session: Session = {
 			id: randomUUID(), track: this.name, type: CONSOLE, parent: null, task: INTRO, repo: null, cwd: this.folder,
-			pane: null, workspace: null, token: null, state: 'starting', status: null, status_at: null, started: now(), ended: null, idle_since: null,
+			pane: null, workspace: null, token: null, state: 'starting', stage: 'planning', status: null, status_at: null, started: now(), ended: null, idle_since: null,
 			adopted: false, leash: 'gated', keep_open: true, landed_at: null, lead: null, prompts: []
 		};
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeNamed(CONSOLE), session, false);
