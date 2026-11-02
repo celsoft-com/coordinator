@@ -98,7 +98,7 @@
 		<Panel title="Issues it holds">
 			<div class="rows">
 				{#each held as i (i.address)}
-					<div class="row-item"><div class="row-line"><a class="mono" href={issueHash(i.address)}>{i.address}</a><span>{i.title}</span></div></div>
+					<div class="row-item"><div class="row-line"><a class="mono" href={issueHash(i.address)}>{i.address}</a><span>{i.title}</span>{#if i.plan}<a href={i.plan.link} target="_blank" rel="noopener" data-plan-link={i.address}>{i.plan.approved_at ? 'Approved plan' : 'Plan, not approved yet'}</a>{/if}</div></div>
 				{/each}
 			</div>
 		</Panel>

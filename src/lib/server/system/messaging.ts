@@ -61,6 +61,7 @@ export class Messaging {
 			issue_keep: (s, b) => issueAnswer(this.issues.keep(s, b.issue, b.reason)),
 			issue_release: (s, b) => issueAnswer(this.issues.release(s, b.issue)),
 			issue_comment: (s, b) => issueAnswer(this.issues.comment(s, b.issue, b.text)),
+			issue_plan: (s, b) => issueAnswer(this.issues.plan(s, b.issue, b.link, b.approved ?? false)),
 			issue_close: (s, b) => issueAnswer(this.issues.close(s, b.issue, b.note)),
 			issues: (_s, b) => ({ issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map(issueAnswer) })
 		};

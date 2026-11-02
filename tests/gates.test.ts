@@ -84,7 +84,7 @@ test('a quiet agent is nudged once, then sean is told; an open ask exempts it', 
 });
 
 test('the brief says how to work under each leash', () => {
-	expect(working('gated')).toMatch(/Before changing any file, plan the work by the plan skill and ask Sean/);
+	expect(working('gated')).toMatch(/Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan/);
 	expect(working('gated')).toMatch(/the bus ends your Session/);
 	expect(working('free', true)).toMatch(/Your leash is free/);
 	expect(working('free', true)).toMatch(/kept open/);
@@ -94,4 +94,22 @@ test('a start carries its leash and keep open onto the slot', async () => {
 	const { system } = makeSystem();
 	const s = await system.launcher.start('free', 'loose', 'x', SEAN, 'acme/api', 'free', true);
 	expect(system.bus.session(s.id)).toMatchObject({ leash: 'free', keep_open: true });
+});
+
+test("an issue's holder records its plan, then its approval; a new link starts over, and others may not", async () => {
+	const { system } = await withIssue();
+	const link = 'https://claude.ai/artifact/plan1';
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link });
+	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link, by: SLOT, approved_at: null });
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link, approved: true });
+	const approved = system.bus.issue(ISSUE)!.plan!;
+	expect(approved.approved_at).not.toBeNull();
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link, approved: true });
+	expect(system.bus.issue(ISSUE)!.plan!.approved_at).toBe(approved.approved_at);
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/plan2' });
+	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link: 'https://claude.ai/artifact/plan2', approved_at: null });
+	add(system, 'b', { repo: 'acme/api', track: 'b' });
+	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link }))).message).toMatch(/does not hold/);
+	await system.messaging.send(SEAN, 'issue_plan', { issue: ISSUE, link, approved: true });
+	expect(system.bus.pending(SLOT).at(-1)?.body).toMatchObject({ event: 'plan approved', text: link });
 });

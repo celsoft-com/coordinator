@@ -66,6 +66,7 @@ export interface IssueView {
 	holder: string | null;
 	request: { by: string; reason: string } | null;
 	comments: { by: string; at: string; text: string }[];
+	plan: { link: string; by: string; at: string; approved_at: string | null } | null;
 	closed_by: string | null;
 	closing_note: string | null;
 	address: string;

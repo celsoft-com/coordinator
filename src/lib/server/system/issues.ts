@@ -136,6 +136,20 @@ export class Issues {
 		return issue;
 	}
 
+	/** Record the issue's plan: its holder or sean. The same link approved keeps the plan and marks it; a new link starts over. */
+	plan(actor: string, address: string, link: string, approved: boolean): Issue {
+		const issue = this.change(address, (issue) => {
+			mustBeOpen(issue);
+			if (actor !== SEAN && issue.holder !== actor) throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}, so its plan is not yours to record`);
+			const same = issue.plan?.link === link ? issue.plan : null;
+			issue.plan = {
+				link, by: same?.by ?? actor, at: same?.at ?? now(), approved_at: approved ? (same?.approved_at ?? now()) : null
+			};
+		});
+		if (issue.holder && issue.holder !== actor) this.tell(actor, issue.holder, issue, approved ? 'plan approved' : 'plan recorded', link);
+		return issue;
+	}
+
 	/** Close an issue. A gated agent's own issue closes only through its landing report (landing), so closed means landed. */
 	close(actor: string, address: string, note: string, landing = false): Issue {
 		let held: string | null = null;

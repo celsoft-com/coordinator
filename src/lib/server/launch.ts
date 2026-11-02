@@ -58,7 +58,8 @@ const LAND =
 export function working(leash: Leash = 'gated', keepOpen = false): string {
 	const steps =
 		leash === 'gated'
-			? 'Your leash is gated. Before changing any file, plan the work by the plan skill and ask Sean to approve it (kind plan); ' +
+			? 'Your leash is gated. Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan, ' +
+				'and ask Sean to approve it (kind plan); once he does, record it again with approved: true. ' +
 				'build only once he approves, revising and asking again when he asks for changes. When the work is done, ask him to ' +
 				'approve landing it (kind done), saying what you did and exactly what you will push or open; land it only once he approves.'
 			: 'Your leash is free: build and land without asking Sean first, though every push still needs his approval as the ' +

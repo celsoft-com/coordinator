@@ -220,6 +220,15 @@ export const ThrottleStateSchema = z.object({
 });
 export type ThrottleState = z.infer<typeof ThrottleStateSchema>;
 
+/** An issue's plan: the link to its plan page, who recorded it and when, and when Sean approved it, null until he does. */
+export const PlanSchema = z.object({
+	link: z.string(),
+	by: z.string(),
+	at: z.string().default(() => now()),
+	approved_at: z.string().nullable().default(null)
+});
+export type Plan = z.infer<typeof PlanSchema>;
+
 export const RequestSchema = z.object({ by: z.string(), reason: z.string(), at: z.string().default(() => now()) });
 
 /** A piece of work in one repo, named by a slug unique in that repo, held by at most one slot of that repo. */
@@ -236,6 +245,7 @@ export const IssueSchema = z.object({
 	holder: Slot.nullable().default(null),
 	request: RequestSchema.nullable().default(null),
 	comments: z.array(NoteSchema).default([]),
+	plan: PlanSchema.nullable().default(null),
 	closed_by: z.string().nullable().default(null),
 	closed_at: z.string().nullable().default(null),
 	closing_note: z.string().nullable().default(null)

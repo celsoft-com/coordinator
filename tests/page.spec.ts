@@ -624,3 +624,14 @@ test('an agent gone quiet past the nudge and the alert is flagged on the overvie
 	await expect(signed.locator('#asks [data-quiet="acme/api@api/tests"]')).toContainText('Gone quiet');
 	await expect(signed.locator('nav [data-session="t1"] [data-test=dot]')).toHaveAttribute('data-state', 'quiet');
 });
+
+test("an issue shows its plan's link and whether Sean approved it, on the issue and its holder's view", async ({ signed, server }) => {
+	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue: 'acme/api#fix-login', link: 'https://claude.ai/artifact/p1' });
+	await signed.evaluate(() => (location.hash = '#i=' + encodeURIComponent('acme/api#fix-login')));
+	await expect(signed.locator('[data-issue-detail] [data-plan-link]')).toHaveAttribute('href', 'https://claude.ai/artifact/p1');
+	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toHaveText('not approved yet');
+	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue: 'acme/api#fix-login', link: 'https://claude.ai/artifact/p1', approved: true });
+	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toContainText('approved');
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] [data-plan-link="acme/api#fix-login"]')).toHaveText('Approved plan');
+});

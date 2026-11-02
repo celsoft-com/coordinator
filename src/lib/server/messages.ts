@@ -76,6 +76,11 @@ export const IssueAssignBody = z.strictObject({ issue: issueField(), to: Slot.de
 export const IssueAskBody = z.strictObject({ issue: issueField(), reason: text('why you need it') });
 export const IssueKeepBody = z.strictObject({ issue: issueField(), reason: text('why you are keeping it') });
 export const IssueCommentBody = z.strictObject({ issue: issueField(), text: text('the comment') });
+export const IssuePlanBody = z.strictObject({
+	issue: issueField(),
+	link: text("the plan's page, as the plan skill publishes it"),
+	approved: z.boolean().describe('true once Sean has approved this plan; a new link without it is a plan not yet approved').optional()
+});
 export const IssueCloseBody = z.strictObject({ issue: issueField(), note: text('what was done, or why it is closed') });
 export const IssuesBody = z.strictObject({
 	repo: text('only this repo, org/repo').optional(),
@@ -171,6 +176,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_keep', 'Keep an issue you hold that a slot asked for, saying why.', IssueKeepBody),
 		t('issue_release', 'Stop holding an issue, leaving it open for any slot of its repo to take.', IssueReleaseBody),
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
+		t('issue_plan', "Record an issue's plan on it: its page's link, and approved once Sean approves it; by the issue's holder " +
+			'or sean. A cleared or new session finds the plan here.', IssuePlanBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),
 		t('issues', "List issues, by repo, state, or holding slot, in each repo's order.", IssuesBody),
 		t('slots', "List the slots the bus knows, each with its agent's Agent Type, state, task, and latest status; by track, " +

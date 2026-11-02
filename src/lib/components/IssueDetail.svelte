@@ -15,10 +15,14 @@
 	const rows = $derived([
 		{ key: 'Issue', value: i.address, mono: true, test: 'issue-address' },
 		{ key: 'Held by', show: holder, test: 'holder' },
+		{ key: 'Plan', show: plan, test: 'plan' },
 		{ key: 'Opened by', value: i.opened_by, mono: true },
 		{ key: 'Opened', value: when(i.opened_at) }
 	]);
 </script>
+
+{#snippet plan()}{#if i.plan}<a href={i.plan.link} target="_blank" rel="noopener" data-plan-link>Open the plan</a>
+	<Badge tone={i.plan.approved_at ? 'success' : 'warning'} test="plan-state">{i.plan.approved_at ? `approved ${when(i.plan.approved_at)}` : 'not approved yet'}</Badge>{:else}none yet{/if}{/snippet}
 
 {#snippet holder()}{#if i.holder}held by <SlotLink slot={i.holder} />{:else}not held{/if}{/snippet}
 
