@@ -45,6 +45,7 @@ export class FakeHerdr implements HerdrService {
 	woken: [string, string][] = [];
 	ended: string[] = [];
 	closed: string[] = [];
+	focused: string[] = [];
 	removed: [string, string, boolean][] = [];
 	fails = new Set<string>();
 
@@ -94,6 +95,12 @@ export class FakeHerdr implements HerdrService {
 
 	async close(pane: string): Promise<void> {
 		this.closed.push(pane);
+	}
+
+	async focus(pane: string): Promise<boolean> {
+		if (!this.panesNow.some((p) => p.id === pane)) return false;
+		this.focused.push(pane);
+		return true;
 	}
 
 	async removeWorktree(_checkout: string, repo: string, branch: string, force = false): Promise<boolean> {

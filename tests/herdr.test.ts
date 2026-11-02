@@ -331,3 +331,12 @@ test('a bare shell already in the folder runs the console, with no new workspace
 	expect(await herdrFor(f).launchInFolder('/c', 'console', ['claude'])).toBe('w5:p1');
 	expect(f.requests.map(([m]) => m)).toEqual(['pane.list', 'pane.process_info', 'pane.send_input']);
 });
+
+test("focus switches Herdr to the pane, and is false once Herdr refuses", async () => {
+	const f = await fake({ answers: { 'pane.focus': { error: { code: 'pane_not_found', message: 'no such pane' } } } });
+	expect(await herdrFor(f).focus('w1:p9')).toBe(false);
+	expect(f.requests).toEqual([['pane.focus', { pane_id: 'w1:p9' }]]);
+	const ok = await fake();
+	expect(await herdrFor(ok).focus('w1:p1')).toBe(true);
+	expect(ok.requests).toEqual([['pane.focus', { pane_id: 'w1:p1' }]]);
+});

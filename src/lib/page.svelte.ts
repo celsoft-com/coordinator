@@ -74,6 +74,11 @@ export class Page {
 		return r.json();
 	}
 
+	/** Switch Herdr to the Session's pane, quietly: the page shows the Session either way. */
+	focus(session: string): void {
+		void this.post('focus', { session }).catch(() => {});
+	}
+
 	/** Send a Message as sean; the note under the header says why when it is refused. */
 	async act(body: { type: string; body: Record<string, unknown> }): Promise<Record<string, any>> {
 		const out = await this.post('act', body);

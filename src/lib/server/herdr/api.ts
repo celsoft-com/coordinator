@@ -149,6 +149,11 @@ export class HerdrApi {
 		await this.transport.call('pane.send_keys', { pane_id: pane, keys });
 	}
 
+	/** Bring the pane to the front: its workspace, its tab, and the pane itself. */
+	async focusPane(pane: string): Promise<void> {
+		await this.transport.call('pane.focus', { pane_id: pane });
+	}
+
 	async closePane(pane: string): Promise<void> {
 		await this.transport.call('pane.close', { pane_id: pane });
 	}

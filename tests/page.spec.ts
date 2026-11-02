@@ -6,6 +6,7 @@ import { tokenHash } from '../src/lib/server/bus';
 import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
 import { paths } from '../src/lib/server/paths';
 import { shown } from '../src/lib/server/web/view';
+import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
 import type { Resources } from '../src/lib/view';
 import { devRoot, FakeHerdr, tmpPath } from './helpers';
@@ -144,6 +145,17 @@ test('tracks nest by slash, and a shared track lists one slot per repo', async (
 	expect(entries).toEqual([['r1', 'acme/api'], ['r2', 'acme/web']]);
 	await expect(signed.locator('[data-track="api/tests"] .name')).toHaveText('tests');
 	await expect(signed.locator('[data-track="api/tests"] [data-test=repo]')).toHaveText('acme/api');
+});
+
+test('clicking a slot in the sidebar switches Herdr to its pane, and an ended one does not', async ({ signed, server }) => {
+	const herdr = server.system.herdr as FakeHerdr;
+	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];
+	await signed.locator('nav [data-session="u1"] a').click();
+	await expect(signed).toHaveURL(/#s=u1/);
+	await expect.poll(() => herdr.focused).toEqual(['w1:p1']);
+	await signed.locator('nav [data-session="x1"] a').click();
+	await expect(signed).toHaveURL(/#s=x1/);
+	expect(herdr.focused).toEqual(['w1:p1']);
 });
 
 test('selecting a Session shows its track, uuid, repo, task, and only its messages', async ({ signed, server }) => {
