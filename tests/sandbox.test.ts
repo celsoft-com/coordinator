@@ -1,6 +1,6 @@
 /** A Sandbox runs beside the live bus from any worktree: its own state and ports, on the live bus's development folder. */
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Bus } from '../src/lib/server/bus';
@@ -55,6 +55,12 @@ test("a sandbox works in the live bus's development folder", async () => {
 	const s = await served();
 	expect(s.system.config.developmentPath()).toBe(resolve(liveDev));
 	expect(await s.system.catalogs.repoList()).toEqual(['acme/api']);
+});
+
+test('a live bus awaiting conversion still gives a sandbox its development folder', () => {
+	const live = join(paths.liveState(), 'bus.json');
+	writeFileSync(live, JSON.stringify({ sessions: { a: { id: 'a', key: 'old', repo: 'acme/api' } }, settings: { development_root: liveDev } }));
+	expect(sandbox.liveDevelopment()).toBe(liveDev);
 });
 
 test('a changed development folder stays changed across restarts', async () => {

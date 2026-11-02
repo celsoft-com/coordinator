@@ -4,16 +4,18 @@
  * so its agents work in the real repos; a worktree with a Claude Session already running in it is never reused. It runs in
  * dev mode: page changes hot-reload in the browser, and the process restarts when the server's code changes. */
 
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Bus } from './bus';
 import { paths } from './paths';
 import { developmentPath, expandHome, load } from './settings';
 import { LiveRefused, type ServerConfig } from './web/server';
 
-/** The live bus's development folder, read from its state and never written. */
+/** The live bus's development folder, from the settings in its state and nothing else there, never written; so a live bus
+ * in any shape, even one awaiting conversion, never keeps a Sandbox from starting. */
 export function liveDevelopment(): string {
-	return developmentPath(load(new Bus(join(paths.liveState(), 'bus.json')).storedSettings()));
+	const file = join(paths.liveState(), 'bus.json');
+	const stored = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')).settings ?? {}) : {};
+	return developmentPath(load(stored));
 }
 
 export function instructions(web: string, pair: string, webPort: number, busPort: number): string {
