@@ -129,7 +129,12 @@ test('past hard, the biggest working agent is asked to pause, Sean\'s last; it i
 	expect(await system.messaging.send('acme/api@big', 'paused', { note: 'committed' })).toMatchObject({ paused: 'acme/api@big' });
 	expect(system.bus.session('big')).toMatchObject({ state: 'paused' });
 	expect(system.bus.throttle().pausing).toBeNull();
+	// The next waits a full pace from the close, not from the ask: memory takes time to free.
 	await t.step(HARD, 1_000_000 + PACE_MS);
+	expect(system.bus.throttle().pausing).toBeNull();
+	await t.step(HARD, 1_000_000 + 2 * PACE_MS - 1);
+	expect(system.bus.throttle().pausing).toBeNull();
+	await t.step(HARD, 1_000_000 + 2 * PACE_MS);
 	expect(system.bus.throttle().pausing?.slot).toBe('acme/api@small');
 });
 

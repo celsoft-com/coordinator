@@ -40,6 +40,8 @@ export class Throttle {
 	private acting = false;
 	private lastAction = 0;
 	private lastResume = 0;
+	/** An agent closed itself as paused since the last step, so the pace starts again from that step. */
+	private pauseClosed = false;
 
 	constructor(
 		readonly bus: Bus,
@@ -113,6 +115,11 @@ export class Throttle {
 	private async act(level: ThrottleLevel, sampled: ThrottleLevel, at: number): Promise<void> {
 		const pausing = this.bus.throttle().pausing;
 		if (pausing) return this.checkPausing(pausing, at);
+		if (this.pauseClosed) {
+			this.pauseClosed = false;
+			this.lastAction = at;
+			return;
+		}
 		if (at - this.lastAction < PACE_MS) return;
 		const idle = level === 'ok' ? undefined : this.idle()[0];
 		if (idle) return this.acted(at, await this.close(idle));
@@ -206,6 +213,7 @@ export class Throttle {
 		const p = this.bus.throttle().pausing;
 		if (!p || p.slot !== slot) throw new Refused('the throttle has not asked you to pause');
 		await this.launcher.stop(slot, 'paused');
+		this.pauseClosed = true;
 		this.bus.changeThrottle((t) => {
 			t.pausing = null;
 			t.last = `paused ${slot}`;
