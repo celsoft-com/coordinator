@@ -129,6 +129,8 @@ nav.toc { display: none; }
   .j-hop > div { grid-column: 1 !important; }
   .j-chip { display: inline-flex; }
 }
+.why { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); max-width: 68ch; }
+.why > span:first-child { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; color: var(--muted); }
 </style>
 
 <div class="wrap">
@@ -256,6 +258,8 @@ function lineRows(lines, scope) {
     } else {
       const body = el("div", "body");
       body.append(inline(el("p", "text"), l.text));
+      if (l.why) { const w = el("p", "why"); w.append(el("span", null, "Why ")); inline(w, l.why); body.append(w); }
+      if (l.not) { const n = el("p", "why"); n.append(el("span", null, "Not ")); inline(n, l.not); body.append(n); }
       if (l.lines?.length) body.append(lineRows(l.lines, `${scope}/${l.label ?? ""}`));
       if (l.label) r.append(lead(l), el("span", "label", l.label), body, el("span", "pin"));
       else r.append(lead(l), body, el("span", "pin"));

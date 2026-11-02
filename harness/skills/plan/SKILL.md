@@ -15,10 +15,10 @@ Sean can ask for more or less.
 
 1. **Small:** a few files, nothing shared, easy to undo. Problem (one or two bullets), Approach
    (a few lines), Experience, Files. One screen.
-2. **Medium:** a feature or fix across a few layers. Add edge cases to the journey, Design, and
-   Open questions.
-3. **Large:** new concepts, many layers, or work other parts depend on. Add Terms, Scope, Layers,
-   and Contracts. Past about 15 files, split into phases, each its own plan.
+2. **Medium:** a feature or fix across a few layers. Add edge cases to the journey, Decisions,
+   and Open questions.
+3. **Large:** new concepts, many layers, or work other parts depend on. Add Terms, Scope, and
+   Layers. Past about 15 files, split into phases, each its own plan.
 
 Risk raises the size even when the effort is small: changing a contract, a stored format, a shared
 schema, security, anything that deletes or publishes, or anything hard to undo.
@@ -66,10 +66,18 @@ A plan is a Claude artifact made of two files:
    `warn`, `info`, `muted`), and a `label`; a section using marks shows their legend under its
    summary. Mark every line of a section or none.
 
+## Decisions
+
+Decisions holds only the choices a reviewer would approve or push back on: how the work is done
+where it could reasonably be done another way, and the rules the parts rely on each other to keep.
+Never restate the journey, the layers, or the files. Each line has a `label`, `text` the choice
+in one sentence, `why` its reason, and `not` the main alternative it rules out; the page shows
+`why` and `not` beneath the choice.
+
 ## Labels
 
-1. **When:** give a line a `label` where a short bold name helps it scan: design, layers,
-   contracts, open questions. Leave it out where a plain line reads better: problem, terms, scope,
+1. **When:** give a line a `label` where a short bold name helps it scan: decisions, layers,
+   open questions. Leave it out where a plain line reads better: problem, terms, scope,
    and files.
 2. **Shape:** one to three words in sentence case, such as `Close guard`, shown bold in its own
    column before the text. The text says the rest without restating it.
@@ -140,7 +148,8 @@ list of them. Whenever a line is added, changed, or removed, rewrite its section
 ## Saying it once
 
 Say each thing in one place. A term is defined in Terms and only used elsewhere; a number or rule
-appears in one section and nowhere else; Experience says what happens, Design how.
+appears in one section and nowhere else; Experience says what happens, Decisions what was
+chosen to make it so.
 
 ## Header
 
