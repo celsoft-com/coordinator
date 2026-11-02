@@ -1,5 +1,6 @@
-/** This Mac's resources, as the sidebar shows them: available memory and macOS's pressure level, swap in use, free disk
- * on the volume holding Sean's files, and load against cores. Sampled when the page asks, at most every few seconds. */
+/** The resources of the machine the server and its agents run on: available memory and macOS's pressure level, swap in
+ * use, free disk on the volume holding Sean's files, and load against cores. A job in the server samples them while it
+ * runs, whether or not a page is open; the sidebar shows the latest sample. */
 
 import { execFile } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import type { Pressure, Resources } from '../view';
 import { get } from './log';
 
 const LOG = get('resources');
-const FRESH_MS = 5000;
+const EVERY_MS = 5000;
 const GB = 2 ** 30;
 const PRESSURE: Record<string, Pressure> = { '1': 'normal', '2': 'warning', '4': 'critical' };
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30 };
@@ -17,9 +18,6 @@ const NAMES = ['kern.memorystatus_vm_pressure_level', 'kern.memorystatus_level',
 
 /** sysctl's values for the names, one per name, in order. */
 export type Sysctl = (names: string[]) => Promise<string[]>;
-
-/** The latest sample, or null when it could not be taken. */
-export type Sampler = () => Promise<Resources | null>;
 
 const sysctl: Sysctl = async (names) => (await promisify(execFile)('sysctl', ['-n', ...names])).stdout.trim().split('\n');
 
@@ -41,15 +39,26 @@ export async function sample(ask: Sysctl = sysctl, home = homedir()): Promise<Re
 	};
 }
 
-/** A sampler that takes a new sample only when the last is older than FRESH_MS, however many pages poll. */
-export function cached(take: () => Promise<Resources> = () => sample()): Sampler {
-	let last: { at: number; got: Promise<Resources | null> } | null = null;
-	return () => {
-		if (!last || Date.now() - last.at > FRESH_MS)
-			last = {
-				at: Date.now(),
-				got: take().catch((e: Error) => (LOG.warning('sampling resources failed: %s', e.message), null))
-			};
-		return last.got;
-	};
+/** The server's job: a new sample every EVERY_MS while it runs. */
+export class ResourceJob {
+	/** The latest sample, or null before the first or when the last failed. */
+	latest: Resources | null = null;
+
+	constructor(private readonly take: () => Promise<Resources> = () => sample()) {}
+
+	async step(): Promise<void> {
+		try {
+			this.latest = await this.take();
+		} catch (e) {
+			this.latest = null;
+			LOG.warning('sampling resources failed: %s', (e as Error).message);
+		}
+	}
+
+	async run(stop: () => boolean): Promise<void> {
+		while (!stop()) {
+			await this.step();
+			await new Promise((r) => setTimeout(r, EVERY_MS));
+		}
+	}
 }

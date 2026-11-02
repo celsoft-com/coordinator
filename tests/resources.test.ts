@@ -1,8 +1,8 @@
-/** This Mac's resources: sampled from sysctl and the home volume, and taken again only when the last sample is stale. */
+/** The machine's resources: sampled from sysctl and the home volume by a job that runs with the server. */
 
 import { homedir } from 'node:os';
 import { expect, test, vi } from 'vitest';
-import { cached, sample, swapUsed } from '../src/lib/server/resources';
+import { ResourceJob, sample, swapUsed } from '../src/lib/server/resources';
 import type { Resources } from '../src/lib/view';
 
 test('swap in use reads from vm.swapusage in any unit', () => {
@@ -29,19 +29,25 @@ test('the real Mac samples', async () => {
 	expect(['normal', 'warning', 'critical']).toContain(r.memory.pressure);
 });
 
-test('a sample is reused for five seconds, however many ask, and a failed one is null', async () => {
+test('the job keeps the latest sample while it runs, whether or not anyone asks, and null when sampling fails', async () => {
 	vi.useFakeTimers();
 	try {
 		let taken = 0;
-		const r = { swap: 0 } as Resources;
-		const take = cached(async () => (taken++, r));
-		expect(await take()).toBe(r);
-		await take();
-		expect(taken).toBe(1);
-		vi.advanceTimersByTime(5001);
-		await take();
+		const job = new ResourceJob(async () => ({ swap: ++taken }) as Resources);
+		expect(job.latest).toBeNull();
+		let stopped = false;
+		const running = job.run(() => stopped);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(job.latest!.swap).toBe(1);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(job.latest!.swap).toBe(2);
+		stopped = true;
+		await vi.advanceTimersByTimeAsync(5000);
+		await running;
 		expect(taken).toBe(2);
-		expect(await cached(async () => { throw new Error('no sysctl'); })()).toBeNull();
+		const failing = new ResourceJob(async () => { throw new Error('no sysctl'); });
+		await failing.step();
+		expect(failing.latest).toBeNull();
 	} finally {
 		vi.useRealTimers();
 	}

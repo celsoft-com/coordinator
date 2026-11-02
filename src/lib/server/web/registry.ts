@@ -2,7 +2,7 @@
  * carries its server's id in a header the server itself sets, after removing any a client sent. */
 
 import type { Drafter, TrackNamer } from '../drafting';
-import type { Sampler } from '../resources';
+import type { ResourceJob } from '../resources';
 import type { System } from '../system';
 import type { Auth } from './auth';
 
@@ -15,7 +15,7 @@ export interface Served {
 	cookie: string;
 	drafter: Drafter;
 	namer: TrackNamer;
-	resources: Sampler;
+	resources: ResourceJob;
 }
 
 const KEY = Symbol.for('coordinator.servers');

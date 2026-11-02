@@ -36,10 +36,10 @@ const test = base.extend<Fixtures>({
 		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
 		// This Mac's resources, fixed, with memory under pressure.
-		const resources = async () => ({
+		const sample = async () => ({
 			memory: { available: 2, total: 8, pressure: 'warning' as const }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 }
 		});
-		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, resources });
+		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample });
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [

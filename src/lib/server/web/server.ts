@@ -1,4 +1,5 @@
-/** The one process: the bus, its API for Ports on 127.0.0.1, the Web Page, and the loops that track Herdr and wake Sessions. */
+/** The one process: the bus, its API for Ports on 127.0.0.1, the Web Page, and the loops that track Herdr, wake Sessions,
+ * and sample the machine's resources. */
 
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
@@ -12,7 +13,8 @@ import * as log from '../log';
 import { isRefusal, SEAN, slotOf } from '../model';
 import { mainRoot, paths, ROOT } from '../paths';
 import { claudeDrafter, claudeTrackNamer, type Drafter, type TrackNamer } from '../drafting';
-import { cached, type Sampler } from '../resources';
+import { ResourceJob } from '../resources';
+import type { Resources } from '../../view';
 import { System } from '../system';
 import { Auth, COOKIE } from './auth';
 import { HEADER, register, unregister } from './registry';
@@ -45,8 +47,8 @@ export interface ServerConfig {
 	drafter?: Drafter;
 	/** Who names a new track when an issue's slug is already one: Haiku through claude, unless a test stands in. */
 	namer?: TrackNamer;
-	/** This Mac's resources for the sidebar: sampled from macOS, unless a test stands in. */
-	resources?: Sampler;
+	/** How the resources job samples the machine: from macOS, unless a test stands in. */
+	sample?: () => Promise<Resources>;
 }
 
 /** A server never takes the live state folder unless told it is the live one, so a sandbox cannot take it over. */
@@ -116,6 +118,7 @@ export class Server {
 	readonly webHttp: HttpServer;
 	ports: [number, number] = [0, 0];
 	private stopping = false;
+	readonly resources: ResourceJob;
 	private loops: Promise<void>[] = [];
 	private closePage: (() => Promise<void>) | null = null;
 
@@ -128,6 +131,7 @@ export class Server {
 		this.bus = new Bus(join(config.state, 'bus.json'));
 		this.busHttp = createServer((req, res) => void this.busApi(req, res));
 		this.webHttp = createServer();
+		this.resources = new ResourceJob(config.sample);
 		const herdr = config.herdr ?? new Herdr(new HerdrApi(new Transport(config.herdrSocket)));
 		// The bus URL needs the bus port, known once it listens; launches read it only after start.
 		this.system = new System(this.bus, config.state, '', { herdr, typesFolder: config.typesFolder, launches: config.launches ?? true });
@@ -155,8 +159,9 @@ export class Server {
 			system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie,
 			drafter: this.config.drafter ?? claudeDrafter(),
 			namer: this.config.namer ?? claudeTrackNamer(),
-			resources: this.config.resources ?? cached()
+			resources: this.resources
 		});
+		this.loops.push(this.resources.run(() => this.stopping));
 		if (this.config.track ?? true)
 			this.loops.push(this.system.tracker.run(() => this.stopping), this.system.waker.run(() => this.stopping));
 	}
