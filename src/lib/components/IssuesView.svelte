@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
 	import { issueHash, TYPE_BADGE } from '#lib/view.ts';
-	import { ArrowDown, ArrowUp, ArrowUpToLine, Plus } from 'lucide-svelte';
+	import { ArrowDown, ArrowUp, ArrowUpToLine, Bot, Forward, Plus } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import Panel from './Panel.svelte';
@@ -58,6 +58,12 @@
 							</div>
 						</div>
 						{#if i.state === 'open'}
+							<div class="moves">
+								<button class="sd-btn sd-btn-secondary sd-btn-sm" data-pass-issue={i.address} disabled={!!i.holder} title={i.holder ? `Held by ${i.holder}` : 'Pass to slot'}
+									onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass</button>
+								<button class="sd-btn sd-btn-secondary sd-btn-sm" data-track-issue={i.address} disabled={!!i.holder} title={i.holder ? `Held by ${i.holder}` : 'Start track'}
+									onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start</button>
+							</div>
 							<div class="moves">
 								{#each moves as move (move.to)}
 									<button class="sd-iconbtn" data-move={move.to} data-issue-move={i.address} aria-label={move.label} title={move.label}

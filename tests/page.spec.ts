@@ -418,6 +418,22 @@ test('Sean orders open issues with top, up, and down', async ({ signed, server }
 	expect(server.system.issues.find('acme/api').map(addressOfIssue)).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
 });
 
+test('the issue list offers Pass and Start on each open issue, disabled once it is held', async ({ signed, server }) => {
+	await server.system.issues.open(SEAN, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
+	await signed.locator('#issues-link').click();
+	const list = signed.locator('[data-view=issues]');
+	await expect(list.locator('[data-pass-issue="acme/api#fix-login"]')).toBeDisabled();
+	await expect(list.locator('[data-track-issue="acme/api#fix-login"]')).toBeDisabled();
+	await expect(list.locator('[data-track-issue="acme/api#tidy"]')).toBeEnabled();
+	await list.locator('[data-pass-issue="acme/api#tidy"]').click();
+	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', true);
+	await signed.locator('[data-slot="acme/api@old"]').check();
+	await signed.locator('#issue-pass button:not([type])').click();
+	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', false);
+	await expect(list.locator('[data-pass-issue="acme/api#tidy"]')).toBeDisabled();
+	await expect(list.locator('[data-track-issue="acme/api#tidy"]')).toBeDisabled();
+});
+
 test('Start track on an issue starts an agent on a new track in its repo, holding the issue', async ({ signed, server }) => {
 	await server.system.issues.open(SEAN, 'loops', 'Login loops', 'After SSO on Safari.', 'acme/api', null, 'bug');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
