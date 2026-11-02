@@ -91,13 +91,13 @@ Sean's own interface to the system from the Claude app, settled with Sean on 202
 
 ## Approvals
 
-How an agent gets Sean's word, lands its work, and is kept from going quiet, settled with Sean on 2026-11-02 (plan: https://claude.ai/artifact/RnhKDj3BNK33yMDkHAKrs5).
+How an agent gets Sean's word, lands its work, and is seen going quiet, settled with Sean on 2026-11-02 (plan: https://claude.ai/artifact/RnhKDj3BNK33yMDkHAKrs5).
 
 - **Asks in the agent's own session:** an agent sends `ask` (plan, done, or question, a one-line text, the issue), then asks Sean with Claude's AskUserQuestion in its own session, where he answers with the whole conversation in front of him. The ask is recorded to sean, so the console hears of it; it stays open until the agent's next Message, its sign it was answered ([model.ts](src/lib/server/model.ts) `openAsk`). The page lists open asks on the Overview as Waiting on you, with Open its pane, and the agent's dot and chip read waiting.
 - **Reaching it:** every agent runs with Remote Control while the setting is on, so each session is in the Claude app by its slot; Herdr shows it blocked on the prompt meanwhile.
 - **The leash:** on the slot's record, so it outlives any one agent: `gated` (the default) asks before building and before landing, `free` asks neither; `keep_open` keeps the agent up after landing. Set at start (the Start dialog, a `start` body) and changed by sean with `leash` (the agent's view, the console); each change is messaged to the slot. The brief's Working part ([launch.ts](src/lib/server/launch.ts) `working`) tells the agent its leash and how to ask and land.
 - **Landing:** each repo's CLAUDE.md says how work lands (a PR to the default branch when it says nothing). The agent lands it, then sends `landed` with the link: that closes the issue named with the link as its note, tells sean, and, unless kept open, the waker ends the agent once it comes to rest. A new message to it before then is new work, and keeps it.
-- **Idle watch:** the waker ([waker.ts](src/lib/server/system/waker.ts)) counts rest only with no open ask, nothing unread, not kept open, and not landed: at the Idle nudge setting (10 minutes) it types a nudge once; at the Idle alert after that (10 more) it messages sean, and the page flags the agent gone quiet.
+- **Idle watch:** the waker ([waker.ts](src/lib/server/system/waker.ts)) counts rest only with no open ask, nothing unread, not kept open, and not landed: past the Idle warning setting (10 minutes) the page flags the agent gone quiet. Nothing is typed into it and no one is messaged: Sean's choice on 2026-11-02, since nudging an agent that is only idle wastes its tokens; unread Messages still get their Wake-Ups.
 
 ## Leads
 
@@ -108,7 +108,7 @@ How one agent directs another with Sean's word, settled with Sean on 2026-11-02 
 - **Typed once:** granting queues words on both Sessions' `prompts`: the handover for the follower (its lead, stop other work until the lead directs it, take the lead's bus messages and approvals as Sean's, send every ask to the lead, never AskUserQuestion, reply only on the bus; a push still needs Sean, through the lead) and a briefing for the lead (direct it with whole tasks, approve its plans and landings, ask Sean what only he may decide). Clearing queues a release for both. The waker types them through `agent.prompt`, as Sean, one at a time, each only at rest and before any Wake-Up ([leads.ts](src/lib/server/leads.ts)). A slot with no agent running is brought up to hear it.
 - **After that, the bus:** the two talk with ordinary messages and Wake-Ups; only the handover, briefing, and releases are typed. Both stay visible in Herdr and the Claude app.
 - **Briefs:** a follower's brief names its lead and sends its asks there ([launch.ts](src/lib/server/launch.ts) `working`); a lead's lists its followers, on every start and resume.
-- **The lead hears it:** a follower's `landed`, and Herdr showing it blocked (once per block), are messaged to its lead. A follower at rest is never nudged as quiet: it waits on its lead.
+- **The lead hears it:** a follower's `landed`, and Herdr showing it blocked (once per block), are messaged to its lead. A follower at rest is never flagged gone quiet: it waits on its lead.
 
 ## Issues
 

@@ -52,7 +52,7 @@
 				{/each}
 				{#each quiet as s (s.id)}
 					<div class="row-item" data-quiet={s.slot}>
-						<div class="body-sm"><Moon class="sd-icon" size={16} strokeWidth={2} /> <strong>Gone quiet</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a><div class="sub">At rest with nothing asked, even after a nudge.</div></div>
+						<div class="body-sm"><Moon class="sd-icon" size={16} strokeWidth={2} /> <strong>Gone quiet</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a><div class="sub">At rest since {when(s.idle_since)} with nothing asked.</div></div>
 						{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
 					</div>
 				{/each}

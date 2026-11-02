@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { identity, working } from '../src/lib/server/launch';
 import { briefing, handover, released, unled } from '../src/lib/server/leads';
 import { SEAN } from '../src/lib/server/model';
-import { NUDGE } from '../src/lib/server/system/waker';
+import { quiet } from '../src/lib/server/system/waker';
 import { add, makeSystem, refusal } from './helpers';
 
 const LEAD = 'acme/web@t';
@@ -52,7 +52,7 @@ test('clearing a lead tells both, and a new lead takes over from the old', async
 });
 
 test("a follower's landing and its block on a prompt reach its lead; it is never nudged as quiet", async () => {
-	const { system, herdr } = pair();
+	const { system } = pair();
 	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
 	system.bus.updateSession('follower', { prompts: [] });
 	await system.messaging.send(FOLLOWER, 'landed', { link: 'abc123' });
@@ -64,7 +64,7 @@ test("a follower's landing and its block on a prompt reach its lead; it is never
 	system.bus.updateSession('follower', { state: 'idle', idle_since: new Date(Date.now() - 60 * 60000).toISOString() });
 	await system.messaging.send(FOLLOWER, 'read', {});
 	await system.waker.watch();
-	expect(herdr.woken.some(([pane, line]) => pane === 'w2:p1' && line === NUDGE)).toBe(false);
+	expect(quiet(system.bus.session('follower'), system.bus.messages(), system.config.current())).toBe(false);
 });
 
 test("the briefs name a follower's lead and a lead's followers, and a follower asks its lead, never Sean", async () => {

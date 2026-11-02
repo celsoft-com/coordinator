@@ -63,7 +63,7 @@
 	{:else if s.quiet}
 		<div class="waiting" data-test="quiet">
 			<Moon class="sd-icon" size={16} strokeWidth={2} />
-			<span>Gone quiet: at rest with nothing asked, even after a nudge. Message it, or open its pane.</span>
+			<span><strong>Gone quiet:</strong> at rest since {when(s.idle_since)} with nothing asked. Message it, or open its pane.</span>
 		</div>
 	{/if}
 

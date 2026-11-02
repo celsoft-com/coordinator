@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { working } from '../src/lib/server/launch';
 import { isLive, openAsk, SEAN } from '../src/lib/server/model';
-import { NUDGE, quiet } from '../src/lib/server/system/waker';
+import { quiet } from '../src/lib/server/system/waker';
 import { add, makeSystem, refusal } from './helpers';
 
 const SLOT = 'acme/api@a';
@@ -66,21 +66,24 @@ test('a landed agent is ended once at rest, unless kept open', async () => {
 	expect(isLive(kept.system.bus.session('a'))).toBe(true);
 });
 
-test('a quiet agent is nudged once, then sean is told; an open ask exempts it', async () => {
+test('an idle agent is never typed into or reported, only flagged gone quiet past the Idle warning; an open ask exempts it', async () => {
 	const { system, herdr } = await withIssue();
 	await system.messaging.send(SLOT, 'read', {});
-	const since = new Date(Date.now() - 11 * 60000).toISOString();
-	system.bus.updateSession('a', { state: 'idle', idle_since: since });
+	const before = herdr.woken.length;
+	system.bus.updateSession('a', { state: 'idle', idle_since: new Date(Date.now() - 9 * 60000).toISOString() });
 	await system.waker.watch();
+	await system.waker.step();
+	const flagged = () => quiet(system.bus.session('a'), system.bus.messages(), system.config.current());
+	expect(flagged()).toBe(false);
+	system.bus.updateSession('a', { idle_since: new Date(Date.now() - 11 * 60000).toISOString() });
 	await system.waker.watch();
-	expect(herdr.woken.filter(([, line]) => line === NUDGE)).toHaveLength(1);
+	await system.waker.step();
+	expect(flagged()).toBe(true);
+	expect(herdr.woken.length).toBe(before);
 	expect(system.bus.pending(SEAN).some((m) => /at rest/.test(String(m.body.text)))).toBe(false);
-	await system.waker.watch(Date.now() + 10 * 60000);
-	expect(system.bus.pending(SEAN).filter((m) => /at rest/.test(String(m.body.text)))).toHaveLength(1);
-	expect(quiet(system.bus.session('a'), system.bus.messages(), system.config.current(), Date.now() + 10 * 60000)).toBe(true);
 
 	await system.messaging.send(SLOT, 'ask', { kind: 'question', text: 'Which flow?' });
-	expect(quiet(system.bus.session('a'), system.bus.messages(), system.config.current(), Date.now() + 10 * 60000)).toBe(false);
+	expect(flagged()).toBe(false);
 });
 
 test('the brief says how to work under each leash', () => {

@@ -54,16 +54,9 @@ export const FIELDS: Record<string, Field> = {
 		default: 60,
 		schema: z.number().int().min(5).max(3600)
 	},
-	idle_nudge_minutes: {
-		label: 'Idle nudge (minutes)',
-		description: 'An agent at rest this long with nothing asked, nothing unread, and not kept open is nudged once.',
-		type: 'integer',
-		default: 10,
-		schema: z.number().int().min(1).max(1440)
-	},
-	idle_tell_minutes: {
-		label: 'Idle alert (minutes)',
-		description: 'This long after the nudge, if it is still at rest, you are told and the page flags it.',
+	idle_warning_minutes: {
+		label: 'Idle warning (minutes)',
+		description: 'An agent at rest this long with nothing asked, nothing unread, and not kept open is flagged gone quiet on this page; nothing is typed into it.',
 		type: 'integer',
 		default: 10,
 		schema: z.number().int().min(1).max(1440)
@@ -98,8 +91,7 @@ export interface Settings {
 	remote_control_for_sean: boolean;
 	console: boolean;
 	wake_retry_seconds: number;
-	idle_nudge_minutes: number;
-	idle_tell_minutes: number;
+	idle_warning_minutes: number;
 	throttle: boolean;
 	soft_available_percent: number;
 	hard_available_percent: number;

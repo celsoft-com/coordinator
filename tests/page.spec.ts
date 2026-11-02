@@ -633,7 +633,7 @@ test('Sean picks the leash and keep open when he starts an agent', async ({ sign
 	expect(server.bus.liveAt('acme/api@loose/api')).toMatchObject({ leash: 'free', keep_open: true });
 });
 
-test('an agent gone quiet past the nudge and the alert is flagged on the overview', async ({ signed, server }) => {
+test('an agent gone quiet past the Idle warning is flagged on the overview', async ({ signed, server }) => {
 	await server.system.messaging.send('acme/api@api/tests', 'read', {});
 	server.bus.updateSession('t1', { idle_since: new Date(Date.now() - 30 * 60000).toISOString() });
 	await expect(signed.locator('#asks [data-quiet="acme/api@api/tests"]')).toContainText('Gone quiet');

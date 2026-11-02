@@ -32,7 +32,8 @@ export interface SessionView {
 	followers: string[];
 	/** What it waits on Sean for, while it does. */
 	ask: { id: number; at: string; kind: 'plan' | 'done' | 'question'; text: string; about: string | null } | null;
-	/** At rest past the nudge and the alert, with nothing asked. */
+	idle_since: string | null;
+	/** At rest past the Idle warning, with nothing asked and nothing unread. */
 	quiet: boolean;
 }
 
