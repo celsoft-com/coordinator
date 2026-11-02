@@ -59,7 +59,9 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 ## Issues
 
-- **Identity:** `org/repo#slug`; the slug is lowercase letters, digits, and dashes, unique within its repo; a slug and a track are never assumed equal.
+- **Identity:** `org/repo#slug`; the slug is lowercase letters, digits, and dashes, unique within its repo, which the bus enforces as it adds an issue; a slug and a track are never assumed equal. The slug rule and the issue types live in [schemas/issue.ts](src/lib/schemas/issue.ts), shared by the server and the page.
+- **Type:** bug, feature, task, or chore; task unless the opener says otherwise.
+- **Drafting on the page:** Sean says what an issue is in one box; Haiku drafts its title, type, and slug in one bare `claude -p` call ([drafting.ts](src/lib/server/drafting.ts): no tools, MCP servers, settings, skills, session, or thinking, from an empty folder so no CLAUDE.md is found, about 1,400 input tokens), asked again with every taken slug to avoid when its slug is taken in the repo, up to three times, then numbered; his text stays the description as typed. Every field is then his to edit, the slug checked as he types, before he opens it; with no draft he fills them in.
 - **Opening and assigning:** anyone, sean or any slot, opens an issue in any repo (default: their own), and may name its holder at once: their own slot, as a note of work to come back to, or a slot they work with. Anyone assigns a free issue to a slot of its repo.
 - **Holding:** only a slot of the issue's own repo holds it. A slot takes, or anyone assigns, an issue no slot holds, or one whose holder has no live agent; a live holder must be asked (`issue_ask`), and answers by handing it over or keeping it, with the asker told either way. The holder may release it.
 - **Order:** each repo's open issues are in an order, a new one last; anyone moves one to the top, or one place up or down (`issue_move`). `issue_take` with no issue named takes the first free one in the taker's repo, and `issues` lists them in order.

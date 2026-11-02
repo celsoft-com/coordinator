@@ -30,7 +30,10 @@ const test = base.extend<Fixtures>({
 		paths.liveState = live;
 	},
 	server: async ({ tmp }, use) => {
-		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build' });
+		// Haiku's stand-in: its first slug is one the fixture already has, so a draft must try again; "cannot say" drafts nothing.
+		const drafter = async (text: string, avoid: string[] = []) =>
+			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
+		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter });
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [
@@ -316,23 +319,52 @@ test('the Issues view lists open issues by repo, and an issue shows its holder a
 	expect(server.bus.issue('acme/api#fix-login')!.state).toBe('closed');
 });
 
-test('Sean opens an issue from the page, and a taken slug is refused', async ({ signed, server }) => {
+test('Sean says what an issue is in one box, edits the drafted title, type, and slug, and opens it', async ({ signed, server }) => {
+	const text = 'The login page loops back to itself after SSO on Safari.\nSeen twice today.';
 	await signed.goto(url(server, '#issues'));
-	await signed.locator('#open-issue').waitFor();
-	for (const [slug, refusal] of [['fix-login', 'already exists'], ['new-thing', null]] as const) {
-		await signed.locator('#open-issue').click();
-		await signed.locator('#issue-repo').selectOption('acme/api');
-		await signed.locator('#issue-slug').fill(slug);
-		await signed.locator('#issue-title').fill('A thing');
-		await signed.locator('#issue-description').fill('d');
-		await signed.locator('#issue button:not([type])').click();
-		if (refusal) {
-			await expect(signed.locator('#issue-note')).toContainText(refusal);
-			await signed.locator('[data-close="issue-dialog"]').click();
-		}
-	}
-	await signed.locator('[data-issue-detail="acme/api#new-thing"]').waitFor();
-	expect(server.bus.issue('acme/api#new-thing')!.opened_by).toBe(SEAN);
+	await signed.locator('#open-issue').click();
+	await expect(signed.locator('#issue-title')).toHaveCount(0);
+	await expect(signed.locator('#issue-slug')).toHaveCount(0);
+	await signed.locator('#issue-repo').selectOption('acme/api');
+	await signed.locator('#issue-description').fill(text);
+	await signed.getByRole('button', { name: 'Draft issue' }).click();
+
+	// The drafted slug was taken in acme/api, so the draft came back with another.
+	await expect(signed.locator('#issue-title')).toHaveValue('Login loops');
+	await expect(signed.locator('#issue-type')).toHaveValue('bug');
+	await expect(signed.locator('#issue-slug')).toHaveValue('login-loops');
+	await expect(signed.locator('#issue-description')).toHaveValue(text);
+
+	const open = signed.locator('#issue-dialog').getByRole('button', { name: 'Open issue', exact: true });
+	await signed.locator('#issue-slug').fill('fix-login');
+	await expect(signed.locator('#issue-slug-help')).toHaveText('acme/api#fix-login is taken. Choose another slug.');
+	await expect(open).toBeDisabled();
+	await signed.locator('#issue-slug').fill('Bad Slug');
+	await expect(signed.locator('#issue-slug-help')).toContainText('A slug is 1 to 40 lowercase letters');
+	await expect(open).toBeDisabled();
+	await signed.locator('#issue-slug').fill('login-loops');
+	await signed.locator('#issue-type').selectOption('feature');
+	await open.click();
+
+	await signed.locator('[data-issue-detail="acme/api#login-loops"]').waitFor();
+	await expect(signed.locator('[data-test=issue-type]')).toHaveText('Feature');
+	const opened = server.bus.issue('acme/api#login-loops')!;
+	expect([opened.title, opened.type, opened.description, opened.opened_by]).toEqual(['Login loops', 'feature', text, SEAN]);
+});
+
+test('when no draft comes back, Sean fills in the title and slug himself', async ({ signed, server }) => {
+	await signed.goto(url(server, '#issues'));
+	await signed.locator('#open-issue').click();
+	await signed.locator('#issue-repo').selectOption('acme/api');
+	await signed.locator('#issue-description').fill('Haiku cannot say what this is.');
+	await signed.getByRole('button', { name: 'Draft issue' }).click();
+	await expect(signed.locator('#issue-note')).toHaveText("Couldn't draft it. Fill in the title and slug.");
+	await expect(signed.locator('#issue-title')).toHaveValue('');
+	await signed.locator('#issue-title').fill('Mystery');
+	await signed.locator('#issue-slug').fill('mystery');
+	await signed.locator('#issue-dialog').getByRole('button', { name: 'Open issue', exact: true }).click();
+	await signed.locator('[data-issue-detail="acme/api#mystery"]').waitFor();
+	expect(server.bus.issue('acme/api#mystery')!.type).toBe('task');
 });
 
 test('a Session shows the issues its slot holds', async ({ signed }) => {

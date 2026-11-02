@@ -12,6 +12,7 @@
 		icon: Icon,
 		action,
 		danger = false,
+		disabled = false,
 		note = '',
 		size = 'md',
 		el = $bindable(),
@@ -26,6 +27,8 @@
 		icon: ComponentType;
 		action: string;
 		danger?: boolean;
+		/** The action waits, as while a draft is on its way or a field is not yet valid. */
+		disabled?: boolean;
 		note?: string;
 		size?: 'sm' | 'md';
 		el?: HTMLDialogElement;
@@ -50,7 +53,7 @@
 		</div>
 		<div class="sd-dialog-foot">
 			<button type="button" class="sd-btn sd-btn-quiet" data-close={id} onclick={() => el?.close()}>Cancel</button>
-			<button class="sd-btn" class:sd-btn-primary={!danger} class:sd-btn-danger={danger}>{action}</button>
+			<button class="sd-btn" class:sd-btn-primary={!danger} class:sd-btn-danger={danger} {disabled}>{action}</button>
 		</div>
 	</form>
 </dialog>

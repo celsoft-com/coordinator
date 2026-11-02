@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { when, type IssueView } from '#lib/view.ts';
+	import { TYPE_BADGE, when, type IssueView } from '#lib/view.ts';
 	import { CircleCheck, MessageSquare } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -28,6 +28,7 @@
 			<div class="title-row">
 				<h1 class="title" data-test="issue-title">{i.title}</h1>
 				<Badge tone={i.state === 'open' ? 'success' : 'neutral'} dot test="issue-state">{i.state}</Badge>
+				<Badge tone={TYPE_BADGE[i.type].tone} test="issue-type">{TYPE_BADGE[i.type].label}</Badge>
 			</div>
 		</div>
 		<div class="actions">

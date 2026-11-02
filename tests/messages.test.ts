@@ -12,7 +12,8 @@ test.each([
 	['message', { to: 'acme/api@a' }, /text: /],
 	['message', { to: 'acme/api@a', text: 'x', from: 'me' }, /Unrecognized key: "from"/],
 	['message', { to: 'free-1', text: 'x' }, /is not a slot/],
-	['issue_open', { slug: 'Fix Login', title: 't' }, /a slug is 1 to 40 lowercase/],
+	['issue_open', { slug: 'Fix Login', title: 't' }, /A slug is 1 to 40 lowercase/],
+	['issue_open', { slug: 'fix', title: 't', type: 'epic' }, /type: Invalid option/],
 	['issue_take', { issue: 'acme/api@x' }, /is not an issue/],
 	['status', { text: 3 }, /text: Invalid input: expected string/],
 	['message', { to: 'acme/api@a', text: '' }, /text: Too small/],
@@ -39,7 +40,7 @@ test('the catalog lists types with their fields', () => {
 		'Repos an agent can start in: acme/api.',
 		'- issue_ask (issue, reason):',
 		'- issue_take (issue?):',
-		'- issue_open (slug, title, description?, repo?, holder?):'
+		'- issue_open (slug, title, type?, description?, repo?, holder?):'
 	])
 		expect(text).toContain(line);
 	expect(fieldsOf(TYPES.start)).toContainEqual(['repo', false]);

@@ -14,7 +14,8 @@ import {
 	SEAN,
 	type Issue,
 	type IssueMove,
-	type IssueState
+	type IssueState,
+	type IssueType
 } from '../model';
 import type { Catalogs } from './catalog';
 
@@ -24,7 +25,9 @@ export class Issues {
 		readonly catalogs: Catalogs
 	) {}
 
-	async open(actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null): Promise<Issue> {
+	async open(
+		actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null, type?: IssueType | null
+	): Promise<Issue> {
 		repo = repo || (actor !== SEAN ? parseSlot(actor)[0] : null);
 		if (!repo) throw new Refused('name the repo the issue is for, as org/repo');
 		if (!(await this.catalogs.repoList()).includes(repo)) throw new Refused(`no repo ${repo}`);
@@ -32,6 +35,7 @@ export class Issues {
 			repo,
 			slug,
 			title,
+			type: type ?? 'task',
 			description,
 			opened_by: actor,
 			holder: holder ? slotOfRepo(holder, issueAddress(repo, slug)) : null

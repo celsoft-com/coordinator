@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
+	import { ISSUE_TYPES, isSlug, SLUG_RULE, type IssueType } from '#lib/schemas/issue.ts';
 	import { issueHash, sessionHash, type SettingView } from '#lib/view.ts';
 	import { Bot, CircleCheck, CirclePlus, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
 	import { tick, untrack } from 'svelte';
@@ -20,11 +21,18 @@
 	let startNote = $state('');
 	const typeDesc = $derived(st?.types.find((t) => t.name === type)?.description ?? '');
 
+	// A new issue is written in one box first; Haiku drafts its title, type, and slug, and then every field is Sean's to edit.
+	let issueStep = $state<'write' | 'edit'>('write');
+	let drafting = $state(false);
 	let issueRepo = $state('');
 	let slug = $state('');
 	let title = $state('');
+	let issueType = $state<IssueType>('task');
 	let description = $state('');
 	let issueNote = $state('');
+	const slugError = $derived(
+		!slug ? '' : !isSlug(slug) ? SLUG_RULE : st?.issues.some((i) => i.repo === issueRepo && i.slug === slug) ? `${issueRepo}#${slug} is taken. Choose another slug.` : ''
+	);
 
 	let target = $state('');
 	let commentText = $state('');
@@ -55,7 +63,10 @@
 			if (arg) to = arg;
 			sendNote = '';
 		} else if (kind === 'start') startNote = '';
-		else if (kind === 'issue') issueNote = '';
+		else if (kind === 'issue') {
+			issueNote = '';
+			issueStep = 'write';
+		}
 		else if (kind === 'comment') {
 			target = arg;
 			commentNote = '';
@@ -101,15 +112,30 @@
 		page.go(sessionHash(out.session));
 	}
 
+	/** Write: Haiku drafts the title, type, and slug from the text, which stays the description as typed. Edit: open it. */
 	async function openIssue(e: SubmitEvent) {
 		e.preventDefault();
+		if (issueStep === 'write') {
+			drafting = true;
+			const out = await page.post('issue-draft', { text: description, repo: issueRepo });
+			drafting = false;
+			if (out.error) return void (issueNote = out.error);
+			title = out.draft?.title ?? '';
+			issueType = out.draft?.type ?? 'task';
+			slug = out.draft?.slug ?? '';
+			issueNote = out.draft ? '' : "Couldn't draft it. Fill in the title and slug.";
+			issueStep = 'edit';
+			return;
+		}
 		const body = Object.fromEntries(
-			Object.entries({ slug: slug.trim(), title, description, repo: issueRepo }).filter(([, v]) => v)
+			Object.entries({ slug: slug.trim(), title, type: issueType, description, repo: issueRepo }).filter(([, v]) => v)
 		);
 		const out = await page.act({ type: 'issue_open', body });
 		if (out.error) return void (issueNote = out.error);
 		close('issue');
 		slug = title = description = issueRepo = '';
+		issueType = 'task';
+		issueStep = 'write';
 		page.go(issueHash(out.issue));
 	}
 
@@ -192,8 +218,10 @@
 	</div>
 </Dialog>
 
-<Dialog id="issue-dialog" form="issue" title="Open issue" sub="It goes last in its repo's order."
-	icon={CirclePlus} action="Open issue" note={issueNote} bind:el={dialogs.issue} onsubmit={openIssue}>
+<Dialog id="issue-dialog" form="issue" title="Open issue"
+	sub={issueStep === 'write' ? 'Say what it is. A title, type, and slug are drafted for you to edit.' : "Check the draft. It goes last in its repo's order."}
+	icon={CirclePlus} action={issueStep === 'write' ? (drafting ? 'Drafting…' : 'Draft issue') : 'Open issue'}
+	disabled={drafting || (issueStep === 'edit' && !!slugError)} note={issueNote} bind:el={dialogs.issue} onsubmit={openIssue}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="issue-repo">Repo</label>
 		<select class="sd-input sd-input-mono" id="issue-repo" required bind:value={issueRepo}>
@@ -201,17 +229,28 @@
 			{#each st?.repos ?? [] as r (r)}<option>{r}</option>{/each}
 		</select>
 	</div>
+	{#if issueStep === 'edit'}
+		<div class="sd-field">
+			<label class="sd-field-label" for="issue-title">Title</label>
+			<input class="sd-input" id="issue-title" required bind:value={title} />
+		</div>
+		<div class="sd-field">
+			<label class="sd-field-label" for="issue-type">Type</label>
+			<select class="sd-input" id="issue-type" bind:value={issueType}>
+				{#each ISSUE_TYPES as t (t)}<option value={t}>{t[0].toUpperCase() + t.slice(1)}</option>{/each}
+			</select>
+		</div>
+		<div class="sd-field">
+			<label class="sd-field-label" for="issue-slug">Slug</label>
+			<input class="sd-input sd-input-mono" id="issue-slug" required autocapitalize="off" autocomplete="off" spellcheck="false"
+				aria-invalid={slugError ? 'true' : undefined} aria-describedby="issue-slug-help" bind:value={slug} />
+			{#if slugError}<span class="sd-field-error" id="issue-slug-help">{slugError}</span>{:else}<span class="sd-field-hint" id="issue-slug-help">{issueRepo || 'org/repo'}#{slug || 'slug'}</span>{/if}
+		</div>
+	{/if}
 	<div class="sd-field">
-		<label class="sd-field-label" for="issue-slug">Slug</label>
-		<input class="sd-input sd-input-mono" id="issue-slug" required placeholder="fix-login" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={slug} />
-	</div>
-	<div class="sd-field">
-		<label class="sd-field-label" for="issue-title">Title</label>
-		<input class="sd-input" id="issue-title" required placeholder="Fix the login redirect" bind:value={title} />
-	</div>
-	<div class="sd-field">
-		<label class="sd-field-label" for="issue-description">Description</label>
-		<textarea class="sd-input" id="issue-description" rows="4" bind:value={description}></textarea>
+		<label class="sd-field-label" for="issue-description">{issueStep === 'write' ? 'What is it?' : 'Description'}</label>
+		<textarea class="sd-input" id="issue-description" rows={issueStep === 'write' ? 6 : 4} required bind:value={description}
+			placeholder={issueStep === 'write' ? 'The login page loops back to itself after SSO on Safari.' : undefined}></textarea>
 	</div>
 </Dialog>
 

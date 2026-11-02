@@ -1,7 +1,7 @@
 /** Message Types: each a name, when to use it, and its body as a zod schema, which is also the schema the catalog shows. */
 
 import { z } from 'zod';
-import { IssueAddress, IssueMove, IssueState, invalid, parseSlot, Refused, SEAN, Slot, Slug, Track } from './model';
+import { IssueAddress, IssueMove, IssueState, IssueType, invalid, parseSlot, Refused, SEAN, Slot, Slug, Track } from './model';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
@@ -45,6 +45,7 @@ export const AdoptBody = z.strictObject({
 export const IssueOpenBody = z.strictObject({
 	slug: Slug.describe('a short name unique in its repo, such as fix-login'),
 	title: text('what it is, in a line'),
+	type: IssueType.describe('bug, feature, task, or chore; default task').optional(),
 	description: z.string().default('').describe('the details'),
 	repo: text('the repo it is for, org/repo; default is your own').optional(),
 	holder: Slot.describe('a slot of that repo to hold it at once: your own, to come back to later, or one you work with').optional()

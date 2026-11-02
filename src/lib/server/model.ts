@@ -2,6 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { z } from 'zod';
+import { ISSUE_TYPES, isSlug, SLUG_RULE } from '../schemas/issue';
 import { now } from './paths';
 
 export const SEAN = 'sean';
@@ -115,11 +116,8 @@ export const MessageSchema = z.object({
 });
 export type Message = z.infer<typeof MessageSchema>;
 
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
-
 export function slugOk(value: string): string {
-	if (!SLUG_PATTERN.test(value) || value.endsWith('-'))
-		throw new Error('a slug is 1 to 40 lowercase letters, digits, or dashes, such as fix-login');
+	if (!isSlug(value)) throw new Error(SLUG_RULE);
 	return value;
 }
 
@@ -141,6 +139,10 @@ export const IssueAddress = z.string().superRefine(valid(parseIssue));
 export const IssueState = z.enum(['open', 'closed']);
 export type IssueState = z.infer<typeof IssueState>;
 
+/** What kind of work an issue is: something broken, something new, work to do, or upkeep. */
+export const IssueType = z.enum(ISSUE_TYPES);
+export type IssueType = z.infer<typeof IssueType>;
+
 /** Where an issue moves in its repo's order of open issues. */
 export const IssueMove = z.enum(['top', 'up', 'down']);
 export type IssueMove = z.infer<typeof IssueMove>;
@@ -156,6 +158,7 @@ export const IssueSchema = z.object({
 	repo: z.string(),
 	slug: Slug,
 	title: z.string(),
+	type: IssueType.default('task'),
 	description: z.string().default(''),
 	state: IssueState.default('open'),
 	opened_by: z.string(),

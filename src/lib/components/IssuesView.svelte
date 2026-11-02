@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { issueHash } from '#lib/view.ts';
+	import { issueHash, TYPE_BADGE } from '#lib/view.ts';
 	import { ArrowDown, ArrowUp, ArrowUpToLine, Plus } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -50,6 +50,7 @@
 							<div class="row-line">
 								<a class="mono" href={issueHash(i.address)}>{i.slug}</a>
 								<Badge tone={i.state === 'open' ? 'success' : 'neutral'} dot>{i.state === 'open' ? 'Open' : 'Closed'}</Badge>
+								<Badge tone={TYPE_BADGE[i.type].tone} test="issue-type">{TYPE_BADGE[i.type].label}</Badge>
 								<span>{i.title}</span>
 							</div>
 							<div class="body-sm sub">

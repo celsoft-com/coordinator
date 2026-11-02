@@ -1,5 +1,15 @@
 /** What the page polls from state.json, and the small helpers its views share. */
 
+import type { IssueType } from './schemas/issue';
+
+/** An issue type as its badge reads, with its tone: bugs warn, features stand out, the rest stay neutral. */
+export const TYPE_BADGE: Record<IssueType, { label: string; tone: 'warning' | 'info' | 'neutral' }> = {
+	bug: { label: 'Bug', tone: 'warning' },
+	feature: { label: 'Feature', tone: 'info' },
+	task: { label: 'Task', tone: 'neutral' },
+	chore: { label: 'Chore', tone: 'neutral' }
+};
+
 export interface SessionView {
 	id: string;
 	track: string;
@@ -39,6 +49,7 @@ export interface IssueView {
 	repo: string;
 	slug: string;
 	title: string;
+	type: IssueType;
 	description: string;
 	state: 'open' | 'closed';
 	opened_by: string;

@@ -11,6 +11,7 @@ import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
 import * as log from '../log';
 import { isRefusal, SEAN, slotOf } from '../model';
 import { mainRoot, paths, ROOT } from '../paths';
+import { claudeDrafter, type Drafter } from '../drafting';
 import { System } from '../system';
 import { Auth, COOKIE } from './auth';
 import { HEADER, register, unregister } from './registry';
@@ -39,6 +40,8 @@ export interface ServerConfig {
 	title?: string;
 	page?: PageMode;
 	herdr?: HerdrService;
+	/** Who drafts a new issue from Sean's text: Haiku through claude, unless a test stands in. */
+	drafter?: Drafter;
 }
 
 /** A server never takes the live state folder unless told it is the live one, so a sandbox cannot take it over. */
@@ -143,7 +146,10 @@ export class Server {
 		});
 		const webPort = await listen(this.webHttp, this.config.webPort ?? WEB_PORT);
 		this.ports = [busPort, webPort];
-		register(this.id, { system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie });
+		register(this.id, {
+			system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie,
+			drafter: this.config.drafter ?? claudeDrafter()
+		});
 		if (this.config.track ?? true)
 			this.loops.push(this.system.tracker.run(() => this.stopping), this.system.waker.run(() => this.stopping));
 	}

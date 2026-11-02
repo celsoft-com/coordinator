@@ -95,7 +95,7 @@ test('an agent is told its repo, track, slot, and worktree, and the catalog', as
 	expect(prompt).toContain(`You work in the worktree ${s.cwd} on branch web/login`);
 	expect(prompt).toContain('Sean started you');
 	expect(prompt).toContain('The bus catalog.');
-	expect(prompt).toContain('- issue_open (slug, title, description?, repo?, holder?)');
+	expect(prompt).toContain('- issue_open (slug, title, type?, description?, repo?, holder?)');
 });
 
 test("Sean's agents get Remote Control by his setting", async () => {

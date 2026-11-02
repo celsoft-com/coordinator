@@ -3,7 +3,7 @@
 
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { Refused, SEAN } from '../src/lib/server/model';
+import { issue, Refused, SEAN } from '../src/lib/server/model';
 import type { System } from '../src/lib/server/system';
 import { add, clone, makeSystem, refusal } from './helpers';
 
@@ -47,6 +47,21 @@ test('anyone opens an issue in any repo with a slug unique in that repo', async 
 	await refused(() => send(s, B, 'issue_open', { slug: 'fix-login', title: 'again' }), 'acme/api#fix-login already exists');
 	await refused(() => send(s, SEAN, 'issue_open', { slug: 'x', title: 't' }), 'name the repo');
 	expect((await send(s, SEAN, 'issue_open', { slug: 'x', title: 't', repo: 'acme/api' })).opened_by).toBe(SEAN);
+});
+
+test('an issue has a type, a task unless it says otherwise', async () => {
+	const s = slots();
+	expect((await send(s, A, 'issue_open', { slug: 'loops', title: 'Login loops', type: 'bug' })).type).toBe('bug');
+	expect((await send(s, A, 'issue_open', { slug: 'tidy', title: 'Tidy up' })).type).toBe('task');
+	expect(s.bus.issue('acme/api#loops')!.type).toBe('bug');
+});
+
+test('the bus itself keeps a slug unique within its repo, whoever opens it', async () => {
+	const s = slots();
+	expect(s.bus.addIssue(issue({ repo: 'acme/api', slug: 'dup', title: 'One', opened_by: SEAN }))).toBe(true);
+	expect(s.bus.addIssue(issue({ repo: 'acme/api', slug: 'dup', title: 'Two', opened_by: A }))).toBe(false);
+	expect(s.bus.addIssue(issue({ repo: 'acme/web', slug: 'dup', title: 'Elsewhere', opened_by: SEAN }))).toBe(true);
+	expect(s.bus.issue('acme/api#dup')!.title).toBe('One');
 });
 
 test("only a slot of the issue's own repo may take it", async () => {

@@ -37,7 +37,7 @@ export class Messaging {
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
 			read: (s) => this.read(s),
-			issue_open: async (s, b) => issueAnswer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder)),
+			issue_open: async (s, b) => issueAnswer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type)),
 			issue_assign: (s, b) => issueAnswer(this.issues.assign(s, b.issue, b.to)),
 			issue_take: (s, b) => issueAnswer(this.issues.take(s, b.issue)),
 			issue_move: (s, b) => issueAnswer(this.issues.move(s, b.issue, b.to as IssueMove)),
