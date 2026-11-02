@@ -1,0 +1,308 @@
+/** The Herdr layer against a fake Herdr on a real Unix socket: requests go out as Herdr's API names them, answers and events come back typed. */
+
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server, type Socket } from 'node:net';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { Herdr, HerdrApi, HerdrError, pane, Subscription, Transport, WorktreeBusy, type HerdrEvent, type Pane } from '../src/lib/server/herdr';
+import { refusal, tmpPath } from './helpers';
+
+type Json = Record<string, unknown>;
+
+const PANES: Json[] = [
+	{
+		pane_id: 'w1:p1', workspace_id: 'w1', cwd: '/r', agent: 'claude', agent_status: 'working',
+		agent_session: { value: 'sess-1' }, terminal_title_stripped: 'fixing tests'
+	},
+	{ pane_id: 'w1:p2', workspace_id: 'w1', cwd: '/r', agent: null }
+];
+
+interface FakeOptions {
+	answers?: Record<string, Json>;
+	events?: Json[];
+	/** Keep a subscription open after its events, as a quiet Herdr does, instead of hanging up. */
+	hold?: boolean;
+}
+
+/** Answers each request from a table, records it, and streams events to subscribers. */
+class FakeHerdr {
+	readonly requests: [string, Json][] = [];
+	readonly answers: Record<string, Json>;
+	readonly events: Json[];
+	readonly hold: boolean;
+	private readonly server: Server;
+	private readonly sockets = new Set<Socket>();
+
+	constructor(
+		readonly path: string,
+		options: FakeOptions = {}
+	) {
+		this.answers = options.answers ?? {};
+		this.events = options.events ?? [];
+		this.hold = options.hold ?? false;
+		this.server = createServer((conn) => this.serve(conn));
+	}
+
+	listen(): Promise<void> {
+		return new Promise((ok) => this.server.listen(this.path, () => ok()));
+	}
+
+	private serve(conn: Socket): void {
+		this.sockets.add(conn);
+		conn.on('close', () => this.sockets.delete(conn));
+		// The client hangs up, as a subscriber does once it has what it waited for.
+		conn.on('error', () => {});
+		let buf = '';
+		const onData = (chunk: Buffer) => {
+			buf += chunk.toString();
+			const nl = buf.indexOf('\n');
+			if (nl < 0) return;
+			conn.off('data', onData);
+			const request = JSON.parse(buf.slice(0, nl));
+			this.requests.push([request.method, request.params]);
+			const write = (data: unknown) => conn.write(JSON.stringify(data) + '\n');
+			if (request.method === 'events.subscribe') {
+				write({ id: 'stream', result: { type: 'subscription_started' } });
+				for (const event of this.events) write(event);
+				if (!this.hold) conn.end();
+				return;
+			}
+			const answer = this.answers[request.method] ?? {};
+			write('error' in answer ? { id: request.id, error: answer.error } : { id: request.id, result: answer });
+			conn.end();
+		};
+		conn.on('data', onData);
+	}
+
+	close(): Promise<void> {
+		for (const s of this.sockets) s.destroy();
+		return new Promise((ok) => this.server.close(() => ok()));
+	}
+}
+
+// macOS caps a socket path near 100 characters, longer than the usual temp folders, so the fake gets a short one.
+let folder: string;
+let made: FakeHerdr[];
+
+beforeEach(() => {
+	folder = mkdtempSync('/tmp/h');
+	made = [];
+});
+
+afterEach(async () => {
+	for (const f of made) await f.close();
+	rmSync(folder, { recursive: true, force: true });
+});
+
+async function fake(options: FakeOptions = {}): Promise<FakeHerdr> {
+	const f = new FakeHerdr(join(folder, `${made.length}.sock`), options);
+	made.push(f);
+	await f.listen();
+	return f;
+}
+
+function herdrFor(f: FakeHerdr): Herdr {
+	return new Herdr(new HerdrApi(new Transport(f.path)));
+}
+
+test('panes come back typed', async () => {
+	const f = await fake({ answers: { 'pane.list': { type: 'pane_list', panes: PANES } } });
+	expect(await herdrFor(f).panes()).toEqual([
+		pane('w1:p1', { workspace: 'w1', cwd: '/r', title: 'fixing tests', claudeSession: 'sess-1', state: 'working' }),
+		pane('w1:p2', { workspace: 'w1', cwd: '/r' })
+	]);
+});
+
+test("an agent runs in a new worktree made from the repo's own workspace", async () => {
+	const f = await fake({
+		answers: {
+			'worktree.list': {
+				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				worktrees: [{ path: '/r', branch: 'main', is_linked_worktree: false, open_workspace_id: 'w1' }]
+			},
+			'worktree.create': { workspace: { workspace_id: 'w9' }, tab: { tab_id: 'w9:t1' } },
+			'tab.create': { root_pane: { pane_id: 'w9:p5' } },
+			'pane.list': { panes: [{ pane_id: 'w9:p1', tab_id: 'w9:t1' }, { pane_id: 'w9:p5', tab_id: 'w9:t2' }] },
+			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 10 } }
+		}
+	});
+	const p = await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/dev/worktrees/web/login/acme/api', ['claude', "it's a task"]);
+	expect(p).toBe('w9:p5');
+	expect(f.requests).toEqual([
+		['worktree.list', { cwd: '/r' }],
+		['worktree.list', { workspace_id: 'w1' }],
+		['worktree.create', { workspace_id: 'w1', branch: 'web/login', path: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
+		['tab.create', { workspace_id: 'w9', cwd: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
+		['pane.send_input', { pane_id: 'w9:p5', keys: ['Enter'], text: `cd /dev/worktrees/web/login/acme/api && claude 'it'"'"'s a task'` }],
+		['pane.list', {}],
+		['pane.process_info', { pane_id: 'w9:p1' }],
+		['tab.close', { tab_id: 'w9:t1' }]
+	]);
+});
+
+test('the repo gets a workspace with no agent when none is open', async () => {
+	const f = await fake({
+		answers: {
+			'worktree.list': { source: { repo_root: '/r', source_workspace_id: null }, worktrees: [] },
+			'workspace.create': { workspace: { workspace_id: 'w5' } }
+		}
+	});
+	expect(await herdrFor(f).repoWorkspace('/r', 'acme/api')).toBe('w5');
+	expect(f.requests[1]).toEqual(['workspace.create', { cwd: '/r', label: 'acme/api', focus: false }]);
+});
+
+test('a branch with a worktree is reused when no claude runs there', async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [PANES[1]] },
+			'worktree.list': {
+				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				worktrees: [{ path: '/old/place', branch: 'web/login', is_linked_worktree: true, open_workspace_id: null }]
+			},
+			'worktree.open': { workspace: { workspace_id: 'w8' } },
+			'tab.create': { root_pane: { pane_id: 'w8:p3' } }
+		}
+	});
+	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w8:p3');
+	expect(f.requests).toContainEqual(['worktree.open', { workspace_id: 'w1', path: '/old/place', label: 'web/login', focus: false }]);
+	expect(f.requests.at(-1)![1].text).toBe('cd /old/place && claude');
+});
+
+test('a worktree already open gets a new tab in its workspace', async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [] },
+			'worktree.list': {
+				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				worktrees: [{ path: '/old/place', branch: 'web/login', is_linked_worktree: true, open_workspace_id: 'w7' }]
+			},
+			'tab.create': { root_pane: { pane_id: 'w7:p4' } }
+		}
+	});
+	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w7:p4');
+	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w7', cwd: '/old/place', label: 'web/login', focus: false }]);
+});
+
+test("wake is false when Herdr refuses, and Herdr's message is kept", async () => {
+	const f = await fake({ answers: { 'agent.prompt': { error: { code: 'agent_blocked', message: 'agent is blocked' } } } });
+	expect(await herdrFor(f).wake('w1:p1', 'BUS: 1 new')).toBe(false);
+	expect(f.requests).toEqual([['agent.prompt', { target: 'w1:p1', text: 'BUS: 1 new' }]]);
+	const e = await refusal(() => new HerdrApi(new Transport(f.path)).promptAgent('w1:p1', 'x'));
+	expect(e).toBeInstanceOf(HerdrError);
+	expect(e.message).toMatch('agent.prompt: agent is blocked');
+});
+
+test('end exits claude then closes the pane', async () => {
+	const f = await fake({ answers: { 'pane.list': { panes: [PANES[0]] } } });
+	await herdrFor(f).end('w1:p1', 1);
+	expect(f.requests.filter(([m]) => m !== 'pane.list').map(([m]) => m)).toEqual(['pane.send_keys', 'pane.send_input', 'pane.close']);
+	expect(f.requests.find(([m]) => m === 'pane.send_input')![1]).toEqual({ pane_id: 'w1:p1', text: '/exit', keys: ['Enter'] });
+});
+
+test('end can leave the pane open and skips exit where no claude runs', async () => {
+	const f = await fake({ answers: { 'pane.list': { panes: [PANES[1]] } } });
+	await herdrFor(f).end('w1:p2', 1, false);
+	expect(f.requests.filter(([m]) => m !== 'pane.list')).toEqual([]);
+});
+
+test('events come back typed and unknown kinds are skipped', async () => {
+	const f = await fake({
+		events: [
+			{ event: 'pane_closed', data: { type: 'pane_closed', pane_id: 'w1:p1', workspace_id: 'w1' } },
+			{ event: 'something_new', data: {} },
+			{ event: 'pane_agent_status_changed', data: { pane_id: 'w1:p2', agent_status: 'idle' } }
+		]
+	});
+	const got: HerdrEvent[] = [];
+	for await (const e of new HerdrApi(new Transport(f.path)).subscribe([new Subscription('pane_closed')], () => false)) got.push(e);
+	expect(got.map((e) => [e.kind, e.pane])).toEqual([
+		['pane_closed', 'w1:p1'],
+		['pane_agent_status_changed', 'w1:p2']
+	]);
+	expect(f.requests).toEqual([['events.subscribe', { subscriptions: [{ type: 'pane.closed' }] }]]);
+});
+
+test('a per-pane event needs its pane', () => {
+	expect(() => new Subscription('pane_agent_status_changed')).toThrow(/one pane/);
+	expect(new Subscription('pane_agent_status_changed', 'w1:p1').wire()).toEqual({ type: 'pane.agent_status_changed', pane_id: 'w1:p1' });
+});
+
+test('watch hands over every pane at start and on each change', async () => {
+	const f = await fake({ answers: { 'pane.list': { panes: PANES } }, events: [{ event: 'pane_closed', data: { pane_id: 'w1:p2' } }] });
+	const seen: Pane[][] = [];
+	await herdrFor(f).watch((panes) => seen.push(panes), () => seen.length >= 2);
+	expect(seen.length).toBe(2);
+	expect(seen[0][0].claudeSession).toBe('sess-1');
+	const subscribed = f.requests.find(([m]) => m === 'events.subscribe')![1].subscriptions;
+	expect(subscribed).toContainEqual({ type: 'pane.closed' });
+	expect(subscribed).toContainEqual({ type: 'pane.agent_status_changed', pane_id: 'w1:p1' });
+});
+
+test('no Herdr is an error, not a hang', async () => {
+	const e = await refusal(() => new HerdrApi(new Transport(join(tmpPath(), 'none.sock'))).panes());
+	expect(e).toBeInstanceOf(HerdrError);
+	expect(e.message).toMatch("Herdr's socket");
+});
+
+test('a worktree another Session is working in is refused', async () => {
+	const worktree = join(tmpPath(), 'wt');
+	mkdirSync(join(worktree, 'src'), { recursive: true });
+	const other = { ...PANES[0], cwd: join(worktree, 'src'), agent_session: { value: 'someone-else' } };
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [other] },
+			'worktree.list': {
+				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				worktrees: [{ path: worktree, branch: 'web/login', is_linked_worktree: true, open_workspace_id: 'w7' }]
+			}
+		}
+	});
+	const e = await refusal(() => herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude']));
+	expect(e).toBeInstanceOf(WorktreeBusy);
+	expect(e.message).toMatch('someone-else');
+	expect((e as WorktreeBusy).sessions).toEqual(['someone-else']);
+	expect(f.requests.some(([m]) => m === 'tab.create' || m === 'pane.send_input')).toBe(false);
+});
+
+test('a worktree with only our own Session in it is taken back', async () => {
+	const worktree = join(tmpPath(), 'wt');
+	mkdirSync(worktree);
+	const ours = { ...PANES[0], cwd: worktree, agent_session: { value: 'mine' } };
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [ours] },
+			'worktree.list': {
+				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				worktrees: [{ path: worktree, branch: 'k', is_linked_worktree: true, open_workspace_id: 'w7' }]
+			},
+			'tab.create': { root_pane: { pane_id: 'w7:p9' } }
+		}
+	});
+	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'k', '/x', ['claude'], new Set(['mine']))).toBe('w7:p9');
+	expect((await herdrFor(f).running('mine'))?.id).toBe('w1:p1');
+	expect(await herdrFor(f).running('nobody')).toBeNull();
+});
+
+test('an event stream keeps reading after a quiet second', async () => {
+	const f = await fake({ events: [], hold: true });
+	let done = false;
+	const got: HerdrEvent[] = [];
+	const listening = (async () => {
+		for await (const e of new HerdrApi(new Transport(f.path)).subscribe([new Subscription('pane_closed')], () => done)) got.push(e);
+	})();
+	await new Promise((r) => setTimeout(r, 2500));
+	done = true;
+	const ended = await Promise.race([listening.then(() => true), new Promise((r) => setTimeout(() => r(false), 5000))]);
+	expect(ended).toBe(true);
+	expect(got).toEqual([]);
+});
+
+test.each([
+	[[{ pane_id: 'a', tab_id: 't' }, { pane_id: 'b', tab_id: 't' }], { shell_pid: 1, foreground_process_group_id: 1 }],
+	[[{ pane_id: 'a', tab_id: 't' }], { shell_pid: 1, foreground_process_group_id: 7 }],
+	[[{ pane_id: 'a', tab_id: 't', agent: 'claude', agent_session: { value: 's' } }], { shell_pid: 1, foreground_process_group_id: 1 }]
+])('a default tab split by a layout or running something is kept (%#)', async (panes, info) => {
+	const f = await fake({ answers: { 'pane.list': { panes }, 'pane.process_info': { process_info: info } } });
+	expect(await herdrFor(f).closeIfBare('t')).toBe(false);
+	expect(f.requests.some(([m]) => m === 'tab.close')).toBe(false);
+});

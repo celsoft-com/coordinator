@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { tokenHash } from '../src/lib/server/bus';
+import { paths } from '../src/lib/server/paths';
+import { LiveRefused, Server, type ServerConfig } from '../src/lib/server/web/server';
+import { build } from '../src/port/port';
+import { devRoot, refusal, tmpPath } from './helpers';
+
+let tmp: string;
+let server: Server;
+
+function config(state: string, more: Partial<ServerConfig> = {}): ServerConfig {
+	return { state, webPort: 0, busPort: 0, track: false, launches: false, page: 'none', ...more };
+}
+
+beforeEach(async () => {
+	tmp = tmpPath();
+	server = new Server(config(join(tmp, 'state')));
+	await server.start();
+});
+
+afterEach(async () => {
+	await server.stop();
+});
+
+async function api(s: Server, path: string, body?: unknown, token?: string): Promise<[number, Record<string, any>]> {
+	const r = await fetch(`http://127.0.0.1:${s.ports[0]}${path}`, {
+		method: body === undefined ? 'GET' : 'POST',
+		headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+		body: body === undefined ? undefined : JSON.stringify(body),
+		signal: AbortSignal.timeout(10_000)
+	});
+	return [r.status, await r.json()];
+}
+
+/** An agent in lane `lane` of acme/api, whose Port calls with token. */
+function agent(s: Server, lane: string, token: string): void {
+	s.system.bus.addSession({ id: `id-${lane}`, repo: 'acme/api', key: lane, token: tokenHash(token), state: 'idle' });
+}
+
+test('the live state is refused without --live', async () => {
+	vi.spyOn(paths, 'liveState').mockReturnValue(join(tmp, 'live'));
+	expect(() => new Server(config(join(tmp, 'live')))).toThrow(LiveRefused);
+	expect(() => new Server(config(join(tmp, 'live')))).toThrow('--live');
+	const e = await refusal(() => new Server(config(join(tmp, 'other'), { live: true })));
+	expect(e).toBeInstanceOf(LiveRefused);
+	expect(e.message).toMatch('only');
+});
+
+test('the bus API needs a known token', async () => {
+	expect((await api(server, '/api/send', { type: 'read', body: {} }))[0]).toBe(401);
+	expect((await api(server, '/api/send', { type: 'status', body: { text: 'x' } }, 'nope'))[0]).toBe(401);
+});
+
+test('send and receive over the API', async () => {
+	agent(server, 'a', 'ta');
+	agent(server, 'b', 'tb');
+	const [code, out] = await api(server, '/api/send', { type: 'message', body: { to: 'acme/api@b', text: 'hi' } }, 'ta');
+	expect(code).toBe(200);
+	expect(out.to).toBe('acme/api@b');
+	const [, got] = await api(server, '/api/send', { type: 'read', body: {} }, 'tb');
+	expect(got.messages[0].from).toBe('acme/api@a');
+	expect(server.system.bus.snapshot().messages[0].delivered).toBeTruthy();
+});
+
+test('a bad body is refused with why', async () => {
+	agent(server, 'a', 'ta');
+	const [code, out] = await api(server, '/api/send', { type: 'message', body: { to: 'a' } }, 'ta');
+	expect(code).toBe(400);
+	expect(out.error).toMatch(/^message: (.*; )?text: /);
+});
+
+test('the Port has one tool and does everything through it', async () => {
+	agent(server, 'a', 'ta');
+	agent(server, 'b', 'tb');
+	await server.system.messaging.send('acme/api@a', 'message', { to: 'acme/api@b', text: 'ping' });
+	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+	const port = build(`http://127.0.0.1:${server.ports[0]}`, 'tb');
+	await port.connect(serverSide);
+	const client = new Client({ name: 'test', version: '1.0.0' });
+	await client.connect(clientSide);
+	try {
+		const tools = (await client.listTools()).tools.map((t) => t.name);
+		const read = await client.callTool({ name: 'send', arguments: { type: 'read', body: {} } });
+		const sent = await client.callTool({ name: 'send', arguments: { type: 'message', body: { to: 'acme/api@a', text: 'pong' } } });
+		const bad = await client.callTool({ name: 'send', arguments: { type: 'start', body: { type: 'nope', key: 'k', task: 'x' } } });
+		const text = (r: typeof read) => (r.content as { text: string }[])[0].text;
+		expect(tools).toEqual(['send']);
+		expect(JSON.parse(text(read)).messages.map((m: any) => [m.from, m.body.text])).toEqual([['acme/api@a', 'ping']]);
+		expect(sent.isError).toBeFalsy();
+		expect(server.system.bus.snapshot().messages.at(-1)!.from).toBe('acme/api@b');
+		expect(bad.isError).toBe(true);
+		expect(text(bad)).toContain('unknown Agent Type');
+	} finally {
+		await client.close();
+		await port.close();
+	}
+});
+
+test("Sean's own commands start an agent in a lane through the server", async () => {
+	server.system.config.change({ development_root: devRoot(tmp) });
+	const [code, out] = await api(server, '/api/sean', { type: 'start', body: { type: 'free', key: 'planning', repo: 'acme/api', task: 'wait' } });
+	expect(code).toBe(200);
+	expect(out.started).toBe('acme/api@planning');
+	expect(server.system.bus.liveAt('acme/api@planning')!.parent).toBe('sean');
+	expect((await api(server, '/api/wire', {}))[0]).toBe(404);
+});
+
+test('a Session with no lane address cannot use the bus', async () => {
+	server.system.bus.addSession({ id: 'mine', token: tokenHash('tm') });
+	const [code, out] = await api(server, '/api/send', { type: 'read', body: {} }, 'tm');
+	expect(code).toBe(403);
+	expect(out.error).toContain('no lane address');
+});
+
+test("refusals and failed requests go to the server's log", async () => {
+	agent(server, 'a', 'ta');
+	await api(server, '/api/send', { type: 'message', body: { to: 'acme/api@nobody', text: 'x' } }, 'ta');
+	const text = readFileSync(join(server.config.state, 'server.log'), 'utf8');
+	expect(text).toContain('WARNING coordinator.http: refused POST /api/send: the bus has no record of the lane acme/api@nobody');
+});
+
+test('each server names its cookie by its port, so pairing one keeps the others', async () => {
+	const servers = [1, 2].map((n) => new Server(config(join(tmp, `state${n}`), { page: 'build' })));
+	for (const s of servers) await s.start();
+	try {
+		const tokens = servers.map((s) => s.auth.redeem(s.auth.newCode()));
+		const both = servers.map((s, i) => `coord_session_${s.ports[1]}=${tokens[i]}`).join('; ');
+		for (const s of servers) {
+			const r = await fetch(`http://127.0.0.1:${s.ports[1]}/state.json`, { headers: { Cookie: both }, signal: AbortSignal.timeout(10_000) });
+			expect(r.status).toBe(200);
+		}
+		const r = await fetch(`http://127.0.0.1:${servers[0].ports[1]}/pair`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ code: servers[0].auth.newCode() }),
+			signal: AbortSignal.timeout(10_000)
+		});
+		expect(r.status).toBe(200);
+		expect(r.headers.get('set-cookie')).toMatch(new RegExp(`^coord_session_${servers[0].ports[1]}=`));
+	} finally {
+		for (const s of servers) await s.stop();
+	}
+});

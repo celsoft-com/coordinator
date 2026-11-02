@@ -19,8 +19,8 @@ export function liveDevelopment(): string {
 export function instructions(web: string, pair: string, webPort: number, busPort: number): string {
 	return (
 		`Give Sean this link every time you mention the Sandbox: ${web} (pairing code ${pair}). It reloads the page and ` +
-		`restarts itself when its code changes; if it exits, run mise run sandbox --web-port ${webPort} --bus-port ${busPort} ` +
-		'and give Sean the link again.'
+		`restarts itself when its code changes. To stop it, send SIGTERM to the process listening on ${webPort}, so it gives up its ` +
+		`tailnet port; if it exits, run mise run sandbox --web-port ${webPort} --bus-port ${busPort} and give Sean the link again.`
 	);
 }
 
