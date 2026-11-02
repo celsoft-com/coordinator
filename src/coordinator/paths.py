@@ -1,4 +1,4 @@
-"""Where things live: this checkout, the main checkout, and the live state folder."""
+"""Where things live for Sean's commands: this checkout, the main checkout, and the live state folder."""
 
 import subprocess
 from datetime import UTC, datetime
@@ -6,8 +6,6 @@ from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "src"
-AGENTS = ROOT / "agents"
 
 
 @cache
@@ -21,17 +19,8 @@ def main_root() -> Path:
         return ROOT
 
 
-def is_main_checkout() -> bool:
-    return ROOT == main_root()
-
-
 def live_state() -> Path:
     return main_root() / "tmp" / "v1"
-
-
-def sandbox_state() -> Path:
-    """This checkout's own Sandbox, so each worktree has one of its own."""
-    return ROOT / "tmp" / "sandbox"
 
 
 def now() -> str:

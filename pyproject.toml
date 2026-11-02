@@ -1,21 +1,16 @@
 [project]
 name = "coordinator"
 version = "0.1.0"
+description = "Sean's commands for the coordinator (pair, revoke, claude, install); the server itself is TypeScript."
 requires-python = ">=3.13"
-dependencies = [
-    "httpx>=0.28.1",
-    "mcp>=2.3.0",
-    "pydantic>=2.14.2",
-]
+dependencies = []
 
 [project.scripts]
 coordinator = "coordinator.cli:main"
 
 [dependency-groups]
 dev = [
-    "playwright>=1.64.1",
     "pytest>=8",
-    "pytest-playwright>=0.10.0",
 ]
 
 [build-system]
@@ -24,5 +19,4 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Playwright drives the Google Chrome already on this Mac, so no browser is downloaded.
-addopts = "--browser-channel chrome"
+python_files = ["test_*.py"]
