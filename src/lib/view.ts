@@ -19,6 +19,9 @@ export interface SessionView {
 	repo: string | null;
 	pane: string | null;
 	state: string;
+	/** Which part of its work the slot is in, from the Stage registry; Herdr's state says whether it is busy now. */
+	stage: string;
+	/** The stage's description, in the agent's words. */
 	status: string | null;
 	status_at: string | null;
 	started: string;

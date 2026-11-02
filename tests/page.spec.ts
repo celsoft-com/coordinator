@@ -295,6 +295,18 @@ test('the status is shown in the main area beside the state chip and never in th
 	await expect(signed.locator('[data-detail] [data-test=status]')).toHaveCount(0);
 });
 
+test("the stage shows beside Herdr's state, never in the sidebar, and a landed slot's link replaces its description", async ({ signed, server }) => {
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('planning');
+	await expect(signed.locator('nav.sd-sidebar [data-test=stage]')).toHaveCount(0);
+	await server.system.messaging.send('acme/api@api/review', 'landed', { link: 'https://github.com/acme/api/pull/9' });
+	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('landed');
+	await expect(signed.locator('[data-detail] [data-test=status]')).toHaveText('Landed: https://github.com/acme/api/pull/9');
+	await signed.locator('[data-trash="r1"]').click();
+	await expect(signed.locator('#cleanup-dialog [data-test=not-landed]')).toHaveCount(0);
+	await expect.poll(() => signed.evaluate(() => document.querySelector<HTMLInputElement>('[data-step=worktree]')?.checked)).toBe(true);
+});
+
 test('an agent stuck before Claude says where to answer', async ({ page, server }) => {
 	server.bus.addSession({ id: 'z9', track: 'stuck', type: 'free', parent: SEAN, repo: 'acme/api', task: 'x', pane: 'w1:p7', started: '2020-01-01T00:00:00+00:00' });
 	await signIn(page, server);
@@ -399,13 +411,14 @@ test('a Session shows the issues its slot holds', async ({ signed }) => {
 	await expect(signed.locator('[data-detail]')).toContainText('acme/api#fix-login');
 });
 
-test('the trash can cleans up a Session with all but the branch ticked, and forgets it', async ({ signed, server }) => {
+test('the trash can cleans up a Session not landed with its worktree and branch unticked, and forgets it', async ({ signed, server }) => {
 	await select(signed, 'r1');
 	await signed.locator('[data-trash="r1"]').click();
 	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', true);
 	await expect(signed.locator('#cleanup-dialog .sd-dialog-title')).toHaveText('Clean up acme/api@api/review');
 	const ticked = await signed.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('[data-step]')].map((c) => [c.dataset.step, c.checked]));
-	expect(ticked).toEqual([['stop', true], ['close', true], ['worktree', true], ['branch', false], ['forget', true]]);
+	expect(ticked).toEqual([['stop', true], ['close', true], ['worktree', false], ['branch', false], ['forget', true]]);
+	await expect(signed.locator('#cleanup-dialog [data-test=not-landed]')).toContainText('its stage is planning');
 	await signed.locator('#cleanup button:not([type])').click();
 	await expect(signed.locator('nav [data-session="r1"]')).toHaveCount(0);
 	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', false);
@@ -589,7 +602,7 @@ test('an agent waiting on Sean shows on the overview and its own view, with its 
 	await select(signed, 'u1');
 	await expect(signed.locator('[data-detail] [data-test=asks]')).toContainText('Waiting on you: Plan to approve.');
 	await expect(signed.locator('[data-detail] [data-test=chip]')).toHaveText('waiting on you');
-	await server.system.messaging.send('acme/web@pages-backups', 'status', { text: 'building' });
+	await server.system.messaging.send('acme/web@pages-backups', 'status', { stage: 'building', text: 'building' });
 	await expect(signed.locator('[data-detail] [data-test=asks]')).toHaveCount(0);
 	await expect(signed.locator('#asks')).toHaveCount(0);
 });

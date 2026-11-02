@@ -20,17 +20,25 @@ async function withAgent(): Promise<{ system: System; herdr: FakeHerdr; tmp: str
 	return { system, herdr, tmp, agent, slot: slotOf(agent)! };
 }
 
-test('an agent can have every step, and all but the branch are ticked', async () => {
+test('an agent whose work has not landed has every step, with its worktree and branch unticked', async () => {
 	const { system, agent } = await withAgent();
 	const p = await system.cleanup.preview(agent.id);
 	expect(p.steps.map((s) => [s.step, s.ticked])).toEqual([
 		['stop', true],
 		['close', true],
-		['worktree', true],
+		['worktree', false],
 		['branch', false],
 		['forget', true]
 	]);
-	expect(p.label).toBe('acme/api@web/login');
+	expect(p).toMatchObject({ label: 'acme/api@web/login', stage: 'planning', landed: false });
+});
+
+test('a landed slot has every step ticked', async () => {
+	const { system, agent } = await withAgent();
+	system.bus.updateSession(agent.id, { stage: 'landed' });
+	const p = await system.cleanup.preview(agent.id);
+	expect(p.steps.every((s) => s.ticked)).toBe(true);
+	expect(p.landed).toBe(true);
 });
 
 test('the preview shows uncommitted changes and commits on no remote', async () => {

@@ -42,7 +42,7 @@
 	let closeText = $state('');
 	let closeNote = $state('');
 
-	let cleanup = $state<{ session: string; label: string; steps: { step: string; label: string; ticked: boolean }[]; changes: string[]; unpushed: string[] } | null>(null);
+	let cleanup = $state<{ session: string; label: string; steps: { step: string; label: string; ticked: boolean }[]; changes: string[]; unpushed: string[]; landed: boolean; stage: string | null } | null>(null);
 	let cleanupNote = $state('');
 
 	let fields = $state<(SettingView & { input: string | boolean })[]>([]);
@@ -417,6 +417,9 @@
 		{/each}
 	</div>
 	<div id="cleanup-warnings" class="body-sm">
+		{#if cleanup && cleanup.stage && !cleanup.landed}
+			<div data-test="not-landed"><b>Its work has not landed</b>: its stage is <span class="mono">{cleanup.stage}</span>, so the worktree and branch are left unticked.</div>
+		{/if}
 		{#if cleanup?.changes.length}
 			<div data-test="changes"><b>Uncommitted changes in its worktree</b>, lost if the worktree is deleted:<pre>{cleanup.changes.join('\n')}</pre></div>
 		{/if}

@@ -4,6 +4,7 @@
 	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from 'lucide-svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
+	import Badge from './Badge.svelte';
 	import Chip from './Chip.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
@@ -33,7 +34,7 @@
 <div class="content-stack" data-detail={s.id}>
 	<div class="page-head">
 		<div class="titles">
-			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} /></div>
+			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} />{#if s.slot}<Badge tone="info" test="stage">{s.stage}</Badge>{/if}</div>
 			<p class="body-sm sub">Agent · {s.type}</p>
 		</div>
 		<div class="actions">
@@ -75,7 +76,7 @@
 		</div>
 		<div class="content-stack">
 			{#if s.status}
-				<Panel title="Status" sub={s.status_at ? `Reported ${when(s.status_at)}` : undefined}>
+				<Panel title="Description" sub={s.status_at ? `Reported ${when(s.status_at)}` : undefined}>
 					<div class="panel-body" data-test="status">{s.status}</div>
 				</Panel>
 			{/if}

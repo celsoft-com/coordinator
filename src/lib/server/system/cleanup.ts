@@ -5,6 +5,7 @@ import type { HerdrService } from '../herdr';
 import { get } from '../log';
 import { BUS, isLive, now, Refused, SEAN, slotOf, type Session } from '../model';
 import { Repos } from '../repos';
+import { LANDED } from '../stages';
 import type { Issues } from './issues';
 import type { Launcher } from './launcher';
 
@@ -17,7 +18,8 @@ export type Step = (typeof STEPS)[number];
 export const LABELS: Record<Step, string> = {
 	stop: 'Stop Claude', close: 'Close its tab', worktree: 'Delete the worktree', branch: 'Delete the branch', forget: 'Forget it'
 };
-const NOT_BY_DEFAULT = new Set<Step>(['branch']);
+/** Unticked until the slot's work has landed: deleting them could lose work. */
+const KEEPS_WORK = new Set<Step>(['worktree', 'branch']);
 
 /** What can be cleaned up for a Session, which steps are ticked to start with, and what deleting would lose. */
 export interface Preview {
@@ -26,6 +28,9 @@ export interface Preview {
 	steps: { step: Step; label: string; ticked: boolean }[];
 	changes: string[];
 	unpushed: string[];
+	/** Its stage, or null for a Session outside a slot, and whether it is landed: only then are the worktree and branch ticked, the branch only with nothing unpushed. */
+	stage: string | null;
+	landed: boolean;
 }
 
 export class Cleanup {
@@ -39,12 +44,17 @@ export class Cleanup {
 	async preview(id: string): Promise<Preview> {
 		const s = this.sessionOf(id);
 		const hasSlot = !!s.repo;
+		const landed = s.stage === LANDED;
+		const unpushed = hasSlot ? await this.launcher.catalogs.repos.unpushed(this.launcher.config.developmentPath(), s.repo!, s.track) : [];
+		const ticked = (step: Step) => (landed ? !(step === 'branch' && unpushed.length) : !KEEPS_WORK.has(step));
 		return {
 			session: s.id,
 			label: slotOf(s) ?? s.track,
-			steps: stepsFor(s).map((step) => ({ step, label: LABELS[step], ticked: !NOT_BY_DEFAULT.has(step) })),
+			steps: stepsFor(s).map((step) => ({ step, label: LABELS[step], ticked: ticked(step) })),
 			changes: hasSlot && s.cwd ? await Repos.changes(s.cwd) : [],
-			unpushed: hasSlot ? await this.launcher.catalogs.repos.unpushed(this.launcher.config.developmentPath(), s.repo!, s.track) : []
+			unpushed,
+			stage: hasSlot ? s.stage : null,
+			landed
 		};
 	}
 
