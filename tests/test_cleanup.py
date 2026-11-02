@@ -91,3 +91,14 @@ def test_forgetting_an_older_session_of_a_lane_removes_only_its_record(system, a
     system.cleanup.run(agent.id, ["forget"], wait=True)
     assert system.bus.find(id=agent.id) is None and system.bus.lane(agent.address).id == "newer"
     assert [m.body["text"] for m in system.bus.snapshot().messages if m.to == agent.address] == ["keep me"]
+
+
+def test_forgetting_one_of_seans_own_sessions_leaves_its_pane_and_the_tracker_never_records_it_again(system, herdr):
+    from coordinator.herdr.pane import Pane
+    pane = Pane(id="w9:p1", workspace="w9", cwd="/x", claude_session="mine")
+    herdr.panes_now = [pane]
+    system.tracker.sync([pane])
+    assert system.bus.find(id="mine")
+    system.cleanup.run("mine", ["forget"], wait=True)
+    system.tracker.sync([pane])
+    assert system.bus.find(id="mine") is None and herdr.ended == [] and herdr.closed == []

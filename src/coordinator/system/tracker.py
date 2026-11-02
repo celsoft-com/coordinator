@@ -14,7 +14,8 @@ class Tracker:
         self.bus, self.herdr = bus, herdr
 
     def sync(self, panes: list[Pane]) -> None:
-        seen = {self._match(p) for p in panes if p.claude_session}
+        ignored = self.bus.ignored()
+        seen = {self._match(p) for p in panes if p.claude_session and p.claude_session not in ignored}
         open_panes = {p.id for p in panes}
         for s in self.bus.sessions():
             if s.id in seen or not s.is_live:

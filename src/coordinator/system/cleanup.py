@@ -119,6 +119,9 @@ class Cleanup:
                 self.bus.record(BUS, lane, "message", {"to": lane, "text": f"Sean cleaned up the lane {address} and removed it: messages to it "
                                                                             "are refused now, and its messages are gone."})
         ids = {x.id for x in self.bus.sessions() if (address and x.address == address)} | {s.id}
+        if s.kind == SessionKind.USER:
+            # One of Sean's own Claudes may still run in Herdr; forgetting it keeps the tracker from recording it again.
+            self.bus.ignore(s.id)
         self.bus.forget(ids, address)
 
     def _session(self, sid: str) -> Session:

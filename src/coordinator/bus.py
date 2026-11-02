@@ -28,6 +28,7 @@ class State(BaseModel):
     issues: dict[str, Issue] = Field(default_factory=dict)
     catalog_fingerprint: str = ""
     settings: dict[str, Any] = Field(default_factory=dict)
+    ignored: list[str] = Field(default_factory=list)
 
 
 class Bus:
@@ -126,6 +127,17 @@ class Bus:
                 if m.id in wanted and m.to == to and not m.delivered:
                     m.delivered = at
             self._changed()
+
+    def ignore(self, session_id: str) -> None:
+        """Never record this Claude Session again, though it keeps running in Herdr."""
+        with self.cond:
+            if session_id not in self.state.ignored:
+                self.state.ignored.append(session_id)
+                self._changed()
+
+    def ignored(self) -> set[str]:
+        with self.cond:
+            return set(self.state.ignored)
 
     def forget(self, session_ids: set[str], address: str | None) -> None:
         """Remove Sessions, and every Message to or from the lane address, from the record."""
