@@ -56,7 +56,8 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 - **Never `mise run serve` here.** `--live` is refused outside the main checkout.
 - **To see a change run, `mise run sandbox`.** It serves this worktree's code on a bus of its own and prints JSON: `web` (open it), `pair` (a one-time code to type on that page), `bus`, `development`, and `start_agent` (the command that starts an agent on it). C-c stops it.
   - **State:** this checkout's `tmp/sandbox` (git-ignored); delete it for a fresh bus.
-  - **Ports:** any free ones, so sandboxes in several worktrees never collide with each other or the live server (8787, 8788).
+  - **Ports:** any free ones, so sandboxes in several worktrees never collide with each other or the live server (8787, 8788); `--web-port` and `--bus-port` keep them across restarts.
+  - **Tailnet:** with Tailscale installed and connected, its page is also served at `https://<this Mac's tailnet name>:<its web port>/` (printed as `web`; `local` is the 127.0.0.1 one), given up when it stops. A port already proxied elsewhere is never taken over.
   - **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused. `--dev DIR` picks another (it must have a `repos` folder), and its settings dialog can change it.
   - **Herdr:** its agents open in Sean's Herdr; `--herdr-socket` sends them to a separate Herdr session instead.
   - **Starting an agent on it:** the page's Start agent, or the printed `start_agent` command (`mise run claude <org/repo> <lane> --bus-port <its bus port>`).

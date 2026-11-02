@@ -10,6 +10,7 @@ from pathlib import Path
 
 from coordinator import install, paths, sandbox
 from coordinator.web.auth import Auth
+from coordinator.web.tailnet import LIVE_HTTPS, Tailnet
 from coordinator.web.server import BUS_PORT, WEB_PORT, LiveRefused, Server, ServerConfig
 
 
@@ -40,7 +41,12 @@ def serve(make, sandboxed: bool = False) -> int:
         return 2
     server.start()
     bus_port, web_port = server.ports
-    out = {"serving": True, "state": str(config.state), "web": f"http://127.0.0.1:{web_port}/", "bus": f"http://127.0.0.1:{bus_port}/"}
+    # The live page keeps its tailnet port across restarts; a Sandbox's is its own web port, given up when it stops.
+    https = LIVE_HTTPS if config.live else web_port if sandboxed else None
+    tailnet = Tailnet()
+    on_tailnet = tailnet.serve(https, web_port) if https else None
+    local = f"http://127.0.0.1:{web_port}/"
+    out = {"serving": True, "state": str(config.state), "web": on_tailnet or local, "local": local, "bus": f"http://127.0.0.1:{bus_port}/"}
     if sandboxed:
         out |= {"development": str(config.development_root), "pair": server.auth.new_code(),
                 "start_agent": f"mise run claude <org/repo> <lane> --bus-port {bus_port}"}
@@ -51,6 +57,8 @@ def serve(make, sandboxed: bool = False) -> int:
         done.wait()
     except KeyboardInterrupt:
         pass
+    if on_tailnet and sandboxed:
+        tailnet.unserve(https, web_port)
     server.stop()
     print(json.dumps({"serving": False}), flush=True)
     return 0

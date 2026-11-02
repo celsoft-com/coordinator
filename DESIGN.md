@@ -17,7 +17,7 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 One process (`python -m coordinator serve`, `mise run serve`) is the whole system:
 
 - **Bus state:** one JSON document of typed records, kept in memory under one lock and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, and the catalog's fingerprint.
-- **Two listeners:** the Web Page on 127.0.0.1:8787 (behind `tailscale serve`, tailnet only, paired cookie and CSRF token on every post) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use.
+- **Two listeners:** the Web Page on 127.0.0.1:8787 (tailnet only, paired cookie and CSRF token on every post; at start the server has `tailscale serve` proxy HTTPS 8443 of this Mac's tailnet name to it, when Tailscale is installed and connected and that port proxies nothing else, and keeps it across restarts, [tailnet.py](src/coordinator/web/tailnet.py)) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use.
 - **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps every pane running Claude on the bus as a Session. A pane the bus did not start is a User Session.
 - **Launcher:** starts agents in Herdr tabs from their Agent Type.
 - **Waker:** types a Wake-Up into idle wired Sessions with unread Messages.
@@ -83,6 +83,7 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 - **State:** the checkout's `tmp/sandbox`, never the live `tmp/v1`. The server refuses the live state folder without `--live`, and `--live` anywhere but the main checkout.
 - **Ports:** any free ones, printed with the page's address and a pairing code.
+- **Tailnet:** like the live page, served by `tailscale serve` when Tailscale is connected, on an HTTPS port the same as its web port, given up when it stops.
 - **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused, so it never takes one over. Another may be named, and its settings can change it.
 - **Herdr:** Sean's own by default; `--herdr-socket` names a separate Herdr session.
 - **Page:** titled "Coordinator sandbox", so its tab is never mistaken for the live one.
