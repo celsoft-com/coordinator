@@ -45,6 +45,10 @@ TypeScript on SvelteKit (Node 22, pnpm), layered by responsibility; each layer u
 - [agents/](agents): Agent Type definitions. [console/](console): the console's plugin, its `bus` skill and a hooks module refusing every tool but the bus and Skill, tested with `claude plugin test console` and checked with `claude plugin validate console`; no other Agent Type loads it. A Claude Mod in a Remote Control session draws nothing in the Claude app (2.1.316), so the console has no UI there. [harness/](harness): Sean's skills (also a plugin, `harness/.claude-plugin`) and Claude config, placed for his own Sessions by the Install Manifest.
 - `tmp/v1/`: live bus state, and `server.log`: every refusal, failed start, and unexpected error, one line each (git-ignored).
 
+## Landing
+
+Work lands by fast-forwarding `main` to the slot's branch and pushing `main`, after Sean approves the push (the git-workflow skill's push from a worktree); no PR.
+
 ## Running
 
 - `mise run serve`: build the page and start the live server (run it in its own Herdr pane). Only from the main checkout; a worktree is refused.

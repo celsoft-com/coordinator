@@ -5,7 +5,7 @@ permission_mode = "dontAsk"
 remote_control = true
 tools = ["Skill"]
 plugins = ["console"]
-messages = ["read", "slots", "issues", "history", "message", "start", "stop", "issue_open", "issue_assign", "issue_comment", "issue_close", "issue_move", "throttle", "start_now"]
+messages = ["read", "slots", "issues", "history", "message", "start", "stop", "issue_open", "issue_assign", "issue_comment", "issue_close", "issue_move", "throttle", "start_now", "leash"]
 
 [settings.permissions]
 allow = ["mcp__bus__send", "Skill"]

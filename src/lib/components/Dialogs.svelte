@@ -110,7 +110,7 @@
 			trackTask =
 				`Work on the issue ${arg}: ${i?.title ?? ''}.` +
 				(i?.description ? `\n\n${i.description}` : '') +
-				`\n\nYou hold this issue. Close it with issue_close, saying what was done, when it is finished.`;
+				`\n\nYou hold this issue. When your work has landed, send landed with its link and about: the issue, which closes it.`;
 			trackNote = '';
 			trackHint = '';
 			starting = false;
