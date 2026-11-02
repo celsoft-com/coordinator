@@ -125,7 +125,8 @@ test("the console's Port speaks as sean, and only within the console's Message T
 	expect(out.messages.map((m: { body: { text: string } }) => m.body.text)).toEqual(['done']);
 	await api(server, '/api/send', { type: 'message', body: { to: 'acme/api@a', text: 'thanks' } }, 'tc');
 	expect(server.system.bus.pending('acme/api@a').map((m) => m.from)).toEqual(['sean']);
-	for (const type of ['status', 'adopt', 'issue_take', 'resume']) {
+	expect((await api(server, '/api/send', { type: 'throttle', body: {} }, 'tc'))[1]).toHaveProperty('level', 'ok');
+	for (const type of ['status', 'adopt', 'issue_take', 'resume', 'paused']) {
 		const [refused, why] = await api(server, '/api/send', { type, body: {} }, 'tc');
 		expect(refused).toBe(400);
 		expect(why.error).toContain('is not yours to send');

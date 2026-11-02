@@ -84,6 +84,8 @@ export const HistoryBody = z.strictObject({
 	limit: z.number().int().min(1).max(HISTORY_LIMIT).default(20).describe('how many, the latest; default 20')
 });
 export const StatusBody = z.strictObject({ text: text('the status') });
+export const ThrottleBody = z.strictObject({});
+export const StartNowBody = z.strictObject({ held: z.number().int().min(1).describe("the held work's id, as throttle lists it") });
 export const PausedBody = z.strictObject({ note: text('where you stopped, if it helps you pick up again').optional() });
 export const ReadBody = z.strictObject({});
 
@@ -123,6 +125,10 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('resume', 'Bring a slot whose agent ended back up, in its own worktree, resuming its conversation where it can.', ResumeBody),
 		t('adopt', "Make a worktree that already exists at its slot's place a slot the bus knows, with no agent running; " +
 			'a message to it later brings it up with a fresh agent there.', AdoptBody),
+		t('throttle', 'See what the throttle sees and is doing: its level, what it says, the agent it asked to pause, and the work ' +
+			'it holds until resources recover, oldest first.', ThrottleBody),
+		t('start_now', "Sean's alone, as his page's Start now: run one piece of work the throttle holds at once, whatever resources say.",
+			StartNowBody),
 		t('paused', 'Tell the bus you stopped at a safe point after the throttle asked you to pause, because resources ran out; ' +
 			'the bus closes you, and brings you back in this conversation once memory recovers.', PausedBody),
 		t('status', "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),

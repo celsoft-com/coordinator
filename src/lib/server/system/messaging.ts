@@ -44,6 +44,8 @@ export class Messaging {
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
 			paused: (s) => this.throttle.pausedBy(s),
+			throttle: () => ({ ...this.throttle.view(), last: this.bus.throttle().last, pausing: this.bus.throttle().pausing }),
+			start_now: (s, b) => this.startHeld(s, b.held),
 			read: (s, _b, allowed) => this.read(s, allowed),
 			slots: (_s, b) => this.slotList(b),
 			history: (_s, b) => this.history(b),
@@ -121,6 +123,16 @@ export class Messaging {
 		} catch (e) {
 			this.bus.record(BUS, item.sender, 'message', { to: item.sender, text: `Your held start of ${what} failed: ${(e as Error).message}` });
 		}
+	}
+
+	/** Sean's Start now: held work run at once, whatever resources say. Only he overrides the throttle. */
+	private async startHeld(sender: string, id: number): Promise<Answer> {
+		if (sender !== SEAN) throw new Refused('only sean starts held work early; the throttle runs it once resources recover');
+		const item = this.throttle.take(id);
+		if (!item) throw new Refused(`nothing held as ${id}`);
+		await this.release(item);
+		this.bus.record(sender, BUS, 'start_now', { held: id });
+		return { released: item.id };
 	}
 
 	private async startNow(sender: string, body: Body): Promise<Answer> {

@@ -294,3 +294,18 @@ test("the console is never closed or paused, at any level, and never counts as a
 	expect(herdr.ended).not.toContain('w:9');
 	expect(system.bus.pending('sean').map((m) => m.body.text).join()).toContain('other apps are using it');
 });
+
+test('throttle shows the level, notices, and held work; start_now runs one at once, for sean alone', async () => {
+	const { system, t } = withAgents([]);
+	await at(t, SOFT, 1_000_000);
+	const held = await system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
+	const seen = await system.messaging.send('acme/api@planning', 'throttle', {});
+	expect(seen).toMatchObject({ level: 'soft', on: true, held: [{ id: held.held, kind: 'start', sender: SEAN }] });
+	expect((seen.notices as { kind: string }[]).map((n) => n.kind)).toContain('soft');
+	const refused = await refusal(() => system.messaging.send('acme/api@planning', 'start_now', { held: held.held }));
+	expect(refused.message).toContain('only sean');
+	expect(await system.messaging.send(SEAN, 'start_now', { held: held.held })).toEqual({ released: held.held });
+	expect(system.bus.liveAt('acme/api@later')).not.toBeNull();
+	expect(system.bus.throttle().held).toEqual([]);
+	expect((await refusal(() => system.messaging.send(SEAN, 'start_now', { held: held.held }))).message).toContain('nothing held as');
+});
