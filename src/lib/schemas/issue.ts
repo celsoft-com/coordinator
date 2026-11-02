@@ -9,13 +9,3 @@ const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export function isSlug(value: string): boolean {
 	return SLUG_PATTERN.test(value) && !value.endsWith('-');
 }
-
-/** The nearest valid slug to any text: lowercase, runs of anything else one dash, at most 40 characters. */
-export function toSlug(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+/, '')
-		.slice(0, 40)
-		.replace(/-+$/, '');
-}

@@ -8,23 +8,41 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { ISSUE_TYPES, isSlug, toSlug, type IssueType } from '../schemas/issue';
+import { ISSUE_TYPES, isSlug, SLUG_RULE, type IssueType } from '../schemas/issue';
 import { get } from './log';
 
 const LOG = get('drafting');
 const TIMEOUT_MS = 60_000;
 const TRIES = 3;
 
-// Plain JSON replies, not --json-schema: the schema's tool call costs a second round trip (about 2.3 s against 1.1 s). A
-// reply is checked here instead, and one that does not parse is asked for again, once.
+// Plain JSON replies, not --json-schema: the schema's tool call costs a second round trip. A reply is checked here
+// against the same rules the prompt states, and one that breaks them is asked for again, once, told what was wrong.
 const ASKS = 2;
+const WORDS = 4;
+const TITLE_MAX = 120;
+
+/** A slug or track: a valid slug, of at least min characters and at most WORDS words. */
+const name = (min: number) =>
+	z
+		.string()
+		.min(min, `at least ${min} characters`)
+		.refine(isSlug, SLUG_RULE)
+		.refine((s) => s.split('-').length <= WORDS, `at most ${WORDS} words`);
+const IssueReply = z.object({
+	title: z.string().trim().min(1).max(TITLE_MAX).regex(/^[^\n]*$/, 'one line'),
+	type: z.enum(ISSUE_TYPES),
+	slug: name(1)
+});
+const TrackReply = z.object({ track: name(3) });
+
 // Slugs and tracks as short as they can be and still say what the work is.
 const SHORT =
-	'descriptive and easy to remember, but leaning short, usually 2 or 3 words: keep the words that tell this work apart, ' +
-	'drop the rest, never abbreviate or go generic (safari-sso-loop, not safari-sso-login-redirect-loop or login-fix)';
+	`descriptive and easy to remember, but leaning short: at most ${WORDS} words, usually 2 or 3; keep the words that tell ` +
+	'this work apart, drop the rest, never abbreviate or go generic (safari-sso-loop, not safari-sso-login-redirect-loop or login-fix)';
 const ISSUE_PROMPT =
-	'Name the issue. Reply with only JSON, no prose: {"title": a short sentence-case title, "type": ' +
-	`${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": ${SHORT}, 1 to 40 lowercase letters, digits, or dashes}.`;
+	`Name the issue. Reply with only JSON, no prose: {"title": a short sentence-case title, one line of at most ${TITLE_MAX} ` +
+	`characters, "type": ${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": ${SHORT}; 1 to 40 lowercase letters, digits, ` +
+	'or dashes}.';
 const TRACK_PROMPT =
 	`Name a git branch for this work: ${SHORT}; 3 to 40 lowercase letters, digits, or dashes, specific to this work so it is ` +
 	'not confused with existing branches. Reply with only JSON, no prose: {"track": the name}.';
@@ -125,17 +143,36 @@ function emptyFolder(): string {
 	return (empty ??= mkdtempSync(join(tmpdir(), 'coordinator-draft-')));
 }
 
-/** Haiku's JSON reply to a bare call, checked against its shape: asked again once when it does not parse or fit, and null
- * when it never does, logged. */
+/** What was wrong with a reply, to tell Haiku when asking again. */
+function wrongWith(reply: string, shape: z.ZodType): string {
+	let found: unknown;
+	try {
+		found = objectIn(reply);
+	} catch {
+		return 'it was not one JSON object';
+	}
+	const checked = shape.safeParse(found);
+	return checked.success ? '' : checked.error.issues.map((i) => `${i.path.join('.') || 'reply'}: ${i.message}`).join('; ');
+}
+
+/** Haiku's JSON reply to a bare call, checked against its shape: asked again once when it does not fit, told what was
+ * wrong, and null when it never fits, logged. */
 async function ask<T>(runner: Runner, argv: string[], text: string, shape: z.ZodType<T>, what: string): Promise<T | null> {
 	if (!text.trim()) return null;
+	let wrong = '';
 	for (let n = 1; n <= ASKS; n++) {
+		const asked = wrong ? [...argv, '--append-system-prompt', `Your last reply was wrong (${wrong}). Keep to every rule.`] : argv;
+		let reply: string;
 		try {
-			const { result } = z.object({ result: z.string() }).parse(JSON.parse(await runner(argv, text, emptyFolder())));
-			return shape.parse(objectIn(result));
+			reply = z.object({ result: z.string() }).parse(JSON.parse(await runner(asked, text, emptyFolder()))).result;
 		} catch (e) {
+			wrong = '';
 			LOG.warning('%s, try %s of %s, failed: %s', what, n, ASKS, (e as Error).message);
+			continue;
 		}
+		wrong = wrongWith(reply, shape);
+		if (!wrong) return shape.parse(objectIn(reply));
+		LOG.warning('%s, try %s of %s, was wrong: %s', what, n, ASKS, wrong);
 	}
 	return null;
 }
@@ -143,20 +180,11 @@ async function ask<T>(runner: Runner, argv: string[], text: string, shape: z.Zod
 /** An issue drafter on the real claude, or on a runner a test stands in for it. Any failure is null: the page then asks for
  * every field itself. */
 export function claudeDrafter(runner: Runner = run): Drafter {
-	const shape = z.object({ title: z.string(), type: z.enum(ISSUE_TYPES), slug: z.string() });
-	return async (text, avoid = []) => {
-		const reply = await ask(runner, argv(avoid), text, shape, 'drafting an issue');
-		if (!reply) return null;
-		const title = reply.title.trim().slice(0, 120);
-		return { title, type: reply.type, slug: isSlug(reply.slug) ? reply.slug : toSlug(reply.slug) || toSlug(title) };
-	};
+	return (text, avoid = []) => ask(runner, argv(avoid), text, IssueReply, 'drafting an issue');
 }
 
 /** A track namer on the real claude, or on a runner a test stands in for it; its name is always a valid slug, so a valid
  * branch. */
 export function claudeTrackNamer(runner: Runner = run): TrackNamer {
-	return async (text, avoid = []) => {
-		const reply = await ask(runner, trackArgv(avoid), text, z.object({ track: z.string() }), 'naming a track');
-		return reply ? toSlug(reply.track) || null : null;
-	};
+	return async (text, avoid = []) => (await ask(runner, trackArgv(avoid), text, TrackReply, 'naming a track'))?.track ?? null;
 }

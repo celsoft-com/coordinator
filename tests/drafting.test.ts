@@ -27,9 +27,30 @@ test('the call is bare: Haiku, low effort, no tools, MCP servers, settings, skil
 	expect(existsSync(join(call.cwd, 'CLAUDE.md'))).toBe(false);
 });
 
-test("a slug Haiku gets wrong is made valid, and a title is kept to a line", async () => {
-	const draft = await claudeDrafter(async () => reply({ title: `  ${'x'.repeat(200)}  `, slug: 'Fix The Login!' }))('text');
-	expect(draft).toEqual({ title: 'x'.repeat(120), type: 'bug', slug: 'fix-the-login' });
+test('a reply that breaks a rule the prompt states is asked for again, told what was wrong', async () => {
+	const calls: string[][] = [];
+	const answers = [reply({ title: 'x'.repeat(121), slug: 'Fix The Login!' }), reply({ title: '  Login loops  ', slug: 'login-loops' })];
+	const draft = await claudeDrafter(async (argv) => (calls.push(argv), answers.shift()!))('text');
+	expect(draft).toEqual({ title: 'Login loops', type: 'bug', slug: 'login-loops' });
+	expect(calls[0]).not.toContain('--append-system-prompt');
+	const told = calls[1][calls[1].indexOf('--append-system-prompt') + 1];
+	expect(told).toContain('title: Too big');
+	expect(told).toContain('slug: A slug is 1 to 40 lowercase letters, digits, or dashes');
+});
+
+test('the rules: a slug of at most four words, a title of one line and 120 characters, a track of at least 3 characters', async () => {
+	const drafts = async (draft: Partial<Draft>) => (await claudeDrafter(async () => reply(draft))('text')) !== null;
+	expect(await drafts({ slug: 'one-two-three-four' })).toBe(true);
+	expect(await drafts({ slug: 'one-two-three-four-five' })).toBe(false);
+	expect(await drafts({ slug: 'login-' })).toBe(false);
+	expect(await drafts({ title: 'x'.repeat(120) })).toBe(true);
+	expect(await drafts({ title: 'Login\nloops' })).toBe(false);
+	expect(await drafts({ title: '   ' })).toBe(false);
+	const names = async (track: string) => claudeTrackNamer(async () => envelope(JSON.stringify({ track })))('text');
+	expect(await names('sso')).toBe('sso');
+	expect(await names('ab')).toBeNull();
+	expect(await names('Safari SSO/Login Loop!')).toBeNull();
+	expect(await names('safari-sso-login-redirect-loop')).toBeNull();
 });
 
 test('any failure, asked twice, is no draft: claude refusing, bad JSON, no object, a wrong shape, or empty text', async () => {
@@ -91,11 +112,11 @@ test('a slug already a track gets a distinctive name from Haiku, told what is ta
 	expect(await trackFor(async () => null, 'fix-login', 'Login loops', (t) => tracks.has(t))).toBeNull();
 });
 
-test('the track call names what is taken, and its answer is always a valid branch', async () => {
+test('the track call names what is taken, and its answer is a valid branch or none', async () => {
 	const prompt = trackArgv(['fix-login'])[trackArgv(['fix-login']).indexOf('--system-prompt') + 1];
 	expect(prompt).toContain('These are taken: fix-login.');
 	expect(trackArgv()).toContain('haiku');
-	const namer = claudeTrackNamer(async () => envelope('{"track": "Safari SSO/Login Loop!"}'));
-	expect(await namer('Login loops', ['fix-login'])).toBe('safari-sso-login-loop');
+	const namer = claudeTrackNamer(async () => envelope('{"track": "safari-sso-loop"}'));
+	expect(await namer('Login loops', ['fix-login'])).toBe('safari-sso-loop');
 	expect(await claudeTrackNamer(async () => 'nope')('Login loops')).toBeNull();
 });
