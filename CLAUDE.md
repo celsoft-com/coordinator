@@ -11,43 +11,45 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
 - **The web server is the system.** One process holds the bus, serves the Web Page, talks to Herdr, and runs every background loop. With it down, nothing in the system runs.
 - **Agents are fully defined.** Each agent type is one file stating its model, permissions, settings, skills, MCP servers, and files it loads, so an agent runs in exactly that configuration.
 - **Agents see only their server's pieces.** A Session the bus starts loads no user-level settings, skills, or plugins (`--setting-sources project,local`): its MCP servers are the Port plus what its Agent Type names, and its skills are the server checkout's `harness/` as a plugin plus the repo's own. Herdr's own Claude hooks are copied into its settings, so Herdr still sees it.
-- **Herdr through its API only.** Every Herdr action and event goes through its socket API ([herdr/](src/coordinator/herdr)), never the `herdr` command.
+- **Herdr through its API only.** Every Herdr action and event goes through its socket API ([herdr/](src/lib/server/herdr)), never the `herdr` command.
 - **No hooks.** This repo has no Claude Code hooks. Agents are seen through Herdr.
 - **Only what it started.** The bus records only Sessions the server started, found in Herdr by their Claude session id; a Claude it did not start is never recorded, even in a worktree, so two servers sharing one Herdr never show each other's agents.
 
 ## Terms
 
-- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout ([repos.py](src/coordinator/repos.py)). Every agent works in its own worktree of one, `<development folder>/worktrees/<key>/<org>/<repo>` on branch `<key>`, made by Herdr from a workspace open on the repo's default branch (no Claude runs there), and runs in a tab of its own in the worktree's workspace.
+- **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout ([repos.ts](src/lib/server/repos.ts)). Every agent works in its own worktree of one, `<development folder>/worktrees/<key>/<org>/<repo>` on branch `<key>`, made by Herdr from a workspace open on the repo's default branch (no Claude runs there), and runs in a tab of its own in the worktree's workspace.
 - **Parity:** every worktree under `<development folder>/worktrees` is a lane the bus knows with a Herdr space, and every Herdr space on a worktree is one; anything else is adopted (`adopt`) or removed. Claude Code's own worktrees (`<repo>/.claude/worktrees/`, made by subagents and `--worktree`) are outside it and ignored.
 - **Lane:** a key, a git branch name such as `web/login`, unique only together with its repo. A **Lane address**, `org/repo@lane`, names one line of work in one repo: its branch, its worktree, and whichever agent is working there now. Messages, issues, and parents name lanes, never Session ids.
 - **Session:** one Claude conversation in a Herdr pane, with a unique id (its Claude session UUID). Every Session is an **Agent**: one the server started, always in a lane. A lane has at most one live agent, and agents come and go in it.
-- **Issue:** a piece of work in one repo, `org/repo#slug`, its slug unique in that repo. Anyone opens one in any repo; only a lane of its own repo holds it; a live holder hands it over only when asked and willing; only an explicit close ends it ([issues.py](src/coordinator/system/issues.py)).
+- **Issue:** a piece of work in one repo, `org/repo#slug`, its slug unique in that repo. Anyone opens one in any repo; only a lane of its own repo holds it; a live holder hands it over only when asked and willing; only an explicit close ends it ([issues.ts](src/lib/server/system/issues.ts)).
 - **Agent Type:** a definition in `agents/<name>.md`: TOML front matter between `+++` lines (description, model, permission mode, skills, MCP servers, settings, files) and the text the agent is given at start.
 - **Message:** a typed record on the bus, from a lane address (or sean) to a lane address, sean, or the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.
-- **Port:** the stdio MCP server each wired Session runs (`python -m coordinator.port`), with one tool, `send`, through which it does everything on the bus.
+- **Port:** the stdio MCP server each wired Session runs ([src/port/](src/port), run by the server's Node with tsx), with one tool, `send`, through which it does everything on the bus.
 - **Wake-Up:** the short `BUS:` line the server types into an idle agent whose lane has unread Messages, through Herdr's `agent.prompt`, which refuses while a Dialog is open; the Session then reads them with `send` type `read`.
 - **Sandbox:** a separate bus (own state folder, port, and Herdr session) for work on the bus itself, so tests never touch the live one.
 
 ## Layout
 
-Layered by responsibility; each layer uses only the ones below it, and every record is a typed model.
+TypeScript on SvelteKit (Node 22, pnpm), layered by responsibility; each layer uses only the ones below it, and every record is a zod schema.
 
-- [herdr/](src/coordinator/herdr): the only code that knows Herdr. `transport.py` (its socket), `api.py` (one typed method per call, typed `Event`s and `Subscription`s), `types.py` (Herdr's own enums), `pane.py`, `service.py` (what the system asks of Herdr: panes, launch, wake, end, watch), `integration.py` (the hooks Herdr installed for Claude).
-- [model.py](src/coordinator/model.py) (`Session`, `Message`), [bus.py](src/coordinator/bus.py) (the typed store), [messages.py](src/coordinator/messages.py) (Message Types, each body a pydantic model that is also its schema), [settings.py](src/coordinator/settings.py), [agent_types.py](src/coordinator/agent_types.py), [launch.py](src/coordinator/launch.py) (an agent's files and claude command), [repos.py](src/coordinator/repos.py).
-- [system/](src/coordinator/system): the services, one responsibility each: `config`, `catalog`, `launcher`, `lanes` (bringing a known lane back up), `issues`, `messaging` (one handler per Message Type), `waker`, `tracker`; `System` wires them together.
-- [web/](src/coordinator/web): `server.py` (the process and its loops), `handlers.py` (the bus API and the Web Page), `view.py`, `page.py`, `auth.py`.
-- [port.py](src/coordinator/port.py): the per-Session MCP server, on the `mcp` SDK.
-- [agents/](agents): Agent Type definitions. [harness/](harness): Sean's skills (also a plugin, `harness/.claude-plugin`) and Claude config, placed for his own Sessions by the Install Manifest ([install.py](src/coordinator/install.py), [install.toml](install.toml)).
+- [src/lib/server/herdr/](src/lib/server/herdr): the only code that knows Herdr. `transport.ts` (its socket), `api.ts` (one typed method per call, typed events and `Subscription`s), `types.ts` (Herdr's own names), `pane.ts`, `service.ts` (what the system asks of Herdr: panes, launch, wake, end, watch), `integration.ts` (the hooks Herdr installed for Claude).
+- [src/lib/server/](src/lib/server): `model.ts` (Session, Message, Issue), `bus.ts` (the typed store, `tmp/v1/bus.json`), `messages.ts` (Message Types, each body a zod schema that is also its catalog schema), `settings.ts`, `agentTypes.ts`, `launch.ts` (an agent's files and claude command), `repos.ts`, `tailnet.ts`, `sandbox.ts`, `paths.ts`, `log.ts`.
+- [src/lib/server/system/](src/lib/server/system): the services, one responsibility each: `config`, `catalog`, `launcher`, `lanes` (bringing a known lane back up), `issues`, `messaging` (one handler per Message Type), `waker`, `tracker`, `cleanup`; `System` wires them together.
+- [src/lib/server/web/](src/lib/server/web): `server.ts` (the process's listeners: the bus API and the page, built or Vite dev), `auth.ts` (pairing, shared with Python's `pair`), `view.ts` (what the page shows), `registry.ts` (how routes find their server), `answer.ts`.
+- [src/routes/](src/routes) and [src/hooks.server.ts](src/hooks.server.ts): the page's endpoints and its pairing and CSRF checks; [src/lib/components/](src/lib/components) and [src/lib/page.svelte.ts](src/lib/page.svelte.ts): the Svelte page. SvelteKit 3: configured in `vite.config.ts`, and `#lib/...` (with the file's extension) replaces `$lib`.
+- [src/server/main.ts](src/server/main.ts): the process (`serve` and `sandbox`). [src/port/](src/port): the per-Session MCP server, on the MCP TypeScript SDK.
+- [src/coordinator/](src/coordinator): the Python that stays, Sean's commands `pair`, `revoke`, `claude`, and `install` ([install.py](src/coordinator/install.py), [install.toml](install.toml)).
+- [agents/](agents): Agent Type definitions. [harness/](harness): Sean's skills (also a plugin, `harness/.claude-plugin`) and Claude config, placed for his own Sessions by the Install Manifest.
 - `tmp/v1/`: live bus state, and `server.log`: every refusal, failed start, and unexpected error, one line each (git-ignored).
 
 ## Running
 
-- `mise run serve`: start the live server (run it in its own Herdr pane). Only from the main checkout; a worktree is refused.
+- `mise run serve`: build the page and start the live server (run it in its own Herdr pane). Only from the main checkout; a worktree is refused.
 - `mise run sandbox`: run this checkout's server on a Sandbox, safe in any worktree beside the live one (see Working in a worktree).
 - `mise run claude <org/repo> <lane>`: have the server start an agent for Sean in a lane, as the Web Page's Start agent does.
 - `mise run pair`: a one-time code for pairing Sean's phone with the Web Page.
 - `mise run install`: apply the Install Manifest.
-- `mise run test`: the tests.
+- `mise run test`: every test: Vitest (`tests/*.test.ts`), Playwright in Chrome (`tests/page.spec.ts`), and pytest for the Python commands. While working, run only yours: `pnpm exec vitest run tests/<file>.test.ts` or `pnpm exec playwright test` (after `pnpm exec vite build`).
 
 mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool.
 
@@ -55,9 +57,9 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 
 - **The live server is not this code.** It runs from the main checkout (`repos/seanodell/coordinator`) on the live bus, its state that checkout's `tmp/v1`. A change made in a worktree reaches it only once it is on `main` and the server restarts; an agent's skills are the server checkout's `harness/` too.
 - **Never `mise run serve` here.** `--live` is refused outside the main checkout.
-- **To see a change run, `mise run sandbox`.** It serves this worktree's code on a bus of its own and prints JSON: `web` (open it), `pair` (a one-time code to type on that page), `bus`, `development`, and `start_agent` (the command that starts an agent on it). C-c stops it.
+- **To see a change run, `mise run sandbox`.** It serves this worktree's code on a bus of its own in dev mode and prints JSON: `web` (open it), `pair` (a one-time code to type on that page), `bus`, `development`, `start_agent` (the command that starts an agent on it), and `instructions` for the agent running it. A change to a Svelte file hot-reloads the open page; a change to the server's code restarts it on the same ports (`tsx watch`). C-c, or SIGTERM to the process on its web port, stops it.
   - **State:** this checkout's `tmp/sandbox` (git-ignored); delete it for a fresh bus.
-  - **Ports:** any free ones, so sandboxes in several worktrees never collide with each other or the live server (8787, 8788); `--web-port` and `--bus-port` keep them across restarts.
+  - **Ports:** free ones, chosen once when the task starts, so sandboxes in several worktrees never collide with each other or the live server (8787, 8788); `--web-port` and `--bus-port` name them.
   - **Tailnet:** with Tailscale installed and connected, its page is also served at `https://<this Mac's tailnet name>:<its web port>/` (printed as `web`; `local` is the 127.0.0.1 one), given up when it stops. A port already proxied elsewhere is never taken over.
   - **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused. `--dev DIR` picks another (it must have a `repos` folder), and its settings dialog can change it.
   - **Herdr:** its agents open in Sean's Herdr; `--herdr-socket` sends them to a separate Herdr session instead.
@@ -65,13 +67,13 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 
 ## Code conventions
 
-- **Python:** well-known libraries are welcome (pydantic, the `mcp` SDK, `httpx`); pytest and Playwright for tests.
+- **TypeScript:** strict; well-known libraries are welcome (zod, the MCP SDK, smol-toml); Vitest and Playwright for tests. Server code imports with relative paths and no extension, since Node runs it through tsx as well as Vite. **Python** remains only for Sean's commands, with pytest.
 - **Strong types and SOLID:** every record is a typed model and every name an enum; each module has one responsibility; no logic is written twice.
 - **Use libraries:** never hand-code what a standard library does better.
 - **Design:** follow the `codebase-design` skill: deep modules, small interfaces.
 - **Tests as you go:** write a test with each change, and while working run only the tests you just wrote.
-- **Tests:** every Web Page behavior is tested in real Google Chrome through Playwright ([tests/test_page.py](tests/test_page.py)) against a real server loaded with realistic bus state, not only by string checks on rendered HTML.
-- **Isolation:** tests and sandboxes never touch `tmp/bus/`; the server refuses the live state folder unless started with `--live`.
+- **Tests:** every Web Page behavior is tested in real Google Chrome through Playwright ([tests/page.spec.ts](tests/page.spec.ts)) against a real server loaded with realistic bus state, not only by string checks on rendered HTML.
+- **Isolation:** tests and sandboxes never touch the live `tmp/v1/`; the server refuses the live state folder unless started with `--live`.
 - **Commits:** commit each finished change as you go, without asking.
 - **Tools:** pin tool versions in `mise.toml`; write automation as mise file tasks under `mise-tasks/`. Never run `mise exec`.
 - **No auto memory:** lessons go in this file, DESIGN.md, or a skill.

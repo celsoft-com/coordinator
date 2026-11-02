@@ -14,10 +14,10 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 
 ## The server
 
-One process (`python -m coordinator serve`, `mise run serve`) is the whole system:
+One Node process (`src/server/main.ts serve`, run by `mise run serve`, TypeScript on SvelteKit) is the whole system; Sean's commands `pair`, `revoke`, `claude`, and `install` stay Python, sharing its pairing files and its bus API:
 
-- **Bus state:** one JSON document of typed records, kept in memory under one lock and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, and the catalog's fingerprint.
-- **Two listeners:** the Web Page on 127.0.0.1:8787 (tailnet only, paired cookie and CSRF token on every post; at start the server has `tailscale serve` proxy HTTPS 8443 of this Mac's tailnet name to it, when Tailscale is installed and connected and that port proxies nothing else, and keeps it across restarts, [tailnet.py](src/coordinator/web/tailnet.py)) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use.
+- **Bus state:** one JSON document of typed records, kept in memory on Node's one thread and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, and the catalog's fingerprint.
+- **Two listeners:** the Web Page on 127.0.0.1:8787 (tailnet only, paired cookie and CSRF token on every post; at start the server has `tailscale serve` proxy HTTPS 8443 of this Mac's tailnet name to it, when Tailscale is installed and connected and that port proxies nothing else, and keeps it across restarts, [tailnet.ts](src/lib/server/tailnet.ts)) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use. The page is SvelteKit's: its built handler, or Vite's dev server in a Sandbox; its routes find their server through a header the server sets on each request, since several servers can share one process in tests.
 - **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps each Session the server started in step with its pane, found by its Claude session id. A Claude the server did not start is never recorded.
 - **Launcher:** starts agents in Herdr tabs from their Agent Type.
 - **Waker:** types a Wake-Up into idle wired Sessions with unread Messages.
@@ -50,7 +50,7 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 ## Messages, the Port, and Wake-Ups
 
-- **The Port** is a stdio MCP server per wired Session, with one tool, `send(type, body)`. Everything a Session does on the bus is a typed Message through it.
+- **The Port** is a stdio MCP server per wired Session ([src/port/](src/port), on the MCP TypeScript SDK, run by the server's Node with tsx as its loader), with one tool, `send(type, body)`. Everything a Session does on the bus is a typed Message through it.
 - **Wake-Ups, not channels.** Sean's choice on 2026-11-01: no Claude Code channels, ever. When a wired Session has unread Messages and Herdr shows it idle or done, the server types one line, `BUS: N new from <senders>. Read them with the bus send tool, type read.`, through Herdr's `agent.prompt`, which refuses while the agent is blocked on a Dialog. It tries again after a minute while they stay unread. The Session reads them with `read`, which marks them delivered. Agents also read between steps of long work.
 - **The catalog:** the list of Agent Types and Message Types, each with its description and body, the running lanes, and the repos. A new agent gets it in its start prompt. At start the server fingerprints the Agent and Message Types; when that changed, every running lane gets a `catalog` Message from the bus, and the `read` that delivers it returns the new catalog.
 - **Addressing:** a Message goes to a lane address or sean, and may name the issue it is `about`. The sender is the lane address of the Port's token, never a field.
@@ -79,10 +79,11 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 ## Sandbox
 
-`mise run sandbox` (`python -m coordinator sandbox`, [sandbox.py](src/coordinator/sandbox.py)) runs the checkout's own code on a separate bus, safe from any worktree beside the live one:
+`mise run sandbox` (`src/server/main.ts sandbox`, [sandbox.ts](src/lib/server/sandbox.ts)) runs the checkout's own code on a separate bus, safe from any worktree beside the live one:
 
 - **State:** the checkout's `tmp/sandbox`, never the live `tmp/v1`. The server refuses the live state folder without `--live`, and `--live` anywhere but the main checkout.
-- **Ports:** any free ones, printed with the page's address and a pairing code.
+- **Ports:** free ones, chosen once when the task starts, printed with the page's address, a pairing code, and instructions for the agent running it.
+- **Dev mode:** the page is Vite's dev server, so a Svelte change hot-reloads the open page; the process runs under `tsx watch`, so a change to the server's code restarts it, cleanly, on the same ports.
 - **Tailnet:** like the live page, served by `tailscale serve` when Tailscale is connected, on an HTTPS port the same as its web port, given up when it stops.
 - **Development folder:** the live bus's on first start, so its agents work in the real repos; a worktree with a Claude Session already in it is never reused, so it never takes one over. Another may be named, and its settings can change it.
 - **Herdr:** Sean's own by default; `--herdr-socket` names a separate Herdr session.
@@ -90,8 +91,9 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 ## Testing
 
-- Unit tests for state, Message validation, Agent Types, Wake-Ups, and the Port's protocol.
-- The Web Page is tested in real Chrome against a real server loaded with realistic state: every view, every action, and every fact on the page compared with the bus.
+- Vitest for state, Message validation, Agent Types, every service, the Herdr layer against a fake Herdr on a real socket, the bus API, and the Port's protocol.
+- Playwright: the Web Page is tested in real Chrome against a real server on the built page, loaded with realistic state: every view, every action, and every fact on the page compared with the bus.
+- pytest for Sean's Python commands, and both sides of the pairing files they share with the server.
 
 ## Open items
 
@@ -103,4 +105,4 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 - **Herdr spaces:** Herdr refuses to close a repo's space while worktree spaces are grouped under it; a repo space reopened as a plain space carries no repo record, so its worktree spaces no longer nest under it.
 - **deny-secret-reads hook:** refuses some harmless commands as credential reads (a Python heredoc that built JSON); run such scripts from a file.
 - **Test servers:** `mise run sandbox` works in the real repos and opens its agents in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused).
-- **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree; macOS cuts a line typed into a starting shell at 1024 bytes, so a launch types a short line running `launch.sh`; Claude's app titles a Remote Control session by `--name`, so both are the lane address; forgetting an older Session of a lane must touch only its record.
+- **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree; macOS cuts a line typed into a starting shell at 1024 bytes, so a launch types a short line running `launch.sh`; Claude's app titles a Remote Control session by `--name`, so both are the lane address; forgetting an older Session of a lane must touch only its record; SvelteKit 3 has no `svelte.config.js` (its config is the `sveltekit()` plugin's in `vite.config.ts`) and uses `#lib` subpath imports, not `$lib`; its form-post origin check has no wildcard, so pairing posts JSON; Vite's dev server refuses unknown hosts unless `allowedHosts` says otherwise; a `$effect` that calls a function reading polled state re-runs on every poll, so act in `untrack`; a button whose form posts from script must wait for hydration.
