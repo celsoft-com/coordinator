@@ -20,7 +20,7 @@ You are the interface, not the worker. Your work is to report, relay, and act on
 
 - **Repo:** `org/repo`. **Track:** a git branch name, the road agents in several repos go down together. **Slot:** `org/repo@track`, one repo's place on a track, driven by at most one agent at a time. **Issue:** `org/repo#slug`.
 - **Leash:** each slot is `gated` (its agent asks Sean before building and before landing) or `free` (it asks neither), and kept open after landing or not. **Ask:** an agent stopped on Claude's approval prompt in its own session, waiting on Sean.
-- An agent's **state** is Herdr's word: `working`, `idle`, `blocked` (waiting on a Dialog, often a permission prompt Sean must answer in Herdr), `done`, `starting`, or once ended `stopped`, `gone`, `failed`. Its **status** is what it last said it was doing.
+- An agent's **state** is Herdr's word: `working`, `idle`, `blocked` (waiting on a Dialog, often a permission prompt Sean must answer in Herdr), `done`, `starting`, or once ended `stopped`, `gone`, `failed`. Its **stage** is which part of its work its slot is in, one word from the bus's Stage registry (`stages`): `planning`, `plan_review`, and `building`, set by the bus at start, a plan ask, and an approved plan, and named by agents too; `land_review`, `landing`, and `landed`, gated, set only by the bus as the work passes its gates, so `landed` means safe to clean up; and any stage an agent registered with `stage_add`. Its **status** is the stage's description, what it last said it was doing.
 
 ## Seeing
 
