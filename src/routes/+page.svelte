@@ -5,6 +5,7 @@
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
 	import IssuesView from '#lib/components/IssuesView.svelte';
 	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
+	import ThrottleBanner from '#lib/components/ThrottleBanner.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { issueHash } from '#lib/view.ts';
@@ -56,7 +57,7 @@
 			</div>
 		</div>
 		<div class="sd-side-foot">
-			{#if st?.resources}<ResourceMeters r={st.resources} />{/if}
+			{#if st?.resources}<ResourceMeters r={st.resources} throttle={st.throttle} />{/if}
 			<button class="sd-nav-item" id="open-settings" aria-label="Settings" title="Settings" onclick={() => page.open('settings')}><Settings {...icon} />Settings</button>
 		</div>
 	</nav>
@@ -80,6 +81,7 @@
 				<button class="sd-btn sd-btn-primary" id="open-start" onclick={() => page.open('start')}><Bot {...icon} />Start agent</button>
 			</div>
 		</header>
+		{#if st}<ThrottleBanner notices={st.throttle.notices} />{/if}
 		<div id="note" role="status">{page.note}</div>
 		<div id="view" class="content">
 			{#if st}

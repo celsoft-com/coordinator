@@ -61,15 +61,17 @@ export class Launcher {
 		});
 	}
 
-	async stop(slot: string): Promise<void> {
+	/** End the slot's agent: stopped, or paused when the throttle ends it to bring it back later. Done waits for it to end. */
+	async stop(slot: string, state: Ended = 'stopped', done = false): Promise<void> {
 		const target = this.bus.liveAt(slot);
 		if (!target) throw new Refused(`no agent is running at ${slot}`);
 		const pane = this.launches ? await this.herdr.running(target.id) : null;
 		if (!pane) {
-			this.bus.updateSession(target.id, { ended: now(), state: 'stopped' });
+			this.bus.updateSession(target.id, { ended: now(), state });
 			return;
 		}
-		void this.end(target.id, pane.id);
+		const ending = this.end(target.id, pane.id, state);
+		if (done) await ending;
 	}
 
 	// What starting and bringing a slot back up share
@@ -126,15 +128,17 @@ export class Launcher {
 		if (clash) throw new Refused(`${slot} already has an agent running (Session ${clash.id}); choose another track`);
 	}
 
-	private async end(id: string, pane: string): Promise<void> {
+	private async end(id: string, pane: string, state: Ended): Promise<void> {
 		try {
 			await this.herdr.end(pane);
 		} catch (e) {
 			if (!(e instanceof HerdrError)) LOG.exception(e, 'stopping %s', id);
 		}
-		this.bus.updateSession(id, { ended: now(), state: 'stopped' });
+		this.bus.updateSession(id, { ended: now(), state });
 	}
 }
+
+type Ended = 'stopped' | 'paused';
 
 function checkedTrack(track: string): string {
 	try {

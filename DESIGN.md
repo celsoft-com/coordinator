@@ -17,11 +17,12 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 
 One Node process (`src/server/main.ts serve`, run by `mise run serve`, TypeScript on SvelteKit) is the whole system; Sean's commands `pair`, `revoke`, `claude`, and `install` stay Python, sharing its pairing files and its bus API:
 
-- **Bus state:** one JSON document of typed records, kept in memory on Node's one thread and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, and the catalog's fingerprint.
+- **Bus state:** one JSON document of typed records, kept in memory on Node's one thread and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, the catalog's fingerprint, and the throttle's state.
 - **Two listeners:** the Web Page on 127.0.0.1:8787 (tailnet only, paired cookie and CSRF token on every post; at start the server has `tailscale serve` proxy HTTPS 8443 of this Mac's tailnet name to it, when Tailscale is installed and connected and that port proxies nothing else, and keeps it across restarts, [tailnet.ts](src/lib/server/tailnet.ts)) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use. The page is SvelteKit's: its built handler, or Vite's dev server in a Sandbox; its routes find their server through a header the server sets on each request, since several servers can share one process in tests. It follows the Service Dark design system: the app shell (a sidebar of tracks and their slots with this Mac's resources at its foot, a top bar with breadcrumbs and page actions, a 1080px content column), panels, property lists, badges, tabs, and dialogs, dark first and light when the system prefers it; pairing is the system's auth card with a code input, one box per character.
 - **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps each Session the server started in step with its pane, found by its Claude session id. A Claude the server did not start is never recorded.
 - **Launcher:** starts agents in Herdr tabs from their Agent Type.
 - **Waker:** types a Wake-Up into idle wired Sessions with unread Messages.
+- **Resources and the throttle:** a job samples memory, swap, disk, and load every 5 seconds for the sidebar, and the throttle acts on each sample (see The throttle).
 - **Herdr through its API only:** every action and event uses Herdr's socket API, never the `herdr` command.
 
 ## Sessions
@@ -32,6 +33,20 @@ One Node process (`src/server/main.ts serve`, run by `mise run serve`, TypeScrip
 - **Slots outlive agents:** the bus's Sessions are its record of every slot. A message to a slot the bus knows but no agent is running in is held, and the bus brings the slot back up, taking the first step that works: reconnect to its Claude if Herdr shows it still running; resume its conversation (`claude --resume`) in an empty pane of its worktree, else a new tab; start a fresh Claude there, told it was restarted and to work out where things stand, with its task; recreate the worktree from its branch through Herdr, and clone the repo with the git-workflow skill's `clone` task, when either is gone. A step fails when Claude does not show in its pane within a minute. A slot the bus never knew is refused. `resume` does the same on request.
 - **Worktrees through Herdr:** an agent works in `<development folder>/worktrees/<track>/<org>/<repo>` on branch `<track>`. The Herdr layer finds the workspace open on the repo's main checkout (its default branch), or makes one with no Claude in it, and asks Herdr to create the worktree from it (`worktree.create`), so Herdr groups every worktree under its repo; an existing worktree for the branch is reused only while no Claude Session runs in it other than one the bus knows as ours (a Session it started, kept as data on the bus), so two servers sharing one Herdr never put two Sessions on one branch; otherwise the start is refused, saying which Session is there. Claude runs in a new tab of the worktree's workspace, since Sean's Herdr layout may replace the panes a new workspace opens with. Stopping closes the tab; the worktree and branch stay.
 - **State for the page only:** Herdr's state (working, idle, blocked, done), the task, and the latest `status` text. Nothing else is decided from them.
+
+## The throttle
+
+Resources run short when agents run together; the throttle, a server job fed by the resources job's sample every 5 seconds ([throttle.ts](src/lib/server/throttle.ts) for its rules, [system/throttle.ts](src/lib/server/system/throttle.ts) for what it does), holds back and eases load. Built 2026-11-02, Sean's choices marked.
+
+- **Levels:** ok; soft, memory short (macOS pressure warning, available memory at or below 15% of RAM, or swap at or above 50% of RAM); hard, memory nearly out (pressure critical, 5%, or 75%). Each limit, and the throttle itself, is a setting. A level rises after two samples in a row above it and falls only after a minute below it.
+- **Soft:** new work is held (Sean: hold, not refuse): an agent's `start`, a message that would bring a stopped slot up, and `resume`, queued on the bus and answered held; and idle agents with nothing to read are closed, longest idle first. Blocked agents are never closed.
+- **Hard:** working agents are paused, biggest first by the memory of their process tree (`ps`, found by session id) (Sean: ask, then force): the bus messages the agent to stop at a safe point and send `paused`, typed in even while it works; it is closed as `paused` when it does, or interrupted and closed after 3 minutes.
+- **Easing off:** below hard, paused agents come back one a minute, oldest first, resuming their own conversation with a message to carry on; every paused agent is back before held work runs, one item at a time, once all is clear. Easing off also needs the latest sample clear, so one bad sample never brings anything back.
+- **Sean's agents** follow the same rules, but go last (Sean's choice).
+- **Disk and load** only hold new work (Sean's choice: closing agents frees neither): free disk at or below 10%, or load at or above twice the cores.
+- **Pacing:** one action at a time, 30 seconds apart, since memory frees slowly.
+- **Telling Sean:** a banner on every view says each condition in force, what it means, and what the throttle is doing; low disk, high load, and memory short with nothing left to close are messaged to Sean once each, and again only after they clear and return. Held work on the Overview has Start now. Off, the throttle holds and closes nothing, but still runs held work and brings paused agents back.
+- **State on the bus:** the level, held work, the agent asked to pause, the last action, and what Sean was told, so a restart carries on.
 
 ## Agent Types
 
@@ -55,7 +70,7 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 - **Wake-Ups, not channels.** Sean's choice on 2026-11-01: no Claude Code channels, ever. When a wired Session has unread Messages and Herdr shows it idle or done, the server types one line, `BUS: N new from <senders>. Read them with the bus send tool, type read.`, through Herdr's `agent.prompt`, which refuses while the agent is blocked on a Dialog. It tries again after a minute while they stay unread. The Session reads them with `read`, which marks them delivered. Agents also read between steps of long work.
 - **The catalog:** the list of Agent Types and Message Types, each with its description and body, the running slots, and the repos. A new agent gets it in its start prompt. At start the server fingerprints the Agent and Message Types; when that changed, every running slot gets a `catalog` Message from the bus, and the `read` that delivers it returns the new catalog.
 - **Addressing:** a Message goes to a slot or sean, and may name the issue it is `about`. The sender is the slot of the Port's token, never a field.
-- **Message Types:** `message` (to, text, about?), `start` (type, track, task, repo?), `adopt` (type, track, repo, task), `stop` (to), `resume` (to), `status` (text), `read`; and for issues `issue_open` (slug, title, description?, repo?, holder?), `issue_take` (issue?), `issue_move` (to), `issue_assign` (to), `issue_ask` (reason), `issue_hand_over`, `issue_keep` (reason), `issue_release`, `issue_comment` (text), `issue_close` (note), `issues` (repo?, state?, holder?).
+- **Message Types:** `message` (to, text, about?), `start` (type, track, task, repo?), `adopt` (type, track, repo, task), `stop` (to), `resume` (to), `status` (text), `paused` (note?), `read`; and for issues `issue_open` (slug, title, description?, repo?, holder?), `issue_take` (issue?), `issue_move` (to), `issue_assign` (to), `issue_ask` (reason), `issue_hand_over`, `issue_keep` (reason), `issue_release`, `issue_comment` (text), `issue_close` (note), `issues` (repo?, state?, holder?).
 
 ## Issues
 
@@ -101,7 +116,7 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 ## Open items
 
-- **Not built:** `sandbox` in an Agent Type (an agent with its own test server); resuming agents after a reboot; the Throttle (set aside); token and time metering.
+- **Not built:** `sandbox` in an Agent Type (an agent with its own test server); resuming agents after a reboot; token and time metering.
 - **Page:** no Resume button (resume exists only as a Message); the agent's Herdr tab reads the repo name, not its track.
 - **Security:** `/api/sean` (127.0.0.1 only, no token) lets Sean's own commands act as sean; any process on this Mac, an agent included, could call it.
 - **Worktrees:** stopping leaves the worktree and branch; the trash can's cleanup removes them on request. Parity (CLAUDE.md) was reached by hand on Nov 1; nothing checks it yet.

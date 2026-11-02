@@ -1,5 +1,5 @@
 /** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, slots, issues,
- * messaging, Wake-Ups, tracking Herdr, and cleanup. */
+ * messaging, Wake-Ups, tracking Herdr, cleanup, and the throttle. */
 
 import * as agentTypes from '../agentTypes';
 import type { Bus } from '../bus';
@@ -12,6 +12,7 @@ import { Issues } from './issues';
 import { Slots } from './slots';
 import { Launcher } from './launcher';
 import { Messaging } from './messaging';
+import { Throttle } from './throttle';
 import { Tracker } from './tracker';
 import { Waker } from './waker';
 
@@ -19,6 +20,8 @@ export interface SystemOptions {
 	herdr?: HerdrService;
 	typesFolder?: string;
 	launches?: boolean;
+	/** Each agent's memory, for the throttle: from ps, unless a test stands in. */
+	agentMemory?: (ids: string[]) => Promise<Map<string, number>>;
 }
 
 export class System {
@@ -33,6 +36,7 @@ export class System {
 	readonly messaging: Messaging;
 	readonly tracker: Tracker;
 	readonly cleanup: Cleanup;
+	readonly throttle: Throttle;
 
 	constructor(
 		readonly bus: Bus,
@@ -48,7 +52,9 @@ export class System {
 		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);
 		this.waker = new Waker(bus, this.herdr, this.config);
-		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker);
+		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
+		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle);
+		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);
 		// A restart that brought new or changed Message or Agent Types tells every running agent.

@@ -80,6 +80,31 @@ export interface Resources {
 	load: { now: number; cores: number };
 }
 
+/** One line of the banner: a condition in force, what it means, and what the throttle is doing about it. */
+export interface Notice {
+	kind: 'soft' | 'hard' | 'recovering' | 'disk' | 'load' | 'stuck' | 'off';
+	tone: 'info' | 'warning' | 'danger';
+	title: string;
+	text: string;
+}
+
+export interface HeldView {
+	id: number;
+	kind: 'start' | 'bring_up';
+	sender: string;
+	what: string;
+	at: string;
+}
+
+export interface ThrottleView {
+	level: 'ok' | 'soft' | 'hard';
+	on: boolean;
+	notices: Notice[];
+	held: HeldView[];
+	/** Where each bar's limits fall, as a percent of the bar: memory and swap soft then hard, disk low. */
+	marks: { memory: [number, number]; swap: [number, number]; disk: [number] };
+}
+
 export interface PageState {
 	tree: TrackNode[];
 	sessions: Record<string, SessionView>;
@@ -92,6 +117,7 @@ export interface PageState {
 	repos: string[];
 	settings: SettingView[];
 	resources: Resources | null;
+	throttle: ThrottleView;
 }
 
 export const stateOf = (s: SessionView) => s.state || 'unknown';

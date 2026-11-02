@@ -14,6 +14,8 @@ import {
 	session as makeSession,
 	SessionSchema,
 	slotOf,
+	ThrottleStateSchema,
+	type ThrottleState,
 	type Issue,
 	type Message,
 	type Session,
@@ -34,7 +36,8 @@ const StateSchema = z.object({
 	seq: z.number().int().default(0),
 	issues: z.record(z.string(), IssueSchema).default({}),
 	catalog_fingerprint: z.string().default(''),
-	settings: z.record(z.string(), z.any()).default({})
+	settings: z.record(z.string(), z.any()).default({}),
+	throttle: ThrottleStateSchema.default(() => ThrottleStateSchema.parse({}))
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -231,6 +234,21 @@ export class Bus {
 		this.state.catalog_fingerprint = fingerprint;
 		this.changed();
 		return true;
+	}
+
+	// The throttle
+
+	throttle(): ThrottleState {
+		return copy(this.state.throttle);
+	}
+
+	/** Apply change to a copy of the throttle's state and keep it only if it is still valid. */
+	changeThrottle(change: (t: ThrottleState) => void): ThrottleState {
+		const working = copy(this.state.throttle);
+		change(working);
+		this.state.throttle = ThrottleStateSchema.parse(working);
+		this.changed();
+		return copy(this.state.throttle);
 	}
 
 	storedSettings(): Record<string, unknown> {

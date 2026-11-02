@@ -49,9 +49,27 @@ h1, h2, h3, p { margin: 0; }
 .resource-row { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--ink-200); }
 .resource-row > span { white-space: nowrap; }
 .resource-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-300); font-variant-numeric: tabular-nums; }
-.resource-bar { height: 4px; border-radius: var(--radius-pill); background: var(--bg-300); overflow: hidden; }
-.resource-bar i { display: block; height: 100%; background: var(--ink-300); }
+.resource-bar { position: relative; height: 4px; border-radius: var(--radius-pill); background: var(--bg-300); }
+.resource-bar i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--ink-300); }
 .resource-bar i.warn { background: var(--warning); }
+.resource-bar .mark { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--warning); }
+.resource-bar .mark.hard { background: var(--danger); }
+.level-soft { color: var(--warning); }
+.level-hard { color: var(--danger); }
+
+/* The throttle's banner, under the top bar on every view */
+.banner { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-4) var(--space-6) 0; max-width: 1032px; }
+.notice { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line-100); border-left-width: 3px; border-radius: var(--radius-md); background: var(--bg-000); color: var(--ink-200); }
+.notice .sd-icon { flex: none; margin-top: 2px; }
+.notice b { color: var(--ink-100); font-weight: 600; }
+.tone-info { border-left-color: var(--info); }
+.tone-info .sd-icon { color: var(--info); }
+.tone-warning { border-left-color: var(--warning); }
+.tone-warning .sd-icon { color: var(--warning); }
+.tone-danger { border-left-color: var(--danger); }
+.tone-danger .sd-icon { color: var(--danger); }
+.s-paused { color: var(--warning); }
+.held-what { flex: 1; min-width: 0; }
 
 /* Panels and rows */
 .rows { display: flex; flex-direction: column; }

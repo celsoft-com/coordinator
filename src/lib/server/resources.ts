@@ -39,6 +39,43 @@ export async function sample(ask: Sysctl = sysctl, home = homedir()): Promise<Re
 	};
 }
 
+interface Proc {
+	pid: number;
+	ppid: number;
+	rss: number;
+	args: string;
+}
+
+/** ps's lines as processes: pid, parent, resident memory in KB, and the full command. */
+export function parsePs(text: string): Proc[] {
+	return text.split('\n').flatMap((line) => {
+		const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+		return m ? [{ pid: Number(m[1]), ppid: Number(m[2]), rss: Number(m[3]), args: m[4] }] : [];
+	});
+}
+
+const ps = async () => (await promisify(execFile)('ps', ['-axo', 'pid=,ppid=,rss=,args='], { maxBuffer: 64 * 2 ** 20 })).stdout;
+
+/** The memory each Session's processes use, in bytes: every process whose command names its id (claude runs with
+ * --session-id or --resume and the id), and everything those started. */
+export async function agentMemory(ids: string[], list: () => Promise<string> = ps): Promise<Map<string, number>> {
+	const procs = parsePs(await list());
+	const children = new Map<number, Proc[]>();
+	for (const p of procs) children.set(p.ppid, [...(children.get(p.ppid) ?? []), p]);
+	const used = new Map<string, number>();
+	for (const id of ids) {
+		const tree = new Map<number, Proc>();
+		const visit = (p: Proc) => {
+			if (tree.has(p.pid)) return;
+			tree.set(p.pid, p);
+			for (const c of children.get(p.pid) ?? []) visit(c);
+		};
+		procs.filter((p) => p.args.includes(id)).forEach(visit);
+		used.set(id, [...tree.values()].reduce((sum, p) => sum + p.rss * 1024, 0));
+	}
+	return used;
+}
+
 /** The server's job: a new sample every EVERY_MS while it runs. */
 export class ResourceJob {
 	/** The latest sample, or null before the first or when the last failed. */
@@ -55,9 +92,11 @@ export class ResourceJob {
 		}
 	}
 
-	async run(stop: () => boolean): Promise<void> {
+	/** Sample until stopped, handing each good sample to then. */
+	async run(stop: () => boolean, then: (r: Resources) => void = () => {}): Promise<void> {
 		while (!stop()) {
 			await this.step();
+			if (this.latest) then(this.latest);
 			await new Promise((r) => setTimeout(r, EVERY_MS));
 		}
 	}

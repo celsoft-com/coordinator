@@ -2,10 +2,11 @@
 
 import type { Bus } from '../bus';
 import * as messages from '../messages';
-import { addressOfIssue, BUS, isLive, now, Refused, SEAN, slotOf, type Issue, type IssueMove, type IssueState } from '../model';
+import { addressOfIssue, BUS, isLive, now, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove, type IssueState } from '../model';
 import type { Catalogs } from './catalog';
 import type { Issues } from './issues';
 import type { Slots } from './slots';
+import type { Throttle } from './throttle';
 import type { Launcher } from './launcher';
 import type { Waker } from './waker';
 
@@ -27,7 +28,8 @@ export class Messaging {
 		readonly slots: Slots,
 		readonly issues: Issues,
 		readonly catalogs: Catalogs,
-		readonly waker: Waker
+		readonly waker: Waker,
+		readonly throttle: Throttle
 	) {
 		this.handlers = {
 			message: (s, b) => this.message(s, b),
@@ -36,6 +38,7 @@ export class Messaging {
 			resume: (s, b) => this.resume(s, b),
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
+			paused: (s) => this.throttle.pausedBy(s),
 			read: (s) => this.read(s),
 			issue_open: async (s, b) => issueAnswer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type)),
 			issue_assign: (s, b) => issueAnswer(this.issues.assign(s, b.issue, b.to)),
@@ -72,6 +75,11 @@ export class Messaging {
 		if (body.to !== SEAN) this.slots.known(body.to);
 		const msg = this.bus.record(sender, body.to, 'message', body);
 		if (body.to !== SEAN && !this.bus.liveAt(body.to)) {
+			const short = this.throttle.holding();
+			if (short) {
+				this.throttle.hold('bring_up', sender, { to: body.to });
+				return { sent: msg.id, to: body.to, held: `no agent is running there, and ${short}, so the throttle brings the slot back up once resources recover` };
+			}
 			await this.slots.bringUp(body.to);
 			return { sent: msg.id, to: body.to, held: 'no agent is running there, so the bus is bringing the slot back up' };
 		}
@@ -79,6 +87,27 @@ export class Messaging {
 	}
 
 	private async start(sender: string, body: Body): Promise<Answer> {
+		const short = this.throttle.holding();
+		if (short) {
+			const held = this.throttle.hold('start', sender, body);
+			return { held: held.id, reason: `${short}, so the throttle starts it once resources recover and tells you by message` };
+		}
+		return this.startNow(sender, body);
+	}
+
+	/** Run work the throttle held: a start, whose sender is told how it went, or bringing a slot back up. */
+	async release(item: Held): Promise<void> {
+		if (item.kind === 'bring_up') return this.slots.bringUp(String(item.body.to));
+		const what = `${item.body.type} on ${item.body.track}`;
+		try {
+			const out = await this.startNow(item.sender, item.body);
+			this.bus.record(BUS, item.sender, 'message', { to: item.sender, text: `Your held start of ${what} is running now, at ${out.started}.` });
+		} catch (e) {
+			this.bus.record(BUS, item.sender, 'message', { to: item.sender, text: `Your held start of ${what} failed: ${(e as Error).message}` });
+		}
+	}
+
+	private async startNow(sender: string, body: Body): Promise<Answer> {
 		const session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo);
 		this.bus.record(sender, BUS, 'start', body, { started: slotOf(session) });
 		return { started: slotOf(session), session: session.id };
@@ -99,8 +128,13 @@ export class Messaging {
 	private async resume(sender: string, body: Body): Promise<Answer> {
 		this.slots.known(body.to);
 		if (this.bus.liveAt(body.to)) throw new Refused(`${body.to} already has an agent running`);
-		await this.slots.bringUp(body.to);
 		this.bus.record(sender, BUS, 'resume', body);
+		const short = this.throttle.holding();
+		if (short) {
+			this.throttle.hold('bring_up', sender, { to: body.to });
+			return { held: body.to, reason: `${short}, so the throttle brings it back up once resources recover` };
+		}
+		await this.slots.bringUp(body.to);
 		return { resuming: body.to };
 	}
 

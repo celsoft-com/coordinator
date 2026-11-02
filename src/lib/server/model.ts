@@ -62,7 +62,8 @@ export function parseSlot(value: string): [string, string] {
 
 export const Slot = z.string().superRefine(valid(parseSlot));
 
-export const SessionState = z.enum(['starting', 'idle', 'working', 'blocked', 'done', 'unknown', 'gone', 'stopped', 'failed']);
+// paused: ended by the throttle when resources ran out, and brought back by it once they recover.
+export const SessionState = z.enum(['starting', 'idle', 'working', 'blocked', 'done', 'unknown', 'gone', 'stopped', 'failed', 'paused']);
 export type SessionState = z.infer<typeof SessionState>;
 
 /** An agent: a Claude Session the server started in a slot, on its track. Only Sessions the server started are ever recorded. */
@@ -80,6 +81,8 @@ export const SessionSchema = z.object({
 	state: SessionState.default('starting'),
 	status: z.string().nullable().default(null),
 	status_at: z.string().nullable().default(null),
+	/** When Herdr last saw it come to rest (idle or done), or null while it works. */
+	idle_since: z.string().nullable().default(null),
 	started: z.string().default(() => now()),
 	ended: z.string().nullable().default(null),
 	adopted: z.boolean().default(false)
@@ -151,6 +154,32 @@ export const NoteSchema = z.object({ by: z.string(), at: z.string().default(() =
 export type Note = z.infer<typeof NoteSchema>;
 
 /** A slot asking the issue's live holder to hand it over. */
+/** How short memory is: ok, soft (short: new work held, idle agents closed), or hard (nearly out: working agents paused). */
+export const ThrottleLevel = z.enum(['ok', 'soft', 'hard']);
+export type ThrottleLevel = z.infer<typeof ThrottleLevel>;
+
+/** New work the throttle held while resources were short: an agent's start, or bringing a stopped slot back up. */
+export const HeldSchema = z.object({
+	id: z.number().int(),
+	kind: z.enum(['start', 'bring_up']),
+	sender: z.string(),
+	body: z.record(z.string(), z.any()),
+	at: z.string().default(() => now())
+});
+export type Held = z.infer<typeof HeldSchema>;
+
+/** The throttle's state, kept on the bus so a restart carries on: its level, the work it holds, the agent it has asked to
+ * pause, its last action in words, and the conditions Sean has been told of. */
+export const ThrottleStateSchema = z.object({
+	level: ThrottleLevel.default('ok'),
+	held: z.array(HeldSchema).default([]),
+	next_held: z.number().int().default(1),
+	pausing: z.object({ slot: z.string(), session: z.string(), asked: z.string() }).nullable().default(null),
+	last: z.string().nullable().default(null),
+	told: z.array(z.string()).default([])
+});
+export type ThrottleState = z.infer<typeof ThrottleStateSchema>;
+
 export const RequestSchema = z.object({ by: z.string(), reason: z.string(), at: z.string().default(() => now()) });
 
 /** A piece of work in one repo, named by a slug unique in that repo, held by at most one slot of that repo. */

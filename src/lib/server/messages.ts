@@ -72,6 +72,7 @@ export const IssueMoveBody = z.strictObject({
 export const IssueHandOverBody = IssueBody;
 export const IssueReleaseBody = IssueBody;
 export const StatusBody = z.strictObject({ text: text('the status') });
+export const PausedBody = z.strictObject({ note: text('where you stopped, if it helps you pick up again').optional() });
 export const ReadBody = z.strictObject({});
 
 export interface MessageType {
@@ -101,14 +102,17 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 	[
 		t('message', 'Send a message to a slot, org/repo@track, or to sean. Use it to ask, answer, report, or hand off work; ' +
 			'name the issue it concerns in about. A message to a slot with no agent running is held, and the bus brings ' +
-			'the slot back up.', SendBody),
+			'the slot back up; while resources are short, the throttle brings it up once they recover.', SendBody),
 		t('start', "Start an agent of one of the Agent Types in the catalog with a task, on a track, in its own slot in the repo. " +
 			'The reply gives its id; it reports back to you by message. Agents in several repos go down one track together by ' +
-			'naming the same track, but a repo has one slot on a track.', StartBody),
+			'naming the same track, but a repo has one slot on a track. While resources are short, the throttle holds it: the reply ' +
+			'says held, and you are told by message once it starts.', StartBody),
 		t('stop', "End an agent's Session when its work is done or it is no longer needed.", StopBody),
 		t('resume', 'Bring a slot whose agent ended back up, in its own worktree, resuming its conversation where it can.', ResumeBody),
 		t('adopt', "Make a worktree that already exists at its slot's place a slot the bus knows, with no agent running; " +
 			'a message to it later brings it up with a fresh agent there.', AdoptBody),
+		t('paused', 'Tell the bus you stopped at a safe point after the throttle asked you to pause, because resources ran out; ' +
+			'the bus closes you, and brings you back in this conversation once memory recovers.', PausedBody),
 		t('status', "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
 		t('issue_open', 'Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it ' +
 			'to a slot of that repo at once: your own, as a note of work to come back to, or one you work with.', IssueOpenBody),

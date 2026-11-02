@@ -44,13 +44,43 @@ export const FIELDS: Record<string, Field> = {
 		type: 'integer',
 		default: 60,
 		schema: z.number().int().min(5).max(3600)
+	},
+	throttle: {
+		label: 'Throttle',
+		description: 'When memory runs short, hold new work and close idle agents; when it runs out, pause working agents and bring them back once it recovers.',
+		type: 'boolean',
+		default: true,
+		schema: z.boolean()
+	},
+	soft_available_percent: percent('Soft limit: available memory (%)', 'Memory is short at or below this share of RAM available.', 15),
+	hard_available_percent: percent('Hard limit: available memory (%)', 'Memory is nearly out at or below this share of RAM available.', 5),
+	soft_swap_percent: percent('Soft limit: swap (% of RAM)', 'Memory is short at or above this much swap in use.', 50),
+	hard_swap_percent: percent('Hard limit: swap (% of RAM)', 'Memory is nearly out at or above this much swap in use.', 75),
+	low_disk_percent: percent('Low disk (%)', 'New work is held at or below this share of the disk free.', 10),
+	high_load_per_core: {
+		label: 'High load (per core)',
+		description: 'New work is held while the 1-minute load is at or above this many times the cores.',
+		type: 'integer',
+		default: 2,
+		schema: z.number().int().min(1).max(100)
 	}
 };
+
+function percent(label: string, description: string, value: number): Field {
+	return { label, description, type: 'integer', default: value, schema: z.number().int().min(0).max(100) };
+}
 
 export interface Settings {
 	development_root: string;
 	remote_control_for_sean: boolean;
 	wake_retry_seconds: number;
+	throttle: boolean;
+	soft_available_percent: number;
+	hard_available_percent: number;
+	soft_swap_percent: number;
+	hard_swap_percent: number;
+	low_disk_percent: number;
+	high_load_per_core: number;
 }
 
 export function developmentPath(s: Settings): string {

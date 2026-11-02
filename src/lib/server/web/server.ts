@@ -161,7 +161,7 @@ export class Server {
 			namer: this.config.namer ?? claudeTrackNamer(),
 			resources: this.resources
 		});
-		this.loops.push(this.resources.run(() => this.stopping));
+		this.loops.push(this.resources.run(() => this.stopping, (r) => void this.system.throttle.step(r)));
 		if (this.config.track ?? true)
 			this.loops.push(this.system.tracker.run(() => this.stopping), this.system.waker.run(() => this.stopping));
 	}

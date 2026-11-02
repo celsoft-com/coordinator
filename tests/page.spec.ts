@@ -7,9 +7,10 @@ import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/mo
 import { paths } from '../src/lib/server/paths';
 import { shown } from '../src/lib/server/web/view';
 import { Server } from '../src/lib/server/web/server';
-import { devRoot, tmpPath } from './helpers';
+import type { Resources } from '../src/lib/view';
+import { devRoot, FakeHerdr, tmpPath } from './helpers';
 
-type Fixtures = { server: Server; tmp: string; signed: Page };
+type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources };
 
 const test = base.extend<Fixtures>({
 	// Installed Google Chrome quits once its last context closes, so each test gets its own browser rather than one shared.
@@ -29,17 +30,21 @@ const test = base.extend<Fixtures>({
 		await use(tmp);
 		paths.liveState = live;
 	},
-	server: async ({ tmp }, use) => {
+	// This Mac's resources as the server samples them: plenty, unless a test changes them.
+	reading: async ({}, use) => {
+		await use({ memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } });
+	},
+	server: async ({ tmp, reading }, use) => {
 		// Haiku's stand-in: its first slug is one the fixture already has, so a draft must try again; "cannot say" drafts nothing.
 		const drafter = async (text: string, avoid: string[] = []) =>
 			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
 		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
-		// This Mac's resources, fixed, with memory under pressure.
-		const sample = async () => ({
-			memory: { available: 2, total: 8, pressure: 'warning' as const }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 }
+		const sample = async () => structuredClone(reading);
+		// Herdr faked, so nothing the throttle does reaches Sean's real panes.
+		const s = new Server({
+			state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample, herdr: new FakeHerdr()
 		});
-		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample });
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [
@@ -297,9 +302,12 @@ test('settings are changed in a popup', async ({ signed, server, tmp }) => {
 	await signed.locator('#set-development_root').fill(join(tmp, 'Development'));
 	await signed.locator('#set-wake_retry_seconds').fill('30');
 	await signed.locator('#set-remote_control_for_sean').uncheck();
+	await signed.locator('#set-soft_available_percent').fill('20');
 	await signed.locator('#settings button:not([type])').click();
 	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', false);
-	expect(server.bus.storedSettings()).toEqual({ development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false });
+	expect(server.bus.storedSettings()).toMatchObject({
+		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false, throttle: true, soft_available_percent: 20
+	});
 	await signed.locator('#open-settings').click();
 	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('30');
 });
@@ -466,7 +474,9 @@ test("Start track names a distinctive track when the issue's slug is already one
 	expect(server.bus.issue('acme/api#old')!.holder).toBe('acme/api@old-routes-cleanup');
 });
 
-test("the sidebar shows this Mac's resources, each a row and a bar, memory's pressure in its words and color", async ({ signed }) => {
+test("the sidebar shows this Mac's resources, each a row and a bar, memory's pressure in its words and color", async ({ signed, server, reading }) => {
+	reading.memory = { available: 2, total: 8, pressure: 'warning' };
+	await server.resources.step();
 	const meter = (name: string) => signed.locator(`[data-test=resources] [data-resource=${name}]`);
 	await expect(signed.locator('[data-test=resources] .sd-side-label')).toHaveText('Resources');
 	await expect(meter('memory')).toContainText('Memory2.0 GB free · warning');
@@ -478,4 +488,39 @@ test("the sidebar shows this Mac's resources, each a row and a bar, memory's pre
 	await expect(meter('disk').getByRole('meter')).toHaveAttribute('aria-valuenow', '74');
 	await expect(meter('load')).toContainText('3.2 on 8 cores');
 	await expect(meter('load').getByRole('meter')).toHaveAttribute('aria-label', 'Load: 3.2 on 8 cores');
+});
+
+test('a banner on every view says what the throttle sees and does, and held work can be started at once', async ({ signed, server, reading }) => {
+	reading.memory = { available: 0.3, total: 8, pressure: 'critical' };
+	reading.disk = { free: 20, total: 460 };
+	await server.resources.step();
+	await server.system.throttle.step(reading, Date.now() - 5);
+	await server.system.throttle.step(reading, Date.now());
+	expect(server.bus.throttle().level).toBe('hard');
+	const banner = signed.locator('[data-test=banner]');
+	await expect(banner.locator('[data-notice=hard]')).toContainText('Hard limit. Memory is nearly out (pressure critical, 0.3 GB available).');
+	await expect(banner.locator('[data-notice=hard]')).toContainText('Waiting on acme/web@pages-backups to stop at a safe point');
+	await expect(banner.locator('[data-notice=disk]')).toContainText('Low disk. Disk is nearly full (20.0 GB free, 4%).');
+	await expect(signed.locator('[data-test=level]')).toHaveText(' · Hard limit');
+	await expect(signed.locator('[data-resource=memory] .mark')).toHaveCount(2);
+	for (const hash of ['#issues', '#s=u1', '#i=' + encodeURIComponent('acme/api#fix-login')]) {
+		await signed.evaluate((h) => (location.hash = h), hash);
+		await expect(banner.locator('[data-notice=hard]')).toBeVisible();
+	}
+	await signed.evaluate(() => (location.hash = ''));
+	await server.system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'Later work', repo: 'acme/api' });
+	const row = signed.locator('#held [data-held]');
+	await expect(row).toContainText('start of free on later in acme/api · from sean');
+	await row.locator('[data-start-now]').click();
+	await expect(signed.locator('#held')).toHaveCount(0);
+	expect(server.bus.liveAt('acme/api@later')).not.toBeNull();
+	await expect(banner.locator('[data-notice=hard]')).toContainText('New work is held (none waiting)');
+});
+
+test('a slot the throttle paused shows as paused, and the banner goes once all is clear', async ({ signed, server }) => {
+	server.bus.updateSession('t1', { state: 'paused', ended: '2026-01-01T00:00:00+00:00' });
+	await expect(signed.locator('a[href="#s=t1"] [data-test=dot]')).toHaveAttribute('data-state', 'paused');
+	await expect(signed.locator('[data-notice=recovering]')).toContainText('Bringing paused agents back one a minute: 1 left.');
+	server.bus.updateSession('t1', { state: 'stopped' });
+	await expect(signed.locator('[data-test=banner]')).toHaveCount(0);
 });

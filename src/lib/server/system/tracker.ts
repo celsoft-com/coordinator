@@ -6,6 +6,7 @@ import type { HerdrService, Pane } from '../herdr';
 import { ageSeconds, isLive, now } from '../model';
 
 const START_GRACE_SECONDS = 120;
+const AT_REST = new Set(['idle', 'done']);
 
 export class Tracker {
 	constructor(
@@ -31,7 +32,11 @@ export class Tracker {
 	private match(p: Pane): string {
 		const id = p.claudeSession!;
 		const fields: Parameters<Bus['updateSession']>[1] = { pane: p.id, workspace: p.workspace, state: p.state };
-		if (!isLive(this.bus.session(id))) fields.ended = null;
+		const was = this.bus.session(id);
+		if (!isLive(was)) fields.ended = null;
+		// When it came to rest, so the throttle closes the longest idle first.
+		if (!AT_REST.has(p.state)) fields.idle_since = null;
+		else if (!AT_REST.has(was.state) || !was.idle_since) fields.idle_since = now();
 		this.bus.updateSession(id, fields);
 		return id;
 	}
