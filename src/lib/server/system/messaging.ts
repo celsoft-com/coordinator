@@ -3,7 +3,7 @@
 import type { Bus } from '../bus';
 import * as messages from '../messages';
 import {
-	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, now, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove,
+	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, now, openAsk, Refused, SEAN, slotOf, type Held, type Issue, type IssueMove,
 	type IssueState, type Message, type Session
 } from '../model';
 import type { Catalogs } from './catalog';
@@ -43,6 +43,9 @@ export class Messaging {
 			resume: (s, b) => this.resume(s, b),
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
+			ask: (s, b) => this.ask(s, b),
+			landed: (s, b) => this.landed(s, b),
+			leash: (s, b) => this.leash(s, b),
 			paused: (s) => this.throttle.pausedBy(s),
 			throttle: () => ({ ...this.throttle.view(), last: this.bus.throttle().last, pausing: this.bus.throttle().pausing }),
 			start_now: (s, b) => this.startHeld(s, b.held),
@@ -92,6 +95,9 @@ export class Messaging {
 		if (body.about) this.issues.exists(body.about);
 		if (body.to !== SEAN) this.slots.known(body.to);
 		const msg = this.bus.record(sender, body.to, 'message', body);
+		// New word to an agent whose work landed is new work, so the bus no longer ends it at rest.
+		const there = body.to !== SEAN ? this.bus.liveAt(body.to) : null;
+		if (there?.landed_at) this.bus.updateSession(there.id, { landed_at: null });
 		if (body.to !== SEAN && !this.bus.liveAt(body.to)) {
 			const short = this.throttle.holding();
 			if (short) {
@@ -136,7 +142,7 @@ export class Messaging {
 	}
 
 	private async startNow(sender: string, body: Body): Promise<Answer> {
-		const session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo);
+		const session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo, body.leash, body.keep_open);
 		this.bus.record(sender, BUS, 'start', body, { started: slotOf(session) });
 		return { started: slotOf(session), session: session.id };
 	}
@@ -174,6 +180,48 @@ export class Messaging {
 		return { status: body.text };
 	}
 
+	/** An agent about to ask Sean in its own session: recorded to him, so his console hears of it and his page shows it waiting. */
+	private ask(sender: string, body: Body): Answer {
+		this.liveOrRefuse(sender);
+		if (body.about) this.issues.exists(body.about);
+		const msg = this.bus.record(sender, SEAN, 'ask', body);
+		return { asked: msg.id, next: 'Sean is told you are waiting; ask him now with your AskUserQuestion tool, and wait for his answer' };
+	}
+
+	/** Work landed: the issue it was for closes with its link, and the agent is ended once it comes to rest unless kept open. */
+	private landed(sender: string, body: Body): Answer {
+		const me = this.liveOrRefuse(sender);
+		const note = `Landed: ${body.link}` + (body.note ? `. ${body.note}` : '');
+		const closed = body.about ? addressOfIssue(this.issues.close(sender, body.about, note, true)) : null;
+		this.bus.updateSession(me.id, { landed_at: now() });
+		this.bus.record(sender, SEAN, 'landed', body);
+		return {
+			landed: body.link, closed,
+			next: me.keep_open ? 'your slot is kept open, so stay up for more work' : 'the bus ends your Session once you come to rest'
+		};
+	}
+
+	/** Sean sets a slot's leash and keep open, on the slot's record so every agent there has it; the slot is told. */
+	private leash(sender: string, body: Body): Answer {
+		if (sender !== SEAN) throw new Refused("only sean sets a slot's leash");
+		const last = this.slots.known(body.to);
+		const fields: Partial<Session> = {};
+		if (body.leash) fields.leash = body.leash;
+		if (body.keep_open !== undefined) fields.keep_open = body.keep_open;
+		this.bus.updateSession(last.id, fields);
+		const s = this.bus.session(last.id);
+		const said = (s.leash === 'gated' ? 'gated: ask Sean before building and before landing' : 'free: build and land without asking first') +
+			(s.keep_open ? '; kept open after landing' : '; ended once your work lands');
+		this.bus.record(SEAN, body.to, 'message', { to: body.to, text: `Your leash is now ${said}. Follow it from your next step.` });
+		return { to: body.to, leash: s.leash, keep_open: s.keep_open };
+	}
+
+	private liveOrRefuse(slot: string): Session {
+		const me = this.bus.liveAt(slot);
+		if (!me) throw new Refused(`${slot} has no agent running`);
+		return me;
+	}
+
 	private slotList(body: Body): Answer {
 		const slots = latestPerSlot(this.bus.sessions())
 			.filter((s) => (!body.track || s.track === body.track) && (!body.repo || s.repo === body.repo) && (!body.live || isLive(s)))
@@ -181,6 +229,7 @@ export class Messaging {
 		return {
 			slots: slots.map((s) => ({
 				slot: slotOf(s), type: s.type, live: isLive(s), state: s.state, task: s.task, status: s.status, status_at: s.status_at,
+				leash: s.leash, keep_open: s.keep_open, waiting_on_sean: !!openAsk(this.bus.messages(), slotOf(s)!),
 				parent: s.parent, started: s.started, ended: s.ended
 			}))
 		};

@@ -77,7 +77,7 @@ export class Slots {
 	/** Its Claude Session is still running somewhere in Herdr: it is simply ours again. */
 	async reconnect(last: Session): Promise<boolean> {
 		const pane = await this.herdr.running(last.id);
-		if (pane) this.bus.updateSession(last.id, { ended: null, pane: pane.id, state: pane.state });
+		if (pane) this.bus.updateSession(last.id, { ended: null, pane: pane.id, state: pane.state, landed_at: null });
 		return !!pane;
 	}
 
@@ -85,7 +85,7 @@ export class Slots {
 	async resume(last: Session): Promise<boolean> {
 		if (last.adopted) return false;
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeOf(last), last, true);
-		this.bus.updateSession(last.id, { token, ended: null, state: 'starting', status: null });
+		this.bus.updateSession(last.id, { token, ended: null, state: 'starting', status: null, landed_at: null });
 		return this.started(last, launch.command, last.id);
 	}
 
@@ -98,7 +98,7 @@ export class Slots {
 		if (isLive(this.bus.session(last.id))) this.bus.updateSession(last.id, { ended: now(), state: 'gone' });
 		if (last.adopted) this.bus.forget(new Set([last.id]), null);
 		const session: Session = {
-			...last, id: randomUUID(), ended: null, state: 'starting', status: null, pane: null, started: now(), adopted: false
+			...last, id: randomUUID(), ended: null, state: 'starting', status: null, pane: null, started: now(), adopted: false, landed_at: null
 		};
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeOf(session), session, false, last.adopted ? ADOPTED : RESTARTED);
 		this.bus.addSession({ ...session, token });

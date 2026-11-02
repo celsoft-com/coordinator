@@ -6,7 +6,7 @@ import { tokenHash, type Bus } from '../bus';
 import { HerdrError, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
 import { get } from '../log';
-import { now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Session } from '../model';
+import { now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
 import { Repos } from '../repos';
 import type { Catalogs } from './catalog';
 import type { Config } from './config';
@@ -26,13 +26,17 @@ export class Launcher {
 	) {}
 
 	/** Start an agent on a track, in its repo's slot: unique among live agents, since the track names the slot's branch. */
-	async start(typeName: string, track: string, task: string, parent: string, repo?: string | null): Promise<Session> {
+	async start(
+		typeName: string, track: string, task: string, parent: string, repo?: string | null, leash: Leash = 'gated', keepOpen = false
+	): Promise<Session> {
 		const kind = this.startableType(typeName);
 		track = checkedTrack(track);
 		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
 		repo = await this.repoOk(repo || starter?.repo || null);
 		this.free(slotName(repo, track));
-		const session = makeSession({ id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track) });
+		const session = makeSession({
+			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen
+		});
 		const [launch, token] = await this.prepare(kind, session, false);
 		this.bus.addSession({ ...session, token });
 		if (this.launches) {
@@ -79,12 +83,13 @@ export class Launcher {
 	/** Write the Session's launch files and claude command; its token, hashed for the bus. */
 	async prepare(kind: AgentType, session: Session, resume: boolean, note?: string): Promise<[Launch, string]> {
 		const token = randomBytes(32).toString('base64url');
-		// Sean answers the agents he starts himself from his phone, so they run with Remote Control when his setting says so.
-		const remote = session.parent === SEAN && this.config.current().remote_control_for_sean;
+		// Sean answers every agent's asks in its own session, from his phone, so each runs with Remote Control while the setting says so.
+		const remote = !!session.repo && this.config.current().remote_control_for_sean;
 		const task = note && session.task ? `${note}\n\nYour task was: ${session.task}` : (note ?? session.task);
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
-			catalog: (await this.catalogs.current(kind.messages)).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd
+			catalog: (await this.catalogs.current(kind.messages)).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd,
+			leash: session.leash, keepOpen: session.keep_open
 		});
 		return [launch, tokenHash(token)];
 	}

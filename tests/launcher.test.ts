@@ -98,13 +98,13 @@ test('an agent is told its repo, track, slot, and worktree, and the catalog', as
 	expect(prompt).toContain('- issue_open (slug, title, type?, description?, repo?, holder?)');
 });
 
-test("Sean's agents get Remote Control by his setting", async () => {
+test('every agent gets Remote Control by the setting, so Sean answers it in its own session', async () => {
 	const { system } = makeSystem();
 	add(system, 'a', { repo: API, track: 'main' });
 	const mine = await system.launcher.start('free', 'mine', 'x', SEAN, API);
 	const theirs = await system.launcher.start('free', 'theirs', 'x', `${API}@main`);
 	expect(argv(system, mine)[argv(system, mine).indexOf('--remote-control') + 1]).toBe('mine');
-	expect(argv(system, theirs)).not.toContain('--remote-control');
+	expect(argv(system, theirs)[argv(system, theirs).indexOf('--remote-control') + 1]).toBe('theirs');
 	system.config.change({ remote_control_for_sean: false });
 	expect(argv(system, await system.launcher.start('free', 'later', 'x', SEAN, API))).not.toContain('--remote-control');
 });

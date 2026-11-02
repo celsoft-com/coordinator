@@ -55,7 +55,7 @@ export class System {
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
 		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);
-		this.waker = new Waker(bus, this.herdr, this.config);
+		this.waker = new Waker(bus, this.herdr, this.config, (slot) => this.launcher.stop(slot));
 		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
 		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle);
 		this.throttle.release = (item) => this.messaging.release(item);

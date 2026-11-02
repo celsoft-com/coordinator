@@ -136,10 +136,17 @@ export class Issues {
 		return issue;
 	}
 
-	close(actor: string, address: string, note: string): Issue {
+	/** Close an issue. A gated agent's own issue closes only through its landing report (landing), so closed means landed. */
+	close(actor: string, address: string, note: string, landing = false): Issue {
 		let held: string | null = null;
 		const issue = this.change(address, (issue) => {
 			mustBeOpen(issue);
+			if (landing && issue.holder !== actor) throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}, so its landing cannot close it`);
+			if (!landing && actor !== SEAN && issue.holder === actor && this.bus.liveAt(actor)?.leash === 'gated')
+				throw new Refused(
+					`${addressOfIssue(issue)} is your own work on a gated leash: ask Sean to approve landing it (ask, kind done), land it, ` +
+						'then send landed with its link, which closes it'
+				);
 			held = issue.holder;
 			issue.state = 'closed';
 			issue.holder = null;

@@ -1,7 +1,7 @@
 /** Message Types: each a name, when to use it, and its body as a zod schema, which is also the schema the catalog shows. */
 
 import { z } from 'zod';
-import { IssueAddress, IssueMove, IssueState, IssueType, invalid, parseSlot, Refused, SEAN, Slot, Slug, Track } from './model';
+import { AskKind, IssueAddress, IssueMove, IssueState, IssueType, invalid, Leash, parseSlot, Refused, SEAN, Slot, Slug, Track } from './model';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
@@ -29,7 +29,27 @@ export const StartBody = z.strictObject({
 			'naming the same one, and slashes group tracks, as in web/login'
 	),
 	task: text('everything the agent needs to do its work'),
-	repo: text("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional()
+	repo: text("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional(),
+	leash: Leash.describe('gated (the default): it asks Sean before building and before landing; free: it asks neither').optional(),
+	keep_open: z.boolean().describe('keep it running after its work lands; default false, so the bus ends it').optional()
+});
+
+export const AskBody = z.strictObject({
+	kind: AskKind.describe('plan: your approach, before building; done: your finished work, before landing; question: a decision'),
+	text: text('what you ask, in a line, as Sean will see it on his page and console'),
+	about: issueField('the issue it concerns, org/repo#slug').optional()
+});
+
+export const LeashBody = z.strictObject({
+	to: Slot.describe('the slot whose leash changes'),
+	leash: Leash.describe('gated or free').optional(),
+	keep_open: z.boolean().describe('keep its agent running after its work lands').optional()
+});
+
+export const LandedBody = z.strictObject({
+	link: text('where the work landed: the PR link, or the pushed or merged commit'),
+	note: text('what was done, in a line or two').optional(),
+	about: issueField('the issue the work was for, which this closes').optional()
 });
 
 export const StopBody = z.strictObject({ to: Slot.describe('the slot of the agent to stop') });
@@ -131,6 +151,13 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			StartNowBody),
 		t('paused', 'Tell the bus you stopped at a safe point after the throttle asked you to pause, because resources ran out; ' +
 			'the bus closes you, and brings you back in this conversation once memory recovers.', PausedBody),
+		t('ask', 'Tell the bus you are about to ask Sean, then ask him with your AskUserQuestion tool in your own session: your plan ' +
+			'before building, your finished work before landing, or a decision. Sean is told you wait; your next send shows you ' +
+			'carried on.', AskBody),
+		t('landed', "Report your work landed, as the repo's flow says (a PR, a push, or a merge), with its link; it closes the issue " +
+			'named in about, and the bus ends your Session once you come to rest unless your slot is kept open.', LandedBody),
+		t('leash', "Sean's alone: set a slot's leash, gated or free, and whether its agent stays open after landing; the slot is told.",
+			LeashBody),
 		t('status', "Say in a few words what you are doing now; it is shown on Sean's Web Page.", StatusBody),
 		t('issue_open', 'Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it ' +
 			'to a slot of that repo at once: your own, as a note of work to come back to, or one you work with.', IssueOpenBody),

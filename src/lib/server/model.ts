@@ -68,6 +68,14 @@ export const Slot = z.string().superRefine(valid(parseSlot));
 export const SessionState = z.enum(['starting', 'idle', 'working', 'blocked', 'done', 'unknown', 'gone', 'stopped', 'failed', 'paused']);
 export type SessionState = z.infer<typeof SessionState>;
 
+/** How much a slot's agent may do without asking Sean: gated asks before building and before landing; free asks neither. */
+export const Leash = z.enum(['gated', 'free']);
+export type Leash = z.infer<typeof Leash>;
+
+/** What an agent asks Sean for: its plan approved, its finished work approved to land, or a decision. */
+export const AskKind = z.enum(['plan', 'done', 'question']);
+export type AskKind = z.infer<typeof AskKind>;
+
 /** An agent: a Claude Session the server started in a slot, on its track. Only Sessions the server started are ever recorded. */
 export const SessionSchema = z.object({
 	id: z.string(),
@@ -87,7 +95,12 @@ export const SessionSchema = z.object({
 	idle_since: z.string().nullable().default(null),
 	started: z.string().default(() => now()),
 	ended: z.string().nullable().default(null),
-	adopted: z.boolean().default(false)
+	adopted: z.boolean().default(false),
+	leash: Leash.default('gated'),
+	/** After its work lands the agent stays up, instead of the bus ending it. */
+	keep_open: z.boolean().default(false),
+	/** When it last reported its work landed; the bus ends it once it comes to rest, unless keep_open. */
+	landed_at: z.string().nullable().default(null)
 });
 export type Session = z.infer<typeof SessionSchema>;
 export type SessionInput = z.input<typeof SessionSchema>;
@@ -125,6 +138,13 @@ export function isLive(s: Session): boolean {
 
 export function ageSeconds(s: Session): number {
 	return (Date.now() - Date.parse(s.started)) / 1000;
+}
+
+/** The slot's open ask: its latest Message sent, when that is an ask, since anything it sends after asking shows it was
+ * answered and carried on. */
+export function openAsk(messages: Message[], slot: string): Message | null {
+	for (let i = messages.length - 1; i >= 0; i--) if (messages[i].from === slot) return messages[i].type === 'ask' ? messages[i] : null;
+	return null;
 }
 
 export const MessageSchema = z.object({

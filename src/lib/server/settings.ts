@@ -32,8 +32,8 @@ export const FIELDS: Record<string, Field> = {
 		schema: z.string().min(1).refine(hasRepos, { error: (i) => `no repos folder in ${String(i.input)}` })
 	},
 	remote_control_for_sean: {
-		label: 'Remote Control for my agents',
-		description: 'Agents you start from this page run with Remote Control, so you can answer them from the Claude app.',
+		label: 'Remote Control for agents',
+		description: 'Every agent runs with Remote Control, so you can answer it in its own session from the Claude app.',
 		type: 'boolean',
 		default: true,
 		schema: z.boolean()
@@ -53,6 +53,20 @@ export const FIELDS: Record<string, Field> = {
 		type: 'integer',
 		default: 60,
 		schema: z.number().int().min(5).max(3600)
+	},
+	idle_nudge_minutes: {
+		label: 'Idle nudge (minutes)',
+		description: 'An agent at rest this long with nothing asked, nothing unread, and not kept open is nudged once.',
+		type: 'integer',
+		default: 10,
+		schema: z.number().int().min(1).max(1440)
+	},
+	idle_tell_minutes: {
+		label: 'Idle alert (minutes)',
+		description: 'This long after the nudge, if it is still at rest, you are told and the page flags it.',
+		type: 'integer',
+		default: 10,
+		schema: z.number().int().min(1).max(1440)
 	},
 	throttle: {
 		label: 'Throttle',
@@ -84,6 +98,8 @@ export interface Settings {
 	remote_control_for_sean: boolean;
 	console: boolean;
 	wake_retry_seconds: number;
+	idle_nudge_minutes: number;
+	idle_tell_minutes: number;
 	throttle: boolean;
 	soft_available_percent: number;
 	hard_available_percent: number;
