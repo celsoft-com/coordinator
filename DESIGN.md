@@ -88,8 +88,12 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 ## Open items
 
 - **Not built:** `sandbox` in an Agent Type (an agent with its own test server); resuming agents after a reboot; the Throttle (set aside); token and time metering.
-- **Page:** no Resume button (resume exists only as a Message); ended lanes are not listed anywhere but All Messages; the agent's Herdr tab reads the repo name, not its lane.
+- **Page:** no Resume button (resume exists only as a Message); the agent's Herdr tab reads the repo name, not its lane.
 - **Security:** `/api/sean` (127.0.0.1 only, no token) lets Sean's own commands act as sean; any process on this Mac, an agent included, could call it.
-- **Worktrees:** stopping leaves the worktree and branch; nothing removes them yet.
+- **Worktrees:** stopping leaves the worktree and branch; the trash can's cleanup removes them on request. Parity (CLAUDE.md) was reached by hand on Nov 1; nothing checks it yet.
+- **Restarting the server:** there is no task for it; it was restarted by typing C-c and `mise run serve` into its Herdr pane through the API.
+- **Herdr spaces:** Herdr refuses to close a repo's space while worktree spaces are grouped under it; a repo space reopened as a plain space carries no repo record, so its worktree spaces no longer nest under it.
+- **Sean's own Sessions:** the tracker records every Claude in Herdr, his dotfiles Claude included; Sean said that one is not the bus's concern, and there is no exclusion.
+- **deny-secret-reads hook:** refuses some harmless commands as credential reads (a Python heredoc that built JSON); run such scripts from a file.
 - **Test servers:** their agents start in real repos (development folder `~/Development` by default) and appear in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused), but a scratch development folder is the safe choice when testing starts.
-- **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree.
+- **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree; macOS cuts a line typed into a starting shell at 1024 bytes, so a launch types a short line running `launch.sh`; Claude's app titles a Remote Control session by `--name`, so both are the lane address; forgetting an older Session of a lane must touch only its record.

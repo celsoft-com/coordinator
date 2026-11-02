@@ -1,5 +1,5 @@
 # The Install Manifest: the one place saying where every item this repo owns goes and how.
-# `coord install` applies it and `coord land` runs it after every Landing; what it placed is
+# `mise run install` applies it (nothing runs it on its own); what it placed is
 # recorded in tmp/install/record.json, so drift is reported and a dropped item is uninstalled.
 #
 # Each [[item]]: name, method, source (in this repo), and as the method needs:
