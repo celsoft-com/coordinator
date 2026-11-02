@@ -14,11 +14,11 @@ Pick the size by effort and risk, whichever is higher. Say the size in the plan'
 Sean can ask for more or less.
 
 1. **Small:** a few files, nothing shared, easy to undo. Problem (one or two bullets), Approach
-   (a few lines), Experience, Files. One screen.
+   (a few lines), Experience. One screen.
 2. **Medium:** a feature or fix across a few layers. Add edge cases to the journey, Decisions,
    and Open questions.
-3. **Large:** new concepts, many layers, or work other parts depend on. Add Terms, Scope, and
-   Layers. Past about 15 files, split into phases, each its own plan.
+3. **Large:** new concepts, many layers, or work other parts depend on. Add Terms and Scope.
+   Work too big to settle in one plan splits into phases, each its own plan.
 
 Risk raises the size even when the effort is small: changing a contract, a stored format, a shared
 schema, security, anything that deletes or publishes, or anything hard to undo.
@@ -70,25 +70,25 @@ A plan is a Claude artifact made of two files:
 
 Decisions holds only the choices a reviewer would approve or push back on: how the work is done
 where it could reasonably be done another way, and the rules the parts rely on each other to keep.
-Never restate the journey, the layers, or the files. Each line has a `label`, `text` the choice
+Never restate the journey. Each line has a `label`, `text` the choice
 in one sentence, `why` its reason, and `not` the main alternative it rules out; the page shows
 `why` and `not` beneath the choice.
 
 ## Labels
 
-1. **When:** give a line a `label` where a short bold name helps it scan: decisions, layers,
-   open questions. Leave it out where a plain line reads better: problem, terms, scope,
-   and files.
+1. **When:** give a line a `label` where a short bold name helps it scan: decisions, open
+   questions. Leave it out where a plain line reads better: problem, terms, scope.
 2. **Shape:** one to three words in sentence case, such as `Close guard`, shown bold in its own
    column before the text. The text says the rest without restating it.
 3. **Comments:** a labelled line's comments anchor to its section and label, so they survive
    reordering; the same label may appear in two sections.
 
-## Files
+## Not in the plan
 
-The Files section lists each file the plan changes, one line per change: `files` the paths, in
-full, and `text` briefly how. A line with `files` shows as two columns: the files, one per line,
-and the description.
+A plan says what Sean will get and the choices behind it, never which layers or files change.
+Once he approves it, and before building, say in chat in a few lines which layers and files you
+expect to touch and how, so he can catch a wrong turn; then build. A line with `files` (paths, one
+per line, beside `text`) still renders, for the rare plan where a file is the point.
 
 ## Experience
 
@@ -173,6 +173,9 @@ line is gone is left unplaced, in the shell's comment list.
    `{"plan.json": "<PLAN path>"}`, and on the first publish only `capabilities`
    `{"comments": {"customAnchors": true}}` and `icon` `checklist`.
 4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
+5. **Attach:** put the link on the issue the work is tracked by, as a comment saying it is the
+   plan (`issue_comment` on the bus, or the repo's tracker per the `ticketing` skill), and again
+   whenever the plan is approved, so a cleared or new session finds it from the issue.
 
 ## Reading comments
 
@@ -182,5 +185,6 @@ one line on what changed, and resolve it.
 
 ## Later sessions
 
+After `/clear`, a resume, or a new agent on the slot, find the plan from the issue's comments.
 Read the artifact with `action: "read"`, fetch `plan.json` with `path: "plan.json"`, stage into a
 fresh folder, put the fetched `plan.json` there, and publish with the artifact's `url`.
