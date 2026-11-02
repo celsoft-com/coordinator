@@ -50,8 +50,8 @@ name = "claude-settings"
 method = "json-keys"
 source = "harness/claude/settings.json"
 destination = "~/.claude/settings.json"
-merge = ["hooks", "enabledPlugins"]
-note = "Owns permissions, attribution, extraKnownMarketplaces whole, and only its own entries in hooks and enabledPlugins, so an allowed plugin stays enabled; Herdr's integration installer writes its herdr-agent-state hook."
+merge = ["hooks"]
+note = "Owns permissions and attribution whole, and only its own entries in hooks; Herdr's integration installer writes its herdr-agent-state hook. Nothing from outside this repo is enabled."
 
 [[item]]
 name = "claude-global-md"
