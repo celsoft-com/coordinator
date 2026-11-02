@@ -18,12 +18,16 @@ const TRIES = 3;
 // Plain JSON replies, not --json-schema: the schema's tool call costs a second round trip (about 2.3 s against 1.1 s). A
 // reply is checked here instead, and one that does not parse is asked for again, once.
 const ASKS = 2;
+// Slugs and tracks as short as they can be and still say what the work is.
+const SHORT =
+	'descriptive and easy to remember, but leaning short, usually 2 or 3 words: keep the words that tell this work apart, ' +
+	'drop the rest, never abbreviate or go generic (safari-sso-loop, not safari-sso-login-redirect-loop or login-fix)';
 const ISSUE_PROMPT =
 	'Name the issue. Reply with only JSON, no prose: {"title": a short sentence-case title, "type": ' +
-	`${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": 1 to 40 lowercase letters, digits, or dashes}.`;
+	`${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": ${SHORT}, 1 to 40 lowercase letters, digits, or dashes}.`;
 const TRACK_PROMPT =
-	'Name a git branch for this work: 3 to 40 lowercase letters, digits, or dashes, specific to this work so it is not confused ' +
-	'with existing branches. Reply with only JSON, no prose: {"track": the name}.';
+	`Name a git branch for this work: ${SHORT}; 3 to 40 lowercase letters, digits, or dashes, specific to this work so it is ` +
+	'not confused with existing branches. Reply with only JSON, no prose: {"track": the name}.';
 
 export interface Draft {
 	title: string;

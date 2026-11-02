@@ -51,6 +51,8 @@ test('a reply wrapped in prose or a code fence still reads, and a bad first repl
 test('slugs to avoid are named in the system prompt', () => {
 	const prompt = (a: string[]) => argv(a)[argv(a).indexOf('--system-prompt') + 1];
 	expect(prompt([])).not.toContain('taken');
+	for (const p of [prompt([]), trackArgv()[trackArgv().indexOf('--system-prompt') + 1]])
+		expect(p).toContain('descriptive and easy to remember, but leaning short');
 	expect(prompt(['fix-login', 'login-loop'])).toContain('Not these slugs, which are taken: fix-login, login-loop.');
 });
 
