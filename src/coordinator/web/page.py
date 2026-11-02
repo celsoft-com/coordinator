@@ -61,8 +61,8 @@ const issueHash = i => "#i=" + encodeURIComponent(i);
 const stateOf = s => s.state || "unknown";
 const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}</span>`;
 const dot = s => `<span class="dot s-${esc(stateOf(s))}" data-test="dot" data-state="${esc(stateOf(s))}" title="${esc(stateOf(s))}" role="img" aria-label="${esc(stateOf(s))}"></span>`;
-const waiting = s => !s.ended && s.state === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
-const repoOf = s => s.repo || (s.kind === "user" ? "your Session" : "no repo");
+const waiting = s => !s.ended && s.state === "starting" && Date.now() - new Date(s.started) > 20000;
+const repoOf = s => s.repo || "no repo";
 
 function entry(s, text) {
   return `<div data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""} ${s.ended ? "ended" : ""}" href="#s=${encodeURIComponent(s.id)}">
@@ -88,10 +88,10 @@ function msgLine(m) {
 const link = id => st.sessions[id] ? `<a href="#s=${encodeURIComponent(id)}">${esc(st.sessions[id].address || st.sessions[id].key)}</a>` : esc(id);
 const laneLink = a => st.addresses[a] ? link(st.addresses[a]) : esc(a);
 function detail(s) {
-  const kind = s.kind === "user" ? (s.wired ? "your Session, wired to the bus" : "your Session") : `agent · ${esc(s.type)}`;
+  const kind = `agent · ${esc(s.type)}`;
   const thread = s.address ? st.messages.filter(m => m.from === s.address || m.to === s.address).reverse() : [];
   const msg = s.address ? `<button class="quiet" data-to="${esc(s.address)}">Message</button>` : "";
-  const stop = s.kind === "agent" && !s.ended ? `<button class="quiet" data-stop="${esc(s.address)}">Stop</button>` : "";
+  const stop = !s.ended ? `<button class="quiet" data-stop="${esc(s.address)}">Stop</button>` : "";
   const by = s.parent === "sean" ? "you" : s.parent ? laneLink(s.parent) : "";
   const held = st.issues.filter(i => i.holder && i.holder === s.address && i.state === "open");
   return `<div data-detail="${esc(s.id)}">

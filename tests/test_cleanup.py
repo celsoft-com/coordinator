@@ -6,7 +6,7 @@ import pytest
 
 from conftest import add
 from coordinator.herdr.pane import Pane
-from coordinator.model import SEAN, SessionKind, SessionState
+from coordinator.model import SEAN, SessionState
 from coordinator.system import Refused
 
 API = "acme/api"
@@ -23,11 +23,6 @@ def test_an_agent_can_have_every_step_and_all_but_the_branch_are_ticked(system, 
     p = system.cleanup.preview(agent.id)
     assert [(s["step"], s["ticked"]) for s in p.steps] == [("stop", True), ("close", True), ("worktree", True), ("branch", False), ("forget", True)]
     assert p.label == "acme/api@web/login"
-
-
-def test_one_of_seans_own_sessions_has_no_worktree_or_branch_steps(system):
-    add(system, "mine", kind=SessionKind.USER, key="notes")
-    assert [s["step"] for s in system.cleanup.preview("mine").steps] == ["stop", "close", "forget"]
 
 
 def test_the_preview_shows_uncommitted_changes_and_commits_on_no_remote(system, agent, tmp_path):

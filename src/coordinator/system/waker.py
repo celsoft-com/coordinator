@@ -23,7 +23,7 @@ class Waker:
         retry = self.config.current().wake_retry_seconds
         woken = []
         for s in self.bus.sessions():
-            if not (s.is_wired and s.is_live and s.address and s.pane and s.state in AT_REST):
+            if not (s.is_live and s.address and s.pane and s.state in AT_REST):
                 continue
             pending = self.bus.pending(s.address)
             if not pending or time.time() - self.woken.get(s.address, 0) < retry:

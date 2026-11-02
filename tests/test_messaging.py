@@ -2,7 +2,7 @@ import pytest
 
 from conftest import add
 from coordinator import messages
-from coordinator.model import SEAN, SessionKind
+from coordinator.model import SEAN
 from coordinator.system import Refused
 
 A, B = "acme/api@a", "acme/api@b"
@@ -56,7 +56,6 @@ def test_start_and_stop_are_logged_by_lane_address(two):
 
 
 def test_a_catalog_change_is_a_message_to_every_running_lane_read_with_the_new_catalog(two):
-    add(two, "u", kind=SessionKind.USER)
     two.messaging.announce_catalog()
     assert [m.to for m in two.bus.snapshot().messages if m.type == "catalog"] == [A, B]
     got = two.messaging.send(A, "read", {})
@@ -70,7 +69,7 @@ def test_a_restart_with_changed_types_announces_the_catalog_and_an_unchanged_one
     from coordinator.system import System
     bus = Bus(tmp_path / "bus.json")
     System(bus, tmp_path, "http://x", launches=False)
-    bus.add_session(Session(id="sa", kind=SessionKind.AGENT, repo="acme/api", key="a"))
+    bus.add_session(Session(id="sa", repo="acme/api", key="a"))
     System(bus, tmp_path, "http://x", launches=False)
     assert not [m for m in bus.snapshot().messages if m.type == "catalog"]
     bus.state.catalog_fingerprint = "an older catalog"

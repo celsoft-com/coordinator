@@ -6,11 +6,9 @@ import pytest
 
 from conftest import dev_root
 from coordinator.bus import token_hash
-from coordinator.model import SEAN, Session, SessionKind, SessionState
+from coordinator.model import SEAN, Session, SessionState
 from coordinator.web.view import shown
 from coordinator.web.server import Server, ServerConfig
-
-A, U = SessionKind.AGENT, SessionKind.USER
 
 
 @pytest.fixture
@@ -18,15 +16,16 @@ def server(tmp_path):
     s = Server(ServerConfig(tmp_path / "state", 0, 0, track=False, launches=False))
     s.system.config.change({"development_root": str(dev_root(tmp_path))})
     for session in (
-        Session(id="u1", key="pages-backups", kind=U, title="pages: backups", state=SessionState.WORKING, cwd=str(dev_root(tmp_path) / "worktrees" / "pages-backups" / "acme" / "pages"), pane="w1:p1"),
-        Session(id="s1", key="planning", kind=A, type="free", parent=SEAN, repo="acme/api", state=SessionState.IDLE, token=token_hash("t-sean"),
+        Session(id="u1", key="pages-backups", type="free", parent=SEAN, repo="acme/web", state=SessionState.WORKING, pane="w1:p1",
+                cwd=str(dev_root(tmp_path) / "worktrees" / "pages-backups" / "acme" / "web")),
+        Session(id="s1", key="planning", type="free", parent=SEAN, repo="acme/api", state=SessionState.IDLE, token=token_hash("t-sean"),
                 cwd=str(tmp_path)),
-        Session(id="r1", key="api/review", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Review the <b>API</b> & fix it",
+        Session(id="r1", key="api/review", type="free", parent="acme/api@planning", repo="acme/api", task="Review the <b>API</b> & fix it",
                 state=SessionState.WORKING, status="reading routes", token=token_hash("t1"), cwd=str(tmp_path)),
-        Session(id="r2", key="api/review", kind=A, type="free", parent="acme/api@api/review", repo="acme/web", task="Write tests",
+        Session(id="r2", key="api/review", type="free", parent="acme/api@api/review", repo="acme/web", task="Write tests",
                 state=SessionState.BLOCKED, token=token_hash("t2")),
-        Session(id="t1", key="api/tests", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Test it", state=SessionState.IDLE),
-        Session(id="x1", key="old", kind=A, type="free", parent="acme/api@planning", repo="acme/api", task="Old work", state=SessionState.STOPPED,
+        Session(id="t1", key="api/tests", type="free", parent="acme/api@planning", repo="acme/api", task="Test it", state=SessionState.IDLE),
+        Session(id="x1", key="old", type="free", parent="acme/api@planning", repo="acme/api", task="Old work", state=SessionState.STOPPED,
                 ended="2099-01-01T00:00:00+00:00"),
     ):
         s.system.bus.add_session(session)
@@ -148,7 +147,7 @@ def test_selecting_a_session_shows_its_key_uuid_repo_task_and_only_its_messages(
         signed.select(sid)
         assert signed.text("[data-detail] [data-test=key]") == s.key
         assert signed.text("[data-detail] [data-test=uuid]") == sid
-        assert signed.text("[data-detail] [data-test=repo]") == (s.repo or "your Session")
+        assert signed.text("[data-detail] [data-test=repo]") == s.repo
         assert signed.text("[data-detail] [data-test=address]") == s.address
         assert signed.text("[data-detail] [data-test=task]") == s.task
         want = [m.id for m in server.system.bus.snapshot().messages if s.address in (m.sender, m.to)][::-1]
@@ -264,7 +263,7 @@ def test_the_status_is_shown_in_the_main_area_beside_the_state_chip_and_never_in
 
 
 def test_an_agent_stuck_before_claude_says_where_to_answer(tab, server):
-    server.system.bus.add_session(Session(id="z9", key="stuck", kind=A, type="free", parent=SEAN, task="x", pane="w1:p7",
+    server.system.bus.add_session(Session(id="z9", key="stuck", type="free", parent=SEAN, repo="acme/api", task="x", pane="w1:p7",
                                           started="2020-01-01T00:00:00+00:00"))
     tab.sign_in()
     tab.select("z9")

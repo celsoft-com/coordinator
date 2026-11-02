@@ -49,7 +49,7 @@ def text_of(m: Message) -> str:
 
 def session_view(s: Session, sessions: dict[str, Session]) -> dict:
     started = sorted((o for o in sessions.values() if s.address and o.parent == s.address and o.is_live), key=lambda o: o.started)
-    return {**s.model_dump(mode="json", exclude={"token"}), "wired": s.is_wired, "address": s.address, "started_ids": [o.id for o in started]}
+    return {**s.model_dump(mode="json", exclude={"token"}), "address": s.address, "started_ids": [o.id for o in started]}
 
 
 def issue_view(i: Issue) -> dict:
@@ -57,15 +57,12 @@ def issue_view(i: Issue) -> dict:
 
 
 def shown(sessions: dict[str, Session]) -> list[Session]:
-    """Every Session the bus still knows until it is forgotten: a lane's live agent, else its latest, and each of Sean's own without a lane."""
+    """Every lane the bus still knows until it is forgotten: its live agent, else its latest."""
     lanes: dict[str, Session] = {}
-    loose = []
     for s in sessions.values():
-        if not s.address:
-            loose.append(s)
-        elif s.address not in lanes or (s.is_live, s.started) > (lanes[s.address].is_live, lanes[s.address].started):
+        if s.address and (s.address not in lanes or (s.is_live, s.started) > (lanes[s.address].is_live, lanes[s.address].started)):
             lanes[s.address] = s
-    return [*lanes.values(), *loose]
+    return list(lanes.values())
 
 
 def model(system: System) -> dict:

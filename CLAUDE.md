@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean works in ordinary Claude Sessions; the bus tracks every one, lets them start and message agents, and the Web Page shows the complete state of everything. [DESIGN.md](DESIGN.md) is the design; this file is the short index.
+Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Session starts from here, as an agent the server launches; the bus tracks every one, lets them start and message agents, and the Web Page shows the complete state of everything. [DESIGN.md](DESIGN.md) is the design; this file is the short index.
 
 ## Principles
 
@@ -10,16 +10,17 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Sean wor
 - **Everything through the bus.** Starting agents, stopping them, and every message between them go through the bus, which records all of it.
 - **The web server is the system.** One process holds the bus, serves the Web Page, talks to Herdr, and runs every background loop. With it down, nothing in the system runs.
 - **Agents are fully defined.** Each agent type is one file stating its model, permissions, settings, skills, MCP servers, and files it loads, so an agent runs in exactly that configuration.
-- **Agents see only their server's pieces.** A Session the bus starts loads no user-level settings, skills, or plugins (`--setting-sources project,local`): its MCP servers are the Port plus what its Agent Type names, and its skills are the server checkout's `harness/` as a plugin plus the repo's own. Herdr's own Claude hooks are copied into its settings, so Herdr still sees it. Sean's own Sessions keep the user-level skills.
+- **Agents see only their server's pieces.** A Session the bus starts loads no user-level settings, skills, or plugins (`--setting-sources project,local`): its MCP servers are the Port plus what its Agent Type names, and its skills are the server checkout's `harness/` as a plugin plus the repo's own. Herdr's own Claude hooks are copied into its settings, so Herdr still sees it.
 - **Herdr through its API only.** Every Herdr action and event goes through its socket API ([herdr/](src/coordinator/herdr)), never the `herdr` command.
-- **No hooks.** This repo has no Claude Code hooks. Sessions Sean starts are ordinary and are seen through Herdr.
+- **No hooks.** This repo has no Claude Code hooks. Agents are seen through Herdr.
+- **Only what it started.** The bus records only Sessions the server started, found in Herdr by their Claude session id; a Claude it did not start is never recorded, even in a worktree, so two servers sharing one Herdr never show each other's agents.
 
 ## Terms
 
 - **Repo:** a git clone at `<development folder>/repos/<org>/<repo>`, named `org/repo`, the git-workflow skill's layout ([repos.py](src/coordinator/repos.py)). Every agent works in its own worktree of one, `<development folder>/worktrees/<key>/<org>/<repo>` on branch `<key>`, made by Herdr from a workspace open on the repo's default branch (no Claude runs there), and runs in a tab of its own in the worktree's workspace.
 - **Parity:** every worktree under `<development folder>/worktrees` is a lane the bus knows with a Herdr space, and every Herdr space on a worktree is one; anything else is adopted (`adopt`) or removed. Claude Code's own worktrees (`<repo>/.claude/worktrees/`, made by subagents and `--worktree`) are outside it and ignored.
 - **Lane:** a key, a git branch name such as `web/login`, unique only together with its repo. A **Lane address**, `org/repo@lane`, names one line of work in one repo: its branch, its worktree, and whichever agent is working there now. Messages, issues, and parents name lanes, never Session ids.
-- **Session:** one Claude conversation in a Herdr pane, with a unique id (its Claude session UUID). An **Agent** is one the server started, always in a lane; a **User Session** is one Sean started himself in Herdr, which is only watched and never wired, and only while it works in a worktree under `<development folder>/worktrees`; Sean's other Claudes are never recorded. A lane has at most one live agent, and agents come and go in it.
+- **Session:** one Claude conversation in a Herdr pane, with a unique id (its Claude session UUID). Every Session is an **Agent**: one the server started, always in a lane. A lane has at most one live agent, and agents come and go in it.
 - **Issue:** a piece of work in one repo, `org/repo#slug`, its slug unique in that repo. Anyone opens one in any repo; only a lane of its own repo holds it; a live holder hands it over only when asked and willing; only an explicit close ends it ([issues.py](src/coordinator/system/issues.py)).
 - **Agent Type:** a definition in `agents/<name>.md`: TOML front matter between `+++` lines (description, model, permission mode, skills, MCP servers, settings, files) and the text the agent is given at start.
 - **Message:** a typed record on the bus, from a lane address (or sean) to a lane address, sean, or the bus itself. Its **Message Type** has a name, a description of when to use it, and a JSON schema for its body.

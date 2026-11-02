@@ -34,7 +34,7 @@ class System:
         self.issues = Issues(bus, self.catalogs)
         self.waker = Waker(bus, self.herdr, self.config)
         self.messaging = Messaging(bus, self.launcher, self.lanes, self.issues, self.catalogs, self.waker)
-        self.tracker = Tracker(bus, self.herdr, self.config)
+        self.tracker = Tracker(bus, self.herdr)
         self.cleanup = Cleanup(bus, self.herdr, self.launcher, self.issues)
         # A restart that brought new or changed Message or Agent Types tells every running agent.
         if self.catalogs.check():

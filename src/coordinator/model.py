@@ -57,21 +57,6 @@ def address_ok(value: str) -> str:
 Address = Annotated[str, AfterValidator(address_ok)]
 
 
-def key_from(text: str | None) -> str:
-    """A key made from free text, such as a Herdr tab title: spaces and other characters git refuses become dashes."""
-    slug = re.sub(r"[^A-Za-z0-9/._-]+", "-", (text or "").strip())
-    slug = re.sub(r"/{2,}", "/", re.sub(r"\.{2,}", ".", slug)).strip("-/.")[:KEY_LIMIT].strip("-/.")
-    try:
-        return key_ok(slug)
-    except ValueError:
-        return "session"
-
-
-class SessionKind(StrEnum):
-    USER = "user"
-    AGENT = "agent"
-
-
 class SessionState(StrEnum):
     """Herdr's word for the Session's pane while it runs; starting before Claude shows in it; how it ended once ended."""
     STARTING = "starting"
@@ -86,11 +71,11 @@ class SessionState(StrEnum):
 
 
 class Session(BaseModel):
+    """An agent: a Claude Session the server started in a lane. Only Sessions the server started are ever recorded."""
     model_config = ConfigDict(validate_assignment=True, extra="ignore")
 
     id: str
     key: Key = "session"
-    kind: SessionKind
     type: str | None = None
     parent: str | None = None
     task: str | None = None
@@ -98,19 +83,13 @@ class Session(BaseModel):
     cwd: str | None = None
     pane: str | None = None
     workspace: str | None = None
-    title: str | None = None
     token: str | None = None
-    wired: bool = False
     state: SessionState = SessionState.STARTING
     status: str | None = None
     status_at: str | None = None
     started: str = Field(default_factory=now)
     ended: str | None = None
     adopted: bool = False
-
-    @property
-    def is_wired(self) -> bool:
-        return self.kind == SessionKind.AGENT or self.wired
 
     @property
     def address(self) -> str | None:

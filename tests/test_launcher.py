@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from conftest import add, clone
-from coordinator.model import SEAN, SessionKind, SessionState
+from coordinator.model import SEAN, SessionState
 from coordinator.system import Refused
 
 API = "acme/api"
@@ -18,7 +18,7 @@ def argv(system, session):
 def test_an_agent_starts_in_a_new_lane_of_its_starters_repo(system, tmp_path):
     add(system, "a", repo=API, key="main-work")
     s = system.launcher.start("free", "look", "look around", parent=f"{API}@main-work")
-    assert uuid.UUID(s.id) and s.address == "acme/api@look" and s.kind is SessionKind.AGENT
+    assert uuid.UUID(s.id) and s.address == "acme/api@look"
     assert (s.parent, s.task, s.repo) == ("acme/api@main-work", "look around", API)
     assert s.cwd == str(tmp_path / "Development" / "worktrees" / "look" / "acme" / "api")
     with pytest.raises(Refused, match="unknown Agent Type"):
@@ -97,9 +97,6 @@ def test_seans_agents_get_remote_control_by_his_setting(system):
 
 
 def test_only_a_live_agent_is_stopped_by_its_lane_address(system):
-    add(system, "u", kind=SessionKind.USER, repo=API, key="mine")
-    with pytest.raises(Refused, match="one of Sean's own Sessions"):
-        system.launcher.stop(f"{API}@mine")
     s = system.launcher.start("free", "k", "x", parent=SEAN, repo=API)
     system.launcher.stop(s.address)
     assert system.bus.session(s.id).state is SessionState.STOPPED and not system.bus.session(s.id).is_live

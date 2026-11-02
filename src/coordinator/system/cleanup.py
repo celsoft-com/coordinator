@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from coordinator import log
 from coordinator.bus import Bus
 from coordinator.herdr import Herdr, HerdrError
-from coordinator.model import BUS, SEAN, Session, SessionKind, SessionState, now
+from coordinator.model import BUS, SEAN, Session, SessionState, now
 from coordinator.system.errors import Refused
 from coordinator.system.issues import Issues
 from coordinator.system.launcher import Launcher
@@ -48,7 +48,7 @@ class Cleanup:
     def preview(self, sid: str) -> Preview:
         s = self._session(sid)
         steps = self.steps_for(s)
-        has_lane = s.kind == SessionKind.AGENT and s.repo
+        has_lane = bool(s.repo)
         return Preview(session=s.id, label=s.address or s.key,
                        steps=[{"step": step, "label": LABELS[step], "ticked": step not in NOT_BY_DEFAULT} for step in steps],
                        changes=self.launcher.catalogs.repos.changes(Path(s.cwd)) if has_lane and s.cwd else [],
@@ -56,7 +56,7 @@ class Cleanup:
 
     @staticmethod
     def steps_for(s: Session) -> list[Step]:
-        if s.kind == SessionKind.AGENT and s.repo:
+        if s.repo:
             return list(Step)
         return [Step.STOP, Step.CLOSE, Step.FORGET]
 

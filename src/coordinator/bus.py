@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from coordinator.model import Issue, IssueState, Message, Session
 
@@ -28,6 +28,14 @@ class State(BaseModel):
     issues: dict[str, Issue] = Field(default_factory=dict)
     catalog_fingerprint: str = ""
     settings: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_user_sessions(cls, data: Any) -> Any:
+        """A bus saved before every Session was an agent may hold Sessions Sean started himself (kind user); they are dropped."""
+        if isinstance(data, dict) and isinstance(data.get("sessions"), dict):
+            data = {**data, "sessions": {k: s for k, s in data["sessions"].items() if not (isinstance(s, dict) and s.get("kind") == "user")}}
+        return data
 
 
 class Bus:

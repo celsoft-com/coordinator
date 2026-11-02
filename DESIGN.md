@@ -4,8 +4,8 @@ v1, settled with Sean on 2026-11-01. The earlier command-and-control system (Ove
 
 ## What Sean gets
 
-- **Ordinary Sessions.** Sean starts Claude Sessions the way he always has; nothing is injected or enforced in them.
-- **A complete picture.** The Web Page shows every Session in Herdr: Sean's own at the top, every agent under the Session that started it, each with Herdr's state, its task, what it last reported, and every message it sent and got.
+- **Every Session starts here.** Sean starts agents from the Web Page or `mise run claude`; a Claude started any other way is not the bus's concern.
+- **A complete picture.** The Web Page shows every Session the server started, every agent under the Session that started it, each with Herdr's state, its task, what it last reported, and every message it sent and got.
 - **Agents that use the system freely.** Every agent is told its repo, lane, and lane address, and which Agent Types and Message Types exist, and uses them as it sees fit: starting agents, messaging any lane, stopping agents, and working issues.
 - **Lasting lines of work.** A lane outlives any one agent: a message to a lane the bus knows brings it back up.
 - **An issue tracker.** Issues per repo, held by lanes, with clear rules for taking and handing them over.
@@ -18,14 +18,14 @@ One process (`python -m coordinator serve`, `mise run serve`) is the whole syste
 
 - **Bus state:** one JSON document of typed records, kept in memory under one lock and written atomically on every change (`tmp/v1/bus.json` live): Sessions, Messages, Issues, settings, and the catalog's fingerprint.
 - **Two listeners:** the Web Page on 127.0.0.1:8787 (tailnet only, paired cookie and CSRF token on every post; at start the server has `tailscale serve` proxy HTTPS 8443 of this Mac's tailnet name to it, when Tailscale is installed and connected and that port proxies nothing else, and keeps it across restarts, [tailnet.py](src/coordinator/web/tailnet.py)) and the bus API on 127.0.0.1:8788 (never exposed), which the Ports use.
-- **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps every pane running Claude on the bus as a Session. A pane the bus did not start is a User Session.
+- **Herdr tracker:** subscribes to Herdr's socket events (`events.subscribe`: panes created, closed, updated, exited, agent detected, and each pane's agent status) and keeps each Session the server started in step with its pane, found by its Claude session id. A Claude the server did not start is never recorded.
 - **Launcher:** starts agents in Herdr tabs from their Agent Type.
 - **Waker:** types a Wake-Up into idle wired Sessions with unread Messages.
 - **Herdr through its API only:** every action and event uses Herdr's socket API, never the `herdr` command.
 
 ## Sessions
 
-- **User Session:** one Sean started himself in Herdr; known by its Claude session id, shown with a key made from its title, never wired. Only the server wires a Session: there is no global bus MCP, and `mise run claude <org/repo> <lane>` asks the server to start an agent, as the page does.
+- **Only agents:** every Session is one the server started. There is no global bus MCP, and `mise run claude <org/repo> <lane>` asks the server to start an agent, as the page does. A bus saved with Sessions Sean started himself drops them when it loads.
 - **Ids, lanes, and lane addresses:** every Session's id is its Claude session UUID (assigned at launch with `--session-id`). An agent's lane is a git branch name, checked by `git check-ref-format --branch`: its label on the page, its Herdr tab and Claude name, and its worktree branch. Its lane address, `org/repo@lane`, is unique among live agents; lanes repeat across repos. The sidebar groups by lane, one level per slash, and agents sharing a lane show one entry per repo under it. A worktree already at its lane's place is adopted with the adopt Message Type: the bus records the lane with no agent running, and a message to it brings it up with a fresh agent told the lane was given to it. It lists every Session the bus still knows, ended ones dimmed, until the trash can's Forget removes it: a lane shows once, as its live agent or else its latest Session.
 - **Agent:** started by the bus on a `start` Message with a type, lane, task, and repo (default: its starter's). Its parent is the lane address (or sean) that sent the `start`. Its prompt states its repo, lane, lane address, and worktree.
 - **Lanes outlive agents:** the bus's Sessions are its record of every lane. A message to a lane the bus knows but no agent is running in is held, and the bus brings the lane back up, taking the first step that works: reconnect to its Claude if Herdr shows it still running; resume its conversation (`claude --resume`) in an empty pane of its worktree, else a new tab; start a fresh Claude there, told it was restarted and to work out where things stand, with its task; recreate the worktree from its branch through Herdr, and clone the repo with the git-workflow skill's `clone` task, when either is gone. A step fails when Claude does not show in its pane within a minute. A lane the bus never knew is refused. `resume` does the same on request.

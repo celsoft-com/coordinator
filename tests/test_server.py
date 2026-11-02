@@ -8,7 +8,7 @@ import pytest
 
 from coordinator import paths
 from coordinator.bus import token_hash
-from coordinator.model import Session, SessionKind, SessionState
+from coordinator.model import Session, SessionState
 from coordinator.web.server import LiveRefused, Server, ServerConfig as Config
 
 
@@ -34,7 +34,7 @@ def api(server, path, body=None, token=None):
 
 def agent(server, lane, token):
     """An agent in lane `lane` of acme/api, whose Port calls with token."""
-    server.system.bus.add_session(Session(id=f"id-{lane}", kind=SessionKind.AGENT, repo="acme/api", key=lane, token=token_hash(token),
+    server.system.bus.add_session(Session(id=f"id-{lane}", repo="acme/api", key=lane, token=token_hash(token),
                                           state=SessionState.IDLE))
 
 
@@ -106,12 +106,12 @@ def test_seans_own_commands_start_an_agent_in_a_lane_through_the_server(server, 
     code, out = api(server, "/api/sean", {"type": "start", "body": {"type": "free", "key": "planning", "repo": "acme/api", "task": "wait"}})
     assert code == 200 and out["started"] == "acme/api@planning"
     rec = server.system.bus.live_at("acme/api@planning")
-    assert (rec.kind, rec.parent) == (SessionKind.AGENT, "sean")
+    assert rec.parent == "sean"
     assert api(server, "/api/wire", {})[0] == 404
 
 
 def test_a_session_with_no_lane_address_cannot_use_the_bus(server):
-    server.system.bus.add_session(Session(id="mine", kind=SessionKind.USER, token=token_hash("tm")))
+    server.system.bus.add_session(Session(id="mine", token=token_hash("tm")))
     code, out = api(server, "/api/send", {"type": "read", "body": {}}, "tm")
     assert code == 403 and "no lane address" in out["error"]
 

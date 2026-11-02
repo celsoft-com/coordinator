@@ -1,41 +1,28 @@
-import pytest
-
 from conftest import add
 from coordinator.herdr import AgentState, Pane
-from coordinator.model import SessionKind, SessionState
+from coordinator.model import SessionState
 
 
-WORKTREE = None
+def pane(pid, cs, state=AgentState.IDLE, cwd="/somewhere"):
+    return Pane(pid, "w1", cwd, "t", cs, state)
 
 
-def pane(pid, cs, state=AgentState.IDLE, title="t", cwd=None):
-    return Pane(pid, "w1", cwd or WORKTREE, title, cs, state)
+def test_a_claude_the_server_did_not_start_is_never_recorded(system):
+    worktree = system.config.current().development_path / "worktrees" / "lane" / "acme" / "api"
+    system.tracker.sync([pane("w1:p1", "not-ours", cwd=str(worktree)), pane("w1:p2", "elsewhere")])
+    assert system.bus.sessions() == []
 
 
-@pytest.fixture(autouse=True)
-def worktree(system):
-    global WORKTREE
-    path = system.config.current().development_path / "worktrees" / "lane" / "acme" / "api"
-    path.mkdir(parents=True)
-    WORKTREE = str(path)
-
-
-def test_only_a_claude_in_a_worktree_is_recorded_and_others_are_dropped(system, tmp_path):
-    add(system, "outside", kind=SessionKind.USER, cwd=str(tmp_path))
-    system.tracker.sync([pane("w1:p1", "home-claude", cwd=str(tmp_path)), pane("w1:p2", "lane-claude")])
-    assert system.bus.find(id="home-claude") is None and system.bus.find(id="outside") is None
-    assert system.bus.session("lane-claude").kind is SessionKind.USER
-
-
-def test_panes_become_sessions_and_agents_are_matched_by_their_claude_session(system):
+def test_agents_are_matched_by_their_claude_session(system):
     add(system, "aaaa-1111")
-    system.tracker.sync([pane("w1:p1", "aaaa-1111", AgentState.WORKING), pane("w1:p2", "bbbbbbbb-2", title="my work"), Pane("w1:p3")])
-    assert system.bus.session("aaaa-1111").state is SessionState.WORKING
-    user = system.bus.session("bbbbbbbb-2")
-    assert (user.kind, user.key, user.title, user.pane, user.is_wired) == (SessionKind.USER, "my-work", "my work", "w1:p2", False)
+    system.tracker.sync([pane("w1:p1", "aaaa-1111", AgentState.WORKING), pane("w1:p2", "bbbbbbbb-2"), Pane("w1:p3")])
+    rec = system.bus.session("aaaa-1111")
+    assert (rec.state, rec.pane) == (SessionState.WORKING, "w1:p1")
+    assert [s.id for s in system.bus.sessions()] == ["aaaa-1111"]
 
 
-def test_a_session_gone_from_herdr_ends_and_returns_when_resumed(system):
+def test_an_agent_gone_from_herdr_ends_and_returns_when_resumed(system):
+    add(system, "bbbbbbbb-2")
     system.tracker.sync([pane("w1:p2", "bbbbbbbb-2")])
     system.tracker.sync([])
     assert system.bus.session("bbbbbbbb-2").state is SessionState.GONE
@@ -59,6 +46,7 @@ def test_an_agent_whose_tab_is_open_but_shows_no_claude_is_never_gone(system):
 
 
 def test_run_hands_herdrs_panes_to_sync(system, herdr):
+    add(system, "cccccccc-3")
     herdr.panes_now = [pane("w1:p2", "cccccccc-3")]
     system.tracker.run(stop=lambda: True)
     assert system.bus.session("cccccccc-3").pane == "w1:p2"

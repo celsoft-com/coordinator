@@ -12,7 +12,7 @@ from coordinator.agent_types import AgentType
 from coordinator.bus import Bus, token_hash
 from coordinator.herdr import Herdr, HerdrError
 from coordinator.launch import Launch, Request, prepare
-from coordinator.model import SEAN, Session, SessionKind, SessionState, address, key_ok, now
+from coordinator.model import SEAN, Session, SessionState, address, key_ok, now
 from coordinator.system.catalog import Catalogs
 from coordinator.system.config import Config
 from coordinator.system.errors import Refused
@@ -33,7 +33,7 @@ class Launcher:
         starter = self.bus.live_at(parent) if parent != SEAN else None
         repo = self._repo(repo or (starter.repo if starter else None))
         self._free(address(repo, lane))
-        session = Session(id=str(uuid.uuid4()), key=lane, kind=SessionKind.AGENT, type=kind.name, parent=parent, task=task, repo=repo,
+        session = Session(id=str(uuid.uuid4()), key=lane, type=kind.name, parent=parent, task=task, repo=repo,
                           cwd=str(self.worktree(repo, lane)))
         launch, token = self.prepare(kind, session, resume=False)
         self.bus.add_session(session.model_copy(update={"token": token}))
@@ -55,15 +55,13 @@ class Launcher:
         branch = subprocess.run(["git", "-C", str(path), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
         if branch.returncode or branch.stdout.strip() != lane:
             raise Refused(f"no worktree of {repo} on branch {lane} at {path}")
-        return self.bus.add_session(Session(id=str(uuid.uuid4()), key=lane, kind=SessionKind.AGENT, type=kind.name, parent=parent, task=task,
+        return self.bus.add_session(Session(id=str(uuid.uuid4()), key=lane, type=kind.name, parent=parent, task=task,
                                             repo=repo, cwd=str(path), state=SessionState.STOPPED, ended=now(), adopted=True))
 
     def stop(self, lane_address: str) -> None:
         target = self.bus.live_at(lane_address)
         if not target:
             raise Refused(f"no agent is running at {lane_address}")
-        if target.kind != SessionKind.AGENT:
-            raise Refused(f"{lane_address} is one of Sean's own Sessions; only agents are stopped through the bus")
         pane = self.herdr.running(target.id) if self.launches else None
         if not pane:
             self.bus.update_session(target.id, ended=now(), state=SessionState.STOPPED)

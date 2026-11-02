@@ -5,7 +5,7 @@ import pytest
 from coordinator import install, paths
 from coordinator.bus import Bus
 from coordinator.herdr import Pane, integration, transport
-from coordinator.model import Session, SessionKind
+from coordinator.model import Session
 from coordinator.system import System
 
 
@@ -103,5 +103,5 @@ def system(tmp_path, herdr):
     return s
 
 
-def add(system, sid, kind=SessionKind.AGENT, **fields) -> Session:
-    return system.bus.add_session(Session(id=sid, kind=kind, **fields))
+def add(system, sid, **fields) -> Session:
+    return system.bus.add_session(Session(id=sid, **fields))
