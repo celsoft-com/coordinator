@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
 	import { TYPE_BADGE, when, type IssueView } from '#lib/view.ts';
-	import { CircleCheck, MessageSquare } from 'lucide-svelte';
+	import { Bot, CircleCheck, Forward, MessageSquare } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
@@ -35,6 +35,8 @@
 			<button class="sd-btn sd-btn-secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</button>
 			{#if i.state === 'open'}
 				<button class="sd-btn sd-btn-secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</button>
+				<button class="sd-btn sd-btn-secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</button>
+				<button class="sd-btn sd-btn-primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</button>
 			{/if}
 		</div>
 	</div>

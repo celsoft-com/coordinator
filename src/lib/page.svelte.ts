@@ -5,7 +5,7 @@ import { hashOf, type PageState } from './view';
 
 const KEY = Symbol('page');
 
-export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'settings';
+export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'settings' | 'track' | 'pass';
 const POLL_MS = 2000;
 
 export class Page {

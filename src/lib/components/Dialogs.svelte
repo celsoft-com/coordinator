@@ -2,7 +2,7 @@
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
 	import { ISSUE_TYPES, isSlug, SLUG_RULE, type IssueType } from '#lib/schemas/issue.ts';
 	import { issueHash, sessionHash, type SettingView } from '#lib/view.ts';
-	import { Bot, CircleCheck, CirclePlus, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
+	import { Bot, CircleCheck, CirclePlus, Forward, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
 	import { tick, untrack } from 'svelte';
 	import Dialog from './Dialog.svelte';
 
@@ -46,6 +46,25 @@
 	let fields = $state<(SettingView & { input: string | boolean })[]>([]);
 	let settingsNote = $state('');
 
+	// Working an issue: a new track for it, its agent holding the issue, or the issue passed to a slot of its repo.
+	const workedIssue = $derived(st?.issues.find((i) => i.address === target));
+	let trackName = $state('');
+	let trackType = $state('');
+	let trackTask = $state('');
+	let trackNote = $state('');
+	let passTo = $state('');
+	let passText = $state('');
+	let passNote = $state('');
+	/** Every slot the page shows in the issue's repo, the only slots that may hold it. */
+	const compatible = $derived(
+		st && workedIssue
+			? Object.entries(st.slots)
+					.filter(([slot]) => slot.startsWith(workedIssue.repo + '@'))
+					.map(([slot, id]) => ({ slot, state: st.sessions[id].ended ? 'no agent running' : st.sessions[id].state }))
+					.sort((a, b) => a.slot.localeCompare(b.slot))
+			: []
+	);
+
 	const live = $derived(st ? Object.keys(st.slots).sort() : []);
 
 	$effect(() => {
@@ -73,6 +92,21 @@
 		} else if (kind === 'close') {
 			target = arg;
 			closeNote = '';
+		} else if (kind === 'track') {
+			target = arg;
+			const i = st?.issues.find((x) => x.address === arg);
+			trackName = i?.slug ?? '';
+			trackType = st?.types[0]?.name ?? '';
+			trackTask =
+				`Work on the issue ${arg}: ${i?.title ?? ''}.` +
+				(i?.description ? `\n\n${i.description}` : '') +
+				`\n\nYou hold this issue. Close it with issue_close, saying what was done, when it is finished.`;
+			trackNote = '';
+		} else if (kind === 'pass') {
+			target = arg;
+			passTo = '';
+			passText = '';
+			passNote = '';
 		} else if (kind === 'settings') {
 			fields = (st?.settings ?? []).map((f) => ({ ...f, input: f.type === 'boolean' ? Boolean(f.value) : String(f.value) }));
 			settingsNote = '';
@@ -92,6 +126,30 @@
 
 	function close(kind: DialogKind): void {
 		dialogs[kind]?.close();
+	}
+
+	/** Start an agent on a new track in the issue's repo, then give the issue to its slot. */
+	async function startTrack(e: SubmitEvent) {
+		e.preventDefault();
+		const issue = workedIssue!;
+		const out = await page.act({ type: 'start', body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo } });
+		if (out.error) return void (trackNote = out.error);
+		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: out.started } });
+		if (held.error) return void (trackNote = `Started ${out.started}, but it could not take the issue: ${held.error}`);
+		close('track');
+		page.go(sessionHash(out.session));
+	}
+
+	/** Give the issue to a slot of its repo, then tell the slot over the bus, which brings it up if no agent is running. */
+	async function passIssue(e: SubmitEvent) {
+		e.preventDefault();
+		const issue = workedIssue!;
+		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: passTo } });
+		if (held.error) return void (passNote = held.error);
+		const text = `You hold the issue ${issue.address} now: ${issue.title}.` + (passText.trim() ? `\n\n${passText.trim()}` : '');
+		const sent = await page.act({ type: 'message', body: { to: passTo, text, about: issue.address } });
+		if (sent.error) return void (passNote = `${passTo} holds it, but the message failed: ${sent.error}`);
+		close('pass');
 	}
 
 	async function send(e: SubmitEvent) {
@@ -252,6 +310,46 @@
 		<textarea class="sd-input" id="issue-description" rows={issueStep === 'write' ? 6 : 4} required bind:value={description}
 			placeholder={issueStep === 'write' ? 'The login page loops back to itself after SSO on Safari.' : undefined}></textarea>
 	</div>
+</Dialog>
+
+<Dialog id="track-dialog" form="track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
+	icon={Bot} action="Start track" note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="track-name">Track</label>
+		<input class="sd-input sd-input-mono" id="track-name" required autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={trackName} />
+		<span class="sd-field-hint">{workedIssue?.repo ?? 'org/repo'}@{trackName || 'track'}</span>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="track-type">Agent type</label>
+		<select class="sd-input" id="track-type" bind:value={trackType}>
+			{#each st?.types ?? [] as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+		</select>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="track-task">Task</label>
+		<textarea class="sd-input" id="track-task" rows="6" required bind:value={trackTask}></textarea>
+	</div>
+</Dialog>
+
+<Dialog id="pass-dialog" form="pass" title="Pass to slot" sub="Give {target} to a slot of {workedIssue?.repo ?? 'its repo'} and tell it over the bus."
+	icon={Forward} action="Pass issue" disabled={!passTo} note={passNote} bind:el={dialogs.pass} onsubmit={passIssue}>
+	{#if compatible.length}
+		<div class="sd-field">
+			<span class="sd-field-label" id="pass-to-label">Slot</span>
+			<div class="content-stack" style="gap: var(--space-2)" role="radiogroup" aria-labelledby="pass-to-label">
+				{#each compatible as c (c.slot)}
+					<label class="check"><input type="radio" name="pass-to" value={c.slot} data-slot={c.slot} bind:group={passTo} /><span class="mono">{c.slot}</span><span class="body-sm sub">{c.state}</span></label>
+				{/each}
+			</div>
+			<span class="sd-field-hint">A slot with no agent running is brought back up by the message.</span>
+		</div>
+		<div class="sd-field">
+			<label class="sd-field-label" for="pass-text">Note</label>
+			<textarea class="sd-input" id="pass-text" rows="3" placeholder="Anything it should know." bind:value={passText}></textarea>
+		</div>
+	{:else}
+		<p class="body sub" data-test="no-slots">No slot of {workedIssue?.repo ?? 'its repo'} yet. Start a track for it instead.</p>
+	{/if}
 </Dialog>
 
 <Dialog id="comment-dialog" form="comment" title="Comment" sub={target} icon={MessageSquare} action="Comment" size="sm"

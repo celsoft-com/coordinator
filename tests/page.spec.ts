@@ -402,3 +402,45 @@ test('Sean orders open issues with top, up, and down', async ({ signed, server }
 	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
 	expect(server.system.issues.find('acme/api').map(addressOfIssue)).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
 });
+
+test('Start track on an issue starts an agent on a new track in its repo, holding the issue', async ({ signed, server }) => {
+	await server.system.issues.open(SEAN, 'loops', 'Login loops', 'After SSO on Safari.', 'acme/api', null, 'bug');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
+	await signed.locator('[data-track-issue="acme/api#loops"]').click();
+	await expect(signed.locator('#track-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#track-name')).toHaveValue('loops');
+	await expect(signed.locator('#track-task')).toHaveValue(/^Work on the issue acme\/api#loops: Login loops\.\n\nAfter SSO on Safari\./);
+	await signed.locator('#track-name').fill('fix/loops');
+	await signed.locator('#track button:not([type])').click();
+	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
+	const agent = server.bus.liveAt('acme/api@fix/loops')!;
+	expect([agent.parent, agent.repo]).toEqual([SEAN, 'acme/api']);
+	expect(agent.task).toContain('You hold this issue.');
+	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
+});
+
+test("Pass to slot offers only its repo's slots, gives it the issue, and tells it over the bus", async ({ signed, server }) => {
+	await server.system.issues.open(SEAN, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#tidy')));
+	await signed.locator('[data-pass-issue="acme/api#tidy"]').click();
+	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', true);
+	expect(await dataOf(signed, '#pass-dialog [data-slot]', 'slot')).toEqual(['acme/api@api/review', 'acme/api@api/tests', 'acme/api@old', 'acme/api@planning']);
+	await expect(signed.locator('#pass-dialog').getByRole('button', { name: 'Pass issue' })).toBeDisabled();
+	await signed.locator('[data-slot="acme/api@old"]').check();
+	await signed.locator('#pass-text').fill('Start with the users routes.');
+	await signed.locator('#pass button:not([type])').click();
+	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', false);
+	expect(server.bus.issue('acme/api#tidy')!.holder).toBe('acme/api@old');
+	const told = server.bus.snapshot().messages.at(-1)!;
+	expect([told.from, told.to, told.body.about]).toEqual([SEAN, 'acme/api@old', 'acme/api#tidy']);
+	expect(told.body.text).toBe('You hold the issue acme/api#tidy now: Tidy routes.\n\nStart with the users routes.');
+});
+
+test('an issue whose holder has an agent running is not passed, and the dialog says why', async ({ signed, server }) => {
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#fix-login')));
+	await signed.locator('[data-pass-issue="acme/api#fix-login"]').click();
+	await signed.locator('[data-slot="acme/api@planning"]').check();
+	await signed.locator('#pass button:not([type])').click();
+	await expect(signed.locator('#pass-note')).toContainText('has an agent running; ask it to hand the issue over');
+	expect(server.bus.issue('acme/api#fix-login')!.holder).toBe('acme/api@api/review');
+});
