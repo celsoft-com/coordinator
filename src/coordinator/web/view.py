@@ -77,6 +77,6 @@ def model(system: System) -> dict:
     return {"tree": key_tree(live), "sessions": {s.id: session_view(s, sessions) for s in live},
             "addresses": {s.address: s.id for s in live if s.address}, "messages": msgs,
             "inbox": [m for m in msgs if m["to"] == SEAN], "bus": BUS,
-            "issues": [issue_view(i) for i in sorted(state.issues.values(), key=lambda i: (i.repo.lower(), i.opened_at))],
+            "issues": [issue_view(i) for i in sorted(state.issues.values(), key=lambda i: i.order)],
             "types": [t.catalog() for t in system.types.values()], "repos": system.catalogs.repo_list(),
             "settings": settings.describe(system.config.current())}

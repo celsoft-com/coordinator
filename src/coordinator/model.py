@@ -173,6 +173,13 @@ class IssueState(StrEnum):
     CLOSED = "closed"
 
 
+class IssueMove(StrEnum):
+    """Where an issue moves in its repo's order of open issues."""
+    TOP = "top"
+    UP = "up"
+    DOWN = "down"
+
+
 class Note(BaseModel):
     by: str
     at: str = Field(default_factory=now)
@@ -197,6 +204,7 @@ class Issue(BaseModel):
     state: IssueState = IssueState.OPEN
     opened_by: str
     opened_at: str = Field(default_factory=now)
+    rank: int = 0
     holder: Address | None = None
     request: Request | None = None
     comments: list[Note] = Field(default_factory=list)
@@ -207,3 +215,8 @@ class Issue(BaseModel):
     @property
     def address(self) -> str:
         return issue_address(self.repo, self.slug)
+
+    @property
+    def order(self) -> tuple:
+        """Its place among its repo's issues: by rank, then by when it was opened."""
+        return self.repo.lower(), self.rank, self.opened_at

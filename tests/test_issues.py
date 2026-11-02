@@ -129,3 +129,51 @@ def test_anyone_assigns_a_free_issue_to_a_lane_of_its_repo(lanes):
         send(lanes, OTHER, "issue_assign", issue=ISSUE, to=A)
     with pytest.raises(Refused, match="works in another repo"):
         send(lanes, A, "issue_assign", issue="acme/web#nope", to=A)
+
+
+def order(system, repo="acme/api"):
+    return [i["slug"] for i in send(system, SEAN, "issues", repo=repo, state="open")["issues"]]
+
+
+@pytest.fixture
+def three(lanes):
+    for slug in ("one", "two", "three"):
+        send(lanes, SEAN, "issue_open", slug=slug, title=slug, repo="acme/api")
+    send(lanes, SEAN, "issue_open", slug="elsewhere", title="e", repo="acme/web")
+    return lanes
+
+
+def test_a_new_issue_goes_last_in_its_repos_order(three):
+    assert order(three) == ["one", "two", "three"]
+    assert order(three, "acme/web") == ["elsewhere"]
+
+
+def test_an_issue_moves_to_the_top_or_one_place_up_or_down(three):
+    send(three, SEAN, "issue_move", issue="acme/api#three", to="top")
+    assert order(three) == ["three", "one", "two"]
+    send(three, A, "issue_move", issue="acme/api#two", to="up")
+    assert order(three) == ["three", "two", "one"]
+    send(three, SEAN, "issue_move", issue="acme/api#three", to="down")
+    assert order(three) == ["two", "three", "one"]
+    send(three, SEAN, "issue_move", issue="acme/api#one", to="down")
+    send(three, SEAN, "issue_move", issue="acme/api#two", to="up")
+    assert order(three) == ["two", "three", "one"]
+    assert order(three, "acme/web") == ["elsewhere"]
+
+
+def test_a_closed_issue_does_not_move(three):
+    send(three, SEAN, "issue_close", issue="acme/api#one", note="done")
+    with pytest.raises(Refused, match="closed"):
+        send(three, SEAN, "issue_move", issue="acme/api#one", to="top")
+
+
+def test_taking_with_no_issue_named_takes_the_first_free_one_in_order(three):
+    send(three, SEAN, "issue_move", issue="acme/api#three", to="top")
+    send(three, SEAN, "issue_assign", issue="acme/api#one", to=B)
+    assert send(three, A, "issue_take")["issue"] == "acme/api#three"
+    assert send(three, A, "issue_take")["issue"] == "acme/api#two"
+    with pytest.raises(Refused, match="no open issue in acme/api is free"):
+        send(three, A, "issue_take")
+    assert send(three, OTHER, "issue_take")["issue"] == "acme/web#elsewhere"
+    with pytest.raises(Refused, match="name the issue"):
+        send(three, SEAN, "issue_take")

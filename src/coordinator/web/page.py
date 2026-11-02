@@ -39,6 +39,7 @@ dialog pre{white-space:pre-wrap;font-size:12px;margin:4px 0 8px}
 .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}.field label{font-weight:600}
 .field.check{flex-direction:row;flex-wrap:wrap;align-items:center}.field.check .mute{flex-basis:100%}
 #note{min-height:1.2em;color:var(--warn)}
+.moves{float:right;display:flex;gap:4px}.moves button{padding:0 8px;font-size:14px}
 #menu{display:none}
 @media (max-width:760px){
   nav{position:fixed;inset:0 auto 0 0;width:min(300px,85vw);transform:translateX(-100%);transition:transform .2s;z-index:10}
@@ -114,7 +115,9 @@ function home() {
     <h2>All Messages</h2><div id="log" class="card">${st.messages.slice(-100).reverse().map(msgLine).join("") || `<p class="mute">No Messages yet.</p>`}</div>`;
 }
 function issueLine(i) {
-  return `<div class="msg" data-issue="${esc(i.address)}"><a href="${issueHash(i.address)}"><span class="name">${esc(i.slug)}</span></a>
+  const move = i.state === "open" ? `<span class="moves">${[["top", "⤒", "Move to top"], ["up", "↑", "Move up"], ["down", "↓", "Move down"]].map(([to, sign, label]) =>
+    `<button class="quiet" data-move="${to}" data-issue-move="${esc(i.address)}" aria-label="${label}" title="${label}">${sign}</button>`).join("")}</span>` : "";
+  return `<div class="msg" data-issue="${esc(i.address)}">${move}<a href="${issueHash(i.address)}"><span class="name">${esc(i.slug)}</span></a>
     <span class="chip s-${i.state === "open" ? "working" : "gone"}">${esc(i.state)}</span> ${esc(i.title)}
     <div class="mute">${i.holder ? "held by " + laneLink(i.holder) : "not held"}${i.request ? " · " + esc(i.request.by) + " asked for it" : ""}</div></div>`;
 }
@@ -199,6 +202,7 @@ function openStart() { $("start-note").textContent = ""; $("start-dialog").showM
 document.addEventListener("click", e => {
   const t = e.target.closest("button, a") || e.target;
   if (t.dataset.stop) act({type: "stop", body: {to: t.dataset.stop}});
+  if (t.dataset.issueMove) act({type: "issue_move", body: {issue: t.dataset.issueMove, to: t.dataset.move}});
   if (t.dataset.to) openSend(t.dataset.to);
   if (t.dataset.trash) openCleanup(t.dataset.trash);
   if (t.id === "open-issue") { $("issue-note").textContent = ""; $("issue-dialog").showModal(); $("issue-slug").focus(); }

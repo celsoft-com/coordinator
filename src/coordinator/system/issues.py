@@ -2,7 +2,7 @@
 handed between lanes only by their holder's agreement or once their holder has no live agent, and ended only by a close."""
 
 from coordinator.bus import Bus, Unknown
-from coordinator.model import SEAN, Issue, IssueState, Note, Request, issue_address, now, parse_address, parse_issue
+from coordinator.model import SEAN, Issue, IssueMove, IssueState, Note, Request, issue_address, now, parse_address, parse_issue
 from coordinator.system.catalog import Catalogs
 from coordinator.system.errors import Refused
 
@@ -23,8 +23,35 @@ class Issues:
             raise Refused(f"{issue.address} already exists; choose another slug")
         return issue
 
-    def take(self, actor: str, address: str) -> Issue:
-        return self.assign(actor, address, actor)
+    def take(self, actor: str, address: str | None = None) -> Issue:
+        """Hold the issue named, or with none named, the first free open issue in the order of the actor's repo."""
+        if address:
+            return self.assign(actor, address, actor)
+        repo = parse_address(actor)[0] if actor != SEAN else None
+        if not repo:
+            raise Refused("name the issue to take")
+        for issue in self.find(repo, IssueState.OPEN):
+            if not issue.holder or not self.bus.live_at(issue.holder):
+                try:
+                    return self.assign(actor, issue.address, actor)
+                except Refused:
+                    continue
+        raise Refused(f"no open issue in {repo} is free to take")
+
+    def move(self, actor: str, address: str, to: IssueMove) -> Issue:
+        """Move an open issue to the top of its repo's order, or one place up or down; the first is the next one taken."""
+        issue = self._get(address)
+        self._open(issue)
+
+        def move(order: list[str]) -> list[str]:
+            if address not in order:
+                raise Refused(f"{address} is closed")
+            at = order.index(address)
+            order.pop(at)
+            order.insert({IssueMove.TOP: 0, IssueMove.UP: max(at - 1, 0), IssueMove.DOWN: at + 1}[to], address)
+            return order
+        self.bus.reorder_issues(issue.repo, move)
+        return self._get(address)
 
     def assign(self, actor: str, address: str, to: str) -> Issue:
         """Anyone gives an issue to a lane of its repo, while it is free: no holder, or one with no live agent."""
@@ -101,11 +128,16 @@ class Issues:
 
     def find(self, repo: str | None = None, state: IssueState | None = None, holder: str | None = None) -> list[Issue]:
         return sorted((i for i in self.bus.issues() if (not repo or i.repo == repo) and (not state or i.state == state)
-                       and (not holder or i.holder == holder)), key=lambda i: i.opened_at)
+                       and (not holder or i.holder == holder)), key=lambda i: i.order)
 
     def exists(self, address: str) -> None:
-        if not self.bus.issue(address):
+        self._get(address)
+
+    def _get(self, address: str) -> Issue:
+        issue = self.bus.issue(address)
+        if not issue:
             raise Refused(f"no issue {address}")
+        return issue
 
     # Rules shared by the changes
 

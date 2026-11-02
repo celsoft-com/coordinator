@@ -4,8 +4,8 @@ from collections.abc import Callable
 
 from coordinator import messages
 from coordinator.bus import Bus
-from coordinator.messages import (AdoptBody, Body, IssueAskBody, IssueAssignBody, IssueCloseBody, IssueCommentBody, IssueHandOverBody, IssueKeepBody, IssueOpenBody,
-                                  IssueReleaseBody, IssuesBody, IssueTakeBody, ReadBody, ResumeBody, SendBody, StartBody, StatusBody, StopBody)
+from coordinator.messages import (AdoptBody, Body, IssueAskBody, IssueAssignBody, IssueCloseBody, IssueCommentBody, IssueHandOverBody, IssueKeepBody,
+                                  IssueMoveBody, IssueOpenBody, IssueReleaseBody, IssuesBody, IssueTakeBody, ReadBody, ResumeBody, SendBody, StartBody, StatusBody, StopBody)
 from coordinator.model import BUS, SEAN, Issue, now
 from coordinator.system.catalog import Catalogs
 from coordinator.system.errors import Refused
@@ -24,7 +24,7 @@ class Messaging:
             AdoptBody: self._adopt, SendBody: self._message, StartBody: self._start, StopBody: self._stop, ResumeBody: self._resume, StatusBody: self._status,
             ReadBody: self._read, IssueOpenBody: self._issue_open, IssueTakeBody: self._issue_take, IssueAssignBody: self._issue_assign, IssueAskBody: self._issue_ask,
             IssueHandOverBody: self._issue_hand_over, IssueKeepBody: self._issue_keep, IssueReleaseBody: self._issue_release,
-            IssueCommentBody: self._issue_comment, IssueCloseBody: self._issue_close, IssuesBody: self._issues}
+            IssueCommentBody: self._issue_comment, IssueCloseBody: self._issue_close, IssuesBody: self._issues, IssueMoveBody: self._issue_move}
 
     def send(self, sender: str, type_name: str, body: dict) -> dict:
         """Act on one typed Message from a lane address (or sean) and return the bus's answer."""
@@ -104,6 +104,9 @@ class Messaging:
 
     def _issue_take(self, sender: str, body: IssueTakeBody) -> dict:
         return self._issue(self.issues.take(sender, body.issue))
+
+    def _issue_move(self, sender: str, body: IssueMoveBody) -> dict:
+        return self._issue(self.issues.move(sender, body.issue, body.to))
 
     def _issue_ask(self, sender: str, body: IssueAskBody) -> dict:
         return self._issue(self.issues.ask(sender, body.issue, body.reason))

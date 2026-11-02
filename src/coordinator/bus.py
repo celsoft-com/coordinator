@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from coordinator.model import Issue, Message, Session
+from coordinator.model import Issue, IssueState, Message, Session
 
 KEEP_MESSAGES = 5000
 
@@ -148,13 +148,22 @@ class Bus:
             return [i.model_copy(deep=True) for i in self.state.issues.values()]
 
     def add_issue(self, issue: Issue) -> bool:
-        """Add an issue unless its address is taken; False when it is."""
+        """Add an issue, last in its repo's order, unless its address is taken; False when it is."""
         with self.cond:
             if issue.address in self.state.issues:
                 return False
-            self.state.issues[issue.address] = issue.model_copy(deep=True)
+            ranks = [i.rank for i in self.state.issues.values() if i.repo == issue.repo]
+            self.state.issues[issue.address] = issue.model_copy(deep=True, update={"rank": max(ranks, default=-1) + 1})
             self._changed()
             return True
+
+    def reorder_issues(self, repo: str, change) -> None:
+        """Under the lock, give change the repo's open issues' addresses in order, and rank them as it returns them, first first."""
+        with self.cond:
+            ordered = sorted((i for i in self.state.issues.values() if i.repo == repo and i.state == IssueState.OPEN), key=lambda i: i.order)
+            for rank, address in enumerate(change([i.address for i in ordered])):
+                self.state.issues[address].rank = rank
+            self._changed()
 
     def change_issue(self, address: str, change) -> Issue:
         """Apply change to the issue under the lock, so a check and its update (taking it, say) are one step."""

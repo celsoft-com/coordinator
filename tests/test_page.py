@@ -343,3 +343,18 @@ def test_the_trash_can_cleans_up_a_session_with_all_but_the_branch_ticked_and_fo
     assert server.system.bus.find(id="r1") is None and server.system.bus.issue("acme/api#fix-login").holder is None
     told = [m for m in server.system.bus.snapshot().messages if m.to == "acme/web@api/review" and m.sender == "bus"]
     assert "cleaned up the lane acme/api@api/review" in told[0].body["text"]
+
+
+def test_sean_orders_open_issues_with_top_up_and_down(signed, server):
+    server.system.issues.open(SEAN, "second", "Second", "", "acme/api")
+    server.system.issues.open(SEAN, "third", "Third", "", "acme/api")
+    signed.click("#issues-link")
+    shown = "[...document.querySelectorAll('[data-view=issues] [data-issue]')].map(e => e.dataset.issue).join()"
+    signed.wait(f"{shown} === 'acme/api#fix-login,acme/api#second,acme/api#third'")
+    signed.click('[data-issue-move="acme/api#third"][data-move="top"]')
+    signed.wait(f"{shown} === 'acme/api#third,acme/api#fix-login,acme/api#second'")
+    signed.click('[data-issue-move="acme/api#third"][data-move="down"]')
+    signed.wait(f"{shown} === 'acme/api#fix-login,acme/api#third,acme/api#second'")
+    signed.click('[data-issue-move="acme/api#second"][data-move="up"]')
+    signed.wait(f"{shown} === 'acme/api#fix-login,acme/api#second,acme/api#third'")
+    assert [i.slug for i in server.system.issues.find("acme/api")] == ["fix-login", "second", "third"]

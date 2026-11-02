@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from coordinator.model import SEAN, Address, IssueAddress, IssueState, Key, Slug, address_ok
+from coordinator.model import SEAN, Address, IssueAddress, IssueMove, IssueState, Key, Slug, address_ok
 
 
 def recipient_ok(value: str) -> str:
@@ -103,8 +103,13 @@ class IssuesBody(Body):
     holder: Annotated[Address | None, Field(description="only issues this lane address holds")] = None
 
 
-class IssueTakeBody(IssueBody):
-    pass
+class IssueTakeBody(Body):
+    issue: issue_field("the issue, org/repo#slug; leave it out to take the first free open issue in your repo's order") | None = None
+
+
+class IssueMoveBody(Body):
+    issue: issue_field()
+    to: Annotated[IssueMove, Field(description="top, up, or down in its repo's order of open issues")]
 
 
 class IssueHandOverBody(IssueBody):
@@ -154,14 +159,17 @@ TYPES = {t.name: t for t in (
     MessageType("issue_open", "Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it "
                               "to a lane of that repo at once: your own, as a note of work to come back to, or one you work with.", IssueOpenBody),
     MessageType("issue_assign", "Give an issue to a lane of its repo, while no lane holds it or its holder has no agent running.", IssueAssignBody),
-    MessageType("issue_take", "Hold an issue of your own repo, while no lane holds it or its holder has no agent running.", IssueTakeBody),
+    MessageType("issue_take", "Hold an issue of your own repo, while no lane holds it or its holder has no agent running; name none "
+                              "to take the first free one in your repo's order.", IssueTakeBody),
+    MessageType("issue_move", "Move an open issue to the top of its repo's order, or one place up or down; the first free one is the "
+                              "next taken.", IssueMoveBody),
     MessageType("issue_ask", "Ask the lane holding an issue of your own repo, whose agent is running, to hand it to you.", IssueAskBody),
     MessageType("issue_hand_over", "Hand an issue you hold to the lane that asked for it.", IssueHandOverBody),
     MessageType("issue_keep", "Keep an issue you hold that a lane asked for, saying why.", IssueKeepBody),
     MessageType("issue_release", "Stop holding an issue, leaving it open for any lane of its repo to take.", IssueReleaseBody),
     MessageType("issue_comment", "Add a comment to an issue.", IssueCommentBody),
     MessageType("issue_close", "Close an issue, saying what was done; only an explicit close ends an issue.", IssueCloseBody),
-    MessageType("issues", "List issues, by repo, state, or holding lane.", IssuesBody),
+    MessageType("issues", "List issues, by repo, state, or holding lane, in each repo's order.", IssuesBody),
     MessageType("read", "Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are "
                         "waiting, and between steps of long work.", ReadBody),
 )}
