@@ -312,7 +312,7 @@
 	</div>
 </Dialog>
 
-<Dialog id="track-dialog" form="track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
+<Dialog id="track-dialog" form="issue-track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
 	icon={Bot} action="Start track" note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="track-name">Track</label>
@@ -331,7 +331,7 @@
 	</div>
 </Dialog>
 
-<Dialog id="pass-dialog" form="pass" title="Pass to slot" sub="Give {target} to a slot of {workedIssue?.repo ?? 'its repo'} and tell it over the bus."
+<Dialog id="pass-dialog" form="issue-pass" title="Pass to slot" sub="Give {target} to a slot of {workedIssue?.repo ?? 'its repo'} and tell it over the bus."
 	icon={Forward} action="Pass issue" disabled={!passTo} note={passNote} bind:el={dialogs.pass} onsubmit={passIssue}>
 	{#if compatible.length}
 		<div class="sd-field">

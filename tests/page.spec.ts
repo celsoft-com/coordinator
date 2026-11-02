@@ -411,7 +411,7 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	await expect(signed.locator('#track-name')).toHaveValue('loops');
 	await expect(signed.locator('#track-task')).toHaveValue(/^Work on the issue acme\/api#loops: Login loops\.\n\nAfter SSO on Safari\./);
 	await signed.locator('#track-name').fill('fix/loops');
-	await signed.locator('#track button:not([type])').click();
+	await signed.locator('#issue-track button:not([type])').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
 	const agent = server.bus.liveAt('acme/api@fix/loops')!;
 	expect([agent.parent, agent.repo]).toEqual([SEAN, 'acme/api']);
@@ -428,7 +428,7 @@ test("Pass to slot offers only its repo's slots, gives it the issue, and tells i
 	await expect(signed.locator('#pass-dialog').getByRole('button', { name: 'Pass issue' })).toBeDisabled();
 	await signed.locator('[data-slot="acme/api@old"]').check();
 	await signed.locator('#pass-text').fill('Start with the users routes.');
-	await signed.locator('#pass button:not([type])').click();
+	await signed.locator('#issue-pass button:not([type])').click();
 	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', false);
 	expect(server.bus.issue('acme/api#tidy')!.holder).toBe('acme/api@old');
 	const told = server.bus.snapshot().messages.at(-1)!;
@@ -440,7 +440,7 @@ test('an issue whose holder has an agent running is not passed, and the dialog s
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#fix-login')));
 	await signed.locator('[data-pass-issue="acme/api#fix-login"]').click();
 	await signed.locator('[data-slot="acme/api@planning"]').check();
-	await signed.locator('#pass button:not([type])').click();
-	await expect(signed.locator('#pass-note')).toContainText('has an agent running; ask it to hand the issue over');
+	await signed.locator('#issue-pass button:not([type])').click();
+	await expect(signed.locator('#issue-pass-note')).toContainText('has an agent running; ask it to hand the issue over');
 	expect(server.bus.issue('acme/api#fix-login')!.holder).toBe('acme/api@api/review');
 });
