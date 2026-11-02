@@ -48,13 +48,7 @@ Layered by responsibility; each layer uses only the ones below it, and every rec
 - `mise run install`: apply the Install Manifest.
 - `mise run test`: the tests.
 
-mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool, except `test` and `sandbox`, which an agent working on this repo runs in its own worktree.
-
-## Permissions
-
-- **The allow list** is `.claude/settings.json` `permissions.allow`; bus-started agents load it too. Sean approves each entry.
-- **On it:** `mise run test`.
-- **Not on it:** anything else; when auto mode blocks a command needed for the server, stop, say what it was and why, and propose an entry.
+mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool.
 
 ## Working in a worktree
 
