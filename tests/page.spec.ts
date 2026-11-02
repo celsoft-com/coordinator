@@ -82,13 +82,28 @@ const dataOf = (page: Page, selector: string, attr: string) =>
 test('pairing in the browser signs in, and a wrong code does not', async ({ page, server }) => {
 	await page.goto(url(server));
 	await expect(page).toHaveURL(/\/pair$/);
-	await page.locator('[name=code]').fill('WRONGWRO');
-	await page.getByRole('button', { name: 'Pair' }).click();
-	await expect(page.locator('body')).toContainText('did not work');
+	// A whole code filled in at once submits itself, as a paste does.
+	await page.locator('[name=code]').fill('WRNGWRNG');
+	await expect(page.locator('body')).toContainText("That code didn't work");
 	await page.locator('[name=code]').fill(server.auth.newCode());
-	await page.getByRole('button', { name: 'Pair' }).click();
 	await page.locator('nav [data-session]').first().waitFor();
 	expect((await page.context().cookies()).map((c) => c.name)).toContain(server.cookie);
+});
+
+test('the pairing code is typed one box per character, skipping characters the alphabet leaves out', async ({ page, server }) => {
+	await page.goto(url(server, 'pair'));
+	const first = page.locator('[name=code]');
+	await expect(first).toBeEnabled();
+	await first.focus();
+	await page.keyboard.type('ab0c-d');
+	const cells = () => page.locator('.sd-code-cell').evaluateAll((c) => c.map((x) => (x as HTMLInputElement).value).join(''));
+	await expect.poll(cells).toBe('ABCD');
+	await page.keyboard.press('Backspace');
+	await expect.poll(cells).toBe('ABC');
+	await expect(page.getByRole('button', { name: 'Pair browser' })).toBeDisabled();
+	const code = server.auth.newCode();
+	await page.keyboard.type(code.slice(3));
+	await expect.poll(cells).toBe(('ABC' + code.slice(3)).slice(0, 8));
 });
 
 test('every Session is shown under its key with a dot for its state and no chip', async ({ signed, server }) => {
@@ -127,7 +142,7 @@ test('selecting a Session shows its key, uuid, repo, task, and only its messages
 		const lane = sessionAddress(s);
 		const want = server.bus.snapshot().messages.filter((m) => m.from === lane || m.to === lane).map((m) => String(m.id)).reverse();
 		expect(await dataOf(signed, '#thread [data-msg]', 'msg')).toEqual(want);
-		const selected = await signed.evaluate(() => (document.querySelector('nav .item.sel')!.closest('[data-session]') as HTMLElement).dataset.session);
+		const selected = await signed.evaluate(() => (document.querySelector('nav [aria-current=page]')!.closest('[data-session]') as HTMLElement).dataset.session);
 		expect(selected).toBe(id);
 	}
 });
@@ -233,8 +248,9 @@ test('nothing overflows at phone width', async ({ page, server }) => {
 		);
 		expect(wide, view).toEqual([]);
 	}
-	expect(await page.evaluate(() => document.querySelector('header h1')!.getBoundingClientRect().height)).toBeLessThan(40);
-	expect(await page.evaluate(() => document.getElementById('open-settings')!.getBoundingClientRect().top)).toBeLessThan(30);
+	// The top bar stays one row, its actions on it.
+	expect(await page.evaluate(() => document.querySelector('.topbar')!.getBoundingClientRect().height)).toBeLessThanOrEqual(48);
+	expect(await page.evaluate(() => document.getElementById('open-start')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(48);
 	await page.locator('#menu').click();
 	await expect.poll(() => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
 	await page.locator('nav [data-session="r2"] a').click();
@@ -243,7 +259,7 @@ test('nothing overflows at phone width', async ({ page, server }) => {
 });
 
 test('the status is shown in the main area beside the state chip and never in the sidebar', async ({ signed }) => {
-	await expect(signed.locator('nav')).not.toContainText('reading routes');
+	await expect(signed.locator('nav.sd-sidebar')).not.toContainText('reading routes');
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-test=chip]').first()).toHaveText('working');
 	await expect(signed.locator('[data-detail] [data-test=status]')).toContainText(/^reading routes/);
@@ -281,8 +297,8 @@ test('the Issues view lists open issues by repo, and an issue shows its holder a
 	await signed.locator('#issues-link').click();
 	await signed.locator('[data-view="issues"] [data-issue="acme/api#fix-login"]').waitFor();
 	await expect(signed.locator('#issue-count')).toHaveText('1');
-	await expect(signed.locator('[data-issue="acme/api#fix-login"]')).toContainText('held by acme/api@api/review');
-	await signed.locator('[data-issue="acme/api#fix-login"] > a').click();
+	await expect(signed.locator('[data-issue="acme/api#fix-login"]')).toContainText('Held by acme/api@api/review');
+	await signed.locator('[data-issue="acme/api#fix-login"] a.mono').click();
 	await signed.locator('[data-issue-detail="acme/api#fix-login"]').waitFor();
 	await expect(signed.locator('[data-test=issue-title]')).toHaveText('Fix the login redirect');
 	await expect(signed.locator('[data-test=description]')).toHaveText('It loops.');
@@ -326,7 +342,7 @@ test('the trash can cleans up a Session with all but the branch ticked, and forg
 	await select(signed, 'r1');
 	await signed.locator('[data-trash="r1"]').click();
 	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', true);
-	await expect(signed.locator('#cleanup-label')).toHaveText('acme/api@api/review');
+	await expect(signed.locator('#cleanup-dialog .sd-dialog-title')).toHaveText('Clean up acme/api@api/review');
 	const ticked = await signed.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('[data-step]')].map((c) => [c.dataset.step, c.checked]));
 	expect(ticked).toEqual([['stop', true], ['close', true], ['worktree', true], ['branch', false], ['forget', true]]);
 	await signed.locator('#cleanup button:not([type])').click();

@@ -6,6 +6,8 @@
 	import IssuesView from '#lib/components/IssuesView.svelte';
 	import KeyNode from '#lib/components/KeyNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
+	import { issueHash } from '#lib/view.ts';
+	import { Bot, ChevronRight, House, ListTodo, Menu, MessageSquare, Settings } from 'lucide-svelte';
 	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
 
@@ -18,6 +20,7 @@
 	const issue = $derived(st ? st.issues.find((i) => i.address === page.selectedIssue) : undefined);
 	const listing = $derived(page.hash === '#issues');
 	const openIssues = $derived(st ? st.issues.filter((i) => i.state === 'open').length : 0);
+	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 
 	onMount(() => page.start());
 
@@ -32,31 +35,51 @@
 
 <svelte:head><title>{data.title}</title></svelte:head>
 
-<div class="app">
+<div class="shell">
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-	<nav aria-label="Sessions" onclick={navClick}>
-		<!-- svelte-ignore a11y_invalid_attribute -->
-		<a id="home" class="item" class:sel={!(session || issue || listing)} href="#"><span class="name">Overview</span></a>
-		<a id="issues-link" class="item" class:sel={!!(issue || listing)} href="#issues"
-			><span class="name">Issues</span> <span class="mute" id="issue-count">{openIssues || ''}</span></a
-		>
-		<h2>Sessions</h2>
-		<div id="sessions">
-			{#if st}
-				{#each st.tree as node (node.path)}<KeyNode {node} />{:else}<p class="mute">No Sessions in Herdr.</p>{/each}
-			{/if}
+	<nav class="sd-sidebar" aria-label="Lanes" onclick={navClick}>
+		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span data-test="title">{data.title}</span></div>
+		<div class="sd-side-group">
+			<!-- svelte-ignore a11y_invalid_attribute -->
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing) ? 'page' : undefined} href="#"><House {...icon} />Overview</a>
+			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing ? 'page' : undefined} href="#issues"
+				><ListTodo {...icon} />Issues<span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
+			>
+		</div>
+		<div class="sd-side-group">
+			<div class="sd-side-label">Lanes</div>
+			<div id="sessions" class="lanes">
+				{#if st}
+					{#each st.tree as node (node.path)}<KeyNode {node} />{:else}<p class="side-empty body-sm">No agents yet.</p>{/each}
+				{/if}
+			</div>
+		</div>
+		<div class="sd-side-foot">
+			<button class="sd-nav-item" id="open-settings" aria-label="Settings" title="Settings" onclick={() => page.open('settings')}><Settings {...icon} />Settings</button>
 		</div>
 	</nav>
-	<main>
-		<header>
-			<button id="menu" class="quiet" aria-label="Sessions" onclick={() => (page.navOpen = !page.navOpen)}>☰</button>
-			<h1 data-test="title">{data.title}</h1>
-			<button id="open-send" onclick={() => page.open('send', session?.address ?? '')}>Message</button>
-			<button id="open-start" onclick={() => page.open('start')}>Start agent</button>
-			<button id="open-settings" class="quiet" aria-label="Settings" title="Settings" onclick={() => page.open('settings')}>⚙</button>
+	<main class="main">
+		<header class="topbar">
+			<button id="menu" class="sd-iconbtn" aria-label="Lanes" onclick={() => (page.navOpen = !page.navOpen)}><Menu {...icon} /></button>
+			<nav class="crumbs body-sm" aria-label="Breadcrumb">
+				{#if session}
+					<!-- svelte-ignore a11y_invalid_attribute -->
+					<a href="#">Lanes</a><ChevronRight {...icon} /><span class="here mono-sm">{session.address ?? session.key}</span>
+				{:else if issue}
+					<a href="#issues">Issues</a><ChevronRight {...icon} /><a class="here mono-sm" href={issueHash(issue.address)}>{issue.address}</a>
+				{:else if listing}
+					<span class="here">Issues</span>
+				{:else}
+					<span class="here">Overview</span>
+				{/if}
+			</nav>
+			<div class="actions">
+				<button class="sd-btn sd-btn-secondary" id="open-send" onclick={() => page.open('send', session?.address ?? '')}><MessageSquare {...icon} />Message</button>
+				<button class="sd-btn sd-btn-primary" id="open-start" onclick={() => page.open('start')}><Bot {...icon} />Start agent</button>
+			</div>
 		</header>
 		<div id="note" role="status">{page.note}</div>
-		<div id="view">
+		<div id="view" class="content">
 			{#if st}
 				{#if session}<Detail s={session} />
 				{:else if issue}<IssueDetail i={issue} />

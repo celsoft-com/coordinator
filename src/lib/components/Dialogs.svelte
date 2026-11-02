@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
 	import { issueHash, sessionHash, type SettingView } from '#lib/view.ts';
+	import { Bot, CircleCheck, CirclePlus, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
 	import { tick, untrack } from 'svelte';
+	import Dialog from './Dialog.svelte';
 
 	const page = usePage();
 	const st = $derived(page.st);
@@ -149,129 +151,120 @@
 	}
 </script>
 
-<dialog id="send-dialog" bind:this={dialogs.send}>
-	<h2>Message a lane</h2>
-	<div id="send-note" class="mute">{sendNote}</div>
-	<form id="send" onsubmit={send}>
-		<select id="to" aria-label="to" bind:value={to}>
+<Dialog id="send-dialog" form="send" title="Message a lane" sub="It reaches whichever agent works the lane; a lane with no agent is brought back up."
+	icon={Send} action="Send" note={sendNote} bind:el={dialogs.send} onsubmit={send}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="to">To</label>
+		<select class="sd-input sd-input-mono" id="to" bind:value={to}>
 			{#each live as a (a)}<option value={a}>{a}</option>{/each}
 		</select>
-		<textarea id="text" rows="4" required aria-label="message" bind:value={text}></textarea>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="send-dialog" onclick={() => close('send')}>Cancel</button><button>Send</button>
-		</div>
-	</form>
-</dialog>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="text">Message</label>
+		<textarea class="sd-input" id="text" rows="4" required bind:value={text}></textarea>
+	</div>
+</Dialog>
 
-<dialog id="issue-dialog" bind:this={dialogs.issue}>
-	<h2>Open an issue</h2>
-	<div id="issue-note" class="mute">{issueNote}</div>
-	<form id="issue" onsubmit={openIssue}>
-		<select id="issue-repo" aria-label="repo" required bind:value={issueRepo}>
-			<option value="">Repo</option>
+<Dialog id="start-dialog" form="start" title="Start agent" sub="It works in its own worktree of the repo, on a branch named for its lane."
+	icon={Bot} action="Start agent" note={startNote} bind:el={dialogs.start} onsubmit={start}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="key">Lane</label>
+		<input class="sd-input sd-input-mono" id="key" required placeholder="web/login" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={key} />
+		<span class="sd-field-hint">A git branch name; slashes group lanes in the sidebar.</span>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="repo">Repo</label>
+		<select class="sd-input sd-input-mono" id="repo" required bind:value={repo}>
+			<option value="">Choose a repo</option>
 			{#each st?.repos ?? [] as r (r)}<option>{r}</option>{/each}
 		</select>
-		<input id="issue-slug" required placeholder="Slug, such as fix-login" aria-label="slug" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={slug} />
-		<input id="issue-title" required placeholder="Title" aria-label="title" bind:value={title} />
-		<textarea id="issue-description" rows="4" placeholder="Description" aria-label="description" bind:value={description}></textarea>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="issue-dialog" onclick={() => close('issue')}>Cancel</button><button>Open</button>
-		</div>
-	</form>
-</dialog>
-
-<dialog id="comment-dialog" bind:this={dialogs.comment}>
-	<h2>Comment</h2>
-	<div id="comment-note" class="mute">{commentNote}</div>
-	<form id="comment" onsubmit={comment}>
-		<textarea id="comment-text" rows="4" required aria-label="comment" bind:value={commentText}></textarea>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="comment-dialog" onclick={() => close('comment')}>Cancel</button><button>Comment</button>
-		</div>
-	</form>
-</dialog>
-
-<dialog id="close-dialog" bind:this={dialogs.close}>
-	<h2>Close the issue</h2>
-	<div id="close-note" class="mute">{closeNote}</div>
-	<form id="close" onsubmit={closeIssue}>
-		<textarea id="close-text" rows="3" required placeholder="What was done, or why it is closed" aria-label="closing note" bind:value={closeText}></textarea>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="close-dialog" onclick={() => close('close')}>Cancel</button><button>Close it</button>
-		</div>
-	</form>
-</dialog>
-
-<dialog id="cleanup-dialog" bind:this={dialogs.cleanup}>
-	<h2>Clean up <span id="cleanup-label">{cleanup?.label ?? ''}</span></h2>
-	<div id="cleanup-note" class="mute">{cleanupNote}</div>
-	<form id="cleanup" onsubmit={runCleanup}>
-		<div id="cleanup-steps">
-			{#each cleanup?.steps ?? [] as s (s.step)}
-				<div class="field check">
-					<input type="checkbox" id="step-{s.step}" data-step={s.step} bind:checked={s.ticked} />
-					<label for="step-{s.step}">{s.label}</label>
-				</div>
-			{/each}
-		</div>
-		<div id="cleanup-warnings" class="mute">
-			{#if cleanup?.changes.length}
-				<div data-test="changes"><b>Uncommitted changes in its worktree</b>, lost if the worktree is deleted:<pre>{cleanup.changes.join('\n')}</pre></div>
-			{/if}
-			{#if cleanup?.unpushed.length}
-				<div data-test="unpushed"><b>Commits on no remote</b>, lost if the branch is deleted:<pre>{cleanup.unpushed.join('\n')}</pre></div>
-			{/if}
-		</div>
-		<p class="mute">Steps run in this order. Forget tells every lane it messaged, then removes it and its messages.</p>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="cleanup-dialog" onclick={() => close('cleanup')}>Cancel</button><button>Clean up</button>
-		</div>
-	</form>
-</dialog>
-
-<dialog id="settings-dialog" bind:this={dialogs.settings}>
-	<h2>Server settings</h2>
-	<div id="settings-note" class="mute">{settingsNote}</div>
-	<form id="settings" onsubmit={saveSettings}>
-		<div id="settings-fields">
-			{#each fields as f (f.name)}
-				{#if f.type === 'boolean'}
-					<div class="field check">
-						<input type="checkbox" id="set-{f.name}" data-setting={f.name} data-type="boolean" bind:checked={f.input as boolean} />
-						<label for="set-{f.name}">{f.label}</label>
-						<div class="mute">{f.description}</div>
-					</div>
-				{:else}
-					<div class="field">
-						<label for="set-{f.name}">{f.label}</label>
-						<input id="set-{f.name}" data-setting={f.name} data-type={f.type} type={f.type === 'integer' ? 'number' : 'text'} step={f.type === 'integer' ? 1 : undefined} bind:value={f.input} />
-						<div class="mute">{f.description}</div>
-					</div>
-				{/if}
-			{/each}
-		</div>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="settings-dialog" onclick={() => close('settings')}>Cancel</button><button>Save</button>
-		</div>
-	</form>
-</dialog>
-
-<dialog id="start-dialog" bind:this={dialogs.start}>
-	<h2>Start an agent</h2>
-	<div id="start-note" class="mute">{startNote}</div>
-	<form id="start" onsubmit={start}>
-		<input id="key" required placeholder="Lane, such as fix-login or web/login" aria-label="lane" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={key} />
-		<select id="type" aria-label="agent type" bind:value={type}>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="type">Agent type</label>
+		<select class="sd-input" id="type" bind:value={type}>
 			{#each st?.types ?? [] as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
 		</select>
-		<div id="type-desc" class="mute">{typeDesc}</div>
-		<textarea id="task" rows="4" required placeholder="Task" aria-label="task" bind:value={task}></textarea>
-		<select id="repo" aria-label="repo" required bind:value={repo}>
-			<option value="">Repo</option>
+		<span class="sd-field-hint" id="type-desc">{typeDesc}</span>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="task">Task</label>
+		<textarea class="sd-input" id="task" rows="4" required bind:value={task}></textarea>
+	</div>
+</Dialog>
+
+<Dialog id="issue-dialog" form="issue" title="Open issue" sub="It goes last in its repo's order."
+	icon={CirclePlus} action="Open issue" note={issueNote} bind:el={dialogs.issue} onsubmit={openIssue}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="issue-repo">Repo</label>
+		<select class="sd-input sd-input-mono" id="issue-repo" required bind:value={issueRepo}>
+			<option value="">Choose a repo</option>
 			{#each st?.repos ?? [] as r (r)}<option>{r}</option>{/each}
 		</select>
-		<div class="actions">
-			<button type="button" class="quiet" data-close="start-dialog" onclick={() => close('start')}>Cancel</button><button>Start</button>
-		</div>
-	</form>
-</dialog>
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="issue-slug">Slug</label>
+		<input class="sd-input sd-input-mono" id="issue-slug" required placeholder="fix-login" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={slug} />
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="issue-title">Title</label>
+		<input class="sd-input" id="issue-title" required placeholder="Fix the login redirect" bind:value={title} />
+	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="issue-description">Description</label>
+		<textarea class="sd-input" id="issue-description" rows="4" bind:value={description}></textarea>
+	</div>
+</Dialog>
+
+<Dialog id="comment-dialog" form="comment" title="Comment" sub={target} icon={MessageSquare} action="Comment" size="sm"
+	note={commentNote} bind:el={dialogs.comment} onsubmit={comment}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="comment-text">Comment</label>
+		<textarea class="sd-input" id="comment-text" rows="4" required bind:value={commentText}></textarea>
+	</div>
+</Dialog>
+
+<Dialog id="close-dialog" form="close" title="Close issue" sub={target} icon={CircleCheck} action="Close issue" size="sm"
+	note={closeNote} bind:el={dialogs.close} onsubmit={closeIssue}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="close-text">What was done</label>
+		<textarea class="sd-input" id="close-text" rows="3" required placeholder="Fixed in 4441b75." bind:value={closeText}></textarea>
+	</div>
+</Dialog>
+
+<Dialog id="cleanup-dialog" form="cleanup" title="Clean up {cleanup?.label ?? ''}" sub="Steps run in this order. Forget tells every lane it messaged, then removes it and its messages."
+	icon={Trash2} action="Clean up" danger note={cleanupNote} bind:el={dialogs.cleanup} onsubmit={runCleanup}>
+	<div id="cleanup-steps" class="content-stack" style="gap: var(--space-2)">
+		{#each cleanup?.steps ?? [] as s (s.step)}
+			<label class="check"><input type="checkbox" id="step-{s.step}" data-step={s.step} bind:checked={s.ticked} />{s.label}</label>
+		{/each}
+	</div>
+	<div id="cleanup-warnings" class="body-sm">
+		{#if cleanup?.changes.length}
+			<div data-test="changes"><b>Uncommitted changes in its worktree</b>, lost if the worktree is deleted:<pre>{cleanup.changes.join('\n')}</pre></div>
+		{/if}
+		{#if cleanup?.unpushed.length}
+			<div data-test="unpushed"><b>Commits on no remote</b>, lost if the branch is deleted:<pre>{cleanup.unpushed.join('\n')}</pre></div>
+		{/if}
+	</div>
+</Dialog>
+
+<Dialog id="settings-dialog" form="settings" title="Server settings" sub="Saved on the bus; they apply at once."
+	icon={Settings} action="Save" note={settingsNote} bind:el={dialogs.settings} onsubmit={saveSettings}>
+	<div id="settings-fields" class="content-stack" style="gap: var(--space-4)">
+		{#each fields as f (f.name)}
+			{#if f.type === 'boolean'}
+				<div class="sd-field">
+					<label class="check"><input type="checkbox" id="set-{f.name}" data-setting={f.name} data-type="boolean" bind:checked={f.input as boolean} />{f.label}</label>
+					<span class="sd-field-hint">{f.description}</span>
+				</div>
+			{:else}
+				<div class="sd-field">
+					<label class="sd-field-label" for="set-{f.name}">{f.label}</label>
+					<input class="sd-input" class:sd-input-mono={f.type === 'string'} id="set-{f.name}" data-setting={f.name} data-type={f.type}
+						type={f.type === 'integer' ? 'number' : 'text'} step={f.type === 'integer' ? 1 : undefined} bind:value={f.input} />
+					<span class="sd-field-hint">{f.description}</span>
+				</div>
+			{/if}
+		{/each}
+	</div>
+</Dialog>

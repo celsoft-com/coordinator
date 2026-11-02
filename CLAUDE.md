@@ -71,6 +71,7 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 - **Strong types and SOLID:** every record is a typed model and every name an enum; each module has one responsibility; no logic is written twice.
 - **Use libraries:** never hand-code what a standard library does better.
 - **Design:** follow the `codebase-design` skill: deep modules, small interfaces.
+- **Web Page design:** the Service Dark design system (Sean's Design System artifact, https://claude.ai/artifact/XojTV8J8EfSc7PeGztCVR4; read its `project/README.md`). Its `tokens.css` and component stylesheet are copied as-is into [src/lib/styles/](src/lib/styles); the page uses their `sd-` classes and tokens only, Lucide icons (`lucide-svelte`, 16px, stroke 2), IBM Plex, dark first, and its voice (sentence case, say the object). Our own layout is [src/app.css](src/app.css), tokens only. The sidebar's state dot is Sean's choice over the system's rule that status color carries a word: its word is in its title and label.
 - **Tests as you go:** write a test with each change, and while working run only the tests you just wrote.
 - **Tests:** every Web Page behavior is tested in real Google Chrome through Playwright ([tests/page.spec.ts](tests/page.spec.ts)) against a real server loaded with realistic bus state, not only by string checks on rendered HTML.
 - **Isolation:** tests and sandboxes never touch the live `tmp/v1/`; the server refuses the live state folder unless started with `--live`.
