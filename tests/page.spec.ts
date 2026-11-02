@@ -454,7 +454,19 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	await expect(signed.locator('#track-name')).toHaveValue('loops');
 	await expect(signed.locator('#track-task')).toHaveValue(/^Work on the issue acme\/api#loops: Login loops\.\n\nAfter SSO on Safari\./);
 	await signed.locator('#track-name').fill('fix/loops');
+	// Hold the issue_assign back: the agent just started is on the track by then, and must not read as a clash.
+	let release!: () => void;
+	const assigned = new Promise<void>((r) => (release = r));
+	await signed.route('**/act', async (route) => {
+		if (route.request().postDataJSON().type === 'issue_assign') await assigned;
+		await route.continue();
+	});
 	await signed.locator('#issue-track button:not([type])').click();
+	await expect(signed.locator('#issue-track button:not([type])')).toHaveText('Starting…');
+	await expect.poll(() => server.bus.liveAt('acme/api@fix/loops')).toBeTruthy();
+	await signed.waitForTimeout(2500);
+	await expect(signed.locator('#track-name-help')).toHaveText('acme/api@fix/loops');
+	release();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
 	const agent = server.bus.liveAt('acme/api@fix/loops')!;
 	expect([agent.parent, agent.repo]).toEqual([SEAN, 'acme/api']);

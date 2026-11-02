@@ -54,6 +54,8 @@
 	let trackNote = $state('');
 	let naming = $state(false);
 	let trackHint = $state('');
+	/** While the track's agent starts: its own Session joins the track's repos then, which must not read as a clash. */
+	let starting = $state(false);
 	/** The repos already on a track by that name, which a new agent on it would join. */
 	const trackRepos = $derived(
 		st ? [...new Set(Object.values(st.sessions).filter((s) => s.track === trackName.trim()).map((s) => s.repo ?? ''))].sort() : []
@@ -109,6 +111,7 @@
 				`\n\nYou hold this issue. Close it with issue_close, saying what was done, when it is finished.`;
 			trackNote = '';
 			trackHint = '';
+			starting = false;
 			void nameTrack(arg);
 		} else if (kind === 'pass') {
 			target = arg;
@@ -151,8 +154,12 @@
 	async function startTrack(e: SubmitEvent) {
 		e.preventDefault();
 		const issue = workedIssue!;
+		starting = true;
 		const out = await page.act({ type: 'start', body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo } });
-		if (out.error) return void (trackNote = out.error);
+		if (out.error) {
+			starting = false;
+			return void (trackNote = out.error);
+		}
 		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: out.started } });
 		if (held.error) return void (trackNote = `Started ${out.started}, but it could not take the issue: ${held.error}`);
 		close('track');
@@ -332,13 +339,13 @@
 </Dialog>
 
 <Dialog id="track-dialog" form="issue-track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
-	icon={Bot} action={naming ? 'Naming…' : 'Start track'} disabled={naming} note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
+	icon={Bot} action={naming ? 'Naming…' : starting ? 'Starting…' : 'Start track'} disabled={naming || starting} note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="track-name">Track</label>
 		<input class="sd-input sd-input-mono" id="track-name" required autocapitalize="off" autocomplete="off" spellcheck="false"
 			aria-describedby="track-name-help" bind:value={trackName} />
 		<span id="track-name-help" class="sd-field-hint">
-			{#if trackRepos.length}<span class="sd-field-error">{trackName.trim()} is already a track in {trackRepos.join(', ')}; starting here joins it.</span>
+			{#if trackRepos.length && !starting}<span class="sd-field-error">{trackName.trim()} is already a track in {trackRepos.join(', ')}; starting here joins it.</span>
 			{:else if trackHint}{trackHint}
 			{:else}{workedIssue?.repo ?? 'org/repo'}@{trackName || 'track'}{/if}
 		</span>
