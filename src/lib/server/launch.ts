@@ -43,12 +43,6 @@ export interface Request {
 	worktree?: string | null;
 }
 
-/** Claude's session title, set by --name and shown in the Claude app: the slot, since the app lists sessions flat
- * and tracks repeat across repos. */
-export function titleOf(req: Request): string {
-	return req.repo ? slotName(req.repo, req.track) : req.track;
-}
-
 const shellQuote = (s: string) => (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(s) && s ? s : `'${s.replace(/'/g, `'"'"'`)}'`);
 
 /** tsx's loader in this checkout, named by file URL, so the Port runs from any folder the agent works in. */
@@ -76,7 +70,8 @@ export function prepare(kind: AgentType, req: Request): Launch {
 	// The brief is for agents on slots; a Session outside one (the console) has its own text.
 	const parts = [kind.prompt, ...kind.files.map((f) => readFileSync(expandHome(f), 'utf8')), identity(kind, req), req.repo ? BRIEF : '', req.catalog];
 	writeFileSync(prompt, parts.filter(Boolean).join('\n\n'));
-	const title = titleOf(req);
+	// Claude's app titles a session by --name and groups sessions by repo, so the track alone names it there.
+	const title = req.track;
 	// Flags taking a list (MCP configs) or an optional value (Remote Control) come first, and a single-value flag comes
 	// last, so the task is never read as one of their values.
 	const argv = ['claude', '--mcp-config', mcp, '--strict-mcp-config'];

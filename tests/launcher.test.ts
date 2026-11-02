@@ -84,7 +84,7 @@ test("a launch runs in a worktree named by its track, with Claude's name and id 
 	expect(system.bus.session(s.id).pane).toBe('w1:p11');
 	const launched = argv(system, s);
 	expect(launched[launched.indexOf('--session-id') + 1]).toBe(s.id);
-	expect(launched[launched.indexOf('--name') + 1]).toBe('acme/api@web/login');
+	expect(launched[launched.indexOf('--name') + 1]).toBe('web/login');
 });
 
 test('an agent is told its repo, track, slot, and worktree, and the catalog', async () => {
@@ -103,7 +103,7 @@ test("Sean's agents get Remote Control by his setting", async () => {
 	add(system, 'a', { repo: API, track: 'main' });
 	const mine = await system.launcher.start('free', 'mine', 'x', SEAN, API);
 	const theirs = await system.launcher.start('free', 'theirs', 'x', `${API}@main`);
-	expect(argv(system, mine)[argv(system, mine).indexOf('--remote-control') + 1]).toBe('acme/api@mine');
+	expect(argv(system, mine)[argv(system, mine).indexOf('--remote-control') + 1]).toBe('mine');
 	expect(argv(system, theirs)).not.toContain('--remote-control');
 	system.config.change({ remote_control_for_sean: false });
 	expect(argv(system, await system.launcher.start('free', 'later', 'x', SEAN, API))).not.toContain('--remote-control');
