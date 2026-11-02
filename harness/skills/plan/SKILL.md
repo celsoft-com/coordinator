@@ -173,9 +173,10 @@ line is gone is left unplaced, in the shell's comment list.
    `{"plan.json": "<PLAN path>"}`, and on the first publish only `capabilities`
    `{"comments": {"customAnchors": true}}` and `icon` `checklist`.
 4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
-5. **Attach:** put the link on the issue the work is tracked by, as a comment saying it is the
-   plan (`issue_comment` on the bus, or the repo's tracker per the `ticketing` skill), and again
-   whenever the plan is approved, so a cleared or new session finds it from the issue.
+5. **Attach:** record the plan on the issue the work is tracked by. On the bus, send `issue_plan`
+   (issue, link) when you first publish it, and again with `approved: true` once Sean approves it;
+   a plan republished at the same link keeps its record. Elsewhere, comment the link on the repo's
+   tracker per the `ticketing` skill. A cleared or new session then finds the plan from the issue.
 
 ## Reading comments
 
@@ -185,6 +186,7 @@ one line on what changed, and resolve it.
 
 ## Later sessions
 
-After `/clear`, a resume, or a new agent on the slot, find the plan from the issue's comments.
+After `/clear`, a resume, or a new agent on the slot, find the plan on the issue: `issues` shows
+each issue's `plan`, its link and whether Sean approved it.
 Read the artifact with `action: "read"`, fetch `plan.json` with `path: "plan.json"`, stage into a
 fresh folder, put the fetched `plan.json` there, and publish with the artifact's `url`.
