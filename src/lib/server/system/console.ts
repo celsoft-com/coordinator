@@ -16,9 +16,11 @@ const EVERY_MS = 15_000;
 /** How long to wait after a failed try before trying again, since each step may wait a minute for Claude. */
 const RETRY_MS = 5 * 60_000;
 
-export const RESTARTED =
-	'You were restarted as the console: the conversation before could not be resumed. Wait for Sean; when he asks, ' +
-	'work out where things stand from the bus.';
+/** What a fresh console is first asked, so Sean finds it introduced and up to date when he opens it. */
+export const INTRO =
+	'Introduce yourself to Sean in two or three lines: you are his console for the coordinator, and you can do on the bus ' +
+	'only what his Web Page can. Then sum up the bus now: what is running, anything blocked or waiting on him, open issues, ' +
+	'and unread Messages (look, but leave them unread). Mention the Bus band above the prompt, and /bus-view for the pane.';
 
 export class Console {
 	private busy = false;
@@ -98,11 +100,11 @@ export class Console {
 	private async fresh(last: Session | null): Promise<boolean> {
 		if (last && isLive(this.bus.session(last.id))) this.bus.updateSession(last.id, { ended: now(), state: 'gone' });
 		const session: Session = {
-			id: randomUUID(), track: this.name, type: CONSOLE, parent: null, task: null, repo: null, cwd: this.folder,
+			id: randomUUID(), track: this.name, type: CONSOLE, parent: null, task: INTRO, repo: null, cwd: this.folder,
 			pane: null, workspace: null, token: null, state: 'starting', status: null, status_at: null, started: now(), ended: null, idle_since: null,
 			adopted: false
 		};
-		const [launch, token] = await this.launcher.prepare(this.launcher.typeNamed(CONSOLE), session, false, last ? RESTARTED : undefined);
+		const [launch, token] = await this.launcher.prepare(this.launcher.typeNamed(CONSOLE), session, false);
 		this.bus.addSession({ ...session, token });
 		return this.started(session.id, launch.command);
 	}

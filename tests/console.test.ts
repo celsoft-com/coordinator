@@ -5,6 +5,7 @@ import { Bus } from '../src/lib/server/bus';
 import { pane } from '../src/lib/server/herdr/pane';
 import { CONSOLE, isLive } from '../src/lib/server/model';
 import { System } from '../src/lib/server/system';
+import { INTRO } from '../src/lib/server/system/console';
 import { devRoot, FakeHerdr, tmpPath } from './helpers';
 
 /** A system that launches into a fake Herdr, as the live server does. */
@@ -21,13 +22,14 @@ test('the console is started in a folder of its own, outside any slot, and kept 
 	const system = launching(herdr);
 	await system.console.keep();
 	const s = system.console.latest()!;
-	expect([s.type, s.track, s.repo, s.parent, s.task, s.cwd]).toEqual([CONSOLE, 'console', null, null, null, system.console.folder]);
+	expect([s.type, s.track, s.repo, s.parent, s.task, s.cwd]).toEqual([CONSOLE, 'console', null, null, INTRO, system.console.folder]);
 	expect(herdr.inFolder).toHaveLength(1);
 	const [folder, label, command] = herdr.inFolder[0];
 	expect([folder, label]).toEqual([join(system.state, 'console'), 'console']);
 	const argv = JSON.parse(readFileSync(join(system.state, 'agents', s.id, 'launch.json'), 'utf8'));
 	expect(command).toEqual(['sh', join(system.state, 'agents', s.id, 'launch.sh')]);
 	expect(argv).toContain('--remote-control');
+	expect(argv.at(-1)).toBe(INTRO);
 	await system.console.keep();
 	expect(herdr.inFolder).toHaveLength(1);
 });

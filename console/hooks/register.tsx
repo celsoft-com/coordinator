@@ -60,6 +60,13 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A surface that joins later (the Claude app over Remote Control) gets the pane too, where it docks panes.
+  on('session.attach', async ($, e, next) => {
+    void refresh($)
+    void $.ui.open({ id: PANE, title: 'Bus' })
+    return next(e)
+  })
+
   on('command.run', { command: 'bus-view' }, async $ => {
     await refresh($)
     await $.ui.open({ id: PANE, title: 'Bus' })
@@ -73,6 +80,27 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     void refresh($)
     return next(e)
+  })
+
+  // One line above the prompt on every surface, the phone included, which docks no pane.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const shown = await read($, view)
+    if (e.props.hasSurvey || !shown) return next(e)
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const working = shown.slots.filter(s => s.state === 'working').length
+    const blocked = shown.slots.filter(s => s.state === 'blocked').length
+    return (
+      <Box>
+        <Text dimColor>
+          Bus: {shown.slots.length} running, {working} working{blocked ? `, ${blocked} blocked` : ''}, {shown.issues.length} open
+          issues{shown.unread ? `, ${shown.unread} unread ` : ' '}
+        </Text>
+        {shown.unread > 0 && (
+          <Button key="band-read" label="Read" onPress={() => void $.prompt.submit({ text: 'Read my inbox and tell me what it says.' })} />
+        )}
+        <Button key="band-bus" label="Bus" onPress={() => void $.ui.open({ id: PANE, title: 'Bus' })} />
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
