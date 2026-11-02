@@ -8,9 +8,8 @@ import threading
 import urllib.request
 from pathlib import Path
 
-from coordinator import install
+from coordinator import install, paths, sandbox
 from coordinator.web.auth import Auth
-from coordinator import paths
 from coordinator.web.server import BUS_PORT, WEB_PORT, LiveRefused, Server, ServerConfig
 
 
@@ -19,15 +18,33 @@ def state_of(args) -> Path:
 
 
 def cmd_serve(args) -> int:
-    config = ServerConfig(state_of(args), args.web_port, args.bus_port, Path(args.herdr_socket) if args.herdr_socket else None, live=args.live)
+    return serve(lambda: ServerConfig(state_of(args), args.web_port, args.bus_port, herdr_socket(args), live=args.live))
+
+
+def cmd_sandbox(args) -> int:
+    return serve(lambda: sandbox.config(Path(args.state) if args.state else None, Path(args.dev) if args.dev else None,
+                                        args.web_port, args.bus_port, herdr_socket(args)), sandboxed=True)
+
+
+def herdr_socket(args) -> Path | None:
+    return Path(args.herdr_socket) if args.herdr_socket else None
+
+
+def serve(make, sandboxed: bool = False) -> int:
+    """Run a server until C-c or SIGTERM; a Sandbox also prints a pairing code and how to start an agent on it."""
     try:
+        config = make()
         server = Server(config)
     except LiveRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     server.start()
     bus_port, web_port = server.ports
-    print(json.dumps({"serving": True, "state": str(config.state), "web": f"http://127.0.0.1:{web_port}/", "bus": f"http://127.0.0.1:{bus_port}/"}), flush=True)
+    out = {"serving": True, "state": str(config.state), "web": f"http://127.0.0.1:{web_port}/", "bus": f"http://127.0.0.1:{bus_port}/"}
+    if sandboxed:
+        out |= {"development": str(config.development_root), "pair": server.auth.new_code(),
+                "start_agent": f"mise run claude {sandbox.DEMO} <lane> --bus-port {bus_port}"}
+    print(json.dumps(out, indent=1 if sandboxed else None), flush=True)
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *a: done.set())
     try:
@@ -82,6 +99,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--bus-port", type=int, default=BUS_PORT)
     s.add_argument("--herdr-socket", help="the socket of a separate Herdr session, for a sandbox's agents")
     s.set_defaults(fn=cmd_serve)
+    b = sub.add_parser("sandbox", help="run this checkout's server on a Sandbox bus of its own (state: this checkout's tmp/sandbox)")
+    b.add_argument("--dev", help="its development folder (default: a scratch one in its state, with one demo repo)")
+    b.add_argument("--web-port", type=int, default=0, help="default: any free port")
+    b.add_argument("--bus-port", type=int, default=0, help="default: any free port")
+    b.add_argument("--herdr-socket", help="the socket of a separate Herdr session for its agents")
+    b.set_defaults(fn=cmd_sandbox)
     c = sub.add_parser("claude", help="have the server start an agent for you in a lane: mise run claude <org/repo> <lane>")
     c.add_argument("repo", help="org/repo")
     c.add_argument("lane", help="the lane, a git branch name such as web/login")

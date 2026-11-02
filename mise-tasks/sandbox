@@ -1,0 +1,5 @@
+#!/usr/bin/env zsh
+#MISE description="Run this checkout's server on a Sandbox bus of its own, safe beside the live one (prints its page, a pairing code, and how to start an agent)"
+set -euo pipefail
+unset PYTHONPATH VIRTUAL_ENV
+exec uv run --quiet --project "$MISE_PROJECT_ROOT" python -m coordinator sandbox "$@"

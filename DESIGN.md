@@ -78,7 +78,13 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 
 ## Sandbox
 
-`serve --state DIR --web-port N --bus-port M --herdr-socket PATH` runs a separate bus whose agents start in their own Herdr session. The server refuses `tmp/bus/` of the main checkout unless started with `--live`, so a sandbox never takes over the live bus.
+`mise run sandbox` (`python -m coordinator sandbox`, [sandbox.py](src/coordinator/sandbox.py)) runs the checkout's own code on a separate bus, safe from any worktree beside the live one:
+
+- **State:** the checkout's `tmp/sandbox`, never the live `tmp/v1`. The server refuses the live state folder without `--live`, and `--live` anywhere but the main checkout.
+- **Ports:** any free ones, printed with the page's address and a pairing code.
+- **Development folder:** pinned, so the Web Page cannot change it: by default a scratch one in its state with one demo repo, so its agents' worktrees, its cleanup, and its tracker never touch Sean's repos or Sessions. Another may be named, never the live bus's.
+- **Herdr:** Sean's own by default; `--herdr-socket` names a separate Herdr session.
+- **Page:** titled "Coordinator sandbox", so its tab is never mistaken for the live one.
 
 ## Testing
 
@@ -94,5 +100,5 @@ Launch: in the agent's worktree (above), `claude --mcp-config <file> --strict-mc
 - **Restarting the server:** there is no task for it; it was restarted by typing C-c and `mise run serve` into its Herdr pane through the API.
 - **Herdr spaces:** Herdr refuses to close a repo's space while worktree spaces are grouped under it; a repo space reopened as a plain space carries no repo record, so its worktree spaces no longer nest under it.
 - **deny-secret-reads hook:** refuses some harmless commands as credential reads (a Python heredoc that built JSON); run such scripts from a file.
-- **Test servers:** their agents start in real repos (development folder `~/Development` by default) and appear in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused), but a scratch development folder is the safe choice when testing starts.
+- **Test servers:** `mise run sandbox` works in a scratch development folder of its own and opens its agents in Sean's one Herdr; a separate Herdr session is not needed (a busy worktree is never reused). A plain `serve --state DIR` still defaults to `~/Development`, so the sandbox task is the safe way.
 - **Learned the hard way:** Sean's Herdr layout replaces a new workspace's first pane, so agents get a tab of their own; macOS caps a Unix socket path near 100 characters; installed Chrome quits when its last Playwright context closes, so each page test gets its own browser; a buffered socket reader cannot be read again after a timeout; claude's list-taking flags swallow a following task, so a single-value flag comes last; a repo with no commits has no branch for a worktree; macOS cuts a line typed into a starting shell at 1024 bytes, so a launch types a short line running `launch.sh`; Claude's app titles a Remote Control session by `--name`, so both are the lane address; forgetting an older Session of a lane must touch only its record.

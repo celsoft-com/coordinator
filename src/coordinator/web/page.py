@@ -294,13 +294,13 @@ def shell(body: str, title: str = "Coordinator", csrf: str = "", script: str = "
             f'{f"<script>{script}</script>" if script else ""}</body></html>')
 
 
-def page(csrf: str) -> str:
+def page(csrf: str, title: str = "Coordinator") -> str:
     body = """
 <div class="app">
 <nav aria-label="Sessions"><a id="home" class="item" href="#"><span class="name">Overview</span></a>
 <a id="issues-link" class="item" href="#issues"><span class="name">Issues</span> <span class="mute" id="issue-count"></span></a><h2>Sessions</h2><div id="sessions"></div></nav>
 <main>
-<header><button id="menu" class="quiet" aria-label="Sessions">☰</button><h1>Coordinator</h1>
+<header><button id="menu" class="quiet" aria-label="Sessions">☰</button><h1 data-test="title">{title}</h1>
 <button id="open-send">Message</button><button id="open-start">Start agent</button><button id="open-settings" class="quiet" aria-label="Settings" title="Settings">⚙</button></header>
 <div id="note" role="status"></div>
 <div id="view"></div>
@@ -333,7 +333,7 @@ def page(csrf: str) -> str:
 <select id="repo" aria-label="repo" required></select>
 <div class="actions"><button type="button" class="quiet" data-close="start-dialog">Cancel</button><button>Start</button></div></form></dialog>
 """
-    return shell(body, csrf=csrf, script=SCRIPT)
+    return shell(body.replace("{title}", escape(title)), title=title, csrf=csrf, script=SCRIPT)
 
 
 def pair_page(error: str = "") -> str:

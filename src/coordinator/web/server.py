@@ -32,6 +32,8 @@ class ServerConfig:
     track: bool = True
     launches: bool = True
     types_folder: Path | None = None
+    development_root: Path | None = None
+    title: str = "Coordinator"
 
 
 def check_state(config: ServerConfig) -> None:
@@ -40,6 +42,9 @@ def check_state(config: ServerConfig) -> None:
         raise LiveRefused(f"{config.state} is the live bus; start with --live to serve it")
     if config.live and config.state.resolve() != paths.live_state().resolve():
         raise LiveRefused(f"--live serves only {paths.live_state()}")
+    if config.live and not paths.is_main_checkout():
+        raise LiveRefused(f"{paths.ROOT} is a worktree; the live bus runs only from the main checkout, {paths.main_root()}. "
+                          "Run mise run sandbox here instead")
 
 
 def carry_pairing(config: ServerConfig) -> None:
@@ -73,12 +78,13 @@ class Server:
         self.stopping = threading.Event()
         self.auth = Auth(config.state / "web")
         bus_api = type("Bus", (BusApi,), {"auth": self.auth})
-        web_page = type("Web", (WebPage,), {"auth": self.auth})
+        web_page = type("Web", (WebPage,), {"auth": self.auth, "title": config.title})
         self.bus_http = Quiet(("127.0.0.1", config.bus_port), bus_api)
         self.web_http = Quiet(("127.0.0.1", config.web_port), web_page)
         herdr = Herdr(HerdrApi(Transport(config.herdr_socket)))
         self.system = System(Bus(config.state / "bus.json"), config.state, f"http://127.0.0.1:{self.ports[0]}", herdr,
-                             config.types_folder, launches=config.launches)
+                             config.types_folder, launches=config.launches,
+                             pinned={"development_root": str(config.development_root)} if config.development_root else None)
         bus_api.system = web_page.system = self.system
 
     @property

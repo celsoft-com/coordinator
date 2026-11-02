@@ -24,6 +24,7 @@ class BadRequest(ValueError):
 class Handler(BaseHTTPRequestHandler):
     system: System
     auth: Auth
+    title = "Coordinator"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args):
@@ -115,7 +116,7 @@ class WebPage(Handler):
                 return self.reply(401, {"error": "not paired"})
             return self.reply(303, "", "text/plain", {"Location": "pair"})
         if path == "/":
-            return self.reply(200, page.page(self.auth.csrf(token)), "text/html")
+            return self.reply(200, page.page(self.auth.csrf(token), self.title), "text/html")
         if path == "/state.json":
             return self.reply(200, view.model(self.system))
         if path == "/cleanup.json":

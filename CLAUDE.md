@@ -41,13 +41,31 @@ Layered by responsibility; each layer uses only the ones below it, and every rec
 
 ## Running
 
-- `mise run serve`: start the server (run it in its own Herdr pane).
+- `mise run serve`: start the live server (run it in its own Herdr pane). Only from the main checkout; a worktree is refused.
+- `mise run sandbox`: run this checkout's server on a Sandbox, safe in any worktree beside the live one (see Working in a worktree).
 - `mise run claude <org/repo> <lane>`: have the server start an agent for Sean in a lane, as the Web Page's Start agent does.
 - `mise run pair`: a one-time code for pairing Sean's phone with the Web Page.
 - `mise run install`: apply the Install Manifest.
 - `mise run test`: the tests.
 
-mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool.
+mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool, except `test` and `sandbox`, which an agent working on this repo runs in its own worktree.
+
+## Permissions
+
+- **The allow list** is `.claude/settings.json` `permissions.allow`; bus-started agents load it too. Sean approves each entry.
+- **On it:** `mise run test`.
+- **Not on it:** anything else; when auto mode blocks a command needed for the server, stop, say what it was and why, and propose an entry.
+
+## Working in a worktree
+
+- **The live server is not this code.** It runs from the main checkout (`repos/seanodell/coordinator`) on the live bus, its state that checkout's `tmp/v1`. A change made in a worktree reaches it only once it is on `main` and the server restarts; an agent's skills are the server checkout's `harness/` too.
+- **Never `mise run serve` here.** `--live` is refused outside the main checkout.
+- **To see a change run, `mise run sandbox`.** It serves this worktree's code on a bus of its own and prints JSON: `web` (open it), `pair` (a one-time code to type on that page), `bus`, `development`, and `start_agent` (the command that starts an agent on it). C-c stops it.
+  - **State:** this checkout's `tmp/sandbox` (git-ignored); delete it for a fresh bus.
+  - **Ports:** any free ones, so sandboxes in several worktrees never collide with each other or the live server (8787, 8788).
+  - **Development folder:** pinned to `tmp/sandbox/dev`, made with one scratch repo, `sandbox/demo`, so its agents, worktrees, and cleanup never touch real repos and its tracker never records Sean's Sessions. `--dev DIR` picks another (it must have a `repos` folder); the live bus's own is refused, and the Web Page cannot change it.
+  - **Herdr:** its agents open in Sean's Herdr under the scratch repo's workspace; `--herdr-socket` sends them to a separate Herdr session instead.
+  - **Starting an agent on it:** the page's Start agent, or the printed `start_agent` command (`mise run claude sandbox/demo <lane> --bus-port <its bus port>`).
 
 ## Code conventions
 

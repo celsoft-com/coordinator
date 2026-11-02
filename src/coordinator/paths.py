@@ -21,8 +21,17 @@ def main_root() -> Path:
         return ROOT
 
 
+def is_main_checkout() -> bool:
+    return ROOT == main_root()
+
+
 def live_state() -> Path:
     return main_root() / "tmp" / "v1"
+
+
+def sandbox_state() -> Path:
+    """This checkout's own Sandbox, so each worktree has one of its own."""
+    return ROOT / "tmp" / "sandbox"
 
 
 def now() -> str:
