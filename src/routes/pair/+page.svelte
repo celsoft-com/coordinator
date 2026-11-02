@@ -1,9 +1,14 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
 
+	import { onMount } from 'svelte';
+
 	let { data }: PageProps = $props();
 	let code = $state('');
 	let error = $state('');
+	// Pairing posts from script, so the button waits for it: a click before then would submit the form natively.
+	let ready = $state(false);
+	onMount(() => (ready = true));
 
 	async function pair(e: SubmitEvent) {
 		e.preventDefault();
@@ -21,6 +26,6 @@
 	<p class="mute">Run <code>mise run pair</code> for a code.</p>
 	<form class="card" onsubmit={pair}>
 		<input name="code" autocomplete="one-time-code" aria-label="code" required bind:value={code} />
-		<button>Pair</button>
+		<button disabled={!ready}>Pair</button>
 	</form>
 </main>

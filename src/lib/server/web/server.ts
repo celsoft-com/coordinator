@@ -154,7 +154,8 @@ export class Server {
 		if (mode === 'none') return notFound;
 		if (mode === 'dev') {
 			const { createServer: vite } = await import('vite');
-			const dev = await vite({ root: ROOT, appType: 'custom', server: { middlewareMode: true, hmr: { server: this.webHttp } } });
+			// Any host: the server listens on 127.0.0.1 only, reached through tailscale serve, and the page sits behind pairing.
+			const dev = await vite({ root: ROOT, appType: 'custom', server: { middlewareMode: true, allowedHosts: true, ws: { server: this.webHttp } } });
 			this.closePage = () => dev.close();
 			return (req, res) => dev.middlewares(req, res, () => notFound(req, res));
 		}
