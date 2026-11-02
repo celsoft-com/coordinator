@@ -17,6 +17,8 @@
 	let track = $state('');
 	let type = $state('');
 	let task = $state('');
+	let leash = $state<'gated' | 'free'>('gated');
+	let keepOpen = $state(false);
 	let repo = $state('');
 	let startNote = $state('');
 	const typeDesc = $derived(st?.types.find((t) => t.name === type)?.description ?? '');
@@ -188,7 +190,7 @@
 
 	async function start(e: SubmitEvent) {
 		e.preventDefault();
-		const out = await page.act({ type: 'start', body: { type, track: track.trim(), task, repo } });
+		const out = await page.act({ type: 'start', body: { type, track: track.trim(), task, repo, leash, keep_open: keepOpen } });
 		if (out.error) return void (startNote = out.error);
 		task = '';
 		track = '';
@@ -300,6 +302,14 @@
 		<label class="sd-field-label" for="task">Task</label>
 		<textarea class="sd-input" id="task" rows="4" required bind:value={task}></textarea>
 	</div>
+	<div class="sd-field">
+		<label class="sd-field-label" for="leash">Leash</label>
+		<select class="sd-input" id="leash" bind:value={leash}>
+			<option value="gated">Gated: asks you before building and before landing</option>
+			<option value="free">Free: builds and lands without asking first</option>
+		</select>
+	</div>
+	<label class="check"><input type="checkbox" id="keep-open" bind:checked={keepOpen} />Keep it open after its work lands</label>
 </Dialog>
 
 <Dialog id="issue-dialog" form="issue" title="Open issue"

@@ -3,7 +3,9 @@
 
 import { startable } from '../agentTypes';
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, isLive, issueOrder, latestPerSlot, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
+import { addressOfIssue, BUS, cmp, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
+import type { Settings } from '../settings';
+import { quiet } from '../system/waker';
 import * as settings from '../settings';
 import type { System } from '../system';
 
@@ -48,6 +50,8 @@ export function textOf(m: Message): string {
 	if (m.type === 'stop' || m.type === 'resume') return `${m.type} ${body.to ?? ''}`;
 	if (m.type === 'issue') return `${body.issue} ${body.event}` + (body.text ? `: ${body.text}` : '');
 	if (m.type === 'catalog') return 'the catalog of Agent Types and Message Types changed';
+	if (m.type === 'ask') return `asks you (${body.kind}): ${body.text}`;
+	if (m.type === 'landed') return `landed: ${body.link}` + (body.note ? `. ${body.note}` : '');
 	return pythonish(body);
 }
 
@@ -61,11 +65,13 @@ function pythonish(value: unknown): string {
 	return String(value);
 }
 
-function sessionView(s: Session, sessions: Session[]): Record<string, unknown> {
+function sessionView(s: Session, sessions: Session[], messages: Message[], settings: Settings): Record<string, unknown> {
 	const slot = slotOf(s);
 	const started = sessions.filter((o) => slot && o.parent === slot && isLive(o)).sort((a, b) => cmp(a.started, b.started));
 	const { token: _, ...shown } = s;
-	return { ...shown, slot, started_ids: started.map((o) => o.id) };
+	const asked = slot && isLive(s) ? openAsk(messages, slot) : null;
+	const ask = asked ? { id: asked.id, at: asked.at, kind: asked.body.kind, text: asked.body.text, about: asked.body.about ?? null } : null;
+	return { ...shown, slot, started_ids: started.map((o) => o.id), ask, quiet: quiet(s, messages, settings) };
 }
 
 function issueView(i: Issue): Record<string, unknown> {
@@ -80,7 +86,7 @@ export function shown(sessions: Record<string, Session>): Session[] {
 /** Sean's console as the sidebar shows it: its latest Session, live or not, while the setting keeps it. */
 function consoleView(system: System, all: Session[]): Record<string, unknown> | null {
 	const latest = system.console.latest();
-	return latest && system.config.current().console ? sessionView(latest, all) : null;
+	return latest && system.config.current().console ? sessionView(latest, all, system.bus.messages(), system.config.current()) : null;
 }
 
 export async function model(system: System): Promise<Record<string, unknown>> {
@@ -92,7 +98,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 	}));
 	return {
 		tree: trackTree(live),
-		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all)])),
+		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all, state.messages, system.config.current())])),
 		slots: Object.fromEntries(live.map((s) => [slotOf(s), s.id])),
 		messages: msgs,
 		inbox: msgs.filter((m) => m.to === SEAN),

@@ -38,6 +38,9 @@ h1, h2, h3, p { margin: 0; }
 .state-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-pill); background: currentColor; }
 .s-working { color: var(--success); }
 .s-blocked { color: var(--warning); }
+.s-waiting, .s-quiet { color: var(--warning); }
+.leash { display: grid; gap: var(--space-3); }
+.leash-choice { display: flex; gap: var(--space-2); }
 .s-idle, .s-done, .s-starting, .s-unknown { color: var(--ink-300); }
 .s-gone, .s-stopped, .s-failed { color: var(--line-200); }
 .side-empty { padding: var(--space-1) var(--space-2); color: var(--ink-300); }

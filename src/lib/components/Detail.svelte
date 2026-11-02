@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { issueHash, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
-	import { MessageSquare, Square, Trash2, TriangleAlert } from 'lucide-svelte';
+	import { ASK_LABEL, issueHash, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
+	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from 'lucide-svelte';
+	import LeashControl from './LeashControl.svelte';
 	import Chip from './Chip.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
@@ -52,8 +53,24 @@
 		</div>
 	{/if}
 
+	{#if s.ask}
+		<div class="waiting" data-test="asks">
+			<Hand class="sd-icon" size={16} strokeWidth={2} />
+			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text} Answer it in its session, in the Claude app or its Herdr pane.</span>
+			{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
+		</div>
+	{:else if s.quiet}
+		<div class="waiting" data-test="quiet">
+			<Moon class="sd-icon" size={16} strokeWidth={2} />
+			<span>Gone quiet: at rest with nothing asked, even after a nudge. Message it, or open its pane.</span>
+		</div>
+	{/if}
+
 	<div class="grid-2">
-		<Panel title="Properties"><PropertyList {rows} /></Panel>
+		<div class="content-stack">
+			<Panel title="Properties"><PropertyList {rows} /></Panel>
+			{#if s.slot && !s.ended}<Panel title="Leash"><div class="panel-body"><LeashControl {s} /></div></Panel>{/if}
+		</div>
 		<div class="content-stack">
 			{#if s.status}
 				<Panel title="Status" sub={s.status_at ? `Reported ${when(s.status_at)}` : undefined}>

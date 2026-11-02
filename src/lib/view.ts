@@ -25,7 +25,16 @@ export interface SessionView {
 	ended: string | null;
 	slot: string | null;
 	started_ids: string[];
+	leash: 'gated' | 'free';
+	keep_open: boolean;
+	/** What it waits on Sean for, while it does. */
+	ask: { id: number; at: string; kind: 'plan' | 'done' | 'question'; text: string; about: string | null } | null;
+	/** At rest past the nudge and the alert, with nothing asked. */
+	quiet: boolean;
 }
+
+/** An ask's kind as Sean reads it. */
+export const ASK_LABEL: Record<'plan' | 'done' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', question: 'Question' };
 
 export interface TrackNode {
 	name: string;

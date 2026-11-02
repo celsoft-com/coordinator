@@ -2,14 +2,17 @@
 	import { usePage } from '#lib/page.svelte.ts';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
-	import { when } from '#lib/view.ts';
-	import { Play } from 'lucide-svelte';
+	import { ASK_LABEL, sessionHash, when } from '#lib/view.ts';
+	import { Moon, PanelTop, Play } from 'lucide-svelte';
 
 	/** The overview: Messages to you, then every Message on the bus, newest first. */
 	const page = usePage();
 	const inbox = $derived(page.st!.inbox.slice(-20).reverse());
 	const log = $derived(page.st!.messages.slice(-100).reverse());
 	const held = $derived(page.st!.throttle.held);
+	/** Agents waiting on Sean, oldest ask first, then those gone quiet. */
+	const asking = $derived(Object.values(page.st!.sessions).filter((s) => s.ask).sort((a, b) => a.ask!.id - b.ask!.id));
+	const quiet = $derived(Object.values(page.st!.sessions).filter((s) => !s.ask && s.quiet));
 
 	/** Run held work now, whatever resources say. */
 	async function startNow(id: number) {
@@ -33,6 +36,24 @@
 					<div class="row-item" data-held={h.id}>
 						<div class="held-what body-sm">{h.what} <span class="sub">· from {h.sender}, {when(h.at)}</span></div>
 						<button class="sd-btn sd-btn-secondary sd-btn-sm" data-start-now={h.id} onclick={() => startNow(h.id)}><Play class="sd-icon" size={16} strokeWidth={2} />Start now</button>
+					</div>
+				{/each}
+			</div>
+		</Panel>
+	{/if}
+	{#if asking.length || quiet.length}
+		<Panel title="Waiting on you" sub="Answer each in its own session, in the Claude app or its Herdr pane.">
+			<div id="asks" class="rows">
+				{#each asking as s (s.id)}
+					<div class="row-item" data-ask={s.slot}>
+						<div class="body-sm"><strong>{ASK_LABEL[s.ask!.kind]}</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a> <span class="sub">· {when(s.ask!.at)}</span><div>{s.ask!.text}</div></div>
+						{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
+					</div>
+				{/each}
+				{#each quiet as s (s.id)}
+					<div class="row-item" data-quiet={s.slot}>
+						<div class="body-sm"><Moon class="sd-icon" size={16} strokeWidth={2} /> <strong>Gone quiet</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a><div class="sub">At rest with nothing asked, even after a nudge.</div></div>
+						{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
 					</div>
 				{/each}
 			</div>

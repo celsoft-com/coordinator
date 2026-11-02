@@ -576,3 +576,51 @@ test('a slot the throttle paused shows as paused, and the banner goes once all i
 	server.bus.updateSession('t1', { state: 'stopped' });
 	await expect(signed.locator('[data-test=banner]')).toHaveCount(0);
 });
+
+test('an agent waiting on Sean shows on the overview and its own view, with its pane one click away, until it carries on', async ({ signed, server }) => {
+	const herdr = server.system.herdr as FakeHerdr;
+	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];
+	await server.system.messaging.send('acme/web@pages-backups', 'ask', { kind: 'plan', text: 'Approve the backup plan?' });
+	await expect(signed.locator('#asks [data-ask="acme/web@pages-backups"]')).toContainText('Plan to approve');
+	await expect(signed.locator('#asks [data-ask="acme/web@pages-backups"]')).toContainText('Approve the backup plan?');
+	await expect(signed.locator('nav [data-session="u1"] [data-test=dot]')).toHaveAttribute('data-state', 'waiting');
+	await signed.locator('#asks [data-open-pane="u1"]').click();
+	await expect.poll(() => herdr.focused).toEqual(['w1:p1']);
+	await select(signed, 'u1');
+	await expect(signed.locator('[data-detail] [data-test=asks]')).toContainText('Waiting on you: Plan to approve.');
+	await expect(signed.locator('[data-detail] [data-test=chip]')).toHaveText('waiting on you');
+	await server.system.messaging.send('acme/web@pages-backups', 'status', { text: 'building' });
+	await expect(signed.locator('[data-detail] [data-test=asks]')).toHaveCount(0);
+	await expect(signed.locator('#asks')).toHaveCount(0);
+});
+
+test("Sean sets an agent's leash and keep open on its view, and the slot is told", async ({ signed, server }) => {
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] [data-leash]')).toHaveAttribute('data-leash', 'gated');
+	await signed.locator('[data-detail] [data-set-leash=free]').click();
+	await expect(signed.locator('[data-detail] [data-leash]')).toHaveAttribute('data-leash', 'free');
+	expect(server.bus.session('r1').leash).toBe('free');
+	await signed.locator('[data-detail] [data-keep-open]').click();
+	await expect(signed.locator('[data-detail] [data-keep-open]')).toHaveAttribute('aria-checked', 'true');
+	expect(server.bus.session('r1').keep_open).toBe(true);
+	expect(server.bus.pending('acme/api@api/review').at(-1)?.body.text).toMatch(/Your leash is now free/);
+});
+
+test('Sean picks the leash and keep open when he starts an agent', async ({ signed, server }) => {
+	await signed.locator('#open-start').click();
+	await signed.locator('#track').fill('loose/api');
+	await signed.locator('#task').fill('tidy up');
+	await signed.locator('#repo').selectOption('acme/api');
+	await signed.locator('#leash').selectOption('free');
+	await signed.locator('#keep-open').check();
+	await signed.locator('#start button:not([type])').click();
+	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('loose/api');
+	expect(server.bus.liveAt('acme/api@loose/api')).toMatchObject({ leash: 'free', keep_open: true });
+});
+
+test('an agent gone quiet past the nudge and the alert is flagged on the overview', async ({ signed, server }) => {
+	await server.system.messaging.send('acme/api@api/tests', 'read', {});
+	server.bus.updateSession('t1', { idle_since: new Date(Date.now() - 30 * 60000).toISOString() });
+	await expect(signed.locator('#asks [data-quiet="acme/api@api/tests"]')).toContainText('Gone quiet');
+	await expect(signed.locator('nav [data-session="t1"] [data-test=dot]')).toHaveAttribute('data-state', 'quiet');
+});

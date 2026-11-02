@@ -8,4 +8,4 @@
 	const TONES: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = { working: 'success', blocked: 'warning', failed: 'danger' };
 </script>
 
-<Badge tone={TONES[state] ?? 'neutral'} dot test="chip">{state}</Badge>
+{#if session.ask}<Badge tone="warning" dot test="chip">waiting on you</Badge>{:else if session.quiet}<Badge tone="warning" dot test="chip">quiet</Badge>{:else}<Badge tone={TONES[state] ?? 'neutral'} dot test="chip">{state}</Badge>{/if}
