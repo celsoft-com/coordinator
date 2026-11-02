@@ -70,6 +70,16 @@ export interface SettingView {
 	value: string | boolean | number;
 }
 
+export type Pressure = 'normal' | 'warning' | 'critical' | 'unknown';
+
+/** This Mac's resources, in GB except load. */
+export interface Resources {
+	memory: { available: number; total: number; pressure: Pressure };
+	swap: number;
+	disk: { free: number; total: number };
+	load: { now: number; cores: number };
+}
+
 export interface PageState {
 	tree: TrackNode[];
 	sessions: Record<string, SessionView>;
@@ -81,6 +91,7 @@ export interface PageState {
 	types: { name: string; description: string }[];
 	repos: string[];
 	settings: SettingView[];
+	resources: Resources | null;
 }
 
 export const stateOf = (s: SessionView) => s.state || 'unknown';

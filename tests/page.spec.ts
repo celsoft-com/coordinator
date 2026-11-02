@@ -35,7 +35,11 @@ const test = base.extend<Fixtures>({
 			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
 		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
-		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer });
+		// This Mac's resources, fixed, with memory under pressure.
+		const resources = async () => ({
+			memory: { available: 2, total: 8, pressure: 'warning' as const }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 }
+		});
+		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, resources });
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [
@@ -460,4 +464,18 @@ test("Start track names a distinctive track when the issue's slug is already one
 	await signed.locator('#issue-track button:not([type])').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('old-routes-cleanup');
 	expect(server.bus.issue('acme/api#old')!.holder).toBe('acme/api@old-routes-cleanup');
+});
+
+test("the sidebar shows this Mac's resources, each a row and a bar, memory's pressure in its words and color", async ({ signed }) => {
+	const meter = (name: string) => signed.locator(`[data-test=resources] [data-resource=${name}]`);
+	await expect(signed.locator('[data-test=resources] .sd-side-label')).toHaveText('Resources');
+	await expect(meter('memory')).toContainText('Memory2.0 GB free · warning');
+	await expect(meter('memory').getByRole('meter')).toHaveAttribute('aria-valuenow', '75');
+	await expect(meter('memory').locator('i')).toHaveClass('warn');
+	await expect(meter('swap')).toContainText('1.5 GB in use');
+	await expect(meter('swap').locator('i')).not.toHaveClass('warn');
+	await expect(meter('disk')).toContainText('120.0 GB free');
+	await expect(meter('disk').getByRole('meter')).toHaveAttribute('aria-valuenow', '74');
+	await expect(meter('load')).toContainText('3.2 on 8 cores');
+	await expect(meter('load').getByRole('meter')).toHaveAttribute('aria-label', 'Load: 3.2 on 8 cores');
 });

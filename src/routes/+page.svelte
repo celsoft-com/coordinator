@@ -4,6 +4,7 @@
 	import Home from '#lib/components/Home.svelte';
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
 	import IssuesView from '#lib/components/IssuesView.svelte';
+	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { issueHash } from '#lib/view.ts';
@@ -55,6 +56,7 @@
 			</div>
 		</div>
 		<div class="sd-side-foot">
+			{#if st?.resources}<ResourceMeters r={st.resources} />{/if}
 			<button class="sd-nav-item" id="open-settings" aria-label="Settings" title="Settings" onclick={() => page.open('settings')}><Settings {...icon} />Settings</button>
 		</div>
 	</nav>

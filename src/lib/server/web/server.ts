@@ -12,6 +12,7 @@ import * as log from '../log';
 import { isRefusal, SEAN, slotOf } from '../model';
 import { mainRoot, paths, ROOT } from '../paths';
 import { claudeDrafter, claudeTrackNamer, type Drafter, type TrackNamer } from '../drafting';
+import { cached, type Sampler } from '../resources';
 import { System } from '../system';
 import { Auth, COOKIE } from './auth';
 import { HEADER, register, unregister } from './registry';
@@ -44,6 +45,8 @@ export interface ServerConfig {
 	drafter?: Drafter;
 	/** Who names a new track when an issue's slug is already one: Haiku through claude, unless a test stands in. */
 	namer?: TrackNamer;
+	/** This Mac's resources for the sidebar: sampled from macOS, unless a test stands in. */
+	resources?: Sampler;
 }
 
 /** A server never takes the live state folder unless told it is the live one, so a sandbox cannot take it over. */
@@ -151,7 +154,8 @@ export class Server {
 		register(this.id, {
 			system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie,
 			drafter: this.config.drafter ?? claudeDrafter(),
-			namer: this.config.namer ?? claudeTrackNamer()
+			namer: this.config.namer ?? claudeTrackNamer(),
+			resources: this.config.resources ?? cached()
 		});
 		if (this.config.track ?? true)
 			this.loops.push(this.system.tracker.run(() => this.stopping), this.system.waker.run(() => this.stopping));
