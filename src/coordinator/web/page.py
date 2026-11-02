@@ -18,8 +18,11 @@ h2{font-size:16px;margin:20px 0 8px}
 .item:hover{background:var(--card)}.item.sel{background:var(--sel)}
 .kids{margin-left:12px;border-left:2px solid var(--line);padding-left:6px}
 .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.label{display:flex;gap:8px;align-items:center;min-width:0}
+.label + .mute{padding-left:16px}
 .name{font-weight:600}.mute{color:var(--mute);font-size:13px}
 .chip{font-size:12px;border-radius:999px;padding:1px 8px;border:1px solid currentColor;max-width:100%}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:currentColor;align-self:center}
 .s-working{color:var(--work)}.s-blocked{color:var(--warn)}.s-idle,.s-done,.s-starting,.s-unknown{color:var(--idle)}.s-gone,.s-stopped,.s-failed{color:var(--mute)}
 .ended{opacity:.6}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
@@ -55,13 +58,14 @@ const hashOf = kind => decodeURIComponent((location.hash.match(new RegExp("^#" +
 const selected = () => hashOf("s");
 const issueHash = i => "#i=" + encodeURIComponent(i);
 const stateOf = s => s.state || "unknown";
-const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}${s.status ? " : " + esc(s.status) : ""}</span>`;
+const chip = s => `<span class="chip s-${esc(stateOf(s))}" data-test="chip">${esc(stateOf(s))}</span>`;
+const dot = s => `<span class="dot s-${esc(stateOf(s))}" data-test="dot" data-state="${esc(stateOf(s))}" title="${esc(stateOf(s))}" role="img" aria-label="${esc(stateOf(s))}"></span>`;
 const waiting = s => !s.ended && s.state === "starting" && s.kind === "agent" && Date.now() - new Date(s.started) > 20000;
 const repoOf = s => s.repo || (s.kind === "user" ? "your Session" : "no repo");
 
 function entry(s, text) {
   return `<div data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""} ${s.ended ? "ended" : ""}" href="#s=${encodeURIComponent(s.id)}">
-    <div class="row"><span class="name">${text}</span>${chip(s)}</div></a></div>`;
+    <div class="label">${dot(s)}<span class="name">${text}</span></div></a></div>`;
 }
 function keyNode(n) {
   const sessions = n.sessions.map(id => st.sessions[id]);
@@ -69,7 +73,7 @@ function keyNode(n) {
   if (sessions.length === 1 && !kids) {
     const s = sessions[0];
     return `<div data-key="${esc(n.path)}" data-session="${esc(s.id)}"><a class="item ${selected() === s.id ? "sel" : ""} ${s.ended ? "ended" : ""}" href="#s=${encodeURIComponent(s.id)}">
-      <div class="row"><span class="name">${esc(n.name)}</span>${chip(s)}</div><div class="mute" data-test="repo">${esc(repoOf(s))}</div></a></div>`;
+      <div class="label">${dot(s)}<span class="name">${esc(n.name)}</span></div><div class="mute" data-test="repo">${esc(repoOf(s))}</div></a></div>`;
   }
   return `<div data-key="${esc(n.path)}"><div class="item"><span class="name">${esc(n.name)}</span></div>
     <div class="kids">${sessions.map(s => entry(s, esc(repoOf(s)))).join("")}${kids}</div></div>`;
@@ -98,6 +102,7 @@ function detail(s) {
     <div class="mute">started ${when(s.started)}${s.pane ? " · pane " + esc(s.pane) : ""}</div>
     ${waiting(s) ? `<div class="card" data-test="waiting">Waiting in its Herdr tab${s.pane ? " (pane " + esc(s.pane) + ")" : ""}, likely on Claude's folder trust screen. Answer it there.</div>` : ""}
     <div class="row" style="margin:8px 0">${msg}${stop}<button class="quiet" data-trash="${esc(s.id)}" aria-label="Clean up" title="Clean up">🗑 Clean up</button></div>
+    ${s.status ? `<h2>Status</h2><div class="card" data-test="status">${esc(s.status)}${s.status_at ? ` <span class="mute">${when(s.status_at)}</span>` : ""}</div>` : ""}
     ${s.task ? `<h2>Task</h2><div class="card" data-test="task">${esc(s.task)}</div>` : ""}
     ${s.started_ids.length ? `<h2>Agents it started</h2>${s.started_ids.map(id => `<div>${link(id)} ${chip(st.sessions[id])}</div>`).join("")}` : ""}
     ${held.length ? `<h2>Issues it holds</h2>${held.map(i => `<div><a href="${issueHash(i.address)}">${esc(i.address)}</a> ${esc(i.title)}</div>`).join("")}` : ""}

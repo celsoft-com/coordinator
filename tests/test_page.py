@@ -115,10 +115,6 @@ def live(server):
     return {s.id: s for s in shown(server.system.bus.snapshot().sessions)}
 
 
-def chip(s):
-    return s.state + (f" : {s.status}" if s.status else "")
-
-
 def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(tab, server):
     tab.page.goto(tab.url())
     tab.wait("location.pathname.endsWith('/pair')")
@@ -128,11 +124,13 @@ def test_pairing_in_the_browser_signs_in_and_a_wrong_code_does_not(tab, server):
     tab.wait_for("nav [data-session]")
 
 
-def test_every_open_session_is_shown_under_its_key_with_its_chip(signed, server):
+def test_every_open_session_is_shown_under_its_key_with_a_dot_for_its_state_and_no_chip(signed, server):
     sessions = live(server)
     assert sorted(signed.ids("nav [data-session]", "session")) == sorted(sessions)
+    assert not signed.exists("nav [data-test=chip]")
     for sid, s in sessions.items():
-        assert signed.text(f'nav [data-session="{sid}"] [data-test=chip]') == chip(s), sid
+        assert signed.ids(f'nav [data-session="{sid}"] [data-test=dot]', "state") == [s.state], sid
+        assert signed.run(f"(() => {{ const d = document.querySelector('nav [data-session=\"{sid}\"] [data-test=dot]'); return d.nextElementSibling.classList.contains('name'); }})()"), sid
         assert signed.page.evaluate("s => document.querySelector(s).closest('[data-key]').dataset.key", f'nav [data-session="{sid}"]') == s.key
 
 
@@ -214,8 +212,10 @@ def test_a_refused_start_says_why_and_stays_open(signed, key, repo, why):
 def test_the_page_follows_the_bus_as_it_changes(signed, server):
     server.system.bus.update_session("r1", state=SessionState.IDLE, status="done reading")
     server.system.messaging.send("r1", "message", {"to": SEAN, "text": "all done"})
-    signed.wait("document.querySelector('nav [data-session=\"r1\"] [data-test=chip]').textContent === 'idle : done reading'")
+    signed.wait("document.querySelector('nav [data-session=\"r1\"] [data-test=dot]').dataset.state === 'idle'")
     signed.wait("document.querySelector('#inbox').textContent.includes('all done')")
+    signed.select("r1")
+    signed.wait("document.querySelector('[data-detail] [data-test=status]')?.textContent.includes('done reading')")
 
 
 def test_a_session_whose_pane_closes_stays_in_the_sidebar_dimmed_until_forgotten(signed, server):
@@ -254,13 +254,13 @@ def test_nothing_overflows_at_phone_width(tab):
     tab.wait("document.querySelector('[data-detail=\"r2\"]') && !document.body.classList.contains('open')")
 
 
-def test_a_long_status_wraps_inside_the_sidebar(tab, server):
-    server.system.bus.update_session("r1", status="did not get past Claude's start screens; see its pane " * 2)
-    tab.page.set_viewport_size({"width": 1200, "height": 900})
-    tab.sign_in()
-    wide = tab.run("""(() => { const right = document.querySelector('nav').getBoundingClientRect().right;
-        return [...document.querySelectorAll('nav *')].filter(e => e.getBoundingClientRect().right > right + 1).map(e => e.className); })()""")
-    assert wide == []
+def test_the_status_is_shown_in_the_main_area_beside_the_state_chip_and_never_in_the_sidebar(signed, server):
+    assert "reading routes" not in signed.text("nav")
+    signed.select("r1")
+    assert signed.text("[data-detail] [data-test=chip]") == "working"
+    assert signed.text("[data-detail] [data-test=status]").startswith("reading routes")
+    signed.select("t1")
+    assert not signed.exists("[data-detail] [data-test=status]")
 
 
 def test_an_agent_stuck_before_claude_says_where_to_answer(tab, server):
