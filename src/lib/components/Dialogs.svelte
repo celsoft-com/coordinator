@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
 	import { issueHash, sessionHash, type SettingView } from '#lib/view.ts';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 
 	const page = usePage();
 	const st = $derived(page.st);
@@ -42,9 +42,10 @@
 		if (st && !type && st.types.length) type = st.types[0].name;
 	});
 
+	// Only a new ask opens a dialog: show reads the polled state, which must not reopen it on every poll.
 	$effect(() => {
 		const asked = page.dialog;
-		if (asked) void show(asked.kind, asked.arg);
+		if (asked) untrack(() => void show(asked.kind, asked.arg));
 	});
 
 	async function show(kind: DialogKind, arg: string): Promise<void> {

@@ -1,0 +1,195 @@
+/** The issue tracker's rules: unique slugs per repo, held by one lane of its own repo, handed over only by agreement or once
+ * its holder has no live agent, and ended only by an explicit close. */
+
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import { Refused, SEAN } from '../src/lib/server/model';
+import type { System } from '../src/lib/server/system';
+import { add, clone, makeSystem, refusal } from './helpers';
+
+const [A, B, OTHER] = ['acme/api@a', 'acme/api@b', 'acme/web@c'];
+const ISSUE = 'acme/api#fix-login';
+
+type Answer = Record<string, any>;
+
+/** A system with two lanes of acme/api and one of acme/web. */
+function lanes(): System {
+	const { system, tmp } = makeSystem();
+	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
+	system.catalogs.repos.forget();
+	add(system, 'sa', { repo: 'acme/api', key: 'a' });
+	add(system, 'sb', { repo: 'acme/api', key: 'b' });
+	add(system, 'sc', { repo: 'acme/web', key: 'c' });
+	return system;
+}
+
+function send(system: System, sender: string, typeName: string, body: Record<string, unknown> = {}): Promise<Answer> {
+	return system.messaging.send(sender, typeName, body) as Promise<Answer>;
+}
+
+async function read(system: System, lane: string): Promise<Answer[]> {
+	return (await send(system, lane, 'read')).messages;
+}
+
+async function refused(act: () => unknown, why: string): Promise<void> {
+	const e = await refusal(act);
+	expect(e).toBeInstanceOf(Refused);
+	expect(e.message).toContain(why);
+}
+
+test('anyone opens an issue in any repo with a slug unique in that repo', async () => {
+	const s = lanes();
+	expect((await send(s, A, 'issue_open', { slug: 'fix-login', title: 'Fix login' })).issue).toBe(ISSUE);
+	expect((await send(s, OTHER, 'issue_open', { slug: 'from-web', title: 'From web', repo: 'acme/api', description: 'd' })).issue).toBe(
+		'acme/api#from-web'
+	);
+	expect((await send(s, OTHER, 'issue_open', { slug: 'fix-login', title: 'Its own' })).issue).toBe('acme/web#fix-login');
+	await refused(() => send(s, B, 'issue_open', { slug: 'fix-login', title: 'again' }), 'acme/api#fix-login already exists');
+	await refused(() => send(s, SEAN, 'issue_open', { slug: 'x', title: 't' }), 'name the repo');
+	expect((await send(s, SEAN, 'issue_open', { slug: 'x', title: 't', repo: 'acme/api' })).opened_by).toBe(SEAN);
+});
+
+test("only a lane of the issue's own repo may take it", async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	for (const [who, why] of [
+		[OTHER, 'works in another repo'],
+		[SEAN, 'sean is not one']
+	])
+		await refused(() => send(s, who, 'issue_take', { issue: ISSUE }), why);
+	expect((await send(s, B, 'issue_take', { issue: ISSUE })).holder).toBe(B);
+});
+
+test('a held issue is taken only once its holder has no live agent', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	await send(s, A, 'issue_take', { issue: ISSUE });
+	await refused(() => send(s, B, 'issue_take', { issue: ISSUE }), 'held by acme/api@a, which has an agent running; ask');
+	s.bus.updateSession('sa', { ended: '2026-01-01T00:00:00+00:00' });
+	expect((await send(s, B, 'issue_take', { issue: ISSUE })).holder).toBe(B);
+});
+
+test('a live holder hands over or keeps an issue it was asked for', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	await send(s, A, 'issue_take', { issue: ISSUE });
+	expect((await send(s, B, 'issue_ask', { issue: ISSUE, reason: 'I have the fix' })).request.by).toBe(B);
+	const asked = (await read(s, A))[0];
+	expect([asked.from, asked.type, asked.body.event, asked.body.text]).toEqual([B, 'issue', 'asked', 'I have the fix']);
+	await refused(() => send(s, B, 'issue_hand_over', { issue: ISSUE }), 'acme/api@b does not hold');
+	const kept = await send(s, A, 'issue_keep', { issue: ISSUE, reason: 'almost done' });
+	expect(kept.holder).toBe(A);
+	expect(kept.request).toBeNull();
+	expect((await read(s, B))[0].body).toEqual({ issue: ISSUE, event: 'kept', text: 'almost done' });
+	await send(s, B, 'issue_ask', { issue: ISSUE, reason: 'please' });
+	const handed = await send(s, A, 'issue_hand_over', { issue: ISSUE });
+	expect(handed.holder).toBe(B);
+	expect(handed.request).toBeNull();
+	await refused(() => send(s, B, 'issue_hand_over', { issue: ISSUE }), 'no one has asked');
+});
+
+test('asking needs a live holder', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	await refused(() => send(s, B, 'issue_ask', { issue: ISSUE, reason: 'r' }), 'has no live holder; take it instead');
+});
+
+test('the holder releases and comments reach the holder', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	await send(s, A, 'issue_take', { issue: ISSUE });
+	await send(s, SEAN, 'issue_comment', { issue: ISSUE, text: 'looks right' });
+	expect((await read(s, A))[0].body.event).toBe('commented');
+	await refused(() => send(s, B, 'issue_release', { issue: ISSUE }), 'does not hold');
+	expect((await send(s, A, 'issue_release', { issue: ISSUE })).holder).toBeNull();
+});
+
+test('only an explicit close ends an issue and a closed one cannot be taken', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	await send(s, A, 'issue_take', { issue: ISSUE });
+	s.bus.updateSession('sa', { ended: '2026-01-01T00:00:00+00:00' });
+	expect(s.bus.issue(ISSUE)!.state).toBe('open');
+	expect(s.bus.issue(ISSUE)!.holder).toBe(A);
+	const closed = await send(s, SEAN, 'issue_close', { issue: ISSUE, note: 'fixed in 1a2b3c' });
+	expect([closed.state, closed.holder, closed.closed_by]).toEqual(['closed', null, SEAN]);
+	await refused(() => send(s, B, 'issue_take', { issue: ISSUE }), 'is closed');
+});
+
+test('issues are listed by repo, state, and holder', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'one', title: 't' });
+	await send(s, A, 'issue_open', { slug: 'two', title: 't' });
+	await send(s, OTHER, 'issue_open', { slug: 'three', title: 't' });
+	await send(s, A, 'issue_take', { issue: 'acme/api#one' });
+	await send(s, A, 'issue_close', { issue: 'acme/api#two', note: 'n' });
+	const listed = async (f: Record<string, unknown>) => (await send(s, A, 'issues', f)).issues.map((i: Answer) => i.issue);
+	expect(await listed({ repo: 'acme/api' })).toEqual(['acme/api#one', 'acme/api#two']);
+	expect(await listed({ state: 'open' })).toEqual(['acme/api#one', 'acme/web#three']);
+	expect(await listed({ holder: A })).toEqual(['acme/api#one']);
+});
+
+test('anyone opens an issue held by a lane of its repo, their own or another', async () => {
+	const s = lanes();
+	expect((await send(s, A, 'issue_open', { slug: 'tidy-up', title: 'Tidy the router', holder: A })).holder).toBe(A);
+	expect((await send(s, OTHER, 'issue_open', { slug: 'for-b', title: 't', repo: 'acme/api', holder: B })).holder).toBe(B);
+	await refused(() => send(s, A, 'issue_open', { slug: 'wrong', title: 't', holder: OTHER }), 'works in another repo');
+	expect(s.bus.issue('acme/api#wrong')).toBeNull();
+});
+
+test('anyone assigns a free issue to a lane of its repo', async () => {
+	const s = lanes();
+	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	expect((await send(s, SEAN, 'issue_assign', { issue: ISSUE, to: B })).holder).toBe(B);
+	await refused(() => send(s, OTHER, 'issue_assign', { issue: ISSUE, to: A }), 'held by acme/api@b, which has an agent running');
+	await refused(() => send(s, A, 'issue_assign', { issue: 'acme/web#nope', to: A }), 'works in another repo');
+});
+
+async function order(system: System, repo = 'acme/api'): Promise<string[]> {
+	return (await send(system, SEAN, 'issues', { repo, state: 'open' })).issues.map((i: Answer) => i.slug);
+}
+
+/** Three open issues in acme/api, in the order opened, and one in acme/web. */
+async function three(): Promise<System> {
+	const s = lanes();
+	for (const slug of ['one', 'two', 'three']) await send(s, SEAN, 'issue_open', { slug, title: slug, repo: 'acme/api' });
+	await send(s, SEAN, 'issue_open', { slug: 'elsewhere', title: 'e', repo: 'acme/web' });
+	return s;
+}
+
+test("a new issue goes last in its repo's order", async () => {
+	const s = await three();
+	expect(await order(s)).toEqual(['one', 'two', 'three']);
+	expect(await order(s, 'acme/web')).toEqual(['elsewhere']);
+});
+
+test('an issue moves to the top, or one place up or down', async () => {
+	const s = await three();
+	await send(s, SEAN, 'issue_move', { issue: 'acme/api#three', to: 'top' });
+	expect(await order(s)).toEqual(['three', 'one', 'two']);
+	await send(s, A, 'issue_move', { issue: 'acme/api#two', to: 'up' });
+	expect(await order(s)).toEqual(['three', 'two', 'one']);
+	await send(s, SEAN, 'issue_move', { issue: 'acme/api#three', to: 'down' });
+	expect(await order(s)).toEqual(['two', 'three', 'one']);
+	await send(s, SEAN, 'issue_move', { issue: 'acme/api#one', to: 'down' });
+	await send(s, SEAN, 'issue_move', { issue: 'acme/api#two', to: 'up' });
+	expect(await order(s)).toEqual(['two', 'three', 'one']);
+	expect(await order(s, 'acme/web')).toEqual(['elsewhere']);
+});
+
+test('a closed issue does not move', async () => {
+	const s = await three();
+	await send(s, SEAN, 'issue_close', { issue: 'acme/api#one', note: 'done' });
+	await refused(() => send(s, SEAN, 'issue_move', { issue: 'acme/api#one', to: 'top' }), 'closed');
+});
+
+test('taking with no issue named takes the first free one in order', async () => {
+	const s = await three();
+	await send(s, SEAN, 'issue_move', { issue: 'acme/api#three', to: 'top' });
+	await send(s, SEAN, 'issue_assign', { issue: 'acme/api#one', to: B });
+	expect((await send(s, A, 'issue_take')).issue).toBe('acme/api#three');
+	expect((await send(s, A, 'issue_take')).issue).toBe('acme/api#two');
+	await refused(() => send(s, A, 'issue_take'), 'no open issue in acme/api is free');
+	expect((await send(s, OTHER, 'issue_take')).issue).toBe('acme/web#elsewhere');
+	await refused(() => send(s, SEAN, 'issue_take'), 'name the issue');
+});

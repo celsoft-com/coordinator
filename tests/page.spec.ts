@@ -1,0 +1,354 @@
+/** The Web Page in real Chrome against a real server: every fact shown is checked against the bus, and every action end to end. */
+
+import { test as base, expect, type Page } from '@playwright/test';
+import { join } from 'node:path';
+import { tokenHash } from '../src/lib/server/bus';
+import { addressOfIssue, SEAN, sessionAddress, type Session } from '../src/lib/server/model';
+import { paths } from '../src/lib/server/paths';
+import { shown } from '../src/lib/server/web/view';
+import { Server } from '../src/lib/server/web/server';
+import { devRoot, tmpPath } from './helpers';
+
+type Fixtures = { server: Server; tmp: string; signed: Page };
+
+const test = base.extend<Fixtures>({
+	// Installed Google Chrome quits once its last context closes, so each test gets its own browser rather than one shared.
+	page: async ({ playwright }, use) => {
+		const browser = await playwright.chromium.launch({ channel: 'chrome', headless: true });
+		try {
+			await use(await (await browser.newContext()).newPage());
+		} finally {
+			await browser.close();
+		}
+	},
+	tmp: async ({}, use) => {
+		const tmp = tmpPath();
+		// No test touches the live bus.
+		const live = paths.liveState;
+		paths.liveState = () => join(tmp, 'live-never-used');
+		await use(tmp);
+		paths.liveState = live;
+	},
+	server: async ({ tmp }, use) => {
+		const s = new Server({ state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build' });
+		s.system.config.change({ development_root: devRoot(tmp) });
+		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
+		for (const session of [
+			{ id: 'u1', key: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', pane: 'w1:p1', cwd },
+			{ id: 's1', key: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', token: tokenHash('t-sean'), cwd: tmp },
+			{ id: 'r1', key: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the <b>API</b> & fix it',
+				state: 'working', status: 'reading routes', token: tokenHash('t1'), cwd: tmp },
+			{ id: 'r2', key: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests', state: 'blocked',
+				token: tokenHash('t2') },
+			{ id: 't1', key: 'api/tests', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Test it', state: 'idle' },
+			{ id: 'x1', key: 'old', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Old work', state: 'stopped',
+				ended: '2099-01-01T00:00:00+00:00' }
+		] as const)
+			s.bus.addSession(session);
+		await s.system.messaging.send('acme/api@api/review', 'message', { to: 'acme/web@api/review', text: 'please add tests for /users' });
+		await s.system.messaging.send('acme/web@api/review', 'message', { to: SEAN, text: 'Need a decision: keep v1 routes? ' + 'x'.repeat(300) });
+		await s.system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops.', null);
+		s.system.issues.take('acme/api@api/review', 'acme/api#fix-login');
+		await s.start();
+		await use(s);
+		await s.stop();
+	},
+	signed: async ({ page, server }, use) => {
+		await signIn(page, server);
+		await use(page);
+	}
+});
+
+const url = (server: Server, path = '') => `http://127.0.0.1:${server.ports[1]}/${path}`;
+
+async function signIn(page: Page, server: Server): Promise<void> {
+	const token = server.auth.redeem(server.auth.newCode())!;
+	await page.context().addCookies([{ name: server.cookie, value: token, url: url(server), secure: true, httpOnly: true }]);
+	await page.goto(url(server));
+	await page.locator('nav [data-session]').first().waitFor();
+}
+
+async function select(page: Page, id: string): Promise<void> {
+	await page.evaluate((id) => (location.hash = '#s=' + encodeURIComponent(id)), id);
+	await page.locator(`[data-detail="${id}"]`).waitFor();
+}
+
+const live = (server: Server): Record<string, Session> =>
+	Object.fromEntries(shown(server.bus.snapshot().sessions).map((s) => [s.id, s]));
+
+const dataOf = (page: Page, selector: string, attr: string) =>
+	page.evaluate(([s, a]) => [...document.querySelectorAll<HTMLElement>(s)].map((e) => e.dataset[a]), [selector, attr] as const);
+
+test('pairing in the browser signs in, and a wrong code does not', async ({ page, server }) => {
+	await page.goto(url(server));
+	await expect(page).toHaveURL(/\/pair$/);
+	await page.locator('[name=code]').fill('WRONGWRO');
+	await page.getByRole('button', { name: 'Pair' }).click();
+	await expect(page.locator('body')).toContainText('did not work');
+	await page.locator('[name=code]').fill(server.auth.newCode());
+	await page.getByRole('button', { name: 'Pair' }).click();
+	await page.locator('nav [data-session]').first().waitFor();
+	expect((await page.context().cookies()).map((c) => c.name)).toContain(server.cookie);
+});
+
+test('every Session is shown under its key with a dot for its state and no chip', async ({ signed, server }) => {
+	const sessions = live(server);
+	expect((await dataOf(signed, 'nav [data-session]', 'session')).sort()).toEqual(Object.keys(sessions).sort());
+	await expect(signed.locator('nav [data-test=chip]')).toHaveCount(0);
+	for (const [id, s] of Object.entries(sessions)) {
+		expect(await dataOf(signed, `nav [data-session="${id}"] [data-test=dot]`, 'state')).toEqual([s.state]);
+		const next = await signed.evaluate((id) => document.querySelector(`nav [data-session="${id}"] [data-test=dot]`)!.nextElementSibling!.classList.contains('name'), id);
+		expect(next).toBe(true);
+		const key = await signed.evaluate((id) => (document.querySelector(`nav [data-session="${id}"]`)!.closest('[data-key]') as HTMLElement).dataset.key, id);
+		expect(key).toBe(s.key);
+	}
+});
+
+test('keys nest by slash and a shared key lists one entry per repo', async ({ signed }) => {
+	expect(await dataOf(signed, '#sessions > [data-key]', 'key')).toEqual(['api', 'old', 'pages-backups', 'planning']);
+	expect(await dataOf(signed, '[data-key="api"] [data-key]', 'key')).toEqual(['api/review', 'api/tests']);
+	const entries = await signed.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>('[data-key="api/review"] [data-session]')].map((e) => [e.dataset.session, e.querySelector('.name')!.textContent])
+	);
+	expect(entries).toEqual([['r1', 'acme/api'], ['r2', 'acme/web']]);
+	await expect(signed.locator('[data-key="api/tests"] .name')).toHaveText('tests');
+	await expect(signed.locator('[data-key="api/tests"] [data-test=repo]')).toHaveText('acme/api');
+});
+
+test('selecting a Session shows its key, uuid, repo, task, and only its messages', async ({ signed, server }) => {
+	for (const [id, s] of Object.entries(live(server))) {
+		await select(signed, id);
+		await expect(signed.locator('[data-detail] [data-test=key]')).toHaveText(s.key);
+		await expect(signed.locator('[data-detail] [data-test=uuid]')).toHaveText(id);
+		await expect(signed.locator('[data-detail] [data-test=repo]')).toHaveText(s.repo!);
+		await expect(signed.locator('[data-detail] [data-test=address]')).toHaveText(sessionAddress(s)!);
+		if (s.task) await expect(signed.locator('[data-detail] [data-test=task]')).toHaveText(s.task);
+		else await expect(signed.locator('[data-detail] [data-test=task]')).toHaveCount(0);
+		const lane = sessionAddress(s);
+		const want = server.bus.snapshot().messages.filter((m) => m.from === lane || m.to === lane).map((m) => String(m.id)).reverse();
+		expect(await dataOf(signed, '#thread [data-msg]', 'msg')).toEqual(want);
+		const selected = await signed.evaluate(() => (document.querySelector('nav .item.sel')!.closest('[data-session]') as HTMLElement).dataset.session);
+		expect(selected).toBe(id);
+	}
+});
+
+test('messages to sean and the log match the bus and name Sessions by key', async ({ signed, server }) => {
+	const msgs = server.bus.snapshot().messages;
+	expect(await dataOf(signed, '#inbox [data-msg]', 'msg')).toEqual(msgs.filter((m) => m.to === SEAN).map((m) => String(m.id)).reverse());
+	expect(await dataOf(signed, '#log [data-msg]', 'msg')).toEqual(msgs.map((m) => String(m.id)).reverse());
+	await expect(signed.locator('#inbox')).toContainText('keep v1 routes?');
+	await expect(signed.locator(`#log [data-msg="${msgs[0].id}"] .name`)).toHaveText('acme/api@api/review → acme/web@api/review');
+});
+
+test('task text is shown as text, never HTML', async ({ signed }) => {
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] b')).toHaveCount(0);
+	await expect(signed.locator('[data-test=task]')).toContainText('<b>API</b>');
+});
+
+test('Sean sends a message from the page', async ({ signed, server }) => {
+	await select(signed, 'r1');
+	await signed.locator('[data-to="acme/api@api/review"]').click();
+	await expect(signed.locator('#send-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#to')).toHaveValue('acme/api@api/review');
+	await signed.locator('#text').fill('carry on');
+	await signed.locator('#send button:not([type])').click();
+	await expect(signed.locator('#send-dialog')).toHaveJSProperty('open', false);
+	const last = server.bus.snapshot().messages.at(-1)!;
+	expect([last.from, last.to, last.body.text]).toEqual([SEAN, 'acme/api@api/review', 'carry on']);
+	await expect(signed.locator('#thread')).toContainText('carry on');
+});
+
+test('Sean starts and stops an agent from the page', async ({ signed, server }) => {
+	await signed.locator('#open-start').click();
+	await expect(signed.locator('#start-dialog')).toHaveJSProperty('open', true);
+	expect(await signed.locator('#repo option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))).toEqual(['', 'acme/api']);
+	await signed.locator('#key').fill('survey/api');
+	await signed.locator('#task').fill('survey the repo');
+	await signed.locator('#repo').selectOption('acme/api');
+	await signed.locator('#start button:not([type])').click();
+	await expect(signed.locator('[data-detail] [data-test=key]')).toHaveText('survey/api');
+	const rec = server.bus.liveAt('acme/api@survey/api')!;
+	expect([rec.parent, rec.task, rec.repo]).toEqual([SEAN, 'survey the repo', 'acme/api']);
+	await expect(signed.locator('[data-key="survey/api"] [data-test=repo]')).toHaveText('acme/api');
+	await signed.locator(`[data-stop="${sessionAddress(rec)}"]`).click();
+	await signed.locator(`nav [data-session="${rec.id}"] a.ended`).waitFor();
+	expect(server.bus.session(rec.id).ended).not.toBeNull();
+});
+
+for (const [key, repo, why] of [
+	['k', 'acme/gone', 'no repo acme/gone'],
+	['a..b', 'acme/api', 'git branch name'],
+	['api/tests', 'acme/api', 'acme/api@api/tests already has an agent running']
+] as const) {
+	test(`a refused start says why and stays open: ${key}`, async ({ signed }) => {
+		await signed.locator('#open-start').click();
+		await signed.evaluate(() => (document.getElementById('repo') as HTMLSelectElement).add(new Option('acme/gone')));
+		await signed.locator('#key').fill(key);
+		await signed.locator('#task').fill('x');
+		await signed.locator('#repo').selectOption(repo);
+		await signed.locator('#start button:not([type])').click();
+		await expect(signed.locator('#start-note')).toContainText(why);
+		await expect(signed.locator('#start-dialog')).toHaveJSProperty('open', true);
+	});
+}
+
+test('the page follows the bus as it changes', async ({ signed, server }) => {
+	server.bus.updateSession('r1', { state: 'idle', status: 'done reading' });
+	await server.system.messaging.send('acme/api@api/review', 'message', { to: SEAN, text: 'all done' });
+	await expect(signed.locator('nav [data-session="r1"] [data-test=dot]')).toHaveAttribute('data-state', 'idle');
+	await expect(signed.locator('#inbox')).toContainText('all done');
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] [data-test=status]')).toContainText('done reading');
+});
+
+test('a Session whose pane closes stays in the sidebar dimmed until forgotten', async ({ signed, server }) => {
+	await expect(signed.locator('nav [data-session="u1"] a:not(.ended)')).toHaveCount(1);
+	server.system.tracker.sync([]);
+	await signed.locator('nav [data-session="u1"] a.ended').waitFor();
+});
+
+test('a lane shows once as its live agent else its latest, and an ended lane can be messaged', async ({ signed, server }) => {
+	await expect(signed.locator('nav [data-session="x1"] a.ended')).toHaveCount(1);
+	await select(signed, 'x1');
+	await expect(signed.locator('[data-detail] [data-to="acme/api@old"]')).toHaveCount(1);
+	await expect(signed.locator('[data-detail] [data-stop]')).toHaveCount(0);
+	server.bus.addSession({ ...server.bus.session('x1'), id: 'x2', ended: null, state: 'idle', started: '2099-02-01T00:00:00+00:00' });
+	await signed.locator('nav [data-session="x2"]').waitFor();
+	await expect(signed.locator('nav [data-session="x1"]')).toHaveCount(0);
+});
+
+test('posts need the CSRF token', async ({ signed }) => {
+	const status = await signed.evaluate(() => fetch('act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then((r) => r.status));
+	expect(status).toBe(403);
+});
+
+test('nothing overflows at phone width', async ({ page, server }) => {
+	await page.setViewportSize({ width: 390, height: 900 });
+	await signIn(page, server);
+	for (const view of ['', 'r1', 'u1']) {
+		if (view) await select(page, view);
+		const wide = await page.evaluate(() =>
+			[...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > 391).map((e) => e.tagName + '#' + e.id)
+		);
+		expect(wide, view).toEqual([]);
+	}
+	expect(await page.evaluate(() => document.querySelector('header h1')!.getBoundingClientRect().height)).toBeLessThan(40);
+	expect(await page.evaluate(() => document.getElementById('open-settings')!.getBoundingClientRect().top)).toBeLessThan(30);
+	await page.locator('#menu').click();
+	await expect.poll(() => page.evaluate(() => document.querySelector('nav')!.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
+	await page.locator('nav [data-session="r2"] a').click();
+	await page.locator('[data-detail="r2"]').waitFor();
+	await expect.poll(() => page.evaluate(() => document.body.classList.contains('open'))).toBe(false);
+});
+
+test('the status is shown in the main area beside the state chip and never in the sidebar', async ({ signed }) => {
+	await expect(signed.locator('nav')).not.toContainText('reading routes');
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail] [data-test=chip]').first()).toHaveText('working');
+	await expect(signed.locator('[data-detail] [data-test=status]')).toContainText(/^reading routes/);
+	await select(signed, 't1');
+	await expect(signed.locator('[data-detail] [data-test=status]')).toHaveCount(0);
+});
+
+test('an agent stuck before Claude says where to answer', async ({ page, server }) => {
+	server.bus.addSession({ id: 'z9', key: 'stuck', type: 'free', parent: SEAN, repo: 'acme/api', task: 'x', pane: 'w1:p7', started: '2020-01-01T00:00:00+00:00' });
+	await signIn(page, server);
+	await select(page, 'z9');
+	await expect(page.locator('[data-test=waiting]')).toContainText('pane w1:p7');
+	await select(page, 'r1');
+	await expect(page.locator('[data-test=waiting]')).toHaveCount(0);
+});
+
+test('settings are changed in a popup', async ({ signed, server, tmp }) => {
+	await signed.locator('#open-settings').click();
+	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('60');
+	await signed.locator('#set-development_root').fill('/no/such');
+	await signed.locator('#settings button:not([type])').click();
+	await expect(signed.locator('#settings-note')).toContainText('no repos folder');
+	await signed.locator('#set-development_root').fill(join(tmp, 'Development'));
+	await signed.locator('#set-wake_retry_seconds').fill('30');
+	await signed.locator('#set-remote_control_for_sean').uncheck();
+	await signed.locator('#settings button:not([type])').click();
+	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', false);
+	expect(server.bus.storedSettings()).toEqual({ development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false });
+	await signed.locator('#open-settings').click();
+	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('30');
+});
+
+test('the Issues view lists open issues by repo, and an issue shows its holder and comments', async ({ signed, server }) => {
+	await signed.locator('#issues-link').click();
+	await signed.locator('[data-view="issues"] [data-issue="acme/api#fix-login"]').waitFor();
+	await expect(signed.locator('#issue-count')).toHaveText('1');
+	await expect(signed.locator('[data-issue="acme/api#fix-login"]')).toContainText('held by acme/api@api/review');
+	await signed.locator('[data-issue="acme/api#fix-login"] > a').click();
+	await signed.locator('[data-issue-detail="acme/api#fix-login"]').waitFor();
+	await expect(signed.locator('[data-test=issue-title]')).toHaveText('Fix the login redirect');
+	await expect(signed.locator('[data-test=description]')).toHaveText('It loops.');
+	await signed.locator('[data-comment="acme/api#fix-login"]').click();
+	await signed.locator('#comment-text').fill('try the new cookie path');
+	await signed.locator('#comment button:not([type])').click();
+	await expect(signed.locator('#comments')).toContainText('try the new cookie path');
+	expect(server.bus.issue('acme/api#fix-login')!.comments.at(-1)!.by).toBe(SEAN);
+	await signed.locator('[data-close-issue="acme/api#fix-login"]').click();
+	await signed.locator('#close-text').fill('fixed');
+	await signed.locator('#close button:not([type])').click();
+	await expect(signed.locator('[data-test=issue-state]')).toHaveText('closed');
+	expect(server.bus.issue('acme/api#fix-login')!.state).toBe('closed');
+});
+
+test('Sean opens an issue from the page, and a taken slug is refused', async ({ signed, server }) => {
+	await signed.goto(url(server, '#issues'));
+	await signed.locator('#open-issue').waitFor();
+	for (const [slug, refusal] of [['fix-login', 'already exists'], ['new-thing', null]] as const) {
+		await signed.locator('#open-issue').click();
+		await signed.locator('#issue-repo').selectOption('acme/api');
+		await signed.locator('#issue-slug').fill(slug);
+		await signed.locator('#issue-title').fill('A thing');
+		await signed.locator('#issue-description').fill('d');
+		await signed.locator('#issue button:not([type])').click();
+		if (refusal) {
+			await expect(signed.locator('#issue-note')).toContainText(refusal);
+			await signed.locator('[data-close="issue-dialog"]').click();
+		}
+	}
+	await signed.locator('[data-issue-detail="acme/api#new-thing"]').waitFor();
+	expect(server.bus.issue('acme/api#new-thing')!.opened_by).toBe(SEAN);
+});
+
+test('a Session shows the issues its lane holds', async ({ signed }) => {
+	await select(signed, 'r1');
+	await expect(signed.locator('[data-detail]')).toContainText('acme/api#fix-login');
+});
+
+test('the trash can cleans up a Session with all but the branch ticked, and forgets it', async ({ signed, server }) => {
+	await select(signed, 'r1');
+	await signed.locator('[data-trash="r1"]').click();
+	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#cleanup-label')).toHaveText('acme/api@api/review');
+	const ticked = await signed.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('[data-step]')].map((c) => [c.dataset.step, c.checked]));
+	expect(ticked).toEqual([['stop', true], ['close', true], ['worktree', true], ['branch', false], ['forget', true]]);
+	await signed.locator('#cleanup button:not([type])').click();
+	await expect(signed.locator('nav [data-session="r1"]')).toHaveCount(0);
+	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', false);
+	expect(server.bus.find({ id: 'r1' })).toBeNull();
+	expect(server.bus.issue('acme/api#fix-login')!.holder).toBeNull();
+	const told = server.bus.snapshot().messages.filter((m) => m.to === 'acme/web@api/review' && m.from === 'bus');
+	expect(told[0].body.text).toContain('cleaned up the lane acme/api@api/review');
+});
+
+test('Sean orders open issues with top, up, and down', async ({ signed, server }) => {
+	await server.system.issues.open(SEAN, 'second', 'Second', '', 'acme/api');
+	await server.system.issues.open(SEAN, 'third', 'Third', '', 'acme/api');
+	await signed.locator('#issues-link').click();
+	const order = () => dataOf(signed, '[data-view=issues] [data-issue]', 'issue');
+	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
+	await signed.locator('[data-issue-move="acme/api#third"][data-move="top"]').click();
+	await expect.poll(order).toEqual(['acme/api#third', 'acme/api#fix-login', 'acme/api#second']);
+	await signed.locator('[data-issue-move="acme/api#third"][data-move="down"]').click();
+	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#third', 'acme/api#second']);
+	await signed.locator('[data-issue-move="acme/api#second"][data-move="up"]').click();
+	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
+	expect(server.system.issues.find('acme/api').map(addressOfIssue)).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
+});
