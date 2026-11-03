@@ -722,6 +722,8 @@ test("a repo's page shows its open issues, then its branches joined to slots, th
 	git(checkout, 'branch', 'later');
 	await page.locator('#refresh-repo').click();
 	await expect(page.locator('[data-branch=later]')).toBeVisible();
+	await signed.locator('#open-issue').click();
+	await expect(signed.locator('#issue-repo')).toHaveValue('acme/api');
 });
 
 test('Add repo corrects a GitHub URL to org/repo and waits until it names one, then keeps the repo', async ({ signed, server }) => {
