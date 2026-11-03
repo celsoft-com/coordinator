@@ -67,7 +67,7 @@ const LAND =
 	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again. ' +
 	'While your PR is open you may rest; the bus messages you its reviews, failed checks, conflicts, and merge, and send ' +
 	'github reads it. The git-workflow skill\'s push steps are for Sean\'s own sessions; you land with land. For work with ' +
-	'nothing to push, send landed with a note of what was done and about: your issue. Never close an issue your work is for with issue_close. ' +
+	'nothing to push, send land with no_code: true (title saying what was done, about: your issue, end: true). Never close an issue your work is for with issue_close. ' +
 	'When your work itself needs a PR open, such as a preview environment for your branch or one that bootstraps a system you ' +
 	'deploy, send pr (repo, head, base, title, body, about): the bus pushes head and opens it as a Work PR, auto-merge off, never ' +
 	'a landing and never watched, so follow it with gh pr view and gh pr checks. Close it with pr_close when it has done its job, ' +
