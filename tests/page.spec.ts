@@ -534,6 +534,44 @@ test('the trash can cleans up a Session not landed with its worktree and branch 
 	expect(told[0].body.text).toContain('cleaned up the slot acme/api@api/review');
 });
 
+/** Hold Cleanup's stop step until the returned release is called, failing it with `why` when given. */
+function holdStop(server: Server): (why?: string) => void {
+	let release!: (why?: string) => void;
+	const held = new Promise<string | undefined>((r) => (release = r));
+	Object.assign(server.system.cleanup, {
+		stop: async () => {
+			const why = await held;
+			if (why) throw new Error(why);
+		}
+	});
+	return release;
+}
+
+test('the slot leaves the sidebar the moment Clean up starts, before its steps finish', async ({ signed, server }) => {
+	const release = holdStop(server);
+	await select(signed, 'r1');
+	await signed.locator('[data-trash="r1"]').click();
+	await expect(signed.locator('#cleanup-dialog dialog')).toHaveJSProperty('open', true);
+	await signed.locator('button[form=cleanup]').click();
+	await expect(signed.locator('nav [data-session="r1"]')).toHaveCount(0);
+	expect(server.bus.find({ id: 'r1' })).not.toBeNull();
+	expect(await signed.evaluate(() => location.hash)).toBe('');
+	release();
+	await expect.poll(() => server.bus.find({ id: 'r1' })).toBeNull();
+});
+
+test('a cleanup step that fails brings the slot back with where it stopped', async ({ signed, server }) => {
+	const release = holdStop(server);
+	await select(signed, 'r1');
+	await signed.locator('[data-trash="r1"]').click();
+	await expect(signed.locator('#cleanup-dialog dialog')).toHaveJSProperty('open', true);
+	await signed.locator('button[form=cleanup]').click();
+	await expect(signed.locator('nav [data-session="r1"]')).toHaveCount(0);
+	release('pane is stuck');
+	await expect(signed.locator('nav [data-session="r1"]')).toHaveCount(1);
+	expect(server.bus.find({ id: 'r1' })!.status).toBe('cleanup stopped at Stop Claude: pane is stuck');
+});
+
 test('Sean orders open issues with top, up, and down', async ({ signed, server }) => {
 	for (const slug of ['first', 'second', 'third']) await server.system.issues.open(SEAN, slug, slug, '', 'acme/api');
 	await signed.locator('#issues-link').click();

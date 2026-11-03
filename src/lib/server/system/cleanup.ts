@@ -34,6 +34,9 @@ export interface Preview {
 }
 
 export class Cleanup {
+	/** Sessions whose steps are running, hidden from the page until they end; only in memory, so a restart leaves none. */
+	private readonly running = new Set<string>();
+
 	constructor(
 		readonly bus: Bus,
 		readonly herdr: HerdrService,
@@ -64,10 +67,15 @@ export class Cleanup {
 		if (unknown !== undefined) throw new Refused(`unknown cleanup step: '${String(unknown)}' is not a valid Step`);
 		const steps = stepsFor(s).filter((step) => chosen.includes(step));
 		if (!steps.length) throw new Refused('choose at least one cleanup step');
-		const work = this.runSteps(s, steps);
+		this.running.add(s.id);
+		const work = this.runSteps(s, steps).finally(() => this.running.delete(s.id));
 		if (wait) await work;
 		else void work;
 		return { cleaning: slotOf(s) ?? s.id, steps };
+	}
+
+	cleaning(id: string): boolean {
+		return this.running.has(id);
 	}
 
 	private async runSteps(s: Session, steps: Step[]): Promise<void> {

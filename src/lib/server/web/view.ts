@@ -97,7 +97,7 @@ function consoleView(system: System, all: Session[]): Record<string, unknown> | 
 export async function model(system: System): Promise<Record<string, unknown>> {
 	const state: State = system.bus.snapshot();
 	const all = Object.values(state.sessions);
-	const live = shown(state.sessions);
+	const live = shown(state.sessions).filter((s) => !system.cleanup.cleaning(s.id));
 	const msgs = state.messages.slice(-SHOW_MESSAGES).map((m) => ({
 		id: m.id, at: m.at, from: m.from, to: m.to, type: m.type, text: textOf(m), about: m.body.about || m.body.issue || null, delivered: m.delivered
 	}));
