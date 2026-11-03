@@ -1,0 +1,25 @@
+/** A realistic page state for mockups, made by the server's own code from a bus like the page tests', so it always has the page's types. */
+
+import { makeSystem } from '../tests/helpers';
+import { SEAN } from '../src/lib/server/model';
+import { model } from '../src/lib/server/web/view';
+import type { PageState } from '../src/lib/view';
+
+export async function mockState(): Promise<PageState> {
+	const { system } = makeSystem();
+	const bus = system.bus;
+	for (const s of [
+		{ id: 'u1', track: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', status: 'building the backup page', cwd: '/w' },
+		{ id: 's1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', cwd: '/w' },
+		{ id: 'r1', track: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the API and fix it', state: 'working', status: 'reading routes', cwd: '/w' },
+		{ id: 'r2', track: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests for /users', state: 'blocked', cwd: '/w' }
+	] as const)
+		bus.addSession(s);
+	await system.messaging.send('acme/api@api/review', 'message', { to: 'acme/web@api/review', text: 'please add tests for /users' });
+	await system.messaging.send('acme/web@api/review', 'message', { to: SEAN, text: 'Need a decision: keep the v1 routes?' });
+	await system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops after sign in.', null);
+	await system.issues.open('acme/api@planning', 'rate-limits', 'Rate limit the public API', 'Bursts from one client slow everyone.', null);
+	system.issues.take('acme/api@api/review', 'acme/api#fix-login');
+	const resources = { memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
+	return { ...(await model(system)), resources, throttle: system.throttle.view() } as PageState;
+}
