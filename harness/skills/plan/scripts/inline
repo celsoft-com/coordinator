@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+#
+# inline: turn a built page into one self-contained HTML file, a plan's live mockup.
+#
+# Usage: inline <page.html> <out.html>
+# Each <script src> and stylesheet <link> naming a local file (relative to the page, or from the
+# page's folder when it starts with /) is replaced by its contents; remote ones, such as fonts, stay.
+
+import re
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 3:
+    sys.exit("usage: inline <page.html> <out.html>")
+
+page = Path(sys.argv[1])
+root = page.parent
+
+
+def local(ref):
+    if re.match(r"^(?:[a-z]+:)?//", ref) or ref.startswith("data:"):
+        return None
+    path = root / ref.split("?")[0].split("#")[0].lstrip("/")
+    return path.read_text() if path.is_file() else None
+
+
+def script(m):
+    body = local(m.group("src"))
+    if body is None:
+        return m.group(0)
+    module = ' type="module"' if re.search(r'type=["\']module["\']', m.group(0)) else ""
+    body = body.replace("</script", "<\\/script")
+    return f"<script{module}>{body}</script>"
+
+
+def style(m):
+    href = re.search(r'href=["\']([^"\']+)["\']', m.group(0))
+    body = href and local(href.group(1))
+    return m.group(0) if body is None else f"<style>{body}</style>"
+
+
+html = page.read_text()
+html = re.sub(r'<script\b[^>]*\bsrc=["\'](?P<src>[^"\']+)["\'][^>]*>\s*</script>', script, html)
+html = re.sub(r'<link\b(?=[^>]*\brel=["\']stylesheet["\'])[^>]*>', style, html)
+Path(sys.argv[2]).write_text(html)
+print(f"MOCKUP: {sys.argv[2]} ({len(html.encode()) // 1024} KB)")
