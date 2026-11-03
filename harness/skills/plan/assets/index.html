@@ -142,6 +142,16 @@ nav.toc { display: none; }
 dialog.zoom { border: 0; padding: 0; background: transparent; max-width: 100vw; max-height: 100vh; }
 dialog.zoom::backdrop { background: rgba(0, 0, 0, .8); }
 dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; cursor: zoom-out; }
+/* Layers: the gist is the whole plan at its shallowest, drawn large; a folded section shows its heading and summary,
+   a true picture on its own, with its lines one tap deeper. */
+.gist { margin: 4px 0 0; max-width: 60ch; font-size: 19px; line-height: 1.5; color: var(--fg); text-wrap: pretty; }
+.gist p { margin: 0; } .gist p + p { margin-top: 8px; }
+details.fold { margin-top: 12px; }
+details.fold > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; color: var(--info); font-size: 13px; font-weight: 500; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "+"; font: 600 13px var(--mono); }
+details.fold[open] > summary::before { content: "\2212"; }
+details.fold > .lines, details.fold > .journey { margin-top: 12px; }
 .why { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); max-width: 68ch; }
 .why > span:first-child { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; color: var(--muted); }
 </style>
@@ -151,6 +161,7 @@ dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; cursor: zoo
   <header>
     <div class="eyebrow" id="eyebrow"></div>
     <h1 id="title">Plan</h1>
+    <div class="gist" id="gist" hidden></div>
     <div class="bar">
       <span id="status" class="status"></span><span class="grow"></span><span id="hint" class="hint">To comment, turn on comment mode and tap a line</span>
       <button class="done" id="done" type="button" hidden>Done, tell Claude</button>
@@ -388,8 +399,16 @@ function render() {
     if (s.summary) sec.append(inline(el("p", "summary"), s.summary));
     const key = legend(s.lines);
     if (key) sec.append(key);
-    if (s.journey) sec.append(journey(s.journey));
-    if (s.lines?.length) sec.append(lineRows(s.lines, slug(s.title)));
+    let into = sec;
+    if (s.fold && (s.journey || s.lines?.length)) {
+      into = el("details", "fold");
+      const n = (s.journey?.steps?.length ?? 0) + allLines(s.lines).length;
+      into.append(el("summary", null, s.more || `Show ${n} more`));
+      into.addEventListener("toggle", report);
+      sec.append(into);
+    }
+    if (s.journey) into.append(journey(s.journey));
+    if (s.lines?.length) into.append(lineRows(s.lines, slug(s.title)));
     main.append(sec);
   }
   fitTerms();
@@ -450,7 +469,7 @@ function report() {
   const map = {};
   for (const t of threads) {
     const r = byAnchor.get(t.anchor);
-    if (r) map[t.id] = pinPoint(r);
+    if (r && r.getClientRects().length) map[t.id] = pinPoint(r);
   }
   anchors.placed(map);
 }
@@ -496,6 +515,8 @@ async function wireComments() {
       reveal: (id) => {
         const t = threads.find((x) => x.id === id);
         const r = t && [...document.querySelectorAll(".row, .step, .shot")].find((x) => anchorFor(x) === t.anchor);
+        const fold = r?.closest("details");
+        if (fold && !fold.open) fold.open = true;
         if (r) r.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       },
     });
@@ -516,6 +537,11 @@ async function wireComments() {
   }
   if (PLAN.title) { document.getElementById("title").textContent = PLAN.title; document.title = PLAN.title; }
   document.getElementById("eyebrow").textContent = PLAN.eyebrow || "";
+  if (PLAN.gist) {
+    const g = document.getElementById("gist");
+    for (const para of [].concat(PLAN.gist)) g.append(inline(el("p"), para));
+    g.hidden = false;
+  }
   const status = document.getElementById("status");
   if (PLAN.status) inline(status, PLAN.status);
   const ask = PLAN.sections.find((x) => x.ask);
