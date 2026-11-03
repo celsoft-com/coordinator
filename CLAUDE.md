@@ -46,6 +46,7 @@ TypeScript on SvelteKit (Node 22, pnpm), layered by responsibility; each layer u
 - [src/routes/](src/routes) and [src/hooks.server.ts](src/hooks.server.ts): the page's endpoints and its pairing and CSRF checks; [src/lib/components/](src/lib/components) and [src/lib/page.svelte.ts](src/lib/page.svelte.ts): the Svelte page. SvelteKit 3: configured in `vite.config.ts`, and `#lib/...` (with the file's extension) replaces `$lib`.
 - [src/server/main.ts](src/server/main.ts): the process (`serve` and `sandbox`). [src/port/](src/port): the per-Session MCP server, on the MCP TypeScript SDK.
 - [src/coordinator/](src/coordinator): the Python that stays, Sean's commands `pair`, `revoke`, `claude`, and `install` ([install.py](src/coordinator/install.py), [install.toml](install.toml)).
+- [mockups/](mockups): a plan's live mockups, the real Web Page built on its own with mock state answering its requests ([state.ts](mockups/state.ts), made by the server's own view code), inlined into one file by the plan skill's `inline`.
 - [agents/](agents): Agent Type definitions. [console/](console): the console's plugin, its `bus` skill and a hooks module refusing every tool but the bus and Skill, tested with `claude plugin test console` and checked with `claude plugin validate console`; no other Agent Type loads it. A Claude Mod in a Remote Control session draws nothing in the Claude app (2.1.316), so the console has no UI there. [harness/](harness): Sean's skills (also a plugin, `harness/.claude-plugin`) and Claude config, placed for his own Sessions by the Install Manifest.
 - `tmp/v1/`: live bus state, and `server.log`: every refusal, failed start, and unexpected error, one line each (git-ignored).
 
@@ -61,6 +62,7 @@ This repo's Landing Method is `push`: an agent lands with the bus's `land`, whic
 - `mise run pair`: a one-time code for pairing Sean's phone with the Web Page.
 - `mise run install`: apply the Install Manifest.
 - `mise run test`: every test: Vitest (`tests/*.test.ts`), Playwright in Chrome (`tests/page.spec.ts`), and pytest for the Python commands. While working, run only yours: `pnpm exec vitest run tests/<file>.test.ts` or `pnpm exec playwright test` (after `pnpm exec vite build`).
+- **Live mockups for plans:** `pnpm exec tsx mockups/build.ts <out.html>` builds this worktree's Web Page on mock state into one file (the plan skill's Mockups); `--state <file.json>` replaces the default state, and `--answers <file.ts>` (a default-exported `(path, body) => response`, as [answers.ts](mockups/answers.ts)) answers the actions a plan is about. A mockup's link can open on a route, such as `#i=<issue>`.
 
 mise tasks are for Sean and the system only; agents act on the system only through the Port's `send` tool.
 

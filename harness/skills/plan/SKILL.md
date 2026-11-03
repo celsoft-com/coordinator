@@ -1,6 +1,6 @@
 ---
 name: plan
-description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan Sean approves before it is built, written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with before and after screenshots of any UI it changes. Plans are written as data, plan.json, and published to a Claude artifact whose renderer this skill owns, where Sean comments on any line."
+description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan Sean approves before it is built, written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published to a Claude artifact whose renderer this skill owns, where Sean comments on any line."
 ---
 
 # Plan
@@ -56,13 +56,13 @@ such as "What happens today" or "The idea", not by a fixed label.
 
 ## Tools earn their place
 
-The journey, screenshots, nesting, and term rows are teaching aids: use one when it shows what
+The journey, mockups, screenshots, nesting, and term rows are teaching aids: use one when it shows what
 prose cannot, never because the size allows it.
 
 1. **Journey:** when the work moves between places (Web Page, an agent's session, GitHub) or
    branches; a change in one place, or a short sequence, reads better as labelled lines, one per
    step.
-2. **Screenshots:** whenever the work changes something a person sees (see Screenshots).
+2. **Mockups and screenshots:** whenever the work changes something a person sees (see Mockups).
 3. **Nesting:** when a line has parts, options, or cases.
 4. **Term rows:** when several new ideas are best taught side by side; still teach each in the
    step that first needs it.
@@ -165,28 +165,64 @@ in order, each a card in its place's lane.
    wrong: failure, retry, concurrency, permission, restart, and partial state, each with what Sean
    sees and how it recovers. There is no cap; leave out only what cannot happen.
 
+## Mockups
+
+Any plan whose work changes something a person sees shows the change as a live mockup: the repo's
+real UI, run on mock data, built into one HTML file the plan page frames, so Sean clicks through
+what he approves instead of reading about it.
+
+1. **Real code:** build the mockup from the repo's own UI, edited in the worktree to show the
+   change, or written with the design system's kit where the UI does not exist yet. Write it as
+   real, reusable code: iterating during the plan is cheap, and that code becomes the build.
+   Keep the edits in a commit on a side branch (`<track>-mockup`) so the build starts from them;
+   the plan's branch stays untouched until Sean approves.
+2. **Mock at the network:** answer the page's requests (its `fetch` calls, a socket) from mock
+   data, never by changing a component to take it. Actions need no answers by default, since the
+   flow can be assumed; answer one only when the plan is about the response itself, such as a
+   validation message or a specific behavior.
+3. **One per starting page:** a mockup covers a change and everything reached from it by
+   clicking, such as a new button's dialog or the page it opens. Make a second mockup only for a
+   change that starts on a different page, so the same page never shows twice.
+4. **One file:** inline the built page's scripts and styles with this skill's
+   `scripts/inline <page.html> <out.html>`, and save it under `mockups/` beside `plan.json`.
+5. **Each repo's recipe:** look at how the repo's UI is built and take the cheapest way that
+   fits, then write the recipe in the repo's `CLAUDE.md` so the next plan follows it:
+   1. **Bundled app** (Svelte, React, Vue on Vite or similar): build the app's real entry with a
+      small stub that answers its requests from a JSON file, then inline the build. The
+      coordinator's is `pnpm exec tsx mockups/build.ts <out.html>` (see its `CLAUDE.md`).
+   2. **Server pages:** render the real template on mock data, save the page, and inline it;
+      clicks do what its own scripts do.
+   3. **Not practical** (a terminal, a native app, UI that cannot draw without a live service):
+      use after screenshots instead (see Screenshots).
+6. **Where:** on the line of the step that teaches the change, its `mockups` a list of
+   `{ "src": "mockups/<name>.html", "kind": "after", "caption", "width": "phone" | "desktop" }`.
+   `src` may carry the page's own route (`mockups/page.html#i=...`) to open on the changed screen;
+   `width` is where it starts. Each is drawn in a frame with Phone (390px), Desktop (1280px,
+   scaled to the column), and Full size, and is commentable on its own.
+
 ## Screenshots
 
-Any plan whose work changes something a person sees shows it: a before and an after for each
-changed screen, so Sean approves the look, not a description of it.
+Screenshots show what a mockup cannot: the screen as it is now, and a change where no live mockup
+is practical.
 
-1. **Before:** the screen as it is now, from the running app (for the coordinator, a
-   `mise run sandbox`). A new screen has none.
-2. **After:** a throwaway mockup of the change, made before approval: the real page edited in
-   place, or a static copy using the app's own stylesheet. Undo it before building.
+1. **Before:** for each changed screen, the screen as it is now, from the running app (for the
+   coordinator, a `mise run sandbox`). A new screen has none.
+2. **After, as a fallback:** only where Mockups says a live one is not practical: a static copy
+   using the app's own stylesheet, or the real page edited in place and undone before building.
 3. **Widths:** phone and desktop where the layout differs.
 4. **Taking them:** Playwright in Chrome, or whatever the repo already drives its page with; save
    each as a PNG under `screens/` beside `plan.json`.
 5. **Where:** on the line of the step that teaches the change, its `screens` a list of
    `{ "src": "screens/<name>.png", "kind": "before" | "after", "caption" }`, drawn side by side,
-   stacked on a phone, each tappable full size and commentable on its own.
+   stacked on a phone, each tappable full size and commentable on its own; a before shot sits on
+   the same line as its mockup.
 
 ## Comments
 
 Comments are the artifact's own threads; the page builds no comment UI of its own (see
 `artifacts`). In comment mode a tap on any line comments on it. The page anchors threads itself
 (`customAnchors`): a labelled line to `line:<section>/<label>`, so it survives reordering; a
-journey step to `step:<id>`; a screenshot to `screen:<src>`; any other line by its place on the
+journey step to `step:<id>`; a screenshot to `screen:<src>`; a mockup to `mockup:<src>`; any other line by its place on the
 page. Going to a thread on a folded line opens its fold. A thread whose line is gone is left
 unplaced, in the shell's comment list.
 
@@ -196,7 +232,8 @@ unplaced, in the shell's comment list.
    in the session's scratch directory. It prints the `PAGE` and `PLAN` paths.
 2. **Write** the plan into `plan.json`, then run Check before publishing.
 3. **Publish** with the Artifact tool: `file_path` the `PAGE` path, `files`
-   `{"plan.json": "<PLAN path>"}` plus each screenshot as `"screens/<name>.png": "<its path>"`,
+   `{"plan.json": "<PLAN path>"}` plus each screenshot as `"screens/<name>.png": "<its path>"`
+   and each mockup as `"mockups/<name>.html": "<its path>"`,
    and on the first publish only `capabilities` `{"comments": {"customAnchors": true}}` and
    `icon` `checklist`.
 4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
