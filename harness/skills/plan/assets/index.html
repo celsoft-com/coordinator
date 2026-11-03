@@ -142,6 +142,24 @@ nav.toc { display: none; }
 dialog.zoom { border: 0; padding: 0; background: transparent; max-width: 100vw; max-height: 100vh; }
 dialog.zoom::backdrop { background: rgba(0, 0, 0, .8); }
 dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; cursor: zoom-out; }
+/* Mockups: a line's live mockups, the real UI in a frame at a phone's or a desktop's width, a desktop scaled to fit. */
+.live { margin-top: 10px; }
+.live .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.live .bar figcaption { flex: 1; min-width: 0; }
+.live .widths { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.live .widths button, .live .open { font: 500 12px/1 var(--sans); color: var(--soft); background: transparent; border: 0; padding: 6px 10px; cursor: pointer; }
+.live .widths button.on { background: var(--raised); color: var(--fg); }
+.live .open { border: 1px solid var(--line); border-radius: 6px; }
+.live .stage { position: relative; overflow: hidden; border-radius: 4px; background: var(--raised); margin-inline: auto; }
+.live iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: var(--bg); }
+.live .shield { position: absolute; inset: 0; display: none; }
+.commenting .live .shield { display: block; cursor: pointer; }
+dialog.full { border: 0; padding: 0; margin: auto; width: 96vw; height: 94vh; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column; gap: 8px; background: transparent; }
+dialog.full::backdrop { background: rgba(0, 0, 0, .8); }
+dialog.full .head { display: flex; align-items: center; gap: 12px; color: #e3e7ec; font-size: 14px; }
+dialog.full .head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog.full .close { font: 600 14px/1 var(--sans); color: var(--accent-ink); background: var(--accent); border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; }
+dialog.full iframe { flex: 1; width: 100%; border: 0; border-radius: 6px; background: var(--bg); }
 /* Layers: the gist is the whole plan at its shallowest, drawn large; a folded section shows its heading and summary,
    a true picture on its own, with its lines one tap deeper. */
 .gist { margin: 4px 0 0; max-width: 60ch; font-size: 19px; line-height: 1.5; color: var(--fg); text-wrap: pretty; }
@@ -285,6 +303,7 @@ function lineRows(lines, scope) {
       if (l.why) { const w = el("p", "why"); w.append(el("span", null, "Why ")); inline(w, l.why); body.append(w); }
       if (l.not) { const n = el("p", "why"); n.append(el("span", null, "Not ")); inline(n, l.not); body.append(n); }
       if (l.screens?.length) body.append(screens(l.screens));
+      for (const m of l.mockups || []) body.append(mockup(m));
       if (l.lines?.length) body.append(lineRows(l.lines, `${scope}/${l.label ?? ""}`));
       if (l.label) r.append(lead(l), el("span", "label", l.label), body, el("span", "pin"));
       else r.append(lead(l), body, el("span", "pin"));
@@ -318,6 +337,68 @@ function screens(list) {
     box.append(fig);
   }
   return box;
+}
+
+// A live mockup, a self-contained page published beside plan.json: the real UI, clickable, at a phone's width or a
+// desktop's scaled to the column; its threads anchor to its file, and in comment mode a tap on it comments.
+const WIDTHS = { phone: [390, 760], desktop: [1280, 800] };
+function mockup(m) {
+  const fig = el("figure", "shot live");
+  fig.dataset.anchor = `mockup:${m.src}`;
+  fig.dataset.label = [m.kind, m.caption || m.src].filter(Boolean).join(", ");
+  const bar = el("div", "bar");
+  const cap = el("figcaption");
+  if (m.kind) cap.append(el("span", `kind ${m.kind}`, m.kind));
+  inline(cap, m.caption);
+  const widths = el("div", "widths");
+  const stage = el("div", "stage");
+  const frame = el("iframe");
+  frame.src = m.src;
+  frame.title = m.caption || m.src;
+  frame.loading = "lazy";
+  frame.addEventListener("load", report);
+  const shield = el("div", "shield");
+  stage.append(frame, shield);
+  let width = m.width === "desktop" ? "desktop" : "phone";
+  const fit = () => {
+    const [w, h] = WIDTHS[width];
+    const room = fig.clientWidth - 14;
+    const k = Math.min(1, room / w);
+    frame.style.width = w + "px"; frame.style.height = h + "px"; frame.style.transform = `scale(${k})`;
+    stage.style.width = w * k + "px"; stage.style.height = h * k + "px";
+    for (const b of widths.children) b.classList.toggle("on", b.dataset.w === width);
+  };
+  for (const w of Object.keys(WIDTHS)) {
+    const b = el("button", null, w === "phone" ? "Phone" : "Desktop");
+    b.type = "button"; b.dataset.w = w;
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); if (document.body.classList.contains("commenting")) return comment(fig); width = w; fit(); report(); });
+    widths.append(b);
+  }
+  const open = el("button", "open", "Full size");
+  open.type = "button";
+  open.addEventListener("click", (ev) => { ev.stopPropagation(); if (document.body.classList.contains("commenting")) return comment(fig); full(m); });
+  bar.append(cap, widths, open);
+  fig.append(bar, stage, el("span", "pin"));
+  fig.addEventListener("click", (ev) => { if (document.body.classList.contains("commenting")) { ev.stopPropagation(); comment(fig); } });
+  new ResizeObserver(fit).observe(fig);
+  return fig;
+}
+
+function full(m) {
+  const d = el("dialog", "full");
+  const head = el("div", "head");
+  const close = el("button", "close", "Close");
+  close.type = "button";
+  close.addEventListener("click", () => d.close());
+  head.append(el("span", null, m.caption || m.src), close);
+  const f = el("iframe");
+  f.src = m.src;
+  f.title = m.caption || m.src;
+  d.append(head, f);
+  d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); });
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  d.showModal();
 }
 
 function zoom(s) {
