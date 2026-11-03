@@ -103,6 +103,12 @@ export class Repos {
 		return proc.code ? null : proc.stdout.trim() || null;
 	}
 
+	/** Every local branch's name. */
+	async branchNames(checkout: string): Promise<string[]> {
+		const proc = await exec('git', ['-C', checkout, 'for-each-ref', 'refs/heads', '--format=%(refname:short)']);
+		return proc.stdout.split('\n').filter((l) => l.trim());
+	}
+
 	/** Every local branch, with its last commit, how it stands against the default branch, and its commits on no remote. */
 	async branches(checkout: string, defaultBranch: string): Promise<Branch[]> {
 		const base = (await exec('git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', `refs/heads/${defaultBranch}`])).code ? null : defaultBranch;
@@ -157,6 +163,12 @@ export class Repos {
 	async unpushed(checkout: string, branch: string): Promise<string[]> {
 		const proc = await exec('git', ['-C', checkout, 'log', '--oneline', branch, '--not', '--remotes']);
 		return proc.code === 0 ? proc.stdout.split('\n').filter((l) => l.trim()) : [];
+	}
+
+	/** The full hash of the commit a hash names in the checkout, or null when it names none. */
+	async commit(checkout: string, hash: string): Promise<string | null> {
+		const proc = await exec('git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', `${hash}^{commit}`]);
+		return proc.code ? null : proc.stdout.trim() || null;
 	}
 
 	async hasCommits(checkout: string): Promise<boolean> {

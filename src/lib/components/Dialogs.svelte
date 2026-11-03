@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
-	import { ISSUE_TYPES, isSlug, SLUG_RULE, type IssueType } from '#lib/schemas/issue.ts';
+	import { fieldError } from '#lib/schemas/check.ts';
+	import { ISSUE_TYPES, IssueTitle, Slug, type IssueType } from '#lib/schemas/issue.ts';
 	import { isRepo, REPO_RULE, repoFrom } from '#lib/schemas/repo.ts';
+	import { SETTINGS } from '#lib/schemas/settings.ts';
+	import { caseClash, Track } from '#lib/schemas/track.ts';
 	import { issueHash, repoHash, sessionHash, type SettingView } from '#lib/view.ts';
 	import { Bot, CircleCheck, CirclePlus, FolderGit2, FolderMinus, Forward, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
 	import { tick, untrack } from 'svelte';
@@ -24,6 +27,20 @@
 	let startNote = $state('');
 	const typeDesc = $derived(st?.types.find((t) => t.name === type)?.description ?? '');
 
+	/** What is wrong with a track for a repo, as far as the page can tell: the shared Track schema, then the repo's default
+	 * branch and the tracks it shows. The server checks the rest with git. */
+	function trackError(name: string, repoName: string): string {
+		const t = name.trim();
+		if (!t) return '';
+		const shape = fieldError(Track, t);
+		if (shape) return shape;
+		const main = st?.repos.find((r) => r.repo === repoName)?.default_branch;
+		if (main && main.toLowerCase() === t.toLowerCase()) return `${t} is the default branch of ${repoName}. Name a track of its own.`;
+		const other = caseClash(t, st ? Object.values(st.sessions).map((x) => x.track) : []);
+		return other ? `${t} differs from ${other} only by case. Name it ${other} or something else.` : '';
+	}
+	const startTrackError = $derived(trackError(track, repo));
+
 	// A new issue is written in one box first; Haiku drafts its title, type, and slug, and then every field is Sean's to edit.
 	let issueStep = $state<'write' | 'edit'>('write');
 	let drafting = $state(false);
@@ -34,8 +51,9 @@
 	let description = $state('');
 	let issueNote = $state('');
 	const slugError = $derived(
-		!slug ? '' : !isSlug(slug) ? SLUG_RULE : st?.issues.some((i) => i.repo === issueRepo && i.slug === slug) ? `${issueRepo}#${slug} is taken. Choose another slug.` : ''
+		!slug ? '' : fieldError(Slug, slug) || (st?.issues.some((i) => i.repo === issueRepo && i.slug === slug) ? `${issueRepo}#${slug} is taken. Choose another slug.` : '')
 	);
+	const titleError = $derived(title ? fieldError(IssueTitle, title) : '');
 
 	let target = $state('');
 	let commentText = $state('');
@@ -47,6 +65,10 @@
 	let cleanupNote = $state('');
 
 	let fields = $state<(SettingView & { input: string | boolean })[]>([]);
+	const settingValue = (f: SettingView & { input: string | boolean }) => (f.type === 'integer' ? Number(f.input) : f.input);
+	const settingErrors = $derived(
+		Object.fromEntries(fields.map((f) => [f.name, SETTINGS[f.name] ? fieldError(SETTINGS[f.name].schema, settingValue(f)) : '']))
+	);
 	let settingsNote = $state('');
 
 	// Working an issue: a new track for it, its agent holding the issue, or the issue passed to a slot of its repo.
@@ -57,6 +79,7 @@
 	let trackNote = $state('');
 	let naming = $state(false);
 	let trackHint = $state('');
+	const issueTrackError = $derived(trackError(trackName, workedIssue?.repo ?? ''));
 	/** While the track's agent starts: its own Session joins the track's repos then, which must not read as a clash. */
 	let starting = $state(false);
 	/** The repos already on a track by that name, which a new agent on it would join. */
@@ -131,7 +154,7 @@
 			trackTask =
 				`Work on the issue ${arg}: ${i?.title ?? ''}.` +
 				(i?.description ? `\n\n${i.description}` : '') +
-				`\n\nYou hold this issue. When your work has landed, send landed with its link and about: the issue, which closes it.`;
+				`\n\nYou hold this issue. When your work has landed, send landed with the commit it landed as and about: the issue, which closes it.`;
 			trackNote = '';
 			trackHint = '';
 			starting = false;
@@ -300,9 +323,7 @@
 
 	async function saveSettings(e: SubmitEvent) {
 		e.preventDefault();
-		const values = Object.fromEntries(
-			fields.map((f) => [f.name, f.type === 'boolean' ? f.input : f.type === 'integer' ? Number(f.input) : f.input])
-		);
+		const values = Object.fromEntries(fields.map((f) => [f.name, settingValue(f)]));
 		const out = await page.post('settings', values);
 		if (out.error) return void (settingsNote = out.error);
 		close('settings');
@@ -325,11 +346,13 @@
 </Dialog>
 
 <Dialog id="start-dialog" form="start" title="Start agent" sub="It drives the repo's slot on the track: its own worktree, on a branch named for the track."
-	icon={Bot} action="Start agent" note={startNote} bind:el={dialogs.start} onsubmit={start}>
+	icon={Bot} action="Start agent" disabled={!!startTrackError} note={startNote} bind:el={dialogs.start} onsubmit={start}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="track">Track</label>
-		<input class="sd-input sd-input-mono" id="track" required placeholder="web/login" autocapitalize="off" autocomplete="off" spellcheck="false" bind:value={track} />
-		<span class="sd-field-hint">A git branch name. Agents in several repos share a track by naming the same one.</span>
+		<input class="sd-input sd-input-mono" id="track" required placeholder="web/login" autocapitalize="off" autocomplete="off" spellcheck="false"
+			aria-invalid={startTrackError ? 'true' : undefined} aria-describedby="track-help" bind:value={track} />
+		{#if startTrackError}<span class="sd-field-error" id="track-help">{startTrackError}</span>
+		{:else}<span class="sd-field-hint" id="track-help">A git branch name. Agents in several repos share a track by naming the same one.</span>{/if}
 	</div>
 	<div class="sd-field">
 		<label class="sd-field-label" for="repo">Repo</label>
@@ -362,7 +385,7 @@
 <Dialog id="issue-dialog" form="issue" title="Open issue"
 	sub={issueStep === 'write' ? 'Say what it is. A title, type, and slug are drafted for you to edit.' : "Check the draft. It goes last in its repo's order."}
 	icon={CirclePlus} action={issueStep === 'write' ? (drafting ? 'Drafting…' : 'Draft issue') : 'Open issue'}
-	disabled={drafting || (issueStep === 'edit' && !!slugError)} note={issueNote} bind:el={dialogs.issue} onsubmit={openIssue}>
+	disabled={drafting || (issueStep === 'edit' && (!!slugError || !!titleError))} note={issueNote} bind:el={dialogs.issue} onsubmit={openIssue}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="issue-repo">Repo</label>
 		<select class="sd-input sd-input-mono" id="issue-repo" required bind:value={issueRepo}>
@@ -373,7 +396,8 @@
 	{#if issueStep === 'edit'}
 		<div class="sd-field">
 			<label class="sd-field-label" for="issue-title">Title</label>
-			<input class="sd-input" id="issue-title" required bind:value={title} />
+			<input class="sd-input" id="issue-title" required aria-invalid={titleError ? 'true' : undefined} aria-describedby="issue-title-help" bind:value={title} />
+			{#if titleError}<span class="sd-field-error" id="issue-title-help">{titleError}</span>{/if}
 		</div>
 		<div class="sd-field">
 			<label class="sd-field-label" for="issue-type">Type</label>
@@ -396,13 +420,14 @@
 </Dialog>
 
 <Dialog id="track-dialog" form="issue-track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
-	icon={Bot} action={naming ? 'Naming…' : starting ? 'Starting…' : 'Start track'} disabled={naming || starting} note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
+	icon={Bot} action={naming ? 'Naming…' : starting ? 'Starting…' : 'Start track'} disabled={naming || starting || !!issueTrackError} note={trackNote} bind:el={dialogs.track} onsubmit={startTrack}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="track-name">Track</label>
 		<input class="sd-input sd-input-mono" id="track-name" required autocapitalize="off" autocomplete="off" spellcheck="false"
-			aria-describedby="track-name-help" bind:value={trackName} />
+			aria-invalid={issueTrackError ? 'true' : undefined} aria-describedby="track-name-help" bind:value={trackName} />
 		<span id="track-name-help" class="sd-field-hint">
-			{#if trackRepos.length && !starting}<span class="sd-field-error">{trackName.trim()} is already a track in {trackRepos.join(', ')}; starting here joins it.</span>
+			{#if issueTrackError && !starting}<span class="sd-field-error">{issueTrackError}</span>
+			{:else if trackRepos.length && !starting}<span class="sd-field-error">{trackName.trim()} is already a track in {trackRepos.join(', ')}; starting here joins it.</span>
 			{:else if trackHint}{trackHint}
 			{:else}{workedIssue?.repo ?? 'org/repo'}@{trackName || 'track'}{/if}
 		</span>
@@ -494,7 +519,7 @@
 </Dialog>
 
 <Dialog id="settings-dialog" form="settings" title="Server settings" sub="Saved on the bus; they apply at once."
-	icon={Settings} action="Save" note={settingsNote} bind:el={dialogs.settings} onsubmit={saveSettings}>
+	icon={Settings} action="Save" disabled={Object.values(settingErrors).some(Boolean)} note={settingsNote} bind:el={dialogs.settings} onsubmit={saveSettings}>
 	<div id="settings-fields" class="content-stack" style="gap: var(--space-4)">
 		{#each fields as f (f.name)}
 			{#if f.type === 'boolean'}
@@ -506,7 +531,9 @@
 				<div class="sd-field">
 					<label class="sd-field-label" for="set-{f.name}">{f.label}</label>
 					<input class="sd-input" class:sd-input-mono={f.type === 'string'} id="set-{f.name}" data-setting={f.name} data-type={f.type}
-						type={f.type === 'integer' ? 'number' : 'text'} step={f.type === 'integer' ? 1 : undefined} bind:value={f.input} />
+						type={f.type === 'integer' ? 'number' : 'text'} step={f.type === 'integer' ? 1 : undefined}
+						aria-invalid={settingErrors[f.name] ? 'true' : undefined} bind:value={f.input} />
+					{#if settingErrors[f.name]}<span class="sd-field-error" data-setting-error={f.name}>{settingErrors[f.name]}</span>{/if}
 					<span class="sd-field-hint">{f.description}</span>
 				</div>
 			{/if}

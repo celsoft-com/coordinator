@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
 import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
-import { isRepo, REPO_RULE, repoFrom } from '../../schemas/repo';
+import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { Config } from './config';
 
 /** How long a repo's git reads are kept before they are read again. */
@@ -60,6 +60,16 @@ export class RepoRegistry {
 		return (await this.list()).map((r) => r.repo);
 	}
 
+	/** The kept repo named exactly so, or a refusal naming the one it differs from only by case, else the repos kept. */
+	async known(name: string): Promise<Repo> {
+		const list = await this.list();
+		const repo = list.find((r) => r.repo === name);
+		if (repo) return repo;
+		const other = list.find((r) => r.repo.toLowerCase() === name.toLowerCase());
+		if (other) throw new Refused(`no repo ${name}; it is spelled ${other.repo}`);
+		throw new Refused(`no repo ${name}; the bus keeps ${list.map((r) => r.repo).join(', ') || 'none'}, and repo_add adds one`);
+	}
+
 	/** The repo's main checkout: its record's, or its place under repos for a repo no longer kept. */
 	checkout(repo: string): string {
 		return this.bus.repo(repo)?.path ?? Repos.path(this.config.developmentPath(), repo);
@@ -96,9 +106,7 @@ export class RepoRegistry {
 	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open or held issues, which would name a repo the bus no longer keeps. */
 	async forget(sender: string, name: string): Promise<Repo> {
 		if (sender !== SEAN) throw new Refused('only sean forgets a repo');
-		await this.list();
-		const repo = this.bus.repo(name);
-		if (!repo) throw new Refused(`no repo ${name}`);
+		const repo = await this.known(name);
 		const live = this.bus.sessions().filter((s) => s.repo === name && isLive(s)).map(slotOf);
 		if (live.length) throw new Refused(`${name} has agents running at ${live.join(', ')}; stop them first`);
 		const open = this.bus.issues().filter((i) => i.repo === name && unclosed(i)).map(addressOfIssue);
@@ -116,10 +124,7 @@ export class RepoRegistry {
 	/** A repo's record, its branches and worktrees from git, each branch joined to the slot on it. Fresh reads git now and
 	 * the default branch again. */
 	async detail(name: string, fresh = false): Promise<RepoDetail> {
-		if (!isRepo(name)) throw new Refused(`'${name}': ${REPO_RULE}`);
-		await this.list();
-		let repo = this.bus.repo(name);
-		if (!repo) throw new Refused(`no repo ${name}; add it first`);
+		let repo = await this.known(name);
 		if (fresh) {
 			const default_branch = await this.git.defaultBranch(repo.path);
 			if (default_branch !== repo.default_branch) repo = this.bus.putRepo({ ...repo, default_branch });

@@ -2,15 +2,15 @@
 
 import { execFileSync } from 'node:child_process';
 import { z } from 'zod';
-import { ISSUE_TYPES, isSlug, SLUG_RULE } from '../schemas/issue';
-import { REPO_PATTERN } from '../schemas/repo';
+import { ISSUE_TYPES, IssueAddress, IssueTitle, Slug } from '../schemas/issue';
+import { Repo, splitAt } from '../schemas/repo';
+import { Branch, Slot, Track, TRACK_RULE } from '../schemas/track';
 import { now } from './paths';
 
 export const SEAN = 'sean';
 export const BUS = 'bus';
 /** Sean's console: the one Agent Type the server runs itself, always, outside any slot. Its Port speaks as sean. */
 export const CONSOLE = 'console';
-export const KEY_LIMIT = 100;
 
 const branchNames = new Map<string, boolean>();
 
@@ -29,26 +29,13 @@ export function isBranchName(value: string): boolean {
 	return ok;
 }
 
-const TRACK_RULE = `a track must be a git branch name of at most ${KEY_LIMIT} characters, such as fix-login or web/login`;
-
-/** A track is the shared road agents go down together, one slot per repo; it names each slot's Herdr tab and is used
- * as-is for each slot's worktree branch, so it must be a valid branch name; slashes group tracks on the page. */
+/** A track as the server takes it: the shared Track schema, then git's own check. */
 export function trackOk(value: string): string {
-	if (!value || value.length > KEY_LIMIT || value.startsWith('-') || !isBranchName(value)) throw new Error(TRACK_RULE);
+	if (!Track.safeParse(value).success || !isBranchName(value)) throw new Error(TRACK_RULE);
 	return value;
 }
 
-const valid = (check: (v: string) => unknown) => (value: string, ctx: z.RefinementCtx) => {
-	try {
-		check(value);
-	} catch (e) {
-		ctx.addIssue({ code: 'custom', message: (e as Error).message });
-	}
-};
-
-export const Track = z.string().superRefine(valid(trackOk));
-
-export { REPO_PATTERN };
+export { Branch, IssueAddress, IssueTitle, Repo, Slot, Slug, Track };
 
 /** A slot: one repo's place on a track, org/repo@track, where one agent at a time drives that repo's part of the work. */
 export function slotName(repo: string, track: string): string {
@@ -57,13 +44,9 @@ export function slotName(repo: string, track: string): string {
 
 /** The repo and track of a slot such as seanodell/coordinator@web/login. */
 export function parseSlot(value: string): [string, string] {
-	const at = value.indexOf('@');
-	const repo = at < 0 ? '' : value.slice(0, at);
-	if (at < 0 || !REPO_PATTERN.test(repo)) throw new Error(`'${value}' is not a slot, org/repo@track`);
-	return [repo, trackOk(value.slice(at + 1))];
+	if (!Slot.safeParse(value).success) throw new Error(`'${value}' is not a slot, org/repo@track`);
+	return splitAt(value, '@');
 }
-
-export const Slot = z.string().superRefine(valid(parseSlot));
 
 // paused: ended by the throttle when resources ran out, and brought back by it once they recover.
 export const SessionState = z.enum(['starting', 'idle', 'working', 'blocked', 'done', 'unknown', 'gone', 'stopped', 'failed', 'paused']);
@@ -186,25 +169,15 @@ export const MessageSchema = z.object({
 });
 export type Message = z.infer<typeof MessageSchema>;
 
-export function slugOk(value: string): string {
-	if (!isSlug(value)) throw new Error(SLUG_RULE);
-	return value;
-}
-
 export function issueAddress(repo: string, slug: string): string {
 	return `${repo}#${slug}`;
 }
 
 /** The repo and slug of an issue address such as seanodell/coordinator#fix-login. */
 export function parseIssue(value: string): [string, string] {
-	const hash = value.indexOf('#');
-	const repo = hash < 0 ? '' : value.slice(0, hash);
-	if (hash < 0 || !REPO_PATTERN.test(repo)) throw new Error(`'${value}' is not an issue, org/repo#slug`);
-	return [repo, slugOk(value.slice(hash + 1))];
+	if (!IssueAddress.safeParse(value).success) throw new Error(`'${value}' is not an issue, org/repo#slug`);
+	return splitAt(value, '#');
 }
-
-export const Slug = z.string().superRefine(valid(slugOk));
-export const IssueAddress = z.string().superRefine(valid(parseIssue));
 
 /** Open: free, no slot holds it. Held: a slot holds it. Closed: ended. The bus derives it from the holder (see IssueSchema). */
 export const IssueState = z.enum(['open', 'held', 'closed']);
@@ -263,7 +236,7 @@ export const RequestSchema = z.object({ by: z.string(), reason: z.string(), at: 
  * enforced on every parse: closed stays closed and holds nothing, otherwise held exactly when a slot holds it. */
 export const IssueSchema = z
 	.object({
-		repo: z.string(),
+		repo: Repo,
 		slug: Slug,
 		title: z.string(),
 		type: IssueType.default('task'),
@@ -291,9 +264,9 @@ export type Issue = z.infer<typeof IssueSchema>;
 /** A repo the bus keeps: where its main checkout is and its default branch. Its branches and worktrees are git's, read
  * when asked, never stored. */
 export const RepoSchema = z.object({
-	repo: z.string().regex(REPO_PATTERN),
+	repo: Repo,
 	path: z.string(),
-	default_branch: z.string(),
+	default_branch: Branch,
 	added: z.string().default(() => now()),
 	added_by: z.string(),
 	/** Found by the one-time import of the clones under the development folder, rather than added. */

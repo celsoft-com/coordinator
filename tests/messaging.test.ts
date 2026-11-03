@@ -109,7 +109,8 @@ test('slots lists each slot once, by track, repo, or live', async () => {
 	expect(all.slots.map((s: Answer) => s.slot)).toEqual([A, B, 'acme/api@c']);
 	expect((await send(system, SEAN, 'slots', { live: true })).slots.map((s: Answer) => s.slot)).toEqual([A, B]);
 	expect((await send(system, SEAN, 'slots', { track: 'c' })).slots[0]).toMatchObject({ live: false, state: 'stopped' });
-	expect((await send(system, SEAN, 'slots', { repo: 'acme/other' })).slots).toEqual([]);
+	expect((await refusal(() => send(system, SEAN, 'slots', { repo: 'acme/other' }))).message).toMatch(/no repo acme\/other; the bus keeps acme\/api/);
+	expect((await refusal(() => send(system, SEAN, 'issues', { repo: 'Acme/API' }))).message).toMatch(/no repo Acme\/API; it is spelled acme\/api/);
 });
 
 test('history shows Messages with a slot, about an issue, or unread, and marks nothing read', async () => {

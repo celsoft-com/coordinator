@@ -34,7 +34,7 @@ test('a reply that breaks a rule the prompt states is asked for again, told what
 	expect(draft).toEqual({ title: 'Login loops', type: 'bug', slug: 'login-loops' });
 	expect(calls[0]).not.toContain('--append-system-prompt');
 	const told = calls[1][calls[1].indexOf('--append-system-prompt') + 1];
-	expect(told).toContain('title: Too big');
+	expect(told).toContain('title: A title is at most 120 characters.');
 	expect(told).toContain('slug: A slug is 1 to 40 lowercase letters, digits, or dashes');
 });
 

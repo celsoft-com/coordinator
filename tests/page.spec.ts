@@ -10,7 +10,7 @@ import { shown } from '../src/lib/server/web/view';
 import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
 import type { Resources } from '../src/lib/view';
-import { clone, devRoot, FakeHerdr, tmpPath } from './helpers';
+import { apiCommit, clone, devRoot, FakeHerdr, tmpPath } from './helpers';
 
 type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources };
 
@@ -222,7 +222,6 @@ test('Sean starts and stops an agent from the page', async ({ signed, server }) 
 
 for (const [track, repo, why] of [
 	['k', 'acme/gone', 'no repo acme/gone'],
-	['a..b', 'acme/api', 'git branch name'],
 	['api/tests', 'acme/api', 'acme/api@api/tests already has an agent running']
 ] as const) {
 	test(`a refused start says why and stays open: ${track}`, async ({ signed }) => {
@@ -236,6 +235,25 @@ for (const [track, repo, why] of [
 		await expect(signed.locator('#start-dialog')).toHaveJSProperty('open', true);
 	});
 }
+
+test('a track that breaks a rule is flagged as it is typed, and Start waits', async ({ signed }) => {
+	await signed.locator('#open-start').click();
+	const start = signed.locator('#start button:not([type])');
+	await signed.locator('#repo').selectOption('acme/api');
+	for (const [track, why] of [
+		['a..b', 'A track is a git branch name of at most 100 characters'],
+		['Main', 'Main is the default branch of acme/api. Name a track of its own.'],
+		['API/Tests', 'API/Tests differs from api/tests only by case. Name it api/tests or something else.']
+	] as const) {
+		await signed.locator('#track').fill(track);
+		await expect(signed.locator('#track-help')).toContainText(why);
+		await expect(signed.locator('#track')).toHaveAttribute('aria-invalid', 'true');
+		await expect(start).toBeDisabled();
+	}
+	await signed.locator('#track').fill('Survey/API');
+	await expect(signed.locator('#track-help')).toContainText('A git branch name.');
+	await expect(start).toBeEnabled();
+});
 
 test('the page follows the bus as it changes', async ({ signed, server }) => {
 	server.bus.updateSession('r1', { state: 'idle', status: 'done reading' });
@@ -301,9 +319,10 @@ test("the stage shows beside Herdr's state, never in the sidebar, and a landed s
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('planning');
 	await expect(signed.locator('nav.sd-sidebar [data-test=stage]')).toHaveCount(0);
-	await server.system.messaging.send('acme/api@api/review', 'landed', { link: 'https://github.com/acme/api/pull/9' });
+	const { short, full } = apiCommit(server.system);
+	await server.system.messaging.send('acme/api@api/review', 'landed', { commit: short });
 	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('landed');
-	await expect(signed.locator('[data-detail] [data-test=status]')).toHaveText('Landed: https://github.com/acme/api/pull/9');
+	await expect(signed.locator('[data-detail] [data-test=status]')).toHaveText(`Landed: https://github.com/acme/api/commit/${full}`);
 	await signed.locator('[data-trash="r1"]').click();
 	await expect(signed.locator('#cleanup-dialog [data-test=not-landed]')).toHaveCount(0);
 	await expect.poll(() => signed.evaluate(() => document.querySelector<HTMLInputElement>('[data-step=worktree]')?.checked)).toBe(true);
@@ -322,6 +341,12 @@ test('settings are changed in a popup', async ({ signed, server, tmp }) => {
 	await signed.locator('#open-settings').click();
 	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', true);
 	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('60');
+	const save = signed.locator('#settings button:not([type])');
+	await signed.locator('#set-wake_retry_seconds').fill('2');
+	await expect(signed.locator('[data-setting-error=wake_retry_seconds]')).toHaveText('At least 5.');
+	await expect(save).toBeDisabled();
+	await signed.locator('#set-wake_retry_seconds').fill('60');
+	await expect(signed.locator('[data-setting-error]')).toHaveCount(0);
 	await signed.locator('#set-development_root').fill('/no/such');
 	await signed.locator('#settings button:not([type])').click();
 	await expect(signed.locator('#settings-note')).toContainText('no repos folder');
@@ -407,6 +432,11 @@ test('Sean says what an issue is in one box, edits the drafted title, type, and 
 	await expect(signed.locator('#issue-slug-help')).toContainText('A slug is 1 to 40 lowercase letters');
 	await expect(open).toBeDisabled();
 	await signed.locator('#issue-slug').fill('login-loops');
+	await signed.locator('#issue-title').fill('x'.repeat(121));
+	await expect(signed.locator('#issue-title-help')).toHaveText('A title is at most 120 characters.');
+	await expect(open).toBeDisabled();
+	await signed.locator('#issue-title').fill('Login loops');
+	await expect(signed.locator('#issue-title-help')).toHaveCount(0);
 	await signed.locator('#issue-type').selectOption('feature');
 	await open.click();
 

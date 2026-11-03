@@ -6,8 +6,8 @@ test('settings have defaults, are checked, and are saved', () => {
 	const { system } = makeSystem();
 	expect(system.config.current().wake_retry_seconds).toBe(60);
 	for (const [changes, why] of [
-		[{ wake_retry_seconds: 'soon' }, /Wake-Up retry \(seconds\): Invalid input: expected number/],
-		[{ wake_retry_seconds: 2 }, /Too small: expected number to be >=5/],
+		[{ wake_retry_seconds: 'soon' }, /Wake-Up retry \(seconds\): A whole number\./],
+		[{ wake_retry_seconds: 2 }, /Wake-Up retry \(seconds\): At least 5\./],
 		[{ development_root: '/no/such' }, /Development folder: no repos folder in \/no\/such/],
 		[{ colour: 'red' }, /colour: not a setting/]
 	] as const)

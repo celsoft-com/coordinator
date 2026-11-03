@@ -8,6 +8,7 @@ import { prepare, type Launch } from '../launch';
 import { get } from '../log';
 import { followersOf, now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
 import { Repos } from '../repos';
+import { caseClash } from '../../schemas/track';
 import type { Catalogs } from './catalog';
 import type { Config } from './config';
 
@@ -34,6 +35,7 @@ export class Launcher {
 		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
 		repo = await this.repoOk(repo || starter?.repo || null);
 		this.free(slotName(repo, track));
+		await this.trackFits(repo, track);
 		const session = makeSession({
 			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen
 		});
@@ -55,9 +57,10 @@ export class Launcher {
 	async adopt(typeName: string, track: string, task: string, parent: string, repo: string): Promise<Session> {
 		const kind = this.startableType(typeName);
 		track = checkedTrack(track);
-		repo = await this.repoOk(repo);
+		repo = (await this.catalogs.repos.known(repo)).repo;
 		const slot = slotName(repo, track);
 		if (this.bus.latestAt(slot)) throw new Refused(`the bus already knows ${slot}`);
+		await this.trackFits(repo, track);
 		const path = this.worktree(repo, track);
 		if ((await Repos.branchAt(path)) !== track) throw new Refused(`no worktree of ${repo} on branch ${track} at ${path}`);
 		return this.bus.addSession({
@@ -127,11 +130,25 @@ export class Launcher {
 
 	private async repoOk(repo: string | null): Promise<string> {
 		if (!repo) throw new Refused('name the repo to start it in, as org/repo');
-		const known = await this.catalogs.repoList();
-		if (!known.includes(repo)) throw new Refused(`no repo ${repo}; known: ${known.join(', ') || 'none'}`);
+		await this.catalogs.repos.known(repo);
 		if (!(await this.catalogs.repos.git.hasCommits(this.checkout(repo))))
 			throw new Refused(`${repo} has no commits yet, so there is no branch to make a worktree from; commit to it first`);
 		return repo;
+	}
+
+	/** A track the repo's git and the disk can hold beside what is there: not the default branch, not one differing only by
+	 * case from a known track or branch (one folder and one ref on macOS), and not a branch above or below another, which git
+	 * cannot hold together. */
+	private async trackFits(repo: string, track: string): Promise<void> {
+		const kept = await this.catalogs.repos.known(repo);
+		const lower = track.toLowerCase();
+		if (lower === kept.default_branch.toLowerCase())
+			throw new Refused(`${track} is the default branch of ${repo}, where no agent works; name a track of its own`);
+		const branches = await this.catalogs.repos.git.branchNames(kept.path);
+		const other = caseClash(track, [...this.bus.sessions().map((s) => s.track), ...branches]);
+		if (other) throw new Refused(`${track} differs from ${other} only by case, and macOS holds them as one; name it ${other} or something else`);
+		const nested = branches.find((b) => b.toLowerCase().startsWith(lower + '/') || lower.startsWith(b.toLowerCase() + '/'));
+		if (nested) throw new Refused(`${repo} has a branch ${nested}, and git cannot hold ${track} beside it; name another track`);
 	}
 
 	/** A slot has at most one live agent, since it is a branch and its worktree. */

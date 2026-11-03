@@ -3,7 +3,7 @@ import { identity, working } from '../src/lib/server/launch';
 import { briefing, handover, released, unled } from '../src/lib/server/leads';
 import { SEAN } from '../src/lib/server/model';
 import { quiet } from '../src/lib/server/system/waker';
-import { add, makeSystem, refusal } from './helpers';
+import { add, apiCommit, makeSystem, refusal } from './helpers';
 
 const LEAD = 'acme/web@t';
 const FOLLOWER = 'acme/api@t';
@@ -55,8 +55,8 @@ test("a follower's landing and its block on a prompt reach its lead; it is never
 	const { system } = pair();
 	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
 	system.bus.updateSession('follower', { prompts: [] });
-	await system.messaging.send(FOLLOWER, 'landed', { link: 'abc123' });
-	expect(system.bus.pending(LEAD).at(-1)?.body.text).toMatch(/acme\/api@t, which you lead, landed its work: Landed: abc123/);
+	await system.messaging.send(FOLLOWER, 'landed', { commit: apiCommit(system).short });
+	expect(system.bus.pending(LEAD).at(-1)?.body.text).toMatch(/acme\/api@t, which you lead, landed its work: Landed: https:\/\/github.com\/acme\/api\/commit\/[0-9a-f]{40}/);
 	system.bus.updateSession('follower', { landed_at: null, state: 'blocked' });
 	await system.waker.watch();
 	await system.waker.watch();

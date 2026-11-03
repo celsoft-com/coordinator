@@ -31,7 +31,7 @@ export class Issues {
 	): Promise<Issue> {
 		repo = repo || (actor !== SEAN ? parseSlot(actor)[0] : null);
 		if (!repo) throw new Refused('name the repo the issue is for, as org/repo');
-		if (!(await this.catalogs.repoList()).includes(repo)) throw new Refused(`no repo ${repo}`);
+		await this.catalogs.repos.known(repo);
 		const issue = makeIssue({
 			repo,
 			slug,
@@ -162,7 +162,7 @@ export class Issues {
 			if (!landing && actor !== SEAN && issue.holder === actor && this.bus.liveAt(actor)?.leash === 'gated')
 				throw new Refused(
 					`${addressOfIssue(issue)} is your own work on a gated leash: ask Sean to approve landing it (ask, kind done), land it, ` +
-						'then send landed with its link, which closes it'
+						'then send landed with the commit it landed as, which closes it'
 				);
 			held = issue.holder;
 			issue.state = 'closed';

@@ -51,7 +51,7 @@ Only on Sean's word, and say what you sent and what the bus answered. A refusal 
 ## What the Web Page does, done here
 
 - **Start track on an issue:** `start` with type `free`, track the issue's slug (or another name when a track already has it; `slots` shows the tracks), repo the issue's repo, and task:
-  `Work on the issue <issue>: <title>.` then a blank line and its description, then a blank line and `You hold this issue. When your work has landed, send landed with its link and about: the issue, which closes it.`
+  `Work on the issue <issue>: <title>.` then a blank line and its description, then a blank line and `You hold this issue. When your work has landed, send landed with the commit it landed as and about: the issue, which closes it.`
   Then `issue_assign` the issue to the slot the start answered with.
 - **Pass to slot:** `issue_assign` the issue to a slot of its repo, then `message` that slot `You hold the issue <issue> now: <title>.`, with Sean's words after a blank line, `about` the issue.
 

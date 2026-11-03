@@ -17,6 +17,11 @@ import type { Waker } from './waker';
 
 export const CATALOG = 'catalog';
 
+/** Where a commit of a repo is seen on GitHub. */
+export function commitLink(repo: string, commit: string): string {
+	return `https://github.com/${repo}/commit/${commit}`;
+}
+
 type Body = Record<string, any>;
 type Answer = Record<string, unknown>;
 /** The Message Types the sender may use; all of them when null. */
@@ -55,7 +60,7 @@ export class Messaging {
 			throttle: () => ({ ...this.throttle.view(), last: this.bus.throttle().last, pausing: this.bus.throttle().pausing }),
 			start_now: (s, b) => this.startHeld(s, b.held),
 			read: (s, _b, allowed) => this.read(s, allowed),
-			slots: (_s, b) => this.slotList(b),
+			slots: async (_s, b) => this.slotList(b.repo ? { ...b, repo: (await this.catalogs.repos.known(b.repo)).repo } : b),
 			history: (_s, b) => this.history(b),
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
 			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
@@ -71,7 +76,10 @@ export class Messaging {
 			issue_comment: (s, b) => issueAnswer(this.issues.comment(s, b.issue, b.text)),
 			issue_plan: (s, b) => this.plan(s, b),
 			issue_close: (s, b) => issueAnswer(this.issues.close(s, b.issue, b.note)),
-			issues: (_s, b) => ({ issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map(issueAnswer) })
+			issues: async (_s, b) => {
+				if (b.repo) await this.catalogs.repos.known(b.repo);
+				return { issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map(issueAnswer) };
+			}
 		};
 	}
 
@@ -230,16 +238,21 @@ export class Messaging {
 		return { asked: msg.id, next: 'Sean is told you are waiting; ask him now with your AskUserQuestion tool, and wait for his answer' };
 	}
 
-	/** Work landed: the issue it was for closes with its link, and the agent is ended once it comes to rest unless kept open. */
-	private landed(sender: string, body: Body): Answer {
+	/** Work landed: the commit it landed as is resolved in its repo and linked, the issue it was for closes with that link,
+	 * and the agent is ended once it comes to rest unless kept open. */
+	private async landed(sender: string, body: Body): Promise<Answer> {
 		const me = this.liveOrRefuse(sender);
-		const note = `Landed: ${body.link}` + (body.note ? `. ${body.note}` : '');
+		const repo = me.repo!;
+		const commit = await this.catalogs.repos.git.commit(this.launcher.checkout(repo), body.commit);
+		if (!commit) throw new Refused(`no commit ${body.commit} in ${repo}; send the hash of the commit your work landed as`);
+		const link = commitLink(repo, commit);
+		const note = `Landed: ${link}` + (body.note ? `. ${body.note}` : '');
 		const closed = body.about ? addressOfIssue(this.issues.close(sender, body.about, note, true)) : null;
 		this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: note, status_at: now() });
-		this.bus.record(sender, SEAN, 'landed', body);
+		this.bus.record(sender, SEAN, 'landed', { ...body, commit, link });
 		if (me.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${sender}, which you lead, landed its work: ${note}`, ...(body.about ? { about: body.about } : {}) });
 		return {
-			landed: body.link, closed,
+			landed: link, commit, closed,
 			next: me.keep_open ? 'your slot is kept open, so stay up for more work' : 'the bus ends your Session once you come to rest'
 		};
 	}

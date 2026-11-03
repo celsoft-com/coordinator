@@ -1,8 +1,9 @@
 /** Answering a page request: what the action returns, or 400 with why it was refused, logged as the server logs refusals. */
 
 import { json, type RequestEvent } from '@sveltejs/kit';
+import type { z } from 'zod';
 import { get } from '../log';
-import { isRefusal, Refused } from '../model';
+import { invalid, isRefusal, Refused } from '../model';
 
 const LOG = get('http');
 
@@ -29,4 +30,11 @@ export async function body(event: RequestEvent): Promise<Record<string, unknown>
 	}
 	if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Refused('body must be an object');
 	return data as Record<string, unknown>;
+}
+
+/** The request's JSON body checked against its schema, or a refusal naming each field that does not fit. */
+export async function parsed<T extends z.ZodType>(event: RequestEvent, schema: T): Promise<z.infer<T>> {
+	const result = schema.safeParse(await body(event));
+	if (!result.success) throw invalid('', result.error);
+	return result.data;
 }

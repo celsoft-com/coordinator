@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { SEAN } from '../src/lib/server/model';
-import { add, makeSystem, refusal } from './helpers';
+import { add, apiCommit, makeSystem, refusal } from './helpers';
 
 const SLOT = 'acme/api@a';
 const ISSUE = 'acme/api#fix-login';
@@ -28,8 +28,9 @@ test('a gated slot goes through every fixed stage as it passes its gates', async
 	expect(stage(system)).toBe('land_review');
 	await send('read', {});
 	expect(stage(system)).toBe('landing');
-	await send('landed', { link: 'https://github.com/acme/api/commit/abc', about: ISSUE });
-	expect(system.bus.session('a')).toMatchObject({ stage: 'landed', status: 'Landed: https://github.com/acme/api/commit/abc' });
+	const { short, full } = apiCommit(system);
+	await send('landed', { commit: short, about: ISSUE });
+	expect(system.bus.session('a')).toMatchObject({ stage: 'landed', status: `Landed: https://github.com/acme/api/commit/${full}` });
 });
 
 test('status names a stage with a description, and the slots list shows both', async () => {
@@ -44,9 +45,9 @@ test('status refuses gated stages, unregistered ones, and anything after landing
 	const { system } = await withIssue();
 	expect((await refusal(() => system.messaging.send(SLOT, 'status', { stage: 'landed' }))).message).toMatch(/only the bus sets it/);
 	expect((await refusal(() => system.messaging.send(SLOT, 'status', { stage: 'rebasing' }))).message).toMatch(/not a registered stage.*stage_add/);
-	await system.messaging.send(SLOT, 'landed', { link: 'https://github.com/acme/api/pull/7', about: ISSUE });
+	await system.messaging.send(SLOT, 'landed', { commit: apiCommit(system).short, about: ISSUE });
 	expect((await refusal(() => system.messaging.send(SLOT, 'status', { stage: 'building', text: 'pushing' }))).message).toMatch(/your work landed/);
-	expect(system.bus.session('a').status).toBe('Landed: https://github.com/acme/api/pull/7');
+	expect(system.bus.session('a').status).toBe(`Landed: https://github.com/acme/api/commit/${apiCommit(system).full}`);
 	await system.messaging.send(SEAN, 'message', { to: SLOT, text: 'one more thing' });
 	expect(system.bus.session('a')).toMatchObject({ stage: 'planning', landed_at: null });
 	await system.messaging.send(SLOT, 'status', { stage: 'building' });

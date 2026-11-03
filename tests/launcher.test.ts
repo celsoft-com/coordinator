@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -128,4 +129,28 @@ test('a worktree another Session works in refuses the start and says why', async
 	const failed = system.bus.latestAt('acme/api@web/login')!;
 	expect(failed.state).toBe('failed');
 	expect(isLive(failed)).toBe(false);
+});
+
+test("a track is refused as the repo's default branch, by case alone, or beside a branch git cannot hold with it", async () => {
+	const { system, tmp } = makeSystem();
+	const checkout = join(tmp, 'Development', 'repos', 'acme', 'api');
+	execFileSync('git', ['-C', checkout, 'branch', 'web']);
+	add(system, 'a', { repo: 'acme/other', track: 'fix-login' });
+	for (const [track, why] of [
+		['main', /main is the default branch of acme\/api/],
+		['MAIN', /MAIN is the default branch of acme\/api/],
+		['Fix-Login', /Fix-Login differs from fix-login only by case/],
+		['WEB', /WEB differs from web only by case/],
+		['web/login', /acme\/api has a branch web, and git cannot hold web\/login beside it/],
+		['@', /A track is a git branch name/]
+	] as const)
+		await expect(system.launcher.start('free', track, 'x', SEAN, API)).rejects.toThrow(why);
+	execFileSync('git', ['-C', checkout, 'branch', 'api/x']);
+	await expect(system.launcher.start('free', 'api', 'x', SEAN, API)).rejects.toThrow(/has a branch api\/x/);
+	expect(slotOf(await system.launcher.start('free', 'Web-Login', 'x', SEAN, API))).toBe('acme/api@Web-Login');
+});
+
+test('a repo is named with its exact spelling', async () => {
+	const { system } = makeSystem();
+	await expect(system.launcher.start('free', 'k', 'x', SEAN, 'Acme/API')).rejects.toThrow(/no repo Acme\/API; it is spelled acme\/api/);
 });

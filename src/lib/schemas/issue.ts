@@ -1,11 +1,23 @@
 /** The rules an issue's fields follow, shared by the server and the page so both check them the same way. */
 
+import { z } from 'zod';
+import { isRepo, splitAt } from './repo';
+import { oneLine } from './text';
+
 export const ISSUE_TYPES = ['bug', 'feature', 'task', 'chore'] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
 
 export const SLUG_RULE = 'A slug is 1 to 40 lowercase letters, digits, or dashes, such as fix-login.';
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 
-export function isSlug(value: string): boolean {
-	return SLUG_PATTERN.test(value) && !value.endsWith('-');
+export const Slug = z.string().regex(SLUG_PATTERN, SLUG_RULE);
+
+export function isIssue(value: string): boolean {
+	const [repo, slug] = splitAt(value, '#');
+	return isRepo(repo) && SLUG_PATTERN.test(slug);
 }
+
+export const IssueAddress = z.string().refine(isIssue, { error: (i) => `'${String(i.input)}' is not an issue, org/repo#slug` });
+
+export const TITLE_MAX = 120;
+export const IssueTitle = oneLine('A title', TITLE_MAX);

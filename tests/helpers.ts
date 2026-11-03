@@ -121,6 +121,12 @@ export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr()): { system: 
 	return { system, herdr, tmp };
 }
 
+/** The hash of the one commit in the development folder's acme/api, short as an agent might send it, and in full. */
+export function apiCommit(system: System): { short: string; full: string } {
+	const full = execFileSync('git', ['-C', system.repos.checkout('acme/api'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+	return { short: full.slice(0, 7), full };
+}
+
 export function add(system: System, id: string, fields: Partial<SessionInput> = {}): Session {
 	return system.bus.addSession({ id, ...fields });
 }

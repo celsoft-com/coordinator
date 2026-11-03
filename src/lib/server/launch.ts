@@ -57,7 +57,7 @@ const ASK =
 
 const LAND =
 	"Land finished work as the repo's CLAUDE.md says it lands (a PR to the default branch when it says nothing), following the " +
-	'git-workflow skill, then send landed with the PR link or commit and about: your issue. landed closes the issue; never close ' +
+	'git-workflow skill, then send landed with the commit it landed as and about: your issue. landed closes the issue; never close ' +
 	'an issue your work is for with issue_close.';
 
 const LEAD_ASK =

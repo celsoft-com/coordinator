@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { ISSUE_TYPES, isSlug, SLUG_RULE, type IssueType } from '../schemas/issue';
+import { ISSUE_TYPES, IssueTitle, Slug, TITLE_MAX, type IssueType } from '../schemas/issue';
 import { get } from './log';
 
 const LOG = get('drafting');
@@ -20,18 +20,14 @@ const TRIES = 3;
 const ASKS = 2;
 const WORDS = 4;
 const MAX = 24;
-const TITLE_MAX = 120;
 
 /** A slug or track: a valid slug, of min to MAX characters and at most WORDS words. */
 const name = (min: number) =>
-	z
-		.string()
-		.min(min, `at least ${min} characters`)
+	Slug.min(min, `at least ${min} characters`)
 		.max(MAX, `at most ${MAX} characters`)
-		.refine(isSlug, SLUG_RULE)
 		.refine((s) => s.split('-').length <= WORDS, `at most ${WORDS} words`);
 const IssueReply = z.object({
-	title: z.string().trim().min(1).max(TITLE_MAX).regex(/^[^\n]*$/, 'one line'),
+	title: IssueTitle,
 	type: z.enum(ISSUE_TYPES),
 	slug: name(1)
 });

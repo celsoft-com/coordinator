@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { working } from '../src/lib/server/launch';
 import { isLive, openAsk, SEAN } from '../src/lib/server/model';
 import { quiet } from '../src/lib/server/system/waker';
-import { add, makeSystem, refusal } from './helpers';
+import { add, apiCommit, makeSystem, refusal } from './helpers';
 
 const SLOT = 'acme/api@a';
 const ISSUE = 'acme/api#fix-login';
@@ -27,10 +27,12 @@ test('an ask reaches sean and stays open until the agent sends anything else', a
 test("a gated agent cannot close its own issue; its landing does, and sean's close always works", async () => {
 	const { system } = await withIssue();
 	expect((await refusal(() => system.messaging.send(SLOT, 'issue_close', { issue: ISSUE, note: 'done' }))).message).toMatch(/gated leash/);
-	const out = await system.messaging.send(SLOT, 'landed', { link: 'https://github.com/acme/api/pull/7', about: ISSUE });
-	expect(out.closed).toBe(ISSUE);
-	expect(system.bus.issue(ISSUE)).toMatchObject({ state: 'closed', closing_note: 'Landed: https://github.com/acme/api/pull/7' });
-	expect(system.bus.pending(SEAN).some((m) => m.type === 'landed')).toBe(true);
+	const { short, full } = apiCommit(system);
+	const link = `https://github.com/acme/api/commit/${full}`;
+	const out = await system.messaging.send(SLOT, 'landed', { commit: short, about: ISSUE });
+	expect(out).toMatchObject({ closed: ISSUE, landed: link, commit: full });
+	expect(system.bus.issue(ISSUE)).toMatchObject({ state: 'closed', closing_note: `Landed: ${link}` });
+	expect(system.bus.pending(SEAN).find((m) => m.type === 'landed')?.body).toMatchObject({ commit: full, link });
 });
 
 test('a free agent may close its own issue', async () => {
@@ -50,7 +52,7 @@ test('only sean sets the leash, it lives on the slot, and the slot is told', asy
 
 test('a landed agent is ended once at rest, unless kept open', async () => {
 	const { system } = await withIssue();
-	await system.messaging.send(SLOT, 'landed', { link: 'abc123', about: ISSUE });
+	await system.messaging.send(SLOT, 'landed', { commit: apiCommit(system).short, about: ISSUE });
 	await system.waker.watch();
 	expect(isLive(system.bus.session('a'))).toBe(true);
 	system.bus.updateSession('a', { state: 'idle', idle_since: new Date().toISOString() });
@@ -60,7 +62,7 @@ test('a landed agent is ended once at rest, unless kept open', async () => {
 	const kept = await withIssue();
 	await kept.system.messaging.send(SEAN, 'leash', { to: SLOT, keep_open: true });
 	await kept.system.messaging.send(SLOT, 'read', {});
-	await kept.system.messaging.send(SLOT, 'landed', { link: 'abc123', about: ISSUE });
+	await kept.system.messaging.send(SLOT, 'landed', { commit: apiCommit(kept.system).short, about: ISSUE });
 	kept.system.bus.updateSession('a', { state: 'idle', idle_since: new Date().toISOString() });
 	await kept.system.waker.watch();
 	expect(isLive(kept.system.bus.session('a'))).toBe(true);
@@ -119,9 +121,17 @@ test("an issue's holder records its plan, then its approval; a new link starts o
 
 test('a closed issue keeps taking its plan from the slot that closed it, and from sean', async () => {
 	const { system } = await withIssue();
-	await system.messaging.send(SLOT, 'landed', { link: 'abc123', about: ISSUE });
+	await system.messaging.send(SLOT, 'landed', { commit: apiCommit(system).short, about: ISSUE });
 	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/p', approved: true });
 	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link: 'https://claude.ai/artifact/p' });
 	add(system, 'b', { repo: 'acme/api', track: 'b' });
-	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link: 'x' }))).message).toMatch(/did not close it/);
+	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/x' }))).message).toMatch(/did not close it/);
+});
+
+test('a landing names a commit that is in its repo', async () => {
+	const { system } = await withIssue();
+	expect((await refusal(() => system.messaging.send(SLOT, 'landed', { commit: 'deadbeef', about: ISSUE }))).message).toMatch(
+		/no commit deadbeef in acme\/api/
+	);
+	expect(system.bus.issue(ISSUE)?.state).toBe('open');
 });

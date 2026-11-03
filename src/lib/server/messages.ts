@@ -1,25 +1,23 @@
 /** Message Types: each a name, when to use it, and its body as a zod schema, which is also the schema the catalog shows. */
 
 import { z } from 'zod';
-import { AskKind, IssueAddress, IssueMove, IssueState, IssueType, invalid, Leash, parseSlot, Refused, SEAN, Slot, Slug, Track } from './model';
+import { Commit, Link, oneLine } from '../schemas/text';
+import { isSlot } from '../schemas/track';
+import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
+import { StageName } from './stages';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
-const Recipient = z.string().superRefine((value, ctx) => {
-	if (value === SEAN) return;
-	try {
-		parseSlot(value);
-	} catch (e) {
-		ctx.addIssue({ code: 'custom', message: (e as Error).message });
-	}
-});
+const Recipient = z.string().refine((value) => value === SEAN || isSlot(value), { error: (i) => `'${String(i.input)}' is not a slot, org/repo@track` });
+
+const repoField = (description: string) => Repo.describe(description);
 
 const issueField = (description = 'the issue, org/repo#slug') => IssueAddress.describe(description);
 
 export const SendBody = z.strictObject({
 	to: Recipient.describe('a slot, org/repo@track, or sean'),
 	text: text('the message'),
-	about: text('the issue it concerns, org/repo#slug').optional()
+	about: issueField('the issue it concerns, org/repo#slug').optional()
 });
 
 export const StartBody = z.strictObject({
@@ -29,14 +27,14 @@ export const StartBody = z.strictObject({
 			'naming the same one, and slashes group tracks, as in web/login'
 	),
 	task: text('everything the agent needs to do its work'),
-	repo: text("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional(),
+	repo: repoField("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional(),
 	leash: Leash.describe('gated (the default): it asks Sean before building and before landing; free: it asks neither').optional(),
 	keep_open: z.boolean().describe('keep it running after its work lands; default false, so the bus ends it').optional()
 });
 
 export const AskBody = z.strictObject({
 	kind: AskKind.describe('plan: your approach, before building; done: your finished work, before landing; question: a decision'),
-	text: text('what you ask, in a line, as Sean will see it on his page and console'),
+	text: oneLine('An ask', 300).describe('what you ask, in one line of at most 300 characters, as Sean will see it on his page and console'),
 	about: issueField('the issue it concerns, org/repo#slug').optional()
 });
 
@@ -52,7 +50,7 @@ export const LeadBody = z.strictObject({
 });
 
 export const LandedBody = z.strictObject({
-	link: text('where the work landed: the PR link, or the pushed or merged commit'),
+	commit: Commit.describe("the commit the work landed as, on the repo's default branch: its hash, short or full; the bus links it"),
 	note: text('what was done, in a line or two').optional(),
 	about: issueField('the issue the work was for, which this closes').optional()
 });
@@ -63,16 +61,16 @@ export const ResumeBody = z.strictObject({ to: Slot.describe('the slot to bring 
 export const AdoptBody = z.strictObject({
 	type: text('the Agent Type that drives the slot once it is brought up'),
 	track: Track.describe('the track: the branch the worktree has checked out'),
-	repo: text("the repo, as org/repo from the catalog's repos"),
+	repo: repoField("the repo, as org/repo from the catalog's repos"),
 	task: text('what the slot is for, given to its agent when it is brought up')
 });
 
 export const IssueOpenBody = z.strictObject({
 	slug: Slug.describe('a short name unique in its repo, such as fix-login'),
-	title: text('what it is, in a line'),
+	title: IssueTitle.describe('what it is, in one line of at most 120 characters'),
 	type: IssueType.describe('bug, feature, task, or chore; default task').optional(),
 	description: z.string().default('').describe('the details'),
-	repo: text('the repo it is for, org/repo; default is your own').optional(),
+	repo: repoField('the repo it is for, org/repo; default is your own').optional(),
 	holder: Slot.describe('a slot of that repo to hold it at once: your own, to come back to later, or one you work with').optional()
 });
 
@@ -83,12 +81,12 @@ export const IssueKeepBody = z.strictObject({ issue: issueField(), reason: text(
 export const IssueCommentBody = z.strictObject({ issue: issueField(), text: text('the comment') });
 export const IssuePlanBody = z.strictObject({
 	issue: issueField(),
-	link: text("the plan's page, as the plan skill publishes it"),
+	link: Link.describe("the plan's page, an https URL, as the plan skill publishes it"),
 	approved: z.boolean().describe('true once Sean has approved this plan; a new link without it is a plan not yet approved').optional()
 });
 export const IssueCloseBody = z.strictObject({ issue: issueField(), note: text('what was done, or why it is closed') });
 export const IssuesBody = z.strictObject({
-	repo: text('only this repo, org/repo').optional(),
+	repo: repoField('only this repo, org/repo').optional(),
 	state: IssueState.describe('open (no slot holds it), held (a slot holds it), or closed').optional(),
 	holder: Slot.describe('only issues this slot holds').optional()
 });
@@ -103,17 +101,17 @@ export const IssueHandOverBody = IssueBody;
 export const IssueReleaseBody = IssueBody;
 export const SlotsBody = z.strictObject({
 	track: Track.describe('only slots on this track').optional(),
-	repo: text('only slots of this repo, org/repo').optional(),
+	repo: repoField('only slots of this repo, org/repo').optional(),
 	live: z.boolean().describe('only slots with an agent running').optional()
 });
 export const ReposBody = z.strictObject({
-	repo: text('one repo, org/repo: its branches and worktrees, each joined to its slot, agent, and issues').optional(),
+	repo: repoField('one repo, org/repo: its branches and worktrees, each joined to its slot, agent, and issues').optional(),
 	fresh: z.boolean().describe('read git again now, and the default branch, rather than what was read in the last few seconds').optional()
 });
 export const RepoAddBody = z.strictObject({
 	repo: text('org/repo, or any GitHub URL to the repo or a page in it')
 });
-export const RepoForgetBody = z.strictObject({ repo: text('the repo to stop keeping, org/repo') });
+export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
 export const HISTORY_LIMIT = 100;
 export const HistoryBody = z.strictObject({
 	with: Recipient.describe('only Messages to or from this slot, or sean').optional(),
@@ -122,12 +120,12 @@ export const HistoryBody = z.strictObject({
 	limit: z.number().int().min(1).max(HISTORY_LIMIT).default(20).describe('how many, the latest; default 20')
 });
 export const StatusBody = z.strictObject({
-	stage: z.string().min(1).describe('a registered stage, from the catalog or stages; never a gated one'),
-	text: text("what you are doing now, in a few words: the stage's description on Sean's page").optional()
+	stage: StageName.describe('a registered stage, from the catalog or stages; never a gated one'),
+	text: oneLine('A status', 160).describe("what you are doing now, in a few words (one line, at most 160 characters): the stage's description on Sean's page").optional()
 });
 export const StagesBody = z.strictObject({});
 export const StageAddBody = z.strictObject({
-	name: z.string().min(1).describe('the new stage: lowercase snake_case, one to three words, at most 24 characters, not a Herdr state'),
+	name: StageName.describe('the new stage: lowercase snake_case, one to three words, at most 24 characters, not a Herdr state'),
 	usage: text('when to use it, in a sentence, so other agents choose it rightly')
 });
 export const ThrottleBody = z.strictObject({});
@@ -180,7 +178,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('ask', 'Tell the bus you are about to ask Sean, then ask him with your AskUserQuestion tool in your own session: your plan ' +
 			'before building, your finished work before landing, or a decision. Sean is told you wait; your next send shows you ' +
 			'carried on.', AskBody),
-		t('landed', "Report your work landed, as the repo's flow says (a PR, a push, or a merge), with its link; it closes the issue " +
+		t('landed', "Report your work landed, as the repo's flow says (a push, or a merged PR), with the commit it landed as; it closes the issue " +
 			'named in about, and the bus ends your Session once you come to rest unless your slot is kept open.', LandedBody),
 		t('leash', "Sean's alone: set a slot's leash, gated or free, and whether its agent stays open after landing; the slot is told.",
 			LeashBody),
