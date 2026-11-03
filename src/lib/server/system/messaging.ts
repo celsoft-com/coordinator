@@ -28,6 +28,11 @@ type Answer = Record<string, unknown>;
 /** The Message Types the sender may use; all of them when null. */
 type Allowed = readonly string[] | null;
 
+/** The task a start naming an issue gives its agent: the bus says it holds the issue, since the bus made it so. */
+function withIssue(task: string, address: string): string {
+	return `${task}\n\nYou hold the issue ${address}. When your work is done, send land with about: the issue, which closes it once the work lands.`;
+}
+
 function issueAnswer(issue: Issue): Answer {
 	return { ...issue, issue: addressOfIssue(issue) };
 }
@@ -157,7 +162,14 @@ export class Messaging {
 		return 'no agent is running there, so the bus is bringing the slot back up';
 	}
 
+	/** Start an agent, or hold the start while resources are short. A start naming an issue gives it to the new slot first, so
+	 * the agent never runs, or waits to run, without the issue its task is about. */
 	private async start(sender: string, body: Body): Promise<Answer> {
+		if (body.issue) {
+			const { slot } = await this.launcher.startable(body.type, body.track, sender, body.repo);
+			this.issues.assign(sender, body.issue, slot);
+			body = { ...body, task: withIssue(body.task, body.issue) };
+		}
 		const short = this.throttle.holding();
 		if (short) {
 			const held = this.throttle.hold('start', sender, body);
@@ -189,9 +201,21 @@ export class Messaging {
 	}
 
 	private async startNow(sender: string, body: Body): Promise<Answer> {
-		const session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo, body.leash, body.keep_open);
+		let session: Session;
+		try {
+			session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo, body.leash, body.keep_open);
+		} catch (e) {
+			if (body.issue) this.unhold(body.issue);
+			throw e;
+		}
 		this.bus.record(sender, BUS, 'start', body, { started: slotOf(session) });
 		return { started: slotOf(session), session: session.id };
+	}
+
+	/** A start that failed lets go of the issue it was given, unless an agent is running at its holder after all. */
+	private unhold(address: string): void {
+		const holder = this.bus.issue(address)?.holder;
+		if (holder && !this.bus.liveAt(holder)) this.issues.release(holder, address);
 	}
 
 	private async adopt(sender: string, body: Body): Promise<Answer> {

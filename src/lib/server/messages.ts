@@ -29,7 +29,11 @@ export const StartBody = z.strictObject({
 	task: text('everything the agent needs to do its work'),
 	repo: repoField("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional(),
 	leash: Leash.describe('gated (the default): it asks Sean before building and before landing; free: it asks neither').optional(),
-	keep_open: z.boolean().describe('keep it running after its work lands; default false, so the bus ends it').optional()
+	keep_open: z.boolean().describe('keep it running after its work lands; default false, so the bus ends it').optional(),
+	issue: issueField(
+		"an issue of the repo for it to hold: the bus gives it to the new slot before starting, or holding, the agent, refuses " +
+			'the start if it cannot, and tells the agent in its task'
+	).optional()
 });
 
 export const AskBody = z.strictObject({

@@ -54,7 +54,7 @@ test('the catalog lists types with their fields', () => {
 	expect(text.startsWith('The bus catalog. ')).toBe(true);
 	for (const line of [
 		'- free: d',
-		'- start (type, track, task, repo?, leash?, keep_open?):',
+		'- start (type, track, task, repo?, leash?, keep_open?, issue?):',
 		'- ask (kind, text, about?):',
 		'- landed (commit?, note?, about?):',
 		'- read ():',

@@ -51,9 +51,8 @@ Only on Sean's word, and say what you sent and what the bus answered. A refusal 
 
 ## What the Web Page does, done here
 
-- **Start track on an issue:** `start` with type `free`, track the issue's slug (or another name when a track already has it; `slots` shows the tracks), repo the issue's repo, and task:
-  `Work on the issue <issue>: <title>.` then a blank line and its description, then a blank line and `You hold this issue. When your work is done, send land with about: the issue, which closes it once the work lands.`
-  Then `issue_assign` the issue to the slot the start answered with.
+- **Start track on an issue:** `start` with type `free`, track the issue's slug (or another name when a track already has it; `slots` shows the tracks), repo the issue's repo, `issue` the issue, and task:
+  `Work on the issue <issue>: <title>.` then a blank line and its description. The bus gives the issue to the new slot before starting (or holding) the agent, refuses the start if it cannot, and adds the line telling the agent it holds the issue.
 - **Pass to slot:** `issue_assign` the issue to a slot of its repo, then `message` that slot `You hold the issue <issue> now: <title>.`, with Sean's words after a blank line, `about` the issue.
 
 ## Trust

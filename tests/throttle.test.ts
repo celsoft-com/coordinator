@@ -84,6 +84,17 @@ test('past soft, new work is held: a start, a message bringing a slot up, and a 
 	expect(system.bus.pending('acme/api@old').map((m) => m.body.text)).toEqual(['hi']);
 });
 
+test('a held start naming an issue holds the issue for its slot at once, and gives it the task line when it runs', async () => {
+	const { system, t } = withAgents([]);
+	await system.issues.open(SEAN, 'later', 'Later', '', 'acme/api');
+	await at(t, SOFT, 1_000_000);
+	const started = await system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api', issue: 'acme/api#later' });
+	expect(started.held).toBe(1);
+	expect(system.bus.issue('acme/api#later')!.holder).toBe('acme/api@later');
+	await system.messaging.release(system.bus.throttle().held[0]);
+	expect(system.bus.liveAt('acme/api@later')!.task).toContain('You hold the issue acme/api#later.');
+});
+
 test('past soft, idle agents are closed one at a time, longest idle first, never one with Messages to read, and Sean\'s last', async () => {
 	const { system, t } = withAgents([
 		{ id: 'sean', track: 'mine', parent: SEAN, pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },

@@ -536,12 +536,14 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	await expect(signed.locator('#track-name')).toHaveValue('loops');
 	await expect(signed.locator('#track-task')).toHaveValue(/^Work on the issue acme\/api#loops: Login loops\.\n\nAfter SSO on Safari\./);
 	await signed.locator('#track-name').fill('fix/loops');
-	// Hold the issue_assign back: the agent just started is on the track by then, and must not read as a clash.
+	// Hold the start's answer back: the agent just started is on the track by then, and must not read as a clash.
 	let release!: () => void;
-	const assigned = new Promise<void>((r) => (release = r));
+	const answered = new Promise<void>((r) => (release = r));
 	await signed.route('**/act', async (route) => {
-		if (route.request().postDataJSON().type === 'issue_assign') await assigned;
-		await route.continue();
+		if (route.request().postDataJSON().type !== 'start') return route.continue();
+		const response = await route.fetch();
+		await answered;
+		await route.fulfill({ response });
 	});
 	await signed.locator('#issue-track button:not([type])').click();
 	await expect(signed.locator('#issue-track button:not([type])')).toHaveText('Starting…');
@@ -552,8 +554,25 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
 	const agent = server.bus.liveAt('acme/api@fix/loops')!;
 	expect([agent.parent, agent.repo]).toEqual([SEAN, 'acme/api']);
-	expect(agent.task).toContain('You hold this issue.');
+	expect(agent.task).toContain('You hold the issue acme/api#loops.');
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
+});
+
+test('Start track while the throttle holds new work holds the issue for the slot at once, and says the start is held', async ({ signed, server, reading }) => {
+	reading.memory = { available: 0.3, total: 8, pressure: 'critical' };
+	await server.system.throttle.step(reading, Date.now() - 5);
+	await server.system.throttle.step(reading, Date.now());
+	await server.system.issues.open(SEAN, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
+	await signed.locator('[data-track-issue="acme/api#loops"]').click();
+	await expect(signed.locator('#track-name')).toHaveValue('loops');
+	await signed.locator('#track-name').fill('fix/loops');
+	await signed.locator('#issue-track button:not([type])').click();
+	await expect(signed.locator('#track-dialog')).toHaveJSProperty('open', false);
+	await expect(signed.locator('#note')).toContainText('The start is held:');
+	await expect(signed.locator('[data-test=holder]')).toContainText('held by acme/api@fix/loops');
+	expect(server.bus.liveAt('acme/api@fix/loops')).toBeNull();
+	expect(server.bus.throttle().held.map((h) => h.body.issue)).toEqual(['acme/api#loops']);
 });
 
 test("Pass to slot offers only its repo's slots, gives it the issue, and tells it over the bus", async ({ signed, server }) => {

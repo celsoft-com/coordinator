@@ -153,8 +153,7 @@
 			trackType = st?.types[0]?.name ?? '';
 			trackTask =
 				`Work on the issue ${arg}: ${i?.title ?? ''}.` +
-				(i?.description ? `\n\n${i.description}` : '') +
-				`\n\nYou hold this issue. When your work is done, send land with about: the issue, which closes it once the work lands.`;
+				(i?.description ? `\n\n${i.description}` : '');
 			trackNote = '';
 			trackHint = '';
 			starting = false;
@@ -202,20 +201,22 @@
 		else if (!out.track) trackHint = `${out.slug} is already a track. Name this one something else.`;
 	}
 
-	/** Start an agent on a new track in the issue's repo, then give the issue to its slot. */
+	/** Start an agent on a new track in the issue's repo, holding the issue: the bus gives it to the slot in the same step. */
 	async function startTrack(e: SubmitEvent) {
 		e.preventDefault();
 		const issue = workedIssue!;
 		starting = true;
-		const out = await page.act({ type: 'start', body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo } });
+		const out = await page.act({
+			type: 'start',
+			body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo, issue: issue.address }
+		});
 		if (out.error) {
 			starting = false;
 			return void (trackNote = out.error);
 		}
-		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: out.started } });
-		if (held.error) return void (trackNote = `Started ${out.started}, but it could not take the issue: ${held.error}`);
 		close('track');
-		page.go(sessionHash(out.session));
+		if (out.held) page.note = `The start is held: ${out.reason}. ${issue.address} is already held by its slot.`;
+		else page.go(sessionHash(out.session));
 	}
 
 	/** Give the issue to a slot of its repo, then tell the slot over the bus, which brings it up if no agent is running. */

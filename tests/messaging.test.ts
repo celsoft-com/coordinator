@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { Bus } from '../src/lib/server/bus';
 import { Refused, SEAN } from '../src/lib/server/model';
 import { System } from '../src/lib/server/system';
@@ -70,6 +70,36 @@ test('start and stop are logged by slot', async () => {
 	expect(s.bus.snapshot().messages.at(-1)!.started).toBe('acme/api@fix-login');
 	await send(s, SEAN, 'stop', { to: 'acme/api@fix-login' });
 	expect(s.bus.snapshot().messages.at(-1)!.body).toEqual({ to: 'acme/api@fix-login' });
+});
+
+test('a start naming an issue gives it to the new slot and tells the agent so', async () => {
+	const s = two();
+	await s.issues.open(SEAN, 'fix-login', 'Fix login', '', 'acme/api');
+	const out = await send(s, SEAN, 'start', { type: 'free', track: 'fix-login', task: 'x', repo: 'acme/api', issue: 'acme/api#fix-login' });
+	expect(out.started).toBe('acme/api@fix-login');
+	expect(s.bus.issue('acme/api#fix-login')!.holder).toBe('acme/api@fix-login');
+	expect(s.bus.liveAt('acme/api@fix-login')!.task).toContain('You hold the issue acme/api#fix-login.');
+});
+
+test('a start naming an issue it cannot hold is refused whole, and nothing starts', async () => {
+	const s = two();
+	await s.issues.open(SEAN, 'held', 'Held', '', 'acme/api', A);
+	await s.issues.open(SEAN, 'done', 'Done', '', 'acme/api');
+	s.issues.close(SEAN, 'acme/api#done', 'done');
+	await refused(() => send(s, SEAN, 'start', { type: 'free', track: 't1', task: 'x', repo: 'acme/api', issue: 'acme/api#held' }), 'held by acme/api@a');
+	await refused(() => send(s, SEAN, 'start', { type: 'free', track: 't2', task: 'x', repo: 'acme/api', issue: 'acme/api#done' }), 'is closed');
+	await refused(() => send(s, SEAN, 'start', { type: 'free', track: 't3', task: 'x', repo: 'acme/api', issue: 'acme/api#nope' }), 'no issue acme/api#nope');
+	await refused(() => send(s, SEAN, 'start', { type: 'free', track: 'b', task: 'x', repo: 'acme/api', issue: 'acme/api#held' }), 'already has an agent running');
+	expect(s.bus.sessions().map((x) => x.track)).toEqual(['a', 'b']);
+	expect(s.bus.issue('acme/api#held')!.holder).toBe(A);
+});
+
+test('a start whose launch fails lets go of the issue it was given', async () => {
+	const s = two();
+	await s.issues.open(SEAN, 'fix-login', 'Fix login', '', 'acme/api');
+	vi.spyOn(s.launcher, 'start').mockRejectedValueOnce(new Error('herdr is down'));
+	await expect(send(s, SEAN, 'start', { type: 'free', track: 'fix-login', task: 'x', repo: 'acme/api', issue: 'acme/api#fix-login' })).rejects.toThrow('herdr is down');
+	expect(s.bus.issue('acme/api#fix-login')!.holder).toBeNull();
 });
 
 test('a catalog change is a message to every running slot, read with the new catalog', async () => {

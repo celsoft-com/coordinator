@@ -31,11 +31,7 @@ export class Launcher {
 		typeName: string, track: string, task: string, parent: string, repo?: string | null, leash: Leash = 'gated', keepOpen = false
 	): Promise<Session> {
 		const kind = this.startableType(typeName);
-		track = checkedTrack(track);
-		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
-		repo = await this.repoOk(repo || starter?.repo || null);
-		this.free(slotName(repo, track));
-		await this.trackFits(repo, track);
+		({ repo, track } = await this.startable(typeName, track, parent, repo));
 		const session = makeSession({
 			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen
 		});
@@ -51,6 +47,18 @@ export class Launcher {
 			}
 		}
 		return this.bus.session(session.id);
+	}
+
+	/** Where a start would go, its repo, track, and slot, checked as start checks it, without starting anything. */
+	async startable(typeName: string, track: string, parent: string, repo?: string | null): Promise<{ repo: string; track: string; slot: string }> {
+		this.startableType(typeName);
+		track = checkedTrack(track);
+		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
+		repo = await this.repoOk(repo || starter?.repo || null);
+		const slot = slotName(repo, track);
+		this.free(slot);
+		await this.trackFits(repo, track);
+		return { repo, track, slot };
 	}
 
 	/** Record a worktree already at its slot's place, on its track's branch, as a slot with no agent running. */
