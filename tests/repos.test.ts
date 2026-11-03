@@ -146,3 +146,18 @@ test('the repo Message Types answer as the registry does', async () => {
 	await expect(system.messaging.send('acme/api@x', 'repo_forget', { repo: 'acme/web' })).rejects.toThrow(/only sean/);
 	expect(await system.messaging.send(SEAN, 'repo_forget', { repo: 'acme/web' })).toEqual({ forgot: 'acme/web' });
 });
+
+test("only sean changes a repo's settings, each value checked by its own rule", async () => {
+	const { system } = makeSystem();
+	await system.repos.summaries();
+	expect(system.bus.repo(API)!.settings).toEqual({ landing: null });
+	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: 'pr' } })).toMatchObject({ repo: API, settings: { landing: 'pr' } });
+	expect(system.bus.repo(API)!.settings.landing).toBe('pr');
+	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: null } })).toMatchObject({ settings: { landing: null } });
+	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { landing: 'push' } })).rejects.toThrow(/only sean/);
+	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: 'merge' } })).rejects.toThrow(/landing/);
+	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { colour: 'red' } })).rejects.toThrow(/colour/);
+	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: {} })).rejects.toThrow(/at least one setting/);
+	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: 'acme/none', settings: { landing: 'pr' } })).rejects.toThrow(/no repo acme\/none/);
+	expect(system.bus.repo(API)!.settings.landing).toBeNull();
+});

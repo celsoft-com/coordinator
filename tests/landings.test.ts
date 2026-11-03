@@ -64,7 +64,7 @@ async function world(method: LandingMethod | null = 'push', pushes = true) {
 	git(checkout, 'push', '-q', 'origin', 'main');
 	git(checkout, 'remote', 'set-head', 'origin', 'main');
 	const [repo] = await system.repos.list();
-	system.bus.putRepo({ ...repo, landing: method });
+	system.bus.putRepo({ ...repo, settings: { landing: method } });
 	const wt = join(tmp, 'Development', 'worktrees', TRACK, REPO);
 	git(checkout, 'worktree', 'add', '-q', '-b', TRACK, wt, 'main');
 	add(system, 'a1', { track: TRACK, repo: REPO, state: 'idle', cwd: wt });
@@ -114,7 +114,7 @@ test('a branch behind origin is refused with nothing pushed, and the slot goes b
 test('uncommitted changes, nothing to land, and a repo with no method are each refused', async () => {
 	const w = await world(null);
 	expect((await refusal(() => w.send('land', { title: 'x' }))).message).toMatch(/Sean has not chosen how acme\/api lands/);
-	w.system.bus.putRepo({ ...w.system.bus.repo(REPO)!, landing: 'push' });
+	w.system.bus.putRepo({ ...w.system.bus.repo(REPO)!, settings: { landing: 'push' } });
 	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/nothing to land/) });
 	w.commit('a.txt');
 	writeFileSync(join(w.wt, 'loose.txt'), 'x');

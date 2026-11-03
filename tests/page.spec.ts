@@ -954,14 +954,25 @@ test("a slot's page lists its Work PRs, newest first, apart from its Landing, an
 	await expect(signed.locator('[data-test=work-prs]')).toHaveCount(0);
 });
 
-test("a repo's page sets how its agents' work lands", async ({ signed, server }) => {
+test("a repo's Settings view sets how its agents' work lands, shown on its page", async ({ signed, server }) => {
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
-	const choice = signed.locator('[data-repo-detail="acme/api"] [role=radiogroup][aria-label="How work lands"]');
-	await expect(choice).toHaveAttribute('data-landing', 'none');
-	await choice.locator('[data-set-landing=pr]').click();
-	await expect(choice).toHaveAttribute('data-landing', 'pr');
-	expect(server.bus.repo('acme/api')!.landing).toBe('pr');
-	await choice.locator('[data-set-landing=push]').click();
-	await expect(choice.locator('[data-set-landing=push]')).toHaveAttribute('aria-checked', 'true');
-	expect(server.bus.repo('acme/api')!.landing).toBe('push');
+	const landing = signed.locator('[data-repo-detail="acme/api"] [data-test=repo-landing] a');
+	await expect(landing).toHaveAttribute('data-landing', 'none');
+	await expect(landing).toHaveText('Not chosen');
+	await signed.locator('#repo-settings').click();
+	await expect(signed).toHaveURL(/#rs=acme%2Fapi$/);
+	const view = signed.locator('[data-repo-settings="acme/api"]');
+	await expect(signed.locator('.crumbs')).toContainText('acme/api');
+	const method = view.getByLabel('Landing Method', { exact: true });
+	await expect(method).toHaveValue('');
+	await method.selectOption('pr');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.landing).toBe('pr');
+	await expect(view.locator('#repo-settings-note')).toHaveText('');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await expect(landing).toHaveAttribute('data-landing', 'pr');
+	await expect(landing).toHaveText('Pull request');
+	await landing.click();
+	await expect(method).toHaveValue('pr');
+	await method.selectOption('');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.landing).toBeNull();
 });
