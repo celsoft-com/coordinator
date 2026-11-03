@@ -3,7 +3,7 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
-import { addressOfIssue, cmp, isLive, now, Refused, SEAN, slotName, slotOf, type Repo } from '../model';
+import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
 import { isRepo, REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { Config } from './config';
@@ -28,7 +28,7 @@ export interface RepoDetail extends RepoSummary {
 	branches: BranchView[];
 	/** Worktrees outside the layout, listed only: the bus never adopts them. */
 	unknown_worktrees: Worktree[];
-	issues: { issue: string; title: string; holder: string | null }[];
+	issues: { issue: string; title: string; state: IssueState; holder: string | null }[];
 }
 
 interface GitRead {
@@ -93,7 +93,7 @@ export class RepoRegistry {
 		return { repo, added: true, cloned };
 	}
 
-	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open issues, which would name a repo the bus no longer keeps. */
+	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open or held issues, which would name a repo the bus no longer keeps. */
 	async forget(sender: string, name: string): Promise<Repo> {
 		if (sender !== SEAN) throw new Refused('only sean forgets a repo');
 		await this.list();
@@ -101,14 +101,14 @@ export class RepoRegistry {
 		if (!repo) throw new Refused(`no repo ${name}`);
 		const live = this.bus.sessions().filter((s) => s.repo === name && isLive(s)).map(slotOf);
 		if (live.length) throw new Refused(`${name} has agents running at ${live.join(', ')}; stop them first`);
-		const open = this.bus.issues().filter((i) => i.repo === name && i.state === 'open').map(addressOfIssue);
-		if (open.length) throw new Refused(`${name} has open issues: ${open.join(', ')}; close them first`);
+		const open = this.bus.issues().filter((i) => i.repo === name && unclosed(i)).map(addressOfIssue);
+		if (open.length) throw new Refused(`${name} has open or held issues: ${open.join(', ')}; close them first`);
 		this.bus.forgetRepo(name);
 		this.reads.delete(name);
 		return repo;
 	}
 
-	/** Every repo with what the bus knows of it: agents running, slots, and open issues. */
+	/** Every repo with what the bus knows of it: agents running, slots, and open or held issues. */
 	async summaries(): Promise<RepoSummary[]> {
 		return (await this.list()).map((r) => this.summary(r));
 	}
@@ -136,8 +136,8 @@ export class RepoRegistry {
 			remote: read.remote,
 			branches,
 			unknown_worktrees: read.worktrees.filter((w) => !known(w)),
-			issues: this.bus.issues().filter((i) => i.repo === name && i.state === 'open')
-				.sort((a, b) => a.rank - b.rank).map((i) => ({ issue: addressOfIssue(i), title: i.title, holder: i.holder }))
+			issues: this.bus.issues().filter((i) => i.repo === name && unclosed(i))
+				.sort(issueOrder).map((i) => ({ issue: addressOfIssue(i), title: i.title, state: i.state, holder: i.holder }))
 		};
 	}
 
@@ -147,7 +147,7 @@ export class RepoRegistry {
 			...repo,
 			live: this.bus.sessions().filter((s) => s.repo === repo.repo && isLive(s)).length,
 			slots: slots.size,
-			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && i.state === 'open').length
+			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && unclosed(i)).length
 		};
 	}
 
@@ -160,7 +160,7 @@ export class RepoRegistry {
 			worktree: worktree && (real(worktree.path) === main ? repo.path : worktree.path),
 			slot: latest && {
 				slot, session: latest.id, live: isLive(latest), state: latest.state, stage: latest.stage,
-				holds: this.bus.issues().filter((i) => i.holder === slot && i.state === 'open').map(addressOfIssue)
+				holds: this.bus.issues().filter((i) => i.holder === slot && unclosed(i)).map(addressOfIssue)
 			}
 		};
 	}

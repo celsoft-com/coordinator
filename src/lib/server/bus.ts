@@ -11,6 +11,7 @@ import {
 	isLive,
 	issueOrder,
 	MessageSchema,
+	now,
 	RepoSchema,
 	type Repo,
 	session as makeSession,
@@ -210,8 +211,7 @@ export class Bus {
 	addIssue(issue: Issue): boolean {
 		const address = addressOfIssue(issue);
 		if (address in this.state.issues) return false;
-		const ranks = Object.values(this.state.issues).filter((i) => i.repo === issue.repo).map((i) => i.rank);
-		this.state.issues[address] = IssueSchema.parse({ ...issue, rank: Math.max(-1, ...ranks) + 1 });
+		this.state.issues[address] = IssueSchema.parse({ ...issue, state_at: now(), rank: this.lastRank(issue.repo) });
 		this.changed();
 		return true;
 	}
@@ -226,13 +226,24 @@ export class Bus {
 		this.changed();
 	}
 
+	/** The rank after every open issue in the repo: where a new or freed issue joins its order. */
+	private lastRank(repo: string): number {
+		const ranks = Object.values(this.state.issues).filter((i) => i.repo === repo && i.state === 'open').map((i) => i.rank);
+		return Math.max(-1, ...ranks) + 1;
+	}
+
 	/** Apply change to a copy of the issue and keep it only if change succeeds, so a check and its update are one step. */
 	changeIssue(address: string, change: (issue: Issue) => void): Issue {
 		const found = this.state.issues[address];
 		if (!found) throw new Unknown(`no issue ${address}`);
 		const working = copy(found);
 		change(working);
-		this.state.issues[address] = IssueSchema.parse(working);
+		const changed = IssueSchema.parse(working);
+		if (changed.state !== found.state) {
+			changed.state_at = now();
+			if (changed.state === 'open') changed.rank = this.lastRank(changed.repo);
+		}
+		this.state.issues[address] = changed;
 		this.changed();
 		return copy(this.state.issues[address]);
 	}

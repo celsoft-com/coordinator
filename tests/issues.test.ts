@@ -3,7 +3,7 @@
 
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { issue, Refused, SEAN } from '../src/lib/server/model';
+import { issue, issueOrder, Refused, SEAN } from '../src/lib/server/model';
 import type { System } from '../src/lib/server/system';
 import { add, clone, makeSystem, refusal } from './helpers';
 
@@ -123,7 +123,7 @@ test('only an explicit close ends an issue and a closed one cannot be taken', as
 	await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
 	await send(s, A, 'issue_take', { issue: ISSUE });
 	s.bus.updateSession('sa', { ended: '2026-01-01T00:00:00+00:00' });
-	expect(s.bus.issue(ISSUE)!.state).toBe('open');
+	expect(s.bus.issue(ISSUE)!.state).toBe('held');
 	expect(s.bus.issue(ISSUE)!.holder).toBe(A);
 	const closed = await send(s, SEAN, 'issue_close', { issue: ISSUE, note: 'fixed in 1a2b3c' });
 	expect([closed.state, closed.holder, closed.closed_by]).toEqual(['closed', null, SEAN]);
@@ -139,7 +139,8 @@ test('issues are listed by repo, state, and holder', async () => {
 	await send(s, A, 'issue_close', { issue: 'acme/api#two', note: 'n' });
 	const listed = async (f: Record<string, unknown>) => (await send(s, A, 'issues', f)).issues.map((i: Answer) => i.issue);
 	expect(await listed({ repo: 'acme/api' })).toEqual(['acme/api#one', 'acme/api#two']);
-	expect(await listed({ state: 'open' })).toEqual(['acme/api#one', 'acme/web#three']);
+	expect(await listed({ state: 'open' })).toEqual(['acme/web#three']);
+	expect(await listed({ state: 'held' })).toEqual(['acme/api#one']);
 	expect(await listed({ holder: A })).toEqual(['acme/api#one']);
 });
 
@@ -195,6 +196,48 @@ test('a closed issue does not move', async () => {
 	const s = await three();
 	await send(s, SEAN, 'issue_close', { issue: 'acme/api#one', note: 'done' });
 	await refused(() => send(s, SEAN, 'issue_move', { issue: 'acme/api#one', to: 'top' }), 'closed');
+});
+
+test('a held issue does not move, and once released goes last in the open order', async () => {
+	const s = await three();
+	await send(s, A, 'issue_take', { issue: 'acme/api#one' });
+	expect(await order(s)).toEqual(['two', 'three']);
+	await refused(() => send(s, SEAN, 'issue_move', { issue: 'acme/api#one', to: 'top' }), 'is held; only open issues are ordered');
+	await send(s, A, 'issue_release', { issue: 'acme/api#one' });
+	expect(await order(s)).toEqual(['two', 'three', 'one']);
+});
+
+test('the state follows the holder on every write, and its time when it changes', async () => {
+	const s = slots();
+	const opened = await send(s, A, 'issue_open', { slug: 'fix-login', title: 't' });
+	expect(opened.state).toBe('open');
+	s.bus.changeIssue(ISSUE, (i) => (i.state_at = '2000-01-01T00:00:00+00:00'));
+	s.bus.changeIssue(ISSUE, (i) => (i.state = 'held'));
+	expect([s.bus.issue(ISSUE)!.state, s.bus.issue(ISSUE)!.state_at]).toEqual(['open', '2000-01-01T00:00:00+00:00']);
+	s.bus.changeIssue(ISSUE, (i) => (i.holder = A));
+	expect(s.bus.issue(ISSUE)!.state).toBe('held');
+	expect(s.bus.issue(ISSUE)!.state_at).not.toBe('2000-01-01T00:00:00+00:00');
+	s.bus.changeIssue(ISSUE, (i) => (i.state = 'closed'));
+	expect([s.bus.issue(ISSUE)!.state, s.bus.issue(ISSUE)!.holder]).toEqual(['closed', null]);
+});
+
+test('an issue saved open with a holder loads held, its state time from its close or its opening', () => {
+	const at = '2026-01-01T00:00:00+00:00';
+	expect(issue({ repo: 'acme/api', slug: 'x', title: 't', opened_by: SEAN, opened_at: at, state: 'open', holder: A })).toMatchObject({ state: 'held', state_at: at });
+	expect(issue({ repo: 'acme/api', slug: 'x', title: 't', opened_by: SEAN, state: 'closed', closed_at: at })).toMatchObject({ state: 'closed', state_at: at });
+});
+
+test('open issues list by rank, then held and closed ones newest first', () => {
+	const make = (slug: string, fields: Record<string, unknown>) => issue({ repo: 'acme/api', slug, title: slug, opened_by: SEAN, ...fields });
+	const listed = [
+		make('closed-old', { state: 'closed', state_at: '2026-01-01T00:00:00+00:00' }),
+		make('held-old', { holder: A, state_at: '2026-01-01T00:00:00+00:00' }),
+		make('open-second', { rank: 1 }),
+		make('closed-new', { state: 'closed', state_at: '2026-01-03T00:00:00+00:00' }),
+		make('held-new', { holder: B, state_at: '2026-01-02T00:00:00+00:00' }),
+		make('open-first', { rank: 0 })
+	].sort(issueOrder).map((i) => i.slug);
+	expect(listed).toEqual(['open-first', 'open-second', 'held-new', 'held-old', 'closed-new', 'closed-old']);
 });
 
 test('taking with no issue named takes the first free one in order', async () => {

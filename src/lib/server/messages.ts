@@ -89,7 +89,7 @@ export const IssuePlanBody = z.strictObject({
 export const IssueCloseBody = z.strictObject({ issue: issueField(), note: text('what was done, or why it is closed') });
 export const IssuesBody = z.strictObject({
 	repo: text('only this repo, org/repo').optional(),
-	state: IssueState.optional(),
+	state: IssueState.describe('open (no slot holds it), held (a slot holds it), or closed').optional(),
 	holder: Slot.describe('only issues this slot holds').optional()
 });
 export const IssueTakeBody = z.strictObject({
@@ -197,25 +197,26 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_assign', 'Give an issue to a slot of its repo, while no slot holds it or its holder has no agent running.', IssueAssignBody),
 		t('issue_take', 'Hold an issue of your own repo, while no slot holds it or its holder has no agent running; name none ' +
 			"to take the first free one in your repo's order.", IssueTakeBody),
-		t('issue_move', "Move an open issue to the top of its repo's order, or one place up or down; the first free one is the " +
-			'next taken.', IssueMoveBody),
+		t('issue_move', "Move an open issue, one no slot holds, to the top of its repo's order, or one place up or down; the " +
+			'first is the next taken. Held and closed issues are not ordered.', IssueMoveBody),
 		t('issue_ask', 'Ask the slot holding an issue of your own repo, whose agent is running, to hand it to you.', IssueAskBody),
 		t('issue_hand_over', 'Hand an issue you hold to the slot that asked for it.', IssueHandOverBody),
 		t('issue_keep', 'Keep an issue you hold that a slot asked for, saying why.', IssueKeepBody),
-		t('issue_release', 'Stop holding an issue, leaving it open for any slot of its repo to take.', IssueReleaseBody),
+		t('issue_release', "Stop holding an issue, leaving it open, last in its repo's order, for any slot of its repo to take.", IssueReleaseBody),
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
 		t('issue_plan', "Record an issue's plan on it: its page's link, and approved once Sean approves it; by the issue's holder " +
 			'or sean. A cleared or new session finds the plan here.', IssuePlanBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),
-		t('issues', "List issues, by repo, state, or holding slot, in each repo's order.", IssuesBody),
+		t('issues', "List issues, by repo, state (open, held, or closed), or holding slot: open ones in each repo's order, " +
+			'then held and closed ones, newest first.', IssuesBody),
 		t('slots', "List the slots the bus knows, each with its agent's Agent Type, state, task, and latest status; by track, " +
 			'repo, or only those with an agent running.', SlotsBody),
-		t('repos', "List the repos the bus keeps, each with its checkout, default branch, agents running, slots, and open issues; " +
+		t('repos', "List the repos the bus keeps, each with its checkout, default branch, agents running, slots, and open or held issues; " +
 			"name one for its local branches and worktrees from git, each branch with the slot on it, its agent's state and " +
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
-		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open issues.",
+		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),

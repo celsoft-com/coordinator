@@ -206,7 +206,8 @@ export function parseIssue(value: string): [string, string] {
 export const Slug = z.string().superRefine(valid(slugOk));
 export const IssueAddress = z.string().superRefine(valid(parseIssue));
 
-export const IssueState = z.enum(['open', 'closed']);
+/** Open: free, no slot holds it. Held: a slot holds it. Closed: ended. The bus derives it from the holder (see IssueSchema). */
+export const IssueState = z.enum(['open', 'held', 'closed']);
 export type IssueState = z.infer<typeof IssueState>;
 
 /** What kind of work an issue is: something broken, something new, work to do, or upkeep. */
@@ -258,25 +259,33 @@ export type Plan = z.infer<typeof PlanSchema>;
 
 export const RequestSchema = z.object({ by: z.string(), reason: z.string(), at: z.string().default(() => now()) });
 
-/** A piece of work in one repo, named by a slug unique in that repo, held by at most one slot of that repo. */
-export const IssueSchema = z.object({
-	repo: z.string(),
-	slug: Slug,
-	title: z.string(),
-	type: IssueType.default('task'),
-	description: z.string().default(''),
-	state: IssueState.default('open'),
-	opened_by: z.string(),
-	opened_at: z.string().default(() => now()),
-	rank: z.number().int().default(0),
-	holder: Slot.nullable().default(null),
-	request: RequestSchema.nullable().default(null),
-	comments: z.array(NoteSchema).default([]),
-	plan: PlanSchema.nullable().default(null),
-	closed_by: z.string().nullable().default(null),
-	closed_at: z.string().nullable().default(null),
-	closing_note: z.string().nullable().default(null)
-});
+/** A piece of work in one repo, named by a slug unique in that repo, held by at most one slot of that repo. Its state is
+ * enforced on every parse: closed stays closed and holds nothing, otherwise held exactly when a slot holds it. */
+export const IssueSchema = z
+	.object({
+		repo: z.string(),
+		slug: Slug,
+		title: z.string(),
+		type: IssueType.default('task'),
+		description: z.string().default(''),
+		state: IssueState.default('open'),
+		/** When it last entered its state; held and closed issues list by it, newest first. */
+		state_at: z.string().nullable().default(null),
+		opened_by: z.string(),
+		opened_at: z.string().default(() => now()),
+		rank: z.number().int().default(0),
+		holder: Slot.nullable().default(null),
+		request: RequestSchema.nullable().default(null),
+		comments: z.array(NoteSchema).default([]),
+		plan: PlanSchema.nullable().default(null),
+		closed_by: z.string().nullable().default(null),
+		closed_at: z.string().nullable().default(null),
+		closing_note: z.string().nullable().default(null)
+	})
+	.transform((i) => {
+		const state: IssueState = i.state === 'closed' ? 'closed' : i.holder ? 'held' : 'open';
+		return { ...i, state, holder: state === 'closed' ? null : i.holder, state_at: i.state_at ?? i.closed_at ?? i.opened_at };
+	});
 export type Issue = z.infer<typeof IssueSchema>;
 
 /** A repo the bus keeps: where its main checkout is and its default branch. Its branches and worktrees are git's, read
@@ -300,10 +309,20 @@ export function addressOfIssue(i: Issue): string {
 	return issueAddress(i.repo, i.slug);
 }
 
-/** Its place among its repo's issues: by repo, rank, then when it was opened. */
+const STATE_ORDER: Record<IssueState, number> = { open: 0, held: 1, closed: 2 };
+
+/** Its place among its repo's issues: by repo, then open before held before closed; open issues by rank, then when opened;
+ * held and closed by when they entered their state, newest first. */
 export function issueOrder(a: Issue, b: Issue): number {
-	return cmp(a.repo.toLowerCase(), b.repo.toLowerCase()) || a.rank - b.rank || cmp(a.opened_at, b.opened_at);
+	return (
+		cmp(a.repo.toLowerCase(), b.repo.toLowerCase()) ||
+		STATE_ORDER[a.state] - STATE_ORDER[b.state] ||
+		(a.state === 'open' ? a.rank - b.rank || cmp(a.opened_at, b.opened_at) : cmp(b.state_at, a.state_at))
+	);
 }
+
+/** Not yet closed: open or held. */
+export const unclosed = (i: Issue): boolean => i.state !== 'closed';
 
 /** Plain code-point order, as Python sorts strings, never the locale's. */
 export function cmp(a: string, b: string): number {

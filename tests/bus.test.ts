@@ -56,7 +56,7 @@ test('a saved bus.json loads with every record intact', () => {
 		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'sean', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
 		seq: 1,
 		issues: {
-			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', type: 'bug', description: '', state: 'open', opened_by: 'sean', opened_at: '2026-01-01T00:00:00+00:00',
+			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', type: 'bug', description: '', state: 'open', state_at: '2026-01-01T00:00:00+00:00', opened_by: 'sean', opened_at: '2026-01-01T00:00:00+00:00',
 				rank: 0, holder: null, request: null, comments: [], plan: null, closed_by: null, closed_at: null, closing_note: null }
 		},
 		catalog_fingerprint: 'abc',

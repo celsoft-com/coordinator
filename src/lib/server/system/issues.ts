@@ -15,7 +15,8 @@ import {
 	type Issue,
 	type IssueMove,
 	type IssueState,
-	type IssueType
+	type IssueType,
+	unclosed
 } from '../model';
 import type { Catalogs } from './catalog';
 
@@ -49,7 +50,7 @@ export class Issues {
 		if (address) return this.assign(actor, address, actor);
 		const repo = actor !== SEAN ? parseSlot(actor)[0] : null;
 		if (!repo) throw new Refused('name the issue to take');
-		for (const issue of this.find(repo, 'open')) {
+		for (const issue of this.find(repo).filter(unclosed)) {
 			if (!issue.holder || !this.bus.liveAt(issue.holder)) {
 				try {
 					return this.assign(actor, addressOfIssue(issue), actor);
@@ -61,12 +62,12 @@ export class Issues {
 		throw new Refused(`no open issue in ${repo} is free to take`);
 	}
 
-	/** Move an open issue to the top of its repo's order, or one place up or down; the first is the next one taken. */
+	/** Move an open issue to the top of its repo's order, or one place up or down; the first is the next one taken. Only
+	 * open issues are ordered: held and closed ones list by when they entered their state. */
 	move(actor: string, address: string, to: IssueMove): Issue {
 		const issue = this.get(address);
-		mustBeOpen(issue);
+		if (issue.state !== 'open') throw new Refused(`${address} is ${issue.state}; only open issues are ordered`);
 		this.bus.reorderIssues(issue.repo, (order) => {
-			if (!order.includes(address)) throw new Refused(`${address} is closed`);
 			const at = order.indexOf(address);
 			order.splice(at, 1);
 			order.splice({ top: 0, up: Math.max(at - 1, 0), down: at + 1 }[to], 0, address);
@@ -140,9 +141,9 @@ export class Issues {
 	 * The same link approved keeps the plan and marks it; a new link starts over. */
 	plan(actor: string, address: string, link: string, approved: boolean): Issue {
 		const issue = this.change(address, (issue) => {
-			const owner = issue.state === 'open' ? issue.holder : issue.closed_by;
+			const owner = unclosed(issue) ? issue.holder : issue.closed_by;
 			if (actor !== SEAN && owner !== actor)
-				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${issue.state === 'open' ? '' : ' and did not close it'}, so its plan is not yours to record`);
+				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${unclosed(issue) ? '' : ' and did not close it'}, so its plan is not yours to record`);
 			const same = issue.plan?.link === link ? issue.plan : null;
 			issue.plan = {
 				link, by: same?.by ?? actor, at: same?.at ?? now(), approved_at: approved ? (same?.approved_at ?? now()) : null
@@ -207,7 +208,7 @@ export class Issues {
 }
 
 function mustBeOpen(issue: Issue): void {
-	if (issue.state !== 'open') throw new Refused(`${addressOfIssue(issue)} is closed`);
+	if (!unclosed(issue)) throw new Refused(`${addressOfIssue(issue)} is closed`);
 }
 
 /** Only a slot of the issue's own repo may hold it: a slot of another repo is no place its work can happen. */

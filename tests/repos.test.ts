@@ -100,7 +100,7 @@ test('only sean forgets a repo, never while it has an agent running or open issu
 	expect((await refusal(() => system.repos.forget(SEAN, API))).message).toMatch(/agents running at acme\/api@x/);
 	system.bus.updateSession('a', { ended: '2026-11-02T00:00:00+00:00', state: 'stopped' });
 	await system.issues.open(SEAN, 'fix', 'Fix it', '', API);
-	expect((await refusal(() => system.repos.forget(SEAN, API))).message).toMatch(/open issues: acme\/api#fix/);
+	expect((await refusal(() => system.repos.forget(SEAN, API))).message).toMatch(/open or held issues: acme\/api#fix/);
 	system.issues.close(SEAN, 'acme/api#fix', 'done');
 	expect((await system.repos.forget(SEAN, API)).repo).toBe(API);
 	expect(await system.catalogs.repoList()).toEqual([]);
@@ -132,7 +132,7 @@ test("a repo's detail joins its branches and worktrees to slots and issues, and 
 	expect(d.unknown_worktrees).toHaveLength(1);
 	expect(realpathSync(d.unknown_worktrees[0].path)).toBe(realpathSync(stray));
 	expect(d.unknown_worktrees[0]).toMatchObject({ branch: null });
-	expect(d.issues.map((i) => i.issue)).toEqual(['acme/api#login', 'acme/api#later']);
+	expect(d.issues.map((i) => [i.issue, i.state])).toEqual([['acme/api#later', 'open'], ['acme/api#login', 'held']]);
 	expect((await refusal(() => system.repos.detail('acme/none'))).message).toMatch(/no repo acme\/none/);
 });
 
