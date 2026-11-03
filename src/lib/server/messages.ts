@@ -37,7 +37,7 @@ export const StartBody = z.strictObject({
 });
 
 export const AskBody = z.strictObject({
-	kind: AskKind.describe('plan: your approach, before building; done: your finished work, before landing; question: a decision'),
+	kind: AskKind.describe('plan: your approach, before building; done: your finished work, before landing; pr: a pr you are about to send; question: a decision'),
 	text: oneLine('An ask', 300).describe('what you ask, in one line of at most 300 characters, as Sean will see it on his page and console'),
 	about: issueField('the issue it concerns, org/repo#slug').optional()
 });

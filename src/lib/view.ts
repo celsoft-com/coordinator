@@ -43,13 +43,37 @@ export interface SessionView {
 	lead: string | null;
 	followers: string[];
 	/** What it waits on Sean for, while it does. */
-	ask: { id: number; at: string; kind: 'plan' | 'done' | 'question'; text: string; about: string | null } | null;
+	ask: { id: number; at: string; kind: 'plan' | 'done' | 'pr' | 'question'; text: string; about: string | null } | null;
 	idle_since: string | null;
 	/** At rest past the Idle warning, with nothing asked and nothing unread. */
 	quiet: boolean;
 	/** Its latest Landing through the bus, or null when it has none. */
 	landing: LandingView | null;
+	/** The Work PRs it opened with pr, newest first. */
+	work_prs: WorkPrView[];
 }
+
+export type WorkPrState = 'open' | 'closed' | 'dry_run';
+
+export interface WorkPrView {
+	repo: string;
+	head: string;
+	base: string;
+	title: string;
+	about: string | null;
+	number: number | null;
+	link: string | null;
+	state: WorkPrState;
+	reason: string | null;
+	at: string;
+}
+
+/** A Work PR's state as its badge reads; the bus never follows it after it opens, so open means opened. */
+export const WORK_PR_BADGE: Record<WorkPrState, { label: string; tone: 'info' | 'neutral' }> = {
+	open: { label: 'Opened', tone: 'info' },
+	closed: { label: 'Closed', tone: 'neutral' },
+	dry_run: { label: 'Dry run', tone: 'neutral' }
+};
 
 export type LandingState = 'landing' | 'pr_open' | 'landed' | 'refused' | 'failed' | 'closed' | 'dry_run';
 
@@ -82,7 +106,7 @@ export const LANDING_METHODS = [
 ] as const;
 
 /** An ask's kind as Sean reads it. */
-export const ASK_LABEL: Record<'plan' | 'done' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', question: 'Question' };
+export const ASK_LABEL: Record<'plan' | 'done' | 'pr' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', pr: 'PR to open', question: 'Question' };
 
 export interface TrackNode {
 	name: string;

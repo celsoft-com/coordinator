@@ -10,6 +10,8 @@ import {
 	IssueSchema,
 	isLive,
 	LandingSchema,
+	WorkPrSchema,
+	type WorkPr,
 	type Landing,
 	issueOrder,
 	MessageSchema,
@@ -51,7 +53,9 @@ const StateSchema = z.object({
 	/** One-time notices the bus has sent, by name, so a restart never sends one again. */
 	notices: z.array(z.string()).default([]),
 	/** Each slot's latest Landing, by slot. */
-	landings: z.record(z.string(), LandingSchema).default({})
+	landings: z.record(z.string(), LandingSchema).default({}),
+	/** Every Work PR the bus opened, oldest first. */
+	work_prs: z.array(WorkPrSchema).default([])
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -302,6 +306,22 @@ export class Bus {
 	putLanding(landing: z.input<typeof LandingSchema>): Landing {
 		const parsed = LandingSchema.parse({ ...landing, updated_at: now() });
 		this.state.landings[parsed.slot] = parsed;
+		this.changed();
+		return copy(parsed);
+	}
+
+	// Work PRs
+
+	workPrs(): WorkPr[] {
+		return this.state.work_prs.map(copy);
+	}
+
+	/** Record a Work PR, replacing the one with its repo and number, else adding it. */
+	putWorkPr(pr: z.input<typeof WorkPrSchema>): WorkPr {
+		const parsed = WorkPrSchema.parse({ ...pr, updated_at: now() });
+		const at = parsed.number === null ? -1 : this.state.work_prs.findIndex((w) => w.repo === parsed.repo && w.number === parsed.number);
+		if (at >= 0) this.state.work_prs[at] = parsed;
+		else this.state.work_prs.push(parsed);
 		this.changed();
 		return copy(parsed);
 	}

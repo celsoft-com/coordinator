@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, issueHash, LANDING_BADGE, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
+	import { ASK_LABEL, issueHash, LANDING_BADGE, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
 	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
@@ -79,6 +79,20 @@
 						{#if s.landing.link}<a class="mono-sm" href={s.landing.link} target="_blank" rel="noreferrer" data-test="landing-link">{s.landing.link}</a>{/if}
 						{#if s.landing.reason}<p class="body-sm reason" data-test="landing-reason">{s.landing.reason}</p>{/if}
 						{#if s.landing.commits.length}<ul class="commits mono-sm">{#each s.landing.commits as c (c)}<li>{c}</li>{/each}</ul>{/if}
+					</div>
+				</Panel>
+			{/if}
+			{#if s.work_prs?.length}
+				<Panel title="Pull requests" sub="Opened with pr as part of the work, never a landing" data-test="work-prs">
+					<div class="panel-body landing">
+						{#each s.work_prs as w (w.link ?? w.at)}
+							<div class="work-pr" data-test="work-pr">
+								<div class="row-line"><Badge tone={WORK_PR_BADGE[w.state].tone}>{WORK_PR_BADGE[w.state].label}</Badge><strong>{w.title}</strong></div>
+								{#if w.link}<a class="mono-sm" href={w.link} target="_blank" rel="noreferrer">{w.link}</a>{/if}
+								<p class="body-sm reason">{w.repo}: {w.head} into {w.base} · {when(w.at)}{w.about ? ` · ${w.about}` : ''}</p>
+								{#if w.reason}<p class="body-sm reason">{w.reason}</p>{/if}
+							</div>
+						{/each}
 					</div>
 				</Panel>
 			{/if}

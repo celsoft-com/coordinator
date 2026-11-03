@@ -20,6 +20,11 @@ export async function mockState(): Promise<PageState> {
 	await system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops after sign in.', null);
 	await system.issues.open('acme/api@planning', 'rate-limits', 'Rate limit the public API', 'Bursts from one client slow everyone.', null);
 	system.issues.take('acme/api@api/review', 'acme/api#fix-login');
+	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/api', head: 'api/review', base: 'main', title: 'Preview: the login redirect fix', about: 'acme/api#fix-login',
+		number: 41, link: 'https://github.com/acme/api/pull/41', account: 'acme-bot', state: 'closed' });
+	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/infra', head: 'bootstrap-api-deploy', base: 'main', title: 'Bootstrap the API deploy', about: 'acme/api#fix-login',
+		number: 12, link: 'https://github.com/acme/infra/pull/12', account: 'acme-bot' });
+	await system.messaging.send('acme/api@api/review', 'ask', { kind: 'pr', text: 'Open a preview PR from api/review into main?', about: 'acme/api#fix-login' });
 	const resources = { memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	return { ...(await model(system)), resources, throttle: system.throttle.view() } as PageState;
 }

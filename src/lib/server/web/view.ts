@@ -65,7 +65,7 @@ function pythonish(value: unknown): string {
 	return String(value);
 }
 
-function sessionView(s: Session, sessions: Session[], messages: Message[], settings: Settings, landings: State['landings'] = {}): Record<string, unknown> {
+function sessionView(s: Session, sessions: Session[], messages: Message[], settings: Settings, landings: State['landings'] = {}, workPrs: State['work_prs'] = []): Record<string, unknown> {
 	const slot = slotOf(s);
 	const started = sessions.filter((o) => slot && o.parent === slot && isLive(o)).sort((a, b) => cmp(a.started, b.started));
 	const { token: _, ...shown } = s;
@@ -74,7 +74,9 @@ function sessionView(s: Session, sessions: Session[], messages: Message[], setti
 	const followers = slot ? followersOf(sessions, slot) : [];
 	const l = slot ? landings[slot] : undefined;
 	const landing = l ? { state: l.state, method: l.method, title: l.title, reason: l.reason, link: l.link, pr: l.pr, commits: l.commits, updated_at: l.updated_at } : null;
-	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings), landing };
+	const work_prs = workPrs.filter((w) => w.slot === slot).reverse()
+		.map((w) => ({ repo: w.repo, head: w.head, base: w.base, title: w.title, about: w.about, number: w.number, link: w.link, state: w.state, reason: w.reason, at: w.at }));
+	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings), landing, work_prs };
 }
 
 function issueView(i: Issue): Record<string, unknown> {
@@ -101,7 +103,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 	}));
 	return {
 		tree: trackTree(live),
-		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all, state.messages, system.config.current(), state.landings)])),
+		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all, state.messages, system.config.current(), state.landings, state.work_prs)])),
 		slots: Object.fromEntries(live.map((s) => [slotOf(s), s.id])),
 		messages: msgs,
 		inbox: msgs.filter((m) => m.to === SEAN),

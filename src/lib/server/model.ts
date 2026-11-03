@@ -57,7 +57,7 @@ export const Leash = z.enum(['gated', 'free']);
 export type Leash = z.infer<typeof Leash>;
 
 /** What an agent asks Sean for: its plan approved, its finished work approved to land, or a decision. */
-export const AskKind = z.enum(['plan', 'done', 'question']);
+export const AskKind = z.enum(['plan', 'done', 'pr', 'question']);
 export type AskKind = z.infer<typeof AskKind>;
 
 /** An agent: a Claude Session the server started in a slot, on its track. Only Sessions the server started are ever recorded. */
@@ -318,6 +318,29 @@ export const LandingSchema = z.object({
 	updated_at: z.string().default(() => now())
 });
 export type Landing = z.infer<typeof LandingSchema>;
+
+/** Where a Work PR is: open (the bus opened it), closed (the bus closed it with pr_close), dry_run (a Sandbox's, nothing sent).
+ * The bus never asks GitHub about it after, so a merge or a close on GitHub is not seen here. */
+export const WorkPrState = z.enum(['open', 'closed', 'dry_run']);
+export type WorkPrState = z.infer<typeof WorkPrState>;
+
+/** A PR an agent opened with pr as a step of its work, never a landing: the record that tells it from a landing PR. */
+export const WorkPrSchema = z.object({
+	slot: z.string(),
+	repo: z.string(),
+	head: z.string(),
+	base: z.string(),
+	title: z.string(),
+	about: z.string().nullable().default(null),
+	number: z.number().int().nullable().default(null),
+	link: z.string().nullable().default(null),
+	account: z.string().nullable().default(null),
+	state: WorkPrState.default('open'),
+	reason: z.string().nullable().default(null),
+	at: z.string().default(() => now()),
+	updated_at: z.string().default(() => now())
+});
+export type WorkPr = z.infer<typeof WorkPrSchema>;
 
 export function issue(fields: z.input<typeof IssueSchema>): Issue {
 	return IssueSchema.parse(fields);
