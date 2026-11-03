@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { STATE_BADGE, TYPE_BADGE, when, type IssueView } from '#lib/view.ts';
+	import { blockerBadge, issueHash, STATE_BADGE, TYPE_BADGE, waitersOf, when, type IssueView } from '#lib/view.ts';
 	import { Bot, CircleCheck, Forward, MessageSquare } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -13,9 +13,12 @@
 	let { i }: { i: IssueView } = $props();
 	const page = usePage();
 	const thread = $derived(page.st!.messages.filter((m) => m.about === i.address).reverse());
+	const waiters = $derived(waitersOf(page.st!.issues, i.address));
 	const rows = $derived([
 		{ key: 'Issue', value: i.address, mono: true, test: 'issue-address' },
 		{ key: 'Held by', show: holder, test: 'holder' },
+		{ key: 'Waits on', show: waits, test: 'waits-on' },
+		{ key: 'Waited on by', show: waited, test: 'waited-on-by' },
 		{ key: 'Plan', show: plan, test: 'plan' },
 		{ key: 'Opened by', value: i.opened_by, mono: true },
 		{ key: 'Opened', value: when(i.opened_at) }
@@ -25,6 +28,8 @@
 {#snippet plan()}{#if i.plan}<a href={i.plan.link} target="_blank" rel="noopener" data-plan-link>Open the plan</a>
 	<span data-test="plan-state"><Badge tone={i.plan.approved_at ? 'success' : 'warning'}>{i.plan.approved_at ? `approved ${when(i.plan.approved_at)}` : 'not approved yet'}</Badge></span>{:else}none yet{/if}{/snippet}
 
+{#snippet waits()}{#each i.blocked_by as b (b)}{@const badge = blockerBadge(page.st!.issues.find((x) => x.address === b))}<div class="row-line" data-blocker={b}><a class="mono" href={issueHash(b)}>{b}</a><Badge tone={badge.tone}>{badge.label}</Badge></div>{:else}nothing{/each}{/snippet}
+{#snippet waited()}{#each waiters as w (w.address)}<div class="row-line" data-waiter={w.address}><a class="mono" href={issueHash(w.address)}>{w.address}</a></div>{:else}nothing{/each}{/snippet}
 {#snippet holder()}{#if i.holder}held by <SlotLink slot={i.holder} />{:else}not held{/if}{/snippet}
 
 <div class="content-stack" data-issue-detail={i.address}>
@@ -33,6 +38,7 @@
 			<div class="title-row">
 				<h1 class="title" data-test="issue-title">{i.title}</h1>
 				<span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span>
+				{#if i.blocked}<span data-test="blocked"><Badge tone="warning">Blocked</Badge></span>{/if}
 				<span data-test="issue-type"><Badge tone={TYPE_BADGE[i.type].tone}>{TYPE_BADGE[i.type].label}</Badge></span>
 			</div>
 		</div>
@@ -40,8 +46,8 @@
 			<Button variant="secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</Button>
 			{#if i.state !== 'closed'}
 				<Button variant="secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</Button>
-				<Button variant="secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</Button>
-				<Button variant="primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</Button>
+				{#if !i.blocked}<Button variant="secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</Button>
+				<Button variant="primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</Button>{/if}
 			{/if}
 		</div>
 	</div>

@@ -142,8 +142,29 @@ export interface IssueView {
 	plan: { link: string; by: string; at: string; approved_at: string | null } | null;
 	closed_by: string | null;
 	closing_note: string | null;
+	/** Closed through a landing, so its dependents may go ahead. */
+	landed: boolean;
+	/** The issues it depends on, in any repo. */
+	blocked_by: string[];
+	/** Some issue it depends on has not landed. */
+	blocked: boolean;
 	address: string;
 }
+
+/** How an issue stands as a blocker: landed frees its dependents, anything else holds them. */
+export function blockerBadge(i: IssueView | undefined): { label: string; tone: 'success' | 'accent' | 'warning' | 'danger' } {
+	if (!i) return { label: 'Unknown', tone: 'danger' };
+	if (i.landed) return { label: 'Landed', tone: 'success' };
+	if (i.state === 'closed') return { label: 'Closed, not landed', tone: 'danger' };
+	return { label: STATE_BADGE[i.state].label, tone: i.state === 'held' ? 'accent' : 'warning' };
+}
+
+/** The issues that name this one in their blocked_by. */
+export const waitersOf = (issues: IssueView[], address: string) => issues.filter((i) => i.blocked_by.includes(address));
+
+/** The issues this one still waits on: every blocker that has not landed. */
+export const waitingOn = (issues: IssueView[], i: IssueView) =>
+	i.blocked_by.filter((b) => !issues.find((x) => x.address === b)?.landed);
 
 /** A repo the bus keeps, with what it knows of it. */
 export interface RepoSummary {

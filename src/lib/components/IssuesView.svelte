@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import Tabs from '#lib/service-dark/components/Tabs.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { issueHash, STATE_BADGE, TYPE_BADGE, type IssueState } from '#lib/view.ts';
+	import { issueHash, STATE_BADGE, TYPE_BADGE, waitingOn, type IssueState } from '#lib/view.ts';
 	import { ArrowDown, ArrowUp, ArrowUpToLine, Bot, Forward } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -47,19 +47,20 @@
 								<a class="mono" href={issueHash(i.address)}>{i.slug}</a>
 								<span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span>
 								<span data-test="issue-type"><Badge tone={TYPE_BADGE[i.type].tone}>{TYPE_BADGE[i.type].label}</Badge></span>
+								{#if i.blocked}<span data-test="blocked"><Badge tone="warning">Blocked</Badge></span>{/if}
 								<span>{i.title}</span>
 							</div>
 							<div class="body-sm sub">
-								{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}{i.request ? ` · ${i.request.by} asked for it` : ''}
+								{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}{i.request ? ` · ${i.request.by} asked for it` : ''}{#if i.blocked}<span data-test="waits-on">{' · waits on '}{#each waitingOn(all, i) as b, n (b)}{n ? ', ' : ''}<a class="mono" href={issueHash(b)}>{b.split('#')[0] === i.repo ? b.split('#')[1] : b}</a>{/each}</span>{/if}
 							</div>
 						</div>
 						{#if i.state === 'open'}
-							<div class="moves">
+							{#if !i.blocked}<div class="moves">
 								<Button variant="secondary" size="sm" data-pass-issue={i.address} title="Pass to slot"
 									onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass</Button>
 								<Button variant="secondary" size="sm" data-track-issue={i.address} title="Start track"
 									onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start</Button>
-							</div>
+							</div>{/if}
 							<div class="moves">
 								{#each moves as move (move.to)}
 									<button class="sd-iconbtn" data-move={move.to} data-issue-move={i.address} aria-label={move.label} title={move.label}
