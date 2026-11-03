@@ -11,7 +11,7 @@ export async function mockState(): Promise<PageState> {
 	for (const s of [
 		{ id: 'u1', track: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', status: 'building the backup page', cwd: '/w' },
 		{ id: 's1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', cwd: '/w' },
-		{ id: 'r1', track: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the API and fix it', state: 'working', status: 'reading routes', cwd: '/w' },
+		{ id: 'r1', track: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the API and fix it', state: 'working', status: 'reading routes', cwd: '/w', lead: 'acme/web@api/review' },
 		{ id: 'r2', track: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests for /users', state: 'blocked', cwd: '/w' }
 	] as const)
 		bus.addSession(s);

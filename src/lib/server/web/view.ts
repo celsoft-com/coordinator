@@ -18,7 +18,8 @@ export interface TrackNode {
 	children: TrackNode[];
 }
 
-/** Sessions by track, each slash a level; the slots on one track sit together under it, one per repo. */
+/** Sessions by track, each slash a level; the slots on one track sit together under it, one per repo, a slot that leads
+ * another on its track first. */
 export function trackTree(sessions: Session[]): TrackNode[] {
 	type Node = { name: string; path: string; sessions: string[]; children: Map<string, Node> };
 	const root: Node = { name: '', path: '', sessions: [], children: new Map() };
@@ -34,10 +35,16 @@ export function trackTree(sessions: Session[]): TrackNode[] {
 		});
 		node.sessions.push(s.id);
 	}
+	const byId = new Map(sessions.map((s) => [s.id, s]));
+	const leadFirst = (ids: string[]) => {
+		const leads = new Set(ids.map((id) => byId.get(id)!.lead));
+		const rank = (id: string) => Number(!leads.has(slotOf(byId.get(id)!)));
+		return [...ids].sort((a, b) => rank(a) - rank(b));
+	};
 	const view = (n: Node): TrackNode => ({
 		name: n.name,
 		path: n.path,
-		sessions: n.sessions,
+		sessions: leadFirst(n.sessions),
 		children: [...n.children.values()].sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase())).map(view)
 	});
 	return view(root).children;

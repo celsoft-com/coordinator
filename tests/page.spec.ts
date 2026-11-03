@@ -799,6 +799,19 @@ test("Sean gives a slot its lead on its view, the lead lists it, and clearing it
 	expect(server.bus.session('r2').lead).toBeNull();
 });
 
+test('a slot that leads another on its track sits first under it, with a crown naming its followers', async ({ signed }) => {
+	const order = () => dataOf(signed, '[data-track="api/review"] [data-session]', 'session');
+	expect(await order()).toEqual(['r1', 'r2']);
+	await expect(signed.locator('nav [data-test=leads]')).toHaveCount(0);
+	await select(signed, 'r1');
+	await signed.locator('[data-detail] [data-set-lead]').selectOption('acme/web@api/review');
+	await expect.poll(order).toEqual(['r2', 'r1']);
+	const crown = signed.locator('nav [data-session="r2"] [data-test=leads]');
+	await expect(crown).toHaveAttribute('title', 'Leads acme/api@api/review');
+	await expect(crown).toHaveAttribute('aria-label', 'Leads acme/api@api/review');
+	await expect(signed.locator('nav [data-session="r1"] [data-test=leads]')).toHaveCount(0);
+});
+
 test('Sean picks the leash and keep open when he starts an agent', async ({ signed, server }) => {
 	await signed.locator('#open-start').click();
 	await signed.locator('#track').fill('loose/api');
