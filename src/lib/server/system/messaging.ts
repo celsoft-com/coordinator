@@ -70,7 +70,7 @@ export class Messaging {
 			pr: (s, b) => this.pr(s, b),
 			pr_close: (s, b) => this.prClose(s, b),
 			github: (s, b) => this.landings.read(s, b.what, b.number),
-			repo_landing: async (s, b) => ({ ...(await this.catalogs.repos.setLanding(s, b.repo, b.method)) }),
+			repo_settings: async (s, b) => ({ ...(await this.catalogs.repos.setSettings(s, b.repo, b.settings)) }),
 			leash: (s, b) => this.leash(s, b),
 			lead: (s, b) => this.lead(s, b),
 			paused: (s) => this.throttle.pausedBy(s),

@@ -1,6 +1,7 @@
 /** What the page polls from state.json, and the small helpers its views share. */
 
 import type { IssueType } from './schemas/issue';
+import type { RepoSettings } from './schemas/repoSettings';
 
 /** An issue type as its badge reads, with its tone: bugs warn, features stand out, the rest stay neutral. */
 export const TYPE_BADGE: Record<IssueType, { label: string; tone: 'warning' | 'info' | 'neutral' }> = {
@@ -100,11 +101,6 @@ export const LANDING_BADGE: Record<LandingState, { label: string; tone: 'info' |
 };
 
 /** A repo's Landing Method as Sean picks it. */
-export const LANDING_METHODS = [
-	['push', 'Push to main', "Agents' work moves the default branch and is pushed"],
-	['pr', 'Pull request', "Agents' work is pushed as its branch and opened as a PR with auto-merge on"]
-] as const;
-
 /** An ask's kind as Sean reads it. */
 export const ASK_LABEL: Record<'plan' | 'done' | 'pr' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', pr: 'PR to open', question: 'Question' };
 
@@ -174,8 +170,8 @@ export interface RepoSummary {
 	added: string;
 	added_by: string;
 	imported: boolean;
-	/** How its agents' work lands through the bus, or null until Sean picks it. */
-	landing: 'push' | 'pr' | null;
+	/** Its settings by name, each as its Field Schema in repoSettings.ts stores it (landing: null until Sean picks it). */
+	settings: RepoSettings;
 	live: number;
 	slots: number;
 	open_issues: number;
@@ -268,6 +264,7 @@ export const when = (t: string | null) => (t ? new Date(t).toLocaleTimeString([]
 export const repoOf = (s: SessionView) => s.repo || 'no repo';
 export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
 export const repoHash = (r: string) => '#r=' + encodeURIComponent(r);
+export const repoSettingsHash = (r: string) => '#rs=' + encodeURIComponent(r);
 export const sessionHash = (id: string) => '#s=' + encodeURIComponent(id);
 
 /** An agent still starting after 20 seconds is likely waiting on Claude's folder trust screen. */

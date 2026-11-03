@@ -1,0 +1,95 @@
+/** Each repo's settings as Field Schemas, shared by the server, the repo_settings Message Type, and the repo's Settings
+ * view: each a label, what it does, its category, its choices, its default, and its schema. A new setting is one entry. */
+
+import { z } from 'zod';
+
+/** How a repo takes work: push moves the default branch to the commit and pushes it; pr pushes the slot's branch and
+ * opens a PR to the default branch with auto-merge on. */
+export const LandingMethod = z.enum(['push', 'pr']);
+export type LandingMethod = z.infer<typeof LandingMethod>;
+
+export const REPO_CATEGORIES = {
+	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' }
+} as const;
+
+export type RepoCategory = keyof typeof REPO_CATEGORIES;
+
+export interface RepoSettingField {
+	label: string;
+	description: string;
+	category: RepoCategory;
+	/** The choices, value to label; null stands for none chosen yet. */
+	options: Record<string, string>;
+	default: string | null;
+	schema: z.ZodType;
+}
+
+export const REPO_SETTINGS = {
+	landing: {
+		label: 'Landing Method',
+		description: "Push: agents' work moves the default branch and is pushed. Pull request: it is pushed as the slot's branch and opened as a PR with auto-merge on. Until one is chosen, land is refused.",
+		category: 'work',
+		options: { push: 'Push to the default branch', pr: 'Pull request' },
+		default: null,
+		schema: LandingMethod.nullable()
+	}
+} satisfies Record<string, RepoSettingField>;
+
+export type RepoSettingName = keyof typeof REPO_SETTINGS;
+
+/** A repo's stored settings: every one present, defaults filled in, so an old record without them loads. */
+export const RepoSettingsSchema = z.object(
+	Object.fromEntries(Object.entries(REPO_SETTINGS).map(([name, f]) => [name, f.schema.default(f.default as never)])) as {
+		[K in RepoSettingName]: z.ZodDefault<(typeof REPO_SETTINGS)[K]['schema']>;
+	}
+);
+export type RepoSettings = z.infer<typeof RepoSettingsSchema>;
+
+/** A change to some of a repo's settings, each value checked by its own schema. */
+export const RepoSettingsChange = z
+	.strictObject(Object.fromEntries(Object.entries(REPO_SETTINGS).map(([name, f]) => [name, f.schema.describe(f.description).optional()])) as {
+		[K in RepoSettingName]: z.ZodOptional<(typeof REPO_SETTINGS)[K]['schema']>;
+	})
+	.refine((c) => Object.keys(c).length > 0, 'Name at least one setting.');
+export type RepoSettingsChange = z.infer<typeof RepoSettingsChange>;
+
+/** The kit's select has no empty value, so none chosen is drawn as this one. */
+export const NONE = '';
+const NONE_LABEL = 'Not chosen';
+
+/** The settings as the kit's Settings reads them: a z.object of categories, each a z.object of its settings, with none
+ * chosen drawn as NONE. */
+export const REPO_SETTINGS_SCHEMA = z.object(
+	Object.fromEntries(
+		Object.entries(REPO_CATEGORIES).map(([id, c]) => [
+			id,
+			z
+				.object(
+					Object.fromEntries(
+						Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)
+							.filter(([, f]) => f.category === id)
+							.map(([name, f]) => {
+								const values = [...(f.default === null ? [NONE] : []), ...Object.keys(f.options)] as [string, ...string[]];
+								return [name, z.enum(values).default(f.default ?? NONE).meta({ title: f.label, description: f.description, labels: { [NONE]: NONE_LABEL, ...f.options } })];
+							})
+					)
+				)
+				.meta(c)
+		])
+	)
+);
+
+/** A repo's settings as the kit's Settings shows them, by category. */
+export function shownSettings(settings: Record<string, unknown>): Record<string, Record<string, unknown>> {
+	const out: Record<string, Record<string, unknown>> = {};
+	for (const [name, f] of Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)) (out[f.category] ??= {})[name] = settings[name] ?? NONE;
+	return out;
+}
+
+/** A value from the kit's Settings as the bus stores it. */
+export const storedValue = (v: unknown): unknown => (v === NONE ? null : v);
+
+/** A setting's value as a line of text: its choice's label, or Not chosen. */
+export function settingLabel(name: RepoSettingName, value: unknown): string {
+	return value == null ? NONE_LABEL : ((REPO_SETTINGS[name] as RepoSettingField).options[String(value)] ?? String(value));
+}

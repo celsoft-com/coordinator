@@ -79,15 +79,15 @@ export class Landings {
 	async land(slot: string, body: LandBody): Promise<Answer> {
 		const { me, repo } = this.slotOf(slot);
 		const last = this.bus.landing(slot);
-		if (!repo.landing)
-			throw new Refused(`Sean has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask him to set it on the repo's page, then send land again`);
+		if (!repo.settings.landing)
+			throw new Refused(`Sean has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask him to set its Landing Method in the repo's settings, then send land again`);
 		if (last?.state === 'landing') throw new Refused('your last land is still landing; you are told by message when it is done');
 		const work = this.openWorkPr(slot, repo.repo, me.track, repo.default_branch);
 		if (work)
 			throw new Refused(`your Work PR ${work.link} is open from ${me.track} into ${repo.default_branch}: close it with pr_close (repo ${work.repo}, number ${work.number}), then send land, which opens its own landing`);
 		const landing = this.bus.putLanding({
 			...(last?.state === 'pr_open' ? last : {}),
-			slot, repo: repo.repo, branch: me.track, method: repo.landing, title: body.title, body: body.body ?? '',
+			slot, repo: repo.repo, branch: me.track, method: repo.settings.landing, title: body.title, body: body.body ?? '',
 			about: body.about ?? null, end: !!body.end, state: 'landing', reason: null, at: now()
 		} as Landing);
 		this.bus.updateSession(me.id, { stage: LANDING });

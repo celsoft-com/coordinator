@@ -1,8 +1,9 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ago, issueHash, LANDING_METHODS, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
-	import { Folder, FolderMinus, GitBranch, RefreshCw } from '@lucide/svelte';
+	import { ago, issueHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
+	import { settingLabel } from '#lib/schemas/repoSettings.ts';
+	import { Folder, FolderMinus, GitBranch, RefreshCw, Settings } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -42,21 +43,11 @@
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 	const stateTone = (s: string, live: boolean) => (!live ? 'neutral' : s === 'working' ? 'success' : s === 'blocked' ? 'warning' : 'neutral');
 	const added = $derived(d ? `${new Date(d.added).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${d.imported ? 'imported from the development folder' : `by ${d.added_by}`}` : '');
-	async function setLanding(method: string): Promise<void> {
-		await page.act({ type: 'repo_landing', body: { repo, method } });
-		await load(true);
-	}
 	const busy = $derived(!!d && (d.live > 0 || d.open_issues > 0));
 </script>
 
 {#snippet landing()}
-	<div class="leash-choice" role="radiogroup" aria-label="How work lands" data-landing={d?.landing ?? 'none'}>
-		{#each LANDING_METHODS as [value, label, hint] (value)}
-			<Button role="radio" aria-checked={d?.landing === value} title={hint} data-set-landing={value}
-				size="sm" variant={d?.landing === value ? 'primary' : 'secondary'}
-				onclick={() => d?.landing !== value && setLanding(value)}>{label}</Button>
-		{/each}
-	</div>
+	<a href={repoSettingsHash(repo)} data-landing={d?.settings.landing ?? 'none'} title="Change it in this repo's settings">{settingLabel('landing', d?.settings.landing)}</a>
 {/snippet}
 
 <div class="content-stack" data-repo-detail={repo}>
@@ -66,6 +57,7 @@
 			<p class="body-sm sub">Its open and held issues, then its branches and worktrees from git, with the slots and agents on them.</p>
 		</div>
 		<div class="actions">
+			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))}><Settings {...icon} />Settings</Button>
 			<Button variant="secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</Button>
 			<Button variant="secondary" id="forget-repo" disabled={busy}
 				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}

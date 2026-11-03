@@ -3,9 +3,10 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
-import { addressOfIssue, cmp, isLive, type IssueState, type LandingMethod, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
+import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
+import type { RepoSettingsChange } from '../../schemas/repoSettings';
 import type { Config } from './config';
 
 /** How long a repo's git reads are kept before they are read again. */
@@ -104,13 +105,14 @@ export class RepoRegistry {
 	}
 
 	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open or held issues, which would name a repo the bus no longer keeps. */
-	/** Sean sets how a repo's agents' work lands. */
-	async setLanding(sender: string, name: string, method: LandingMethod): Promise<Repo> {
-		if (sender !== SEAN) throw new Refused("only sean sets how a repo's work lands");
+	/** Sean changes some of a repo's settings, each already checked by its Field Schema. A setting that needs the bus or
+	 * git to check it gets its Context Check here. */
+	async setSettings(sender: string, name: string, change: RepoSettingsChange): Promise<Repo> {
+		if (sender !== SEAN) throw new Refused("only sean changes a repo's settings");
 		await this.list();
 		const repo = this.bus.repo(name);
 		if (!repo) throw new Refused(`no repo ${name}`);
-		return this.bus.putRepo({ ...repo, landing: method });
+		return this.bus.putRepo({ ...repo, settings: { ...repo.settings, ...change } });
 	}
 
 	async forget(sender: string, name: string): Promise<Repo> {

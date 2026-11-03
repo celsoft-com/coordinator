@@ -7,6 +7,7 @@
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
 	import IssuesView from '#lib/components/IssuesView.svelte';
 	import SettingsView from '#lib/components/SettingsView.svelte';
+	import RepoSettingsView from '#lib/components/RepoSettingsView.svelte';
 	import RepoDetail from '#lib/components/RepoDetail.svelte';
 	import ReposView from '#lib/components/ReposView.svelte';
 	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
@@ -28,7 +29,8 @@
 	const issue = $derived(st ? st.issues.find((i) => i.address === page.selectedIssue) : undefined);
 	const listing = $derived(page.hash === '#issues');
 	const repo = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepo)?.repo ?? '' : '');
-	const repoListing = $derived(page.hash === '#repos' || (!!page.selectedRepo && !repo));
+	const repoSettings = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSettings)?.repo ?? '' : '');
+	const repoListing = $derived(page.hash === '#repos' || (!!page.selectedRepo && !repo) || (!!page.selectedRepoSettings && !repoSettings));
 	const settings = $derived(page.hash === '#settings');
 	const openIssues = $derived(st ? st.issues.filter((i) => i.state !== 'closed').length : 0);
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
@@ -68,11 +70,11 @@
 		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
-			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoListing || settings) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoListing || settings) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
 			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing ? 'page' : undefined} href="#issues"
 				><ListTodo {...icon} /><span class="sd-nav-label">Issues</span><span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
 			>
-			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoListing ? 'page' : undefined} href="#repos"
+			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoSettings || repoListing ? 'page' : undefined} href="#repos"
 				><FolderGit2 {...icon} /><span class="sd-nav-label">Repos</span><span class="sd-nav-badge" id="repo-count">{st?.repos.length || ''}</span></a
 			>
 		</div>
@@ -108,6 +110,8 @@
 					<span class="here">Issues</span>
 				{:else if repo}
 					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="here mono-sm" href={repoHash(repo)}>{repo}</a>
+				{:else if repoSettings}
+					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="mono-sm" href={repoHash(repoSettings)}>{repoSettings}</a><ChevronRight {...icon} /><span class="here">Settings</span>
 				{:else if repoListing}
 					<span class="here">Repos</span>
 				{:else if settings}
@@ -130,6 +134,7 @@
 				{:else if issue}<IssueDetail i={issue} />
 				{:else if listing}<IssuesView />
 				{:else if repo}<RepoDetail {repo} />
+				{:else if repoSettings}<RepoSettingsView repo={repoSettings} />
 				{:else if repoListing}<ReposView />
 				{:else if settings}<SettingsView />
 				{:else}<Home />{/if}

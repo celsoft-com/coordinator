@@ -3,7 +3,8 @@
 import { z } from 'zod';
 import { Commit, Link, oneLine } from '../schemas/text';
 import { Branch, isSlot } from '../schemas/track';
-import { AskKind, IssueAddress, IssueMove, LandingMethod, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
+import { RepoSettingsChange } from '../schemas/repoSettings';
+import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
 
 const text = (description: string) => z.string().min(1).describe(description);
@@ -88,9 +89,9 @@ export const GitHubBody = z.strictObject({
 	number: z.number().int().min(1).describe("the PR's number in your repo; default is your open PR").optional()
 });
 
-export const RepoLandingBody = z.strictObject({
+export const RepoSettingsBody = z.strictObject({
 	repo: repoField('the repo, org/repo'),
-	method: LandingMethod.describe("push: agents' work moves its default branch and is pushed; pr: it is pushed as the slot's branch and opened as a PR with auto-merge on")
+	settings: RepoSettingsChange.describe('the settings to change, by name, each checked by its own rule; null clears one back to none chosen')
 });
 
 export const StopBody = z.strictObject({ to: Slot.describe('the slot of the agent to stop') });
@@ -276,7 +277,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
-		t('repo_landing', "Sean's alone: set how a repo's agents' work lands, push or pr.", RepoLandingBody),
+		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr).", RepoSettingsBody),
 		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +

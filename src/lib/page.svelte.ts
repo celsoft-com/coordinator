@@ -36,6 +36,11 @@ export class Page {
 		return hashOf(this.hash, 'r');
 	}
 
+	/** The repo whose Settings view is open. */
+	get selectedRepoSettings(): string {
+		return hashOf(this.hash, 'rs');
+	}
+
 	go(hash: string): void {
 		location.hash = hash;
 	}

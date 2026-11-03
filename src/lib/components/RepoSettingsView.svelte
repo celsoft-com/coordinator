@@ -1,0 +1,33 @@
+<script lang="ts">
+	import Settings from '#lib/service-dark/components/Settings.svelte';
+	import { usePage } from '#lib/page.svelte.ts';
+	import { REPO_SETTINGS_SCHEMA, shownSettings, storedValue } from '#lib/schemas/repoSettings.ts';
+	import { untrack } from 'svelte';
+
+	/** One repo's settings in the kit's Settings, each valid change sent to the bus at once as repo_settings. */
+	let { repo }: { repo: string } = $props();
+	const page = usePage();
+
+	const stored = () => shownSettings(page.st?.repos.find((r) => r.repo === repo)?.settings ?? {});
+	let value = $state(untrack(stored));
+	let category = $state<string>();
+	let note = $state('');
+
+	async function changed({ path, value: v }: { path: string; value: unknown }): Promise<void> {
+		const out = await page.post('act', { type: 'repo_settings', body: { repo, settings: { [path.split('.')[1]]: storedValue(v) } } });
+		note = out.error ?? '';
+		await page.poll();
+		if (out.error) value = stored();
+	}
+</script>
+
+<div class="content-stack" data-view="repo-settings" data-repo-settings={repo}>
+	<div class="page-head">
+		<div class="titles">
+			<h1 class="title mono">{repo}</h1>
+			<p class="body-sm sub">This repo's settings, saved on its record on the bus. Each change applies at once.</p>
+		</div>
+	</div>
+	<p id="repo-settings-note" class="form-note" role="status">{note}</p>
+	<Settings schema={REPO_SETTINGS_SCHEMA} bind:value bind:category label="Repo settings" onchange={changed} />
+</div>
