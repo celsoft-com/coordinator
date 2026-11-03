@@ -1,5 +1,5 @@
 {
   "name": "coordinator-console",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Sean's console for the coordinator: the bus skill, and a guard that lets no tool but the bus and skills run."
 }
