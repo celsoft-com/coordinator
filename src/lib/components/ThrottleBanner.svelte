@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Notice } from '#lib/view.ts';
-	import { Info, OctagonAlert, TriangleAlert } from 'lucide-svelte';
+	import { Info, OctagonAlert, TriangleAlert } from '@lucide/svelte';
 
 	/** What the throttle sees and is doing, one line per condition in force, on every view. */
 	let { notices }: { notices: Notice[] } = $props();

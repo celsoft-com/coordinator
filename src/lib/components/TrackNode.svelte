@@ -14,7 +14,7 @@
 
 {#snippet item(s: SessionView, name: string, repo: boolean)}
 	<a class="sd-nav-item" class:ended={!!s.ended} aria-current={page.selected === s.id ? 'page' : undefined} href={sessionHash(s.id)} title={s.slot} onclick={() => !s.ended && page.focus(s.id)}>
-		<Dot session={s} /><span class="name">{name}</span>{#if repo}<span class="repo" data-test="repo">{repoOf(s)}</span>{/if}
+		<Dot session={s} /><span class="sd-nav-label">{name}</span>{#if repo}<span class="repo" data-test="repo">{repoOf(s)}</span>{/if}
 	</a>
 {/snippet}
 

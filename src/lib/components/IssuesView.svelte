@@ -1,15 +1,17 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
+	import Tabs from '#lib/service-dark/components/Tabs.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { issueHash, STATE_BADGE, TYPE_BADGE, type IssueState } from '#lib/view.ts';
-	import { ArrowDown, ArrowUp, ArrowUpToLine, Bot, Forward } from 'lucide-svelte';
-	import Badge from './Badge.svelte';
+	import { ArrowDown, ArrowUp, ArrowUpToLine, Bot, Forward } from '@lucide/svelte';
+	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import Panel from './Panel.svelte';
 
 	/** Issues by repo, with tabs for open (in each repo's order), held, closed (newest first), and all. */
 	type Show = IssueState | 'all';
 	const page = usePage();
-	let show = $state<Show>('open');
+	let show = $state<string>('open');
 	const all = $derived(page.st!.issues);
 	const listed = $derived(all.filter((i) => show === 'all' || i.state === show));
 	const repos = $derived([...new Set(listed.map((i) => i.repo))]);
@@ -34,13 +36,7 @@
 			<p class="body-sm sub">Work in each repo, in order; the first free open issue is the next one taken.</p>
 		</div>
 	</div>
-	<div class="sd-tabs" role="tablist" id="issue-filter" aria-label="Which issues">
-		{#each tabs as tab (tab.id)}
-			<button class="sd-tab" role="tab" aria-selected={show === tab.id} data-show={tab.id} onclick={() => (show = tab.id)}>
-				{tab.label}<span class="sd-tab-count">{count(tab.id)}</span>
-			</button>
-		{/each}
-	</div>
+	<div id="issue-filter"><Tabs items={tabs.map((t) => ({ ...t, count: count(t.id) }))} bind:value={show} label="Which issues" /></div>
 	{#each repos as r (r)}
 		<Panel title={r} data-repo={r}>
 			<div class="rows">
@@ -49,8 +45,8 @@
 						<div class="row-main">
 							<div class="row-line">
 								<a class="mono" href={issueHash(i.address)}>{i.slug}</a>
-								<Badge tone={STATE_BADGE[i.state].tone} dot test="issue-state">{STATE_BADGE[i.state].label}</Badge>
-								<Badge tone={TYPE_BADGE[i.type].tone} test="issue-type">{TYPE_BADGE[i.type].label}</Badge>
+								<span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span>
+								<span data-test="issue-type"><Badge tone={TYPE_BADGE[i.type].tone}>{TYPE_BADGE[i.type].label}</Badge></span>
 								<span>{i.title}</span>
 							</div>
 							<div class="body-sm sub">
@@ -59,10 +55,10 @@
 						</div>
 						{#if i.state === 'open'}
 							<div class="moves">
-								<button class="sd-btn sd-btn-secondary sd-btn-sm" data-pass-issue={i.address} title="Pass to slot"
-									onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass</button>
-								<button class="sd-btn sd-btn-secondary sd-btn-sm" data-track-issue={i.address} title="Start track"
-									onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start</button>
+								<Button variant="secondary" size="sm" data-pass-issue={i.address} title="Pass to slot"
+									onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass</Button>
+								<Button variant="secondary" size="sm" data-track-issue={i.address} title="Start track"
+									onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start</Button>
 							</div>
 							<div class="moves">
 								{#each moves as move (move.to)}

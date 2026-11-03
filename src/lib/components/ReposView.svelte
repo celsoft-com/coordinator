@@ -1,8 +1,9 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { repoHash } from '#lib/view.ts';
-	import { GitBranch, Plus } from 'lucide-svelte';
-	import Badge from './Badge.svelte';
+	import { GitBranch, Plus } from '@lucide/svelte';
+	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 
 	/** Every repo the bus keeps, by org: where it is checked out, its default branch, and what is working in it. */
@@ -18,7 +19,7 @@
 			<h1 class="title">Repos</h1>
 			<p class="body-sm sub">Every repo the bus keeps, where it is checked out, and what is working in it.</p>
 		</div>
-		<button class="sd-btn sd-btn-secondary" id="open-repo" onclick={() => page.open('repo')}><Plus class="sd-icon" size={16} strokeWidth={2} />Add repo</button>
+		<Button variant="secondary" id="open-repo" onclick={() => page.open('repo')}><Plus class="sd-icon" size={16} strokeWidth={2} />Add repo</Button>
 	</div>
 	{#each orgs as org (org)}
 		<Panel title={org} data-org={org}>
@@ -28,7 +29,7 @@
 						<div class="row-main">
 							<div class="row-line">
 								<a class="mono" href={repoHash(r.repo)}>{r.repo}</a>
-								<Badge test="default-branch"><GitBranch class="sd-icon" size={16} strokeWidth={2} />{r.default_branch}</Badge>
+								<span data-test="default-branch"><Badge><GitBranch class="sd-icon" size={16} strokeWidth={2} />{r.default_branch}</Badge></span>
 							</div>
 							<div class="body-sm sub mono-sm">{r.path}</div>
 						</div>

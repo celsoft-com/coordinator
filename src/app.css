@@ -30,7 +30,6 @@ h1, h2, h3, p { margin: 0; }
 
 /* Sidebar tracks and their slots */
 .tracks { display: flex; flex-direction: column; gap: 2px; }
-.sd-nav-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-nav-item .repo { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px/1 var(--font-mono); color: var(--ink-300); }
 .sd-nav-item.ended { color: var(--ink-300); }
 .track-group > .track-label { display: flex; align-items: center; height: 28px; padding: 0 var(--space-2); color: var(--ink-300); font: 500 12px/1 var(--font-sans); }
@@ -49,6 +48,10 @@ h1, h2, h3, p { margin: 0; }
 .s-gone, .s-stopped, .s-failed { color: var(--line-200); }
 .side-empty { padding: var(--space-1) var(--space-2); color: var(--ink-300); }
 
+/* The kit's icon rail: only icons and state dots stay */
+.sd-sidebar-compact .repo, .sd-sidebar-compact .track-label, .sd-sidebar-compact .resources, .sd-sidebar-compact .side-empty { display: none; }
+.sd-sidebar-compact .track-kids { margin-left: 0; padding-left: 0; border-left: 0; }
+
 /* Sidebar resources: a row and a thin bar for each */
 .resources { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 0 var(--space-3); }
 .resources .sd-side-label { padding-bottom: 0; }
@@ -66,14 +69,11 @@ h1, h2, h3, p { margin: 0; }
 
 /* The throttle's banner, under the top bar on every view */
 .banner { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-4) var(--space-6) 0; max-width: 1032px; }
-.notice { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line-100); border-left-width: 3px; border-radius: var(--radius-md); background: var(--bg-000); color: var(--ink-200); }
+.notice { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line-100); border-radius: var(--radius-md); background: var(--bg-000); color: var(--ink-200); }
 .notice .sd-icon { flex: none; margin-top: 2px; }
 .notice b { color: var(--ink-100); font-weight: 600; }
-.tone-info { border-left-color: var(--info); }
 .tone-info .sd-icon { color: var(--info); }
-.tone-warning { border-left-color: var(--warning); }
 .tone-warning .sd-icon { color: var(--warning); }
-.tone-danger { border-left-color: var(--danger); }
 .tone-danger .sd-icon { color: var(--danger); }
 .s-paused { color: var(--warning); }
 .held-what { flex: 1; min-width: 0; }
@@ -95,21 +95,18 @@ h1, h2, h3, p { margin: 0; }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-6); align-items: start; }
 .waiting { display: flex; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-4); border: 1px solid var(--warning); border-radius: var(--radius-lg); color: var(--ink-100); }
 
-/* Dialogs: the system's dialog classes on a native <dialog> */
-dialog.sd-dialog { padding: 0; }
-dialog.sd-dialog::backdrop { background: rgba(5, 7, 10, .66); }
-.sd-dialog-body { display: flex; flex-direction: column; gap: var(--space-4); }
-.sd-dialog-body pre { white-space: pre-wrap; font: 400 12px/16px var(--font-mono); margin: var(--space-1) 0 0; }
+/* Dialogs: a form in the kit's Dialog body */
+.dialog-host { display: contents; }
+.dialog-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.dialog-form pre { white-space: pre-wrap; font: 400 12px/16px var(--font-mono); margin: var(--space-1) 0 0; }
 .check { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-100); }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .form-note:empty { display: none; }
 .form-note { color: var(--danger); }
-select.sd-input { appearance: auto; }
-textarea.sd-input { height: auto; padding: var(--space-2) var(--space-3); resize: vertical; }
 
 /* Pairing: the auth card */
 .auth { min-height: 100vh; box-sizing: border-box; display: flex; justify-content: center; align-items: flex-start; padding: var(--space-12) var(--space-4); background: var(--bg-000); }
-/* Our codes are 8 characters, so the boxes share the card's width rather than overflow it. */
+/* Our codes are 8 characters, more than the kit's CodeInput fits on a phone (asked of the design system), so the boxes share the card's width rather than overflow it. */
 .auth .sd-code { width: 100%; }
 .auth .sd-code-cell { flex: 1 1 0; width: auto; min-width: 0; max-width: 44px; }
 .auth-card { box-sizing: border-box; width: 100%; max-width: 480px; padding: var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); background: var(--bg-100); border: 1px solid var(--line-100); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
@@ -123,5 +120,5 @@ textarea.sd-input { height: auto; padding: var(--space-2) var(--space-3); resize
   .sd-prop { grid-template-columns: 1fr auto; }
   .sd-prop dt { grid-column: 1 / -1; padding-top: var(--space-2); }
 }
-@media (max-width: 600px) { .actions .label { display: none; } }
+@media (max-width: 600px) { .actions .btn-text { display: none; } }
 @media (prefers-reduced-motion: reduce) { .shell > .sd-sidebar { transition: none; } }

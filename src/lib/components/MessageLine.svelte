@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
 	import { issueHash, when, type MessageView } from '#lib/view.ts';
-	import Badge from './Badge.svelte';
+	import Badge from '#lib/service-dark/components/Badge.svelte';
 
 	/** One Message as a row: who to whom in mono, its type and time, and its text. */
 	let { m }: { m: MessageView } = $props();

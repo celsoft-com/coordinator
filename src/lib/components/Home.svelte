@@ -1,9 +1,10 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import { ASK_LABEL, sessionHash, when } from '#lib/view.ts';
-	import { Moon, PanelTop, Play } from 'lucide-svelte';
+	import { Moon, PanelTop, Play } from '@lucide/svelte';
 
 	/** The overview: Messages to you, then every Message on the bus, newest first. */
 	const page = usePage();
@@ -35,7 +36,7 @@
 				{#each held as h (h.id)}
 					<div class="row-item" data-held={h.id}>
 						<div class="held-what body-sm">{h.what} <span class="sub">· from {h.sender}, {when(h.at)}</span></div>
-						<button class="sd-btn sd-btn-secondary sd-btn-sm" data-start-now={h.id} onclick={() => startNow(h.id)}><Play class="sd-icon" size={16} strokeWidth={2} />Start now</button>
+						<Button variant="secondary" size="sm" data-start-now={h.id} onclick={() => startNow(h.id)}><Play class="sd-icon" size={16} strokeWidth={2} />Start now</Button>
 					</div>
 				{/each}
 			</div>
@@ -47,13 +48,13 @@
 				{#each asking as s (s.id)}
 					<div class="row-item" data-ask={s.slot}>
 						<div class="body-sm"><strong>{ASK_LABEL[s.ask!.kind]}</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a> <span class="sub">· {when(s.ask!.at)}</span><div>{s.ask!.text}</div></div>
-						{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
+						{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
 					</div>
 				{/each}
 				{#each quiet as s (s.id)}
 					<div class="row-item" data-quiet={s.slot}>
 						<div class="body-sm"><Moon class="sd-icon" size={16} strokeWidth={2} /> <strong>Gone quiet</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a><div class="sub">At rest since {when(s.idle_since)} with nothing asked.</div></div>
-						{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
+						{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
 					</div>
 				{/each}
 			</div>

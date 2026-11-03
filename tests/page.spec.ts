@@ -99,16 +99,16 @@ test('pairing in the browser signs in, and a wrong code does not', async ({ page
 	await page.goto(url(server));
 	await expect(page).toHaveURL(/\/pair$/);
 	// A whole code filled in at once submits itself, as a paste does.
-	await page.locator('[name=code]').fill('WRNGWRNG');
+	await page.locator('.sd-code-cell').first().fill('WRNGWRNG');
 	await expect(page.locator('body')).toContainText("That code didn't work");
-	await page.locator('[name=code]').fill(server.auth.newCode());
+	await page.locator('.sd-code-cell').first().fill(server.auth.newCode());
 	await page.locator('nav [data-session]').first().waitFor();
 	expect((await page.context().cookies()).map((c) => c.name)).toContain(server.cookie);
 });
 
 test('the pairing code is typed one box per character, skipping characters the alphabet leaves out', async ({ page, server }) => {
 	await page.goto(url(server, 'pair'));
-	const first = page.locator('[name=code]');
+	const first = page.locator('.sd-code-cell').first();
 	await expect(first).toBeEnabled();
 	await first.focus();
 	await page.keyboard.type('ab0c-d');
@@ -130,7 +130,7 @@ test('every Session is shown under its track with a dot for its state and no chi
 	await expect(signed.locator('nav [data-test=chip]')).toHaveCount(0);
 	for (const [id, s] of Object.entries(sessions)) {
 		expect(await dataOf(signed, `nav [data-session="${id}"] [data-test=dot]`, 'state')).toEqual([s.state]);
-		const next = await signed.evaluate((id) => document.querySelector(`nav [data-session="${id}"] [data-test=dot]`)!.nextElementSibling!.classList.contains('name'), id);
+		const next = await signed.evaluate((id) => document.querySelector(`nav [data-session="${id}"] [data-test=dot]`)!.nextElementSibling!.classList.contains('sd-nav-label'), id);
 		expect(next).toBe(true);
 		const track = await signed.evaluate((id) => (document.querySelector(`nav [data-session="${id}"]`)!.closest('[data-track]') as HTMLElement).dataset.track, id);
 		expect(track).toBe(s.track);
@@ -141,10 +141,10 @@ test('tracks nest by slash, and a shared track lists one slot per repo', async (
 	expect(await dataOf(signed, '#sessions > [data-track]', 'track')).toEqual(['api', 'old', 'pages-backups', 'planning']);
 	expect(await dataOf(signed, '[data-track="api"] [data-track]', 'track')).toEqual(['api/review', 'api/tests']);
 	const entries = await signed.evaluate(() =>
-		[...document.querySelectorAll<HTMLElement>('[data-track="api/review"] [data-session]')].map((e) => [e.dataset.session, e.querySelector('.name')!.textContent])
+		[...document.querySelectorAll<HTMLElement>('[data-track="api/review"] [data-session]')].map((e) => [e.dataset.session, e.querySelector('.sd-nav-label')!.textContent])
 	);
 	expect(entries).toEqual([['r1', 'acme/api'], ['r2', 'acme/web']]);
-	await expect(signed.locator('[data-track="api/tests"] .name')).toHaveText('tests');
+	await expect(signed.locator('[data-track="api/tests"] .sd-nav-label')).toHaveText('tests');
 	await expect(signed.locator('[data-track="api/tests"] [data-test=repo]')).toHaveText('acme/api');
 });
 
@@ -193,11 +193,11 @@ test('task text is shown as text, never HTML', async ({ signed }) => {
 test('Sean sends a message from the page', async ({ signed, server }) => {
 	await select(signed, 'r1');
 	await signed.locator('[data-to="acme/api@api/review"]').click();
-	await expect(signed.locator('#send-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#send-dialog dialog')).toHaveJSProperty('open', true);
 	await expect(signed.locator('#to')).toHaveValue('acme/api@api/review');
 	await signed.locator('#text').fill('carry on');
-	await signed.locator('#send button:not([type])').click();
-	await expect(signed.locator('#send-dialog')).toHaveJSProperty('open', false);
+	await signed.locator('button[form=send]').click();
+	await expect(signed.locator('#send-dialog dialog')).toHaveJSProperty('open', false);
 	const last = server.bus.snapshot().messages.at(-1)!;
 	expect([last.from, last.to, last.body.text]).toEqual([SEAN, 'acme/api@api/review', 'carry on']);
 	await expect(signed.locator('#thread')).toContainText('carry on');
@@ -205,12 +205,12 @@ test('Sean sends a message from the page', async ({ signed, server }) => {
 
 test('Sean starts and stops an agent from the page', async ({ signed, server }) => {
 	await signed.locator('#open-start').click();
-	await expect(signed.locator('#start-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#start-dialog dialog')).toHaveJSProperty('open', true);
 	expect(await signed.locator('#repo option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))).toEqual(['', 'acme/api']);
 	await signed.locator('#track').fill('survey/api');
 	await signed.locator('#task').fill('survey the repo');
 	await signed.locator('#repo').selectOption('acme/api');
-	await signed.locator('#start button:not([type])').click();
+	await signed.locator('button[form=start]').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('survey/api');
 	const rec = server.bus.liveAt('acme/api@survey/api')!;
 	expect([rec.parent, rec.task, rec.repo]).toEqual([SEAN, 'survey the repo', 'acme/api']);
@@ -230,15 +230,15 @@ for (const [track, repo, why] of [
 		await signed.locator('#track').fill(track);
 		await signed.locator('#task').fill('x');
 		await signed.locator('#repo').selectOption(repo);
-		await signed.locator('#start button:not([type])').click();
+		await signed.locator('button[form=start]').click();
 		await expect(signed.locator('#start-note')).toContainText(why);
-		await expect(signed.locator('#start-dialog')).toHaveJSProperty('open', true);
+		await expect(signed.locator('#start-dialog dialog')).toHaveJSProperty('open', true);
 	});
 }
 
 test('a track that breaks a rule is flagged as it is typed, and Start waits', async ({ signed }) => {
 	await signed.locator('#open-start').click();
-	const start = signed.locator('#start button:not([type])');
+	const start = signed.locator('button[form=start]');
 	await signed.locator('#repo').selectOption('acme/api');
 	for (const [track, why] of [
 		['a..b', 'A track is a git branch name of at most 100 characters'],
@@ -246,12 +246,12 @@ test('a track that breaks a rule is flagged as it is typed, and Start waits', as
 		['API/Tests', 'API/Tests differs from api/tests only by case. Name it api/tests or something else.']
 	] as const) {
 		await signed.locator('#track').fill(track);
-		await expect(signed.locator('#track-help')).toContainText(why);
+		await expect(signed.locator('#track-note')).toContainText(why);
 		await expect(signed.locator('#track')).toHaveAttribute('aria-invalid', 'true');
 		await expect(start).toBeDisabled();
 	}
 	await signed.locator('#track').fill('Survey/API');
-	await expect(signed.locator('#track-help')).toContainText('A git branch name.');
+	await expect(signed.locator('#track-note')).toContainText('A git branch name.');
 	await expect(start).toBeEnabled();
 });
 
@@ -337,38 +337,35 @@ test('an agent stuck before Claude says where to answer', async ({ page, server 
 	await expect(page.locator('[data-test=waiting]')).toHaveCount(0);
 });
 
-test('settings are changed in a popup', async ({ signed, server, tmp }) => {
+test('settings are a view of the kit\'s Settings, each valid change saved on the bus at once', async ({ signed, server, tmp }) => {
 	await signed.locator('#open-settings').click();
-	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', true);
-	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('60');
-	const save = signed.locator('#settings button:not([type])');
-	await signed.locator('#set-wake_retry_seconds').fill('2');
-	await expect(signed.locator('[data-setting-error=wake_retry_seconds]')).toHaveText('At least 5.');
-	await expect(save).toBeDisabled();
-	await signed.locator('#set-wake_retry_seconds').fill('60');
-	await expect(signed.locator('[data-setting-error]')).toHaveCount(0);
-	await signed.locator('#set-development_root').fill('/no/such');
-	await signed.locator('#settings button:not([type])').click();
+	const view = signed.locator('[data-view=settings]');
+	const wake = view.getByRole('spinbutton', { name: 'Wake-Up retry' });
+	await expect(wake).toHaveValue('60');
+	await wake.fill('2');
+	await expect(view.locator('.sd-field-error')).toHaveText('At least 5.');
+	await wake.fill('30');
+	await expect.poll(() => server.bus.storedSettings().wake_retry_seconds).toBe(30);
+	await view.getByRole('textbox', { name: 'Development folder' }).fill('/no/such');
 	await expect(signed.locator('#settings-note')).toContainText('no repos folder');
-	await signed.locator('#set-development_root').fill(join(tmp, 'Development'));
-	await signed.locator('#set-wake_retry_seconds').fill('30');
-	await signed.locator('#set-remote_control_for_sean').uncheck();
-	await signed.locator('#set-soft_available_percent').fill('20');
-	await signed.locator('#settings button:not([type])').click();
-	await expect(signed.locator('#settings-dialog')).toHaveJSProperty('open', false);
-	expect(server.bus.storedSettings()).toMatchObject({
-		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false, throttle: true, soft_available_percent: 20, console: true
+	await view.getByRole('textbox', { name: 'Development folder' }).fill(join(tmp, 'Development'));
+	await expect(signed.locator('#settings-note')).toHaveText('');
+	await view.getByRole('switch', { name: 'Remote Control for agents' }).click();
+	await view.getByRole('button', { name: 'Throttle' }).click();
+	await view.getByRole('spinbutton', { name: 'Soft limit: available memory' }).fill('20');
+	await expect.poll(() => server.bus.storedSettings()).toMatchObject({
+		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false, soft_available_percent: 20
 	});
-	await expect(signed.locator('#set-console')).toBeChecked();
-	await signed.locator('#open-settings').click();
-	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('30');
+	await expect(view.getByRole('switch', { name: 'Throttle' })).toHaveAttribute('aria-checked', 'true');
+	await signed.reload();
+	await expect(signed.locator('[data-view=settings]').getByRole('spinbutton', { name: 'Wake-Up retry' })).toHaveValue('30');
 });
 
 test('the Issues view lists held issues on their own tab, and an issue shows its holder and comments', async ({ signed, server }) => {
 	await signed.locator('#issues-link').click();
-	await expect(signed.locator('[data-show=held] .sd-tab-count')).toHaveText('1');
+	await expect(signed.locator('[role=tab]:has-text("Held") .sd-tab-count')).toHaveText('1');
 	await expect(signed.locator('[data-view="issues"] [data-issue]')).toHaveCount(0);
-	await signed.locator('[data-show=held]').click();
+	await signed.getByRole('tab', { name: /^Held/ }).click();
 	await signed.locator('[data-view="issues"] [data-issue="acme/api#fix-login"]').waitFor();
 	await expect(signed.locator('#issue-count')).toHaveText('1');
 	await expect(signed.locator('[data-issue="acme/api#fix-login"]')).toContainText('Held by acme/api@api/review');
@@ -380,12 +377,12 @@ test('the Issues view lists held issues on their own tab, and an issue shows its
 	await expect(signed.locator('[data-test=description]')).toHaveText('It loops.');
 	await signed.locator('[data-comment="acme/api#fix-login"]').click();
 	await signed.locator('#comment-text').fill('try the new cookie path');
-	await signed.locator('#comment button:not([type])').click();
+	await signed.locator('button[form=comment]').click();
 	await expect(signed.locator('#comments')).toContainText('try the new cookie path');
 	expect(server.bus.issue('acme/api#fix-login')!.comments.at(-1)!.by).toBe(SEAN);
 	await signed.locator('[data-close-issue="acme/api#fix-login"]').click();
 	await signed.locator('#close-text').fill('fixed');
-	await signed.locator('#close button:not([type])').click();
+	await signed.locator('button[form=close]').click();
 	await expect(signed.locator('[data-test=issue-state]')).toHaveText('Closed');
 	expect(server.bus.issue('acme/api#fix-login')!.state).toBe('closed');
 });
@@ -397,14 +394,14 @@ test('each tab lists only its own issues, and All lists every one', async ({ sig
 	await signed.locator('#issues-link').click();
 	const listed = () => dataOf(signed, '[data-view=issues] [data-issue]', 'issue');
 	await expect.poll(listed).toEqual(['acme/api#free']);
-	await signed.locator('[data-show=held]').click();
+	await signed.getByRole('tab', { name: /^Held/ }).click();
 	await expect.poll(listed).toEqual(['acme/api#fix-login']);
-	await signed.locator('[data-show=closed]').click();
+	await signed.getByRole('tab', { name: /^Closed/ }).click();
 	await expect.poll(listed).toEqual(['acme/api#done']);
-	await signed.locator('[data-show=all]').click();
+	await signed.getByRole('tab', { name: /^All/ }).click();
 	await expect.poll(listed).toEqual(['acme/api#free', 'acme/api#fix-login', 'acme/api#done']);
 	server.system.issues.release('acme/api@api/review', 'acme/api#fix-login');
-	await signed.locator('[data-show=open]').click();
+	await signed.getByRole('tab', { name: /^Open/ }).click();
 	await expect.poll(listed).toEqual(['acme/api#free', 'acme/api#fix-login']);
 });
 
@@ -426,17 +423,17 @@ test('Sean says what an issue is in one box, edits the drafted title, type, and 
 
 	const open = signed.locator('#issue-dialog').getByRole('button', { name: 'Open issue', exact: true });
 	await signed.locator('#issue-slug').fill('fix-login');
-	await expect(signed.locator('#issue-slug-help')).toHaveText('acme/api#fix-login is taken. Choose another slug.');
+	await expect(signed.locator('#issue-slug-note')).toHaveText('acme/api#fix-login is taken. Choose another slug.');
 	await expect(open).toBeDisabled();
 	await signed.locator('#issue-slug').fill('Bad Slug');
-	await expect(signed.locator('#issue-slug-help')).toContainText('A slug is 1 to 40 lowercase letters');
+	await expect(signed.locator('#issue-slug-note')).toContainText('A slug is 1 to 40 lowercase letters');
 	await expect(open).toBeDisabled();
 	await signed.locator('#issue-slug').fill('login-loops');
 	await signed.locator('#issue-title').fill('x'.repeat(121));
-	await expect(signed.locator('#issue-title-help')).toHaveText('A title is at most 120 characters.');
+	await expect(signed.locator('#issue-title-note')).toHaveText('A title is at most 120 characters.');
 	await expect(open).toBeDisabled();
 	await signed.locator('#issue-title').fill('Login loops');
-	await expect(signed.locator('#issue-title-help')).toHaveCount(0);
+	await expect(signed.locator('#issue-title-note')).toHaveCount(0);
 	await signed.locator('#issue-type').selectOption('feature');
 	await open.click();
 
@@ -483,14 +480,14 @@ test('a Session shows the issues its slot holds', async ({ signed }) => {
 test('the trash can cleans up a Session not landed with its worktree and branch unticked, and forgets it', async ({ signed, server }) => {
 	await select(signed, 'r1');
 	await signed.locator('[data-trash="r1"]').click();
-	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#cleanup-dialog dialog')).toHaveJSProperty('open', true);
 	await expect(signed.locator('#cleanup-dialog .sd-dialog-title')).toHaveText('Clean up acme/api@api/review');
 	const ticked = await signed.evaluate(() => [...document.querySelectorAll<HTMLInputElement>('[data-step]')].map((c) => [c.dataset.step, c.checked]));
 	expect(ticked).toEqual([['stop', true], ['close', true], ['worktree', false], ['branch', false], ['forget', true]]);
 	await expect(signed.locator('#cleanup-dialog [data-test=not-landed]')).toContainText('its stage is planning');
-	await signed.locator('#cleanup button:not([type])').click();
+	await signed.locator('button[form=cleanup]').click();
 	await expect(signed.locator('nav [data-session="r1"]')).toHaveCount(0);
-	await expect(signed.locator('#cleanup-dialog')).toHaveJSProperty('open', false);
+	await expect(signed.locator('#cleanup-dialog dialog')).toHaveJSProperty('open', false);
 	expect(server.bus.find({ id: 'r1' })).toBeNull();
 	expect(server.bus.issue('acme/api#fix-login')!.holder).toBeNull();
 	const told = server.bus.snapshot().messages.filter((m) => m.to === 'acme/web@api/review' && m.from === 'bus');
@@ -518,12 +515,12 @@ test('the issue list offers Pass and Start on each open issue, and a passed one 
 	await expect(list.locator('[data-pass-issue="acme/api#fix-login"]')).toHaveCount(0);
 	await expect(list.locator('[data-track-issue="acme/api#tidy"]')).toBeEnabled();
 	await list.locator('[data-pass-issue="acme/api#tidy"]').click();
-	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#pass-dialog dialog')).toHaveJSProperty('open', true);
 	await signed.locator('[data-slot="acme/api@old"]').check();
-	await signed.locator('#issue-pass button:not([type])').click();
-	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', false);
+	await signed.locator('button[form=issue-pass]').click();
+	await expect(signed.locator('#pass-dialog dialog')).toHaveJSProperty('open', false);
 	await expect(list.locator('[data-issue="acme/api#tidy"]')).toHaveCount(0);
-	await list.locator('[data-show=held]').click();
+	await list.getByRole('tab', { name: /^Held/ }).click();
 	await expect(list.locator('[data-issue="acme/api#tidy"]')).toContainText('Held by acme/api@old');
 	await expect(list.locator('[data-pass-issue="acme/api#tidy"]')).toHaveCount(0);
 });
@@ -532,7 +529,7 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	await server.system.issues.open(SEAN, 'loops', 'Login loops', 'After SSO on Safari.', 'acme/api', null, 'bug');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
 	await signed.locator('[data-track-issue="acme/api#loops"]').click();
-	await expect(signed.locator('#track-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#track-dialog dialog')).toHaveJSProperty('open', true);
 	await expect(signed.locator('#track-name')).toHaveValue('loops');
 	await expect(signed.locator('#track-task')).toHaveValue(/^Work on the issue acme\/api#loops: Login loops\.\n\nAfter SSO on Safari\./);
 	await signed.locator('#track-name').fill('fix/loops');
@@ -545,11 +542,11 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 		await answered;
 		await route.fulfill({ response });
 	});
-	await signed.locator('#issue-track button:not([type])').click();
-	await expect(signed.locator('#issue-track button:not([type])')).toHaveText('Starting…');
+	await signed.locator('button[form=issue-track]').click();
+	await expect(signed.locator('button[form=issue-track]')).toHaveText('Starting…');
 	await expect.poll(() => server.bus.liveAt('acme/api@fix/loops')).toBeTruthy();
 	await signed.waitForTimeout(2500);
-	await expect(signed.locator('#track-name-help')).toHaveText('acme/api@fix/loops');
+	await expect(signed.locator('#track-name-note')).toHaveText('acme/api@fix/loops');
 	release();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
 	const agent = server.bus.liveAt('acme/api@fix/loops')!;
@@ -566,9 +563,11 @@ test('Start track while the throttle holds new work holds the issue for the slot
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
 	await signed.locator('[data-track-issue="acme/api#loops"]').click();
 	await expect(signed.locator('#track-name')).toHaveValue('loops');
+	// Haiku's name for the track arrives on its own time; type over it only once it has.
+	await expect(signed.locator('button[form=issue-track]')).toHaveText('Start track');
 	await signed.locator('#track-name').fill('fix/loops');
-	await signed.locator('#issue-track button:not([type])').click();
-	await expect(signed.locator('#track-dialog')).toHaveJSProperty('open', false);
+	await signed.locator('button[form=issue-track]').click();
+	await expect(signed.locator('#track-dialog dialog')).toHaveJSProperty('open', false);
 	await expect(signed.locator('#note')).toContainText('The start is held:');
 	await expect(signed.locator('[data-test=holder]')).toContainText('held by acme/api@fix/loops');
 	expect(server.bus.liveAt('acme/api@fix/loops')).toBeNull();
@@ -579,13 +578,13 @@ test("Pass to slot offers only its repo's slots, gives it the issue, and tells i
 	await server.system.issues.open(SEAN, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#tidy')));
 	await signed.locator('[data-pass-issue="acme/api#tidy"]').click();
-	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', true);
+	await expect(signed.locator('#pass-dialog dialog')).toHaveJSProperty('open', true);
 	expect(await dataOf(signed, '#pass-dialog [data-slot]', 'slot')).toEqual(['acme/api@api/review', 'acme/api@api/tests', 'acme/api@old', 'acme/api@planning']);
 	await expect(signed.locator('#pass-dialog').getByRole('button', { name: 'Pass issue' })).toBeDisabled();
 	await signed.locator('[data-slot="acme/api@old"]').check();
 	await signed.locator('#pass-text').fill('Start with the users routes.');
-	await signed.locator('#issue-pass button:not([type])').click();
-	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', false);
+	await signed.locator('button[form=issue-pass]').click();
+	await expect(signed.locator('#pass-dialog dialog')).toHaveJSProperty('open', false);
 	expect(server.bus.issue('acme/api#tidy')!.holder).toBe('acme/api@old');
 	const told = server.bus.snapshot().messages.at(-1)!;
 	expect([told.from, told.to, told.body.about]).toEqual([SEAN, 'acme/api@old', 'acme/api#tidy']);
@@ -596,7 +595,7 @@ test('an issue whose holder has an agent running is not passed, and the dialog s
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#fix-login')));
 	await signed.locator('[data-pass-issue="acme/api#fix-login"]').click();
 	await signed.locator('[data-slot="acme/api@planning"]').check();
-	await signed.locator('#issue-pass button:not([type])').click();
+	await signed.locator('button[form=issue-pass]').click();
 	await expect(signed.locator('#issue-pass-note')).toContainText('has an agent running; ask it to hand the issue over');
 	expect(server.bus.issue('acme/api#fix-login')!.holder).toBe('acme/api@api/review');
 });
@@ -607,11 +606,11 @@ test("Start track names a distinctive track when the issue's slug is already one
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#old')));
 	await signed.locator('[data-track-issue="acme/api#old"]').click();
 	await expect(signed.locator('#track-name')).toHaveValue('old-routes-cleanup');
-	await expect(signed.locator('#track-name-help')).toHaveText('old is already a track, so this name was suggested.');
+	await expect(signed.locator('#track-name-note')).toHaveText('old is already a track, so this name was suggested.');
 	await signed.locator('#track-name').fill('planning');
-	await expect(signed.locator('#track-name-help')).toHaveText('planning is already a track in acme/api; starting here joins it.');
+	await expect(signed.locator('#track-name-note')).toHaveText('planning is already a track in acme/api; starting here joins it.');
 	await signed.locator('#track-name').fill('old-routes-cleanup');
-	await signed.locator('#issue-track button:not([type])').click();
+	await signed.locator('button[form=issue-track]').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('old-routes-cleanup');
 	expect(server.bus.issue('acme/api#old')!.holder).toBe('acme/api@old-routes-cleanup');
 });
@@ -701,8 +700,8 @@ test("Sean sets an agent's leash and keep open on its view, and the slot is told
 	await signed.locator('[data-detail] [data-set-leash=free]').click();
 	await expect(signed.locator('[data-detail] [data-leash]')).toHaveAttribute('data-leash', 'free');
 	expect(server.bus.session('r1').leash).toBe('free');
-	await signed.locator('[data-detail] [data-keep-open]').click();
-	await expect(signed.locator('[data-detail] [data-keep-open]')).toHaveAttribute('aria-checked', 'true');
+	await signed.locator('[data-detail] [data-keep-open-row] [role=switch]').click();
+	await expect(signed.locator('[data-detail] [data-keep-open-row] [role=switch]')).toHaveAttribute('aria-checked', 'true');
 	expect(server.bus.session('r1').keep_open).toBe(true);
 	expect(server.bus.pending('acme/api@api/review').at(-1)?.body.text).toMatch(/Your leash is now free/);
 });
@@ -728,8 +727,8 @@ test('Sean picks the leash and keep open when he starts an agent', async ({ sign
 	await signed.locator('#task').fill('tidy up');
 	await signed.locator('#repo').selectOption('acme/api');
 	await signed.locator('#leash').selectOption('free');
-	await signed.locator('#keep-open').check();
-	await signed.locator('#start button:not([type])').click();
+	await signed.getByRole('switch', { name: 'Keep it open after its work lands' }).click();
+	await signed.locator('button[form=start]').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('loose/api');
 	expect(server.bus.liveAt('acme/api@loose/api')).toMatchObject({ leash: 'free', keep_open: true });
 });
@@ -804,18 +803,18 @@ test('Add repo corrects a GitHub URL to org/repo and waits until it names one, t
 	await signed.goto(url(server, '#repos'));
 	await signed.locator('#open-repo').click();
 	const input = signed.locator('#new-repo');
-	const add = signed.locator('#add-repo button:not([type])');
+	const add = signed.locator('button[form=add-repo]');
 	await expect(add).toBeDisabled();
 	await input.fill('https://github.com/acme');
-	await expect(signed.locator('#new-repo-help')).toHaveText('Name a repo: org/repo, or a GitHub URL to one.');
+	await expect(signed.locator('#new-repo-note')).toHaveText('Name a repo: org/repo, or a GitHub URL to one.');
 	await expect(add).toBeDisabled();
 	await input.fill('git@github.com:acme/api.git');
 	await expect(input).toHaveValue('acme/api');
-	await expect(signed.locator('#new-repo-help')).toHaveText('acme/api is already kept.');
+	await expect(signed.locator('#new-repo-note')).toHaveText('acme/api is already kept.');
 	await expect(add).toBeDisabled();
 	await input.fill('https://github.com/acme/web/pull/12');
 	await expect(input).toHaveValue('acme/web');
-	await expect(signed.locator('#new-repo-help')).toHaveText('Corrected from https://github.com/acme/web/pull/12.');
+	await expect(signed.locator('#new-repo-note')).toHaveText('Corrected from https://github.com/acme/web/pull/12.');
 	await expect(add).toBeEnabled();
 	await add.click();
 	await expect(signed.locator('[data-repo-detail="acme/web"]')).toBeVisible();
@@ -830,7 +829,7 @@ test('a repo with nothing working in it can be forgotten from its page, leaving 
 	await server.system.repos.add(SEAN, 'acme/docs');
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/docs')));
 	await signed.locator('#forget-repo').click();
-	await signed.locator('#forget-repo-dialog button:not([type])').click();
+	await signed.locator('#forget-repo-dialog button[type=submit]').click();
 	await expect(signed.locator('[data-view=repos]')).toBeVisible();
 	await expect(signed.locator('[data-repo-row="acme/docs"]')).toHaveCount(0);
 	expect(server.bus.repo('acme/docs')).toBeNull();

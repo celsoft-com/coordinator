@@ -91,7 +91,7 @@ test("the sandbox's page says it is the sandbox", async () => {
 	});
 	const html = await r.text();
 	expect(html).toContain('<title>Coordinator sandbox</title>');
-	expect(html).toMatch(/<span data-test="title"[^>]*>Coordinator sandbox<\/span>/);
+	expect(html).toMatch(/<span [^>]*data-test="title"[^>]*>Coordinator sandbox<\/span>/);
 });
 
 test('the instructions name the link, the pairing code, and how to restart on the same ports', () => {

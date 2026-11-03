@@ -1,8 +1,9 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { STATE_BADGE, TYPE_BADGE, when, type IssueView } from '#lib/view.ts';
-	import { Bot, CircleCheck, Forward, MessageSquare } from 'lucide-svelte';
-	import Badge from './Badge.svelte';
+	import { Bot, CircleCheck, Forward, MessageSquare } from '@lucide/svelte';
+	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
@@ -22,7 +23,7 @@
 </script>
 
 {#snippet plan()}{#if i.plan}<a href={i.plan.link} target="_blank" rel="noopener" data-plan-link>Open the plan</a>
-	<Badge tone={i.plan.approved_at ? 'success' : 'warning'} test="plan-state">{i.plan.approved_at ? `approved ${when(i.plan.approved_at)}` : 'not approved yet'}</Badge>{:else}none yet{/if}{/snippet}
+	<span data-test="plan-state"><Badge tone={i.plan.approved_at ? 'success' : 'warning'}>{i.plan.approved_at ? `approved ${when(i.plan.approved_at)}` : 'not approved yet'}</Badge></span>{:else}none yet{/if}{/snippet}
 
 {#snippet holder()}{#if i.holder}held by <SlotLink slot={i.holder} />{:else}not held{/if}{/snippet}
 
@@ -31,16 +32,16 @@
 		<div class="titles">
 			<div class="title-row">
 				<h1 class="title" data-test="issue-title">{i.title}</h1>
-				<Badge tone={STATE_BADGE[i.state].tone} dot test="issue-state">{STATE_BADGE[i.state].label}</Badge>
-				<Badge tone={TYPE_BADGE[i.type].tone} test="issue-type">{TYPE_BADGE[i.type].label}</Badge>
+				<span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span>
+				<span data-test="issue-type"><Badge tone={TYPE_BADGE[i.type].tone}>{TYPE_BADGE[i.type].label}</Badge></span>
 			</div>
 		</div>
 		<div class="actions">
-			<button class="sd-btn sd-btn-secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</button>
+			<Button variant="secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</Button>
 			{#if i.state !== 'closed'}
-				<button class="sd-btn sd-btn-secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</button>
-				<button class="sd-btn sd-btn-secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</button>
-				<button class="sd-btn sd-btn-primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</button>
+				<Button variant="secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</Button>
+				<Button variant="secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</Button>
+				<Button variant="primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</Button>
 			{/if}
 		</div>
 	</div>

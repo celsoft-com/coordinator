@@ -1,8 +1,9 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ago, issueHash, LANDING_METHODS, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
-	import { Folder, FolderMinus, GitBranch, RefreshCw } from 'lucide-svelte';
-	import Badge from './Badge.svelte';
+	import { Folder, FolderMinus, GitBranch, RefreshCw } from '@lucide/svelte';
+	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -51,9 +52,9 @@
 {#snippet landing()}
 	<div class="leash-choice" role="radiogroup" aria-label="How work lands" data-landing={d?.landing ?? 'none'}>
 		{#each LANDING_METHODS as [value, label, hint] (value)}
-			<button type="button" role="radio" aria-checked={d?.landing === value} title={hint} data-set-landing={value}
-				class="sd-btn sd-btn-sm {d?.landing === value ? 'sd-btn-primary' : 'sd-btn-secondary'}"
-				onclick={() => d?.landing !== value && setLanding(value)}>{label}</button>
+			<Button role="radio" aria-checked={d?.landing === value} title={hint} data-set-landing={value}
+				size="sm" variant={d?.landing === value ? 'primary' : 'secondary'}
+				onclick={() => d?.landing !== value && setLanding(value)}>{label}</Button>
 		{/each}
 	</div>
 {/snippet}
@@ -65,10 +66,10 @@
 			<p class="body-sm sub">Its open and held issues, then its branches and worktrees from git, with the slots and agents on them.</p>
 		</div>
 		<div class="actions">
-			<button class="sd-btn sd-btn-secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</button>
-			<button class="sd-btn sd-btn-secondary" id="forget-repo" disabled={busy}
+			<Button variant="secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</Button>
+			<Button variant="secondary" id="forget-repo" disabled={busy}
 				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}
-				onclick={() => page.open('forget-repo', repo)}><FolderMinus {...icon} />Forget</button>
+				onclick={() => page.open('forget-repo', repo)}><FolderMinus {...icon} />Forget</Button>
 		</div>
 	</div>
 	{#if error}<p class="empty" data-test="repo-error">{error}</p>{/if}
@@ -87,7 +88,7 @@
 				{#each d.issues as i (i.issue)}
 					<div class="row-item" data-repo-issue={i.issue}>
 						<div class="row-main">
-							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><Badge tone={STATE_BADGE[i.state].tone} dot test="issue-state">{STATE_BADGE[i.state].label}</Badge><span>{i.title}</span></div>
+							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span><span>{i.title}</span></div>
 							<div class="body-sm sub">{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}</div>
 						</div>
 					</div>
@@ -101,12 +102,12 @@
 						<div class="row-main">
 							<div class="row-line">
 								<GitBranch {...icon} /><span class="mono">{b.name}</span>
-								{#if b.default}<Badge tone="info" test="default">Default</Badge>{/if}
+								{#if b.default}<span data-test="default"><Badge tone="info">Default</Badge></span>{/if}
 								{#if b.slot}
 									<span data-test="branch-slot"><SlotLink slot={b.slot.slot} /></span>
-									<Badge tone={stateTone(b.slot.state, b.slot.live)} dot test="branch-state">{b.slot.live ? b.slot.state : 'ended'}</Badge>
-									<Badge tone="accent" test="branch-stage">{b.slot.stage}</Badge>
-								{:else if !b.default}<Badge test="no-slot">No slot</Badge>{/if}
+									<span data-test="branch-state"><Badge tone={stateTone(b.slot.state, b.slot.live)} dot>{b.slot.live ? b.slot.state : 'ended'}</Badge></span>
+									<span data-test="branch-stage"><Badge tone="accent">{b.slot.stage}</Badge></span>
+								{:else if !b.default}<span data-test="no-slot"><Badge>No slot</Badge></span>{/if}
 							</div>
 							<div class="body-sm sub"><span class="mono-sm">{b.sha}</span> {b.subject} · {ago(b.date)}</div>
 							<div class="body-sm sub branch-meta">

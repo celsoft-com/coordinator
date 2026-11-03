@@ -1,10 +1,12 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import Detail from '#lib/components/Detail.svelte';
 	import Dot from '#lib/components/Dot.svelte';
 	import Dialogs from '#lib/components/Dialogs.svelte';
 	import Home from '#lib/components/Home.svelte';
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
 	import IssuesView from '#lib/components/IssuesView.svelte';
+	import SettingsView from '#lib/components/SettingsView.svelte';
 	import RepoDetail from '#lib/components/RepoDetail.svelte';
 	import ReposView from '#lib/components/ReposView.svelte';
 	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
@@ -12,7 +14,8 @@
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { issueHash, repoHash, stateOf } from '#lib/view.ts';
-	import { Bot, ChevronRight, FolderGit2, House, ListTodo, Menu, MessageSquare, Plus, Settings } from 'lucide-svelte';
+	import { Bot, ChevronRight, FolderGit2, House, ListTodo, Menu, MessageSquare, Plus, Settings } from '@lucide/svelte';
+	import { resizable } from '#lib/service-dark/actions/resizable.js';
 	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
 
@@ -26,10 +29,27 @@
 	const listing = $derived(page.hash === '#issues');
 	const repo = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepo)?.repo ?? '' : '');
 	const repoListing = $derived(page.hash === '#repos' || (!!page.selectedRepo && !repo));
+	const settings = $derived(page.hash === '#settings');
 	const openIssues = $derived(st ? st.issues.filter((i) => i.state !== 'closed').length : 0);
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 
 	onMount(() => page.start());
+
+	// The kit's resize handle, while the sidebar is beside the content; below 960px it is a drawer at its own width.
+	let nav = $state<HTMLElement>();
+	let wide = $state(true);
+	onMount(() => {
+		const media = matchMedia('(min-width: 961px)');
+		const follow = () => (wide = media.matches);
+		follow();
+		media.addEventListener('change', follow);
+		return () => media.removeEventListener('change', follow);
+	});
+	$effect(() => {
+		if (wide || !nav) return;
+		nav.style.width = '';
+		nav.classList.remove('sd-sidebar-compact');
+	});
 
 	$effect(() => {
 		document.body.classList.toggle('open', page.navOpen);
@@ -44,16 +64,16 @@
 
 <div class="shell">
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-	<nav class="sd-sidebar" aria-label="Tracks" onclick={navClick}>
-		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span data-test="title">{data.title}</span></div>
+	<nav class="sd-sidebar" aria-label="Tracks" bind:this={nav} onclick={navClick}>
+		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
-			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoListing) ? 'page' : undefined} href="#"><House {...icon} />Overview</a>
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoListing || settings) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
 			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing ? 'page' : undefined} href="#issues"
-				><ListTodo {...icon} />Issues<span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
+				><ListTodo {...icon} /><span class="sd-nav-label">Issues</span><span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
 			>
 			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoListing ? 'page' : undefined} href="#repos"
-				><FolderGit2 {...icon} />Repos<span class="sd-nav-badge" id="repo-count">{st?.repos.length || ''}</span></a
+				><FolderGit2 {...icon} /><span class="sd-nav-label">Repos</span><span class="sd-nav-badge" id="repo-count">{st?.repos.length || ''}</span></a
 			>
 		</div>
 		<div class="sd-side-group">
@@ -68,11 +88,12 @@
 			{#if st?.resources}<ResourceMeters r={st.resources} throttle={st.throttle} />{/if}
 			{#if st?.console}
 				<div class="sd-nav-item console" data-test="console" title="Your console, in the Claude app as {st.console.track}">
-					<Dot session={st.console} />Console<span class="sd-nav-badge">{stateOf(st.console)}</span>
+					<Dot session={st.console} /><span class="sd-nav-label">Console</span><span class="sd-nav-badge">{stateOf(st.console)}</span>
 				</div>
 			{/if}
-			<button class="sd-nav-item" id="open-settings" aria-label="Settings" title="Settings" onclick={() => page.open('settings')}><Settings {...icon} />Settings</button>
+			<a class="sd-nav-item" id="open-settings" title="Settings" href="#settings" aria-current={settings ? 'page' : undefined}><Settings {...icon} /><span class="sd-nav-label">Settings</span></a>
 		</div>
+		{#if wide}<div use:resizable={{ defaultWidth: 240, storageKey: 'coordinator-sidebar-width' }}></div>{/if}
 	</nav>
 	<main class="main">
 		<header class="topbar">
@@ -89,14 +110,16 @@
 					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="here mono-sm" href={repoHash(repo)}>{repo}</a>
 				{:else if repoListing}
 					<span class="here">Repos</span>
+				{:else if settings}
+					<span class="here">Settings</span>
 				{:else}
 					<span class="here">Overview</span>
 				{/if}
 			</nav>
 			<div class="actions">
-				<button class="sd-btn sd-btn-secondary" id="open-issue" aria-label="Open issue" onclick={() => page.open('issue', session?.repo ?? issue?.repo ?? (repo || ''))}><Plus {...icon} /><span class="label">Open issue</span></button>
-				<button class="sd-btn sd-btn-secondary" id="open-send" aria-label="Message" onclick={() => page.open('send', session?.slot ?? '')}><MessageSquare {...icon} /><span class="label">Message</span></button>
-				<button class="sd-btn sd-btn-primary" id="open-start" aria-label="Start agent" onclick={() => page.open('start')}><Bot {...icon} /><span class="label">Start agent</span></button>
+				<Button variant="secondary" id="open-issue" aria-label="Open issue" onclick={() => page.open('issue', session?.repo ?? issue?.repo ?? (repo || ''))}><Plus {...icon} /><span class="btn-text">Open issue</span></Button>
+				<Button variant="secondary" id="open-send" aria-label="Message" onclick={() => page.open('send', session?.slot ?? '')}><MessageSquare {...icon} /><span class="btn-text">Message</span></Button>
+				<Button variant="primary" id="open-start" aria-label="Start agent" onclick={() => page.open('start')}><Bot {...icon} /><span class="btn-text">Start agent</span></Button>
 			</div>
 		</header>
 		{#if st}<ThrottleBanner notices={st.throttle.notices} />{/if}
@@ -108,6 +131,7 @@
 				{:else if listing}<IssuesView />
 				{:else if repo}<RepoDetail {repo} />
 				{:else if repoListing}<ReposView />
+				{:else if settings}<SettingsView />
 				{:else}<Home />{/if}
 			{/if}
 		</div>

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { fieldError } from '../src/lib/schemas/check';
 import { IssueAddress, IssueTitle, Slug } from '../src/lib/schemas/issue';
 import { isRepo, Repo } from '../src/lib/schemas/repo';
-import { SETTINGS } from '../src/lib/schemas/settings';
+import { SETTINGS, SETTINGS_SCHEMA } from '../src/lib/schemas/settings';
+import { describeSettings } from '../src/lib/service-dark/lib/settings.js';
 import { Commit, Link } from '../src/lib/schemas/text';
 import { Branch, caseClash, isBranch, Slot, Track } from '../src/lib/schemas/track';
 import { isBranchName } from '../src/lib/server/model';
@@ -62,4 +63,14 @@ test('settings carry their bounds for the page as well as the server', () => {
 	expect(fieldError(SETTINGS.wake_retry_seconds.schema, 60)).toBe('');
 	expect(fieldError(SETTINGS.wake_retry_seconds.schema, Number('x'))).toBe('A whole number.');
 	expect(fieldError(SETTINGS.development_root.schema, '')).toBe('Name a folder.');
+});
+
+test('the settings schema gives the kit\'s Settings every setting once, in its category, with its unit and default', () => {
+	const categories = describeSettings(SETTINGS_SCHEMA);
+	expect(categories.map((c) => [c.id, c.title, c.icon])).toEqual([['agents', 'Agents', 'users'], ['throttle', 'Throttle', 'activity']]);
+	const all = categories.flatMap((c) => c.settings);
+	expect(all.map((s) => s.key).sort()).toEqual(Object.keys(SETTINGS).sort());
+	expect(all.find((s) => s.key === 'wake_retry_seconds')).toMatchObject({ kind: 'number', unit: 'seconds', default: 60, min: 5, max: 3600 });
+	expect(all.find((s) => s.key === 'development_root')).toMatchObject({ kind: 'text', mono: true, default: '~/Development' });
+	expect(all.find((s) => s.key === 'console')).toMatchObject({ kind: 'boolean', category: 'agents' });
 });

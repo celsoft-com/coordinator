@@ -1,10 +1,11 @@
 <script lang="ts">
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ASK_LABEL, issueHash, LANDING_BADGE, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
-	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from 'lucide-svelte';
+	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
-	import Badge from './Badge.svelte';
+	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Chip from './Chip.svelte';
 	import SlotLink from './SlotLink.svelte';
 	import MessageLine from './MessageLine.svelte';
@@ -34,17 +35,17 @@
 <div class="content-stack" data-detail={s.id}>
 	<div class="page-head">
 		<div class="titles">
-			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} />{#if s.slot}<Badge tone="info" test="stage">{s.stage}</Badge>{/if}</div>
+			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} />{#if s.slot}<span data-test="stage"><Badge tone="info">{s.stage}</Badge></span>{/if}</div>
 			<p class="body-sm sub">Agent · {s.type}</p>
 		</div>
 		<div class="actions">
 			{#if s.slot}
-				<button class="sd-btn sd-btn-secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Message</button>
+				<Button variant="secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Message</Button>
 			{/if}
 			{#if !s.ended}
-				<button class="sd-btn sd-btn-secondary" data-stop={s.slot} onclick={() => page.act({ type: 'stop', body: { to: s.slot } })}><Square class="sd-icon" size={16} strokeWidth={2} />Stop</button>
+				<Button variant="secondary" data-stop={s.slot} onclick={() => page.act({ type: 'stop', body: { to: s.slot } })}><Square class="sd-icon" size={16} strokeWidth={2} />Stop</Button>
 			{/if}
-			<button class="sd-btn sd-btn-danger" data-trash={s.id} aria-label="Clean up" title="Clean up" onclick={() => page.open('cleanup', s.id)}><Trash2 class="sd-icon" size={16} strokeWidth={2} />Clean up</button>
+			<Button variant="danger" data-trash={s.id} aria-label="Clean up" title="Clean up" onclick={() => page.open('cleanup', s.id)}><Trash2 class="sd-icon" size={16} strokeWidth={2} />Clean up</Button>
 		</div>
 	</div>
 
@@ -59,7 +60,7 @@
 		<div class="waiting" data-test="asks">
 			<Hand class="sd-icon" size={16} strokeWidth={2} />
 			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text} Answer it in its session, in the Claude app or its Herdr pane.</span>
-			{#if s.pane}<button class="sd-btn sd-btn-secondary sd-btn-sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</button>{/if}
+			{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
 		</div>
 	{:else if s.quiet}
 		<div class="waiting" data-test="quiet">
@@ -74,7 +75,7 @@
 			{#if s.landing}
 				<Panel title="Landing" sub={`${s.landing.method === 'pr' ? 'By pull request' : s.landing.method === 'push' ? 'By push to the default branch' : 'No method chosen'} · ${when(s.landing.updated_at)}`} data-test="landing">
 					<div class="panel-body landing">
-						<div class="row-line"><Badge tone={LANDING_BADGE[s.landing.state].tone} test="landing-state">{LANDING_BADGE[s.landing.state].label}</Badge><strong>{s.landing.title}</strong></div>
+						<div class="row-line"><span data-test="landing-state"><Badge tone={LANDING_BADGE[s.landing.state].tone}>{LANDING_BADGE[s.landing.state].label}</Badge></span><strong>{s.landing.title}</strong></div>
 						{#if s.landing.link}<a class="mono-sm" href={s.landing.link} target="_blank" rel="noreferrer" data-test="landing-link">{s.landing.link}</a>{/if}
 						{#if s.landing.reason}<p class="body-sm reason" data-test="landing-reason">{s.landing.reason}</p>{/if}
 						{#if s.landing.commits.length}<ul class="commits mono-sm">{#each s.landing.commits as c (c)}<li>{c}</li>{/each}</ul>{/if}

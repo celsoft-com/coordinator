@@ -1,11 +1,20 @@
-/** The server's settings as Field Schemas, shared by the server and the page's Settings dialog: each a title, what it
- * does, its type, its default, and its schema. The server adds what needs its disk (settings.ts). */
+/** The server's settings as Field Schemas, shared by the server and the page's Settings view: each a title, what it
+ * does, its category and unit, its type, its default, and its schema. The server adds what needs its disk (settings.ts). */
 
 import { z } from 'zod';
+
+export const CATEGORIES = {
+	agents: { title: 'Agents', description: 'Where agents start and how you reach them. Each change is saved on the bus and applies at once.', icon: 'users' },
+	throttle: { title: 'Throttle', description: 'When memory, disk, or load run short, new work waits and agents are closed or paused.', icon: 'activity' }
+} as const;
+
+export type Category = keyof typeof CATEGORIES;
 
 export interface SettingField {
 	label: string;
 	description: string;
+	category: Category;
+	unit?: string;
 	type: 'string' | 'boolean' | 'integer';
 	default: string | boolean | number;
 	schema: z.ZodType;
@@ -20,6 +29,7 @@ export const SETTINGS: Record<string, SettingField> = {
 	development_root: {
 		label: 'Development folder',
 		description: "Agents start in the git clones under its repos folder, one per org/repo, as the git-workflow skill lays them out.",
+		category: 'agents',
 		type: 'string',
 		default: '~/Development',
 		schema: z.string().min(1, 'Name a folder.')
@@ -27,6 +37,7 @@ export const SETTINGS: Record<string, SettingField> = {
 	remote_control_for_sean: {
 		label: 'Remote Control for agents',
 		description: 'Every agent runs with Remote Control, so you can answer it in its own session from the Claude app.',
+		category: 'agents',
 		type: 'boolean',
 		default: true,
 		schema: z.boolean()
@@ -36,20 +47,25 @@ export const SETTINGS: Record<string, SettingField> = {
 		description:
 			'Keep your console running: a Claude Session with Remote Control, for the Claude app, that can do through the bus only ' +
 			'what this page can, and nothing else.',
+		category: 'agents',
 		type: 'boolean',
 		default: true,
 		schema: z.boolean()
 	},
 	wake_retry_seconds: {
-		label: 'Wake-Up retry (seconds)',
+		label: 'Wake-Up retry',
 		description: 'How long to wait before typing a Wake-Up again into a Session that has not read its Messages.',
+		category: 'agents',
+		unit: 'seconds',
 		type: 'integer',
 		default: 60,
 		schema: whole(5, 3600)
 	},
 	idle_warning_minutes: {
-		label: 'Idle warning (minutes)',
+		label: 'Idle warning',
 		description: 'An agent at rest this long with nothing asked, nothing unread, and not kept open is flagged gone quiet on this page; nothing is typed into it.',
+		category: 'agents',
+		unit: 'minutes',
 		type: 'integer',
 		default: 10,
 		schema: whole(1, 1440)
@@ -57,24 +73,48 @@ export const SETTINGS: Record<string, SettingField> = {
 	throttle: {
 		label: 'Throttle',
 		description: 'When memory runs short, hold new work and close idle agents; when it runs out, pause working agents and bring them back once it recovers.',
+		category: 'throttle',
 		type: 'boolean',
 		default: true,
 		schema: z.boolean()
 	},
-	soft_available_percent: percent('Soft limit: available memory (%)', 'Memory is short at or below this share of RAM available.', 15),
-	hard_available_percent: percent('Hard limit: available memory (%)', 'Memory is nearly out at or below this share of RAM available.', 5),
-	soft_swap_percent: percent('Soft limit: swap (% of RAM)', 'Memory is short at or above this much swap in use.', 50),
-	hard_swap_percent: percent('Hard limit: swap (% of RAM)', 'Memory is nearly out at or above this much swap in use.', 75),
-	low_disk_percent: percent('Low disk (%)', 'New work is held at or below this share of the disk free.', 10),
+	soft_available_percent: percent('Soft limit: available memory', 'Memory is short at or below this share of RAM available.', 15, '% of RAM'),
+	hard_available_percent: percent('Hard limit: available memory', 'Memory is nearly out at or below this share of RAM available.', 5, '% of RAM'),
+	soft_swap_percent: percent('Soft limit: swap', 'Memory is short at or above this much swap in use.', 50, '% of RAM'),
+	hard_swap_percent: percent('Hard limit: swap', 'Memory is nearly out at or above this much swap in use.', 75, '% of RAM'),
+	low_disk_percent: percent('Low disk', 'New work is held at or below this share of the disk free.', 10, '% free'),
 	high_load_per_core: {
-		label: 'High load (per core)',
+		label: 'High load',
 		description: 'New work is held while the 1-minute load is at or above this many times the cores.',
+		category: 'throttle',
+		unit: 'per core',
 		type: 'integer',
 		default: 2,
 		schema: whole(1, 100)
 	}
 };
 
-function percent(label: string, description: string, value: number): SettingField {
-	return { label, description, type: 'integer', default: value, schema: whole(0, 100) };
+function percent(label: string, description: string, value: number, unit: string): SettingField {
+	return { label, description, category: 'throttle', unit, type: 'integer', default: value, schema: whole(0, 100) };
 }
+
+/** The settings as the kit's Settings reads them: a z.object of categories, each a z.object of its settings. */
+export const SETTINGS_SCHEMA = z.object(
+	Object.fromEntries(
+		Object.entries(CATEGORIES).map(([id, c]) => [
+			id,
+			z
+				.object(
+					Object.fromEntries(
+						Object.entries(SETTINGS)
+							.filter(([, f]) => f.category === id)
+							.map(([name, f]) => [
+								name,
+								f.schema.default(f.default as never).meta({ title: f.label, description: f.description, unit: f.unit, mono: f.type === 'string' })
+							])
+					)
+				)
+				.meta(c)
+		])
+	)
+);
