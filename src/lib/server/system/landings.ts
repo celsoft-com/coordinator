@@ -27,7 +27,7 @@ const NOTE_LIMIT = 600;
 
 /** What finishing a Landing does on the bus: messaging owns closing the issue and telling Sean. */
 export interface LandingHooks {
-	landed(slot: string, link: string, note: string, about: string | null, more: boolean, commit: string | null): void;
+	landed(slot: string, link: string, note: string, about: string | null, end: boolean, commit: string | null): void;
 	tell(slot: string, text: string, about: string | null): Promise<void>;
 }
 
@@ -35,7 +35,7 @@ export interface LandBody {
 	title: string;
 	body?: string;
 	about?: string;
-	more?: boolean;
+	end?: boolean;
 }
 
 type Answer = Record<string, unknown>;
@@ -70,7 +70,7 @@ export class Landings {
 		const landing = this.bus.putLanding({
 			...(last?.state === 'pr_open' ? last : {}),
 			slot, repo: repo.repo, branch: me.track, method: repo.landing, title: body.title, body: body.body ?? '',
-			about: body.about ?? null, more: !!body.more, state: 'landing', reason: null, at: now()
+			about: body.about ?? null, end: !!body.end, state: 'landing', reason: null, at: now()
 		} as Landing);
 		this.bus.updateSession(me.id, { stage: LANDING });
 		let answered = false;
@@ -138,7 +138,7 @@ export class Landings {
 		if (remote && (await this.git.isAncestor(wt, remote, commit))) await this.git.deleteRemote(wt, landing.branch, remote);
 		const link = `https://github.com/${repo.repo}/commit/${commit}`;
 		const done = this.end(landing, 'landed', moved ? null : `your ${base} checkout was not fast-forwarded (it has changes or is elsewhere)`, { link });
-		this.hooks.landed(landing.slot, link, landing.title, landing.about, landing.more, commit);
+		this.hooks.landed(landing.slot, link, landing.title, landing.about, landing.end, commit);
 		return done;
 	}
 
@@ -169,7 +169,7 @@ export class Landings {
 	private answer(l: Landing): Answer {
 		const out: Answer = { landing: l.slot, state: l.state, link: l.link, reason: l.reason, commits: l.commits };
 		if (l.state === 'pr_open') out.next = 'its PR is open; you can come to rest, and you are told by message of reviews, failed checks, conflicts, or its merge';
-		if (l.state === 'landed') out.next = l.more ? 'landed; carry on with your next piece' : 'landed, and its issue closed';
+		if (l.state === 'landed') out.next = l.end ? 'landed, and its issue closed' : 'landed; carry on, and send land with end: true on your last piece';
 		return out;
 	}
 
@@ -253,8 +253,8 @@ export class Landings {
 		const next: Landing = { ...l, seen: [...l.seen, ...fresh.map((n) => n.id)], checks: pr.checks, mergeable: pr.mergeable, touched_at: pr.updated_at, polled_at: now() };
 		if (pr.state === 'MERGED') {
 			this.end(next, 'landed', null);
-			this.hooks.landed(l.slot, pr.url, l.title, l.about, l.more, null);
-			if (l.more) await this.hooks.tell(l.slot, `Your PR ${pr.url} merged. Put your branch on the latest origin default branch (rebase onto it) before your next land.`, l.about);
+			this.hooks.landed(l.slot, pr.url, l.title, l.about, l.end, null);
+			if (!l.end) await this.hooks.tell(l.slot, `Your PR ${pr.url} merged. Put your branch on the latest origin default branch (rebase onto it) before your next land.`, l.about);
 			return;
 		}
 		if (pr.state === 'CLOSED') {
@@ -288,7 +288,7 @@ export class Landings {
 			if (arrived) {
 				const link = `https://github.com/${l.repo}/commit/${l.commit}`;
 				this.end(l, 'landed', 'settled after a restart', { link });
-				this.hooks.landed(l.slot, link, l.title, l.about, l.more, l.commit);
+				this.hooks.landed(l.slot, link, l.title, l.about, l.end, l.commit);
 			} else {
 				this.end(l, 'failed', 'a restart interrupted it before it landed; send land again');
 				await this.hooks.tell(l.slot, 'A server restart interrupted your land before it finished; nothing landed. Send land again.', l.about);

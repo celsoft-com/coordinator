@@ -58,8 +58,8 @@ export const LandedBody = z.strictObject({
 export const LandBody = z.strictObject({
 	title: oneLine('A title', 200).describe("the work in one line of at most 200 characters: the PR's title, or what the push to the default branch carries"),
 	body: z.string().describe("what was done and why, in a few lines: the PR's description").optional(),
-	about: issueField('the issue the work is for, which landing closes unless more follows').optional(),
-	more: z.boolean().describe('more landings follow on this slot: land this piece without closing the issue or ending you').optional()
+	about: issueField('the issue the work is for, which landing closes when end is set').optional(),
+	end: z.boolean().describe('this is your last landing: close the issue in about and end you once you rest; leave it out to keep working').optional()
 });
 
 export const PushBody = z.strictObject({});
@@ -201,7 +201,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('land', "Land your slot's branch, the only way your work reaches the default branch: the bus checks it is committed and " +
 			"on the latest origin default branch, then lands the commit it checked as the repo's Landing Method says (pushed to the " +
 			'default branch, or pushed as your branch with a PR opened or updated, auto-merge on). It closes the issue in about once ' +
-			'the work is on the default branch, unless more is set; a refusal says why, and nothing is pushed.', LandBody),
+			'the work is on the default branch, and ends you once you rest, when end is set; without it you keep working; a refusal says why, and nothing is pushed.', LandBody),
 		t('push', "Push your slot's own branch to origin under its own name, to back up work, run CI, or share it; it lands nothing.", PushBody),
 		t('github', 'Read what the bus allows from GitHub for your repo, with the right account: pr, your PR\'s state, checks, ' +
 			'mergeability, reviews, and comments. Anything else is refused.', GitHubBody),

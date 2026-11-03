@@ -58,9 +58,10 @@ const ASK =
 const LAND =
 	'Your work reaches GitHub only through the bus: you cannot git push or run gh. Commit as you go, and send push to put ' +
 	'your branch on GitHub to back it up, run CI, or share it. To land finished work, send land (title, body, about: your ' +
-	'issue, and more: true when further pieces follow on your slot): the bus checks your branch is committed and on the latest ' +
-	"origin default branch, lands it the repo's way (a push to the default branch, or a PR with auto-merge on), and reports " +
-	'landed itself, closing the issue once the work is on the default branch. If land refuses, do what it says: when your ' +
+	'issue, and end: true when it is your last landing, as it is for most work): the bus checks your branch is committed ' +
+	"and on the latest origin default branch, lands it the repo's way (a push to the default branch, or a PR with auto-merge " +
+	'on), and reports landed itself; with end, it closes the issue once the work is on the default branch, and without it ' +
+	'you keep working. Send land more than once only when you really land in pieces. If land refuses, do what it says: when your ' +
 	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again. ' +
 	'While your PR is open you may rest; the bus messages you its reviews, failed checks, conflicts, and merge, and send ' +
 	'github reads it. The git-workflow skill\'s push steps are for Sean\'s own sessions; you land with land. For work with ' +
@@ -82,7 +83,7 @@ export function working(leash: Leash = 'gated', keepOpen = false, lead: string |
 			: 'Your leash is free: build and land without asking first.';
 	const after = keepOpen
 		? 'Your slot is kept open: after landing, stay up for more work.'
-		: 'Once your work has landed and you come to rest, the bus ends your Session; the slot stays, and a message brings it back.';
+		: 'Once your work has landed with end and you come to rest, the bus ends your Session; the slot stays, and a message brings it back.';
 	const asking = lead ? [LEAD_ASK] : [ASK, 'For any decision only Sean can make, ask him (kind question).'];
 	return ['Working.', steps, ...asking, LAND, after].join(' ');
 }

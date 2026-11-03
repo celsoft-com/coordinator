@@ -68,6 +68,17 @@ test('a landed agent is ended once at rest, unless kept open', async () => {
 	expect(isLive(kept.system.bus.session('a'))).toBe(true);
 });
 
+test('an agent whose PR waits on its merge is ended at rest only when its land had end', async () => {
+	for (const end of [false, true]) {
+		const { system } = await withIssue();
+		await system.messaging.send(SLOT, 'read', {});
+		system.bus.putLanding({ slot: SLOT, repo: 'acme/api', branch: 'a', method: 'pr', title: 'x', about: ISSUE, end, state: 'pr_open' });
+		system.bus.updateSession('a', { stage: 'pr_open', state: 'idle', idle_since: new Date().toISOString() });
+		await system.waker.watch();
+		expect(isLive(system.bus.session('a'))).toBe(!end);
+	}
+});
+
 test('an idle agent is never typed into or reported, only flagged gone quiet past the Idle warning; an open ask exempts it', async () => {
 	const { system, herdr } = await withIssue();
 	await system.messaging.send(SLOT, 'read', {});

@@ -64,13 +64,13 @@ export class Waker {
 		return woken;
 	}
 
-	/** End each landed agent, or one whose PR waits on its merge, once it comes to rest with nothing to read, unless its slot is kept open. */
+	/** End each landed agent, or one whose final PR waits on its merge, once it comes to rest with nothing to read, unless its slot is kept open. */
 	async watch(): Promise<void> {
 		for (const s of this.bus.sessions()) {
 			const slot = slotOf(s);
 			this.tellLeadIfBlocked(s);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			if ((s.landed_at || s.stage === PR_OPEN) && !s.keep_open && !this.bus.pending(slot).length) await this.end(slot);
+			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).length) await this.end(slot);
 		}
 	}
 

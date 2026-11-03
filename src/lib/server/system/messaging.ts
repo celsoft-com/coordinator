@@ -46,7 +46,7 @@ export class Messaging {
 		readonly landings: Landings
 	) {
 		landings.hooks = {
-			landed: (slot, link, note, about, more, commit) => this.finish(slot, link, note, about, more, commit),
+			landed: (slot, link, note, about, end, commit) => this.finish(slot, link, note, about, end, commit),
 			tell: async (slot, text, about) => void (await this.send(BUS, 'message', { to: slot, text, ...(about ? { about } : {}) }))
 		};
 		this.handlers = {
@@ -269,7 +269,7 @@ export class Messaging {
 			if (!commit) throw new Refused(`no commit ${body.commit} in ${repo}; send the hash of the commit your work landed as`);
 		} else if (!body.note) throw new Refused('say what was done: the commit your work landed as, or a note when there was nothing to push');
 		const link = commit ? commitLink(me.repo!, commit) : null;
-		this.finish(sender, link, body.note ?? null, body.about ?? null, false, commit);
+		this.finish(sender, link, body.note ?? null, body.about ?? null, true, commit);
 		return {
 			landed: link ?? body.note, commit, closed: body.about ?? null,
 			next: me.keep_open ? 'your slot is kept open, so stay up for more work' : 'the bus ends your Session once you come to rest'
@@ -277,15 +277,15 @@ export class Messaging {
 	}
 
 	/** Work landed: the issue it was for closes with its link, Sean and any lead are told, and the agent is ended once it
-	 * comes to rest unless kept open; with more to come, only the telling, and the agent carries on building. */
-	private finish(slot: string, link: string | null, note: string | null, about: string | null, more: boolean, commit: string | null = null): void {
+	 * comes to rest unless kept open; without end, only the telling, and the agent carries on building. */
+	private finish(slot: string, link: string | null, note: string | null, about: string | null, end: boolean, commit: string | null = null): void {
 		const said = link ? `Landed: ${link}` + (note ? `. ${note}` : '') : `Done: ${note}`;
 		const me = this.bus.liveAt(slot) ?? this.bus.latestAt(slot);
-		if (about && !more) this.issues.close(slot, about, said, true);
-		if (me && more) this.bus.updateSession(me.id, { stage: BUILDING, status: said, status_at: now() });
+		if (about && end) this.issues.close(slot, about, said, true);
+		if (me && !end) this.bus.updateSession(me.id, { stage: BUILDING, status: said, status_at: now() });
 		else if (me) this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: said, status_at: now() });
 		this.bus.record(slot, SEAN, 'landed', {
-			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(more ? { more } : {})
+			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(end ? {} : { more: true })
 		});
 		if (me?.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${slot}, which you lead, landed its work: ${said}`, ...(about ? { about } : {}) });
 	}

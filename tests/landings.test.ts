@@ -79,7 +79,7 @@ const stage = (w: Awaited<ReturnType<typeof world>>) => w.system.bus.liveAt(SLOT
 test('a push landing moves origin and the clean local default branch to the checked commit, and closes the issue', async () => {
 	const w = await world('push');
 	const sha = w.commit('a.txt');
-	const out = await w.send('land', { title: 'Fix the redirect', about: ISSUE });
+	const out = await w.send('land', { title: 'Fix the redirect', about: ISSUE, end: true });
 	expect(out).toMatchObject({ state: 'landed', link: `https://github.com/${REPO}/commit/${sha}`, reason: null });
 	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
 	expect(git(w.checkout, 'rev-parse', 'main')).toBe(sha);
@@ -134,14 +134,14 @@ test('a server that may not push only says what it would have sent', async () =>
 	expect((await w.send('push')).reason).toMatch(/pushes nothing/);
 });
 
-test('more lands the piece but keeps the issue held and the agent building', async () => {
+test('a land without end lands the piece but keeps the issue held and the agent building', async () => {
 	const w = await world('push');
 	w.commit('a.txt');
-	expect(await w.send('land', { title: 'Part one', about: ISSUE, more: true })).toMatchObject({ state: 'landed' });
+	expect(await w.send('land', { title: 'Part one', about: ISSUE })).toMatchObject({ state: 'landed' });
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
 	expect(w.system.bus.liveAt(SLOT)).toMatchObject({ stage: 'building', landed_at: null });
 	const sha = w.commit('b.txt');
-	expect(await w.send('land', { title: 'Part two', about: ISSUE })).toMatchObject({ state: 'landed' });
+	expect(await w.send('land', { title: 'Part two', about: ISSUE, end: true })).toMatchObject({ state: 'landed' });
 	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
 });
@@ -149,7 +149,7 @@ test('more lands the piece but keeps the issue held and the agent building', asy
 test('a pr landing pushes the branch and opens a PR; the watcher passes on reviews and finishes on the merge', async () => {
 	const w = await world('pr');
 	const sha = w.commit('a.txt');
-	const out = await w.send('land', { title: 'Fix the redirect', body: 'Why.', about: ISSUE });
+	const out = await w.send('land', { title: 'Fix the redirect', body: 'Why.', about: ISSUE, end: true });
 	expect(out).toMatchObject({ state: 'pr_open', link: `https://github.com/${REPO}/pull/7` });
 	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
 	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Fix the redirect', body: 'Why.' }]);
@@ -226,7 +226,7 @@ test('a restart settles a landing it caught mid-push by asking origin', async ()
 	const w = await world('push');
 	const sha = w.commit('a.txt');
 	git(w.wt, 'push', '-q', 'origin', `${sha}:refs/heads/main`);
-	w.system.bus.putLanding({ slot: SLOT, repo: REPO, branch: TRACK, method: 'push', commit: sha, title: 'x', about: ISSUE, state: 'landing' });
+	w.system.bus.putLanding({ slot: SLOT, repo: REPO, branch: TRACK, method: 'push', commit: sha, title: 'x', about: ISSUE, end: true, state: 'landing' });
 	await w.system.landings.settle();
 	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed', reason: 'settled after a restart' });
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });

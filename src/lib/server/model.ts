@@ -291,8 +291,8 @@ export const LandingSchema = z.object({
 	slot: z.string(),
 	repo: z.string(),
 	branch: z.string(),
-	/** More landings follow on the slot: this one does not finish it. */
-	more: z.boolean().default(false),
+	/** The slot's last landing: it closes the issue and ends the agent once it rests. */
+	end: z.boolean().default(false),
 	method: LandingMethod.nullable().default(null),
 	/** The commit checked, and the default branch's commit it sat on. */
 	commit: z.string().nullable().default(null),
