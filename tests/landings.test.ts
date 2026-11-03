@@ -1,0 +1,231 @@
+/** Landings against real git: a bare repo stands in for origin, and a fake for GitHub's API. */
+
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import type { Budget, GitHubApi, OpenedPr, PrState } from '../src/lib/server/github';
+import { BUS, SEAN, type LandingMethod } from '../src/lib/server/model';
+import { POLL_MS, READS_PER_MINUTE } from '../src/lib/server/system/landings';
+import { add, FakeHerdr, makeSystem, refusal, tmpPath } from './helpers';
+
+const REPO = 'acme/api';
+const TRACK = 'fix-login';
+const SLOT = `${REPO}@${TRACK}`;
+const ISSUE = `${REPO}#fix-login`;
+
+const git = (path: string, ...args: string[]) =>
+	execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
+
+class FakeGitHub implements GitHubApi {
+	opened: { repo: string; head: string; base: string; title: string; body: string }[] = [];
+	queries = 0;
+	pr: Partial<PrState> = {};
+	budget: Budget = { remaining: 5000, limit: 5000, reset_at: new Date(Date.now() + 3600_000).toISOString() };
+	autoMerge: true | string = true;
+
+	async account(org: string): Promise<string> {
+		return `${org}-bot`;
+	}
+
+	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string): Promise<OpenedPr> {
+		this.opened.push({ repo, head, base, title, body });
+		return { number: 7, url: `https://github.com/${repo}/pull/7`, auto_merge: this.autoMerge, created: this.opened.length === 1 };
+	}
+
+	async prs(_account: string, which: { repo: string; number: number }[]): Promise<{ prs: PrState[]; budget: Budget }> {
+		this.queries++;
+		const prs = which.map((w) => ({
+			repo: w.repo, number: w.number, url: `https://github.com/${w.repo}/pull/${w.number}`, state: 'OPEN' as const, updated_at: new Date().toISOString(),
+			mergeable: 'MERGEABLE', checks: 'PENDING', check_runs: [], notes: [], ...this.pr
+		}));
+		return { prs, budget: this.budget };
+	}
+}
+
+/** A repo with origin a bare repo, kept by the bus with the method given, and an agent on its slot in its own worktree. */
+async function world(method: LandingMethod | null = 'push', pushes = true) {
+	const tmp = tmpPath();
+	const github = new FakeGitHub();
+	const { system } = makeSystem(tmp, new FakeHerdr(), { pushes, github });
+	const checkout = join(tmp, 'Development', 'repos', REPO);
+	const origin = join(tmp, 'origin.git');
+	execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+	git(checkout, 'remote', 'add', 'origin', origin);
+	git(checkout, 'push', '-q', 'origin', 'main');
+	git(checkout, 'remote', 'set-head', 'origin', 'main');
+	const [repo] = await system.repos.list();
+	system.bus.putRepo({ ...repo, landing: method });
+	const wt = join(tmp, 'Development', 'worktrees', TRACK, REPO);
+	git(checkout, 'worktree', 'add', '-q', '-b', TRACK, wt, 'main');
+	add(system, 'a1', { track: TRACK, repo: REPO, state: 'idle', cwd: wt });
+	await system.issues.open(SLOT, 'fix-login', 'Fix the login redirect', '', null);
+	system.issues.take(SLOT, ISSUE);
+	const commit = (file: string, at = wt) => {
+		writeFileSync(join(at, file), file);
+		git(at, 'add', file);
+		git(at, 'commit', '-q', '-m', `add ${file}`);
+		return git(at, 'rev-parse', 'HEAD');
+	};
+	const send = (type: string, body: Record<string, unknown> = {}) => system.messaging.send(SLOT, type, body);
+	const told = () => system.bus.messages().filter((m) => m.from === BUS && m.to === SLOT).map((m) => String(m.body.text));
+	return { system, github, checkout, origin, wt, commit, send, told, tmp };
+}
+
+const stage = (w: Awaited<ReturnType<typeof world>>) => w.system.bus.liveAt(SLOT)!.stage;
+
+test('a push landing moves origin and the clean local default branch to the checked commit, and closes the issue', async () => {
+	const w = await world('push');
+	const sha = w.commit('a.txt');
+	const out = await w.send('land', { title: 'Fix the redirect', about: ISSUE });
+	expect(out).toMatchObject({ state: 'landed', link: `https://github.com/${REPO}/commit/${sha}`, reason: null });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+	expect(git(w.checkout, 'rev-parse', 'main')).toBe(sha);
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
+	expect(stage(w)).toBe('landed');
+	expect(w.system.bus.liveAt(SLOT)!.landed_at).not.toBeNull();
+	expect(w.system.bus.messages().some((m) => m.type === 'landed' && m.to === SEAN && m.body.link.includes(sha))).toBe(true);
+});
+
+test('a branch behind origin is refused with nothing pushed, and the slot goes back to building', async () => {
+	const w = await world('push');
+	const other = join(w.tmp, 'other');
+	execFileSync('git', ['clone', '-q', w.origin, other]);
+	const theirs = w.commit('theirs.txt', other);
+	git(other, 'push', '-q', 'origin', 'main');
+	w.commit('mine.txt');
+	const out = await w.send('land', { title: 'Mine' });
+	expect(out).toMatchObject({ state: 'refused' });
+	expect(String(out.reason)).toMatch(/not on the latest origin\/main: rebase onto it/);
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(theirs);
+	expect(stage(w)).toBe('building');
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
+});
+
+test('uncommitted changes, nothing to land, and a repo with no method are each refused', async () => {
+	const w = await world(null);
+	expect((await refusal(() => w.send('land', { title: 'x' }))).message).toMatch(/Sean has not chosen how acme\/api lands/);
+	w.system.bus.putRepo({ ...w.system.bus.repo(REPO)!, landing: 'push' });
+	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/nothing to land/) });
+	w.commit('a.txt');
+	writeFileSync(join(w.wt, 'loose.txt'), 'x');
+	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/uncommitted changes[\s\S]*loose\.txt/) });
+});
+
+test('a push landing leaves a local default branch with changes alone, and says so', async () => {
+	const w = await world('push');
+	writeFileSync(join(w.checkout, 'edit.txt'), 'Sean is editing');
+	const sha = w.commit('a.txt');
+	const out = await w.send('land', { title: 'x' });
+	expect(out).toMatchObject({ state: 'landed', reason: expect.stringMatching(/not fast-forwarded/) });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+	expect(git(w.checkout, 'rev-parse', 'main')).not.toBe(sha);
+});
+
+test('a server that may not push only says what it would have sent', async () => {
+	const w = await world('push', false);
+	const before = git(w.origin, 'rev-parse', 'main');
+	w.commit('a.txt');
+	expect(await w.send('land', { title: 'x', about: ISSUE })).toMatchObject({ state: 'dry_run', reason: expect.stringMatching(/would push/) });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(before);
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
+	expect((await w.send('push')).reason).toMatch(/pushes nothing/);
+});
+
+test('more lands the piece but keeps the issue held and the agent building', async () => {
+	const w = await world('push');
+	w.commit('a.txt');
+	expect(await w.send('land', { title: 'Part one', about: ISSUE, more: true })).toMatchObject({ state: 'landed' });
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
+	expect(w.system.bus.liveAt(SLOT)).toMatchObject({ stage: 'building', landed_at: null });
+	const sha = w.commit('b.txt');
+	expect(await w.send('land', { title: 'Part two', about: ISSUE })).toMatchObject({ state: 'landed' });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
+});
+
+test('a pr landing pushes the branch and opens a PR; the watcher passes on reviews and finishes on the merge', async () => {
+	const w = await world('pr');
+	const sha = w.commit('a.txt');
+	const out = await w.send('land', { title: 'Fix the redirect', body: 'Why.', about: ISSUE });
+	expect(out).toMatchObject({ state: 'pr_open', link: `https://github.com/${REPO}/pull/7` });
+	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
+	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Fix the redirect', body: 'Why.' }]);
+	expect(stage(w)).toBe('pr_open');
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
+
+	w.github.pr = { notes: [{ id: 'r1', author: 'sean', kind: 'review', state: 'CHANGES_REQUESTED', body: 'Rename it.', url: 'u' }], checks: 'FAILURE', check_runs: [{ name: 'test', state: 'FAILURE', url: null }] };
+	await w.system.landings.watch();
+	expect(w.told().join('\n')).toMatch(/sean \(review changes_requested\): Rename it\.[\s\S]*Checks failed on your PR .*: test/);
+	await w.system.landings.watch(Date.now() + POLL_MS);
+	expect(w.told()).toHaveLength(1);
+
+	w.github.pr = { state: 'MERGED' };
+	await w.system.landings.watch(Date.now() + 2 * POLL_MS);
+	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed' });
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
+	expect(stage(w)).toBe('landed');
+});
+
+test('landing again while the PR is open updates the same PR over the old branch', async () => {
+	const w = await world('pr');
+	w.commit('a.txt');
+	await w.send('land', { title: 'Fix' });
+	git(w.wt, 'commit', '-q', '--amend', '-m', 'add a.txt, renamed');
+	const sha = git(w.wt, 'rev-parse', 'HEAD');
+	expect(await w.send('land', { title: 'Fix' })).toMatchObject({ state: 'pr_open' });
+	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
+	expect(w.github.opened).toHaveLength(2);
+});
+
+test('the watcher asks once per account per round, and waits when the budget runs low', async () => {
+	const w = await world('pr');
+	w.commit('a.txt');
+	await w.send('land', { title: 'Fix' });
+	await w.system.landings.watch();
+	await w.system.landings.watch();
+	expect(w.github.queries).toBe(1);
+	w.github.budget = { remaining: 100, limit: 5000, reset_at: new Date(Date.now() + 3600_000).toISOString() };
+	await w.system.landings.watch(Date.now() + POLL_MS);
+	expect(w.github.queries).toBe(2);
+	await w.system.landings.watch(Date.now() + 2 * POLL_MS);
+	expect(w.github.queries).toBe(2);
+});
+
+test('github reads come from the watcher when fresh, and are limited per slot', async () => {
+	const w = await world('pr');
+	w.commit('a.txt');
+	await w.send('land', { title: 'Fix' });
+	await w.system.landings.watch();
+	expect(await w.send('github', { what: 'pr' })).toMatchObject({ pr: { number: 7, state: 'OPEN' } });
+	expect(w.github.queries).toBe(1);
+	for (let i = 1; i < READS_PER_MINUTE; i++) await w.send('github', { what: 'pr' });
+	expect((await refusal(() => w.send('github', { what: 'pr' }))).message).toMatch(/at most 5 GitHub reads a minute/);
+	expect((await refusal(() => w.send('github', { what: 'issues' }))).message).toMatch(/what/);
+});
+
+test('push puts only the slot\'s own branch on origin', async () => {
+	const w = await world('push');
+	const before = git(w.origin, 'rev-parse', 'main');
+	const sha = w.commit('a.txt');
+	expect(await w.send('push')).toMatchObject({ pushed: TRACK, commit: sha });
+	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(before);
+});
+
+test('an agent\'s own landed is refused while its branch has commits to land', async () => {
+	const w = await world('push');
+	w.commit('a.txt');
+	git(w.wt, 'fetch', '-q', 'origin');
+	expect((await refusal(() => w.send('landed', { note: 'done', about: ISSUE }))).message).toMatch(/1 commit the default branch lacks; send land/);
+});
+
+test('a restart settles a landing it caught mid-push by asking origin', async () => {
+	const w = await world('push');
+	const sha = w.commit('a.txt');
+	git(w.wt, 'push', '-q', 'origin', `${sha}:refs/heads/main`);
+	w.system.bus.putLanding({ slot: SLOT, repo: REPO, branch: TRACK, method: 'push', commit: sha, title: 'x', about: ISSUE, state: 'landing' });
+	await w.system.landings.settle();
+	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed', reason: 'settled after a restart' });
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
+});

@@ -3,7 +3,7 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
-import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed } from '../model';
+import { addressOfIssue, cmp, isLive, type IssueState, type LandingMethod, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { Config } from './config';
@@ -104,6 +104,15 @@ export class RepoRegistry {
 	}
 
 	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open or held issues, which would name a repo the bus no longer keeps. */
+	/** Sean sets how a repo's agents' work lands. */
+	async setLanding(sender: string, name: string, method: LandingMethod): Promise<Repo> {
+		if (sender !== SEAN) throw new Refused("only sean sets how a repo's work lands");
+		await this.list();
+		const repo = this.bus.repo(name);
+		if (!repo) throw new Refused(`no repo ${name}`);
+		return this.bus.putRepo({ ...repo, landing: method });
+	}
+
 	async forget(sender: string, name: string): Promise<Repo> {
 		if (sender !== SEAN) throw new Refused('only sean forgets a repo');
 		const repo = await this.known(name);

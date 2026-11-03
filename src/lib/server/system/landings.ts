@@ -1,0 +1,338 @@
+/** Landings: the one way agents' work reaches GitHub. The server checks a slot's branch and lands the commit it checked as
+ * the repo's Landing Method says, pushes a slot's own branch on request, watches each open PR until it merges or closes,
+ * and passes agents the GitHub reads it allows. Nothing pushes unless the server was told it may (the live bus). */
+
+import type { Bus } from '../bus';
+import { GitHub, GitHubError, RateLimited, type GitHubApi, type PrState } from '../github';
+import { get } from '../log';
+import { now, Refused, SEAN, type Landing, type Repo, type Session } from '../model';
+import { Repos } from '../repos';
+import { BUILDING, LANDING, PR_OPEN } from '../stages';
+import type { Config } from './config';
+
+const LOG = get('landings');
+/** How long land waits to answer with the outcome before saying it is told by message instead. */
+const ANSWER_WITHIN_MS = 60_000;
+const EVERY_MS = 30_000;
+/** How often an open PR is asked about, and how often once it has gone a day untouched. */
+export const POLL_MS = 2 * 60_000;
+export const SLOW_POLL_MS = 15 * 60_000;
+const QUIET_MS = 24 * 3600_000;
+/** Below this share of an account's hourly budget, the watcher waits for it to reset. */
+const BUDGET_FLOOR = 0.2;
+/** A read answered from the watcher's last fetch when that is this fresh; and each slot's reads per minute. */
+const CACHE_MS = 60_000;
+export const READS_PER_MINUTE = 5;
+const NOTE_LIMIT = 600;
+
+/** What finishing a Landing does on the bus: messaging owns closing the issue and telling Sean. */
+export interface LandingHooks {
+	landed(slot: string, link: string, note: string, about: string | null, more: boolean, commit: string | null): void;
+	tell(slot: string, text: string, about: string | null): Promise<void>;
+}
+
+export interface LandBody {
+	title: string;
+	body?: string;
+	about?: string;
+	more?: boolean;
+}
+
+type Answer = Record<string, unknown>;
+
+const tail = (text: string) => text.trim().split('\n').slice(-12).join('\n');
+
+export class Landings {
+	hooks: LandingHooks = { landed: () => {}, tell: async () => {} };
+	private queues = new Map<string, Promise<unknown>>();
+	private reads = new Map<string, number[]>();
+	private cache = new Map<string, { at: number; pr: PrState }>();
+	private waitUntil = new Map<string, number>();
+
+	constructor(
+		readonly bus: Bus,
+		readonly config: Config,
+		/** Whether this server may push and open PRs; a Sandbox or test server only says what it would have sent. */
+		readonly pushes: boolean,
+		readonly git = new Repos(),
+		readonly github: GitHubApi = new GitHub()
+	) {}
+
+	// land
+
+	/** Land the slot's branch now, the repo's way; answers with the outcome, or says it is told by message once it takes longer. */
+	async land(slot: string, body: LandBody): Promise<Answer> {
+		const { me, repo } = this.slotOf(slot);
+		const last = this.bus.landing(slot);
+		if (!repo.landing)
+			throw new Refused(`Sean has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask him to set it on the repo's page, then send land again`);
+		if (last?.state === 'landing') throw new Refused('your last land is still landing; you are told by message when it is done');
+		const landing = this.bus.putLanding({
+			...(last?.state === 'pr_open' ? last : {}),
+			slot, repo: repo.repo, branch: me.track, method: repo.landing, title: body.title, body: body.body ?? '',
+			about: body.about ?? null, more: !!body.more, state: 'landing', reason: null, at: now()
+		} as Landing);
+		this.bus.updateSession(me.id, { stage: LANDING });
+		let answered = false;
+		const done = this.inTurn(repo.repo, () => this.attempt(landing, repo)).then((out) => {
+			if (answered) void this.hooks.tell(slot, this.said(out), out.about);
+			return out;
+		});
+		const timer = new Promise<null>((ok) => setTimeout(() => ok(null), ANSWER_WITHIN_MS).unref());
+		const out = await Promise.race([done, timer]);
+		answered = true;
+		if (!out) return { landing: slot, state: 'landing', next: 'still landing; you are told by message how it went' };
+		return this.answer(out);
+	}
+
+	/** One repo's Landings run one after another. */
+	private inTurn<T>(repo: string, work: () => Promise<T>): Promise<T> {
+		const next = (this.queues.get(repo) ?? Promise.resolve()).then(work, work);
+		this.queues.set(repo, next.catch(() => {}));
+		return next;
+	}
+
+	private async attempt(landing: Landing, repo: Repo): Promise<Landing> {
+		try {
+			return await this.check(landing, repo);
+		} catch (e) {
+			LOG.exception(e, `landing ${landing.slot} failed`);
+			return this.end(landing, 'failed', (e as Error).message);
+		}
+	}
+
+	private async check(landing: Landing, repo: Repo): Promise<Landing> {
+		const wt = this.worktree(landing);
+		const base = repo.default_branch;
+		const fetched = await this.git.fetch(wt);
+		if (fetched.code) return this.end(landing, 'failed', `could not fetch origin: ${tail(fetched.stderr)}`);
+		const changes = await Repos.changes(wt);
+		if (changes.length) return this.end(landing, 'refused', `uncommitted changes in your worktree; commit or remove them first:\n${changes.slice(0, 10).join('\n')}`);
+		if ((await Repos.branchAt(wt)) !== landing.branch) return this.end(landing, 'refused', `your worktree is not on its branch ${landing.branch}`);
+		const commit = await this.git.rev(wt, 'HEAD');
+		const onto = await this.git.rev(wt, `refs/remotes/origin/${base}`);
+		if (!commit || !onto) return this.end(landing, 'refused', `origin has no ${base} to land on`);
+		if (!(await this.git.isAncestor(wt, onto, commit)))
+			return this.end(landing, 'refused', `${landing.branch} is not on the latest origin/${base}: rebase onto it, resolve any conflicts, test, and send land again`);
+		const commits = await this.git.commitsBetween(wt, onto, commit);
+		if (!commits.length) return this.end(landing, 'refused', `nothing to land: ${landing.branch} has no commits that origin/${base} lacks; if your work needs no push, send landed`);
+		landing = this.bus.putLanding({ ...landing, commit, base: onto, commits });
+		if (!this.pushes) {
+			const would = landing.method === 'push' ? `push ${commit.slice(0, 7)} to origin/${base}` : `push ${landing.branch} and open or update its PR to ${base}`;
+			return this.end(landing, 'dry_run', `this server lands nothing (a Sandbox or test); it would have checked out fine and would ${would}`);
+		}
+		return landing.method === 'push' ? this.pushToDefault(landing, repo, wt, commit) : this.openPr(landing, repo, wt, commit);
+	}
+
+	private async pushToDefault(landing: Landing, repo: Repo, wt: string, commit: string): Promise<Landing> {
+		const base = repo.default_branch;
+		const pushed = await this.git.push(wt, commit, base);
+		if (pushed.code) {
+			const moved = /non-fast-forward|fetch first|rejected/.test(pushed.stdout + pushed.stderr);
+			return this.end(landing, 'failed', moved
+				? `origin/${base} moved while landing: rebase onto it and send land again`
+				: `the push was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
+		}
+		const moved = await this.git.fastForward(repo.path, base, commit);
+		const remote = await this.git.remoteBranch(wt, landing.branch);
+		if (remote && (await this.git.isAncestor(wt, remote, commit))) await this.git.deleteRemote(wt, landing.branch, remote);
+		const link = `https://github.com/${repo.repo}/commit/${commit}`;
+		const done = this.end(landing, 'landed', moved ? null : `your ${base} checkout was not fast-forwarded (it has changes or is elsewhere)`, { link });
+		this.hooks.landed(landing.slot, link, landing.title, landing.about, landing.more, commit);
+		return done;
+	}
+
+	private async openPr(landing: Landing, repo: Repo, wt: string, commit: string): Promise<Landing> {
+		const account = await this.github.account(repo.repo.split('/')[0]);
+		const remote = await this.git.remoteBranch(wt, landing.branch);
+		const pushed = await this.git.push(wt, commit, landing.branch, remote ?? '');
+		if (pushed.code) return this.end(landing, 'failed', `the push of ${landing.branch} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
+		const pr = await this.github.openPr(account, repo.repo, landing.branch, repo.default_branch, landing.title, landing.body);
+		const reason = pr.auto_merge === true ? null : `auto-merge is off (${pr.auto_merge}); Sean merges it on GitHub`;
+		const open = this.end(landing, 'pr_open', reason, {
+			link: pr.url, pr: pr.number, account, auto_merge: pr.auto_merge === true, polled_at: null,
+			...(pr.created ? { seen: [], checks: null, mergeable: null } : {})
+		});
+		const s = this.bus.liveAt(landing.slot);
+		if (s) this.bus.updateSession(s.id, { stage: PR_OPEN });
+		return open;
+	}
+
+	/** Record where a Landing ended up; a refusal or failure sends the slot back to building. */
+	private end(landing: Landing, state: Landing['state'], reason: string | null, more: Partial<Landing> = {}): Landing {
+		const out = this.bus.putLanding({ ...landing, ...more, state, reason });
+		const s = this.bus.liveAt(landing.slot);
+		if (s && ['refused', 'failed', 'dry_run', 'closed'].includes(state)) this.bus.updateSession(s.id, { stage: BUILDING });
+		return out;
+	}
+
+	private answer(l: Landing): Answer {
+		const out: Answer = { landing: l.slot, state: l.state, link: l.link, reason: l.reason, commits: l.commits };
+		if (l.state === 'pr_open') out.next = 'its PR is open; you can come to rest, and you are told by message of reviews, failed checks, conflicts, or its merge';
+		if (l.state === 'landed') out.next = l.more ? 'landed; carry on with your next piece' : 'landed, and its issue closed';
+		return out;
+	}
+
+	private said(l: Landing): string {
+		return `Your land ended ${l.state}` + (l.link ? `: ${l.link}` : '') + (l.reason ? `. ${l.reason}` : '.');
+	}
+
+	// push
+
+	/** Push the slot's own branch to origin, under its own name, landing nothing. */
+	async push(slot: string): Promise<Answer> {
+		const { me, repo } = this.slotOf(slot);
+		if (me.track === repo.default_branch) throw new Refused(`your branch ${me.track} is ${repo.repo}'s default branch; send land instead`);
+		const wt = Repos.worktree(this.config.developmentPath(), me.track, repo.repo);
+		if ((await Repos.branchAt(wt)) !== me.track) throw new Refused(`your worktree is not on its branch ${me.track}`);
+		const commit = await this.git.rev(wt, 'HEAD');
+		if (!commit) throw new Refused('your branch has no commits to push');
+		if (!this.pushes) return { pushed: null, reason: `this server pushes nothing (a Sandbox or test); it would push ${me.track} at ${commit.slice(0, 7)}` };
+		const remote = await this.git.remoteBranch(wt, me.track);
+		const pushed = await this.inTurn(repo.repo, () => this.git.push(wt, commit, me.track, remote ?? ''));
+		if (pushed.code) throw new Refused(`the push of ${me.track} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
+		return { pushed: me.track, commit, link: `https://github.com/${repo.repo}/tree/${me.track}` };
+	}
+
+	// github reads
+
+	/** The reads agents may make of GitHub: what, from the allowlist, for their own repo. */
+	async read(slot: string, what: string, number?: number): Promise<Answer> {
+		const { repo } = this.slotOf(slot);
+		const pr = number ?? this.bus.landing(slot)?.pr;
+		if (what !== 'pr') throw new Refused(`'${what}' is not a read the bus allows; it allows: pr`);
+		if (!pr) throw new Refused('you have no open PR; name its number');
+		const recent = (this.reads.get(slot) ?? []).filter((t) => Date.now() - t < 60_000);
+		if (recent.length >= READS_PER_MINUTE) throw new Refused(`at most ${READS_PER_MINUTE} GitHub reads a minute; try again shortly`);
+		this.reads.set(slot, [...recent, Date.now()]);
+		const key = `${repo.repo}#${pr}`;
+		const kept = this.cache.get(key);
+		if (kept && Date.now() - kept.at < CACHE_MS) return { pr: kept.pr };
+		const account = await this.github.account(repo.repo.split('/')[0]);
+		if ((this.waitUntil.get(account) ?? 0) > Date.now()) throw new Refused('GitHub asked this account to slow down; try again later');
+		const { prs } = await this.github.prs(account, [{ repo: repo.repo, number: pr }]);
+		if (!prs[0]) throw new Refused(`${key} is not a PR`);
+		this.cache.set(key, { at: Date.now(), pr: prs[0] });
+		return { pr: prs[0] };
+	}
+
+	// watching open PRs
+
+	/** Ask GitHub about every open PR that is due, one query per account, within that account's budget. */
+	async watch(at = Date.now()): Promise<void> {
+		const open = this.bus.landings().filter((l) => l.state === 'pr_open' && l.pr && l.account);
+		const due = open.filter((l) => !l.polled_at || at - Date.parse(l.polled_at) >= this.interval(l, at));
+		const byAccount = new Map<string, Landing[]>();
+		for (const l of due) byAccount.set(l.account!, [...(byAccount.get(l.account!) ?? []), l]);
+		for (const [account, landings] of byAccount) {
+			if ((this.waitUntil.get(account) ?? 0) > at) continue;
+			try {
+				const { prs, budget } = await this.github.prs(account, landings.map((l) => ({ repo: l.repo, number: l.pr! })));
+				if (budget.remaining < budget.limit * BUDGET_FLOOR) this.waitUntil.set(account, Date.parse(budget.reset_at));
+				for (const l of landings) {
+					const pr = prs.find((p) => p.repo === l.repo && p.number === l.pr);
+					if (pr) await this.seen(l, pr);
+					else this.bus.putLanding({ ...l, polled_at: now() });
+				}
+			} catch (e) {
+				if (e instanceof RateLimited) this.waitUntil.set(account, e.until);
+				else if (!(e instanceof GitHubError)) throw e;
+				LOG.warning(`watching ${account}'s PRs: ${(e as Error).message}`);
+			}
+		}
+	}
+
+	private interval(l: Landing, at: number): number {
+		return l.touched_at && at - Date.parse(l.touched_at) > QUIET_MS ? SLOW_POLL_MS : POLL_MS;
+	}
+
+	/** What the watcher found on one PR, passed to its slot, or the Landing finished on its merge. */
+	private async seen(l: Landing, pr: PrState): Promise<void> {
+		this.cache.set(`${l.repo}#${pr.number}`, { at: Date.now(), pr });
+		const fresh = pr.notes.filter((n) => !l.seen.includes(n.id));
+		const next: Landing = { ...l, seen: [...l.seen, ...fresh.map((n) => n.id)], checks: pr.checks, mergeable: pr.mergeable, touched_at: pr.updated_at, polled_at: now() };
+		if (pr.state === 'MERGED') {
+			this.end(next, 'landed', null);
+			this.hooks.landed(l.slot, pr.url, l.title, l.about, l.more, null);
+			if (l.more) await this.hooks.tell(l.slot, `Your PR ${pr.url} merged. Put your branch on the latest origin default branch (rebase onto it) before your next land.`, l.about);
+			return;
+		}
+		if (pr.state === 'CLOSED') {
+			this.end(next, 'closed', 'its PR was closed without merging');
+			await this.hooks.tell(l.slot, `Your PR ${pr.url} was closed without merging. Decide what comes next; your issue is still yours.`, l.about);
+			return;
+		}
+		this.bus.putLanding(next);
+		const said: string[] = [];
+		if (fresh.length)
+			said.push(`New on your PR ${pr.url}:\n` + fresh.map((n) => `- ${n.author} (${n.kind}${n.state ? ' ' + n.state.toLowerCase() : ''}): ${n.body.slice(0, NOTE_LIMIT) || '(no text)'} ${n.url}`).join('\n'));
+		if (pr.checks !== l.checks && (pr.checks === 'FAILURE' || pr.checks === 'ERROR')) {
+			const failing = pr.check_runs.filter((c) => /FAIL|ERROR|TIMED_OUT|CANCELLED/.test(c.state)).map((c) => `${c.name}${c.url ? ' ' + c.url : ''}`);
+			said.push(`Checks failed on your PR ${pr.url}: ${failing.join(', ') || pr.checks}. Fix them and send land again.`);
+		}
+		if (pr.mergeable !== l.mergeable && pr.mergeable === 'CONFLICTING')
+			said.push(`Your PR ${pr.url} conflicts with its base: rebase onto the latest origin default branch, resolve the conflicts, test, and send land again.`);
+		if (said.length) await this.hooks.tell(l.slot, said.join('\n\n'), l.about);
+	}
+
+	/** A Landing a restart caught mid-push is settled by asking the remote whether its commit arrived. */
+	async settle(): Promise<void> {
+		for (const l of this.bus.landings().filter((x) => x.state === 'landing')) {
+			const repo = this.bus.repo(l.repo);
+			const wt = this.worktree(l);
+			let arrived = false;
+			if (repo && l.commit && l.method === 'push' && !(await this.git.fetch(wt)).code) {
+				const onto = await this.git.rev(wt, `refs/remotes/origin/${repo.default_branch}`);
+				arrived = !!onto && (await this.git.isAncestor(wt, l.commit, onto));
+			}
+			if (arrived) {
+				const link = `https://github.com/${l.repo}/commit/${l.commit}`;
+				this.end(l, 'landed', 'settled after a restart', { link });
+				this.hooks.landed(l.slot, link, l.title, l.about, l.more, l.commit);
+			} else {
+				this.end(l, 'failed', 'a restart interrupted it before it landed; send land again');
+				await this.hooks.tell(l.slot, 'A server restart interrupted your land before it finished; nothing landed. Send land again.', l.about);
+			}
+		}
+	}
+
+	async run(stop: () => boolean): Promise<void> {
+		await this.settle().catch((e) => LOG.exception(e, 'settling Landings failed'));
+		while (!stop()) {
+			try {
+				await this.watch();
+			} catch (e) {
+				LOG.exception(e, 'a PR watch pass failed');
+			}
+			await new Promise((r) => setTimeout(r, EVERY_MS));
+		}
+	}
+
+	/** Commits on the slot's branch that origin's default branch lacks: work an agent must land, not report landed. */
+	async unlanded(slot: string): Promise<number> {
+		const s = this.bus.liveAt(slot);
+		const repo = s?.repo ? this.bus.repo(s.repo) : null;
+		if (!s || !repo) return 0;
+		const wt = Repos.worktree(this.config.developmentPath(), s.track, repo.repo);
+		const onto = (await this.git.rev(wt, `refs/remotes/origin/${repo.default_branch}`)) ?? (await this.git.rev(wt, `refs/heads/${repo.default_branch}`));
+		return onto ? (await this.git.commitsBetween(wt, onto, 'HEAD')).length : 0;
+	}
+
+	private worktree(l: Landing): string {
+		return Repos.worktree(this.config.developmentPath(), l.branch, l.repo);
+	}
+
+	private slotOf(slot: string): { me: Session; repo: Repo } {
+		if (slot === SEAN) throw new Refused("land and push are for agents, from their own slot's worktree");
+		const me = this.bus.liveAt(slot);
+		if (!me?.repo) throw new Refused(`${slot} has no agent running`);
+		const repo = this.bus.repo(me.repo);
+		if (!repo) throw new Refused(`${me.repo} is not a repo the bus keeps`);
+		return { me, repo };
+	}
+
+	/** The slot's Landing as the page shows it. */
+	view(slot: string): Landing | null {
+		return this.bus.landing(slot);
+	}
+}

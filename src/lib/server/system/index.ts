@@ -1,5 +1,5 @@
 /** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, slots, issues,
- * the repos, messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
+ * the repos, Landings, messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
 
 import * as agentTypes from '../agentTypes';
 import type { Bus } from '../bus';
@@ -9,6 +9,8 @@ import { Cleanup } from './cleanup';
 import { Config } from './config';
 import { Console } from './console';
 import { Issues } from './issues';
+import { Landings } from './landings';
+import type { GitHubApi } from '../github';
 import { RepoRegistry } from './repos';
 import { Slots } from './slots';
 import { Launcher } from './launcher';
@@ -25,6 +27,9 @@ export interface SystemOptions {
 	agentMemory?: (ids: string[]) => Promise<Map<string, number>>;
 	/** The console's name: its title in the Claude app. */
 	console?: string;
+	/** Whether Landings may push and open PRs: only the live bus, unless a test says so. */
+	pushes?: boolean;
+	github?: GitHubApi;
 }
 
 export class System {
@@ -36,6 +41,7 @@ export class System {
 	readonly launcher: Launcher;
 	readonly slots: Slots;
 	readonly issues: Issues;
+	readonly landings: Landings;
 	readonly waker: Waker;
 	readonly messaging: Messaging;
 	readonly tracker: Tracker;
@@ -58,7 +64,8 @@ export class System {
 		this.issues = new Issues(bus, this.catalogs);
 		this.waker = new Waker(bus, this.herdr, this.config, (slot) => this.launcher.stop(slot));
 		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
-		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle);
+		this.landings = new Landings(bus, this.config, options.pushes ?? false, this.repos.git, options.github);
+		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);

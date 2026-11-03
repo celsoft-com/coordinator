@@ -1,6 +1,7 @@
 /** The one process: the bus, its API for Ports on 127.0.0.1, the Web Page, and the loops that track Herdr, wake Sessions,
  * keep the console up, and sample the machine's resources. */
 
+import type { GitHubApi } from '../github';
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
@@ -51,6 +52,9 @@ export interface ServerConfig {
 	console?: boolean;
 	/** The console's name, its title in the Claude app. */
 	consoleName?: string;
+	/** Let Landings push and open PRs on a server that is not the live one, as a test against local remotes does. */
+	pushes?: boolean;
+	github?: GitHubApi;
 	/** How the resources job samples the machine: from macOS, unless a test stands in. */
 	sample?: () => Promise<Resources>;
 }
@@ -139,7 +143,8 @@ export class Server {
 		const herdr = config.herdr ?? new Herdr(new HerdrApi(new Transport(config.herdrSocket)));
 		// The bus URL needs the bus port, known once it listens; launches read it only after start.
 		this.system = new System(this.bus, config.state, '', {
-			herdr, typesFolder: config.typesFolder, launches: config.launches ?? true, console: config.consoleName
+			herdr, typesFolder: config.typesFolder, launches: config.launches ?? true, console: config.consoleName,
+			pushes: config.pushes ?? !!config.live, github: config.github
 		});
 		if (config.developmentRoot && !('development_root' in this.bus.storedSettings()))
 			this.system.config.change({ development_root: config.developmentRoot });
@@ -173,7 +178,8 @@ export class Server {
 			this.loops.push(
 				this.system.tracker.run(() => this.stopping),
 				this.system.waker.run(() => this.stopping),
-				this.system.console.run(() => this.stopping)
+				this.system.console.run(() => this.stopping),
+				this.system.landings.run(() => this.stopping)
 			);
 	}
 

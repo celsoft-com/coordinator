@@ -9,6 +9,8 @@ import {
 	addressOfIssue,
 	IssueSchema,
 	isLive,
+	LandingSchema,
+	type Landing,
 	issueOrder,
 	MessageSchema,
 	now,
@@ -45,7 +47,9 @@ const StateSchema = z.object({
 	/** Stages agents registered, beside the fixed ones, oldest first. */
 	stages: z.array(StageSchema).default([]),
 	/** The repos the bus keeps, by org/repo; null until the one-time import from the development folder has run. */
-	repos: z.record(z.string(), RepoSchema).nullable().default(null)
+	repos: z.record(z.string(), RepoSchema).nullable().default(null),
+	/** Each slot's latest Landing, by slot. */
+	landings: z.record(z.string(), LandingSchema).default({})
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -261,7 +265,7 @@ export class Bus {
 	}
 
 	/** Record a repo, or replace its record; the first record also marks the import done. */
-	putRepo(repo: Repo): Repo {
+	putRepo(repo: z.input<typeof RepoSchema>): Repo {
 		const parsed = RepoSchema.parse(repo);
 		this.state.repos = { ...(this.state.repos ?? {}), [parsed.repo]: parsed };
 		this.changed();
@@ -269,7 +273,7 @@ export class Bus {
 	}
 
 	/** The one-time import: these repos become the record, which also marks it done even when there are none. */
-	importRepos(repos: Repo[]): void {
+	importRepos(repos: z.input<typeof RepoSchema>[]): void {
 		if (this.state.repos) return;
 		this.state.repos = Object.fromEntries(repos.map((r) => RepoSchema.parse(r)).map((r) => [r.repo, r]));
 		this.changed();
@@ -279,6 +283,25 @@ export class Bus {
 		if (!this.state.repos?.[name]) throw new Unknown(`no repo ${name}`);
 		delete this.state.repos[name];
 		this.changed();
+	}
+
+	// Landings
+
+	landing(slot: string): Landing | null {
+		const found = this.state.landings[slot];
+		return found ? copy(found) : null;
+	}
+
+	landings(): Landing[] {
+		return Object.values(this.state.landings).map(copy);
+	}
+
+	/** Record a slot's Landing, replacing its last. */
+	putLanding(landing: z.input<typeof LandingSchema>): Landing {
+		const parsed = LandingSchema.parse({ ...landing, updated_at: now() });
+		this.state.landings[parsed.slot] = parsed;
+		this.changed();
+		return copy(parsed);
 	}
 
 	// The catalog's fingerprint and the settings

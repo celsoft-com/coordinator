@@ -56,7 +56,7 @@ test('the catalog lists types with their fields', () => {
 		'- free: d',
 		'- start (type, track, task, repo?, leash?, keep_open?):',
 		'- ask (kind, text, about?):',
-		'- landed (commit, note?, about?):',
+		'- landed (commit?, note?, about?):',
 		'- read ():',
 		'Slots with an agent running now: acme/api@a.',
 		'Repos an agent can start in: acme/api.',

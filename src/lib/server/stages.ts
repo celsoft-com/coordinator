@@ -1,4 +1,4 @@
-/** Stages: which part of its work a slot is in, one mnemonic word beside Herdr's state. Six are fixed; agents register
+/** Stages: which part of its work a slot is in, one mnemonic word beside Herdr's state. Seven are fixed; agents register
  * the rest, each with a usage, in one registry shared by the whole bus. */
 
 import { z } from 'zod';
@@ -27,18 +27,20 @@ export const BUILDING = 'building';
 export const LAND_REVIEW = 'land_review';
 export const LANDING = 'landing';
 export const LANDED = 'landed';
+export const PR_OPEN = 'pr_open';
 
 export const FIXED: Stage[] = [
 	fixed(PLANNING, 'Reading the issue and drafting a plan, before any plan is asked about.'),
 	fixed(PLAN_REVIEW, 'A plan is in front of Sean, or being revised for his comments.'),
 	fixed(BUILDING, 'Building and testing an approved plan.'),
 	fixed(LAND_REVIEW, 'The work is finished and Sean is asked to approve landing it. Set by the bus only.'),
-	fixed(LANDING, 'Sean approved; the agent is pushing, merging, or opening the PR. Set by the bus only.'),
-	fixed(LANDED, 'The work landed as the repo says, its issue is closed, and the slot is safe to clean up. Set by the bus only.')
+	fixed(LANDING, 'The bus is checking and landing the work, after land. Set by the bus only.'),
+	fixed(PR_OPEN, "The work's PR is open, waiting for its merge; the agent rests until something needs it. Set by the bus only."),
+	fixed(LANDED, 'The work is on the default branch, its issue is closed, and the slot is safe to clean up. Set by the bus only.')
 ];
 
 /** Stages only the bus sets, at the gates cleanup relies on. */
-export const GATED: ReadonlySet<string> = new Set([LAND_REVIEW, LANDING, LANDED]);
+export const GATED: ReadonlySet<string> = new Set([LAND_REVIEW, LANDING, PR_OPEN, LANDED]);
 
 /** Every stage: the fixed ones first, then those registered, in the order they were added. */
 export function allStages(registered: Stage[]): Stage[] {

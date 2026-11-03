@@ -261,6 +261,11 @@ export const IssueSchema = z
 	});
 export type Issue = z.infer<typeof IssueSchema>;
 
+/** How a repo takes work: push moves the default branch to the commit and pushes it; pr pushes the slot's branch and
+ * opens a PR to the default branch with auto-merge on. */
+export const LandingMethod = z.enum(['push', 'pr']);
+export type LandingMethod = z.infer<typeof LandingMethod>;
+
 /** A repo the bus keeps: where its main checkout is and its default branch. Its branches and worktrees are git's, read
  * when asked, never stored. */
 export const RepoSchema = z.object({
@@ -270,9 +275,49 @@ export const RepoSchema = z.object({
 	added: z.string().default(() => now()),
 	added_by: z.string(),
 	/** Found by the one-time import of the clones under the development folder, rather than added. */
-	imported: z.boolean().default(false)
+	imported: z.boolean().default(false),
+	/** How its agents' work lands, through the bus: null until Sean picks it. */
+	landing: LandingMethod.nullable().default(null)
 });
 export type Repo = z.infer<typeof RepoSchema>;
+
+/** Where a Landing is: landing (checking and pushing), pr_open (waiting for its merge), landed, refused (a check failed,
+ * nothing pushed), failed (a push or GitHub refused it), closed (its PR closed unmerged), dry_run (a Sandbox's, nothing pushed). */
+export const LandingState = z.enum(['landing', 'pr_open', 'landed', 'refused', 'failed', 'closed', 'dry_run']);
+export type LandingState = z.infer<typeof LandingState>;
+
+/** A slot's latest attempt to land its work through the bus; one per slot, replaced by its next. */
+export const LandingSchema = z.object({
+	slot: z.string(),
+	repo: z.string(),
+	branch: z.string(),
+	/** More landings follow on the slot: this one does not finish it. */
+	more: z.boolean().default(false),
+	method: LandingMethod.nullable().default(null),
+	/** The commit checked, and the default branch's commit it sat on. */
+	commit: z.string().nullable().default(null),
+	base: z.string().nullable().default(null),
+	commits: z.array(z.string()).default([]),
+	title: z.string().default(''),
+	body: z.string().default(''),
+	about: z.string().nullable().default(null),
+	state: LandingState.default('landing'),
+	reason: z.string().nullable().default(null),
+	link: z.string().nullable().default(null),
+	pr: z.number().int().nullable().default(null),
+	account: z.string().nullable().default(null),
+	auto_merge: z.boolean().nullable().default(null),
+	/** What the PR watcher has already told the slot: review and comment ids, the checks' last state, and mergeability. */
+	seen: z.array(z.string()).default([]),
+	checks: z.string().nullable().default(null),
+	mergeable: z.string().nullable().default(null),
+	/** When the PR last changed on GitHub, and when the watcher last asked. */
+	touched_at: z.string().nullable().default(null),
+	polled_at: z.string().nullable().default(null),
+	at: z.string().default(() => now()),
+	updated_at: z.string().default(() => now())
+});
+export type Landing = z.infer<typeof LandingSchema>;
 
 export function issue(fields: z.input<typeof IssueSchema>): Issue {
 	return IssueSchema.parse(fields);

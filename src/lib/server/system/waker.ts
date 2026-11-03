@@ -8,6 +8,7 @@ import { get } from '../log';
 import { BUS, inboxOf, isLive, openAsk, slotOf, type Message, type Session } from '../model';
 import type { Settings } from '../settings';
 import type { Config } from './config';
+import { PR_OPEN } from '../stages';
 
 const EVERY_MS = 3000;
 const LOG = get('waker');
@@ -17,7 +18,7 @@ const AT_REST = new Set(['idle', 'done']);
 export function restMinutes(s: Session, messages: Message[], at = Date.now()): number | null {
 	const slot = slotOf(s);
 	// A follower at rest waits on its lead, which is the lead's to notice, not Sean's.
-	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.lead || s.prompts.length) return null;
+	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.stage === PR_OPEN || s.lead || s.prompts.length) return null;
 	if (openAsk(messages, slot) || messages.some((m) => m.to === slot && !m.delivered)) return null;
 	return (at - Date.parse(s.idle_since)) / 60000;
 }
@@ -63,13 +64,13 @@ export class Waker {
 		return woken;
 	}
 
-	/** End each landed agent once it comes to rest with nothing to read, unless its slot is kept open. */
+	/** End each landed agent, or one whose PR waits on its merge, once it comes to rest with nothing to read, unless its slot is kept open. */
 	async watch(): Promise<void> {
 		for (const s of this.bus.sessions()) {
 			const slot = slotOf(s);
 			this.tellLeadIfBlocked(s);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			if (s.landed_at && !s.keep_open && !this.bus.pending(slot).length) await this.end(slot);
+			if ((s.landed_at || s.stage === PR_OPEN) && !s.keep_open && !this.bus.pending(slot).length) await this.end(slot);
 		}
 	}
 

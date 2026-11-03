@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Bus } from '../src/lib/server/bus';
 import type { HerdrService, Pane } from '../src/lib/server/herdr';
 import type { Session, SessionInput } from '../src/lib/server/model';
-import { System } from '../src/lib/server/system';
+import { System, type SystemOptions } from '../src/lib/server/system';
 
 export function tmpPath(): string {
 	return mkdtempSync(join(tmpdir(), 'coord-test-'));
@@ -114,9 +114,9 @@ export class FakeHerdr implements HerdrService {
 }
 
 /** A system on a fresh bus and a development folder like Sean's, with Herdr faked and launches off. */
-export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr()): { system: System; herdr: FakeHerdr; tmp: string } {
+export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: SystemOptions = {}): { system: System; herdr: FakeHerdr; tmp: string } {
 	const state = join(tmp, 'state');
-	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false });
+	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, ...options });
 	system.config.change({ development_root: devRoot(tmp) });
 	return { system, herdr, tmp };
 }

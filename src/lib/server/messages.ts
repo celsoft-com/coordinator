@@ -3,8 +3,8 @@
 import { z } from 'zod';
 import { Commit, Link, oneLine } from '../schemas/text';
 import { isSlot } from '../schemas/track';
-import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
-import { StageName } from './stages';
+import { AskKind, IssueAddress, IssueMove, LandingMethod, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
+import { GATED, StageName } from './stages';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
@@ -50,9 +50,29 @@ export const LeadBody = z.strictObject({
 });
 
 export const LandedBody = z.strictObject({
-	commit: Commit.describe("the commit the work landed as, on the repo's default branch: its hash, short or full; the bus links it"),
+	commit: Commit.describe("the commit the work landed as, on the repo's default branch: its hash, short or full; the bus links it; leave it out when there was nothing to push").optional(),
 	note: text('what was done, in a line or two').optional(),
 	about: issueField('the issue the work was for, which this closes').optional()
+});
+
+export const LandBody = z.strictObject({
+	title: oneLine('A title', 200).describe("the work in one line of at most 200 characters: the PR's title, or what the push to the default branch carries"),
+	body: z.string().describe("what was done and why, in a few lines: the PR's description").optional(),
+	about: issueField('the issue the work is for, which landing closes unless more follows').optional(),
+	more: z.boolean().describe('more landings follow on this slot: land this piece without closing the issue or ending you').optional()
+});
+
+export const PushBody = z.strictObject({});
+
+export const GITHUB_READS = ['pr'] as const;
+export const GitHubBody = z.strictObject({
+	what: z.enum(GITHUB_READS).describe("what to read: pr (its state, checks, mergeability, reviews, and comments)"),
+	number: z.number().int().min(1).describe("the PR's number in your repo; default is your open PR").optional()
+});
+
+export const RepoLandingBody = z.strictObject({
+	repo: repoField('the repo, org/repo'),
+	method: LandingMethod.describe("push: agents' work moves its default branch and is pushed; pr: it is pushed as the slot's branch and opened as a PR with auto-merge on")
 });
 
 export const StopBody = z.strictObject({ to: Slot.describe('the slot of the agent to stop') });
@@ -178,8 +198,16 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('ask', 'Tell the bus you are about to ask Sean, then ask him with your AskUserQuestion tool in your own session: your plan ' +
 			'before building, your finished work before landing, or a decision. Sean is told you wait; your next send shows you ' +
 			'carried on.', AskBody),
-		t('landed', "Report your work landed, as the repo's flow says (a push, or a merged PR), with the commit it landed as; it closes the issue " +
-			'named in about, and the bus ends your Session once you come to rest unless your slot is kept open.', LandedBody),
+		t('land', "Land your slot's branch, the only way your work reaches the default branch: the bus checks it is committed and " +
+			"on the latest origin default branch, then lands the commit it checked as the repo's Landing Method says (pushed to the " +
+			'default branch, or pushed as your branch with a PR opened or updated, auto-merge on). It closes the issue in about once ' +
+			'the work is on the default branch, unless more is set; a refusal says why, and nothing is pushed.', LandBody),
+		t('push', "Push your slot's own branch to origin under its own name, to back up work, run CI, or share it; it lands nothing.", PushBody),
+		t('github', 'Read what the bus allows from GitHub for your repo, with the right account: pr, your PR\'s state, checks, ' +
+			'mergeability, reviews, and comments. Anything else is refused.', GitHubBody),
+		t('landed', 'Report work that needs no land: done with nothing to push (an answer, a review), with a note, or already on ' +
+			"the repo's default branch, with the commit it landed as, which the bus links. It closes the issue in about. Work with " +
+			'commits to land lands with land, which reports landed itself; landed is refused while your branch has commits to land.', LandedBody),
 		t('leash', "Sean's alone: set a slot's leash, gated or free, and whether its agent stays open after landing; the slot is told.",
 			LeashBody),
 		t('lead', "Sean's alone: give a slot a lead, another slot whose bus messages and approvals it then takes as Sean's, " +
@@ -214,6 +242,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
+		t('repo_landing', "Sean's alone: set how a repo's agents' work lands, push or pr.", RepoLandingBody),
 		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +
@@ -258,7 +287,7 @@ export class Catalog {
 			lines.push(`- ${kind.name} (${fields}): ${kind.description}`);
 		}
 		if (this.stages.length && (!this.allowed || this.allowed.includes('status'))) {
-			lines.push('Stages, for status (land_review, landing, and landed are set by the bus only):');
+			lines.push(`Stages, for status (${[...GATED].join(', ')} are set by the bus only):`);
 			lines.push(...this.stages.map((st) => `- ${st.name}: ${st.usage}`));
 		}
 		lines.push('Slots with an agent running now: ' + (this.sessions.join(', ') || 'none') + '.');

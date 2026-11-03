@@ -10,6 +10,7 @@ import {
 } from '../model';
 import type { Catalogs } from './catalog';
 import type { Issues } from './issues';
+import type { Landings } from './landings';
 import type { Slots } from './slots';
 import type { Throttle } from './throttle';
 import type { Launcher } from './launcher';
@@ -41,8 +42,13 @@ export class Messaging {
 		readonly issues: Issues,
 		readonly catalogs: Catalogs,
 		readonly waker: Waker,
-		readonly throttle: Throttle
+		readonly throttle: Throttle,
+		readonly landings: Landings
 	) {
+		landings.hooks = {
+			landed: (slot, link, note, about, more, commit) => this.finish(slot, link, note, about, more, commit),
+			tell: async (slot, text, about) => void (await this.send(BUS, 'message', { to: slot, text, ...(about ? { about } : {}) }))
+		};
 		this.handlers = {
 			message: (s, b) => this.message(s, b),
 			start: (s, b) => this.start(s, b),
@@ -54,6 +60,10 @@ export class Messaging {
 			stage_add: (s, b) => this.stageAdd(s, b),
 			ask: (s, b) => this.ask(s, b),
 			landed: (s, b) => this.landed(s, b),
+			land: (s, b) => this.landings.land(s, b as never),
+			push: (s) => this.landings.push(s),
+			github: (s, b) => this.landings.read(s, b.what, b.number),
+			repo_landing: async (s, b) => ({ ...(await this.catalogs.repos.setLanding(s, b.repo, b.method)) }),
 			leash: (s, b) => this.leash(s, b),
 			lead: (s, b) => this.lead(s, b),
 			paused: (s) => this.throttle.pausedBy(s),
@@ -238,23 +248,38 @@ export class Messaging {
 		return { asked: msg.id, next: 'Sean is told you are waiting; ask him now with your AskUserQuestion tool, and wait for his answer' };
 	}
 
-	/** Work landed: the commit it landed as is resolved in its repo and linked, the issue it was for closes with that link,
-	 * and the agent is ended once it comes to rest unless kept open. */
+	/** Work that needs no land, reported by its agent: nothing to push, or already on the default branch as the commit it names,
+	 * which is resolved in its repo and linked. Work with commits to land lands with land, which finishes it itself. */
 	private async landed(sender: string, body: Body): Promise<Answer> {
 		const me = this.liveOrRefuse(sender);
-		const repo = me.repo!;
-		const commit = await this.catalogs.repos.git.commit(this.launcher.checkout(repo), body.commit);
-		if (!commit) throw new Refused(`no commit ${body.commit} in ${repo}; send the hash of the commit your work landed as`);
-		const link = commitLink(repo, commit);
-		const note = `Landed: ${link}` + (body.note ? `. ${body.note}` : '');
-		const closed = body.about ? addressOfIssue(this.issues.close(sender, body.about, note, true)) : null;
-		this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: note, status_at: now() });
-		this.bus.record(sender, SEAN, 'landed', { ...body, commit, link });
-		if (me.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${sender}, which you lead, landed its work: ${note}`, ...(body.about ? { about: body.about } : {}) });
+		const ahead = await this.landings.unlanded(sender);
+		if (ahead) throw new Refused(`your branch has ${ahead} commit${ahead === 1 ? '' : 's'} the default branch lacks; send land, which reports landed once it lands`);
+		let commit: string | null = null;
+		if (body.commit) {
+			const repo = me.repo!;
+			commit = await this.catalogs.repos.git.commit(this.launcher.checkout(repo), body.commit);
+			if (!commit) throw new Refused(`no commit ${body.commit} in ${repo}; send the hash of the commit your work landed as`);
+		} else if (!body.note) throw new Refused('say what was done: the commit your work landed as, or a note when there was nothing to push');
+		const link = commit ? commitLink(me.repo!, commit) : null;
+		this.finish(sender, link, body.note ?? null, body.about ?? null, false, commit);
 		return {
-			landed: link, commit, closed,
+			landed: link ?? body.note, commit, closed: body.about ?? null,
 			next: me.keep_open ? 'your slot is kept open, so stay up for more work' : 'the bus ends your Session once you come to rest'
 		};
+	}
+
+	/** Work landed: the issue it was for closes with its link, Sean and any lead are told, and the agent is ended once it
+	 * comes to rest unless kept open; with more to come, only the telling, and the agent carries on building. */
+	private finish(slot: string, link: string | null, note: string | null, about: string | null, more: boolean, commit: string | null = null): void {
+		const said = link ? `Landed: ${link}` + (note ? `. ${note}` : '') : `Done: ${note}`;
+		const me = this.bus.liveAt(slot) ?? this.bus.latestAt(slot);
+		if (about && !more) this.issues.close(slot, about, said, true);
+		if (me && more) this.bus.updateSession(me.id, { stage: BUILDING, status: said, status_at: now() });
+		else if (me) this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: said, status_at: now() });
+		this.bus.record(slot, SEAN, 'landed', {
+			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(more ? { more } : {})
+		});
+		if (me?.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${slot}, which you lead, landed its work: ${said}`, ...(about ? { about } : {}) });
 	}
 
 	/** Sean sets a slot's leash and keep open, on the slot's record so every agent there has it; the slot is told. */

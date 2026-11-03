@@ -175,6 +175,63 @@ export class Repos {
 		return (await exec('git', ['-C', checkout, 'rev-parse', '--verify', '--quiet', 'HEAD'])).code === 0;
 	}
 
+	// Landing: the git a Landing runs, from the slot's worktree so its hooks and config apply.
+
+	/** Bring origin's refs up to date. */
+	async fetch(cwd: string): Promise<Result> {
+		return exec('git', ['-C', cwd, 'fetch', '--quiet', '--prune', 'origin'], { timeout: 120_000 });
+	}
+
+	/** The commit a ref names, or null when there is none. */
+	async rev(cwd: string, ref: string): Promise<string | null> {
+		const proc = await exec('git', ['-C', cwd, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+		return proc.code ? null : proc.stdout.trim() || null;
+	}
+
+	async isAncestor(cwd: string, ancestor: string, of: string): Promise<boolean> {
+		return (await exec('git', ['-C', cwd, 'merge-base', '--is-ancestor', ancestor, of])).code === 0;
+	}
+
+	/** The commits in from that are not in base, oldest first, one line each. */
+	async commitsBetween(cwd: string, base: string, from: string): Promise<string[]> {
+		const proc = await exec('git', ['-C', cwd, 'log', '--reverse', '--format=%h %s', `${base}..${from}`]);
+		return proc.code ? [] : proc.stdout.split('\n').filter((l) => l.trim());
+	}
+
+	/** The commit origin's branch is at, asking the remote itself, or null when it has no such branch. */
+	async remoteBranch(cwd: string, branch: string): Promise<string | null> {
+		const proc = await exec('git', ['-C', cwd, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`], { timeout: 60_000 });
+		return proc.code ? null : proc.stdout.split(/\s+/)[0] || null;
+	}
+
+	/** Push a commit to origin's branch: a fast-forward only, unless lease names the commit the branch must be at now
+	 * (empty for a branch that must not exist), which allows a forced push over exactly that. Hooks run. */
+	async push(cwd: string, commit: string, branch: string, lease?: string | null): Promise<Result> {
+		const args = ['-C', cwd, 'push', '--porcelain'];
+		if (lease !== undefined) args.push(`--force-with-lease=refs/heads/${branch}:${lease ?? ''}`);
+		return exec('git', [...args, 'origin', `${commit}:refs/heads/${branch}`], { timeout: 600_000 });
+	}
+
+	/** Delete origin's branch while it is still at commit. */
+	async deleteRemote(cwd: string, branch: string, commit: string): Promise<Result> {
+		return exec('git', ['-C', cwd, 'push', '--porcelain', `--force-with-lease=refs/heads/${branch}:${commit}`, 'origin', `:refs/heads/${branch}`], {
+			timeout: 120_000
+		});
+	}
+
+	/** Fast-forward the local branch to commit, only where that disturbs nothing: in the worktree that has it checked out
+	 * only when that worktree is clean, else the bare ref when it is checked out nowhere. Whether it moved. */
+	async fastForward(checkout: string, branch: string, commit: string): Promise<boolean> {
+		const local = await this.rev(checkout, `refs/heads/${branch}`);
+		if (local && !(await this.isAncestor(checkout, local, commit))) return false;
+		const at = (await this.worktrees(checkout)).find((w) => w.branch === branch);
+		if (at) {
+			if ((await Repos.changes(at.path)).length) return false;
+			return (await exec('git', ['-C', at.path, 'merge', '--quiet', '--ff-only', commit])).code === 0;
+		}
+		return (await exec('git', ['-C', checkout, 'update-ref', `refs/heads/${branch}`, commit])).code === 0;
+	}
+
 	/** Where the repo's worktree for a branch lives, branch first, as the git-workflow skill lays them out. */
 	static worktree(developmentRoot: string, branch: string, repo: string): string {
 		return join(developmentRoot, 'worktrees', branch, repo);
@@ -187,4 +244,4 @@ export class Repos {
 	}
 }
 
-export { exec };
+export { exec, type Result };

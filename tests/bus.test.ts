@@ -64,7 +64,15 @@ test('a saved bus.json loads with every record intact', () => {
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
 		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
 		repos: {
-			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true }
+			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, landing: 'push' }
+		},
+		landings: {
+			'acme/api@web/login': {
+				slot: 'acme/api@web/login', repo: 'acme/api', branch: 'web/login', more: false, method: 'pr', commit: 'c1', base: 'b1', commits: ['c1 fix it'],
+				title: 'Fix it', body: '', about: 'acme/api#fix', state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/4', pr: 4,
+				account: 'acme-bot', auto_merge: true, seen: ['r1'], checks: 'PENDING', mergeable: 'MERGEABLE', touched_at: '2026-01-01T00:00:00+00:00',
+				polled_at: '2026-01-01T00:00:00+00:00', at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00'
+			}
 		}
 	};
 	writeFileSync(path, JSON.stringify(saved));
