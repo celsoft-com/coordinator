@@ -94,6 +94,14 @@ test("a launch loads no user settings and this checkout's skills", () => {
 	expect(existsSync(join(ROOT, 'harness', '.claude-plugin', 'plugin.json'))).toBe(true);
 });
 
+test('every agent attributes nothing to Claude unless its Agent Type says otherwise', () => {
+	const req = { id: '1', track: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' };
+	for (const kind of Object.values(agentTypes.load()))
+		expect(json(join(prepare(kind, req).folder, 'settings.json')).attribution).toEqual({ commit: '', pr: '', sessionUrl: false });
+	const own = { commit: 'Mine' };
+	expect(json(join(prepare(kindOf({ settings: { attribution: own } }), req).folder, 'settings.json')).attribution).toEqual(own);
+});
+
 test("Herdr's hooks are read as installed and given to every agent", () => {
 	const tmp = tmpPath();
 	const user = join(tmp, 'settings.json');
