@@ -129,6 +129,19 @@ nav.toc { display: none; }
   .j-hop > div { grid-column: 1 !important; }
   .j-chip { display: inline-flex; }
 }
+/* Screens: a line's screenshots as captioned figures, before and after side by side, stacked on a phone. */
+.screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; margin-top: 10px; }
+.shot { position: relative; margin: 0; display: grid; gap: 6px; align-content: start; border-radius: 6px; padding: 6px; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 4px; background: var(--raised); cursor: zoom-in; }
+.shot figcaption { font-size: 13px; line-height: 1.45; color: var(--soft); overflow-wrap: anywhere; }
+.shot .kind { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; }
+.shot .kind.before { color: var(--muted); } .shot .kind.after { color: var(--ok); }
+.shot > .pin { position: absolute; top: 10px; right: 8px; width: 1px; height: 1px; }
+.commenting .shot:hover { border-color: var(--info); cursor: pointer; }
+.commenting .shot img { cursor: pointer; }
+dialog.zoom { border: 0; padding: 0; background: transparent; max-width: 100vw; max-height: 100vh; }
+dialog.zoom::backdrop { background: rgba(0, 0, 0, .8); }
+dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; cursor: zoom-out; }
 .why { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); max-width: 68ch; }
 .why > span:first-child { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; color: var(--muted); }
 </style>
@@ -260,6 +273,7 @@ function lineRows(lines, scope) {
       body.append(inline(el("p", "text"), l.text));
       if (l.why) { const w = el("p", "why"); w.append(el("span", null, "Why ")); inline(w, l.why); body.append(w); }
       if (l.not) { const n = el("p", "why"); n.append(el("span", null, "Not ")); inline(n, l.not); body.append(n); }
+      if (l.screens?.length) body.append(screens(l.screens));
       if (l.lines?.length) body.append(lineRows(l.lines, `${scope}/${l.label ?? ""}`));
       if (l.label) r.append(lead(l), el("span", "label", l.label), body, el("span", "pin"));
       else r.append(lead(l), body, el("span", "pin"));
@@ -267,6 +281,44 @@ function lineRows(lines, scope) {
     box.append(r);
   }
   return box;
+}
+
+// A line's screenshots, published beside plan.json; each anchors its own threads by its file, and opens full size.
+function screens(list) {
+  const box = el("div", "screens");
+  for (const s of list) {
+    const fig = el("figure", "shot");
+    fig.dataset.anchor = `screen:${s.src}`;
+    fig.dataset.label = [s.kind, s.caption || s.src].filter(Boolean).join(", ");
+    const img = el("img");
+    img.src = s.src;
+    img.alt = s.caption || s.src;
+    img.loading = "lazy";
+    img.addEventListener("load", report);
+    const cap = el("figcaption");
+    if (s.kind) cap.append(el("span", `kind ${s.kind}`, s.kind));
+    inline(cap, s.caption);
+    fig.append(img, cap, el("span", "pin"));
+    fig.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (document.body.classList.contains("commenting")) comment(fig);
+      else zoom(s);
+    });
+    box.append(fig);
+  }
+  return box;
+}
+
+function zoom(s) {
+  const d = el("dialog", "zoom");
+  const img = el("img");
+  img.src = s.src;
+  img.alt = s.caption || s.src;
+  d.append(img);
+  d.addEventListener("click", () => d.close());
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  d.showModal();
 }
 
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ICONS.dot}</svg>`;
@@ -386,7 +438,7 @@ function anchorFor(r) {
 
 function pinPoint(r) {
   const pin = r.querySelector(":scope > .pin").getBoundingClientRect();
-  if (r.classList.contains("step")) return { x: pin.left + window.scrollX, y: pin.top + window.scrollY };
+  if (r.classList.contains("step") || r.classList.contains("shot")) return { x: pin.left + window.scrollX, y: pin.top + window.scrollY };
   const lead = r.firstElementChild.getBoundingClientRect();
   return { x: pin.left + window.scrollX, y: lead.top + lead.height / 2 + window.scrollY };
 }
@@ -394,7 +446,7 @@ function pinPoint(r) {
 // Pins for threads on lines still in the plan; a thread whose line was removed is left unplaced, in the shell's list.
 function report() {
   if (!anchors) return;
-  const byAnchor = new Map([...document.querySelectorAll(".row, .step")].map((r) => [anchorFor(r), r]));
+  const byAnchor = new Map([...document.querySelectorAll(".row, .step, .shot")].map((r) => [anchorFor(r), r]));
   const map = {};
   for (const t of threads) {
     const r = byAnchor.get(t.anchor);
@@ -443,7 +495,7 @@ async function wireComments() {
       threads: (list) => { threads = list; report(); },
       reveal: (id) => {
         const t = threads.find((x) => x.id === id);
-        const r = t && [...document.querySelectorAll(".row, .step")].find((x) => anchorFor(x) === t.anchor);
+        const r = t && [...document.querySelectorAll(".row, .step, .shot")].find((x) => anchorFor(x) === t.anchor);
         if (r) r.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       },
     });

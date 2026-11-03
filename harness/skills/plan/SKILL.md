@@ -1,6 +1,6 @@
 ---
 name: plan
-description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan Sean approves before it is built, sized to the work's effort and risk, from a few lines to a full design. Plans are written as data, plan.json, and published to a Claude artifact whose renderer this skill owns, where Sean comments on any line."
+description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan Sean approves before it is built, sized to the work's effort and risk, from a few lines to a full design, with before and after screenshots of any UI it changes. Plans are written as data, plan.json, and published to a Claude artifact whose renderer this skill owns, where Sean comments on any line."
 ---
 
 # Plan
@@ -119,6 +119,25 @@ place's lane. This is where the plan's behavior lives; there is no separate Beha
 6. **Size:** a small plan may have two steps; work Sean never sees says so in the summary, with no
    journey.
 
+## Screenshots
+
+Any plan whose work changes something a person sees must show it: a before and an after for
+each changed screen, so Sean approves the look, not a description of it. Work with no visible
+change has none, and says nothing about them.
+
+1. **Before:** a screenshot of the screen as it is now, from the running app (for the
+   coordinator, a `mise run sandbox`). A new screen has none.
+2. **After:** a screenshot of a throwaway mockup of the proposed change, made before approval:
+   the real page edited in place, or a static HTML copy using the app's own stylesheet. Undo the
+   mockup before building; it is not the build.
+3. **Widths:** at each width Sean uses the screen, phone and desktop where the layout differs.
+4. **Taking them:** Playwright in Chrome, or whatever the repo already drives its page with;
+   save each as a PNG under `screens/` beside `plan.json`.
+5. **Where:** a **Screens** section right after Experience, one line per changed screen, its
+   `screens` a list of `{ "src": "screens/<name>.png", "kind": "before" | "after", "caption" }`.
+   Any other line may carry `screens` too. The page draws them side by side, stacked on a phone,
+   each tappable full size and commentable on its own.
+
 ## Problem lines
 
 Every line stating a problem says why it is one: what it costs, breaks, or risks, in the same line.
@@ -161,7 +180,7 @@ section of questions he must answer with `"ask": true`; the header adds its coun
 Comments are the artifact's own threads; the page builds no comment UI of its own (see
 `artifacts`). In comment mode a tap on any line comments on it. The page takes over anchoring
 (`customAnchors`): a line with a label anchors its threads to `line:<section>/<label>`, so they survive
-reordering; a journey step anchors to `step:<id>`; any other line anchors by its place on the page. A thread whose
+reordering; a journey step anchors to `step:<id>`; a screenshot to `screen:<src>`; any other line anchors by its place on the page. A thread whose
 line is gone is left unplaced, in the shell's comment list.
 
 ## Publish
@@ -170,7 +189,7 @@ line is gone is left unplaced, in the shell's comment list.
    in the session's scratch directory. It prints the `PAGE` and `PLAN` paths.
 2. **Write** the plan into `plan.json`.
 3. **Publish** with the Artifact tool: `file_path` the `PAGE` path, `files`
-   `{"plan.json": "<PLAN path>"}`, and on the first publish only `capabilities`
+   `{"plan.json": "<PLAN path>"}` plus each screenshot as `"screens/<name>.png": "<its path>"`, and on the first publish only `capabilities`
    `{"comments": {"customAnchors": true}}` and `icon` `checklist`.
 4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
 5. **Attach:** record the plan on the issue the work is tracked by. On the bus, send `issue_plan`
