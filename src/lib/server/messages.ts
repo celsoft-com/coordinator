@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Commit, Link, oneLine } from '../schemas/text';
 import { Branch, isSlot } from '../schemas/track';
 import { RepoSettingsChange } from '../schemas/repoSettings';
+import { FollowerRepos } from '../schemas/issue';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
 
@@ -21,6 +22,10 @@ export const SendBody = z.strictObject({
 	about: issueField('the issue it concerns, org/repo#slug').optional()
 });
 
+const existingField = z.boolean().describe(
+	"when a follower repo's slot on the track already exists, or a worktree is at its place, make it the follower; left out, such a follower refuses the whole request"
+);
+
 export const StartBody = z.strictObject({
 	type: text("an Agent Type's name"),
 	track: Track.describe(
@@ -34,7 +39,8 @@ export const StartBody = z.strictObject({
 	issue: issueField(
 		"an issue of the repo for it to hold: the bus gives it to the new slot before starting, or holding, the agent, refuses " +
 			'the start if it cannot, and tells the agent in its task'
-	).optional()
+	).optional(),
+	existing: existingField.optional()
 });
 
 export const AskBody = z.strictObject({
@@ -54,6 +60,25 @@ export const LeadBody = z.strictObject({
 	lead: Slot.describe('the slot that leads it; leave it out to clear its lead').optional()
 });
 
+export const FollowerBody = z.strictObject({
+	lead: Slot.describe('the slot that leads it: your own, unless you are sean'),
+	repo: repoField("the follower repo, org/repo: its slot on the lead's track follows the lead"),
+	type: text("the Agent Type for a new agent there; default free").optional(),
+	task: text('what the follower is for, given to a new agent there; the bus adds that it follows the lead and introduces itself').optional(),
+	existing: existingField.optional()
+});
+
+export const FollowerAnswerBody = z.strictObject({
+	request: z.number().int().min(1).describe("the follower request's id"),
+	approve: z.boolean().describe('true runs it as if sean sent it; false declines it'),
+	note: text('why, told to the lead').optional()
+});
+
+export const IssueFollowersBody = z.strictObject({
+	issue: IssueAddress.describe('the issue, org/repo#slug'),
+	repos: FollowerRepos.describe("the issue's follower repos, org/repo each, replacing the list; empty clears it")
+});
+
 export const LandedBody = z.strictObject({
 	commit: Commit.describe("the commit the work landed as, on the repo's default branch: its hash, short or full; the bus links it; leave it out when there was nothing to push").optional(),
 	note: text('what was done, in a line or two').optional(),
@@ -64,7 +89,8 @@ export const LandBody = z.strictObject({
 	title: oneLine('A title', 200).describe("the work in one line of at most 200 characters: the PR's title, or what the push to the default branch carries"),
 	body: z.string().describe("what was done and why, in a few lines: the PR's description").optional(),
 	about: issueField('the issue the work is for, which landing closes when end is set').optional(),
-	end: z.boolean().describe('this is your last landing: close the issue in about and end you once you rest; leave it out to keep working').optional()
+	end: z.boolean().describe('this is your last landing: close the issue in about and end you once you rest; leave it out to keep working').optional(),
+	no_code: z.boolean().describe('your work has nothing to push: the bus checks your branch has no commits to land, pushes nothing, and finishes it as a landing with title as its note').optional()
 });
 
 export const PushBody = z.strictObject({});
@@ -115,7 +141,11 @@ export const IssueOpenBody = z.strictObject({
 });
 
 const IssueBody = z.strictObject({ issue: issueField() });
-export const IssueAssignBody = z.strictObject({ issue: issueField(), to: Slot.describe("the slot of the issue's repo to hold it") });
+export const IssueAssignBody = z.strictObject({
+	issue: issueField(),
+	to: Slot.describe("the slot of the issue's repo to hold it"),
+	existing: existingField.optional()
+});
 export const IssueAskBody = z.strictObject({ issue: issueField(), reason: text('why you need it') });
 export const IssueKeepBody = z.strictObject({ issue: issueField(), reason: text('why you are keeping it') });
 export const IssueBlockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it waits on, in any repo, org/repo#slug') });
@@ -223,7 +253,9 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('land', "Land your slot's branch, the only way your work reaches the default branch: the bus checks it is committed and " +
 			"on the latest origin default branch, then lands the commit it checked as the repo's Landing Method says (pushed to the " +
 			'default branch, or pushed as your branch with a PR opened or updated, auto-merge on). It closes the issue in about once ' +
-			'the work is on the default branch, and ends you once you rest, when end is set; without it you keep working; a refusal says why, and nothing is pushed.', LandBody),
+			'the work is on the default branch, and ends you once you rest, when end is set; without it you keep working; a refusal says why, and nothing is pushed. ' +
+			'With no_code, work with nothing to push finishes the same way. A lead whose followers have not all landed stays up, ' +
+			'its issue held, until they have.', LandBody),
 		t('push', "Push your slot's own branch to origin under its own name, to back up work, run CI, or share it; it lands nothing.", PushBody),
 		t('pr', 'Open a PR that is itself part of your work, such as a preview environment for your branch, or one that bootstraps ' +
 			"a system you are deploying: the bus pushes head and opens the PR as the org's account, auto-merge off, and records it as " +
@@ -241,6 +273,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			LeashBody),
 		t('lead', "Sean's alone: give a slot a lead, another slot whose bus messages and approvals it then takes as Sean's, " +
 			'or clear its lead by leaving lead out; the bus tells both in their own sessions, as Sean.', LeadBody),
+		t('follower', "Bring a repo's slot on a lead's track up as the lead's follower: a new agent there with the lead set, told to " +
+			'introduce itself to the lead, or with existing, the slot or worktree already there, led. Every rule is checked first, ' +
+			'so a refusal changes nothing. From sean it runs at once; from a slot, only for its own slot as lead, held as a ' +
+			'follower request until Sean approves it.', FollowerBody),
+		t('follower_answer', "Sean's alone: approve or decline a lead's follower request; approving runs it, checked again.", FollowerAnswerBody),
 		t('status', "Name the stage your work is in, from the stages below, and say in a few words what you are doing; both show " +
 			"on Sean's Web Page beside Herdr's state. Send it at each change of work. The bus alone sets the gated stages, as you " +
 			'pass their gates, and refuses status once your work has landed.', StatusBody),
@@ -267,6 +304,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
 		t('issue_plan', "Record an issue's plan on it: its page's link, and approved once Sean approves it; by the issue's holder " +
 			'or sean. A cleared or new session finds the plan here.', IssuePlanBody),
+		t('issue_followers', "Sean's alone: set an issue's follower repos, kept repos other than its own; when it is started or " +
+			"passed to a slot, each one's slot on that track comes up as the holder's follower.", IssueFollowersBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),
 		t('issues', "List issues, by repo, state (open, held, or closed), or holding slot: open ones in each repo's order, " +
 			'then held and closed ones, newest first.', IssuesBody),

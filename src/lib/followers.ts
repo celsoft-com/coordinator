@@ -2,9 +2,10 @@
 
 import { splitAt } from './schemas/repo';
 
-/** new: no slot there, so an agent starts; existing: a slot is there, taken over only when asked; follows: it already
- * follows this lead; led: another slot leads it; loop: it leads the lead at some depth; own: the lead's own repo. */
-export type FateKind = 'new' | 'existing' | 'follows' | 'led' | 'loop' | 'own';
+/** new: no slot there, so an agent starts; existing: a slot is there, taken over only when asked; worktree: a worktree is
+ * at its place that the bus does not know (only the bus sees it), adopted only when asked; follows: it already follows this
+ * lead; led: another slot leads it; loop: it leads the lead at some depth; own: the lead's own repo. */
+export type FateKind = 'new' | 'existing' | 'worktree' | 'follows' | 'led' | 'loop' | 'own';
 export interface Fate {
 	repo: string;
 	slot: string;
@@ -38,6 +39,7 @@ export function fateText(f: Fate, lead: string): string {
 	switch (f.kind) {
 		case 'new': return `A new agent starts at ${f.slot}, led by ${lead}.`;
 		case 'existing': return `${f.slot} already exists; it becomes ${lead}'s follower only if you make existing slots followers.`;
+		case 'worktree': return `A worktree is already at ${f.slot}'s place; it is adopted as ${lead}'s follower only if you make existing slots followers.`;
 		case 'follows': return `${f.slot} already follows ${lead}.`;
 		case 'led': return `${f.slot} is led by ${f.lead}; clear or change its lead first.`;
 		case 'loop': return `${f.slot} already leads ${lead}, so it cannot follow it.`;
@@ -46,4 +48,4 @@ export function fateText(f: Fate, lead: string): string {
 }
 
 /** Whether a fate can go ahead: always for new and follows, for existing only when taking existing slots over. */
-export const fateOk = (f: Fate, existing: boolean): boolean => f.kind === 'new' || f.kind === 'follows' || (f.kind === 'existing' && existing);
+export const fateOk = (f: Fate, existing: boolean): boolean => f.kind === 'new' || f.kind === 'follows' || ((f.kind === 'existing' || f.kind === 'worktree') && existing);

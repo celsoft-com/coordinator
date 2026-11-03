@@ -97,6 +97,25 @@ export class Issues {
 		});
 	}
 
+	/** Set an issue's follower repos, Sean's word alone: kept repos other than its own, while it is not closed. */
+	async setFollowers(actor: string, address: string, repos: string[]): Promise<Issue> {
+		if (actor !== SEAN) throw new Refused("only sean sets an issue's follower repos");
+		const own = this.get(address).repo;
+		const kept: string[] = [];
+		for (const r of repos) {
+			const repo = (await this.catalogs.repos.known(r)).repo;
+			if (repo === own) throw new Refused(`${repo} is ${address}'s own repo; its holder works there, so it is never a follower`);
+			if (kept.includes(repo)) throw new Refused(`${repo} is named twice`);
+			kept.push(repo);
+		}
+		const issue = this.change(address, (issue) => {
+			mustBeOpen(issue);
+			issue.followers = kept;
+		});
+		if (issue.holder) this.tell(actor, issue.holder, issue, 'follower repos', kept.join(', ') || 'none');
+		return issue;
+	}
+
 	/** Make an issue wait on another, in any repo, until that one lands. Anyone may; its holder is told. */
 	block(actor: string, address: string, on: string): Issue {
 		this.mayWaitOn(address, on);

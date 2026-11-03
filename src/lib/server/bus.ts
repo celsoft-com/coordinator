@@ -12,6 +12,8 @@ import {
 	LandingSchema,
 	WorkPrSchema,
 	type WorkPr,
+	FollowerRequestSchema,
+	type FollowerRequest,
 	type Landing,
 	issueOrder,
 	MessageSchema,
@@ -55,7 +57,9 @@ const StateSchema = z.object({
 	/** Each slot's latest Landing, by slot. */
 	landings: z.record(z.string(), LandingSchema).default({}),
 	/** Every Work PR the bus opened, oldest first. */
-	work_prs: z.array(WorkPrSchema).default([])
+	work_prs: z.array(WorkPrSchema).default([]),
+	/** Lead agents' asks for follower repos, oldest first. */
+	follower_requests: z.array(FollowerRequestSchema).default([])
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -202,7 +206,10 @@ export class Bus {
 	/** Remove Sessions, and every Message to or from the slot, from the record. */
 	forget(sessionIds: Set<string>, slot: string | null): void {
 		for (const id of sessionIds) delete this.state.sessions[id];
-		if (slot) this.state.messages = this.state.messages.filter((m) => m.to !== slot && m.from !== slot);
+		if (slot) {
+			this.state.messages = this.state.messages.filter((m) => m.to !== slot && m.from !== slot);
+			this.state.follower_requests = this.state.follower_requests.filter((r) => r.lead !== slot);
+		}
 		this.changed();
 	}
 
@@ -324,6 +331,29 @@ export class Bus {
 		else this.state.work_prs.push(parsed);
 		this.changed();
 		return copy(parsed);
+	}
+
+	followerRequests(): FollowerRequest[] {
+		return copy(this.state.follower_requests);
+	}
+
+	/** Add a lead's ask for a follower repo, numbered after the last. */
+	addFollowerRequest(request: Omit<z.input<typeof FollowerRequestSchema>, 'id'>): FollowerRequest {
+		const id = Math.max(0, ...this.state.follower_requests.map((r) => r.id)) + 1;
+		const parsed = FollowerRequestSchema.parse({ ...request, id });
+		this.state.follower_requests.push(parsed);
+		this.changed();
+		return copy(parsed);
+	}
+
+	changeFollowerRequest(id: number, change: (r: FollowerRequest) => void): FollowerRequest {
+		const at = this.state.follower_requests.findIndex((r) => r.id === id);
+		if (at < 0) throw new Unknown(`no follower request ${id}`);
+		const r = copy(this.state.follower_requests[at]);
+		change(r);
+		this.state.follower_requests[at] = FollowerRequestSchema.parse(r);
+		this.changed();
+		return copy(this.state.follower_requests[at]);
 	}
 
 	/** Mark a one-time notice sent; true only the first time. */

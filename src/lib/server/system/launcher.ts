@@ -28,12 +28,13 @@ export class Launcher {
 
 	/** Start an agent on a track, in its repo's slot: unique among live agents, since the track names the slot's branch. */
 	async start(
-		typeName: string, track: string, task: string, parent: string, repo?: string | null, leash: Leash = 'gated', keepOpen = false
+		typeName: string, track: string, task: string, parent: string, repo?: string | null, leash: Leash = 'gated', keepOpen = false,
+		lead: string | null = null
 	): Promise<Session> {
 		const kind = this.startableType(typeName);
 		({ repo, track } = await this.startable(typeName, track, parent, repo));
 		const session = makeSession({
-			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen
+			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen, lead
 		});
 		const [launch, token] = await this.prepare(kind, session, false);
 		this.bus.addSession({ ...session, token });

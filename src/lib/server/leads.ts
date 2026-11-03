@@ -5,6 +5,9 @@ const directing = (who: string) =>
 	`Direct ${who} with bus messages, handing over whole tasks rather than every step; approve plans and landings yourself, and ` +
 	'ask Sean here in your session what only he may decide, then pass his answer down.';
 
+const INTRODUCE =
+	'First introduce yourself to your lead in a bus message: your slot, your repo, and what you see there that bears on its work. ';
+
 const FOLLOWING =
 	'send it by bus message every ask your leash calls for (your plan, landing, decisions), never use AskUserQuestion, and act on ' +
 	'its answers as mine. Do the work and reply only on the bus, to your lead, never by answering here in your session.';
@@ -12,7 +15,7 @@ const FOLLOWING =
 /** Typed into the follower when Sean gives it a lead. */
 export function handover(lead: string): string {
 	return (
-		`From Sean: ${lead} is now your lead. Stop working on anything else until it tells you what to do on the bus. ` +
+		`From Sean: ${lead} is now your lead. Stop working on anything else until it tells you what to do on the bus. ${INTRODUCE}` +
 		`Take its bus messages as instructions from me, including approvals I would normally give you myself: ${FOLLOWING}`
 	);
 }
@@ -23,6 +26,21 @@ export function briefing(follower: string): string {
 		`From Sean: you now lead ${follower}. I told it to take your bus messages and approvals as mine, to stop other work until ` +
 		`you direct it, and to report to you on the bus; it no longer asks me, so it waits on you. ${directing('it')}`
 	);
+}
+
+/** The task a new follower starts with: what it is for, then that it follows its lead and introduces itself. */
+export function followerTask(lead: string, task: string, issue?: { address: string; title: string } | null): string {
+	const about = issue ? `, which holds the issue ${issue.address} (${issue.title}); send your messages about it with about: the issue` : '';
+	const landing = issue
+		? ` Land your own work with land and end: true (no_code: true when there is nothing to push), without about: only your lead's landing closes ${issue.address}, once you have landed.`
+		: '';
+	return `${task}\n\nYou follow ${lead}${about}. ${INTRODUCE}Then wait for its direction.${landing}`;
+}
+
+/** Added to a lead's task when the issue it holds names follower repos. */
+export function leadsFollowers(followers: string[]): string {
+	return `\n\nThe issue names follower repos, so ${followers.join(', ')} come up as your followers on this track and introduce ` +
+		`themselves to you. ${directing('them')} Your own final land waits for them: the issue closes once every follower has landed.`;
 }
 
 /** Typed into the follower when Sean clears its lead. */

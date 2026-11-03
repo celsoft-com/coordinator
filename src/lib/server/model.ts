@@ -94,7 +94,10 @@ export const SessionSchema = z.object({
 	/** The slot Sean gave control of this one: its bus messages count as his. */
 	lead: z.string().nullable().default(null),
 	/** Words the bus types into the agent's prompt as Sean once it is at rest, oldest first. */
-	prompts: z.array(z.string()).default([])
+	prompts: z.array(z.string()).default([]),
+	/** Its last landing, held back while its followers work: the issue closes and the agent ends once they are all done. */
+	finishing: z.object({ link: z.string().nullable(), note: z.string().nullable(), about: z.string().nullable(), commit: z.string().nullable() })
+		.nullable().default(null)
 });
 export type Session = z.infer<typeof SessionSchema>;
 export type SessionInput = z.input<typeof SessionSchema>;
@@ -132,6 +135,12 @@ export function followersOf(sessions: Session[], lead: string): string[] {
 		.filter((s) => s.lead === lead)
 		.map((s) => slotOf(s)!)
 		.sort();
+}
+
+/** The followers of a lead that are not done yet: done is landed, as the last thing they did. */
+export function unfinishedFollowers(sessions: Session[], lead: string): string[] {
+	const latest = new Map(latestPerSlot(sessions).map((s) => [slotOf(s)!, s]));
+	return followersOf(sessions, lead).filter((f) => latest.get(f)?.stage !== 'landed');
 }
 
 /** Whether follower already leads lead, at any depth, so making it lead's follower would close a loop. */
@@ -337,6 +346,22 @@ export type Landing = z.infer<typeof LandingSchema>;
  * The bus never asks GitHub about it after, so a merge or a close on GitHub is not seen here. */
 export const WorkPrState = z.enum(['open', 'closed', 'dry_run']);
 export type WorkPrState = z.infer<typeof WorkPrState>;
+
+/** A lead agent's ask for a follower repo of its own slot, held until Sean approves or declines it. */
+export const FollowerRequestState = z.enum(['pending', 'approved', 'declined']);
+export const FollowerRequestSchema = z.object({
+	id: z.number().int(),
+	lead: Slot,
+	repo: Repo,
+	type: z.string(),
+	task: z.string(),
+	existing: z.boolean().default(false),
+	state: FollowerRequestState.default('pending'),
+	note: z.string().nullable().default(null),
+	at: z.string().default(() => now()),
+	answered_at: z.string().nullable().default(null)
+});
+export type FollowerRequest = z.infer<typeof FollowerRequestSchema>;
 
 /** A PR an agent opened with pr as a step of its work, never a landing: the record that tells it from a landing PR. */
 export const WorkPrSchema = z.object({

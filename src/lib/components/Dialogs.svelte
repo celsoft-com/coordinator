@@ -120,12 +120,16 @@
 	let followerNote = $state('');
 	const followerChoices = $derived((st?.repos ?? []).map((r) => r.repo).filter((r) => !followerLead.startsWith(r + '@')));
 	const followerFates = $derived(followerRepo ? fatesFor([followerRepo], followerLead) : []);
-	const trackExistingAny = (fates: Fate[]) => fates.some((f) => f.kind === 'existing');
+	const trackExistingAny = (fates: Fate[]) => fates.some((f) => f.kind === 'existing' || f.kind === 'worktree');
 
 	let trackExisting = $state(false);
 	const trackFates = $derived(workedIssue && trackName.trim() ? fatesFor(workedIssue.followers, `${workedIssue.repo}@${trackName.trim()}`) : []);
 	let passExisting = $state(false);
 	const passFates = $derived(workedIssue && passTo ? fatesFor(workedIssue.followers, passTo) : []);
+
+	/** What went wrong bringing followers up, for the page's note; empty when each came up or is held. */
+	const followerTrouble = (out: Record<string, any>): string =>
+		(out.followers ?? []).filter((f: { outcome: string }) => f.outcome === 'failed').map((f: { slot: string; reason: string }) => `${f.slot} did not come up: ${f.reason}`).join(' ');
 
 	let issueFollower = $state('');
 	let issueFollowerNote = $state('');
@@ -263,6 +267,7 @@
 		close('track');
 		if (out.held) page.note = `The start is held: ${out.reason}. ${issue.address} is already held by its slot.`;
 		else page.go(sessionHash(out.session));
+		if (followerTrouble(out)) page.note = followerTrouble(out);
 	}
 
 	/** Give the issue to a slot of its repo, then tell the slot over the bus, which brings it up if no agent is running. */
@@ -275,6 +280,7 @@
 		const sent = await page.act({ type: 'message', body: { to: passTo, text, about: issue.address } });
 		if (sent.error) return void (passNote = `${passTo} holds it, but the message failed: ${sent.error}`);
 		close('pass');
+		page.note = followerTrouble(held);
 	}
 
 	/** Bring the repo's slot on the lead's track up as its follower: started, or an existing slot led when asked. */
@@ -285,7 +291,7 @@
 		});
 		if (out.error) return void (followerNote = out.error);
 		close('follower');
-		if (out.held) page.note = `${out.slot} is held: ${out.held}`;
+		page.note = followerTrouble(out);
 	}
 
 	async function addIssueFollower(e: SubmitEvent) {

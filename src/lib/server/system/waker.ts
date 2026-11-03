@@ -18,7 +18,7 @@ const AT_REST = new Set(['idle', 'done']);
 export function restMinutes(s: Session, messages: Message[], at = Date.now()): number | null {
 	const slot = slotOf(s);
 	// A follower at rest waits on its lead, which is the lead's to notice, not Sean's.
-	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.stage === PR_OPEN || s.lead || s.prompts.length) return null;
+	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.stage === PR_OPEN || s.lead || s.finishing || s.prompts.length) return null;
 	if (openAsk(messages, slot) || messages.some((m) => m.to === slot && !m.delivered)) return null;
 	return (at - Date.parse(s.idle_since)) / 60000;
 }

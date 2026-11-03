@@ -28,6 +28,7 @@ export const LAND_REVIEW = 'land_review';
 export const LANDING = 'landing';
 export const LANDED = 'landed';
 export const PR_OPEN = 'pr_open';
+export const FOLLOWERS = 'followers';
 
 export const FIXED: Stage[] = [
 	fixed(PLANNING, 'Reading the issue and drafting a plan, before any plan is asked about.'),
@@ -36,11 +37,12 @@ export const FIXED: Stage[] = [
 	fixed(LAND_REVIEW, 'The work is finished and Sean is asked to approve landing it. Set by the bus only.'),
 	fixed(LANDING, 'The bus is checking and landing the work, after land. Set by the bus only.'),
 	fixed(PR_OPEN, "The work's PR is open, waiting for its merge; the agent rests until something needs it. Set by the bus only."),
+	fixed(FOLLOWERS, 'The work landed, and its issue closes once every follower has landed too; the agent waits up for them. Set by the bus only.'),
 	fixed(LANDED, 'The work is on the default branch, its issue is closed, and the slot is safe to clean up. Set by the bus only.')
 ];
 
 /** Stages only the bus sets, at the gates cleanup relies on. */
-export const GATED: ReadonlySet<string> = new Set([LAND_REVIEW, LANDING, PR_OPEN, LANDED]);
+export const GATED: ReadonlySet<string> = new Set([LAND_REVIEW, LANDING, PR_OPEN, FOLLOWERS, LANDED]);
 
 /** Every stage: the fixed ones first, then those registered, in the order they were added. */
 export function allStages(registered: Stage[]): Stage[] {

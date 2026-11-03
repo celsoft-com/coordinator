@@ -8,6 +8,7 @@ import { Catalogs } from './catalog';
 import { Cleanup } from './cleanup';
 import { Config } from './config';
 import { Console } from './console';
+import { Followers } from './followers';
 import { Issues } from './issues';
 import { Landings } from './landings';
 import type { GitHubApi } from '../github';
@@ -54,6 +55,7 @@ export class System {
 	readonly launcher: Launcher;
 	readonly slots: Slots;
 	readonly issues: Issues;
+	readonly followers: Followers;
 	readonly landings: Landings;
 	readonly waker: Waker;
 	readonly messaging: Messaging;
@@ -75,10 +77,11 @@ export class System {
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
 		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);
+		this.followers = new Followers(bus, this.launcher);
 		this.waker = new Waker(bus, this.herdr, this.config, (slot) => this.launcher.stop(slot));
 		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
 		this.landings = new Landings(bus, this.config, options.pushes ?? false, this.repos.git, options.github);
-		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings);
+		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);

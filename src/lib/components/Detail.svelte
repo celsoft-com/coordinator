@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ASK_LABEL, issueHash, LANDING_BADGE, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
-	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
+	import { GitFork, Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
@@ -53,6 +53,22 @@
 		<div class="waiting" data-test="waiting">
 			<TriangleAlert class="sd-icon" size={16} strokeWidth={2} />
 			<span>Waiting in its Herdr tab{s.pane ? ` (pane ${s.pane})` : ''}, likely on Claude's folder trust screen. Answer it there.</span>
+		</div>
+	{/if}
+
+	{#each s.follower_requests as r (r.id)}
+		<div class="waiting" data-follower-request={r.id}>
+			<GitFork class="sd-icon" size={16} strokeWidth={2} />
+			<span><strong>Waiting on you: a follower.</strong> It asks for {r.repo} as its follower{r.existing ? ', taking over the slot or worktree already there' : ''}: {r.task}</span>
+			<Button variant="secondary" size="sm" data-decline-follower={r.id} onclick={() => page.act({ type: 'follower_answer', body: { request: r.id, approve: false } })}>Decline</Button>
+			<Button variant="primary" size="sm" data-approve-follower={r.id} onclick={() => page.act({ type: 'follower_answer', body: { request: r.id, approve: true } })}>Approve</Button>
+		</div>
+	{/each}
+
+	{#if s.waits_on.length}
+		<div class="waiting" data-test="waits-on-followers">
+			<GitFork class="sd-icon" size={16} strokeWidth={2} />
+			<span><strong>Landed, waiting on its followers:</strong> {#each s.waits_on as f, i (f)}{i ? ', ' : ''}<SlotLink slot={f} />{/each}. Its issue closes once they land.</span>
 		</div>
 	{/if}
 

@@ -52,6 +52,10 @@ export interface SessionView {
 	landing: LandingView | null;
 	/** The Work PRs it opened with pr, newest first. */
 	work_prs: WorkPrView[];
+	/** Its asks for follower repos of its own slot, waiting on Sean. */
+	follower_requests: { id: number; repo: string; type: string; task: string; existing: boolean; at: string }[];
+	/** Its landing waits on these followers before its issue closes. */
+	waits_on: string[];
 }
 
 export type WorkPrState = 'open' | 'closed' | 'dry_run';

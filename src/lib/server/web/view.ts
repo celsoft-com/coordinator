@@ -3,7 +3,7 @@
 
 import { startable } from '../agentTypes';
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, followersOf, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session, waitingOn } from '../model';
+import { addressOfIssue, BUS, cmp, followersOf, unfinishedFollowers, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session, waitingOn } from '../model';
 import type { Settings } from '../settings';
 import { quiet } from '../system/waker';
 import * as settings from '../settings';
@@ -58,7 +58,8 @@ export function textOf(m: Message): string {
 	if (m.type === 'issue') return `${body.issue} ${body.event}` + (body.text ? `: ${body.text}` : '');
 	if (m.type === 'catalog') return 'the catalog of Agent Types and Message Types changed';
 	if (m.type === 'ask') return `asks you (${body.kind}): ${body.text}`;
-	if (m.type === 'landed') return `landed: ${body.link}` + (body.note ? `. ${body.note}` : '');
+	if (m.type === 'landed')
+		return `landed: ${body.link ?? 'nothing to push'}` + (body.note ? `. ${body.note}` : '') + (body.waiting ? `; waits on ${body.waiting.join(', ')} before closing` : '');
 	return pythonish(body);
 }
 
@@ -72,7 +73,10 @@ function pythonish(value: unknown): string {
 	return String(value);
 }
 
-function sessionView(s: Session, sessions: Session[], messages: Message[], settings: Settings, landings: State['landings'] = {}, workPrs: State['work_prs'] = []): Record<string, unknown> {
+function sessionView(
+	s: Session, sessions: Session[], messages: Message[], settings: Settings, landings: State['landings'] = {}, workPrs: State['work_prs'] = [],
+	requests: State['follower_requests'] = []
+): Record<string, unknown> {
 	const slot = slotOf(s);
 	const started = sessions.filter((o) => slot && o.parent === slot && isLive(o)).sort((a, b) => cmp(a.started, b.started));
 	const { token: _, ...shown } = s;
@@ -83,7 +87,10 @@ function sessionView(s: Session, sessions: Session[], messages: Message[], setti
 	const landing = l ? { state: l.state, method: l.method, title: l.title, reason: l.reason, link: l.link, pr: l.pr, commits: l.commits, updated_at: l.updated_at } : null;
 	const work_prs = workPrs.filter((w) => w.slot === slot).reverse()
 		.map((w) => ({ repo: w.repo, head: w.head, base: w.base, title: w.title, about: w.about, number: w.number, link: w.link, state: w.state, reason: w.reason, at: w.at }));
-	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings), landing, work_prs };
+	const follower_requests = requests.filter((r) => r.lead === slot && r.state === 'pending')
+		.map((r) => ({ id: r.id, repo: r.repo, type: r.type, task: r.task, existing: r.existing, at: r.at }));
+	const waits_on = slot && s.finishing ? unfinishedFollowers(sessions, slot) : [];
+	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings), landing, work_prs, follower_requests, waits_on };
 }
 
 function issueView(i: Issue, all: Record<string, Issue>): Record<string, unknown> {
@@ -110,7 +117,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 	}));
 	return {
 		tree: trackTree(live),
-		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all, state.messages, system.config.current(), state.landings, state.work_prs)])),
+		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all, state.messages, system.config.current(), state.landings, state.work_prs, state.follower_requests)])),
 		slots: Object.fromEntries(live.map((s) => [slotOf(s), s.id])),
 		messages: msgs,
 		inbox: msgs.filter((m) => m.to === SEAN),
