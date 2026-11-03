@@ -193,7 +193,7 @@ what he approves instead of reading about it.
    2. **Server pages:** render the real template on mock data, save the page, and inline it;
       clicks do what its own scripts do.
    3. **Not practical** (a terminal, a native app, UI that cannot draw without a live service):
-      use after screenshots instead (see Screenshots).
+      use screenshots of the proposed screen instead (see Screenshots).
 6. **Where:** on the line of the step that teaches the change, its `mockups` a list of
    `{ "src": "mockups/<name>.html", "kind": "after", "caption", "width": "phone" | "desktop" }`.
    `src` may carry the page's own route (`mockups/page.html#i=...`) to open on the changed screen;
@@ -202,20 +202,17 @@ what he approves instead of reading about it.
 
 ## Screenshots
 
-Screenshots show what a mockup cannot: the screen as it is now, and a change where no live mockup
-is practical.
+A plan shows only what is proposed, never the screen as it is now: Sean knows his own app. A
+screenshot is the fallback for a change where no live mockup is practical.
 
-1. **Before:** for each changed screen, the screen as it is now, from the running app (for the
-   coordinator, a `mise run sandbox`). A new screen has none.
-2. **After, as a fallback:** only where Mockups says a live one is not practical: a static copy
-   using the app's own stylesheet, or the real page edited in place and undone before building.
-3. **Widths:** phone and desktop where the layout differs.
-4. **Taking them:** Playwright in Chrome, or whatever the repo already drives its page with; save
+1. **What:** the changed screen as proposed: a static copy using the app's own stylesheet, or the
+   real page edited in place and undone before building.
+2. **Widths:** phone and desktop where the layout differs.
+3. **Taking them:** Playwright in Chrome, or whatever the repo already drives its page with; save
    each as a PNG under `screens/` beside `plan.json`.
-5. **Where:** on the line of the step that teaches the change, its `screens` a list of
-   `{ "src": "screens/<name>.png", "kind": "before" | "after", "caption" }`, drawn side by side,
-   stacked on a phone, each tappable full size and commentable on its own; a before shot sits on
-   the same line as its mockup.
+4. **Where:** on the line of the step that teaches the change, its `screens` a list of
+   `{ "src": "screens/<name>.png", "kind": "after", "caption" }`, each tappable full size and
+   commentable on its own.
 
 ## Comments
 
