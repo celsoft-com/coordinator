@@ -161,8 +161,8 @@ export class Issues {
 			if (landing && issue.holder !== actor) throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}, so its landing cannot close it`);
 			if (!landing && actor !== SEAN && issue.holder === actor && this.bus.liveAt(actor)?.leash === 'gated')
 				throw new Refused(
-					`${addressOfIssue(issue)} is your own work on a gated leash: ask Sean to approve landing it (ask, kind done), land it, ` +
-						'then send landed with the commit it landed as, which closes it'
+					`${addressOfIssue(issue)} is your own work on a gated leash: ask Sean to approve landing it (ask, kind done), then ` +
+						'send land with about: the issue, which closes it once the work lands'
 				);
 			held = issue.holder;
 			issue.state = 'closed';

@@ -12,6 +12,13 @@ The fix is per-command, not global: this skill's `scripts/gh-org` picks the acco
 
 Companion skills: `setup-org-key` wires the **SSH/git** side (push, clone) per org. This wires the **API** side (`gh`). They're independent: having one set up says nothing about the other. `git-workflow` owns commit rules, per-repo identity, and the on-disk repo/worktree layout.
 
+## Agents on the coordinator bus
+
+An agent the coordinator bus started has no `gh`: its permissions deny it. The bus does its GitHub
+work with the right account. `land` opens or updates its PR, `github` reads the PR's state, checks
+and comments, and the bus messages it reviews, failed checks and the merge. The rest of this skill is
+for Sean's own sessions.
+
 ## The rule
 
 Anything that touches a repo, PR, issue, run, or org goes through:

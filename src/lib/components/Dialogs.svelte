@@ -154,7 +154,7 @@
 			trackTask =
 				`Work on the issue ${arg}: ${i?.title ?? ''}.` +
 				(i?.description ? `\n\n${i.description}` : '') +
-				`\n\nYou hold this issue. When your work has landed, send landed with the commit it landed as and about: the issue, which closes it.`;
+				`\n\nYou hold this issue. When your work is done, send land with about: the issue, which closes it once the work lands.`;
 			trackNote = '';
 			trackHint = '';
 			starting = false;
