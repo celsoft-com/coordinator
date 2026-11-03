@@ -48,6 +48,8 @@ const StateSchema = z.object({
 	stages: z.array(StageSchema).default([]),
 	/** The repos the bus keeps, by org/repo; null until the one-time import from the development folder has run. */
 	repos: z.record(z.string(), RepoSchema).nullable().default(null),
+	/** One-time notices the bus has sent, by name, so a restart never sends one again. */
+	notices: z.array(z.string()).default([]),
 	/** Each slot's latest Landing, by slot. */
 	landings: z.record(z.string(), LandingSchema).default({})
 });
@@ -302,6 +304,14 @@ export class Bus {
 		this.state.landings[parsed.slot] = parsed;
 		this.changed();
 		return copy(parsed);
+	}
+
+	/** Mark a one-time notice sent; true only the first time. */
+	noticeOnce(name: string): boolean {
+		if (this.state.notices.includes(name)) return false;
+		this.state.notices.push(name);
+		this.changed();
+		return true;
 	}
 
 	// The catalog's fingerprint and the settings

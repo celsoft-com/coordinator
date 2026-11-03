@@ -124,6 +124,14 @@ export class Messaging {
 		}
 	}
 
+	/** Tell every agent running on a slot, from the bus. */
+	tellLive(text: string): void {
+		for (const s of this.bus.sessions()) {
+			const slot = slotOf(s);
+			if (isLive(s) && slot && s.repo) this.bus.record(BUS, slot, 'message', { to: slot, text });
+		}
+	}
+
 	// Messages and slots
 
 	private async message(sender: string, body: Body): Promise<Answer> {

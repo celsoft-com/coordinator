@@ -3,12 +3,11 @@
 
 const directing = (who: string) =>
 	`Direct ${who} with bus messages, handing over whole tasks rather than every step; approve plans and landings yourself, and ` +
-	'ask Sean here in your session what only he may decide, such as a push, then pass his answer down.';
+	'ask Sean here in your session what only he may decide, then pass his answer down.';
 
 const FOLLOWING =
 	'send it by bus message every ask your leash calls for (your plan, landing, decisions), never use AskUserQuestion, and act on ' +
-	'its answers as mine. Do the work and reply only on the bus, to your lead, never by answering here in your session. A push ' +
-	'still needs my approval, which your lead gets from me for you.';
+	'its answers as mine. Do the work and reply only on the bus, to your lead, never by answering here in your session.';
 
 /** Typed into the follower when Sean gives it a lead. */
 export function handover(lead: string): string {

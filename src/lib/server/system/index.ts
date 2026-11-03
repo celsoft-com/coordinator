@@ -19,6 +19,13 @@ import { Throttle } from './throttle';
 import { Tracker } from './tracker';
 import { Waker } from './waker';
 
+/** Agents running when landing through the bus arrived keep their old permissions until relaunched, so each is told once. */
+const LANDING_NOTICE = 'landing-through-the-bus';
+const LANDING_TEXT =
+	"From the bus: your work now reaches GitHub only through the bus. Do not git push or run gh, even if this session still " +
+	"lets you: send push to put your branch on GitHub, and land to land finished work (the catalog has both, and github for " +
+	"reading your PR). land checks your branch is committed and on the latest origin default branch and lands it the repo's way.";
+
 export interface SystemOptions {
 	herdr?: HerdrService;
 	typesFolder?: string;
@@ -72,5 +79,6 @@ export class System {
 		this.console = new Console(bus, this.herdr, this.launcher, this.config, state, options.console);
 		// A restart that brought new or changed Message or Agent Types tells every running agent.
 		if (this.catalogs.check()) this.messaging.announceCatalog();
+		if (bus.noticeOnce(LANDING_NOTICE)) this.messaging.tellLive(LANDING_TEXT);
 	}
 }

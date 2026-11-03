@@ -31,6 +31,11 @@ test("the repo's Agent Types all load", () => {
 	expect(agentTypes.load()).toHaveProperty('free');
 });
 
+test('a free agent is denied pushing and gh, so its work reaches GitHub only through the bus', () => {
+	const deny: string[] = agentTypes.load().free.settings.permissions.deny;
+	for (const rule of ['Bash(git push *)', 'Bash(git * push *)', 'Bash(gh *)']) expect(deny).toContain(rule);
+});
+
 test('a launch runs exactly the Agent Type', () => {
 	const kind = kindOf({ prompt: 'Body.', model: 'sonnet', permission_mode: 'auto', settings: { env: { A: '1' } }, mcp: { other: { command: 'x' } } });
 	const launch = prepare(kind, {

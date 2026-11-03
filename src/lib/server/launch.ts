@@ -56,9 +56,15 @@ const ASK =
 	'tool in your own session, and wait for his answer there; he is told you are waiting. After he answers, send status, naming your stage, as you carry on.';
 
 const LAND =
-	"Land finished work as the repo's CLAUDE.md says it lands (a PR to the default branch when it says nothing), following the " +
-	'git-workflow skill, then send landed with the commit it landed as and about: your issue. landed closes the issue; never close ' +
-	'an issue your work is for with issue_close.';
+	'Your work reaches GitHub only through the bus: you cannot git push or run gh. Commit as you go, and send push to put ' +
+	'your branch on GitHub to back it up, run CI, or share it. To land finished work, send land (title, body, about: your ' +
+	'issue, and more: true when further pieces follow on your slot): the bus checks your branch is committed and on the latest ' +
+	"origin default branch, lands it the repo's way (a push to the default branch, or a PR with auto-merge on), and reports " +
+	'landed itself, closing the issue once the work is on the default branch. If land refuses, do what it says: when your ' +
+	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again. ' +
+	'While your PR is open you may rest; the bus messages you its reviews, failed checks, conflicts, and merge, and send ' +
+	'github reads it. The git-workflow skill\'s push steps are for Sean\'s own sessions; you land with land. For work with ' +
+	'nothing to push, send landed with a note of what was done and about: your issue. Never close an issue your work is for with issue_close.';
 
 const LEAD_ASK =
 	'Ask your lead anything by bus message, never with AskUserQuestion, and act on its answers as Sean\'s; for a decision only Sean ' +
@@ -72,9 +78,8 @@ export function working(leash: Leash = 'gated', keepOpen = false, lead: string |
 			? 'Your leash is gated. Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan, ' +
 				`and ask ${approver} to approve it${lead ? '' : ' (kind plan)'}; once approved, record it again with approved: true. ` +
 				`build only once approved, revising and asking again when changes are asked for. When the work is done, ask ${approver} ` +
-				`to approve landing it${lead ? '' : ' (kind done)'}, saying what you did and exactly what you will push or open; land it only once approved.`
-			: 'Your leash is free: build and land without asking first, though every push still needs Sean\'s approval as the ' +
-				`git-workflow skill says${lead ? ', which your lead gets from him for you' : ''}.`;
+				`to approve landing it${lead ? '' : ' (kind done)'}, saying what you did and what land will carry; send land only once approved.`
+			: 'Your leash is free: build and land without asking first.';
 	const after = keepOpen
 		? 'Your slot is kept open: after landing, stay up for more work.'
 		: 'Once your work has landed and you come to rest, the bus ends your Session; the slot stays, and a message brings it back.';

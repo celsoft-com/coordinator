@@ -7,6 +7,8 @@ import { expect, test } from 'vitest';
 import type { Budget, GitHubApi, OpenedPr, PrState } from '../src/lib/server/github';
 import { BUS, SEAN, type LandingMethod } from '../src/lib/server/model';
 import { POLL_MS, READS_PER_MINUTE } from '../src/lib/server/system/landings';
+import { Bus } from '../src/lib/server/bus';
+import { System } from '../src/lib/server/system';
 import { add, FakeHerdr, makeSystem, refusal, tmpPath } from './helpers';
 
 const REPO = 'acme/api';
@@ -228,4 +230,16 @@ test('a restart settles a landing it caught mid-push by asking origin', async ()
 	await w.system.landings.settle();
 	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed', reason: 'settled after a restart' });
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
+});
+
+test('agents running when landing through the bus arrives are told once, since their permissions predate it', () => {
+	const tmp = tmpPath();
+	const state = join(tmp, 'state');
+	const bus = new Bus(join(state, 'bus.json'));
+	bus.addSession({ id: 'a1', track: TRACK, repo: REPO, state: 'idle' });
+	const make = () => new System(bus, state, 'http://127.0.0.1:1', { herdr: new FakeHerdr(), launches: false });
+	make();
+	make();
+	const told = bus.messages().filter((m) => m.to === SLOT && String(m.body.text).includes('only through the bus'));
+	expect(told).toHaveLength(1);
 });
