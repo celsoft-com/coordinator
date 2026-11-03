@@ -22,9 +22,15 @@ import { Waker } from './waker';
 /** Agents running when landing through the bus arrived keep their old permissions until relaunched, so each is told once. */
 const LANDING_NOTICE = 'landing-through-the-bus';
 const LANDING_TEXT =
-	"From the bus: your work now reaches GitHub only through the bus. Do not git push or run gh, even if this session still " +
-	"lets you: send push to put your branch on GitHub, and land to land finished work (the catalog has both, and github for " +
+	"From the bus: your work now reaches GitHub only through the bus. Do not git push or change GitHub with gh, even if this " +
+	"session still lets you: send push to put your branch on GitHub, and land to land finished work (the catalog has both, and github for " +
 	"reading your PR). land checks your branch is committed and on the latest origin default branch and lands it the repo's way.";
+/** Agents running when gh reads were allowed still have gh denied until relaunched, so each is told once. */
+const GH_READS_NOTICE = 'gh-reads';
+const GH_READS_TEXT =
+	"From the bus: agents may now read GitHub with gh (gh run view --log-failed for a failed check's log, gh pr checks, gh pr " +
+	"view, gh issue view; through the github skill's gh-org for another org's account), for any repo, including the repos of " +
+	'slots you lead. Every gh write stays denied. This session started before it, so gh may stay denied here until it is restarted.';
 
 export interface SystemOptions {
 	herdr?: HerdrService;
@@ -80,5 +86,6 @@ export class System {
 		// A restart that brought new or changed Message or Agent Types tells every running agent.
 		if (this.catalogs.check()) this.messaging.announceCatalog();
 		if (bus.noticeOnce(LANDING_NOTICE)) this.messaging.tellLive(LANDING_TEXT);
+		if (bus.noticeOnce(GH_READS_NOTICE)) this.messaging.tellLive(GH_READS_TEXT);
 	}
 }

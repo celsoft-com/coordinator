@@ -14,10 +14,12 @@ Companion skills: `setup-org-key` wires the **SSH/git** side (push, clone) per o
 
 ## Agents on the coordinator bus
 
-An agent the coordinator bus started has no `gh`: its permissions deny it. The bus does its GitHub
-work with the right account. `land` opens or updates its PR, `github` reads the PR's state, checks
-and comments, and the bus messages it reviews, failed checks and the merge. The rest of this skill is
-for Sean's own sessions.
+An agent the coordinator bus started may only read with `gh`: `run view` (`--log-failed` for a failed
+check's log), `run list`, `run watch`, `pr view`, `pr checks`, `pr diff`, `pr list`, `issue view`,
+`issue list`, `workflow view`, `workflow list`, `repo view`, bare or as `gh-org run [<org>] -- gh ...`
+for another org's account. Every write, and `gh api`, is denied. The bus does its GitHub work:
+`land` opens or updates its PR, `github` reads the PR's state, checks and comments, and the bus
+messages it reviews, failed checks and the merge. The rest of this skill is for Sean's own sessions.
 
 ## The rule
 

@@ -56,7 +56,8 @@ const ASK =
 	'tool in your own session, and wait for his answer there; he is told you are waiting. After he answers, send status, naming your stage, as you carry on.';
 
 const LAND =
-	'Your work reaches GitHub only through the bus: you cannot git push or run gh. Commit as you go, and send push to put ' +
+	'Your work reaches GitHub only through the bus: you cannot git push, and gh only reads (gh run view --log-failed for a failed ' +
+	"check's log, gh pr checks, gh pr view; through the github skill's gh-org for another org's account). Commit as you go, and send push to put " +
 	'your branch on GitHub to back it up, run CI, or share it. To land finished work, send land (title, body, about: your ' +
 	'issue, and end: true when it is your last landing, as it is for most work): the bus checks your branch is committed ' +
 	"and on the latest origin default branch, lands it the repo's way (a push to the default branch, or a PR with auto-merge " +

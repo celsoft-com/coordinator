@@ -31,9 +31,21 @@ test("the repo's Agent Types all load", () => {
 	expect(agentTypes.load()).toHaveProperty('free');
 });
 
-test('a free agent is denied pushing and gh, so its work reaches GitHub only through the bus', () => {
+test('a free agent is denied pushing and every gh write, so its work reaches GitHub only through the bus', () => {
 	const deny: string[] = agentTypes.load().free.settings.permissions.deny;
-	for (const rule of ['Bash(git push *)', 'Bash(git * push *)', 'Bash(gh *)']) expect(deny).toContain(rule);
+	for (const rule of ['Bash(git push *)', 'Bash(git * push *)', 'Bash(*gh api *)', 'Bash(*gh pr merge *)', 'Bash(*gh pr create *)', 'Bash(*gh run rerun *)'])
+		expect(deny).toContain(rule);
+	expect(deny).not.toContain('Bash(gh *)');
+});
+
+test('a free agent may read CI logs and PRs with gh, bare or through gh-org, and no read is also denied', () => {
+	const { allow, deny } = agentTypes.load().free.settings.permissions as { allow: string[]; deny: string[] };
+	for (const read of ['run view', 'pr checks', 'pr view']) {
+		expect(allow).toContain(`Bash(gh ${read} *)`);
+		expect(allow).toContain(`Bash(*gh-org run * gh ${read} *)`);
+	}
+	const writes = deny.flatMap((d) => /^Bash\(\*gh (.+) \*\)$/.exec(d)?.[1] ?? []);
+	for (const rule of allow) for (const w of writes) expect(rule.includes(`gh ${w} `), `${rule} is denied by ${w}`).toBe(false);
 });
 
 test("a free agent's sends are allowed outright, so auto mode's classifier never blocks a bus message", () => {

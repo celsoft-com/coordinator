@@ -243,3 +243,16 @@ test('agents running when landing through the bus arrives are told once, since t
 	const told = bus.messages().filter((m) => m.to === SLOT && String(m.body.text).includes('only through the bus'));
 	expect(told).toHaveLength(1);
 });
+
+test('agents running when gh reads arrive are told once that gh may now read, and that their own session may still deny it', () => {
+	const tmp = tmpPath();
+	const state = join(tmp, 'state');
+	const bus = new Bus(join(state, 'bus.json'));
+	bus.addSession({ id: 'a1', track: TRACK, repo: REPO, state: 'idle' });
+	const make = () => new System(bus, state, 'http://127.0.0.1:1', { herdr: new FakeHerdr(), launches: false });
+	make();
+	make();
+	const told = bus.messages().filter((m) => m.to === SLOT && String(m.body.text).includes('gh run view --log-failed'));
+	expect(told).toHaveLength(1);
+	expect(String(told[0].body.text)).toContain('until it is restarted');
+});
