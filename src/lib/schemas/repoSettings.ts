@@ -8,8 +8,12 @@ import { z } from 'zod';
 export const LandingMethod = z.enum(['push', 'pr']);
 export type LandingMethod = z.infer<typeof LandingMethod>;
 
+/** A shell command the server runs around a landing: one line, or none. */
+export const LandCommand = z.string().trim().max(2000).transform((v) => v || null).nullable();
+
 export const REPO_CATEGORIES = {
-	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' }
+	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' },
+	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' }
 } as const;
 
 export type RepoCategory = keyof typeof REPO_CATEGORIES;
@@ -18,8 +22,9 @@ export interface RepoSettingField {
 	label: string;
 	description: string;
 	category: RepoCategory;
-	/** The choices, value to label; null stands for none chosen yet. */
-	options: Record<string, string>;
+	/** The choices, value to label; null stands for none chosen yet. A setting without choices is a line of text. */
+	options?: Record<string, string>;
+	placeholder?: string;
 	default: string | null;
 	schema: z.ZodType;
 }
@@ -32,6 +37,22 @@ export const REPO_SETTINGS = {
 		options: { push: 'Push to the default branch', pr: 'Pull request' },
 		default: null,
 		schema: LandingMethod.nullable()
+	},
+	pre_land: {
+		label: 'Before landing',
+		description: "Runs in the slot's worktree once land's checks pass, before anything is pushed. If it fails, nothing lands and the agent is told why, with the end of its output.",
+		category: 'commands',
+		default: null,
+		placeholder: 'mise run test',
+		schema: LandCommand
+	},
+	post_land: {
+		label: 'After landing',
+		description: "Runs in the repo's checkout once the work is on the default branch: after the push, or when its PR merges. If it fails, the work stays landed and you and the agent are told why.",
+		category: 'commands',
+		default: null,
+		placeholder: 'mise run deploy',
+		schema: LandCommand
 	}
 } satisfies Record<string, RepoSettingField>;
 
@@ -69,6 +90,7 @@ export const REPO_SETTINGS_SCHEMA = z.object(
 						Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)
 							.filter(([, f]) => f.category === id)
 							.map(([name, f]) => {
+								if (!f.options) return [name, z.string().default(f.default ?? NONE).meta({ title: f.label, description: f.description, mono: true, placeholder: f.placeholder })];
 								const values = [...(f.default === null ? [NONE] : []), ...Object.keys(f.options)] as [string, ...string[]];
 								return [name, z.enum(values).default(f.default ?? NONE).meta({ title: f.label, description: f.description, labels: { [NONE]: NONE_LABEL, ...f.options } })];
 							})
@@ -91,5 +113,5 @@ export const storedValue = (v: unknown): unknown => (v === NONE ? null : v);
 
 /** A setting's value as a line of text: its choice's label, or Not chosen. */
 export function settingLabel(name: RepoSettingName, value: unknown): string {
-	return value == null ? NONE_LABEL : ((REPO_SETTINGS[name] as RepoSettingField).options[String(value)] ?? String(value));
+	return value == null ? NONE_LABEL : ((REPO_SETTINGS[name] as RepoSettingField).options?.[String(value)] ?? String(value));
 }
