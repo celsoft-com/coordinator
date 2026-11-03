@@ -19,13 +19,15 @@ const TRIES = 3;
 // against the same rules the prompt states, and one that breaks them is asked for again, once, told what was wrong.
 const ASKS = 2;
 const WORDS = 4;
+const MAX = 24;
 const TITLE_MAX = 120;
 
-/** A slug or track: a valid slug, of at least min characters and at most WORDS words. */
+/** A slug or track: a valid slug, of min to MAX characters and at most WORDS words. */
 const name = (min: number) =>
 	z
 		.string()
 		.min(min, `at least ${min} characters`)
+		.max(MAX, `at most ${MAX} characters`)
 		.refine(isSlug, SLUG_RULE)
 		.refine((s) => s.split('-').length <= WORDS, `at most ${WORDS} words`);
 const IssueReply = z.object({
@@ -38,13 +40,14 @@ const TrackReply = z.object({ track: name(3) });
 // Slugs and tracks as short as they can be and still say what the work is.
 const SHORT =
 	`descriptive and easy to remember, but leaning short: at most ${WORDS} words, usually 2 or 3; keep the words that tell ` +
-	'this work apart, drop the rest, never abbreviate or go generic (safari-sso-loop, not safari-sso-login-redirect-loop or login-fix)';
+	'this work apart, drop the rest, and use common abbreviations (int, mgmt, config, auth, repo, msg, impl, perms, env, dev, ' +
+	'docs), but never go generic (int-repo-mgmt, not internal-repo-management or repo-fix)';
 const ISSUE_PROMPT =
 	`Name the issue. Reply with only JSON, no prose: {"title": a short sentence-case title, one line of at most ${TITLE_MAX} ` +
-	`characters, "type": ${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": ${SHORT}; 1 to 40 lowercase letters, digits, ` +
+	`characters, "type": ${ISSUE_TYPES.map((t) => `"${t}"`).join('|')}, "slug": ${SHORT}; 1 to ${MAX} lowercase letters, digits, ` +
 	'or dashes}.';
 const TRACK_PROMPT =
-	`Name a git branch for this work: ${SHORT}; 3 to 40 lowercase letters, digits, or dashes, specific to this work so it is ` +
+	`Name a git branch for this work: ${SHORT}; 3 to ${MAX} lowercase letters, digits, or dashes, specific to this work so it is ` +
 	'not confused with existing branches. Reply with only JSON, no prose: {"track": the name}.';
 
 export interface Draft {
@@ -103,7 +106,7 @@ async function untaken<T>(
 		if (!taken(nameOf(last))) return last;
 		avoid.push(nameOf(last));
 	}
-	const base = nameOf(last!).slice(0, 36).replace(/-+$/, '');
+	const base = nameOf(last!).slice(0, MAX - 4).replace(/-+$/, '');
 	let n = 2;
 	while (taken(`${base}-${n}`)) n++;
 	return renamed(last!, `${base}-${n}`);

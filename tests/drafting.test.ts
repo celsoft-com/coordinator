@@ -38,11 +38,13 @@ test('a reply that breaks a rule the prompt states is asked for again, told what
 	expect(told).toContain('slug: A slug is 1 to 40 lowercase letters, digits, or dashes');
 });
 
-test('the rules: a slug of at most four words, a title of one line and 120 characters, a track of at least 3 characters', async () => {
+test('the rules: a slug of at most four words and 24 characters, a title of one line and 120 characters, a track of at least 3 characters', async () => {
 	const drafts = async (draft: Partial<Draft>) => (await claudeDrafter(async () => reply(draft))('text')) !== null;
 	expect(await drafts({ slug: 'one-two-three-four' })).toBe(true);
 	expect(await drafts({ slug: 'one-two-three-four-five' })).toBe(false);
 	expect(await drafts({ slug: 'login-' })).toBe(false);
+	expect(await drafts({ slug: 'internal-repo-management' })).toBe(true);
+	expect(await drafts({ slug: 'internal-repo-managements' })).toBe(false);
 	expect(await drafts({ title: 'x'.repeat(120) })).toBe(true);
 	expect(await drafts({ title: 'Login\nloops' })).toBe(false);
 	expect(await drafts({ title: '   ' })).toBe(false);
@@ -51,6 +53,7 @@ test('the rules: a slug of at most four words, a title of one line and 120 chara
 	expect(await names('ab')).toBeNull();
 	expect(await names('Safari SSO/Login Loop!')).toBeNull();
 	expect(await names('safari-sso-login-redirect-loop')).toBeNull();
+	expect(await names('internal-repos-management')).toBeNull();
 });
 
 test('any failure, asked twice, is no draft: claude refusing, bad JSON, no object, a wrong shape, or empty text', async () => {
@@ -72,8 +75,11 @@ test('a reply wrapped in prose or a code fence still reads, and a bad first repl
 test('slugs to avoid are named in the system prompt', () => {
 	const prompt = (a: string[]) => argv(a)[argv(a).indexOf('--system-prompt') + 1];
 	expect(prompt([])).not.toContain('taken');
-	for (const p of [prompt([]), trackArgv()[trackArgv().indexOf('--system-prompt') + 1]])
+	for (const p of [prompt([]), trackArgv()[trackArgv().indexOf('--system-prompt') + 1]]) {
 		expect(p).toContain('descriptive and easy to remember, but leaning short');
+		expect(p).toContain('use common abbreviations');
+		expect(p).toContain('to 24 lowercase letters');
+	}
 	expect(prompt(['fix-login', 'login-loop'])).toContain('Not these slugs, which are taken: fix-login, login-loop.');
 });
 
