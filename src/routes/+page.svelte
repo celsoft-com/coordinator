@@ -26,7 +26,7 @@
 	const listing = $derived(page.hash === '#issues');
 	const repo = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepo)?.repo ?? '' : '');
 	const repoListing = $derived(page.hash === '#repos' || (!!page.selectedRepo && !repo));
-	const openIssues = $derived(st ? st.issues.filter((i) => i.state === 'open').length : 0);
+	const openIssues = $derived(st ? st.issues.filter((i) => i.state !== 'closed').length : 0);
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 
 	onMount(() => page.start());

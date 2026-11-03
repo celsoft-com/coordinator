@@ -10,6 +10,15 @@ export const TYPE_BADGE: Record<IssueType, { label: string; tone: 'warning' | 'i
 	chore: { label: 'Chore', tone: 'neutral' }
 };
 
+export type IssueState = 'open' | 'held' | 'closed';
+
+/** An issue state as its badge reads: open work stands out as free, held work as taken, closed fades. */
+export const STATE_BADGE: Record<IssueState, { label: string; tone: 'success' | 'accent' | 'neutral' }> = {
+	open: { label: 'Open', tone: 'success' },
+	held: { label: 'Held', tone: 'accent' },
+	closed: { label: 'Closed', tone: 'neutral' }
+};
+
 export interface SessionView {
 	id: string;
 	track: string;
@@ -67,7 +76,8 @@ export interface IssueView {
 	title: string;
 	type: IssueType;
 	description: string;
-	state: 'open' | 'closed';
+	state: IssueState;
+	state_at: string;
 	opened_by: string;
 	opened_at: string;
 	holder: string | null;
@@ -111,7 +121,7 @@ export interface RepoDetail extends RepoSummary {
 	remote: string | null;
 	branches: BranchView[];
 	unknown_worktrees: { path: string; head: string; branch: string | null; date: string | null }[];
-	issues: { issue: string; title: string; holder: string | null }[];
+	issues: { issue: string; title: string; state: IssueState; holder: string | null }[];
 }
 
 export interface SettingView {

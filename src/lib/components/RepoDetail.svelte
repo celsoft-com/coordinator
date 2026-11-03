@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ago, issueHash, type RepoDetail } from '#lib/view.ts';
+	import { ago, issueHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
 	import { Folder, FolderMinus, GitBranch, RefreshCw } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
 	import SlotLink from './SlotLink.svelte';
 
-	/** One repo: its record, its open issues, then its branches and worktrees from git, each branch joined to the slot on it,
+	/** One repo: its record, its open and held issues, then its branches and worktrees from git, each branch joined to the slot on it,
 	 * and last the worktrees outside the layout. Asked of the bus as sean on opening, every few seconds, and on Refresh. */
 	let { repo }: { repo: string } = $props();
 	const page = usePage();
@@ -48,12 +48,12 @@
 	<div class="page-head">
 		<div class="titles">
 			<h1 class="title mono">{repo}</h1>
-			<p class="body-sm sub">Its open issues, then its branches and worktrees from git, with the slots and agents on them.</p>
+			<p class="body-sm sub">Its open and held issues, then its branches and worktrees from git, with the slots and agents on them.</p>
 		</div>
 		<div class="actions">
 			<button class="sd-btn sd-btn-secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</button>
 			<button class="sd-btn sd-btn-secondary" id="forget-repo" disabled={busy}
-				title={busy ? 'Stop its agents and close its open issues first' : 'Stop keeping this repo'}
+				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}
 				onclick={() => page.open('forget-repo', repo)}><FolderMinus {...icon} />Forget</button>
 		</div>
 	</div>
@@ -67,16 +67,16 @@
 				{ key: 'Added', value: added }
 			]} />
 		</Panel>
-		<Panel title="Open issues" data-test="repo-issues">
+		<Panel title="Open and held issues" data-test="repo-issues">
 			<div class="rows">
 				{#each d.issues as i (i.issue)}
 					<div class="row-item" data-repo-issue={i.issue}>
 						<div class="row-main">
-							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><span>{i.title}</span></div>
+							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><Badge tone={STATE_BADGE[i.state].tone} dot test="issue-state">{STATE_BADGE[i.state].label}</Badge><span>{i.title}</span></div>
 							<div class="body-sm sub">{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}</div>
 						</div>
 					</div>
-				{:else}<p class="empty">No open issues.</p>{/each}
+				{:else}<p class="empty">No open or held issues.</p>{/each}
 			</div>
 		</Panel>
 		<Panel title="Branches" sub="Local branches, the default first, then by last commit." data-test="branches">

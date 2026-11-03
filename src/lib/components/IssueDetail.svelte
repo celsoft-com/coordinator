@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { TYPE_BADGE, when, type IssueView } from '#lib/view.ts';
+	import { STATE_BADGE, TYPE_BADGE, when, type IssueView } from '#lib/view.ts';
 	import { Bot, CircleCheck, Forward, MessageSquare } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -31,13 +31,13 @@
 		<div class="titles">
 			<div class="title-row">
 				<h1 class="title" data-test="issue-title">{i.title}</h1>
-				<Badge tone={i.state === 'open' ? 'success' : 'neutral'} dot test="issue-state">{i.state}</Badge>
+				<Badge tone={STATE_BADGE[i.state].tone} dot test="issue-state">{STATE_BADGE[i.state].label}</Badge>
 				<Badge tone={TYPE_BADGE[i.type].tone} test="issue-type">{TYPE_BADGE[i.type].label}</Badge>
 			</div>
 		</div>
 		<div class="actions">
 			<button class="sd-btn sd-btn-secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</button>
-			{#if i.state === 'open'}
+			{#if i.state !== 'closed'}
 				<button class="sd-btn sd-btn-secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</button>
 				<button class="sd-btn sd-btn-secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</button>
 				<button class="sd-btn sd-btn-primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</button>

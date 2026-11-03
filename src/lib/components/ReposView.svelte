@@ -34,7 +34,7 @@
 						</div>
 						<div class="counts body-sm" data-test="counts">
 							<span><b>{r.live}</b> live</span><span><b>{r.slots}</b> {plural(r.slots, 'slot')}</span>
-							<span><b>{r.open_issues}</b> open {plural(r.open_issues, 'issue')}</span>
+							<span><b>{r.open_issues}</b> open or held {plural(r.open_issues, 'issue')}</span>
 						</div>
 					</div>
 				{/each}

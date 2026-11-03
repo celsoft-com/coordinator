@@ -16,7 +16,7 @@
 	const page = usePage();
 	const st = $derived(page.st!);
 	const thread = $derived(s.slot ? st.messages.filter((m) => m.from === s.slot || m.to === s.slot).reverse() : []);
-	const held = $derived(st.issues.filter((i) => i.holder && i.holder === s.slot && i.state === 'open'));
+	const held = $derived(st.issues.filter((i) => i.state === 'held' && i.holder === s.slot));
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },

@@ -339,11 +339,16 @@ test('settings are changed in a popup', async ({ signed, server, tmp }) => {
 	await expect(signed.locator('#set-wake_retry_seconds')).toHaveValue('30');
 });
 
-test('the Issues view lists open issues by repo, and an issue shows its holder and comments', async ({ signed, server }) => {
+test('the Issues view lists held issues on their own tab, and an issue shows its holder and comments', async ({ signed, server }) => {
 	await signed.locator('#issues-link').click();
+	await expect(signed.locator('[data-show=held] .sd-tab-count')).toHaveText('1');
+	await expect(signed.locator('[data-view="issues"] [data-issue]')).toHaveCount(0);
+	await signed.locator('[data-show=held]').click();
 	await signed.locator('[data-view="issues"] [data-issue="acme/api#fix-login"]').waitFor();
 	await expect(signed.locator('#issue-count')).toHaveText('1');
 	await expect(signed.locator('[data-issue="acme/api#fix-login"]')).toContainText('Held by acme/api@api/review');
+	await expect(signed.locator('[data-issue="acme/api#fix-login"] [data-test=issue-state]')).toHaveText('Held');
+	await expect(signed.locator('[data-issue="acme/api#fix-login"] [data-move]')).toHaveCount(0);
 	await signed.locator('[data-issue="acme/api#fix-login"] a.mono').click();
 	await signed.locator('[data-issue-detail="acme/api#fix-login"]').waitFor();
 	await expect(signed.locator('[data-test=issue-title]')).toHaveText('Fix the login redirect');
@@ -356,8 +361,26 @@ test('the Issues view lists open issues by repo, and an issue shows its holder a
 	await signed.locator('[data-close-issue="acme/api#fix-login"]').click();
 	await signed.locator('#close-text').fill('fixed');
 	await signed.locator('#close button:not([type])').click();
-	await expect(signed.locator('[data-test=issue-state]')).toHaveText('closed');
+	await expect(signed.locator('[data-test=issue-state]')).toHaveText('Closed');
 	expect(server.bus.issue('acme/api#fix-login')!.state).toBe('closed');
+});
+
+test('each tab lists only its own issues, and All lists every one', async ({ signed, server }) => {
+	await server.system.issues.open(SEAN, 'free', 'Free', '', 'acme/api');
+	await server.system.issues.open(SEAN, 'done', 'Done', '', 'acme/api');
+	await server.system.issues.close(SEAN, 'acme/api#done', 'n');
+	await signed.locator('#issues-link').click();
+	const listed = () => dataOf(signed, '[data-view=issues] [data-issue]', 'issue');
+	await expect.poll(listed).toEqual(['acme/api#free']);
+	await signed.locator('[data-show=held]').click();
+	await expect.poll(listed).toEqual(['acme/api#fix-login']);
+	await signed.locator('[data-show=closed]').click();
+	await expect.poll(listed).toEqual(['acme/api#done']);
+	await signed.locator('[data-show=all]').click();
+	await expect.poll(listed).toEqual(['acme/api#free', 'acme/api#fix-login', 'acme/api#done']);
+	server.system.issues.release('acme/api@api/review', 'acme/api#fix-login');
+	await signed.locator('[data-show=open]').click();
+	await expect.poll(listed).toEqual(['acme/api#free', 'acme/api#fix-login']);
 });
 
 test('Sean says what an issue is in one box, edits the drafted title, type, and slug, and opens it', async ({ signed, server }) => {
@@ -445,34 +468,34 @@ test('the trash can cleans up a Session not landed with its worktree and branch 
 });
 
 test('Sean orders open issues with top, up, and down', async ({ signed, server }) => {
-	await server.system.issues.open(SEAN, 'second', 'Second', '', 'acme/api');
-	await server.system.issues.open(SEAN, 'third', 'Third', '', 'acme/api');
+	for (const slug of ['first', 'second', 'third']) await server.system.issues.open(SEAN, slug, slug, '', 'acme/api');
 	await signed.locator('#issues-link').click();
 	const order = () => dataOf(signed, '[data-view=issues] [data-issue]', 'issue');
-	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
+	await expect.poll(order).toEqual(['acme/api#first', 'acme/api#second', 'acme/api#third']);
 	await signed.locator('[data-issue-move="acme/api#third"][data-move="top"]').click();
-	await expect.poll(order).toEqual(['acme/api#third', 'acme/api#fix-login', 'acme/api#second']);
+	await expect.poll(order).toEqual(['acme/api#third', 'acme/api#first', 'acme/api#second']);
 	await signed.locator('[data-issue-move="acme/api#third"][data-move="down"]').click();
-	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#third', 'acme/api#second']);
+	await expect.poll(order).toEqual(['acme/api#first', 'acme/api#third', 'acme/api#second']);
 	await signed.locator('[data-issue-move="acme/api#second"][data-move="up"]').click();
-	await expect.poll(order).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
-	expect(server.system.issues.find('acme/api').map(addressOfIssue)).toEqual(['acme/api#fix-login', 'acme/api#second', 'acme/api#third']);
+	await expect.poll(order).toEqual(['acme/api#first', 'acme/api#second', 'acme/api#third']);
+	expect(server.system.issues.find('acme/api', 'open').map(addressOfIssue)).toEqual(['acme/api#first', 'acme/api#second', 'acme/api#third']);
 });
 
-test('the issue list offers Pass and Start on each open issue, disabled once it is held', async ({ signed, server }) => {
+test('the issue list offers Pass and Start on each open issue, and a passed one leaves the Open tab', async ({ signed, server }) => {
 	await server.system.issues.open(SEAN, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
 	await signed.locator('#issues-link').click();
 	const list = signed.locator('[data-view=issues]');
-	await expect(list.locator('[data-pass-issue="acme/api#fix-login"]')).toBeDisabled();
-	await expect(list.locator('[data-track-issue="acme/api#fix-login"]')).toBeDisabled();
+	await expect(list.locator('[data-pass-issue="acme/api#fix-login"]')).toHaveCount(0);
 	await expect(list.locator('[data-track-issue="acme/api#tidy"]')).toBeEnabled();
 	await list.locator('[data-pass-issue="acme/api#tidy"]').click();
 	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', true);
 	await signed.locator('[data-slot="acme/api@old"]').check();
 	await signed.locator('#issue-pass button:not([type])').click();
 	await expect(signed.locator('#pass-dialog')).toHaveJSProperty('open', false);
-	await expect(list.locator('[data-pass-issue="acme/api#tidy"]')).toBeDisabled();
-	await expect(list.locator('[data-track-issue="acme/api#tidy"]')).toBeDisabled();
+	await expect(list.locator('[data-issue="acme/api#tidy"]')).toHaveCount(0);
+	await list.locator('[data-show=held]').click();
+	await expect(list.locator('[data-issue="acme/api#tidy"]')).toContainText('Held by acme/api@old');
+	await expect(list.locator('[data-pass-issue="acme/api#tidy"]')).toHaveCount(0);
 });
 
 test('Start track on an issue starts an agent on a new track in its repo, holding the issue', async ({ signed, server }) => {
@@ -689,7 +712,7 @@ test('the Repos view lists every repo the bus keeps, with its default branch and
 	const row = signed.locator('[data-repo-row="acme/api"]');
 	await expect(row.locator('[data-test=default-branch]')).toHaveText('main');
 	await expect(row).toContainText(join(devRoot(server.system.config.developmentPath().replace(/\/Development$/, '')), 'repos', 'acme', 'api'));
-	await expect(row.locator('[data-test=counts]')).toHaveText(/3 live\s*4 slots\s*1 open issue$/);
+	await expect(row.locator('[data-test=counts]')).toHaveText(/3 live\s*4 slots\s*1 open or held issue$/);
 	await expect(signed.locator('[data-org]')).toHaveCount(1);
 });
 
@@ -704,6 +727,7 @@ test("a repo's page shows its open issues, then its branches joined to slots, th
 	await expect(signed.locator('.crumbs .here')).toHaveText('acme/api');
 	await expect(page.locator('[data-test=repo-default]')).toHaveText('main');
 	await expect(page.locator('[data-repo-issue="acme/api#fix-login"]')).toContainText('Held by acme/api@api/review');
+	await expect(page.locator('[data-repo-issue="acme/api#fix-login"] [data-test=issue-state]')).toHaveText('Held');
 	expect(await page.locator('[data-test=repo-issues], [data-test=branches], [data-test=unknown-worktrees]').evaluateAll((e) => e.map((x) => (x as HTMLElement).dataset.test)))
 		.toEqual(['repo-issues', 'branches', 'unknown-worktrees']);
 	expect(await dataOf(signed, '[data-branch]', 'branch')).toEqual(['main', 'api/review', 'spike']);
