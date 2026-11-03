@@ -106,6 +106,12 @@ test('the brief says how to work under each leash', () => {
 	expect(working('free', true)).toMatch(/kept open/);
 });
 
+test('the brief tells every agent what a Work PR is, and a gated agent to ask kind pr before sending one', () => {
+	for (const leash of ['gated', 'free'] as const) expect(working(leash)).toMatch(/send pr \(repo, head, base, title, body, about\)[\s\S]*never a landing[\s\S]*pr_close/);
+	expect(working('gated')).toMatch(/Before you send pr, ask Sean to approve it \(kind pr\)/);
+	expect(working('free')).not.toMatch(/kind pr/);
+});
+
 test('a start carries its leash and keep open onto the slot', async () => {
 	const { system } = makeSystem();
 	const s = await system.launcher.start('free', 'loose', 'x', SEAN, 'acme/api', 'free', true);

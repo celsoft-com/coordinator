@@ -20,7 +20,9 @@ const git = (path: string, ...args: string[]) =>
 	execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
 
 class FakeGitHub implements GitHubApi {
-	opened: { repo: string; head: string; base: string; title: string; body: string }[] = [];
+	opened: { repo: string; head: string; base: string; title: string; body: string; autoMerge: boolean }[] = [];
+	closed: { repo: string; number: number }[] = [];
+	stateOnClose: PrState['state'] = 'OPEN';
 	queries = 0;
 	pr: Partial<PrState> = {};
 	budget: Budget = { remaining: 5000, limit: 5000, reset_at: new Date(Date.now() + 3600_000).toISOString() };
@@ -30,9 +32,14 @@ class FakeGitHub implements GitHubApi {
 		return `${org}-bot`;
 	}
 
-	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string): Promise<OpenedPr> {
-		this.opened.push({ repo, head, base, title, body });
-		return { number: 7, url: `https://github.com/${repo}/pull/7`, auto_merge: this.autoMerge, created: this.opened.length === 1 };
+	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge = true): Promise<OpenedPr> {
+		this.opened.push({ repo, head, base, title, body, autoMerge });
+		return { number: 7, url: `https://github.com/${repo}/pull/7`, auto_merge: autoMerge ? this.autoMerge : 'not asked for', created: this.opened.length === 1 };
+	}
+
+	async closePr(_account: string, repo: string, number: number): Promise<PrState['state']> {
+		this.closed.push({ repo, number });
+		return this.stateOnClose;
 	}
 
 	async prs(_account: string, which: { repo: string; number: number }[]): Promise<{ prs: PrState[]; budget: Budget }> {
@@ -152,7 +159,7 @@ test('a pr landing pushes the branch and opens a PR; the watcher passes on revie
 	const out = await w.send('land', { title: 'Fix the redirect', body: 'Why.', about: ISSUE, end: true });
 	expect(out).toMatchObject({ state: 'pr_open', link: `https://github.com/${REPO}/pull/7` });
 	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
-	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Fix the redirect', body: 'Why.' }]);
+	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Fix the redirect', body: 'Why.', autoMerge: true }]);
 	expect(stage(w)).toBe('pr_open');
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
 
@@ -255,4 +262,78 @@ test('agents running when gh reads arrive are told once that gh may now read, an
 	const told = bus.messages().filter((m) => m.to === SLOT && String(m.body.text).includes('gh run view --log-failed'));
 	expect(told).toHaveLength(1);
 	expect(String(told[0].body.text)).toContain('until it is restarted');
+});
+
+// Work PRs
+
+test('pr pushes the head and opens a Work PR with auto-merge off, from the agent\'s own branch into its default branch, never a landing', async () => {
+	const w = await world('push');
+	const sha = w.commit('preview.txt');
+	const out = await w.send('pr', { head: TRACK, base: 'main', title: 'Preview the fix', body: 'for the preview env', about: ISSUE });
+	expect(out).toMatchObject({ work_pr: 7, repo: REPO, state: 'open', link: `https://github.com/${REPO}/pull/7`, created: true });
+	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
+	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Preview the fix', body: 'for the preview env', autoMerge: false }]);
+	expect(w.system.bus.workPrs()).toMatchObject([{ slot: SLOT, repo: REPO, head: TRACK, base: 'main', number: 7, account: 'acme-bot', state: 'open', about: ISSUE }]);
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held', comments: [{ by: SLOT, text: `Opened the Work PR https://github.com/${REPO}/pull/7: Preview the fix` }] });
+	expect(w.system.bus.landing(SLOT)).toBeNull();
+	expect(stage(w)).not.toMatch(/landing|pr_open|landed/);
+});
+
+test('pr again for the same head and base pushes and keeps the one Work PR', async () => {
+	const w = await world('push');
+	w.commit('a.txt');
+	await w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE });
+	const sha = w.commit('b.txt');
+	expect(await w.send('pr', { head: TRACK, base: 'main', title: 'Preview again', about: ISSUE })).toMatchObject({ work_pr: 7, created: false });
+	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
+	expect(w.system.bus.workPrs()).toHaveLength(1);
+	expect(w.system.bus.workPrs()[0].title).toBe('Preview');
+	expect(w.system.bus.issue(ISSUE)!.comments).toHaveLength(1);
+});
+
+test('land is refused while a Work PR is open from its branch into the default branch, and lands once pr_close closes it', async () => {
+	const w = await world('push');
+	const sha = w.commit('a.txt');
+	await w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE });
+	expect((await refusal(() => w.send('land', { title: 'Fix', about: ISSUE, end: true }))).message).toMatch(/close it with pr_close \(repo acme\/api, number 7\), then send land/);
+	expect(await w.send('pr_close', { number: 7 })).toMatchObject({ state: 'closed', reason: null });
+	expect(w.github.closed).toEqual([{ repo: REPO, number: 7 }]);
+	expect(w.system.bus.issue(ISSUE)!.comments.map((c) => c.text)).toContain(`Closed the Work PR https://github.com/${REPO}/pull/7`);
+	expect(await w.send('land', { title: 'Fix', about: ISSUE, end: true })).toMatchObject({ state: 'landed' });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+});
+
+test('pr_close closes only Work PRs the slot opened, and says when GitHub had already closed or merged one', async () => {
+	const w = await world('pr');
+	w.commit('a.txt');
+	await w.send('land', { title: 'Fix', about: ISSUE });
+	expect((await refusal(() => w.send('pr_close', { number: 7 }))).message).toMatch(/not a Work PR you opened with pr/);
+	expect(w.github.closed).toEqual([]);
+	w.system.bus.putLanding({ ...w.system.bus.landing(SLOT)!, state: 'closed' });
+	w.system.bus.putWorkPr({ slot: SLOT, repo: REPO, head: 'other', base: 'release', title: 'x', number: 9, link: 'https://github.com/acme/api/pull/9', account: 'acme-bot' });
+	w.github.stateOnClose = 'MERGED';
+	expect(await w.send('pr_close', { number: 9 })).toMatchObject({ state: 'closed', reason: 'it was already merged on GitHub' });
+});
+
+test('pr refuses a default branch head, another slot\'s branch, a repo the bus does not keep, a head with an open landing PR, and a missing branch', async () => {
+	const w = await world('pr');
+	expect((await refusal(() => w.send('pr', { head: 'main', base: 'release', title: 'x' }))).message).toMatch(/default branch/);
+	add(w.system, 'b1', { track: 'other-work', repo: REPO, state: 'idle', cwd: w.tmp });
+	expect((await refusal(() => w.send('pr', { head: 'other-work', base: 'main', title: 'x' }))).message).toMatch(/branch of the slot acme\/api@other-work/);
+	expect((await refusal(() => w.send('pr', { repo: 'acme/elsewhere', head: 'x', base: 'main', title: 'x' }))).message).toMatch(/not a repo the bus keeps/);
+	expect((await refusal(() => w.send('pr', { head: 'nowhere', base: 'main', title: 'x' }))).message).toMatch(/no local branch nowhere/);
+	expect((await refusal(() => w.send('pr', { head: TRACK, base: 'gone', title: 'x' }))).message).toMatch(/origin has no gone/);
+	expect((await refusal(() => w.send('pr', { head: TRACK, base: 'main', title: 'x', about: 'acme/api#none' }))).message).toMatch(/no issue acme\/api#none/);
+	w.commit('a.txt');
+	await w.send('land', { title: 'Fix' });
+	expect((await refusal(() => w.send('pr', { head: TRACK, base: 'main', title: 'x' }))).message).toMatch(/open landing PR/);
+	expect(w.github.opened).toHaveLength(1);
+});
+
+test('a server that may not push records a dry-run Work PR and opens nothing', async () => {
+	const w = await world('push', false);
+	w.commit('a.txt');
+	expect(await w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE })).toMatchObject({ state: 'dry_run', reason: expect.stringMatching(/would push fix-login/) });
+	expect(w.github.opened).toEqual([]);
+	expect(w.system.bus.issue(ISSUE)!.comments).toEqual([]);
 });

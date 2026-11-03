@@ -74,7 +74,11 @@ test('a saved bus.json loads with every record intact', () => {
 				account: 'acme-bot', auto_merge: true, seen: ['r1'], checks: 'PENDING', mergeable: 'MERGEABLE', touched_at: '2026-01-01T00:00:00+00:00',
 				polled_at: '2026-01-01T00:00:00+00:00', at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00'
 			}
-		}
+		},
+		work_prs: [
+			{ slot: 'acme/api@web/login', repo: 'acme/api', head: 'web/login', base: 'main', title: 'Preview', about: 'acme/api#fix', number: 5,
+				link: 'https://github.com/acme/api/pull/5', account: 'acme-bot', state: 'open', reason: null, at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00' }
+		]
 	};
 	writeFileSync(path, JSON.stringify(saved));
 	const bus = new Bus(path);

@@ -68,7 +68,11 @@ const LAND =
 	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again. ' +
 	'While your PR is open you may rest; the bus messages you its reviews, failed checks, conflicts, and merge, and send ' +
 	'github reads it. The git-workflow skill\'s push steps are for Sean\'s own sessions; you land with land. For work with ' +
-	'nothing to push, send landed with a note of what was done and about: your issue. Never close an issue your work is for with issue_close.';
+	'nothing to push, send landed with a note of what was done and about: your issue. Never close an issue your work is for with issue_close. ' +
+	'When your work itself needs a PR open, such as a preview environment for your branch or one that bootstraps a system you ' +
+	'deploy, send pr (repo, head, base, title, body, about): the bus pushes head and opens it as a Work PR, auto-merge off, never ' +
+	'a landing and never watched, so follow it with gh pr view and gh pr checks. Close it with pr_close when it has done its job, ' +
+	'and before you land work it was opened from, since land is refused while a Work PR from your branch into the default branch is open.';
 
 const LEAD_ASK =
 	'Ask your lead anything by bus message, never with AskUserQuestion, and act on its answers as Sean\'s; for a decision only Sean ' +
@@ -82,7 +86,8 @@ export function working(leash: Leash = 'gated', keepOpen = false, lead: string |
 			? 'Your leash is gated. Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan, ' +
 				`and ask ${approver} to approve it${lead ? '' : ' (kind plan)'}; once approved, record it again with approved: true. ` +
 				`build only once approved, revising and asking again when changes are asked for. When the work is done, ask ${approver} ` +
-				`to approve landing it${lead ? '' : ' (kind done)'}, saying what you did and what land will carry; send land only once approved.`
+				`to approve landing it${lead ? '' : ' (kind done)'}, saying what you did and what land will carry; send land only once approved. ` +
+				`Before you send pr, ask ${approver} to approve it${lead ? '' : ' (kind pr)'}, naming its repo, head, base, and title.`
 			: 'Your leash is free: build and land without asking first.';
 	const after = keepOpen
 		? 'Your slot is kept open: after landing, stay up for more work.'

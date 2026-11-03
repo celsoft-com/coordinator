@@ -1,11 +1,12 @@
 /** Landings: the one way agents' work reaches GitHub. The server checks a slot's branch and lands the commit it checked as
- * the repo's Landing Method says, pushes a slot's own branch on request, watches each open PR until it merges or closes,
- * and passes agents the GitHub reads it allows. Nothing pushes unless the server was told it may (the live bus). */
+ * the repo's Landing Method says, pushes a slot's own branch on request, watches each open landing PR until it merges or
+ * closes, opens and closes Work PRs (PRs that are part of an agent's work, never a landing, and never watched), and passes
+ * agents the GitHub reads it allows. Nothing pushes unless the server was told it may (the live bus). */
 
 import type { Bus } from '../bus';
 import { GitHub, GitHubError, RateLimited, type GitHubApi, type PrState } from '../github';
 import { get } from '../log';
-import { now, Refused, SEAN, type Landing, type Repo, type Session } from '../model';
+import { now, Refused, SEAN, type Landing, type Repo, type Session, type WorkPr } from '../model';
 import { Repos } from '../repos';
 import { BUILDING, LANDING, PR_OPEN } from '../stages';
 import type { Config } from './config';
@@ -38,6 +39,20 @@ export interface LandBody {
 	end?: boolean;
 }
 
+export interface PrBody {
+	repo?: string;
+	head: string;
+	base: string;
+	title: string;
+	body?: string;
+	about?: string;
+}
+
+export interface PrCloseBody {
+	repo?: string;
+	number: number;
+}
+
 type Answer = Record<string, unknown>;
 
 const tail = (text: string) => text.trim().split('\n').slice(-12).join('\n');
@@ -67,6 +82,9 @@ export class Landings {
 		if (!repo.landing)
 			throw new Refused(`Sean has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask him to set it on the repo's page, then send land again`);
 		if (last?.state === 'landing') throw new Refused('your last land is still landing; you are told by message when it is done');
+		const work = this.openWorkPr(slot, repo.repo, me.track, repo.default_branch);
+		if (work)
+			throw new Refused(`your Work PR ${work.link} is open from ${me.track} into ${repo.default_branch}: close it with pr_close (repo ${work.repo}, number ${work.number}), then send land, which opens its own landing`);
 		const landing = this.bus.putLanding({
 			...(last?.state === 'pr_open' ? last : {}),
 			slot, repo: repo.repo, branch: me.track, method: repo.landing, title: body.title, body: body.body ?? '',
@@ -192,6 +210,66 @@ export class Landings {
 		const pushed = await this.inTurn(repo.repo, () => this.git.push(wt, commit, me.track, remote ?? ''));
 		if (pushed.code) throw new Refused(`the push of ${me.track} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
 		return { pushed: me.track, commit, link: `https://github.com/${repo.repo}/tree/${me.track}` };
+	}
+
+	// Work PRs
+
+	/** Open a PR that is part of the slot's work from a branch of a kept repo's clone, never a landing: push the head, open
+	 * it as the org's account with auto-merge off, and record it, so land and pr_close tell it from a landing PR. */
+	async pr(slot: string, body: PrBody): Promise<Answer> {
+		const { me } = this.slotOf(slot);
+		const repo = this.bus.repo(body.repo ?? me.repo!);
+		if (!repo) throw new Refused(`${body.repo} is not a repo the bus keeps; the bus pushes only from a clone it knows`);
+		if (body.head === repo.default_branch) throw new Refused(`${body.head} is ${repo.repo}'s default branch; a Work PR's head is a branch of your work`);
+		const owner = `${repo.repo}@${body.head}`;
+		if (owner !== slot && this.bus.latestAt(owner)) throw new Refused(`${body.head} is the branch of the slot ${owner}; push only your own work`);
+		if (owner === slot && this.bus.landing(slot)?.state === 'pr_open')
+			throw new Refused(`${body.head} has your open landing PR ${this.bus.landing(slot)!.link}; a Work PR from it would be taken for your landing`);
+		const record = { slot, repo: repo.repo, head: body.head, base: body.base, title: body.title, about: body.about ?? null };
+		return this.inTurn(repo.repo, async () => {
+			const cwd = repo.path;
+			const fetched = await this.git.fetch(cwd);
+			if (fetched.code) throw new Refused(`could not fetch origin: ${tail(fetched.stderr)}`);
+			const commit = await this.git.rev(cwd, `refs/heads/${body.head}`);
+			if (!commit) throw new Refused(`${repo.repo} has no local branch ${body.head}; commit it in a worktree of ${repo.repo} first`);
+			if (!(await this.git.rev(cwd, `refs/remotes/origin/${body.base}`))) throw new Refused(`origin has no ${body.base} for a PR to go into`);
+			if (!this.pushes) {
+				const w = this.bus.putWorkPr({ ...record, state: 'dry_run', reason: `this server opens nothing (a Sandbox or test); it would push ${body.head} at ${commit.slice(0, 7)} and open its PR into ${body.base}` });
+				return this.workAnswer(w);
+			}
+			const account = await this.github.account(repo.repo.split('/')[0]);
+			const remote = await this.git.remoteBranch(cwd, body.head);
+			const pushed = await this.git.push(cwd, commit, body.head, remote ?? '');
+			if (pushed.code) throw new Refused(`the push of ${body.head} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
+			const opened = await this.github.openPr(account, repo.repo, body.head, body.base, body.title, body.body ?? '', false);
+			const kept = this.bus.workPrs().find((w) => w.repo === repo.repo && w.number === opened.number);
+			const w = this.bus.putWorkPr({ ...record, ...(kept ? { title: kept.title, about: kept.about, at: kept.at } : {}), number: opened.number, link: opened.url, account, state: 'open', reason: null });
+			return { ...this.workAnswer(w), created: opened.created };
+		});
+	}
+
+	/** Close a Work PR this slot opened; any other PR is refused. */
+	async prClose(slot: string, body: PrCloseBody): Promise<Answer> {
+		const { me } = this.slotOf(slot);
+		const repo = body.repo ?? me.repo!;
+		const w = this.bus.workPrs().find((x) => x.slot === slot && x.repo === repo && x.number === body.number);
+		if (!w) throw new Refused(`${repo}#${body.number} is not a Work PR you opened with pr; pr_close closes only those`);
+		if (w.state === 'closed') return this.workAnswer(w);
+		if (!this.pushes) return { ...this.workAnswer(w), reason: `this server closes nothing (a Sandbox or test); it would close ${w.link}` };
+		const was = await this.inTurn(repo, () => this.github.closePr(w.account!, repo, body.number));
+		const reason = was === 'OPEN' ? null : `it was already ${was.toLowerCase()} on GitHub`;
+		return this.workAnswer(this.bus.putWorkPr({ ...w, state: 'closed', reason }));
+	}
+
+	/** The slot's open Work PR from head into base in repo, if it has one. */
+	private openWorkPr(slot: string, repo: string, head: string, base: string): WorkPr | null {
+		return this.bus.workPrs().find((w) => w.slot === slot && w.state === 'open' && w.repo === repo && w.head === head && w.base === base) ?? null;
+	}
+
+	private workAnswer(w: WorkPr): Answer {
+		const out: Answer = { work_pr: w.number, repo: w.repo, head: w.head, base: w.base, state: w.state, link: w.link, reason: w.reason };
+		if (w.state === 'open') out.next = 'it is not a landing: follow it with gh pr view and gh pr checks, and close it with pr_close when done, before you land work it was opened from';
+		return out;
 	}
 
 	// github reads
@@ -323,7 +401,7 @@ export class Landings {
 	}
 
 	private slotOf(slot: string): { me: Session; repo: Repo } {
-		if (slot === SEAN) throw new Refused("land and push are for agents, from their own slot's worktree");
+		if (slot === SEAN) throw new Refused("land, push, pr, and pr_close are for agents, from their own slot's worktree");
 		const me = this.bus.liveAt(slot);
 		if (!me?.repo) throw new Refused(`${slot} has no agent running`);
 		const repo = this.bus.repo(me.repo);

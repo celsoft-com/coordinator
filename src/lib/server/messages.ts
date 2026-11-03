@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { Commit, Link, oneLine } from '../schemas/text';
-import { isSlot } from '../schemas/track';
+import { Branch, isSlot } from '../schemas/track';
 import { AskKind, IssueAddress, IssueMove, LandingMethod, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
 
@@ -67,6 +67,20 @@ export const LandBody = z.strictObject({
 });
 
 export const PushBody = z.strictObject({});
+
+export const PrBody = z.strictObject({
+	repo: repoField('the repo the PR is in, org/repo, one the bus keeps; default is your own').optional(),
+	head: Branch.describe("the branch the PR is from, a local branch of that repo's clone (any of its worktrees); the bus pushes it first"),
+	base: Branch.describe('the branch the PR goes into, on origin'),
+	title: oneLine('A title', 200).describe("the PR's title, in one line of at most 200 characters"),
+	body: z.string().describe("the PR's description").optional(),
+	about: issueField('the issue the work is for; the PR is commented on it, and it is never closed by this').optional()
+});
+
+export const PrCloseBody = z.strictObject({
+	repo: repoField('the repo the PR is in, org/repo; default is your own').optional(),
+	number: z.number().int().min(1).describe("the Work PR's number, as pr answered")
+});
 
 export const GITHUB_READS = ['pr'] as const;
 export const GitHubBody = z.strictObject({
@@ -200,13 +214,20 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('paused', 'Tell the bus you stopped at a safe point after the throttle asked you to pause, because resources ran out; ' +
 			'the bus closes you, and brings you back in this conversation once memory recovers.', PausedBody),
 		t('ask', 'Tell the bus you are about to ask Sean, then ask him with your AskUserQuestion tool in your own session: your plan ' +
-			'before building, your finished work before landing, or a decision. Sean is told you wait; your next send shows you ' +
+			'before building, your finished work before landing, a pr before you send it, or a decision. Sean is told you wait; your next send shows you ' +
 			'carried on.', AskBody),
 		t('land', "Land your slot's branch, the only way your work reaches the default branch: the bus checks it is committed and " +
 			"on the latest origin default branch, then lands the commit it checked as the repo's Landing Method says (pushed to the " +
 			'default branch, or pushed as your branch with a PR opened or updated, auto-merge on). It closes the issue in about once ' +
 			'the work is on the default branch, and ends you once you rest, when end is set; without it you keep working; a refusal says why, and nothing is pushed.', LandBody),
 		t('push', "Push your slot's own branch to origin under its own name, to back up work, run CI, or share it; it lands nothing.", PushBody),
+		t('pr', 'Open a PR that is itself part of your work, such as a preview environment for your branch, or one that bootstraps ' +
+			"a system you are deploying: the bus pushes head and opens the PR as the org's account, auto-merge off, and records it as " +
+			'your Work PR. It is never a landing: it never changes your stage, closes an issue, or ends you, and the bus does not ' +
+			'watch it; follow it yourself with gh pr view and gh pr checks. Never use it to land your work: that is land, which is ' +
+			'refused while a Work PR from your branch into the default branch is open, so close it first. Sending it again for the same head and base pushes and keeps that PR.', PrBody),
+		t('pr_close', 'Close a Work PR you opened with pr, when it has done its job or before you land the work it was opened ' +
+			'from; any other PR is refused.', PrCloseBody),
 		t('github', 'Read what the bus allows from GitHub for your repo, with the right account: pr, your PR\'s state, checks, ' +
 			'mergeability, reviews, and comments. Anything else is refused.', GitHubBody),
 		t('landed', 'Report work that needs no land: done with nothing to push (an answer, a review), with a note, or already on ' +

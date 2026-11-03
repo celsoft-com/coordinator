@@ -33,7 +33,7 @@ test("the repo's Agent Types all load", () => {
 
 test('a free agent is denied pushing and every gh write, so its work reaches GitHub only through the bus', () => {
 	const deny: string[] = agentTypes.load().free.settings.permissions.deny;
-	for (const rule of ['Bash(git push *)', 'Bash(git * push *)', 'Bash(*gh api *)', 'Bash(*gh pr merge *)', 'Bash(*gh pr create *)', 'Bash(*gh run rerun *)'])
+	for (const rule of ['Bash(git push *)', 'Bash(git * push *)', 'Bash(*gh api *)', 'Bash(*gh pr merge *)', 'Bash(*gh pr create *)', 'Bash(*gh pr close *)', 'Bash(*gh run rerun *)'])
 		expect(deny).toContain(rule);
 	expect(deny).not.toContain('Bash(gh *)');
 });

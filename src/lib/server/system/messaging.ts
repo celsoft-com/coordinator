@@ -67,6 +67,8 @@ export class Messaging {
 			landed: (s, b) => this.landed(s, b),
 			land: (s, b) => this.landings.land(s, b as never),
 			push: (s) => this.landings.push(s),
+			pr: (s, b) => this.pr(s, b),
+			pr_close: (s, b) => this.prClose(s, b),
 			github: (s, b) => this.landings.read(s, b.what, b.number),
 			repo_landing: async (s, b) => ({ ...(await this.catalogs.repos.setLanding(s, b.repo, b.method)) }),
 			leash: (s, b) => this.leash(s, b),
@@ -278,6 +280,23 @@ export class Messaging {
 		if (stage) this.bus.updateSession(me.id, { stage });
 		const msg = this.bus.record(sender, SEAN, 'ask', body);
 		return { asked: msg.id, next: 'Sean is told you are waiting; ask him now with your AskUserQuestion tool, and wait for his answer' };
+	}
+
+	/** A Work PR opened for the sender, commented on the issue it is about, which is checked first so nothing opens for an issue that is not there. */
+	private async pr(sender: string, body: Body): Promise<Answer> {
+		if (body.about && !this.bus.issue(body.about)) throw new Refused(`no issue ${body.about}`);
+		const out = await this.landings.pr(sender, body as never);
+		if (body.about && out.state === 'open' && out.created) this.issues.comment(sender, body.about, `Opened the Work PR ${out.link}: ${body.title}`);
+		return out;
+	}
+
+	/** A Work PR closed for the sender, commented on its issue. */
+	private async prClose(sender: string, body: Body): Promise<Answer> {
+		const was = this.bus.workPrs().find((w) => w.slot === sender && w.number === body.number && w.repo === (body.repo ?? this.bus.liveAt(sender)?.repo));
+		const out = await this.landings.prClose(sender, body as never);
+		if (was?.state === 'open' && out.state === 'closed' && was.about && this.bus.issue(was.about))
+			this.issues.comment(sender, was.about, `Closed the Work PR ${out.link}${out.reason ? `; ${out.reason}` : ''}`);
+		return out;
 	}
 
 	/** Work that needs no land, reported by its agent: nothing to push, or already on the default branch as the commit it names,

@@ -855,6 +855,27 @@ test("a slot's page shows its latest Landing: its state, link, reason, and commi
 	await expect(signed.locator('[data-test=landing]')).toHaveCount(0);
 });
 
+test("a slot's page lists its Work PRs, newest first, apart from its Landing, and an ask for one reads as a PR to open", async ({ signed, server }) => {
+	const slot = 'acme/api@api/review';
+	server.bus.putWorkPr({ slot, repo: 'acme/api', head: 'api/review', base: 'main', title: 'Preview the fix', about: 'acme/api#fix-login', number: 41,
+		link: 'https://github.com/acme/api/pull/41', account: 'acme-bot', state: 'closed' });
+	server.bus.putWorkPr({ slot, repo: 'acme/infra', head: 'bootstrap', base: 'main', title: 'Bootstrap the deploy', number: 12, link: 'https://github.com/acme/infra/pull/12', account: 'acme-bot' });
+	await server.system.messaging.send(slot, 'ask', { kind: 'pr', text: 'Open a preview PR?', about: 'acme/api#fix-login' });
+	await select(signed, 'r1');
+	const prs = signed.locator('[data-test=work-prs] [data-test=work-pr]');
+	await expect(prs).toHaveCount(2);
+	await expect(prs.nth(0)).toContainText('Opened');
+	await expect(prs.nth(0)).toContainText('Bootstrap the deploy');
+	await expect(prs.nth(0)).toContainText('acme/infra: bootstrap into main');
+	await expect(prs.nth(0).locator('a')).toHaveAttribute('href', 'https://github.com/acme/infra/pull/12');
+	await expect(prs.nth(1)).toContainText('Closed');
+	await expect(prs.nth(1)).toContainText('acme/api#fix-login');
+	await expect(signed.locator('[data-test=landing]')).toHaveCount(0);
+	await expect(signed.locator('[data-test=asks]')).toContainText('Waiting on you: PR to open.');
+	await select(signed, 't1');
+	await expect(signed.locator('[data-test=work-prs]')).toHaveCount(0);
+});
+
 test("a repo's page sets how its agents' work lands", async ({ signed, server }) => {
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
 	const choice = signed.locator('[data-repo-detail="acme/api"] [role=radiogroup][aria-label="How work lands"]');
