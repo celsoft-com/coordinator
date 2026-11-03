@@ -16,8 +16,8 @@
     "test:page": "playwright test"
   },
   "dependencies": {
+    "@lucide/svelte": "1.59.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "lucide-svelte": "1.0.1",
     "smol-toml": "^1.9.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"

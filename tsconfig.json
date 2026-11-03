@@ -3,6 +3,7 @@
 	"compilerOptions": {
 		"strict": true,
 		"skipLibCheck": true,
+		"checkJs": false,
 		"types": ["node", "$app/types"]
 	},
 	"include": ["src", "tests", "*"],

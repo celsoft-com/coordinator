@@ -1,6 +1,6 @@
 <script lang="ts">
-	import '#lib/styles/tokens.css';
-	import '#lib/styles/bundle.css';
+	import '#lib/service-dark/tokens.css';
+	import '#lib/service-dark/bundle.css';
 	import '../app.css';
 
 	let { children } = $props();
