@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, issueHash, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
+	import { ASK_LABEL, issueHash, LANDING_BADGE, repoOf, waiting, when, type SessionView } from '#lib/view.ts';
 	import { Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from 'lucide-svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
@@ -71,6 +71,16 @@
 	<div class="grid-2">
 		<div class="content-stack">
 			<Panel title="Properties"><PropertyList {rows} /></Panel>
+			{#if s.landing}
+				<Panel title="Landing" sub={`${s.landing.method === 'pr' ? 'By pull request' : s.landing.method === 'push' ? 'By push to the default branch' : 'No method chosen'} · ${when(s.landing.updated_at)}`} data-test="landing">
+					<div class="panel-body landing">
+						<div class="row-line"><Badge tone={LANDING_BADGE[s.landing.state].tone} test="landing-state">{LANDING_BADGE[s.landing.state].label}</Badge><strong>{s.landing.title}</strong></div>
+						{#if s.landing.link}<a class="mono-sm" href={s.landing.link} target="_blank" rel="noreferrer" data-test="landing-link">{s.landing.link}</a>{/if}
+						{#if s.landing.reason}<p class="body-sm reason" data-test="landing-reason">{s.landing.reason}</p>{/if}
+						{#if s.landing.commits.length}<ul class="commits mono-sm">{#each s.landing.commits as c (c)}<li>{c}</li>{/each}</ul>{/if}
+					</div>
+				</Panel>
+			{/if}
 			{#if s.slot && !s.ended}<Panel title="Leash"><div class="panel-body"><LeashControl {s} /></div></Panel>{/if}
 			{#if s.slot}<Panel title="Lead"><div class="panel-body"><LeadControl {s} /></div></Panel>{/if}
 		</div>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ago, issueHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
+	import { ago, issueHash, LANDING_METHODS, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
 	import { Folder, FolderMinus, GitBranch, RefreshCw } from 'lucide-svelte';
 	import Badge from './Badge.svelte';
 	import Panel from './Panel.svelte';
@@ -41,8 +41,22 @@
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 	const stateTone = (s: string, live: boolean) => (!live ? 'neutral' : s === 'working' ? 'success' : s === 'blocked' ? 'warning' : 'neutral');
 	const added = $derived(d ? `${new Date(d.added).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${d.imported ? 'imported from the development folder' : `by ${d.added_by}`}` : '');
+	async function setLanding(method: string): Promise<void> {
+		await page.act({ type: 'repo_landing', body: { repo, method } });
+		await load(true);
+	}
 	const busy = $derived(!!d && (d.live > 0 || d.open_issues > 0));
 </script>
+
+{#snippet landing()}
+	<div class="leash-choice" role="radiogroup" aria-label="How work lands" data-landing={d?.landing ?? 'none'}>
+		{#each LANDING_METHODS as [value, label, hint] (value)}
+			<button type="button" role="radio" aria-checked={d?.landing === value} title={hint} data-set-landing={value}
+				class="sd-btn sd-btn-sm {d?.landing === value ? 'sd-btn-primary' : 'sd-btn-secondary'}"
+				onclick={() => d?.landing !== value && setLanding(value)}>{label}</button>
+		{/each}
+	</div>
+{/snippet}
 
 <div class="content-stack" data-repo-detail={repo}>
 	<div class="page-head">
@@ -63,6 +77,7 @@
 			<PropertyList rows={[
 				{ key: 'Checkout', value: d.path, mono: true, test: 'checkout' },
 				{ key: 'Default branch', value: d.default_branch, mono: true, test: 'repo-default' },
+				{ key: 'Landing', show: landing, test: 'repo-landing' },
 				{ key: 'Remote', value: d.remote ?? 'none', mono: true, test: 'remote' },
 				{ key: 'Added', value: added }
 			]} />

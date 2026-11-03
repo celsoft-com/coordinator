@@ -47,7 +47,39 @@ export interface SessionView {
 	idle_since: string | null;
 	/** At rest past the Idle warning, with nothing asked and nothing unread. */
 	quiet: boolean;
+	/** Its latest Landing through the bus, or null when it has none. */
+	landing: LandingView | null;
 }
+
+export type LandingState = 'landing' | 'pr_open' | 'landed' | 'refused' | 'failed' | 'closed' | 'dry_run';
+
+export interface LandingView {
+	state: LandingState;
+	method: 'push' | 'pr' | null;
+	title: string;
+	reason: string | null;
+	link: string | null;
+	pr: number | null;
+	commits: string[];
+	updated_at: string;
+}
+
+/** A Landing's state as its badge reads: under way and waiting inform, landed succeeds, refusals and failures warn. */
+export const LANDING_BADGE: Record<LandingState, { label: string; tone: 'info' | 'success' | 'warning' | 'neutral' }> = {
+	landing: { label: 'Landing', tone: 'info' },
+	pr_open: { label: 'PR open', tone: 'info' },
+	landed: { label: 'Landed', tone: 'success' },
+	refused: { label: 'Refused', tone: 'warning' },
+	failed: { label: 'Failed', tone: 'warning' },
+	closed: { label: 'PR closed', tone: 'neutral' },
+	dry_run: { label: 'Dry run', tone: 'neutral' }
+};
+
+/** A repo's Landing Method as Sean picks it. */
+export const LANDING_METHODS = [
+	['push', 'Push to main', "Agents' work moves the default branch and is pushed"],
+	['pr', 'Pull request', "Agents' work is pushed as its branch and opened as a PR with auto-merge on"]
+] as const;
 
 /** An ask's kind as Sean reads it. */
 export const ASK_LABEL: Record<'plan' | 'done' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', question: 'Question' };
@@ -97,6 +129,8 @@ export interface RepoSummary {
 	added: string;
 	added_by: string;
 	imported: boolean;
+	/** How its agents' work lands through the bus, or null until Sean picks it. */
+	landing: 'push' | 'pr' | null;
 	live: number;
 	slots: number;
 	open_issues: number;

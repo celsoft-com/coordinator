@@ -817,3 +817,34 @@ test('a repo with nothing working in it can be forgotten from its page, leaving 
 	expect(server.bus.repo('acme/docs')).toBeNull();
 	git(path, 'rev-parse', 'HEAD');
 });
+
+test("a slot's page shows its latest Landing: its state, link, reason, and commits", async ({ signed, server }) => {
+	server.bus.putLanding({
+		slot: 'acme/api@api/review', repo: 'acme/api', branch: 'api/review', method: 'pr', title: 'Fix the redirect', state: 'refused',
+		reason: 'api/review is not on the latest origin/main: rebase onto it', commits: ['3f2a91c fix(auth): stop the loop']
+	});
+	await select(signed, 'r1');
+	const panel = signed.locator('[data-test=landing]');
+	await expect(panel.locator('[data-test=landing-state]')).toHaveText('Refused');
+	await expect(panel).toContainText('Fix the redirect');
+	await expect(panel).toContainText('By pull request');
+	await expect(panel.locator('[data-test=landing-reason]')).toHaveText('api/review is not on the latest origin/main: rebase onto it');
+	await expect(panel).toContainText('3f2a91c fix(auth): stop the loop');
+	server.bus.putLanding({ ...server.bus.landing('acme/api@api/review')!, state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/7' });
+	await expect(panel.locator('[data-test=landing-state]')).toHaveText('PR open');
+	await expect(panel.locator('[data-test=landing-link]')).toHaveAttribute('href', 'https://github.com/acme/api/pull/7');
+	await select(signed, 't1');
+	await expect(signed.locator('[data-test=landing]')).toHaveCount(0);
+});
+
+test("a repo's page sets how its agents' work lands", async ({ signed, server }) => {
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	const choice = signed.locator('[data-repo-detail="acme/api"] [role=radiogroup][aria-label="How work lands"]');
+	await expect(choice).toHaveAttribute('data-landing', 'none');
+	await choice.locator('[data-set-landing=pr]').click();
+	await expect(choice).toHaveAttribute('data-landing', 'pr');
+	expect(server.bus.repo('acme/api')!.landing).toBe('pr');
+	await choice.locator('[data-set-landing=push]').click();
+	await expect(choice.locator('[data-set-landing=push]')).toHaveAttribute('aria-checked', 'true');
+	expect(server.bus.repo('acme/api')!.landing).toBe('push');
+});
