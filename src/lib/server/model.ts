@@ -1,4 +1,4 @@
-/** The system's records: Sessions, Messages, and Issues, typed, as the bus keeps them. */
+/** The system's records: Sessions, Messages, Issues, and Repos, typed, as the bus keeps them. */
 
 import { execFileSync } from 'node:child_process';
 import { z } from 'zod';
