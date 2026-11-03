@@ -60,7 +60,8 @@ The journey, screenshots, nesting, and term rows are teaching aids: use one when
 prose cannot, never because the size allows it.
 
 1. **Journey:** when the work moves between places (Web Page, an agent's session, GitHub) or
-   branches; a change in one place reads better as lines.
+   branches; a change in one place, or a short sequence, reads better as labelled lines, one per
+   step.
 2. **Screenshots:** whenever the work changes something a person sees (see Screenshots).
 3. **Nesting:** when a line has parts, options, or cases.
 4. **Term rows:** when several new ideas are best taught side by side; still teach each in the
