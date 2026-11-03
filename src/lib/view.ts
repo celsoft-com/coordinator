@@ -144,6 +144,8 @@ export interface IssueView {
 	blocked_by: string[];
 	/** Some issue it depends on has not landed. */
 	blocked: boolean;
+	/** Repos whose slots on its holder's track follow the holder. */
+	followers: string[];
 	address: string;
 }
 
@@ -154,6 +156,12 @@ export function blockerBadge(i: IssueView | undefined): { label: string; tone: '
 	if (i.state === 'closed') return { label: 'Closed, not landed', tone: 'danger' };
 	return { label: STATE_BADGE[i.state].label, tone: i.state === 'held' ? 'accent' : 'warning' };
 }
+
+/** The lead of each slot the page shows, null for none, undefined for a slot it does not show. */
+export const leadOfIn = (st: PageState) => (slot: string): string | null | undefined => {
+	const id = st.slots[slot];
+	return id === undefined ? undefined : (st.sessions[id]?.lead ?? null);
+};
 
 /** The issues that name this one in their blocked_by. */
 export const waitersOf = (issues: IssueView[], address: string) => issues.filter((i) => i.blocked_by.includes(address));

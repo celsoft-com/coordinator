@@ -1,6 +1,7 @@
 /** A realistic page state for mockups, made by the server's own code from a bus like the page tests', so it always has the page's types. */
 
-import { makeSystem } from '../tests/helpers';
+import { join } from 'node:path';
+import { clone, makeSystem } from '../tests/helpers';
 import { SEAN } from '../src/lib/server/model';
 import { model } from '../src/lib/server/web/view';
 import type { PageState } from '../src/lib/view';
@@ -8,6 +9,7 @@ import type { PageState } from '../src/lib/view';
 export async function mockState(): Promise<PageState> {
 	const { system } = makeSystem();
 	const bus = system.bus;
+	for (const r of ['web', 'infra']) clone(join(system.config.developmentPath(), 'repos', 'acme', r));
 	for (const s of [
 		{ id: 'u1', track: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', status: 'building the backup page', cwd: '/w' },
 		{ id: 's1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', cwd: '/w' },
@@ -19,6 +21,7 @@ export async function mockState(): Promise<PageState> {
 	await system.messaging.send('acme/web@api/review', 'message', { to: SEAN, text: 'Need a decision: keep the v1 routes?' });
 	await system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops after sign in.', null);
 	await system.issues.open('acme/api@planning', 'rate-limits', 'Rate limit the public API', 'Bursts from one client slow everyone.', null);
+	bus.changeIssue('acme/api#rate-limits', (i) => void (i.followers = ['acme/web', 'acme/infra']));
 	system.issues.take('acme/api@api/review', 'acme/api#fix-login');
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/api', head: 'api/review', base: 'main', title: 'Preview: the login redirect fix', about: 'acme/api#fix-login',
 		number: 41, link: 'https://github.com/acme/api/pull/41', account: 'acme-bot', state: 'closed' });

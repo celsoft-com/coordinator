@@ -260,7 +260,9 @@ export const IssueSchema = z
 		/** Closed through a landing (land with end, or landed), the only close that frees the issues waiting on it. */
 		landed: z.boolean().default(false),
 		/** The issues it depends on, in any repo: it is blocked while any of them has not landed. */
-		blocked_by: z.array(IssueAddress).default([])
+		blocked_by: z.array(IssueAddress).default([]),
+		/** Repos whose slots on its holder's track follow the holder, brought up when it is started or passed; Sean's word alone. */
+		followers: z.array(Repo).default([])
 	})
 	.transform((i) => {
 		const state: IssueState = i.state === 'closed' ? 'closed' : i.holder ? 'held' : 'open';

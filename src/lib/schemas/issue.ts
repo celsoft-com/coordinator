@@ -21,3 +21,11 @@ export const IssueAddress = z.string().refine(isIssue, { error: (i) => `'${Strin
 
 export const TITLE_MAX = 120;
 export const IssueTitle = oneLine('A title', TITLE_MAX);
+
+export const FOLLOWERS_MAX = 8;
+
+/** An issue's follower repos: kept repos other than its own whose slots on its track follow its holder; each once, at most eight. */
+export const FollowerRepos = z
+	.array(z.string().refine(isRepo, 'Name each follower repo as org/repo.'))
+	.max(FOLLOWERS_MAX, `An issue names at most ${FOLLOWERS_MAX} follower repos.`)
+	.refine((r) => new Set(r.map((x) => x.toLowerCase())).size === r.length, 'Name each follower repo once.');

@@ -3,6 +3,8 @@
 	import type { SessionView } from '#lib/view.ts';
 	import SlotLink from './SlotLink.svelte';
 	import Icon from '#lib/service-dark/components/Icon.svelte';
+	import Button from '#lib/service-dark/components/Button.svelte';
+	import { GitFork } from '@lucide/svelte';
 
 	/** The slot that leads this one, chosen from the slots the bus knows, and the slots this one leads; a change is sent as sean. */
 	let { s }: { s: SessionView } = $props();
@@ -23,4 +25,5 @@
 	{#if s.followers.length}
 		<p class="body-sm" data-test="followers">Leads {#each s.followers as f, i (f)}{i ? ', ' : ''}<SlotLink slot={f} />{/each}</p>
 	{/if}
+	<div><Button variant="secondary" size="sm" data-add-follower={s.slot} onclick={() => page.open('follower', s.slot!)}><GitFork class="sd-icon" size={16} strokeWidth={2} />Add follower repo</Button></div>
 </div>

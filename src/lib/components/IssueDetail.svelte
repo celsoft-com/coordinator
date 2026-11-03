@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { blockerBadge, issueHash, STATE_BADGE, TYPE_BADGE, waitersOf, when, type IssueView } from '#lib/view.ts';
-	import { Bot, CircleCheck, Forward, Link, MessageSquare } from '@lucide/svelte';
+	import { Bot, CircleCheck, Forward, GitFork, Link, MessageSquare } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import IconButton from '#lib/service-dark/components/IconButton.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -20,6 +20,7 @@
 		{ key: 'Held by', show: holder, test: 'holder' },
 		{ key: 'Waits on', show: waits, test: 'waits-on' },
 		{ key: 'Waited on by', show: waited, test: 'waited-on-by' },
+		{ key: 'Follower repos', show: followers, test: 'follower-repos' },
 		{ key: 'Plan', show: plan, test: 'plan' },
 		{ key: 'Opened by', value: i.opened_by, mono: true },
 		{ key: 'Opened', value: when(i.opened_at) }
@@ -32,6 +33,8 @@
 {#snippet waits()}{#each i.blocked_by as b (b)}{@const badge = blockerBadge(page.st!.issues.find((x) => x.address === b))}<div class="row-line" data-blocker={b}><a class="mono" href={issueHash(b)}>{b}</a><Badge tone={badge.tone}>{badge.label}</Badge>{#if i.state !== 'closed'}<IconButton icon="x" label="Stop waiting on {b}" data-unblock={b}
 	onclick={() => page.act({ type: 'issue_unblock', body: { issue: i.address, on: b } })} />{/if}</div>{:else}nothing{/each}{/snippet}
 {#snippet waited()}{#each waiters as w (w.address)}<div class="row-line" data-waiter={w.address}><a class="mono" href={issueHash(w.address)}>{w.address}</a></div>{:else}nothing{/each}{/snippet}
+{#snippet followers()}{#each i.followers as r (r)}<div class="row-line" data-follower-repo={r}><span class="mono">{r}</span>{#if i.state !== 'closed'}<IconButton icon="x" label="Drop {r}" data-drop-follower={r}
+	onclick={() => page.act({ type: 'issue_followers', body: { issue: i.address, repos: i.followers.filter((x) => x !== r) } })} />{/if}</div>{:else}none{/each}{/snippet}
 {#snippet holder()}{#if i.holder}held by <SlotLink slot={i.holder} />{:else}not held{/if}{/snippet}
 
 <div class="content-stack" data-issue-detail={i.address}>
@@ -48,6 +51,7 @@
 			<Button variant="secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</Button>
 			{#if i.state !== 'closed'}
 				<Button variant="secondary" data-block-issue={i.address} onclick={() => page.open('block', i.address)}><Link class="sd-icon" size={16} strokeWidth={2} />Add dependency</Button>
+				<Button variant="secondary" data-add-issue-follower={i.address} onclick={() => page.open('issue-follower', i.address)}><GitFork class="sd-icon" size={16} strokeWidth={2} />Add follower repo</Button>
 				<Button variant="secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</Button>
 				{#if !i.blocked}<Button variant="secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</Button>
 				<Button variant="primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</Button>{/if}

@@ -4,7 +4,8 @@
 	import { ISSUE_TYPES, IssueTitle, Slug, type IssueType } from '#lib/schemas/issue.ts';
 	import { isRepo, REPO_RULE, repoFrom } from '#lib/schemas/repo.ts';
 	import { caseClash, Track } from '#lib/schemas/track.ts';
-	import { issueHash, repoHash, sessionHash } from '#lib/view.ts';
+	import { issueHash, leadOfIn, repoHash, sessionHash } from '#lib/view.ts';
+	import { fateOk, fateText, followerFate, type Fate } from '#lib/followers.ts';
 	import Field from '#lib/service-dark/components/Field.svelte';
 	import Icon from '#lib/service-dark/components/Icon.svelte';
 	import Switch from '#lib/service-dark/components/Switch.svelte';
@@ -14,7 +15,7 @@
 	const page = usePage();
 	const st = $derived(page.st);
 	const opened: Record<DialogKind, boolean> = $state({
-		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false
+		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false
 	});
 
 	let to = $state('');
@@ -106,6 +107,32 @@
 
 	const live = $derived(st ? Object.keys(st.slots).sort() : []);
 
+	// Follower repos: what each would get on a lead's track, by the rules the bus checks with.
+	const leadOf = $derived(st ? leadOfIn(st) : () => undefined);
+	const fatesFor = (repos: string[], lead: string): Fate[] => repos.map((r) => followerFate(r, lead, leadOf));
+	const blocking = (fates: Fate[], existing: boolean) => fates.filter((f) => !fateOk(f, existing));
+
+	let followerLead = $state('');
+	let followerRepo = $state('');
+	let followerType = $state('');
+	let followerTask = $state('');
+	let followerExisting = $state(false);
+	let followerNote = $state('');
+	const followerChoices = $derived((st?.repos ?? []).map((r) => r.repo).filter((r) => !followerLead.startsWith(r + '@')));
+	const followerFates = $derived(followerRepo ? fatesFor([followerRepo], followerLead) : []);
+	const trackExistingAny = (fates: Fate[]) => fates.some((f) => f.kind === 'existing');
+
+	let trackExisting = $state(false);
+	const trackFates = $derived(workedIssue && trackName.trim() ? fatesFor(workedIssue.followers, `${workedIssue.repo}@${trackName.trim()}`) : []);
+	let passExisting = $state(false);
+	const passFates = $derived(workedIssue && passTo ? fatesFor(workedIssue.followers, passTo) : []);
+
+	let issueFollower = $state('');
+	let issueFollowerNote = $state('');
+	const issueFollowerChoices = $derived(
+		workedIssue ? (st?.repos ?? []).map((r) => r.repo).filter((r) => r !== workedIssue.repo && !workedIssue.followers.includes(r)) : []
+	);
+
 	// Adding a repo: whatever names it is corrected to org/repo as it is typed, and Add waits until it is exactly that.
 	let newRepo = $state('');
 	let correctedFrom = $state('');
@@ -161,8 +188,20 @@
 				(i?.description ? `\n\n${i.description}` : '');
 			trackNote = '';
 			trackHint = '';
+			trackExisting = false;
 			starting = false;
 			void nameTrack(arg);
+		} else if (kind === 'follower') {
+			followerLead = arg;
+			followerRepo = '';
+			followerType = st?.types[0]?.name ?? '';
+			followerTask = `Follow ${arg} on its track. Introduce yourself to it on the bus, then do the work it hands you.`;
+			followerExisting = false;
+			followerNote = '';
+		} else if (kind === 'issue-follower') {
+			target = arg;
+			issueFollower = '';
+			issueFollowerNote = '';
 		} else if (kind === 'block') {
 			target = arg;
 			blockOn = '';
@@ -171,6 +210,7 @@
 			target = arg;
 			passTo = '';
 			passText = '';
+			passExisting = false;
 			passNote = '';
 		} else if (kind === 'repo') {
 			newRepo = correctedFrom = repoNote = '';
@@ -214,7 +254,7 @@
 		starting = true;
 		const out = await page.act({
 			type: 'start',
-			body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo, issue: issue.address }
+			body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo, issue: issue.address, ...(trackExisting ? { existing: true } : {}) }
 		});
 		if (out.error) {
 			starting = false;
@@ -229,12 +269,30 @@
 	async function passIssue(e: SubmitEvent) {
 		e.preventDefault();
 		const issue = workedIssue!;
-		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: passTo } });
+		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: passTo, ...(passExisting ? { existing: true } : {}) } });
 		if (held.error) return void (passNote = held.error);
 		const text = `You hold the issue ${issue.address} now: ${issue.title}.` + (passText.trim() ? `\n\n${passText.trim()}` : '');
 		const sent = await page.act({ type: 'message', body: { to: passTo, text, about: issue.address } });
 		if (sent.error) return void (passNote = `${passTo} holds it, but the message failed: ${sent.error}`);
 		close('pass');
+	}
+
+	/** Bring the repo's slot on the lead's track up as its follower: started, or an existing slot led when asked. */
+	async function addFollower(e: SubmitEvent) {
+		e.preventDefault();
+		const out = await page.act({
+			type: 'follower', body: { lead: followerLead, repo: followerRepo, type: followerType, task: followerTask, ...(followerExisting ? { existing: true } : {}) }
+		});
+		if (out.error) return void (followerNote = out.error);
+		close('follower');
+		if (out.held) page.note = `${out.slot} is held: ${out.held}`;
+	}
+
+	async function addIssueFollower(e: SubmitEvent) {
+		e.preventDefault();
+		const out = await page.act({ type: 'issue_followers', body: { issue: target, repos: [...(workedIssue?.followers ?? []), issueFollower] } });
+		if (out.error) return void (issueFollowerNote = out.error);
+		close('issue-follower');
 	}
 
 	async function send(e: SubmitEvent) {
@@ -336,6 +394,15 @@
 	}
 
 </script>
+
+{#snippet fateList(fates: Fate[], lead: string, testid: string)}
+	<div class="content-stack" style="gap: var(--space-2)" data-test={testid}>
+		{#each fates as f (f.repo)}
+			<div class="row-line" data-fate={f.kind} data-fate-repo={f.repo}><span class="mono">{f.slot}</span></div>
+			<span class="sd-field-hint" class:sd-field-error={!fateOk(f, true)}>{fateText(f, lead)}</span>
+		{/each}
+	</div>
+{/snippet}
 
 <Dialog id="send-dialog" form="send" title="Message a slot" sub="It reaches whichever agent drives the slot; a slot with no agent is brought back up."
 	action="Send" note={sendNote} bind:open={opened.send} onsubmit={send}>
@@ -441,6 +508,13 @@
 		<label class="sd-field-label" for="track-task">Task</label>
 		<textarea class="sd-input sd-textarea" id="track-task" rows="6" required bind:value={trackTask}></textarea>
 	</div>
+	{#if trackFates.length}
+		<div class="sd-field">
+			<span class="sd-field-label">Follower repos</span>
+			{@render fateList(trackFates, `${workedIssue?.repo}@${trackName.trim()}`, 'track-fates')}
+		</div>
+		{#if trackExistingAny(trackFates)}<Switch label="Make existing slots followers" bind:checked={trackExisting} />{/if}
+	{/if}
 </Dialog>
 
 <Dialog id="pass-dialog" form="issue-pass" title="Pass to slot" sub="Give {target} to a slot of {workedIssue?.repo ?? 'its repo'} and tell it over the bus."
@@ -459,9 +533,60 @@
 			<label class="sd-field-label" for="pass-text">Note</label>
 			<textarea class="sd-input sd-textarea" id="pass-text" rows="3" placeholder="Anything it should know." bind:value={passText}></textarea>
 		</div>
+		{#if passFates.length}
+			<div class="sd-field">
+				<span class="sd-field-label">Follower repos</span>
+				{@render fateList(passFates, passTo, 'pass-fates')}
+			</div>
+			{#if trackExistingAny(passFates)}<Switch label="Make existing slots followers" bind:checked={passExisting} />{/if}
+		{/if}
 	{:else}
 		<p class="body sub" data-test="no-slots">No slot of {workedIssue?.repo ?? 'its repo'} yet. Start a track for it instead.</p>
 	{/if}
+</Dialog>
+
+<Dialog id="follower-dialog" form="add-follower" title="Add follower repo" sub="The repo's slot on {followerLead.split('@')[1] ?? 'the track'}, led by {followerLead}."
+	icon="plus" action="Add follower" disabled={!followerRepo || blocking(followerFates, followerExisting).length > 0} note={followerNote} bind:open={opened.follower} onsubmit={addFollower}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="follower-repo">Repo</label>
+		<div class="sd-select-wrap">
+		<select class="sd-input sd-select sd-input-mono" id="follower-repo" required bind:value={followerRepo}>
+			<option value="">Choose a repo</option>
+			{#each followerChoices as r (r)}<option>{r}</option>{/each}
+		</select><Icon name="chevron-down" />
+		</div>
+	</div>
+	{#if followerFates.length}
+		{@render fateList(followerFates, followerLead, 'follower-fate')}
+		{#if trackExistingAny(followerFates)}<Switch label="Make the existing slot the follower" bind:checked={followerExisting} />{/if}
+	{/if}
+	{#if followerFates[0]?.kind === 'new'}
+		<div class="sd-field">
+			<label class="sd-field-label" for="follower-type">Agent type</label>
+			<div class="sd-select-wrap">
+			<select class="sd-input sd-select" id="follower-type" bind:value={followerType}>
+				{#each st?.types ?? [] as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
+			</select><Icon name="chevron-down" />
+			</div>
+		</div>
+		<div class="sd-field">
+			<label class="sd-field-label" for="follower-task">Task</label>
+			<textarea class="sd-input sd-textarea" id="follower-task" rows="4" required bind:value={followerTask}></textarea>
+		</div>
+	{/if}
+</Dialog>
+
+<Dialog id="issue-follower-dialog" form="issue-follower" title="Add follower repo" sub="When {target} is started or passed, this repo's slot on that track follows its holder." icon="plus"
+	action="Add follower repo" size="sm" disabled={!issueFollower} note={issueFollowerNote} bind:open={opened['issue-follower']} onsubmit={addIssueFollower}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="issue-follower-repo">Repo</label>
+		<div class="sd-select-wrap">
+		<select class="sd-input sd-select sd-input-mono" id="issue-follower-repo" required bind:value={issueFollower}>
+			<option value="">Choose a repo</option>
+			{#each issueFollowerChoices as r (r)}<option>{r}</option>{/each}
+		</select><Icon name="chevron-down" />
+		</div>
+	</div>
 </Dialog>
 
 <Dialog id="block-dialog" form="issue-block" title="Add dependency" sub="{target} waits until the issue chosen lands." icon="link"
