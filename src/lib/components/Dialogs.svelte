@@ -14,7 +14,7 @@
 	const page = usePage();
 	const st = $derived(page.st);
 	const opened: Record<DialogKind, boolean> = $state({
-		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false
+		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false
 	});
 
 	let to = $state('');
@@ -61,6 +61,15 @@
 	let target = $state('');
 	let commentText = $state('');
 	let commentNote = $state('');
+	let blockOn = $state('');
+	let blockNote = $state('');
+	/** What an issue may wait on, as far as the page can tell: any other issue not already named that has not closed without
+	 * landing. The bus refuses a cycle. */
+	const blockable = $derived.by(() => {
+		const i = st?.issues.find((x) => x.address === target);
+		return (st?.issues ?? []).filter((x) => x.address !== target && !i?.blocked_by.includes(x.address) && (x.state !== 'closed' || x.landed));
+	});
+
 	let closeText = $state('');
 	let closeNote = $state('');
 
@@ -154,6 +163,10 @@
 			trackHint = '';
 			starting = false;
 			void nameTrack(arg);
+		} else if (kind === 'block') {
+			target = arg;
+			blockOn = '';
+			blockNote = '';
 		} else if (kind === 'pass') {
 			target = arg;
 			passTo = '';
@@ -275,6 +288,13 @@
 		if (out.error) return void (commentNote = out.error);
 		commentText = '';
 		close('comment');
+	}
+
+	async function blockIssue(e: SubmitEvent) {
+		e.preventDefault();
+		const out = await page.act({ type: 'issue_block', body: { issue: target, on: blockOn } });
+		if (out.error) return void (blockNote = out.error);
+		close('block');
 	}
 
 	async function closeIssue(e: SubmitEvent) {
@@ -442,6 +462,20 @@
 	{:else}
 		<p class="body sub" data-test="no-slots">No slot of {workedIssue?.repo ?? 'its repo'} yet. Start a track for it instead.</p>
 	{/if}
+</Dialog>
+
+<Dialog id="block-dialog" form="issue-block" title="Add dependency" sub="{target} waits until the issue chosen lands." icon="link"
+	action="Add dependency" size="sm" disabled={!blockOn} note={blockNote} bind:open={opened.block} onsubmit={blockIssue}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="block-on">Waits on</label>
+		<div class="sd-select-wrap">
+		<select class="sd-input sd-select sd-input-mono" id="block-on" required bind:value={blockOn}>
+			<option value="">Choose an issue</option>
+			{#each blockable as b (b.address)}<option value={b.address}>{b.address}</option>{/each}
+		</select><Icon name="chevron-down" />
+		</div>
+		<span class="sd-field-hint">Any issue in any repo. One that already waits on this one is refused.</span>
+	</div>
 </Dialog>
 
 <Dialog id="comment-dialog" form="comment" title="Comment" sub={target} icon="pencil" action="Comment" size="sm"
