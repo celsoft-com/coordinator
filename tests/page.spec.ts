@@ -989,3 +989,73 @@ test("a repo's Settings view sets how its agents' work lands, shown on its page"
 	await method.selectOption('');
 	await expect.poll(() => server.bus.repo('acme/api')!.settings.landing).toBeNull();
 });
+
+/** Keep more repos beside acme/api, for followers. */
+async function keep(server: Server, tmp: string, ...repos: string[]): Promise<void> {
+	for (const repo of repos) {
+		clone(join(devRoot(tmp), 'repos', ...repo.split('/')));
+		await server.system.repos.add(SEAN, repo);
+	}
+}
+
+test("Sean adds a follower repo from a slot's Lead panel, told as he picks what it gets, and an existing slot only by choice", async ({ signed, server, tmp }) => {
+	await keep(server, tmp, 'acme/web', 'acme/ops');
+	server.bus.addSession({ id: 'o1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/ops', state: 'idle' });
+	await select(signed, 's1');
+	await signed.locator('[data-add-follower="acme/api@planning"]').click();
+	await expect(signed.locator('#follower-dialog dialog')).toHaveJSProperty('open', true);
+	await expect.poll(() => signed.locator('#follower-repo option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['', 'acme/ops', 'acme/web']);
+	await signed.locator('#follower-repo').selectOption('acme/web');
+	await expect(signed.locator('[data-test=follower-fate]')).toContainText('A new agent starts at acme/web@planning, led by acme/api@planning.');
+	await signed.locator('button[form=add-follower]').click();
+	await expect(signed.locator('#follower-dialog dialog')).toHaveJSProperty('open', false);
+	expect(server.bus.liveAt('acme/web@planning')).toMatchObject({ lead: 'acme/api@planning' });
+	await expect(signed.locator('[data-detail] [data-test=followers]')).toContainText('acme/web@planning');
+
+	await signed.locator('[data-add-follower="acme/api@planning"]').click();
+	await signed.locator('#follower-repo').selectOption('acme/ops');
+	await expect(signed.locator('[data-fate-repo="acme/ops"]')).toHaveAttribute('data-fate', 'existing');
+	await expect(signed.locator('button[form=add-follower]')).toBeDisabled();
+	await signed.getByRole('switch', { name: 'Make the existing slot the follower' }).click();
+	await signed.locator('button[form=add-follower]').click();
+	await expect(signed.locator('#follower-dialog dialog')).toHaveJSProperty('open', false);
+	expect(server.bus.session('o1').lead).toBe('acme/api@planning');
+});
+
+test("an issue's follower repos are added and dropped on its page, and Start track brings them up under its holder", async ({ signed, server, tmp }) => {
+	await keep(server, tmp, 'acme/web');
+	await server.system.issues.open(SEAN, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
+	await expect(signed.locator('[data-test=follower-repos]')).toContainText('none');
+	await signed.locator('[data-add-issue-follower="acme/api#loops"]').click();
+	await expect.poll(() => signed.locator('#issue-follower-repo option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['', 'acme/web']);
+	await signed.locator('#issue-follower-repo').selectOption('acme/web');
+	await signed.locator('button[form=issue-follower]').click();
+	await expect(signed.locator('[data-follower-repo="acme/web"]')).toBeVisible();
+	expect(server.bus.issue('acme/api#loops')!.followers).toEqual(['acme/web']);
+	await signed.locator('[data-drop-follower="acme/web"]').click();
+	await expect(signed.locator('[data-follower-repo="acme/web"]')).toHaveCount(0);
+	await server.system.messaging.send(SEAN, 'issue_followers', { issue: 'acme/api#loops', repos: ['acme/web'] });
+
+	await signed.locator('[data-track-issue="acme/api#loops"]').click();
+	await expect(signed.locator('button[form=issue-track]')).toHaveText('Start track');
+	await signed.locator('#track-name').fill('fix/loops');
+	await expect(signed.locator('[data-test=track-fates]')).toContainText('A new agent starts at acme/web@fix/loops, led by acme/api@fix/loops.');
+	await signed.locator('button[form=issue-track]').click();
+	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
+	expect(server.bus.liveAt('acme/web@fix/loops')).toMatchObject({ lead: 'acme/api@fix/loops' });
+	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
+});
+
+test("a lead's follower request waits on Sean on its page until he approves it, and a lead waiting on followers says so", async ({ signed, server, tmp }) => {
+	await keep(server, tmp, 'acme/web');
+	const asked = await server.system.messaging.send('acme/api@planning', 'follower', { lead: 'acme/api@planning', repo: 'acme/web', task: 'Build the page' });
+	await select(signed, 's1');
+	await expect(signed.locator(`[data-follower-request="${asked.requested}"]`)).toContainText('It asks for acme/web as its follower: Build the page');
+	await signed.locator(`[data-approve-follower="${asked.requested}"]`).click();
+	await expect(signed.locator('[data-follower-request]')).toHaveCount(0);
+	expect(server.bus.liveAt('acme/web@planning')).toMatchObject({ lead: 'acme/api@planning' });
+	await server.system.messaging.send('acme/api@planning', 'land', { title: 'Nothing here', end: true, no_code: true });
+	await expect(signed.locator('[data-test=waits-on-followers]')).toContainText('acme/web@planning');
+	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('followers');
+});
