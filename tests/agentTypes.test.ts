@@ -36,6 +36,11 @@ test('a free agent is denied pushing and gh, so its work reaches GitHub only thr
 	for (const rule of ['Bash(git push *)', 'Bash(git * push *)', 'Bash(gh *)']) expect(deny).toContain(rule);
 });
 
+test("a free agent's sends are allowed outright, so auto mode's classifier never blocks a bus message", () => {
+	const launch = prepare(agentTypes.load().free, { id: '1', track: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' });
+	expect(json(join(launch.folder, 'settings.json')).permissions.allow).toContain('mcp__bus__send');
+});
+
 test('a launch runs exactly the Agent Type', () => {
 	const kind = kindOf({ prompt: 'Body.', model: 'sonnet', permission_mode: 'auto', settings: { env: { A: '1' } }, mcp: { other: { command: 'x' } } });
 	const launch = prepare(kind, {
