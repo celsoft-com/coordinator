@@ -63,7 +63,7 @@ test('stage_add registers a stage for every agent, in the catalog, and refuses d
 	await system.messaging.send(SLOT, 'status', { stage: 'rebasing', text: 'onto main' });
 	expect(stage(system)).toBe('rebasing');
 	const { stages } = (await system.messaging.send(SLOT, 'stages', {})) as { stages: { name: string }[] };
-	expect(stages.map((s) => s.name)).toEqual(['planning', 'plan_review', 'building', 'land_review', 'landing', 'pr_open', 'landed', 'rebasing']);
+	expect(stages.map((s) => s.name)).toEqual(['planning', 'plan_review', 'building', 'land_review', 'landing', 'pr_open', 'followers', 'landed', 'rebasing']);
 	for (const [name, why] of [
 		['rebasing', /already a stage/],
 		['building', /already a stage/],

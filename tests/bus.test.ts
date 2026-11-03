@@ -50,14 +50,15 @@ test('a saved bus.json loads with every record intact', () => {
 			s1: {
 				id: 's1', track: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
-				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: []
+				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: [],
+				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null }
 			}
 		},
 		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'sean', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
 		seq: 1,
 		issues: {
 			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', type: 'bug', description: '', state: 'open', state_at: '2026-01-01T00:00:00+00:00', opened_by: 'sean', opened_at: '2026-01-01T00:00:00+00:00',
-				rank: 0, holder: null, request: null, comments: [], plan: null, closed_by: null, closed_at: null, closing_note: null, landed: false, blocked_by: [] }
+				rank: 0, holder: null, request: null, comments: [], plan: null, closed_by: null, closed_at: null, closing_note: null, landed: false, blocked_by: [], followers: ['acme/web'] }
 		},
 		catalog_fingerprint: 'abc',
 		settings: { wake_retry_seconds: 30 },
@@ -78,6 +79,10 @@ test('a saved bus.json loads with every record intact', () => {
 		work_prs: [
 			{ slot: 'acme/api@web/login', repo: 'acme/api', head: 'web/login', base: 'main', title: 'Preview', about: 'acme/api#fix', number: 5,
 				link: 'https://github.com/acme/api/pull/5', account: 'acme-bot', state: 'open', reason: null, at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00' }
+		],
+		follower_requests: [
+			{ id: 1, lead: 'acme/api@web/login', repo: 'acme/web', type: 'free', task: 'Build the page', existing: false, state: 'pending', note: null,
+				at: '2026-01-01T00:00:00+00:00', answered_at: null }
 		]
 	};
 	writeFileSync(path, JSON.stringify(saved));
