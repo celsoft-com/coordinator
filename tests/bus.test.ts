@@ -66,6 +66,7 @@ test('a saved bus.json loads with every record intact', () => {
 		repos: {
 			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, landing: 'push' }
 		},
+		notices: ['landing-through-the-bus'],
 		landings: {
 			'acme/api@web/login': {
 				slot: 'acme/api@web/login', repo: 'acme/api', branch: 'web/login', more: false, method: 'pr', commit: 'c1', base: 'b1', commits: ['c1 fix it'],
