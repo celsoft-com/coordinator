@@ -133,5 +133,5 @@ test('a landing names a commit that is in its repo', async () => {
 	expect((await refusal(() => system.messaging.send(SLOT, 'landed', { commit: 'deadbeef', about: ISSUE }))).message).toMatch(
 		/no commit deadbeef in acme\/api/
 	);
-	expect(system.bus.issue(ISSUE)?.state).toBe('open');
+	expect(system.bus.issue(ISSUE)?.state).toBe('held');
 });
