@@ -38,7 +38,7 @@ test('sean adds a follower repo: a new agent on the lead track, its lead set, to
 	expect(f.task).toMatch(/You follow acme\/api@t\. First introduce yourself to your lead/);
 	expect(system.bus.session('lead').prompts).toEqual([briefing('acme/web@t')]);
 	const again = await system.messaging.send(SEAN, 'follower', { lead: LEAD, repo: 'acme/web' });
-	expect(again.followers[0].outcome).toBe('follows');
+	expect(again.followers).toMatchObject([{ outcome: 'follows' }]);
 });
 
 test('an existing slot follows only with existing; a slot led elsewhere, its own repo, or an unkept repo are refused and nothing changes', async () => {
@@ -63,7 +63,7 @@ test('a worktree the bus does not know is adopted as the follower only with exis
 	execFileSync('git', ['-C', web, 'worktree', 'add', '-q', '-b', 't', wt]);
 	expect((await refusal(() => system.messaging.send(SEAN, 'follower', { lead: LEAD, repo: 'acme/web' }))).message).toMatch(/worktree is already/);
 	const out = await system.messaging.send(SEAN, 'follower', { lead: LEAD, repo: 'acme/web', existing: true });
-	expect(out.followers[0].outcome).toBe('adopted');
+	expect(out.followers).toMatchObject([{ outcome: 'adopted' }]);
 	expect(system.bus.latestAt('acme/web@t')).toMatchObject({ adopted: true, lead: LEAD });
 });
 
@@ -76,7 +76,7 @@ test('a lead agent asks for its own follower; Sean approves or declines it, and 
 	expect((await refusal(() => system.messaging.send(LEAD, 'follower', { lead: LEAD, repo: 'acme/web' }))).message).toMatch(/already asked/);
 	expect((await refusal(() => system.messaging.send(LEAD, 'follower_answer', { request: asked.requested, approve: true }))).message).toMatch(/only sean/);
 	const ok = await system.messaging.send(SEAN, 'follower_answer', { request: asked.requested, approve: true });
-	expect(ok.followers[0].outcome).toBe('started');
+	expect(ok.followers).toMatchObject([{ outcome: 'started' }]);
 	expect(system.bus.liveAt('acme/web@t')!.task).toMatch(/^Build the web half/);
 	expect(system.bus.pending(LEAD).at(-1)?.body.text).toMatch(/Sean approved/);
 	const second = await system.messaging.send(LEAD, 'follower', { lead: LEAD, repo: 'acme/ops' });
