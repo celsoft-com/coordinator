@@ -1,0 +1,46 @@
+<script lang="ts">
+	import { usePage } from '#lib/page.svelte.ts';
+	import { repoHash } from '#lib/view.ts';
+	import { GitBranch, Plus } from 'lucide-svelte';
+	import Badge from './Badge.svelte';
+	import Panel from './Panel.svelte';
+
+	/** Every repo the bus keeps, by org: where it is checked out, its default branch, and what is working in it. */
+	const page = usePage();
+	const repos = $derived(page.st!.repos);
+	const orgs = $derived([...new Set(repos.map((r) => r.repo.split('/')[0]))]);
+	const plural = (n: number, one: string) => one + (n === 1 ? '' : 's');
+</script>
+
+<div class="content-stack" data-view="repos">
+	<div class="page-head">
+		<div class="titles">
+			<h1 class="title">Repos</h1>
+			<p class="body-sm sub">Every repo the bus keeps, where it is checked out, and what is working in it.</p>
+		</div>
+		<button class="sd-btn sd-btn-secondary" id="open-repo" onclick={() => page.open('repo')}><Plus class="sd-icon" size={16} strokeWidth={2} />Add repo</button>
+	</div>
+	{#each orgs as org (org)}
+		<Panel title={org} data-org={org}>
+			<div class="rows">
+				{#each repos.filter((r) => r.repo.split('/')[0] === org) as r (r.repo)}
+					<div class="row-item" data-repo-row={r.repo}>
+						<div class="row-main">
+							<div class="row-line">
+								<a class="mono" href={repoHash(r.repo)}>{r.repo}</a>
+								<Badge test="default-branch"><GitBranch class="sd-icon" size={16} strokeWidth={2} />{r.default_branch}</Badge>
+							</div>
+							<div class="body-sm sub mono-sm">{r.path}</div>
+						</div>
+						<div class="counts body-sm" data-test="counts">
+							<span><b>{r.live}</b> live</span><span><b>{r.slots}</b> {plural(r.slots, 'slot')}</span>
+							<span><b>{r.open_issues}</b> open {plural(r.open_issues, 'issue')}</span>
+						</div>
+					</div>
+				{/each}
+			</div>
+		</Panel>
+	{:else}
+		<p class="empty">No repos yet. Add one to start agents in it.</p>
+	{/each}
+</div>

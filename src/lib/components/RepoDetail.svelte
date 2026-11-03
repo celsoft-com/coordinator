@@ -1,0 +1,127 @@
+<script lang="ts">
+	import { usePage } from '#lib/page.svelte.ts';
+	import { ago, issueHash, type RepoDetail } from '#lib/view.ts';
+	import { Folder, FolderMinus, GitBranch, RefreshCw } from 'lucide-svelte';
+	import Badge from './Badge.svelte';
+	import Panel from './Panel.svelte';
+	import PropertyList from './PropertyList.svelte';
+	import SlotLink from './SlotLink.svelte';
+
+	/** One repo: its record, its open issues, then its branches and worktrees from git, each branch joined to the slot on it,
+	 * and last the worktrees outside the layout. Asked of the bus as sean on opening, every few seconds, and on Refresh. */
+	let { repo }: { repo: string } = $props();
+	const page = usePage();
+	let d = $state<RepoDetail | null>(null);
+	let error = $state('');
+	let refreshing = $state(false);
+	const REREAD_MS = 5000;
+
+	async function load(fresh = false): Promise<void> {
+		const asked = repo;
+		const out = await page.post('act', { type: 'repos', body: fresh ? { repo: asked, fresh } : { repo: asked } });
+		if (asked !== repo) return;
+		error = out.error ?? '';
+		d = out.error ? null : (out as RepoDetail);
+	}
+
+	async function refresh(): Promise<void> {
+		refreshing = true;
+		await load(true);
+		refreshing = false;
+	}
+
+	$effect(() => {
+		void repo;
+		d = null;
+		void load();
+		const timer = setInterval(() => void load(), REREAD_MS);
+		return () => clearInterval(timer);
+	});
+
+	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
+	const stateTone = (s: string, live: boolean) => (!live ? 'neutral' : s === 'working' ? 'success' : s === 'blocked' ? 'warning' : 'neutral');
+	const added = $derived(d ? `${new Date(d.added).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${d.imported ? 'imported from the development folder' : `by ${d.added_by}`}` : '');
+	const busy = $derived(!!d && (d.live > 0 || d.open_issues > 0));
+</script>
+
+<div class="content-stack" data-repo-detail={repo}>
+	<div class="page-head">
+		<div class="titles">
+			<h1 class="title mono">{repo}</h1>
+			<p class="body-sm sub">Its open issues, then its branches and worktrees from git, with the slots and agents on them.</p>
+		</div>
+		<div class="actions">
+			<button class="sd-btn sd-btn-secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</button>
+			<button class="sd-btn sd-btn-secondary" id="forget-repo" disabled={busy}
+				title={busy ? 'Stop its agents and close its open issues first' : 'Stop keeping this repo'}
+				onclick={() => page.open('forget-repo', repo)}><FolderMinus {...icon} />Forget</button>
+		</div>
+	</div>
+	{#if error}<p class="empty" data-test="repo-error">{error}</p>{/if}
+	{#if d}
+		<Panel>
+			<PropertyList rows={[
+				{ key: 'Checkout', value: d.path, mono: true, test: 'checkout' },
+				{ key: 'Default branch', value: d.default_branch, mono: true, test: 'repo-default' },
+				{ key: 'Remote', value: d.remote ?? 'none', mono: true, test: 'remote' },
+				{ key: 'Added', value: added }
+			]} />
+		</Panel>
+		<Panel title="Open issues" data-test="repo-issues">
+			<div class="rows">
+				{#each d.issues as i (i.issue)}
+					<div class="row-item" data-repo-issue={i.issue}>
+						<div class="row-main">
+							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><span>{i.title}</span></div>
+							<div class="body-sm sub">{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}</div>
+						</div>
+					</div>
+				{:else}<p class="empty">No open issues.</p>{/each}
+			</div>
+		</Panel>
+		<Panel title="Branches" sub="Local branches, the default first, then by last commit." data-test="branches">
+			<div class="rows">
+				{#each d.branches as b (b.name)}
+					<div class="row-item" data-branch={b.name}>
+						<div class="row-main">
+							<div class="row-line">
+								<GitBranch {...icon} /><span class="mono">{b.name}</span>
+								{#if b.default}<Badge tone="info" test="default">Default</Badge>{/if}
+								{#if b.slot}
+									<span data-test="branch-slot"><SlotLink slot={b.slot.slot} /></span>
+									<Badge tone={stateTone(b.slot.state, b.slot.live)} dot test="branch-state">{b.slot.live ? b.slot.state : 'ended'}</Badge>
+									<Badge tone="accent" test="branch-stage">{b.slot.stage}</Badge>
+								{:else if !b.default}<Badge test="no-slot">No slot</Badge>{/if}
+							</div>
+							<div class="body-sm sub"><span class="mono-sm">{b.sha}</span> {b.subject} · {ago(b.date)}</div>
+							<div class="body-sm sub branch-meta">
+								{#if !b.default}<span class="num" data-test="ahead-behind">{b.ahead} ahead, {b.behind} behind {d.default_branch}</span>{/if}
+								{#if b.unpushed}<span class="num" data-test="unpushed">{b.unpushed} on no remote</span>{/if}
+								{#if b.worktree}<span data-test="worktree"><Folder {...icon} /> <span class="mono-sm">{b.worktree}</span></span>{:else}<span>No worktree</span>{/if}
+							</div>
+							{#if b.slot?.holds.length}
+								<div class="body-sm sub" data-test="holds">Holds {#each b.slot.holds as h, n (h)}{n ? ', ' : ''}<a class="mono" href={issueHash(h)}>{h}</a>{/each}</div>
+							{/if}
+						</div>
+					</div>
+				{:else}<p class="empty">No local branches.</p>{/each}
+			</div>
+		</Panel>
+		{#if d.unknown_worktrees.length}
+			<Panel title="Unknown worktrees" sub="Worktrees outside the layout, listed only. The bus never adopts them." data-test="unknown-worktrees">
+				<div class="rows">
+					{#each d.unknown_worktrees as w (w.path)}
+						<div class="row-item" data-unknown-worktree={w.path}>
+							<div class="row-main">
+								<div class="row-line"><Folder {...icon} /><span class="mono-sm">{w.path}</span></div>
+								<div class="body-sm sub">{#if w.branch}On <span class="mono-sm">{w.branch}</span>{:else}Detached at <span class="mono-sm">{w.head}</span>{/if}{w.date ? ` · ${ago(w.date)}` : ''}</div>
+							</div>
+						</div>
+					{/each}
+				</div>
+			</Panel>
+		{/if}
+	{:else if !error}
+		<p class="empty">Reading git…</p>
+	{/if}
+</div>

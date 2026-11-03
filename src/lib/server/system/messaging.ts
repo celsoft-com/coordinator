@@ -57,7 +57,7 @@ export class Messaging {
 			read: (s, _b, allowed) => this.read(s, allowed),
 			slots: (_s, b) => this.slotList(b),
 			history: (_s, b) => this.history(b),
-			repos: async (_s, b) => (b.repo ? this.catalogs.repos.detail(b.repo, !!b.fresh) : { repos: await this.catalogs.repos.summaries() }),
+			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
 			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
 			repo_forget: async (s, b) => ({ forgot: (await this.catalogs.repos.forget(s, b.repo)).repo }),
 			issue_open: async (s, b) => issueAnswer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type)),

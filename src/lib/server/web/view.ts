@@ -106,7 +106,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		bus: BUS,
 		issues: Object.values(state.issues).sort(issueOrder).map(issueView),
 		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),
-		repos: await system.catalogs.repoList(),
+		repos: await system.repos.summaries(),
 		settings: settings.describe(system.config.current()),
 		console: consoleView(system, all)
 	};

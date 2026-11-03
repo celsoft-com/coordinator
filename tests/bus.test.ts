@@ -62,7 +62,10 @@ test('a saved bus.json loads with every record intact', () => {
 		catalog_fingerprint: 'abc',
 		settings: { wake_retry_seconds: 30 },
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
-		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }]
+		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
+		repos: {
+			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true }
+		}
 	};
 	writeFileSync(path, JSON.stringify(saved));
 	const bus = new Bus(path);

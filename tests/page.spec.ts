@@ -1,6 +1,7 @@
 /** The Web Page in real Chrome against a real server: every fact shown is checked against the bus, and every action end to end. */
 
 import { test as base, expect, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
 import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
@@ -9,7 +10,7 @@ import { shown } from '../src/lib/server/web/view';
 import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
 import type { Resources } from '../src/lib/view';
-import { devRoot, FakeHerdr, tmpPath } from './helpers';
+import { clone, devRoot, FakeHerdr, tmpPath } from './helpers';
 
 type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources };
 
@@ -677,4 +678,86 @@ test("an issue shows its plan's link and whether Sean approved it, on the issue 
 	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toContainText('approved');
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-plan-link="acme/api#fix-login"]')).toHaveText('Approved plan');
+});
+
+const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+
+test('the Repos view lists every repo the bus keeps, with its default branch and what works in it', async ({ signed, server }) => {
+	await signed.locator('#repos-link').click();
+	await expect(signed.locator('#repos-link')).toHaveAttribute('aria-current', 'page');
+	await expect(signed.locator('#repo-count')).toHaveText('1');
+	const row = signed.locator('[data-repo-row="acme/api"]');
+	await expect(row.locator('[data-test=default-branch]')).toHaveText('main');
+	await expect(row).toContainText(join(devRoot(server.system.config.developmentPath().replace(/\/Development$/, '')), 'repos', 'acme', 'api'));
+	await expect(row.locator('[data-test=counts]')).toHaveText(/3 live\s*4 slots\s*1 open issue$/);
+	await expect(signed.locator('[data-org]')).toHaveCount(1);
+});
+
+test("a repo's page shows its open issues, then its branches joined to slots, then worktrees outside the layout", async ({ signed, server }) => {
+	const checkout = server.system.repos.checkout('acme/api');
+	git(checkout, 'branch', 'api/review');
+	git(checkout, 'branch', 'spike');
+	git(checkout, 'worktree', 'add', '-q', '--detach', join(server.system.config.developmentPath(), '..', 'stray'));
+	await signed.locator('#repos-link').click();
+	await signed.locator('[data-repo-row="acme/api"] a').click();
+	const page = signed.locator('[data-repo-detail="acme/api"]');
+	await expect(signed.locator('.crumbs .here')).toHaveText('acme/api');
+	await expect(page.locator('[data-test=repo-default]')).toHaveText('main');
+	await expect(page.locator('[data-repo-issue="acme/api#fix-login"]')).toContainText('Held by acme/api@api/review');
+	expect(await page.locator('[data-test=repo-issues], [data-test=branches], [data-test=unknown-worktrees]').evaluateAll((e) => e.map((x) => (x as HTMLElement).dataset.test)))
+		.toEqual(['repo-issues', 'branches', 'unknown-worktrees']);
+	expect(await dataOf(signed, '[data-branch]', 'branch')).toEqual(['main', 'api/review', 'spike']);
+	await expect(page.locator('[data-branch=main] [data-test=default]')).toHaveText('Default');
+	await expect(page.locator('[data-branch=main] [data-test=worktree]')).toContainText(checkout);
+	const review = page.locator('[data-branch="api/review"]');
+	await expect(review.locator('[data-test=branch-slot]')).toHaveText('acme/api@api/review');
+	await expect(review.locator('[data-test=branch-state]')).toHaveText('working');
+	await expect(review.locator('[data-test=branch-stage]')).toHaveText('planning');
+	await expect(review.locator('[data-test=holds]')).toHaveText('Holds acme/api#fix-login');
+	await expect(review.locator('[data-test=ahead-behind]')).toHaveText('0 ahead, 0 behind main');
+	await expect(review).toContainText('No worktree');
+	await expect(page.locator('[data-branch=spike] [data-test=no-slot]')).toHaveText('No slot');
+	await expect(page.locator('[data-unknown-worktree]')).toContainText('Detached at');
+	await expect(page.locator('#forget-repo')).toBeDisabled();
+	git(checkout, 'branch', 'later');
+	await page.locator('#refresh-repo').click();
+	await expect(page.locator('[data-branch=later]')).toBeVisible();
+});
+
+test('Add repo corrects a GitHub URL to org/repo and waits until it names one, then keeps the repo', async ({ signed, server }) => {
+	clone(join(server.system.config.developmentPath(), 'repos', 'acme', 'web'));
+	await signed.goto(url(server, '#repos'));
+	await signed.locator('#open-repo').click();
+	const input = signed.locator('#new-repo');
+	const add = signed.locator('#add-repo button:not([type])');
+	await expect(add).toBeDisabled();
+	await input.fill('https://github.com/acme');
+	await expect(signed.locator('#new-repo-help')).toHaveText('Name a repo: org/repo, or a GitHub URL to one.');
+	await expect(add).toBeDisabled();
+	await input.fill('git@github.com:acme/api.git');
+	await expect(input).toHaveValue('acme/api');
+	await expect(signed.locator('#new-repo-help')).toHaveText('acme/api is already kept.');
+	await expect(add).toBeDisabled();
+	await input.fill('https://github.com/acme/web/pull/12');
+	await expect(input).toHaveValue('acme/web');
+	await expect(signed.locator('#new-repo-help')).toHaveText('Corrected from https://github.com/acme/web/pull/12.');
+	await expect(add).toBeEnabled();
+	await add.click();
+	await expect(signed.locator('[data-repo-detail="acme/web"]')).toBeVisible();
+	expect(server.bus.repo('acme/web')).toMatchObject({ added_by: SEAN, imported: false, default_branch: 'main' });
+	await expect(signed.locator('#repo-count')).toHaveText('2');
+	await signed.locator('#open-start').click();
+	expect(await signed.locator('#repo option').allTextContents()).toEqual(['Choose a repo', 'acme/api', 'acme/web']);
+});
+
+test('a repo with nothing working in it can be forgotten from its page, leaving its files', async ({ signed, server }) => {
+	const path = clone(join(server.system.config.developmentPath(), 'repos', 'acme', 'docs'));
+	await server.system.repos.add(SEAN, 'acme/docs');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/docs')));
+	await signed.locator('#forget-repo').click();
+	await signed.locator('#forget-repo-dialog button:not([type])').click();
+	await expect(signed.locator('[data-view=repos]')).toBeVisible();
+	await expect(signed.locator('[data-repo-row="acme/docs"]')).toHaveCount(0);
+	expect(server.bus.repo('acme/docs')).toBeNull();
+	git(path, 'rev-parse', 'HEAD');
 });

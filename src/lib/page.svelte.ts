@@ -5,7 +5,7 @@ import { hashOf, type PageState } from './view';
 
 const KEY = Symbol('page');
 
-export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'settings' | 'track' | 'pass';
+export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'settings' | 'track' | 'pass' | 'repo' | 'forget-repo';
 const POLL_MS = 2000;
 
 export class Page {
@@ -30,6 +30,10 @@ export class Page {
 
 	get selectedIssue(): string {
 		return hashOf(this.hash, 'i');
+	}
+
+	get selectedRepo(): string {
+		return hashOf(this.hash, 'r');
 	}
 
 	go(hash: string): void {

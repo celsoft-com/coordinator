@@ -79,6 +79,41 @@ export interface IssueView {
 	address: string;
 }
 
+/** A repo the bus keeps, with what it knows of it. */
+export interface RepoSummary {
+	repo: string;
+	path: string;
+	default_branch: string;
+	added: string;
+	added_by: string;
+	imported: boolean;
+	live: number;
+	slots: number;
+	open_issues: number;
+}
+
+export interface BranchView {
+	name: string;
+	sha: string;
+	subject: string;
+	date: string;
+	upstream: string | null;
+	ahead: number;
+	behind: number;
+	unpushed: number;
+	default: boolean;
+	worktree: string | null;
+	slot: { slot: string; session: string; live: boolean; state: string; stage: string; holds: string[] } | null;
+}
+
+/** A repo's page, as the repos Message Type answers for one repo: its branches and worktrees read from git. */
+export interface RepoDetail extends RepoSummary {
+	remote: string | null;
+	branches: BranchView[];
+	unknown_worktrees: { path: string; head: string; branch: string | null; date: string | null }[];
+	issues: { issue: string; title: string; holder: string | null }[];
+}
+
 export interface SettingView {
 	name: string;
 	label: string;
@@ -131,7 +166,7 @@ export interface PageState {
 	bus: string;
 	issues: IssueView[];
 	types: { name: string; description: string }[];
-	repos: string[];
+	repos: RepoSummary[];
 	settings: SettingView[];
 	resources: Resources | null;
 	throttle: ThrottleView;
@@ -143,10 +178,23 @@ export const stateOf = (s: SessionView) => s.state || 'unknown';
 export const when = (t: string | null) => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
 export const repoOf = (s: SessionView) => s.repo || 'no repo';
 export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
+export const repoHash = (r: string) => '#r=' + encodeURIComponent(r);
 export const sessionHash = (id: string) => '#s=' + encodeURIComponent(id);
 
 /** An agent still starting after 20 seconds is likely waiting on Claude's folder trust screen. */
 export const waiting = (s: SessionView) => !s.ended && s.state === 'starting' && Date.now() - new Date(s.started).getTime() > 20000;
+
+/** How long ago, in the largest whole unit: 14 minutes ago, 3 weeks ago. */
+export function ago(t: string | null, at = Date.now()): string {
+	if (!t) return '';
+	const seconds = Math.max(0, (at - new Date(t).getTime()) / 1000);
+	const units: [string, number][] = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+	for (const [unit, size] of units) {
+		const n = Math.floor(seconds / size);
+		if (n >= 1) return `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+	}
+	return 'just now';
+}
 
 export function hashOf(hash: string, kind: string): string {
 	const match = hash.match(new RegExp('^#' + kind + '=(.+)$'));

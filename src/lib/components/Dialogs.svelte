@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
 	import { ISSUE_TYPES, isSlug, SLUG_RULE, type IssueType } from '#lib/schemas/issue.ts';
-	import { issueHash, sessionHash, type SettingView } from '#lib/view.ts';
-	import { Bot, CircleCheck, CirclePlus, Forward, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
+	import { isRepo, REPO_RULE, repoFrom } from '#lib/schemas/repo.ts';
+	import { issueHash, repoHash, sessionHash, type SettingView } from '#lib/view.ts';
+	import { Bot, CircleCheck, CirclePlus, FolderGit2, FolderMinus, Forward, MessageSquare, Send, Settings, Trash2 } from 'lucide-svelte';
 	import { tick, untrack } from 'svelte';
 	import Dialog from './Dialog.svelte';
 
@@ -77,6 +78,25 @@
 
 	const live = $derived(st ? Object.keys(st.slots).sort() : []);
 
+	// Adding a repo: whatever names it is corrected to org/repo as it is typed, and Add waits until it is exactly that.
+	let newRepo = $state('');
+	let correctedFrom = $state('');
+	let adding = $state(false);
+	let repoNote = $state('');
+	const keptAlready = $derived(st?.repos.find((r) => r.repo.toLowerCase() === newRepo.toLowerCase())?.repo ?? '');
+	const repoError = $derived(!newRepo.trim() ? '' : !isRepo(newRepo) ? REPO_RULE : keptAlready ? `${keptAlready} is already kept.` : '');
+
+	function typeRepo(value: string): void {
+		const named = repoFrom(value);
+		if (named && named !== value) {
+			correctedFrom = value.trim();
+			newRepo = named;
+		} else {
+			if (value !== newRepo) correctedFrom = '';
+			newRepo = value;
+		}
+	}
+
 	$effect(() => {
 		if (st && !type && st.types.length) type = st.types[0].name;
 	});
@@ -121,6 +141,12 @@
 			passTo = '';
 			passText = '';
 			passNote = '';
+		} else if (kind === 'repo') {
+			newRepo = correctedFrom = repoNote = '';
+			adding = false;
+		} else if (kind === 'forget-repo') {
+			target = arg;
+			forgetNote = '';
 		} else if (kind === 'settings') {
 			fields = (st?.settings ?? []).map((f) => ({ ...f, input: f.type === 'boolean' ? Boolean(f.value) : String(f.value) }));
 			settingsNote = '';
@@ -252,6 +278,26 @@
 		await page.poll();
 	}
 
+	async function addRepo(e: SubmitEvent) {
+		e.preventDefault();
+		adding = true;
+		const out = await page.act({ type: 'repo_add', body: { repo: newRepo } });
+		adding = false;
+		if (out.error) return void (repoNote = out.error);
+		close('repo');
+		page.go(repoHash(out.repo.repo));
+	}
+
+	let forgetNote = $state('');
+
+	async function forgetRepo(e: SubmitEvent) {
+		e.preventDefault();
+		const out = await page.act({ type: 'repo_forget', body: { repo: target } });
+		if (out.error) return void (forgetNote = out.error);
+		close('forget-repo');
+		page.go('#repos');
+	}
+
 	async function saveSettings(e: SubmitEvent) {
 		e.preventDefault();
 		const values = Object.fromEntries(
@@ -289,7 +335,7 @@
 		<label class="sd-field-label" for="repo">Repo</label>
 		<select class="sd-input sd-input-mono" id="repo" required bind:value={repo}>
 			<option value="">Choose a repo</option>
-			{#each st?.repos ?? [] as r (r)}<option>{r}</option>{/each}
+			{#each st?.repos ?? [] as r (r.repo)}<option>{r.repo}</option>{/each}
 		</select>
 	</div>
 	<div class="sd-field">
@@ -321,7 +367,7 @@
 		<label class="sd-field-label" for="issue-repo">Repo</label>
 		<select class="sd-input sd-input-mono" id="issue-repo" required bind:value={issueRepo}>
 			<option value="">Choose a repo</option>
-			{#each st?.repos ?? [] as r (r)}<option>{r}</option>{/each}
+			{#each st?.repos ?? [] as r (r.repo)}<option>{r.repo}</option>{/each}
 		</select>
 	</div>
 	{#if issueStep === 'edit'}
@@ -428,6 +474,23 @@
 			<div data-test="unpushed"><b>Commits on no remote</b>, lost if the branch is deleted:<pre>{cleanup.unpushed.join('\n')}</pre></div>
 		{/if}
 	</div>
+</Dialog>
+
+<Dialog id="repo-dialog" form="add-repo" title="Add repo" sub="Keeps the clone at its place under repos, or clones it from GitHub there first."
+	icon={FolderGit2} action={adding ? 'Adding' : 'Add repo'} disabled={adding || !isRepo(newRepo) || !!keptAlready} note={repoNote} bind:el={dialogs.repo} onsubmit={addRepo}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="new-repo">Repo</label>
+		<input class="sd-input sd-input-mono" id="new-repo" required placeholder="org/repo or a GitHub URL" autocapitalize="off" autocomplete="off" spellcheck="false"
+			bind:value={() => newRepo, typeRepo} />
+		{#if repoError}<span class="sd-field-error" id="new-repo-help">{repoError}</span>
+		{:else if correctedFrom}<span class="sd-field-hint" id="new-repo-help">Corrected from {correctedFrom}.</span>
+		{:else}<span class="sd-field-hint" id="new-repo-help">org/repo, or any GitHub URL to the repo or a page in it.</span>{/if}
+	</div>
+</Dialog>
+
+<Dialog id="forget-repo-dialog" form="forget-repo-form" title="Forget {target}" sub="The bus stops keeping it: agents can no longer start in it. Its clone, branches, and worktrees stay on disk."
+	icon={FolderMinus} action="Forget repo" danger size="sm" note={forgetNote} bind:el={dialogs['forget-repo']} onsubmit={forgetRepo}>
+	<p class="body-sm sub">Add it again at any time.</p>
 </Dialog>
 
 <Dialog id="settings-dialog" form="settings" title="Server settings" sub="Saved on the bus; they apply at once."
