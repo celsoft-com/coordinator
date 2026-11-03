@@ -109,13 +109,16 @@ export const IssueOpenBody = z.strictObject({
 	type: IssueType.describe('bug, feature, task, or chore; default task').optional(),
 	description: z.string().default('').describe('the details'),
 	repo: repoField('the repo it is for, org/repo; default is your own').optional(),
-	holder: Slot.describe('a slot of that repo to hold it at once: your own, to come back to later, or one you work with').optional()
+	holder: Slot.describe('a slot of that repo to hold it at once: your own, to come back to later, or one you work with').optional(),
+	blocked_by: z.array(IssueAddress).describe('issues in any repo it waits on: it is blocked until each has landed').optional()
 });
 
 const IssueBody = z.strictObject({ issue: issueField() });
 export const IssueAssignBody = z.strictObject({ issue: issueField(), to: Slot.describe("the slot of the issue's repo to hold it") });
 export const IssueAskBody = z.strictObject({ issue: issueField(), reason: text('why you need it') });
 export const IssueKeepBody = z.strictObject({ issue: issueField(), reason: text('why you are keeping it') });
+export const IssueBlockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it waits on, in any repo, org/repo#slug') });
+export const IssueUnblockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it should stop waiting on, org/repo#slug') });
 export const IssueCommentBody = z.strictObject({ issue: issueField(), text: text('the comment') });
 export const IssuePlanBody = z.strictObject({
 	issue: issueField(),
@@ -244,10 +247,16 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('stage_add', 'Register a stage, with when to use it, only when none in stages fits your work; every agent can name it after.',
 			StageAddBody),
 		t('issue_open', 'Open an issue in any repo (your own by default); its slug must be new in that repo. Set holder to give it ' +
-			'to a slot of that repo at once: your own, as a note of work to come back to, or one you work with.', IssueOpenBody),
-		t('issue_assign', 'Give an issue to a slot of its repo, while no slot holds it or its holder has no agent running.', IssueAssignBody),
+			'to a slot of that repo at once: your own, as a note of work to come back to, or one you work with. Set blocked_by to ' +
+			'the issues it waits on.', IssueOpenBody),
+		t('issue_assign', 'Give an issue to a slot of its repo, while no slot holds it or its holder has no agent running; ' +
+			'refused while it is blocked.', IssueAssignBody),
 		t('issue_take', 'Hold an issue of your own repo, while no slot holds it or its holder has no agent running; name none ' +
-			"to take the first free one in your repo's order.", IssueTakeBody),
+			"to take the first free one in your repo's order. Blocked issues are skipped, and refused when named.", IssueTakeBody),
+		t('issue_block', 'Make an issue wait on another, in any repo: it is blocked, never handed out, until that one lands. ' +
+			'Refused for itself, an unknown issue, one closed without landing, or one that already waits on it.', IssueBlockBody),
+		t('issue_unblock', 'Stop an issue waiting on another; once it waits on nothing unlanded, its holder and sean are told it is ready.',
+			IssueUnblockBody),
 		t('issue_move', "Move an open issue, one no slot holds, to the top of its repo's order, or one place up or down; the " +
 			'first is the next taken. Held and closed issues are not ordered.', IssueMoveBody),
 		t('issue_ask', 'Ask the slot holding an issue of your own repo, whose agent is running, to hand it to you.', IssueAskBody),

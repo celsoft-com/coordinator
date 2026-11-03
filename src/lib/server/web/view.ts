@@ -3,7 +3,7 @@
 
 import { startable } from '../agentTypes';
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, followersOf, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session } from '../model';
+import { addressOfIssue, BUS, cmp, followersOf, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session, waitingOn } from '../model';
 import type { Settings } from '../settings';
 import { quiet } from '../system/waker';
 import * as settings from '../settings';
@@ -79,8 +79,8 @@ function sessionView(s: Session, sessions: Session[], messages: Message[], setti
 	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings), landing, work_prs };
 }
 
-function issueView(i: Issue): Record<string, unknown> {
-	return { ...i, address: addressOfIssue(i) };
+function issueView(i: Issue, all: Record<string, Issue>): Record<string, unknown> {
+	return { ...i, address: addressOfIssue(i), blocked: waitingOn(i, (a) => all[a]).length > 0 };
 }
 
 /** Every slot the bus still knows until it is forgotten: its live agent, else its latest. */
@@ -108,7 +108,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		messages: msgs,
 		inbox: msgs.filter((m) => m.to === SEAN),
 		bus: BUS,
-		issues: Object.values(state.issues).sort(issueOrder).map(issueView),
+		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues)),
 		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),
 		repos: await system.repos.summaries(),
 		settings: settings.describe(system.config.current()),

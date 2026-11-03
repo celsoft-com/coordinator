@@ -16,7 +16,9 @@ import {
 	type IssueMove,
 	type IssueState,
 	type IssueType,
-	unclosed
+	unclosed,
+	BUS,
+	waitingOn
 } from '../model';
 import type { Catalogs } from './catalog';
 
@@ -27,12 +29,16 @@ export class Issues {
 	) {}
 
 	async open(
-		actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null, type?: IssueType | null
+		actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null, type?: IssueType | null,
+		blocked_by?: string[] | null
 	): Promise<Issue> {
 		repo = repo || (actor !== SEAN ? parseSlot(actor)[0] : null);
 		if (!repo) throw new Refused('name the repo the issue is for, as org/repo');
 		await this.catalogs.repos.known(repo);
+		blocked_by = [...new Set(blocked_by ?? [])];
+		for (const on of blocked_by) this.mayWaitOn(issueAddress(repo, slug), on);
 		const issue = makeIssue({
+			blocked_by,
 			repo,
 			slug,
 			title,
@@ -51,6 +57,7 @@ export class Issues {
 		const repo = actor !== SEAN ? parseSlot(actor)[0] : null;
 		if (!repo) throw new Refused('name the issue to take');
 		for (const issue of this.find(repo).filter(unclosed)) {
+			if (this.waitingOn(issue).length) continue;
 			if (!issue.holder || !this.bus.liveAt(issue.holder)) {
 				try {
 					return this.assign(actor, addressOfIssue(issue), actor);
@@ -81,11 +88,42 @@ export class Issues {
 		const slot = slotOfRepo(to, address);
 		return this.change(address, (issue) => {
 			mustBeOpen(issue);
+			const waits = this.waitingOn(issue);
+			if (waits.length) throw new Refused(`${address} is blocked: it waits on ${waits.join(', ')} to land`);
 			if (issue.holder && issue.holder !== slot && this.bus.liveAt(issue.holder))
 				throw new Refused(`${addressOfIssue(issue)} is held by ${issue.holder}, which has an agent running; ask it to hand the issue over`);
 			issue.holder = slot;
 			issue.request = null;
 		});
+	}
+
+	/** Make an issue wait on another, in any repo, until that one lands. Anyone may; its holder is told. */
+	block(actor: string, address: string, on: string): Issue {
+		this.mayWaitOn(address, on);
+		const issue = this.change(address, (issue) => {
+			mustBeOpen(issue);
+			if (issue.blocked_by.includes(on)) throw new Refused(`${address} already waits on ${on}`);
+			issue.blocked_by.push(on);
+		});
+		if (issue.holder && issue.holder !== actor) this.tell(actor, issue.holder, issue, 'now waits on', on);
+		return issue;
+	}
+
+	/** Stop an issue waiting on another; if that was the last thing it waited on, it is ready. */
+	unblock(actor: string, address: string, on: string): Issue {
+		let was = 0;
+		const issue = this.change(address, (issue) => {
+			if (!issue.blocked_by.includes(on)) throw new Refused(`${address} does not wait on ${on}`);
+			was = this.waitingOn(issue).length;
+			issue.blocked_by = issue.blocked_by.filter((b) => b !== on);
+		});
+		if (was && unclosed(issue) && !this.waitingOn(issue).length) this.ready(actor, issue, `it no longer waits on ${on}`);
+		return issue;
+	}
+
+	/** The issues it still waits on to land. */
+	waitingOn(issue: Issue): string[] {
+		return waitingOn(issue, (a) => this.bus.issue(a));
 	}
 
 	ask(actor: string, address: string, reason: string): Issue {
@@ -171,8 +209,16 @@ export class Issues {
 			issue.closed_by = actor;
 			issue.closed_at = now();
 			issue.closing_note = note;
+			issue.landed = landing;
 		});
 		if (held && held !== actor) this.tell(actor, held, issue, 'closed', note);
+		const waiting = this.bus.issues().filter((i) => unclosed(i) && i.blocked_by.includes(address));
+		if (landing) {
+			for (const i of waiting) if (!this.waitingOn(i).length) this.ready(BUS, i, `${address} landed`);
+		} else if (waiting.length) {
+			this.tell(BUS, SEAN, issue, 'closed without landing',
+				`it still blocks ${waiting.map(addressOfIssue).join(', ')}; drop the dependency with issue_unblock to free them`);
+		}
 		return issue;
 	}
 
@@ -185,6 +231,34 @@ export class Issues {
 
 	exists(address: string): void {
 		this.get(address);
+	}
+
+	/** An issue may wait on another that exists, is not itself, did not close without landing, and does not already wait on it
+	 * at any depth: the graph never holds a cycle. */
+	private mayWaitOn(address: string, on: string): void {
+		if (on === address) throw new Refused(`${address} cannot wait on itself`);
+		const blocker = this.bus.issue(on);
+		if (!blocker) throw new Refused(`no issue ${on}`);
+		if (blocker.state === 'closed' && !blocker.landed) throw new Refused(`${on} was closed without landing, so ${address} would wait on it forever`);
+		const chain = this.chain(on, address, new Set());
+		if (chain) throw new Refused(`${chain.join(' waits on ')}, so ${address} cannot wait on ${on}`);
+	}
+
+	/** The chain of waits from one issue to another, if there is one. */
+	private chain(from: string, to: string, seen: Set<string>): string[] | null {
+		if (from === to) return [to];
+		if (seen.has(from)) return null;
+		seen.add(from);
+		for (const b of this.bus.issue(from)?.blocked_by ?? []) {
+			const rest = this.chain(b, to, seen);
+			if (rest) return [from, ...rest];
+		}
+		return null;
+	}
+
+	/** An issue that waits on nothing unlanded is ready: its holder, if any, and sean are told. */
+	private ready(actor: string, issue: Issue, why: string): void {
+		for (const to of new Set([issue.holder, SEAN])) if (to && to !== actor) this.tell(actor, to, issue, 'ready', `${why}; it waits on nothing now`);
 	}
 
 	private get(address: string): Issue {

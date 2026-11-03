@@ -253,11 +253,18 @@ export const IssueSchema = z
 		plan: PlanSchema.nullable().default(null),
 		closed_by: z.string().nullable().default(null),
 		closed_at: z.string().nullable().default(null),
-		closing_note: z.string().nullable().default(null)
+		closing_note: z.string().nullable().default(null),
+		/** Closed through a landing (land with end, or landed), the only close that frees the issues waiting on it. */
+		landed: z.boolean().default(false),
+		/** The issues it depends on, in any repo: it is blocked while any of them has not landed. */
+		blocked_by: z.array(IssueAddress).default([])
 	})
 	.transform((i) => {
 		const state: IssueState = i.state === 'closed' ? 'closed' : i.holder ? 'held' : 'open';
-		return { ...i, state, holder: state === 'closed' ? null : i.holder, state_at: i.state_at ?? i.closed_at ?? i.opened_at };
+		return {
+			...i, state, holder: state === 'closed' ? null : i.holder, landed: state === 'closed' && i.landed,
+			state_at: i.state_at ?? i.closed_at ?? i.opened_at
+		};
 	});
 export type Issue = z.infer<typeof IssueSchema>;
 
@@ -364,6 +371,9 @@ export function issueOrder(a: Issue, b: Issue): number {
 
 /** Not yet closed: open or held. */
 export const unclosed = (i: Issue): boolean => i.state !== 'closed';
+
+/** The issues it still waits on: each one it depends on that has not landed (an issue the bus no longer has counts as unlanded). */
+export const waitingOn = (i: Issue, find: (address: string) => Issue | null | undefined): string[] => i.blocked_by.filter((b) => !find(b)?.landed);
 
 /** Plain code-point order, as Python sorts strings, never the locale's. */
 export function cmp(a: string, b: string): number {

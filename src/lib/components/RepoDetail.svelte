@@ -88,7 +88,7 @@
 				{#each d.issues as i (i.issue)}
 					<div class="row-item" data-repo-issue={i.issue}>
 						<div class="row-main">
-							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span><span>{i.title}</span></div>
+							<div class="row-line"><a class="mono" href={issueHash(i.issue)}>{i.issue.split('#')[1]}</a><span data-test="issue-state"><Badge tone={STATE_BADGE[i.state].tone} dot>{STATE_BADGE[i.state].label}</Badge></span>{#if i.blocked}<span data-test="blocked"><Badge tone="warning">Blocked</Badge></span>{/if}<span>{i.title}</span></div>
 							<div class="body-sm sub">{#if i.holder}Held by <SlotLink slot={i.holder} />{:else}Not held{/if}</div>
 						</div>
 					</div>

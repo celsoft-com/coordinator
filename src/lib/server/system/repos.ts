@@ -3,7 +3,7 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
-import { addressOfIssue, cmp, isLive, type IssueState, type LandingMethod, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed } from '../model';
+import { addressOfIssue, cmp, isLive, type IssueState, type LandingMethod, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { Config } from './config';
@@ -28,7 +28,7 @@ export interface RepoDetail extends RepoSummary {
 	branches: BranchView[];
 	/** Worktrees outside the layout, listed only: the bus never adopts them. */
 	unknown_worktrees: Worktree[];
-	issues: { issue: string; title: string; state: IssueState; holder: string | null }[];
+	issues: { issue: string; title: string; state: IssueState; holder: string | null; blocked: boolean }[];
 }
 
 interface GitRead {
@@ -151,7 +151,9 @@ export class RepoRegistry {
 			branches,
 			unknown_worktrees: read.worktrees.filter((w) => !known(w)),
 			issues: this.bus.issues().filter((i) => i.repo === name && unclosed(i))
-				.sort(issueOrder).map((i) => ({ issue: addressOfIssue(i), title: i.title, state: i.state, holder: i.holder }))
+				.sort(issueOrder).map((i) => ({
+					issue: addressOfIssue(i), title: i.title, state: i.state, holder: i.holder, blocked: waitingOn(i, (a) => this.bus.issue(a)).length > 0
+				}))
 		};
 	}
 

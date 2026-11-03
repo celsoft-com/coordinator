@@ -33,8 +33,8 @@ function withIssue(task: string, address: string): string {
 	return `${task}\n\nYou hold the issue ${address}. When your work is done, send land with about: the issue, which closes it once the work lands.`;
 }
 
-function issueAnswer(issue: Issue): Answer {
-	return { ...issue, issue: addressOfIssue(issue) };
+function issueAnswer(issues: Issues, issue: Issue): Answer {
+	return { ...issue, issue: addressOfIssue(issue), blocked: issues.waitingOn(issue).length > 0 };
 }
 
 export class Messaging {
@@ -82,20 +82,22 @@ export class Messaging {
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
 			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
 			repo_forget: async (s, b) => ({ forgot: (await this.catalogs.repos.forget(s, b.repo)).repo }),
-			issue_open: async (s, b) => issueAnswer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type)),
-			issue_assign: (s, b) => issueAnswer(this.issues.assign(s, b.issue, b.to)),
-			issue_take: (s, b) => issueAnswer(this.issues.take(s, b.issue)),
-			issue_move: (s, b) => issueAnswer(this.issues.move(s, b.issue, b.to as IssueMove)),
-			issue_ask: (s, b) => issueAnswer(this.issues.ask(s, b.issue, b.reason)),
-			issue_hand_over: (s, b) => issueAnswer(this.issues.handOver(s, b.issue)),
-			issue_keep: (s, b) => issueAnswer(this.issues.keep(s, b.issue, b.reason)),
-			issue_release: (s, b) => issueAnswer(this.issues.release(s, b.issue)),
-			issue_comment: (s, b) => issueAnswer(this.issues.comment(s, b.issue, b.text)),
+			issue_open: async (s, b) => issueAnswer(this.issues, await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
+			issue_assign: (s, b) => issueAnswer(this.issues, this.issues.assign(s, b.issue, b.to)),
+			issue_take: (s, b) => issueAnswer(this.issues, this.issues.take(s, b.issue)),
+			issue_move: (s, b) => issueAnswer(this.issues, this.issues.move(s, b.issue, b.to as IssueMove)),
+			issue_ask: (s, b) => issueAnswer(this.issues, this.issues.ask(s, b.issue, b.reason)),
+			issue_hand_over: (s, b) => issueAnswer(this.issues, this.issues.handOver(s, b.issue)),
+			issue_keep: (s, b) => issueAnswer(this.issues, this.issues.keep(s, b.issue, b.reason)),
+			issue_release: (s, b) => issueAnswer(this.issues, this.issues.release(s, b.issue)),
+			issue_block: (s, b) => issueAnswer(this.issues, this.issues.block(s, b.issue, b.on)),
+			issue_unblock: (s, b) => issueAnswer(this.issues, this.issues.unblock(s, b.issue, b.on)),
+			issue_comment: (s, b) => issueAnswer(this.issues, this.issues.comment(s, b.issue, b.text)),
 			issue_plan: (s, b) => this.plan(s, b),
-			issue_close: (s, b) => issueAnswer(this.issues.close(s, b.issue, b.note)),
+			issue_close: (s, b) => issueAnswer(this.issues, this.issues.close(s, b.issue, b.note)),
 			issues: async (_s, b) => {
 				if (b.repo) await this.catalogs.repos.known(b.repo);
-				return { issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map(issueAnswer) };
+				return { issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map((i) => issueAnswer(this.issues, i)) };
 			}
 		};
 	}
@@ -269,7 +271,7 @@ export class Messaging {
 		const issue = this.issues.plan(sender, body.issue, body.link, body.approved ?? false);
 		const holder = body.approved && issue.holder ? this.bus.liveAt(issue.holder) : null;
 		if (holder && !holder.landed_at) this.bus.updateSession(holder.id, { stage: BUILDING });
-		return issueAnswer(issue);
+		return issueAnswer(this.issues, issue);
 	}
 
 	/** An agent about to ask Sean in its own session: recorded to him, so his console hears of it and his page shows it waiting. */

@@ -200,7 +200,7 @@ export interface RepoDetail extends RepoSummary {
 	remote: string | null;
 	branches: BranchView[];
 	unknown_worktrees: { path: string; head: string; branch: string | null; date: string | null }[];
-	issues: { issue: string; title: string; state: IssueState; holder: string | null }[];
+	issues: { issue: string; title: string; state: IssueState; holder: string | null; blocked: boolean }[];
 }
 
 export interface SettingView {
