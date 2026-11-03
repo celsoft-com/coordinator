@@ -387,6 +387,46 @@ test('the Issues view lists held issues on their own tab, and an issue shows its
 	expect(server.bus.issue('acme/api#fix-login')!.state).toBe('closed');
 });
 
+test('a blocked issue is marked with what it waits on, and its page links both ways, adds, and drops a dependency', async ({ signed, server }) => {
+	await server.system.issues.open(SEAN, 'base', 'Base', '', 'acme/api');
+	await server.system.issues.open(SEAN, 'next', 'Next', '', 'acme/api', null, null, ['acme/api#base']);
+	await server.system.issues.open(SEAN, 'free', 'Free', '', 'acme/api');
+	await signed.locator('#issues-link').click();
+	const next = signed.locator('[data-view=issues] [data-issue="acme/api#next"]');
+	await expect(next.locator('[data-test=blocked]')).toHaveText('Blocked');
+	await expect(next.locator('[data-test=waits-on]')).toContainText('waits on base');
+	await expect(next.locator('[data-track-issue], [data-pass-issue]')).toHaveCount(0);
+	await expect(signed.locator('[data-issue="acme/api#base"] [data-test=blocked]')).toHaveCount(0);
+	await next.locator('[data-test=waits-on] a').click();
+	await signed.locator('[data-issue-detail="acme/api#base"]').waitFor();
+	await expect(signed.locator('[data-waiter="acme/api#next"]')).toBeVisible();
+	await signed.locator('[data-waiter="acme/api#next"] a').click();
+	await signed.locator('[data-issue-detail="acme/api#next"]').waitFor();
+	await expect(signed.locator('[data-blocker="acme/api#base"]')).toContainText('Open');
+	await expect(signed.locator('[data-track-issue="acme/api#next"]')).toHaveCount(0);
+
+	await signed.locator('[data-block-issue="acme/api#next"]').click();
+	await signed.locator('#block-on').selectOption('acme/api#free');
+	await signed.locator('button[form=issue-block]').click();
+	await expect(signed.locator('[data-blocker="acme/api#free"]')).toBeVisible();
+	expect(server.bus.issue('acme/api#next')!.blocked_by).toEqual(['acme/api#base', 'acme/api#free']);
+
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#base')));
+	await signed.locator('[data-block-issue="acme/api#base"]').click();
+	await signed.locator('#block-on').selectOption('acme/api#next');
+	await signed.locator('button[form=issue-block]').click();
+	await expect(signed.locator('#block-dialog')).toContainText('acme/api#next waits on acme/api#base, so acme/api#base cannot wait on acme/api#next');
+	expect(server.bus.issue('acme/api#base')!.blocked_by).toEqual([]);
+	await signed.keyboard.press('Escape');
+
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#next')));
+	await signed.locator('[data-unblock="acme/api#base"]').click();
+	await signed.locator('[data-unblock="acme/api#free"]').click();
+	await expect(signed.locator('[data-test=blocked]')).toHaveCount(0);
+	await expect(signed.locator('[data-track-issue="acme/api#next"]')).toBeVisible();
+	expect(server.bus.issue('acme/api#next')!.blocked_by).toEqual([]);
+});
+
 test('each tab lists only its own issues, and All lists every one', async ({ signed, server }) => {
 	await server.system.issues.open(SEAN, 'free', 'Free', '', 'acme/api');
 	await server.system.issues.open(SEAN, 'done', 'Done', '', 'acme/api');
