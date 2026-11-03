@@ -403,8 +403,10 @@ function render() {
     if (s.fold && (s.journey || s.lines?.length)) {
       into = el("details", "fold");
       const n = (s.journey?.steps?.length ?? 0) + allLines(s.lines).length;
-      into.append(el("summary", null, s.more || `Show ${n} more`));
-      into.addEventListener("toggle", report);
+      const more = s.more || `Show ${n} more`;
+      const toggle = el("summary", null, more);
+      into.append(toggle);
+      into.addEventListener("toggle", () => { toggle.textContent = into.open ? "Show less" : more; fitTerms(); report(); });
       sec.append(into);
     }
     if (s.journey) into.append(journey(s.journey));
@@ -428,7 +430,7 @@ function natural(e) {
 function fitTerms() {
   const widest = (els) => Math.ceil(Math.max(0, ...[...els].map(natural)));
   const main = document.getElementById("main");
-  main.style.setProperty("--labelw", widest(main.querySelectorAll("section > .lines > .row > .term, section > .lines > .row > .label")) + "px");
+  main.style.setProperty("--labelw", widest(main.querySelectorAll(":is(section, section > details) > .lines > .row > :is(.term, .label)")) + "px");
   main.style.setProperty("--filew", widest(main.querySelectorAll(".files code")) + "px");
   for (const sub of main.querySelectorAll(".lines .lines")) sub.style.setProperty("--subw", widest(sub.querySelectorAll(":scope > .row > .label")) + "px");
 }
