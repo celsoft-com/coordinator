@@ -25,6 +25,12 @@ The user is Sean O'Dell, software engineer, working primarily in Python and Type
 - Don't add error handling for scenarios that can't happen.
 - Don't introduce abstractions beyond what the task requires.
 
+## UI components
+
+- **Never write a brand-new UI component.** Every component comes from the app's design system (for Sean's apps, Service Dark's kit), used as it ships.
+- **Missing one?** Ask Sean for a new component the design system implements, naming what it must do.
+- **One falls short?** Ask Sean for the change to that component; never fork it or restyle it locally.
+
 ## Git
 
 - **Commit as you go.** Commit each logical change as soon as it is finished, without asking; never push without the summary and approval the `git-workflow` skill describes.
