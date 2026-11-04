@@ -1,12 +1,12 @@
 /** The throttle: acts on each resources sample. Past the soft limit it holds new work and closes idle agents, longest idle
  * first; past the hard limit it also asks working agents to pause, biggest first, and closes them once they say so or
  * after a deadline; below it again, it brings them back one a minute; once all is clear, it runs the held work in order.
- * Sean's own agents go last. One action at a time, paced, since memory frees slowly. Its state lives on the bus. */
+ * Leaders go after every other agent, and Sean's own agents last. One action at a time, paced, since memory frees slowly. Its state lives on the bus. */
 
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { BUS, isLive, now, Refused, SEAN, slotOf, type Held, type Session, type ThrottleLevel } from '../model';
+import { BUS, isLive, now, Refused, SEAN, slotOf, unfinishedFollowers, type Held, type Session, type ThrottleLevel } from '../model';
 import { agentMemory } from '../resources';
 import type { Settings } from '../settings';
 import { highLoad, lowDisk, memoryLevel, percentOf, Steady } from '../throttle';
@@ -150,20 +150,29 @@ export class Throttle {
 		this.bus.changeThrottle((t) => (t.last = what));
 	}
 
-	/** Agents at rest with nothing to read, not Sean's until no other is left, longest at rest first. */
+	/** Agents at rest with nothing to read, leaders and then Sean's only once no other is left, longest at rest first. */
 	idle(): Session[] {
 		const asked = this.bus.throttle().pausing?.slot;
+		const last = this.lastToStop();
 		return this.live()
 			.filter((s) => AT_REST.has(s.state) && slotOf(s) !== asked && !this.bus.pending(slotOf(s)!).length)
-			.sort((a, b) => seanLast(a, b) || (a.idle_since ?? '￿').localeCompare(b.idle_since ?? '￿'));
+			.sort((a, b) => last(a, b) || (a.idle_since ?? '￿').localeCompare(b.idle_since ?? '￿'));
 	}
 
-	/** The working agent to pause first: not Sean's until no other is left, the most memory first. */
+	/** The working agent to pause first: leaders and then Sean's only once no other is left, the most memory first. */
 	async biggestWorking(): Promise<Session | null> {
 		const working = this.live().filter((s) => s.state === 'working');
 		if (!working.length) return null;
 		const used = await this.memory(working.map((s) => s.id));
-		return working.sort((a, b) => seanLast(a, b) || (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0))[0];
+		const last = this.lastToStop();
+		return working.sort((a, b) => last(a, b) || (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0))[0];
+	}
+
+	/** Orders the agents the throttle stops last: Sean's after all others, then leaders, slots with followers not yet landed. */
+	private lastToStop(): (a: Session, b: Session) => number {
+		const sessions = this.bus.sessions();
+		const leads = (s: Session) => Number(unfinishedFollowers(sessions, slotOf(s)!).length > 0);
+		return (a, b) => seanLast(a, b) || leads(a) - leads(b);
 	}
 
 	/** Slots the throttle paused that are still down, paused longest first. */

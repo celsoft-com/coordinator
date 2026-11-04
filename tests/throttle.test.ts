@@ -149,6 +149,30 @@ test('past hard, the biggest working agent is asked to pause, Sean\'s last; it i
 	expect(system.bus.throttle().pausing?.slot).toBe('acme/api@small');
 });
 
+test('leaders, slots with followers not yet landed, are closed and paused after every other agent, Sean\'s still last', async () => {
+	const { t } = withAgents(
+		[
+			{ id: 'lead', track: 'road', repo: 'acme/api', pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
+			{ id: 'follower', track: 'road', repo: 'acme/web', lead: 'acme/api@road', pane: 'w:2', state: 'idle', idle_since: '2026-01-02T00:00:00+00:00' },
+			{ id: 'seans', track: 'mine', parent: SEAN, pane: 'w:3', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
+			{ id: 'done', track: 'done', repo: 'acme/api', pane: 'w:4', state: 'idle', idle_since: '2026-01-03T00:00:00+00:00' },
+			{ id: 'landed', track: 'done', repo: 'acme/web', lead: 'acme/api@done', stage: 'landed', state: 'stopped', ended: '2026-01-03T00:00:00+00:00' }
+		]
+	);
+	expect(t.idle().map((s) => s.id)).toEqual(['follower', 'done', 'lead', 'seans']);
+	const working = withAgents(
+		[
+			{ id: 'lead', track: 'road', repo: 'acme/api', pane: 'w:1', state: 'working' },
+			{ id: 'follower', track: 'road', repo: 'acme/web', lead: 'acme/api@road', pane: 'w:2', state: 'working' },
+			{ id: 'seans', track: 'mine', parent: SEAN, pane: 'w:3', state: 'working' }
+		],
+		{ lead: 5000, follower: 100, seans: 9000 }
+	);
+	expect((await working.t.biggestWorking())!.id).toBe('follower');
+	await at(working.t, HARD, 1_000_000);
+	expect(working.system.bus.throttle().pausing).toMatchObject({ slot: 'acme/web@road' });
+});
+
 test('an asked agent that does not answer is interrupted and paused once the deadline passes', async () => {
 	const { system, t } = withAgents([{ id: 'big', track: 'big', pane: 'w:2', state: 'working' }]);
 	const T = Date.now();
