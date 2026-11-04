@@ -342,7 +342,8 @@ def test_nothing_installed_from_harness_claude_uses_a_dash():
             assert "\u2014" not in text and "\u2013" not in text and "** - " not in text, path
 
 
-SKILLS = sorted(p.name for p in (ROOT / "harness/skills").iterdir() if p.is_dir())
+# plan lives in the agents' plugin the package ships; harness/skills/plan only links to it, for a server still on older code.
+SKILLS = sorted(p.name for p in (ROOT / "harness/skills").iterdir() if p.is_dir() and not p.is_symlink())
 UPSTREAM = ["code-review", "codebase-design", "domain-modeling", "grilling", "improve-codebase-architecture", "teach"]
 SEANS = [n for n in SKILLS if n not in UPSTREAM]
 
