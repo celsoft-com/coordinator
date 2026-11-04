@@ -100,6 +100,51 @@ Sean's own interface to the system, settled with Sean on 2026-11-02 ([agents/con
 
 How each repo shapes what its agents load and are told, settled with Sean on 2026-11-04 (plan: https://claude.ai/artifact/SWr5r1ps7Cxb5j9Eykt7ur).
 
+### Skill kinds
+
+The words for skills and where each kind lives, settled with Sean on 2026-11-04 (plan: https://claude.ai/artifact/L14gsaRCu4sdJzZ8KnD4Jt; every decision is a comment on issue `skills-without-harness`). The terms are in CLAUDE.md (Skill Kinds); the rules and places are here.
+
+- **One kind each:** every skill has exactly one kind; User Skills and Claude Skills are parents that only group kinds, and anything else about a skill (which slot uses it, who wrote it) is a feature, not a kind.
+- **Control:** Repo Skills and Built-in Skills always reach an agent; Agent Skills and Console Skills are always given; every other skill reaches an agent only when the user configures it, and a profile picks among those.
+- **Authorship:** own or third-party is a separate property; no shipped skill depends on a third-party skill being installed.
+- **The Home is the user's:** the package holds only what we ship, never changed by the user; everything variable lives in the Home (`$COORDINATOR_ROOT/.coord`), Managed Skills and each agent's launch-built plugin included.
+- **Same names pass through:** two skills an agent gets may share a name; the bus never refuses or renames either, since Claude gives skills no domain.
+- **Reaching an agent:** at launch each agent gets its own plugin in the Home, linking every skill it is given wherever that skill lives, so no source has to be a plugin itself.
+
+Where each kind lives:
+
+| Kind | Place |
+| --- | --- |
+| Repo Skills | In Place; this repo's own are in `.claude/skills/` and never ship |
+| Agent Skills | `skills/agents/` in the package |
+| Console Skills | `skills/console/` in the package |
+| Default Skills | `skills/default/` in the package |
+| Extra Skills | `skills/extra/` in the package |
+| Attached Skills | In Place, the Home recording where each is |
+| Managed Skills | `$COORDINATOR_ROOT/.coord/skills/` |
+| Built-in and Available Skills | In Place |
+
+Each `skills/<kind>/` folder holds everything for its kind, not only skills: `skills/console/skills/bus` beside `skills/console/hooks/`.
+
+What goes where, from today's `harness/`, `plugins/agents/`, and `console/`:
+
+| Goes to | What |
+| --- | --- |
+| Agent Skills | `plan`, cut to the rule (publish the plan as an artifact, record it with `issue_plan`, ask for approval); `bus-work`, new, the bus rules cut from `github` and `git-workflow` |
+| Console Skills | `bus`, with the console's hooks module |
+| Default Skills | `plan-page`, new, the rest of today's `plan` (plan.json, renderer, lesson shape, sizes, mockups, publishing); `writing-style`; `git-workflow` with its mise tasks; `github` with `gh-org`; `secrets` with `secrets-check` |
+| Extra Skills | `questions`, `markdown-review`, `artifacts`, `serve`, `github-actions`, `mise-usage`, `skill-dependencies`, `project-conventions`, `ticketing`, `skill-maintenance` and `plugin-authoring` (their sections on this repo's harness and install taken out) |
+| Repo Skills | none for this repo |
+| Available Skills | `code-review`, `codebase-design`, `domain-modeling`, `grilling`, `improve-codebase-architecture`, `teach`, from mattpocock/skills through `npx skills`; our copies go |
+| `seanodell/common-skills`, where they came from | `code-quality`, `netlify`, `atlassian-mcp`, `1password`, `setup-org-key`, `homebrew`, `mise`, `oh-my-zsh`, `shell-config`, `xcode-clt`, `start-work`, `vscode`, `herdr` |
+| Sean's dotfiles | `harness/claude/CLAUDE.md`, and `settings.json` holding only the blank attribution |
+| Leaves this repo | `install.toml` and the Python `install` command |
+| Removed | `hello`, `harness/exceptions.toml`, `harness/from-dotfiles/`, `STYLE.md`, `style-reminder.sh`, `deny-secret-reads.sh`, and `settings.json`'s secret Read denies (reminders and a secrets guard return through issues `reminder-hooks` and `style-and-secrets-reminders`) |
+
+Every skill keeps its scripts, tasks, and assets with it. Agent Types and everything else agents get besides skills stay as they are (issue `unify-agent-instructions`).
+
+**Until the move:** none of the `skills/<kind>/` folders exist yet; agents load `plugins/agents` (`plan`) and, on Sean's bus, the harness through the Agent plugins setting, and a profile's skills are still the folders of `harness/skills`, as the rest of this section describes.
+
 - **Named resources on the bus:** `skills` in `bus.json` holds profiles, skill groups, and shared event handlers by name ([schemas/profiles.ts](src/lib/schemas/profiles.ts)), managed by [system/skills.ts](src/lib/server/system/skills.ts). Skills themselves are the folders of the server checkout's `harness/skills`, read from disk ([harness.ts](src/lib/server/harness.ts)), never stored. A fresh bus, or one from before profiles, gets the `core` group (plan, git-workflow, github, writing-style, code-quality, codebase-design).
 - **Linked by name, never typed:** a Skill Group names skills; a Profile names skill groups, single skills, and its handlers in order, each either `{handler}` (a shared one) or `{event, text}` (ad hoc, written for it alone). `profile_save` (kind, name, change), sean's alone, creates or changes one, each field checked by its schema (with no defaults, so a change never resets other fields) and every name it links to checked to exist and named once; `profile_delete` refuses while a repo, profile, or Agent Type uses it. A resource's name never changes.
 - **A repo picks one:** its `profile` setting, checked to name a profile that exists; none means today's behavior, every harness skill and no handlers. Layers apply Agent Type, then profile (later a track and one start): skills add up, handlers of one event run in layer order. Several profiles per repo, and profiles on other things, are phase 2.
