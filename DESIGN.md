@@ -63,7 +63,7 @@ Resources run short when agents run together; the throttle, a server job fed by 
 - `mcp`: extra MCP servers beside its Port.
 - `files`: files whose text is appended after the body.
 - `tools`: the built-in tools it has (claude's `--tools`); all when unset.
-- `plugins`: plugin folders it loads from the coordinator's own package; none when unset (the free type loads `plugins/agents`, which holds the `plan` skill its brief names). The **Agent plugins** setting adds the user's own folders for every agent on a slot (Sean's bus: the checkout's `harness`, carried over by an upgrade step).
+- `plugins`: plugin folders it loads from the coordinator's own package; none when unset (the free type loads `skills/agents`, the Agent Skills `plan` and `bus-work` its brief leans on). The **Agent plugins** setting adds the user's own folders for every agent on a slot (Sean's bus: the checkout's `harness`, carried over by an upgrade step).
 - `skill_groups`: the Skill Groups its agents always load when their repo has a profile (`free` names `core`); see Skills and profiles.
 - A folder's own types: `.coord/agents/<name>.md` adds a type, or replaces a shipped one by its name.
 - `messages`: the Message Types its Port may send; all when unset. A Session reads a catalog of only these.
@@ -143,7 +143,7 @@ What goes where, from today's `harness/`, `plugins/agents/`, and `console/`:
 
 Every skill keeps its scripts, tasks, and assets with it. Agent Types and everything else agents get besides skills stay as they are (issue `unify-agent-instructions`).
 
-**Until the move:** none of the `skills/<kind>/` folders exist yet; agents load `plugins/agents` (`plan`) and, on Sean's bus, the harness through the Agent plugins setting, and a profile's skills are still the folders of `harness/skills`, as the rest of this section describes.
+**Until phase 2b:** the `skills/<kind>/` folders hold every shipped skill and `harness/` is gone, but a profile's skills are still read from `harness/skills` (now missing, so none), as the rest of this section describes; phase 2b reads them from the kinds.
 
 - **Named resources on the bus:** `skills` in `bus.json` holds profiles, skill groups, and shared event handlers by name ([schemas/profiles.ts](src/lib/schemas/profiles.ts)), managed by [system/skills.ts](src/lib/server/system/skills.ts). Skills themselves are the folders of the server checkout's `harness/skills`, read from disk ([harness.ts](src/lib/server/harness.ts)), never stored. A fresh bus, or one from before profiles, gets the `core` group (plan, git-workflow, github, writing-style, code-quality, codebase-design).
 - **Linked by name, never typed:** a Skill Group names skills; a Profile names skill groups, single skills, and its handlers in order, each either `{handler}` (a shared one) or `{event, text}` (ad hoc, written for it alone). `profile_save` (kind, name, change), sean's alone, creates or changes one, each field checked by its schema (with no defaults, so a change never resets other fields) and every name it links to checked to exist and named once; `profile_delete` refuses while a repo, profile, or Agent Type uses it. A resource's name never changes.
@@ -247,7 +247,7 @@ How the coordinator runs from any folder, on anyone's Mac, settled with Sean on 
 - **The package** ([src/pack/](src/pack), `mise run pack`): the command, the Port, and the page bundled with every package inside (no dependencies to install), Agent Types, the console and agents plugins, the README, and notices of exactly the packages the bundles carry; private until phase 2. Safe to share: only the listed files, no forbidden name (`widgetco`, `celsoft`, `seanodell` but the package's own name, a home path), no source map, no secret (gitleaks), every license one that may be passed on, and `pnpm audit` clean of high and critical issues.
 - **Ports and names:** each folder's ports and tailnet port are in its `config.toml`; a port taken by something else is refused by name. An installed folder's console is `console-<folder>`, so two folders' consoles are never confused.
 - **Tailnet:** used whenever Tailscale is installed and connected, with no setting (Sean's choice).
-- **Live safety while it lands:** the live server keeps running its old code until Sean restarts it; `harness/skills/plan` stays as a link to its new home meanwhile, the Port's change is a header an older server ignores, and the first restart copies `tmp/v1` into `.coord`, leaving `tmp/v1` whole.
+- **Live safety while it lands:** the live server keeps running its old code until Sean restarts it; once `skills-without-harness` lands, `harness/` is gone, so its agents load no harness skills until the restart, the Port's change is a header an older server ignores, and the first restart copies `tmp/v1` into `.coord`, leaving `tmp/v1` whole.
 
 ## Security
 
