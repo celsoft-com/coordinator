@@ -5,7 +5,7 @@ import { hashOf, type PageState } from './view';
 
 const KEY = Symbol('page');
 
-export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'track' | 'pass' | 'repo' | 'forget-repo' | 'block' | 'follower' | 'issue-follower';
+export type DialogKind = 'send' | 'start' | 'issue' | 'comment' | 'close' | 'cleanup' | 'track' | 'pass' | 'repo' | 'forget-repo' | 'block' | 'follower' | 'issue-follower' | 'part' | 'part-edit' | 'pick';
 const POLL_MS = 2000;
 
 export class Page {
@@ -39,6 +39,11 @@ export class Page {
 	/** The repo whose Settings view is open. */
 	get selectedRepoSettings(): string {
 		return hashOf(this.hash, 'rs');
+	}
+
+	/** The profile, skill group, or instruction open in its editor, as kind:name. */
+	get selectedPart(): string {
+		return hashOf(this.hash, 'sk');
 	}
 
 	go(hash: string): void {

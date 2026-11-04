@@ -1,0 +1,95 @@
+/** Profiles and the named resources they are made of, as Field Schemas shared by the bus, the Message Types that save them,
+ * and the page that manages them. Each is a named record linking to others by name, never free text standing in for one:
+ * a Skill Group contains Skills, an Event Handler tells the agent something when one Event happens, and a Profile includes
+ * Skill Groups, Skills, and Event Handlers. A repo points at one Profile. */
+
+import { z } from 'zod';
+
+const NAME_RULE = 'Name it in lowercase words joined by hyphens.';
+/** A profile's, skill group's, or event handler's name. */
+export const PartName = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, NAME_RULE).max(40, 'Keep it to 40 characters.');
+export const ProfileName = PartName;
+
+/** The bus's events: the moments in a slot's work it sees, by name. One registry, used by the code that fires each one, the
+ * Event Handlers that answer it, the record of each firing, and the page; a new event is one entry here and one firing. */
+export const EVENTS = {
+	agent_started: {
+		label: 'Agent started', when: 'An agent starts or resumes in the repo.', how: "Its handlers are added to the agent's start prompt, after the brief.",
+		source: 'The launch, building the start prompt.'
+	},
+	plan_approved: {
+		label: 'Plan approved', when: 'The agent records that Sean approved its plan, before it builds.', how: "Its handlers are typed into the agent's session as Sean.",
+		source: 'issue_plan with approved: true, from the issue\'s holder.'
+	},
+	land_refused: {
+		label: 'Land refused', when: "The bus refuses the agent's land, or the landing fails.", how: "Its handlers are typed into the agent's session as Sean.",
+		source: 'A Landing ending refused or failed.'
+	},
+	pr_feedback: {
+		label: 'PR feedback', when: "The agent's PR gets a review, a comment, a failed check, or a conflict.", how: "Its handlers are typed into the agent's session as Sean.",
+		source: 'The PR watcher, telling the slot what changed.'
+	},
+	landed: {
+		label: 'Landed', when: "The agent's work reaches the default branch, before the agent ends.", how: "Its handlers are typed into the agent's session as Sean.",
+		source: 'The bus recording the landing, from land or landed.'
+	}
+} as const;
+export type Event = keyof typeof EVENTS;
+export const Event = z.enum(Object.keys(EVENTS) as [Event, ...Event[]]);
+
+export const PART_KINDS = {
+	profile: { label: 'Profile', plural: 'Profiles' },
+	skill_group: { label: 'Skill group', plural: 'Skill groups' },
+	handler: { label: 'Event handler', plural: 'Event handlers' },
+	event: { label: 'Event', plural: 'Events' },
+	skill: { label: 'Skill', plural: 'Skills' }
+} as const;
+export type PartKind = keyof typeof PART_KINDS;
+/** The kinds Sean creates, changes, and deletes; skills come from the server's harness/. */
+export const EditableKind = z.enum(['profile', 'skill_group', 'handler']);
+export type EditableKind = z.infer<typeof EditableKind>;
+
+const Description = z.string().max(300, 'Keep it to 300 characters.');
+
+export const SkillGroupSchema = z.object({ name: PartName, description: Description.default(''), skills: z.array(z.string()).default([]) });
+export type SkillGroup = z.infer<typeof SkillGroupSchema>;
+
+export const HandlerSchema = z.object({ name: PartName, description: Description.default(''), event: Event.default('agent_started'), text: z.string().max(4000).default('') });
+export type Handler = z.infer<typeof HandlerSchema>;
+
+export const ProfileSchema = z.object({
+	name: PartName,
+	description: Description.default(''),
+	skill_groups: z.array(PartName).default([]),
+	skills: z.array(z.string()).default([]),
+	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
+	handlers: z.array(z.union([z.object({ handler: PartName }), z.object({ event: Event, text: z.string().max(4000) })])).default([])
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+export type ProfileHandler = Profile['handlers'][number];
+/** The shared handler an entry names, or null for one written for the profile alone. */
+export const sharedName = (h: ProfileHandler): string | null => ('handler' in h ? h.handler : null);
+
+/** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
+export interface ProfilesView {
+	profiles: (Profile & { used_by: string[] })[];
+	skill_groups: (SkillGroup & { used_by: string[] })[];
+	handlers: (Handler & { used_by: string[] })[];
+	/** The skills in the server's harness/, by name, with their descriptions. */
+	skills: { name: string; description: string }[];
+	/** The skill groups each Agent Type always loads, whatever the profile. */
+	base: Record<string, string[]>;
+}
+
+/** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's groups and skills. */
+export function loadedSkills(v: ProfilesView, p: Profile, type = 'free'): string[] {
+	const groups = [...(v.base[type] ?? []), ...p.skill_groups];
+	const fromGroups = groups.flatMap((g) => v.skill_groups.find((x) => x.name === g)?.skills ?? []);
+	return [...new Set([...fromGroups, ...p.skills])].sort();
+}
+
+/** The Skills view's tab a kind is listed on; handlers are listed under their events. */
+export const tabOf = (kind: PartKind): PartKind => (kind === 'handler' ? 'event' : kind);
+
+/** A resource's address in the page's hash: kind and name. */
+export const partHash = (kind: PartKind, name: string) => `#sk=${kind}:${encodeURIComponent(name)}`;

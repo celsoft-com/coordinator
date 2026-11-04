@@ -3,6 +3,7 @@
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ago, issueHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
+	import { partHash } from '#lib/schemas/profiles.ts';
 	import { Folder, FolderMinus, GitBranch, RefreshCw, Settings } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
@@ -46,6 +47,14 @@
 	const busy = $derived(!!d && (d.live > 0 || d.open_issues > 0));
 </script>
 
+{#snippet profile()}
+	{#if d?.settings.profile}
+		<a class="mono" href={partHash('profile', d.settings.profile)} data-profile={d.settings.profile} title="Open the profile; change which one in this repo's settings">{d.settings.profile}</a>
+	{:else}
+		<a href={repoSettingsHash(repo)} data-profile="none" title="Pick one in this repo's settings">None: every skill, the Agent Type's brief alone</a>
+	{/if}
+{/snippet}
+
 {#snippet landing()}
 	<a href={repoSettingsHash(repo)} data-landing={d?.settings.landing ?? 'none'} title="Change it in this repo's settings">{settingLabel('landing', d?.settings.landing)}</a>
 {/snippet}
@@ -70,6 +79,7 @@
 			<PropertyList rows={[
 				{ key: 'Checkout', value: d.path, mono: true, test: 'checkout' },
 				{ key: 'Default branch', value: d.default_branch, mono: true, test: 'repo-default' },
+				{ key: 'Profile', show: profile, test: 'repo-profile' },
 				{ key: 'Landing', show: landing, test: 'repo-landing' },
 				{ key: 'Before landing', value: d.settings.pre_land ?? 'None', mono: !!d.settings.pre_land, test: 'repo-pre-land' },
 				{ key: 'After landing', value: d.settings.post_land ?? 'None', mono: !!d.settings.post_land, test: 'repo-post-land' },

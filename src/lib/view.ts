@@ -1,6 +1,7 @@
 /** What the page polls from state.json, and the small helpers its views share. */
 
 import type { IssueType } from './schemas/issue';
+import type { ProfilesView } from './schemas/profiles';
 import type { RepoSettings } from './schemas/repoSettings';
 
 /** An issue type as its badge reads, with its tone: bugs warn, features stand out, the rest stay neutral. */
@@ -264,6 +265,8 @@ export interface PageState {
 	issues: IssueView[];
 	types: { name: string; description: string }[];
 	repos: RepoSummary[];
+	/** The profiles, skill groups, and instructions on the bus, and the skills they may name. */
+	profiles: ProfilesView;
 	settings: SettingView[];
 	resources: Resources | null;
 	throttle: ThrottleView;

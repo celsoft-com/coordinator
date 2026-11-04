@@ -10,12 +10,15 @@
 	import RepoSettingsView from '#lib/components/RepoSettingsView.svelte';
 	import RepoDetail from '#lib/components/RepoDetail.svelte';
 	import ReposView from '#lib/components/ReposView.svelte';
+	import SkillsView from '#lib/components/SkillsView.svelte';
+	import PartDetail from '#lib/components/PartDetail.svelte';
+	import { PART_KINDS, partHash, tabOf, type PartKind } from '#lib/schemas/profiles.ts';
 	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
 	import ThrottleBanner from '#lib/components/ThrottleBanner.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { issueHash, repoHash, stateOf } from '#lib/view.ts';
-	import { Bot, ChevronRight, FolderGit2, House, ListTodo, Menu, MessageSquare, Plus, Settings } from '@lucide/svelte';
+	import { Bot, ChevronRight, FolderGit2, House, Layers, ListTodo, Menu, MessageSquare, Plus, Settings } from '@lucide/svelte';
 	import { resizable } from '#lib/service-dark/actions/resizable.js';
 	import { onMount } from 'svelte';
 	import type { PageProps } from './$types';
@@ -32,6 +35,11 @@
 	const repoSettings = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSettings)?.repo ?? '' : '');
 	const repoListing = $derived(page.hash === '#repos' || (!!page.selectedRepo && !repo) || (!!page.selectedRepoSettings && !repoSettings));
 	const settings = $derived(page.hash === '#settings');
+	const part = $derived.by(() => {
+		const [kind, ...rest] = page.selectedPart.split(':');
+		return kind in PART_KINDS && rest.length ? { kind: kind as PartKind, name: rest.join(':') } : null;
+	});
+	const profiles = $derived(page.hash.startsWith('#skills') || (!!page.selectedPart && !part));
 	const openIssues = $derived(st ? st.issues.filter((i) => i.state !== 'closed').length : 0);
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 
@@ -70,12 +78,15 @@
 		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
-			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoListing || settings) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoListing || settings || part || profiles) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
 			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing ? 'page' : undefined} href="#issues"
 				><ListTodo {...icon} /><span class="sd-nav-label">Issues</span><span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
 			>
 			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoSettings || repoListing ? 'page' : undefined} href="#repos"
 				><FolderGit2 {...icon} /><span class="sd-nav-label">Repos</span><span class="sd-nav-badge" id="repo-count">{st?.repos.length || ''}</span></a
+			>
+			<a id="skills-link" class="sd-nav-item" aria-current={part || profiles ? 'page' : undefined} href="#skills"
+				><Layers {...icon} /><span class="sd-nav-label">Skills</span></a
 			>
 		</div>
 		<div class="sd-side-group">
@@ -114,6 +125,10 @@
 					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="mono-sm" href={repoHash(repoSettings)}>{repoSettings}</a><ChevronRight {...icon} /><span class="here">Settings</span>
 				{:else if repoListing}
 					<span class="here">Repos</span>
+				{:else if part}
+					<a href="#skills">Skills</a><ChevronRight {...icon} /><a href="#skills={tabOf(part.kind)}">{PART_KINDS[tabOf(part.kind)].plural}</a><ChevronRight {...icon} /><a class="here mono-sm" href={partHash(part.kind, part.name)}>{part.name}</a>
+				{:else if profiles}
+					<span class="here">Skills</span>
 				{:else if settings}
 					<span class="here">Settings</span>
 				{:else}
@@ -136,6 +151,8 @@
 				{:else if repo}<RepoDetail {repo} />
 				{:else if repoSettings}<RepoSettingsView repo={repoSettings} />
 				{:else if repoListing}<ReposView />
+				{:else if part}<PartDetail kind={part.kind} name={part.name} />
+				{:else if profiles}<SkillsView />
 				{:else if settings}<SettingsView />
 				{:else}<Home />{/if}
 			{/if}

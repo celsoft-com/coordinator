@@ -31,5 +31,30 @@ export async function mockState(): Promise<PageState> {
 		number: 12, link: 'https://github.com/acme/infra/pull/12', account: 'acme-bot' });
 	await system.messaging.send('acme/api@api/review', 'ask', { kind: 'pr', text: 'Open a preview PR from api/review into main?', about: 'acme/api#fix-login' });
 	const resources = { memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
-	return { ...(await model(system)), resources, throttle: system.throttle.view() } as PageState;
+	const profiles: PageState['profiles'] = {
+		profiles: [
+			{ name: 'api-service', description: 'API work: contract tests before landing, OpenAPI kept in step.', skill_groups: ['testing'], skills: ['github-actions'],
+				handlers: [{ handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { handler: 'comment-endpoints' }], used_by: ['acme/api'] },
+			{ name: 'web-app', description: 'Svelte and Netlify work: web skills, screenshots before landing.', skill_groups: ['web', 'testing'], skills: ['questions'],
+				handlers: [{ handler: 'dev-server-first' }, { event: 'agent_started', text: 'Pages live in src/routes; never edit the generated files under build/.' }, { handler: 'screenshots' }, { handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { event: 'landed', text: 'Post the Netlify preview link on the issue, with a line on what changed for users.' }], used_by: [] }
+		],
+		skill_groups: [
+			{ name: 'core', description: 'What the brief leans on: planning, git, GitHub, and writing.', skills: ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design'], used_by: [] },
+			{ name: 'testing', description: 'Reviewing and testing code.', skills: ['code-review', 'grilling'], used_by: ['api-service', 'web-app'] },
+			{ name: 'web', description: 'Serving and deploying web pages.', skills: ['netlify', 'serve', 'artifacts'], used_by: ['web-app'] }
+		],
+		handlers: [
+			{ name: 'comment-endpoints', description: 'Document new endpoints on the issue.', event: 'landed', text: 'Comment the new endpoints on the issue, with an example request for each.', used_by: ['api-service'] },
+			{ name: 'contract-tests', description: 'Every API change gets a contract test.', event: 'plan_approved', text: 'Write a contract test for each endpoint the plan changes before you change the endpoint.', used_by: ['api-service', 'web-app'] },
+			{ name: 'read-the-readme', description: "Start from the repo's own docs.", event: 'agent_started', text: 'Read README.md and CLAUDE.md before anything else, and follow their conventions over your defaults.', used_by: [] },
+			{ name: 'rebase-then-land', description: 'A behind branch rebases and tests before landing again.', event: 'land_refused', text: 'Rebase onto the origin default branch, run the full test suite, and only then send land again.', used_by: [] },
+			{ name: 'dev-server-first', description: 'See the page running before changing it.', event: 'agent_started', text: 'Run the dev server with mise run dev and open it in Chrome before you change any page.', used_by: ['web-app'] },
+			{ name: 'fix-failed-checks', description: 'Fix a failed check from its log before anything else.', event: 'pr_feedback', text: 'Read the failed check with gh run view --log-failed, fix it, and push again before answering any review.', used_by: ['api-service', 'web-app'] },
+			{ name: 'screenshots', description: 'Phone and desktop screenshots of every changed page.', event: 'plan_approved', text: 'Before you ask to land, take phone and desktop screenshots of every page you changed and attach them to your done ask.\n\nName each file for its page and width.', used_by: ['web-app'] }
+		],
+		skills: (await model(system) as unknown as PageState).profiles.skills,
+		base: { free: ['core'] }
+	};
+	bus.putRepo({ ...bus.repos()!.find((r) => r.repo === 'acme/api')!, settings: { profile: 'api-service', landing: 'push' } });
+	return { ...(await model(system)), profiles, resources, throttle: system.throttle.view() } as PageState;
 }

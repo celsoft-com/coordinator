@@ -2,6 +2,7 @@
  * view: each a label, what it does, its category, its choices, its default, and its schema. A new setting is one entry. */
 
 import { z } from 'zod';
+import { ProfileName } from './profiles';
 
 /** How a repo takes work: push moves the default branch to the commit and pushes it; pr pushes the slot's branch and
  * opens a PR to the default branch with auto-merge on. */
@@ -12,6 +13,7 @@ export type LandingMethod = z.infer<typeof LandingMethod>;
 export const LandCommand = z.string().trim().max(2000).transform((v) => v || null).nullable();
 
 export const REPO_CATEGORIES = {
+	agents: { title: 'Agents', description: "How its agents run: the profile layered on their Agent Type, naming the skills they load and the event handlers they get. Each change applies from the next agent's start.", icon: 'users' },
 	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' },
 	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' }
 } as const;
@@ -22,7 +24,8 @@ export interface RepoSettingField {
 	label: string;
 	description: string;
 	category: RepoCategory;
-	/** The choices, value to label; null stands for none chosen yet. A setting without choices is a line of text. */
+	/** The choices, value to label; null stands for none chosen yet. A setting without choices is a line of text; one whose
+	 * choices the server lists, such as the profiles, has none here and gets them from the page's state. */
 	options?: Record<string, string>;
 	placeholder?: string;
 	default: string | null;
@@ -30,6 +33,14 @@ export interface RepoSettingField {
 }
 
 export const REPO_SETTINGS = {
+	profile: {
+		label: 'Profile',
+		description: "The skill groups, skills, and event handlers its agents get, on top of their Agent Type. With none, they load every skill and get the Agent Type's brief alone.",
+		category: 'agents',
+		options: {},
+		default: null,
+		schema: ProfileName.nullable()
+	},
 	landing: {
 		label: 'Landing Method',
 		description: "Push: agents' work moves the default branch and is pushed. Pull request: it is pushed as the slot's branch and opened as a PR with auto-merge on. Until one is chosen, land is refused.",
@@ -78,9 +89,12 @@ export type RepoSettingsChange = z.infer<typeof RepoSettingsChange>;
 export const NONE = '';
 const NONE_LABEL = 'Not chosen';
 
+/** The choices of settings the server lists, such as the profiles it knows, by setting. */
+export type ListedChoices = Partial<Record<RepoSettingName, Record<string, string>>>;
+
 /** The settings as the kit's Settings reads them: a z.object of categories, each a z.object of its settings, with none
  * chosen drawn as NONE. */
-export const REPO_SETTINGS_SCHEMA = z.object(
+export const repoSettingsSchema = (listed: ListedChoices = {}) => z.object(
 	Object.fromEntries(
 		Object.entries(REPO_CATEGORIES).map(([id, c]) => [
 			id,
@@ -91,8 +105,9 @@ export const REPO_SETTINGS_SCHEMA = z.object(
 							.filter(([, f]) => f.category === id)
 							.map(([name, f]) => {
 								if (!f.options) return [name, z.string().default(f.default ?? NONE).meta({ title: f.label, description: f.description, mono: true, placeholder: f.placeholder })];
-								const values = [...(f.default === null ? [NONE] : []), ...Object.keys(f.options)] as [string, ...string[]];
-								return [name, z.enum(values).default(f.default ?? NONE).meta({ title: f.label, description: f.description, labels: { [NONE]: NONE_LABEL, ...f.options } })];
+								const options = { ...f.options, ...listed[name as RepoSettingName] };
+								const values = [...(f.default === null ? [NONE] : []), ...Object.keys(options)] as [string, ...string[]];
+								return [name, z.enum(values).default(f.default ?? NONE).meta({ title: f.label, description: f.description, labels: { [NONE]: NONE_LABEL, ...options } })];
 							})
 					)
 				)

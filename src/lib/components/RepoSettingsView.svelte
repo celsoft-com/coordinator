@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Settings from '#lib/service-dark/components/Settings.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { REPO_SETTINGS, REPO_SETTINGS_SCHEMA, shownSettings, storedValue, type RepoSettingField } from '#lib/schemas/repoSettings.ts';
+	import { REPO_SETTINGS, repoSettingsSchema, shownSettings, storedValue, type RepoSettingField } from '#lib/schemas/repoSettings.ts';
 	import { untrack } from 'svelte';
 
 	/** One repo's settings in the kit's Settings, each valid change sent to the bus at once as repo_settings. */
@@ -12,6 +12,7 @@
 	let value = $state(untrack(stored));
 	let category = $state<string>();
 	let note = $state('');
+	const schema = $derived(repoSettingsSchema({ profile: Object.fromEntries((page.st?.profiles.profiles ?? []).map((p) => [p.name, p.name])) }));
 
 	/** A typed setting (one without choices) is saved once typing pauses, not on every key. */
 	const TYPING_MS = 700;
@@ -41,5 +42,5 @@
 		</div>
 	</div>
 	<p id="repo-settings-note" class="form-note" role="status">{note}</p>
-	<Settings schema={REPO_SETTINGS_SCHEMA} bind:value bind:category label="Repo settings" onchange={changed} />
+	<Settings {schema} bind:value bind:category label="Repo settings" onchange={changed} />
 </div>
