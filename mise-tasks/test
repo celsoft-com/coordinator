@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-#MISE description="Run every test: Vitest for the server, Playwright in Chrome for the page, pytest for Sean's Python commands"
+#MISE description="Run every test: Vitest for the server, Playwright in Chrome for the page, pytest for Sean's install command"
 set -euo pipefail
 cd "$MISE_PROJECT_ROOT"
 # A shell holding another checkout's PYTHONPATH or virtualenv must not change which code the tests import.

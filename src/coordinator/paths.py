@@ -1,4 +1,4 @@
-"""Where things live for Sean's commands: this checkout, the main checkout, and the live state folder."""
+"""Where things live for Sean's install command: this checkout and the main checkout."""
 
 import subprocess
 from datetime import UTC, datetime
@@ -17,10 +17,6 @@ def main_root() -> Path:
         return Path(out).parent
     except (OSError, subprocess.SubprocessError):
         return ROOT
-
-
-def live_state() -> Path:
-    return main_root() / "tmp" / "v1"
 
 
 def now() -> str:

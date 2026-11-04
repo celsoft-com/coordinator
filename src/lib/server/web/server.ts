@@ -133,6 +133,7 @@ export class Server {
 		for (const path of loosened) SERVER_LOG.warning('%s was readable by others; it is now private to you', path);
 		this.config = config;
 		this.auth = new Auth(join(this.home.state, 'web'));
+		this.auth.seanToken();
 		this.bus = new Bus(this.home.bus, { config: this.home.config, root: this.home.root });
 		this.busHttp = createServer((req, res) => void this.busApi(req, res));
 		this.webHttp = createServer();
@@ -212,18 +213,20 @@ export class Server {
 	private async busApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const path = new URL(req.url ?? '/', 'http://x').pathname;
 		try {
-			if (req.method === 'GET') {
-				if (path === '/api/state') return reply(res, 200, this.bus.snapshot());
-				return reply(res, 404, { error: 'not found' });
+			const auth = req.headers.authorization ?? '';
+			const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+			if (path === '/api/state' || path === '/api/sean') {
+				// Sean's own commands on this Mac, which act as sean, as the Web Page does, with the token in the Home.
+				if (!this.auth.isSean(bearer)) return reply(res, 401, { error: "not sean's token" });
+				if (req.method === 'GET' && path === '/api/state') return reply(res, 200, this.bus.snapshot());
 			}
+			if (req.method === 'GET') return reply(res, 404, { error: 'not found' });
 			if (path === '/api/sean') {
-				// Sean's own commands on this Mac (mise run claude), which act as sean, as the Web Page does.
 				const data = await readJson(req);
 				return reply(res, 200, await this.system.messaging.send(SEAN, data.type, data.body ?? {}));
 			}
 			if (path !== '/api/send') return reply(res, 404, { error: 'not found' });
-			const auth = req.headers.authorization ?? '';
-			const me = auth.startsWith('Bearer ') ? this.bus.byToken(auth.slice(7)) : null;
+			const me = bearer ? this.bus.byToken(bearer) : null;
 			if (!me) return reply(res, 401, { error: 'unknown token' });
 			const data = await readJson(req);
 			reply(res, 200, await this.system.messaging.sendFrom(me, data.type, data.body ?? {}));

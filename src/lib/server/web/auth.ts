@@ -1,5 +1,5 @@
-/** Pairing Sean's browser with the Web Page: one-time codes, 30-day cookies, CSRF tokens. The files are shared with the Python
- * `pair` and `revoke` commands, so their format is fixed: web/pairing.json, web/sessions.json, and web/secret. */
+/** Pairing Sean's browser with the Web Page: one-time codes, 30-day cookies, CSRF tokens, and the token Sean's own commands
+ * act as sean with: web/pairing.json, web/sessions.json, web/secret, and web/sean-token, all private to their owner. */
 
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ const CODE_MINUTES = 10;
 const CODE_TRIES = 5;
 export const SESSION_DAYS = 30;
 export const COOKIE = 'coord_session';
+export const SEAN_TOKEN = 'sean-token';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -58,6 +59,19 @@ export class Auth {
 	valid(token: string | null | undefined): boolean {
 		const session = token ? this.read<Record<string, { expires: number }>>('sessions.json', {})[hash(token)] : undefined;
 		return !!session && session.expires > seconds();
+	}
+
+	/** The token Sean's own commands on this Mac send to act as sean through the bus API, made once and kept private. */
+	seanToken(): string {
+		if (!existsSync(join(this.folder, SEAN_TOKEN))) this.write(SEAN_TOKEN, randomBytes(32).toString('base64url'));
+		return this.read<string>(SEAN_TOKEN, '');
+	}
+
+	/** Whether a request's token is Sean's. */
+	isSean(token: string | null | undefined): boolean {
+		const mine = Buffer.from(hash(this.seanToken()));
+		const given = Buffer.from(hash(token ?? ''));
+		return !!token && timingSafeEqual(mine, given);
 	}
 
 	revoke(): void {

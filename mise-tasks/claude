@@ -1,6 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Have the server start an agent for you on a track: mise run claude <org/repo> <track>"
-set -euo pipefail
-unset PYTHONPATH VIRTUAL_ENV
-[[ -n "${MISE_ORIGINAL_CWD:-}" ]] && cd "$MISE_ORIGINAL_CWD"
-exec uv run --quiet --project "$MISE_PROJECT_ROOT" python -m coordinator claude "$@"

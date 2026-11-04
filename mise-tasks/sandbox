@@ -11,4 +11,4 @@ args=("$@")
 [[ " $* " == *" --web-port "* ]] || args+=(--web-port "$(free_port)")
 [[ " $* " == *" --bus-port "* ]] || args+=(--bus-port "$(free_port)")
 
-exec pnpm exec tsx watch --clear-screen=false --exclude 'tmp/**' --exclude 'tests/**' src/server/main.ts sandbox "${args[@]}"
+exec pnpm exec tsx watch --clear-screen=false --exclude "tmp/**" --exclude "tests/**" src/cli/main.ts sandbox "${args[@]}"

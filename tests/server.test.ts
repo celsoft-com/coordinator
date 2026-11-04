@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -102,11 +102,21 @@ test('the Port has one tool and does everything through it', async () => {
 
 test("Sean's own commands start an agent on a track through the server", async () => {
 	server.system.config.change({ development_root: devRoot(tmp) });
-	const [code, out] = await api(server, '/api/sean', { type: 'start', body: { type: 'free', track: 'planning', repo: 'acme/api', task: 'wait' } });
+	const start = { type: 'start', body: { type: 'free', track: 'planning', repo: 'acme/api', task: 'wait' } };
+	expect(await api(server, '/api/sean', start)).toEqual([401, { error: "not sean's token" }]);
+	expect(await api(server, '/api/sean', start, 'guess')).toEqual([401, { error: "not sean's token" }]);
+	const [code, out] = await api(server, '/api/sean', start, server.auth.seanToken());
 	expect(code).toBe(200);
 	expect(out.started).toBe('acme/api@planning');
 	expect(server.system.bus.liveAt('acme/api@planning')!.parent).toBe('sean');
 	expect((await api(server, '/api/wire', {}))[0]).toBe(404);
+});
+
+test("the bus's state is read only with Sean's token, kept private in the Home", async () => {
+	expect((await api(server, '/api/state'))[0]).toBe(401);
+	const [code, state] = await api(server, '/api/state', undefined, server.auth.seanToken());
+	expect([code, typeof state.sessions]).toEqual([200, 'object']);
+	expect(statSync(join(server.home.state, 'web', 'sean-token')).mode & 0o777).toBe(0o600);
 });
 
 test('a Session with no slot cannot use the bus', async () => {
@@ -138,7 +148,7 @@ test('no message starts a console, from an agent or from sean', async () => {
 	const body = { type: 'console', track: 'mine', task: 'be sean', repo: 'acme/api' };
 	const [, out] = await api(server, '/api/send', { type: 'start', body }, 'ta');
 	expect(out.error).toContain('never started by a message');
-	expect((await api(server, '/api/sean', { type: 'start', body }))[1].error).toContain('never started by a message');
+	expect((await api(server, '/api/sean', { type: 'start', body }, server.auth.seanToken()))[1].error).toContain('never started by a message');
 });
 
 test("refusals and failed requests go to the server's log", async () => {

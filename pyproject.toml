@@ -1,7 +1,7 @@
 [project]
 name = "coordinator"
 version = "0.1.0"
-description = "Sean's commands for the coordinator (pair, revoke, claude, install); the server itself is TypeScript."
+description = "Sean's install command for his Claude config; the coordinator itself is TypeScript."
 requires-python = ">=3.13"
 dependencies = []
 
