@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Commit, Link, oneLine } from '../schemas/text';
 import { Branch, isSlot } from '../schemas/track';
 import { RepoSettingsChange } from '../schemas/repoSettings';
+import { EditableKind, PartName } from '../schemas/profiles';
 import { FollowerRepos } from '../schemas/issue';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
@@ -185,6 +186,17 @@ export const RepoAddBody = z.strictObject({
 	repo: text('org/repo, or any GitHub URL to the repo or a page in it')
 });
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
+const partKind = EditableKind.describe('profile, skill_group, or handler (a shared event handler)');
+export const ProfileSaveBody = z.strictObject({
+	kind: partKind,
+	name: PartName.describe('its name, lowercase words joined by hyphens; a new name creates it'),
+	change: z.record(z.string(), z.unknown()).describe(
+		'the fields to set: description; for a profile skill_groups, skills, and handlers (each {handler: name} for a shared one, ' +
+			'or {event, text} for one written for it alone); for a skill group skills; for a handler event and text'
+	)
+});
+export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });
+export const ProfilesBody = z.strictObject({});
 export const HISTORY_LIMIT = 100;
 export const HistoryBody = z.strictObject({
 	with: Recipient.describe('only Messages to or from this slot, or sean').optional(),
@@ -321,6 +333,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), and pre_land and post_land (shell commands the server runs before and after each landing).", RepoSettingsBody),
 		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
+		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the skills in the harness, ' +
+			"and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
+		t('profile_save', "Sean's alone: create or change a profile, skill group, or shared event handler; every name it links to " +
+			'must exist.', ProfileSaveBody),
+		t('profile_delete', "Sean's alone: delete a profile, skill group, or shared event handler; refused while anything uses it.", ProfileDeleteBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +

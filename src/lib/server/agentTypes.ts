@@ -24,6 +24,8 @@ export const AgentTypeSchema = z.strictObject({
 	files: z.array(z.string()).default([]),
 	/** The built-in tools it has, as claude's --tools names them; all of them when unset, none when empty. */
 	tools: z.array(z.string()).nullable().default(null),
+	/** The skill groups its agents always load when their repo has a profile; without one they load every skill. */
+	skill_groups: z.array(z.string()).default([]),
 	/** Plugin folders it loads, relative to the server's checkout. */
 	plugins: z.array(z.string()).default(['harness']),
 	/** The Message Types its Port may send; all of them when unset. */

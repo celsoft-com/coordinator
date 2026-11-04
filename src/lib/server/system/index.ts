@@ -19,6 +19,8 @@ import { Messaging } from './messaging';
 import { Throttle } from './throttle';
 import { Tracker } from './tracker';
 import { Waker } from './waker';
+import { Skills } from './skills';
+import { Events } from './events';
 
 /** Agents running when landing through the bus arrived keep their old permissions until relaunched, so each is told once. */
 const LANDING_NOTICE = 'landing-through-the-bus';
@@ -44,6 +46,8 @@ export interface SystemOptions {
 	/** Whether Landings may push and open PRs: only the live bus, unless a test says so. */
 	pushes?: boolean;
 	github?: GitHubApi;
+	/** The harness's skills, unless a test names its own. */
+	skills?: () => { name: string; description: string }[];
 }
 
 export class System {
@@ -63,6 +67,8 @@ export class System {
 	readonly cleanup: Cleanup;
 	readonly throttle: Throttle;
 	readonly console: Console;
+	readonly skills: Skills;
+	readonly events: Events;
 
 	constructor(
 		readonly bus: Bus,
@@ -74,14 +80,18 @@ export class System {
 		this.types = options.typesFolder ? agentTypes.load(options.typesFolder) : agentTypes.load();
 		this.config = new Config(bus);
 		this.catalogs = new Catalogs(bus, this.types, (this.repos = new RepoRegistry(bus, this.config)), this.config);
+		this.skills = new Skills(bus, this.types, options.skills);
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
+		this.events = new Events(bus, this.skills, this.types);
+		this.launcher.profile = (repo, kind) => this.skills.resolve(repo, kind);
+		this.launcher.launching = (slot, kind) => void this.events.fire(slot, 'agent_started', null, kind);
 		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);
 		this.followers = new Followers(bus, this.launcher);
 		this.waker = new Waker(bus, this.herdr, this.config, (slot) => this.launcher.stop(slot));
 		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
 		this.landings = new Landings(bus, this.config, options.pushes ?? false, this.repos.git, options.github);
-		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers);
+		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);

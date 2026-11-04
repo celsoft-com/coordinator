@@ -5,6 +5,7 @@ import { startable, type AgentType } from '../agentTypes';
 import { tokenHash, type Bus } from '../bus';
 import { HerdrError, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
+import type { Resolved } from './skills';
 import { get } from '../log';
 import { followersOf, now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
 import { Repos } from '../repos';
@@ -25,6 +26,11 @@ export class Launcher {
 		public busUrl: string,
 		public launches = true
 	) {}
+
+	/** What a repo's profile gives an agent of the type: set by the system once its skills service exists. */
+	profile: (repo: string | null, kind: AgentType) => Resolved = () => ({ profile: null, skills: null, handlers: {} });
+	/** An agent of the type is launching in the slot: set by the system to fire agent_started. */
+	launching: (slot: string, kind: AgentType) => void = () => {};
 
 	/** Start an agent on a track, in its repo's slot: unique among live agents, since the track names the slot's branch. */
 	async start(
@@ -96,11 +102,15 @@ export class Launcher {
 	async prepare(kind: AgentType, session: Session, resume: boolean, note?: string): Promise<[Launch, string]> {
 		const token = randomBytes(32).toString('base64url');
 		const task = note && session.task ? `${note}\n\nYour task was: ${session.task}` : (note ?? session.task);
+		const profile = this.profile(session.repo, kind);
+		const slot = slotOf(session);
+		if (slot) this.launching(slot, kind);
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
 			catalog: (await this.catalogs.current(kind.messages)).render(false), resume, repo: session.repo, worktree: session.cwd,
 			leash: session.leash, keepOpen: session.keep_open, lead: session.lead,
-			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : []
+			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : [],
+			skills: profile.skills, started: profile.handlers.agent_started ?? []
 		});
 		return [launch, tokenHash(token)];
 	}

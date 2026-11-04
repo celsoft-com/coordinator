@@ -7,7 +7,6 @@ import { addressOfIssue, BUS, cmp, followersOf, unfinishedFollowers, isLive, iss
 import type { Settings } from '../settings';
 import { quiet } from '../system/waker';
 import * as settings from '../settings';
-import * as profiles from '../profiles';
 import type { System } from '../system';
 
 const SHOW_MESSAGES = 300;
@@ -57,6 +56,10 @@ export function textOf(m: Message): string {
 	if (m.type === 'start') return `start ${body.type} at ${m.started ?? '?'}: ${body.task ?? ''}`;
 	if (m.type === 'stop' || m.type === 'resume') return `${m.type} ${body.to ?? ''}`;
 	if (m.type === 'issue') return `${body.issue} ${body.event}` + (body.text ? `: ${body.text}` : '');
+	if (m.type === 'event') {
+		const n = (body.handlers ?? []).length;
+		return `${body.name} fired` + (n ? `: ${n} handler${n === 1 ? '' : 's'} from its profile given` : '');
+	}
 	if (m.type === 'catalog') return 'the catalog of Agent Types and Message Types changed';
 	if (m.type === 'ask') return `asks you (${body.kind}): ${body.text}`;
 	if (m.type === 'landed')
@@ -126,7 +129,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues)),
 		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),
 		repos: await system.repos.summaries(),
-		profiles: { profiles: [], skill_groups: [], instructions: [], skills: profiles.skills(), base: {} },
+		profiles: system.skills.view(),
 		settings: settings.describe(system.config.current()),
 		console: consoleView(system, all)
 	};

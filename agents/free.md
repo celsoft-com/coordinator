@@ -2,6 +2,8 @@
 description = "A general agent: give it any task, in any folder; its work reaches GitHub only through the bus. Use it when no other Agent Type fits."
 model = "opus"
 permission_mode = "auto"
+# The groups every free agent loads under a repo's profile, so the brief's plan and land steps always have their skills.
+skill_groups = ["core"]
 
 # Agents' work reaches GitHub only through the bus (land, push, github). They may read GitHub with gh (runs and their logs,
 # PRs, issues), bare or through the github skill's gh-org for another org's account; every gh write is denied, bare or

@@ -1,6 +1,6 @@
 /** Building an agent's launch: its settings, MCP config, and prompt files, and the claude command that runs them. */
 
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AgentType } from './agentTypes';
@@ -50,6 +50,29 @@ export interface Request {
 	/** The slot Sean gave control of this one, and the slots this one leads. */
 	lead?: string | null;
 	followers?: string[];
+	/** The harness skills its repo's profile gives it; every one when null or unset. */
+	skills?: string[] | null;
+	/** Its profile's agent_started handlers, given after the brief. */
+	started?: string[];
+}
+
+/** The plugin the harness is loaded as, its skills cut to those named: a folder in the agent's own, holding the harness's
+ * plugin manifest and a link to each named skill, so each keeps its coordinator: name. */
+export function harnessWith(folder: string, skills: string[]): string {
+	const plugin = join(folder, 'harness');
+	rmSync(plugin, { recursive: true, force: true });
+	mkdirSync(join(plugin, '.claude-plugin'), { recursive: true });
+	mkdirSync(join(plugin, 'skills'));
+	copyFileSync(join(ROOT, HARNESS, '.claude-plugin', 'plugin.json'), join(plugin, '.claude-plugin', 'plugin.json'));
+	for (const skill of skills) symlinkSync(join(ROOT, HARNESS, 'skills', skill), join(plugin, 'skills', skill));
+	return plugin;
+}
+
+const HARNESS = 'harness';
+
+/** What its repo's profile tells it at start. */
+function startedText(handlers: string[]): string {
+	return handlers.length ? ["From this repo's profile, at start:", ...handlers].join('\n\n') : '';
 }
 
 const ASK =
@@ -126,7 +149,7 @@ export function prepare(kind: AgentType, req: Request): Launch {
 	// The brief is for agents on slots; a Session outside one (the console) has its own text.
 	const parts = [
 		kind.prompt, ...kind.files.map((f) => readFileSync(expandHome(f), 'utf8')), identity(kind, req), req.repo ? BRIEF : '',
-		req.repo ? working(req.leash, req.keepOpen, req.lead ?? null) : '', req.catalog
+		req.repo ? working(req.leash, req.keepOpen, req.lead ?? null) : '', startedText(req.started ?? []), req.catalog
 	];
 	writeFileSync(prompt, parts.filter(Boolean).join('\n\n'));
 	// Claude's app titles a session by --name and groups sessions by repo, so the track alone names it there.
@@ -142,7 +165,8 @@ export function prepare(kind: AgentType, req: Request): Launch {
 		['--setting-sources', SETTING_SOURCES]
 	] as const)
 		if (value) argv.push(flag, value);
-	for (const plugin of kind.plugins) argv.push('--plugin-dir', join(ROOT, plugin));
+	for (const plugin of kind.plugins)
+		argv.push('--plugin-dir', plugin === HARNESS && req.skills ? harnessWith(folder, req.skills) : join(ROOT, plugin));
 	argv.push('--settings', settings, '--append-system-prompt-file', prompt, req.resume ? '--resume' : '--session-id', req.id, '--name', title);
 	if (req.task && !req.resume) argv.push(req.task);
 	writeFileSync(join(folder, 'launch.json'), JSON.stringify(argv, null, 1));

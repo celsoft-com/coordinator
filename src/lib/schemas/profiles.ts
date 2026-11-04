@@ -70,6 +70,28 @@ export type ProfileHandler = Profile['handlers'][number];
 /** The shared handler an entry names, or null for one written for the profile alone. */
 export const sharedName = (h: ProfileHandler): string | null => ('handler' in h ? h.handler : null);
 
+/** The core group a fresh bus starts with: the skills the brief and its plan and land steps lean on. */
+export const CORE: SkillGroup = {
+	name: 'core',
+	description: 'What the brief leans on: planning, git, GitHub, and writing.',
+	skills: ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design']
+};
+
+/** Everything stored on the bus, by name; a bus from before them gets the core group. */
+export const SkillsStateSchema = z.object({
+	profiles: z.record(z.string(), ProfileSchema).default({}),
+	skill_groups: z.record(z.string(), SkillGroupSchema).default(() => ({ core: CORE })),
+	handlers: z.record(z.string(), HandlerSchema).default({})
+});
+export type SkillsState = z.infer<typeof SkillsStateSchema>;
+
+/** A change to one resource, each field checked by its own schema; its name never changes. */
+export const PART_CHANGES = {
+	profile: ProfileSchema.omit({ name: true }).partial().strict(),
+	skill_group: SkillGroupSchema.omit({ name: true }).partial().strict(),
+	handler: HandlerSchema.omit({ name: true }).partial().strict()
+} as const;
+
 /** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
 export interface ProfilesView {
 	profiles: (Profile & { used_by: string[] })[];

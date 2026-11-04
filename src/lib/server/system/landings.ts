@@ -25,12 +25,16 @@ const BUDGET_FLOOR = 0.2;
 /** A read answered from the watcher's last fetch when that is this fresh; and each slot's reads per minute. */
 const CACHE_MS = 60_000;
 export const READS_PER_MINUTE = 5;
+import type { Event } from '../../schemas/profiles';
+
 const NOTE_LIMIT = 600;
 
 /** What finishing a Landing does on the bus: messaging owns closing the issue and telling Sean. */
 export interface LandingHooks {
 	landed(slot: string, link: string, note: string, about: string | null, end: boolean, commit: string | null): void;
 	tell(slot: string, text: string, about: string | null): Promise<void>;
+	/** One of the bus's events happened in the slot. */
+	fired(slot: string, event: Event, about: string | null): void;
 }
 
 export interface LandBody {
@@ -59,7 +63,7 @@ type Answer = Record<string, unknown>;
 const tail = (text: string) => text.trim().split('\n').slice(-12).join('\n');
 
 export class Landings {
-	hooks: LandingHooks = { landed: () => {}, tell: async () => {} };
+	hooks: LandingHooks = { landed: () => {}, tell: async () => {}, fired: () => {} };
 	private queues = new Map<string, Promise<unknown>>();
 	private reads = new Map<string, number[]>();
 	private cache = new Map<string, { at: number; pr: PrState }>();
@@ -191,6 +195,7 @@ export class Landings {
 		const out = this.bus.putLanding({ ...landing, ...more, state, reason });
 		const s = this.bus.liveAt(landing.slot);
 		if (s && ['refused', 'failed', 'dry_run', 'closed'].includes(state)) this.bus.updateSession(s.id, { stage: BUILDING });
+		if (state === 'refused' || state === 'failed') this.hooks.fired(landing.slot, 'land_refused', landing.about);
 		return out;
 	}
 
@@ -362,7 +367,10 @@ export class Landings {
 		}
 		if (pr.mergeable !== l.mergeable && pr.mergeable === 'CONFLICTING')
 			said.push(`Your PR ${pr.url} conflicts with its base: rebase onto the latest origin default branch, ${this.retest(this.bus.repo(l.repo))}.`);
-		if (said.length) await this.hooks.tell(l.slot, said.join('\n\n'), l.about);
+		if (said.length) {
+			await this.hooks.tell(l.slot, said.join('\n\n'), l.about);
+			this.hooks.fired(l.slot, 'pr_feedback', l.about);
+		}
 	}
 
 	/** A Landing a restart caught mid-push is settled by asking the remote whether its commit arrived. */

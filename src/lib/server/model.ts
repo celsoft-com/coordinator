@@ -95,6 +95,8 @@ export const SessionSchema = z.object({
 	lead: z.string().nullable().default(null),
 	/** Words the bus types into the agent's prompt as Sean once it is at rest, oldest first. */
 	prompts: z.array(z.string()).default([]),
+	/** Event handlers the bus types into the agent as Sean as soon as Herdr takes them, even while it works, oldest first. */
+	events: z.array(z.string()).default([]),
 	/** Its last landing, held back while its followers work: the issue closes and the agent ends once they are all done. */
 	finishing: z.object({ link: z.string().nullable(), note: z.string().nullable(), about: z.string().nullable(), commit: z.string().nullable() })
 		.nullable().default(null)

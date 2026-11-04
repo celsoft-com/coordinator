@@ -31,6 +31,7 @@ import {
 	type SessionInput
 } from './model';
 import { StageSchema, type Stage } from './stages';
+import { SkillsStateSchema, type SkillsState } from '../schemas/profiles';
 
 export const KEEP_MESSAGES = 5000;
 
@@ -59,7 +60,9 @@ const StateSchema = z.object({
 	/** Every Work PR the bus opened, oldest first. */
 	work_prs: z.array(WorkPrSchema).default([]),
 	/** Lead agents' asks for follower repos, oldest first. */
-	follower_requests: z.array(FollowerRequestSchema).default([])
+	follower_requests: z.array(FollowerRequestSchema).default([]),
+	/** Profiles, skill groups, and shared event handlers, by name. */
+	skills: SkillsStateSchema.default(() => SkillsStateSchema.parse({}))
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -266,6 +269,21 @@ export class Bus {
 	}
 
 	// Repos
+
+	// Skills
+
+	skills(): SkillsState {
+		return copy(this.state.skills);
+	}
+
+	/** Change the profiles, skill groups, and handlers in one step, already checked. */
+	changeSkills(change: (s: SkillsState) => void): SkillsState {
+		const next = copy(this.state.skills);
+		change(next);
+		this.state.skills = SkillsStateSchema.parse(next);
+		this.changed();
+		return copy(this.state.skills);
+	}
 
 	/** Every repo kept, by name; null before the one-time import. */
 	repos(): Repo[] | null {

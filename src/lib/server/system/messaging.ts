@@ -11,6 +11,8 @@ import {
 } from '../model';
 import type { Catalogs } from './catalog';
 import type { Followers, Outcome } from './followers';
+import type { Skills } from './skills';
+import type { Events } from './events';
 import type { Issues } from './issues';
 import type { Landings } from './landings';
 import type { Slots } from './slots';
@@ -51,11 +53,14 @@ export class Messaging {
 		readonly waker: Waker,
 		readonly throttle: Throttle,
 		readonly landings: Landings,
-		readonly followers: Followers
+		readonly followers: Followers,
+		readonly skills: Skills,
+		readonly events: Events
 	) {
 		landings.hooks = {
 			landed: (slot, link, note, about, end, commit) => this.finish(slot, link, note, about, end, commit),
-			tell: async (slot, text, about) => void (await this.send(BUS, 'message', { to: slot, text, ...(about ? { about } : {}) }))
+			tell: async (slot, text, about) => void (await this.send(BUS, 'message', { to: slot, text, ...(about ? { about } : {}) })),
+			fired: (slot, event, about) => void this.events.fire(slot, event, about)
 		};
 		followers.hooks = {
 			start: (s, b) => this.launchOrHold(s, b),
@@ -78,7 +83,13 @@ export class Messaging {
 			pr: (s, b) => this.pr(s, b),
 			pr_close: (s, b) => this.prClose(s, b),
 			github: (s, b) => this.landings.read(s, b.what, b.number),
-			repo_settings: async (s, b) => ({ ...(await this.catalogs.repos.setSettings(s, b.repo, b.settings)) }),
+			repo_settings: async (s, b) => {
+				this.skills.checkProfile(b.settings.profile);
+				return { ...(await this.catalogs.repos.setSettings(s, b.repo, b.settings)) };
+			},
+			profiles: () => ({ ...this.skills.view() }),
+			profile_save: (s, b) => this.skills.save(s, b.kind, b.name, b.change),
+			profile_delete: (s, b) => this.skills.remove(s, b.kind, b.name),
 			leash: (s, b) => this.leash(s, b),
 			lead: (s, b) => this.lead(s, b),
 			follower: (s, b) => this.follower(s, b),
@@ -315,6 +326,7 @@ export class Messaging {
 		const issue = this.issues.plan(sender, body.issue, body.link, body.name, body.approved ?? false);
 		const holder = body.approved && issue.holder ? this.bus.liveAt(issue.holder) : null;
 		if (holder && !holder.landed_at) this.bus.updateSession(holder.id, { stage: BUILDING });
+		if (holder) this.events.fire(issue.holder!, 'plan_approved', addressOfIssue(issue));
 		return issueAnswer(this.issues, issue);
 	}
 
@@ -373,6 +385,7 @@ export class Messaging {
 		slot: string, link: string | null, note: string | null, about: string | null, end: boolean, commit: string | null = null, settled = false
 	): void {
 		const said = link ? `Landed: ${link}` + (note ? `. ${note}` : '') : `Done: ${note}`;
+		if (!settled) this.events.fire(slot, 'landed', about);
 		const me = this.bus.liveAt(slot) ?? this.bus.latestAt(slot);
 		const waiting = end && !settled ? unfinishedFollowers(this.bus.sessions(), slot) : [];
 		if (me && waiting.length) {

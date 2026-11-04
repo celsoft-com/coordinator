@@ -13,6 +13,8 @@ import { PR_OPEN } from '../stages';
 const EVERY_MS = 3000;
 const LOG = get('waker');
 const AT_REST = new Set(['idle', 'done']);
+/** An event's handlers are typed as soon as Herdr takes them: Claude Code queues text typed while it works. */
+const TAKES_EVENTS = new Set(['idle', 'done', 'working']);
 
 /** Minutes a live agent has been at rest, or null while it works, waits on Sean, has Messages to read, or is kept open. */
 export function restMinutes(s: Session, messages: Message[], at = Date.now()): number | null {
@@ -47,6 +49,10 @@ export class Waker {
 		const woken: string[] = [];
 		for (const s of this.bus.sessions()) {
 			const slot = inboxOf(s);
+			if (isLive(s) && slot && s.pane && s.events.length && TAKES_EVENTS.has(s.state)) {
+				if (await this.herdr.wake(s.pane, s.events[0])) this.bus.updateSession(s.id, { events: s.events.slice(1) });
+				continue;
+			}
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
 			// Words from Sean go first, one at a time, each typed only once the agent is at rest again.
 			if (s.prompts.length) {
@@ -70,7 +76,7 @@ export class Waker {
 			const slot = slotOf(s);
 			this.tellLeadIfBlocked(s);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).length) await this.end(slot);
+			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).length && !s.events.length) await this.end(slot);
 		}
 	}
 
