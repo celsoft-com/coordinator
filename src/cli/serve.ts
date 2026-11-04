@@ -7,7 +7,7 @@ import { now, paths, version } from '../lib/server/paths';
 import * as sandbox from '../lib/server/sandbox';
 import { Tailnet } from '../lib/server/tailnet';
 import { Server, type ServerConfig } from '../lib/server/web/server';
-import type { Folder, Running } from './folder';
+import { Refusal, type Folder, type Running } from './folder';
 
 export interface SandboxOptions {
 	home?: string;
@@ -41,7 +41,15 @@ export async function runSandbox(options: SandboxOptions): Promise<void> {
  * across restarts, 'own' for a Sandbox's own web port given up when it stops, or null for none. */
 async function run(config: ServerConfig, tailnet: number | 'own' | null, folder: Folder | null): Promise<void> {
 	const server = new Server(config);
-	await server.start();
+	try {
+		await server.start();
+	} catch (e) {
+		const err = e as NodeJS.ErrnoException & { port?: number };
+		if (err.code !== 'EADDRINUSE') throw e;
+		await server.stop();
+		const which = err.port === config.busPort ? 'bus_port' : 'web_port';
+		throw new Refusal(`port ${err.port} is taken by something else; choose another as ${which} in [server] of ${server.home.config}`);
+	}
 	const [busPort, webPort] = server.ports;
 	const https = tailnet === 'own' ? webPort : tailnet;
 	const net = new Tailnet();

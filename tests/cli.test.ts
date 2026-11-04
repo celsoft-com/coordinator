@@ -137,3 +137,17 @@ test("an installed folder's console is named for its folder; the clone's keeps i
 	expect(consoleName('/x/my-coord')).toBe('console');
 	expect(consoleName('/x/my-coord', true)).toBe('console-my-coord');
 });
+
+test('serve refuses a port something else holds, naming it and where to choose another', async () => {
+	const net = await import('node:net');
+	const holder = net.createServer();
+	const taken = await new Promise<number>((ok) => holder.listen(0, '127.0.0.1', () => ok((holder.address() as { port: number }).port)));
+	try {
+		const folder = await made(tmpPath(), [taken, 0]);
+		const out = await exec(process.execPath, ['--import', TSX, CLI, 'serve', '--root', folder.root, '--herdr-socket', '/nonexistent.sock'], { timeout: 60_000 }).catch((e) => e);
+		expect(out.stderr).toContain(`refused: port ${taken} is taken by something else; choose another as web_port in [server] of ${folder.home.config}`);
+		expect(folder.running()).toBeNull();
+	} finally {
+		holder.close();
+	}
+}, 60_000);
