@@ -1,5 +1,5 @@
 {
-  "name": "coordinator",
+  "name": "@seanodell/coordinator",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -18,18 +18,19 @@
   "dependencies": {
     "@lucide/svelte": "1.59.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@sveltejs/kit": "^3.1.1",
     "smol-toml": "^1.9.1",
-    "tsx": "^4.23.15",
+    "svelte": "^5.57.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "@sveltejs/adapter-node": "^6.0.1",
-    "@sveltejs/kit": "^3.1.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@types/node": "^26.6.6",
-    "svelte": "^5.57.3",
+    "esbuild": "0.25.11",
     "svelte-check": "^4.7.8",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"

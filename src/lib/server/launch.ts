@@ -1,6 +1,6 @@
 /** Building an agent's launch: its settings, MCP config, and prompt files, and the claude command that runs them. */
 
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync as write } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync as write } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AgentType } from './agentTypes';
@@ -131,12 +131,14 @@ const shellQuote = (s: string) => (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(s) && s ? s 
 
 /** tsx's loader in this checkout, named by file URL, so the Port runs from any folder the agent works in. */
 export const TSX_LOADER = pathToFileURL(join(ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
+/** The Port as the package ships it, bundled; a checkout has none and runs its TypeScript. */
+export const BUNDLED_PORT = join(ROOT, 'dist', 'port.js');
 
-/** The Port's MCP server entry: this checkout's TypeScript Port, run by this Node with tsx as its loader. */
+/** The Port's MCP server entry, run by this Node: the package's bundle, else this checkout's TypeScript through tsx. */
 export function portServer(req: Request): Record<string, unknown> {
 	return {
 		command: process.execPath,
-		args: ['--import', TSX_LOADER, PORT_ENTRY],
+		args: existsSync(BUNDLED_PORT) ? [BUNDLED_PORT] : ['--import', TSX_LOADER, PORT_ENTRY],
 		env: { COORD_BUS: req.busUrl, COORD_TOKEN: req.token, COORD_SESSION: req.id }
 	};
 }

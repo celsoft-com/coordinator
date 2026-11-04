@@ -38,7 +38,7 @@ export class Folder {
 
 	/** The folder a command acts on: the one named, else the one this code serves. */
 	static of(options: { root?: string | null; home?: string | null; busPort?: number | null } = {}): Folder {
-		return new Folder(resolve(options.root ?? process.env.COORDINATOR_ROOT ?? paths.folder()), options.home, options.busPort);
+		return new Folder(resolve(options.root || process.env.COORDINATOR_ROOT || paths.folder()), options.home, options.busPort);
 	}
 
 	/** Whether this code serves this folder as its live bus. */

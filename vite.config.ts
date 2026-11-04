@@ -10,5 +10,9 @@ export default defineConfig({
 		})
 	],
 	// Python's virtualenv and the bus state never change the page, so Vite does not watch them.
-	server: { watch: { ignored: ['**/.venv/**', '**/tmp/**', '**/tests/**', '**/harness/**'] } }
+	server: { watch: { ignored: ['**/.venv/**', '**/tmp/**', '**/tests/**', '**/harness/**', '**/.coord/**'] } },
+	// Icons ship as Svelte sources, so the page's server code compiles them in rather than loading them at run time.
+	ssr: { noExternal: ['@lucide/svelte'] },
+	// Source maps name every package compiled into the page, for the package's third-party notices; they never ship.
+	build: { sourcemap: true }
 });
