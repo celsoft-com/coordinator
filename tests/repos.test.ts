@@ -150,7 +150,7 @@ test('the repo Message Types answer as the registry does', async () => {
 test("only sean changes a repo's settings, each value checked by its own rule", async () => {
 	const { system } = makeSystem();
 	await system.repos.summaries();
-	expect(system.bus.repo(API)!.settings).toEqual({ landing: null });
+	expect(system.bus.repo(API)!.settings).toEqual({ landing: null, pre_land: null, post_land: null });
 	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: 'pr' } })).toMatchObject({ repo: API, settings: { landing: 'pr' } });
 	expect(system.bus.repo(API)!.settings.landing).toBe('pr');
 	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: null } })).toMatchObject({ settings: { landing: null } });
@@ -160,4 +160,15 @@ test("only sean changes a repo's settings, each value checked by its own rule", 
 	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: {} })).rejects.toThrow(/at least one setting/);
 	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: 'acme/none', settings: { landing: 'pr' } })).rejects.toThrow(/no repo acme\/none/);
 	expect(system.bus.repo(API)!.settings.landing).toBeNull();
+});
+
+test('a landing command is one trimmed line of shell, and blank clears it', async () => {
+	const { system } = makeSystem();
+	await system.repos.summaries();
+	await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { pre_land: '  mise run test ', post_land: 'mise run deploy' } });
+	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: 'mise run test', post_land: 'mise run deploy' });
+	await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { pre_land: '   ' } });
+	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: null, post_land: 'mise run deploy' });
+	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { post_land: 'x'.repeat(2001) } })).rejects.toThrow(/post_land/);
+	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { pre_land: 'rm -rf /' } })).rejects.toThrow(/only sean/);
 });

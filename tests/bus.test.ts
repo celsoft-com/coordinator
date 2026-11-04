@@ -65,7 +65,7 @@ test('a saved bus.json loads with every record intact', () => {
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
 		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
 		repos: {
-			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, settings: { landing: 'push' } }
+			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, settings: { landing: 'push', pre_land: 'mise run test', post_land: null } }
 		},
 		notices: ['landing-through-the-bus'],
 		landings: {
@@ -96,6 +96,6 @@ test("a repo saved before repo settings loads with its landing carried into its 
 	const repo = { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true };
 	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, repos: { 'acme/api': { ...repo, landing: 'pr' }, 'acme/web': { ...repo, repo: 'acme/web' } } }));
 	const bus = new Bus(path);
-	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { landing: 'pr' } });
-	expect(bus.repo('acme/web')!.settings).toEqual({ landing: null });
+	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { landing: 'pr', pre_land: null, post_land: null } });
+	expect(bus.repo('acme/web')!.settings).toEqual({ landing: null, pre_land: null, post_land: null });
 });

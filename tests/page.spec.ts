@@ -990,6 +990,29 @@ test("a repo's Settings view sets how its agents' work lands, shown on its page"
 	await expect.poll(() => server.bus.repo('acme/api')!.settings.landing).toBeNull();
 });
 
+test("a repo's landing commands are typed on its Settings view, saved once typing pauses, and shown on its page", async ({ signed, server }) => {
+	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
+	const view = signed.locator('[data-repo-settings="acme/api"]');
+	await view.getByRole('button', { name: 'Landing commands' }).click();
+	const pre = view.getByLabel('Before landing', { exact: true });
+	let saves = 0;
+	signed.on('request', (r) => void (r.method() === 'POST' && r.postData()?.includes('pre_land') && saves++));
+	await expect(pre).toHaveValue('');
+	await expect(pre).toHaveAttribute('placeholder', 'mise run test');
+	await pre.pressSequentially('mise run test');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBe('mise run test');
+	expect(saves).toBe(1);
+	await view.getByLabel('After landing', { exact: true }).fill('mise run deploy');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.post_land).toBe('mise run deploy');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await expect(signed.locator('[data-test=repo-pre-land]')).toContainText('mise run test');
+	await expect(signed.locator('[data-test=repo-post-land]')).toContainText('mise run deploy');
+	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
+	await view.getByRole('button', { name: 'Landing commands' }).click();
+	await pre.fill('');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBeNull();
+});
+
 /** Keep more repos beside acme/api, for followers. */
 async function keep(server: Server, tmp: string, ...repos: string[]): Promise<void> {
 	for (const repo of repos) {

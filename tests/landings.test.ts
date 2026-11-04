@@ -1,9 +1,10 @@
 /** Landings against real git: a bare repo stands in for origin, and a fake for GitHub's API. */
 
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { failure, runCommand } from '../src/lib/server/commands';
 import type { Budget, GitHubApi, OpenedPr, PrState } from '../src/lib/server/github';
 import { BUS, SEAN, type LandingMethod } from '../src/lib/server/model';
 import { POLL_MS, READS_PER_MINUTE } from '../src/lib/server/system/landings';
@@ -336,4 +337,97 @@ test('a server that may not push records a dry-run Work PR and opens nothing', a
 	expect(await w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE })).toMatchObject({ state: 'dry_run', reason: expect.stringMatching(/would push fix-login/) });
 	expect(w.github.opened).toEqual([]);
 	expect(w.system.bus.issue(ISSUE)!.comments).toEqual([]);
+});
+
+const withCommands = (w: Awaited<ReturnType<typeof world>>, commands: { pre_land?: string; post_land?: string }) => {
+	const repo = w.system.bus.repo(REPO)!;
+	w.system.bus.putRepo({ ...repo, settings: { ...repo.settings, ...commands } });
+};
+const real = (path: string) => realpathSync(path);
+
+test('a failing Before landing command refuses the land with its output, and nothing is pushed', async () => {
+	const w = await world('push');
+	const before = git(w.origin, 'rev-parse', 'main');
+	withCommands(w, { pre_land: 'echo "testing $LAND_REPO $LAND_BRANCH $LAND_BASE $LAND_COMMIT in $(pwd -P)"; exit 3' });
+	const sha = w.commit('a.txt');
+	const out = await w.send('land', { title: 'x', about: ISSUE, end: true });
+	expect(out).toMatchObject({ state: 'refused' });
+	expect(String(out.reason)).toContain(`Before landing command \`echo`);
+	expect(String(out.reason)).toContain('failed (exit 3)');
+	expect(String(out.reason)).toContain(`testing ${REPO} ${TRACK} main ${sha} in ${real(w.wt)}`);
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(before);
+	expect(stage(w)).toBe('building');
+	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
+});
+
+test('a passing Before landing command lets the land go ahead, and a Sandbox runs it too', async () => {
+	const w = await world('push');
+	withCommands(w, { pre_land: 'true' });
+	const sha = w.commit('a.txt');
+	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'landed' });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+
+	const dry = await world('push', false);
+	withCommands(dry, { pre_land: 'exit 1', post_land: 'mise run deploy' });
+	dry.commit('a.txt');
+	expect(await dry.send('land', { title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/Before landing command `exit 1` failed/) });
+	withCommands(dry, { pre_land: 'true' });
+	expect(await dry.send('land', { title: 'x' })).toMatchObject({ state: 'dry_run', reason: expect.stringMatching(/then run its After landing command `mise run deploy`/) });
+});
+
+test('a branch behind is told to leave testing to land when the repo has a Before landing command', async () => {
+	const w = await world('push');
+	withCommands(w, { pre_land: 'mise run test' });
+	const other = join(w.tmp, 'other');
+	execFileSync('git', ['clone', '-q', w.origin, other]);
+	w.commit('theirs.txt', other);
+	git(other, 'push', '-q', 'origin', 'main');
+	w.commit('mine.txt');
+	const out = await w.send('land', { title: 'Mine' });
+	expect(String(out.reason)).toMatch(/rebase onto it, resolve any conflicts, and send land again; land runs `mise run test` before it pushes/);
+});
+
+test('the After landing command runs in the default branch checkout once a push lands, and its failure is told without undoing it', async () => {
+	const w = await world('push');
+	const out = join(w.tmp, 'post.out');
+	withCommands(w, { post_land: `echo "$LAND_COMMIT $(pwd -P)" > '${out}'` });
+	const sha = w.commit('a.txt');
+	const landed = await w.send('land', { title: 'x', about: ISSUE, end: true });
+	expect(landed).toMatchObject({ state: 'landed', next: expect.stringMatching(/After landing command runs now/) });
+	await vi.waitFor(() => expect(readFileSync(out, 'utf8').trim()).toBe(`${sha} ${real(w.checkout)}`));
+
+	withCommands(w, { post_land: 'echo deploy broke; exit 2' });
+	w.commit('b.txt');
+	await w.send('land', { title: 'y', about: ISSUE });
+	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing command `echo deploy broke; exit 2` failed \(exit 2\)[\s\S]*deploy broke[\s\S]*The work is landed/));
+	expect(w.system.bus.messages().some((m) => m.from === BUS && m.to === SEAN && /After landing command/.test(String(m.body.text)))).toBe(true);
+	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed' });
+});
+
+test('the After landing command does not run on a checkout that was not fast-forwarded, and says why', async () => {
+	const w = await world('push');
+	withCommands(w, { post_land: 'touch ran' });
+	writeFileSync(join(w.checkout, 'edit.txt'), 'Sean is editing');
+	w.commit('a.txt');
+	await w.send('land', { title: 'x', about: ISSUE });
+	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/did not run: the main checkout .* does not have the landed work/));
+	expect(existsSync(join(w.checkout, 'ran'))).toBe(false);
+});
+
+test("a merged PR fast-forwards the checkout and runs the After landing command on origin's commit", async () => {
+	const w = await world('pr');
+	withCommands(w, { post_land: 'echo "$LAND_COMMIT" > merged.out' });
+	const sha = w.commit('a.txt');
+	await w.send('land', { title: 'Fix', about: ISSUE, end: true });
+	git(w.wt, 'push', '-q', 'origin', `${sha}:refs/heads/main`);
+	w.github.pr = { state: 'MERGED' };
+	await w.system.landings.watch();
+	await vi.waitFor(() => expect(readFileSync(join(w.checkout, 'merged.out'), 'utf8').trim()).toBe(sha));
+	expect(git(w.checkout, 'rev-parse', 'main')).toBe(sha);
+});
+
+test('a landing command that runs too long is killed and counted as failed', async () => {
+	const ran = await runCommand('echo started; sleep 5', tmpPath(), {}, 200);
+	expect(ran).toMatchObject({ ok: false, timedOut: true, output: 'started' });
+	expect(failure('The command', 'sleep 5', ran)).toMatch(/ran past .* minutes and was killed/);
 });
