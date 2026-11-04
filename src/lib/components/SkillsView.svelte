@@ -34,9 +34,9 @@
 
 {#snippet add()}
 	{#if tab === 'event'}
-		<Button variant="secondary" size="sm" id="new-part" onclick={() => page.open('part', 'handler')}><Plus {...icon} />New event handler</Button>
+		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', 'handler')}><Plus {...icon} />New event handler</Button>
 	{:else if tab !== 'skill'}
-		<Button variant="secondary" size="sm" id="new-part" onclick={() => page.open('part', tab)}><Plus {...icon} />New {PART_KINDS[tab].label.toLowerCase()}</Button>
+		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', tab)}><Plus {...icon} />New {PART_KINDS[tab].label.toLowerCase()}</Button>
 	{/if}
 {/snippet}
 

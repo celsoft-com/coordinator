@@ -10,7 +10,7 @@ import { shown } from '../src/lib/server/web/view';
 import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
 import type { Resources } from '../src/lib/view';
-import { apiCommit, clone, devRoot, FakeHerdr, tmpPath } from './helpers';
+import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, tmpPath } from './helpers';
 
 type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources };
 
@@ -65,6 +65,7 @@ const test = base.extend<Fixtures>({
 		await s.system.messaging.send('acme/web@api/review', 'message', { to: SEAN, text: 'Need a decision: keep v1 routes? ' + 'x'.repeat(300) });
 		await s.system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops.', null);
 		s.system.issues.take('acme/api@api/review', 'acme/api#fix-login');
+		await seedSkills(s.system);
 		await s.start();
 		await use(s);
 		await s.stop();
@@ -1097,4 +1098,90 @@ test("a lead's follower request waits on Sean on its page until he approves it, 
 	await server.system.messaging.send('acme/api@planning', 'land', { title: 'Nothing here', end: true, no_code: true });
 	await expect(signed.locator('[data-test=waits-on-followers]')).toContainText('acme/web@planning');
 	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('followers');
+});
+
+test('the Skills view lists profiles, skill groups, skills, and events by name, each with what uses it', async ({ signed, server }) => {
+	await signed.goto(url(server));
+	await signed.locator('#skills-link').click();
+	await expect(signed).toHaveURL(/#skills$/);
+	const list = signed.locator('[data-test=list-profile]');
+	await expect(list.locator('[data-part="profile:api-service"]')).toContainText('Used by acme/api');
+	await expect(list.locator('[data-part="profile:web-app"]')).toContainText('Not used');
+	await signed.getByRole('tab', { name: /Skill groups/ }).click();
+	await expect(signed).toHaveURL(/#skills=skill_group$/);
+	await expect(signed.locator('[data-part="skill_group:core"]')).toContainText('Used by free Agent Type');
+	await signed.getByRole('tab', { name: /^Skills/ }).click();
+	await expect(signed.locator('[data-skill=plan]')).toContainText('core');
+	await signed.getByRole('tab', { name: /Events/ }).click();
+	const events = signed.locator('[data-test=list-event] [data-part^="event:"]');
+	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /landed/]);
+	await signed.locator('[data-part="event:plan_approved"]').click();
+	await expect(signed).toHaveURL(/#sk=event:plan_approved$/);
+	await expect(signed.locator('[data-test=shared]')).toContainText('contract-tests');
+	await expect(signed.locator('[data-test=shared]')).toContainText('screenshots');
+	await expect(signed.locator('.crumbs')).toContainText('Events');
+});
+
+test("a profile's page adds and removes skill groups, skills, and handlers by picking, each saved on the bus", async ({ signed, server }) => {
+	await signed.goto(url(server, '#sk=profile:web-app'));
+	const page = signed.locator('[data-part="profile:web-app"]');
+	await expect(page.locator('[data-base=core]')).toContainText('From the free Agent Type');
+	await page.locator('[data-pick=skill]').click();
+	await signed.locator('#pick-choice').selectOption('plan');
+	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['questions', 'plan']);
+	await page.locator('[data-skill=questions]').getByRole('button', { name: 'Remove questions' }).click();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['plan']);
+
+	await page.locator('[data-pick-handler=land_refused]').click();
+	await signed.locator('#pick-choice').selectOption('rebase-then-land');
+	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].handlers.at(-1)).toEqual({ handler: 'rebase-then-land' });
+
+	await page.locator('[data-pick-handler=pr_feedback]').click();
+	await signed.locator('#pick-mode').getByRole('tab', { name: /Ad hoc/ }).click();
+	await signed.locator('#adhoc-text').fill('Answer every review comment.');
+	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].handlers.at(-1)).toEqual({ event: 'pr_feedback', text: 'Answer every review comment.' });
+
+	const before = server.bus.skills().profiles['web-app'].handlers.map((h) => ('handler' in h ? h.handler : h.text));
+	await page.locator('[data-event=agent_started] ~ [data-handler]').first().getByRole('button', { name: 'Move down' }).click();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].handlers.map((h) => ('handler' in h ? h.handler : h.text)).slice(0, 2)).toEqual([before[1], before[0]]);
+});
+
+test('a new profile is created from its dialog, and one in use cannot be deleted', async ({ signed, server }) => {
+	await signed.goto(url(server, '#skills'));
+	await signed.locator('#new-resource').click();
+	await signed.locator('#part-name').fill('api-service');
+	await expect(signed.locator('#part-dialog')).toContainText('A profile named api-service exists');
+	await signed.locator('#part-name').fill('Bad Name');
+	await expect(signed.locator('#part-dialog')).toContainText('lowercase words');
+	await signed.locator('#part-name').fill('docs');
+	await signed.locator('#part-description').fill('Writing docs.');
+	await signed.locator('#part-dialog').getByRole('button', { name: 'Create' }).click();
+	await expect(signed).toHaveURL(/#sk=profile:docs$/);
+	expect(server.bus.skills().profiles.docs).toMatchObject({ description: 'Writing docs.' });
+	await expect(signed.locator('#delete-part')).toBeEnabled();
+	await signed.locator('#delete-part').click();
+	await expect(signed).toHaveURL(/#skills=profile$/);
+	await expect.poll(() => server.bus.skills().profiles.docs).toBeUndefined();
+	await signed.goto(url(server, '#sk=profile:api-service'));
+	await expect(signed.locator('#delete-part')).toBeDisabled();
+	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /acme\/api/);
+});
+
+test("a repo picks its profile on its Settings view, and its page links to it", async ({ signed, server }) => {
+	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
+	const view = signed.locator('[data-repo-settings="acme/api"]');
+	await view.getByRole('button', { name: 'Agents' }).click();
+	const profile = view.getByLabel('Profile', { exact: true });
+	await expect(profile).toHaveValue('api-service');
+	await profile.selectOption('web-app');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.profile).toBe('web-app');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	const row = signed.locator('[data-repo-detail="acme/api"] [data-test=repo-profile] a');
+	await expect(row).toHaveText('web-app');
+	await row.click();
+	await expect(signed).toHaveURL(/#sk=profile:web-app$/);
+	await expect(signed.locator('[data-test=used-by]')).toContainText('acme/api');
 });

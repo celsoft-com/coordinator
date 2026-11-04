@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Bus } from '../src/lib/server/bus';
 import type { HerdrService, Pane } from '../src/lib/server/herdr';
-import type { Session, SessionInput } from '../src/lib/server/model';
+import { SEAN, type Session, type SessionInput } from '../src/lib/server/model';
 import { System, type SystemOptions } from '../src/lib/server/system';
 
 export function tmpPath(): string {
@@ -119,6 +119,37 @@ export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: Sy
 	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, ...options });
 	system.config.change({ development_root: devRoot(tmp) });
 	return { system, herdr, tmp };
+}
+
+/** Realistic profiles, skill groups, and shared handlers, saved as Sean does, with acme/api picking api-service. */
+export async function seedSkills(system: System): Promise<void> {
+	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(SEAN, 'profile_save', { kind, name, change });
+	await save('skill_group', 'testing', { description: 'Reviewing and testing code.', skills: ['code-review', 'grilling'] });
+	await save('skill_group', 'web', { description: 'Serving and deploying web pages.', skills: ['netlify', 'serve', 'artifacts'] });
+	for (const [name, event, description, text] of [
+		['comment-endpoints', 'landed', 'Document new endpoints on the issue.', 'Comment the new endpoints on the issue, with an example request for each.'],
+		['contract-tests', 'plan_approved', 'Every API change gets a contract test.', 'Write a contract test for each endpoint the plan changes before you change the endpoint.'],
+		['dev-server-first', 'agent_started', 'See the page running before changing it.', 'Run the dev server with mise run dev and open it in Chrome before you change any page.'],
+		['fix-failed-checks', 'pr_feedback', 'Fix a failed check from its log before anything else.', 'Read the failed check with gh run view --log-failed, fix it, and push again before answering any review.'],
+		['read-the-readme', 'agent_started', "Start from the repo's own docs.", 'Read README.md and CLAUDE.md before anything else, and follow their conventions over your defaults.'],
+		['rebase-then-land', 'land_refused', 'A behind branch rebases and tests before landing again.', 'Rebase onto the origin default branch, run the full test suite, and only then send land again.'],
+		['screenshots', 'plan_approved', 'Phone and desktop screenshots of every changed page.', 'Before you ask to land, take phone and desktop screenshots of every page you changed and attach them to your done ask.\n\nName each file for its page and width.']
+	])
+		await save('handler', name, { event, description, text });
+	await save('profile', 'api-service', {
+		description: 'API work: contract tests before landing, OpenAPI kept in step.', skill_groups: ['testing'], skills: ['github-actions'],
+		handlers: [{ handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { handler: 'comment-endpoints' }]
+	});
+	await save('profile', 'web-app', {
+		description: 'Svelte and Netlify work: web skills, screenshots before landing.', skill_groups: ['web', 'testing'], skills: ['questions'],
+		handlers: [
+			{ handler: 'dev-server-first' }, { event: 'agent_started', text: 'Pages live in src/routes; never edit the generated files under build/.' },
+			{ handler: 'screenshots' }, { handler: 'contract-tests' }, { handler: 'fix-failed-checks' },
+			{ event: 'landed', text: 'Post the Netlify preview link on the issue, with a line on what changed for users.' }
+		]
+	});
+	await system.repos.summaries();
+	await system.messaging.send(SEAN, 'repo_settings', { repo: 'acme/api', settings: { profile: 'api-service' } });
 }
 
 /** The hash of the one commit in the development folder's acme/api, short as an agent might send it, and in full. */

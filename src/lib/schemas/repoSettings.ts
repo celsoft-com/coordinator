@@ -13,9 +13,9 @@ export type LandingMethod = z.infer<typeof LandingMethod>;
 export const LandCommand = z.string().trim().max(2000).transform((v) => v || null).nullable();
 
 export const REPO_CATEGORIES = {
-	agents: { title: 'Agents', description: "How its agents run: the profile layered on their Agent Type, naming the skills they load and the event handlers they get. Each change applies from the next agent's start.", icon: 'users' },
 	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' },
-	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' }
+	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' },
+	agents: { title: 'Agents', description: "How its agents run: the profile layered on their Agent Type, naming the skills they load and the event handlers they get. Each change applies from the next agent's start.", icon: 'users' }
 } as const;
 
 export type RepoCategory = keyof typeof REPO_CATEGORIES;
