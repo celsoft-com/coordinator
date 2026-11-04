@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { working } from '../src/lib/server/launch';
-import { isLive, openAsk, SEAN } from '../src/lib/server/model';
+import { IssueSchema, isLive, openAsk, SEAN } from '../src/lib/server/model';
 import { quiet } from '../src/lib/server/system/waker';
 import { add, apiCommit, makeSystem, refusal } from './helpers';
 
@@ -101,6 +101,7 @@ test('an idle agent is never typed into or reported, only flagged gone quiet pas
 
 test('the brief says how to work under each leash', () => {
 	expect(working('gated')).toMatch(/Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan/);
+	expect(working('gated')).toMatch(/as soon as you publish it[\s\S]*as many plans as you make[\s\S]*The bus is the record of approval[\s\S]*check the bus \(issues\)/);
 	expect(working('gated')).toMatch(/the bus ends your Session/);
 	expect(working('free', true)).toMatch(/Your leash is free/);
 	expect(working('free', true)).toMatch(/kept open/);
@@ -118,29 +119,51 @@ test('a start carries its leash and keep open onto the slot', async () => {
 	expect(system.bus.session(s.id)).toMatchObject({ leash: 'free', keep_open: true });
 });
 
-test("an issue's holder records its plan, then its approval; a new link starts over, and others may not", async () => {
+test("an issue keeps every plan its holder records, each named and approved on its own; others may not record one", async () => {
 	const { system } = await withIssue();
-	const link = 'https://claude.ai/artifact/plan1';
-	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link });
-	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link, by: SLOT, approved_at: null });
-	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link, approved: true });
-	const approved = system.bus.issue(ISSUE)!.plan!;
+	const one = 'https://claude.ai/artifact/plan1';
+	const two = 'https://claude.ai/artifact/plan2';
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: one });
+	expect(system.bus.issue(ISSUE)?.plans).toMatchObject([{ name: 'Plan', link: one, by: SLOT, approved_at: null }]);
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: one, name: 'Phase 1: the redirect', approved: true });
+	const approved = system.bus.issue(ISSUE)!.plans[0];
+	expect(approved).toMatchObject({ name: 'Phase 1: the redirect' });
 	expect(approved.approved_at).not.toBeNull();
-	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link, approved: true });
-	expect(system.bus.issue(ISSUE)!.plan!.approved_at).toBe(approved.approved_at);
-	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/plan2' });
-	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link: 'https://claude.ai/artifact/plan2', approved_at: null });
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: one });
+	expect(system.bus.issue(ISSUE)!.plans[0]).toEqual(approved);
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: two, name: 'Phase 2: the tests' });
+	expect(system.bus.issue(ISSUE)?.plans).toMatchObject([
+		{ link: one, approved_at: approved.approved_at },
+		{ name: 'Phase 2: the tests', link: two, approved_at: null }
+	]);
 	add(system, 'b', { repo: 'acme/api', track: 'b' });
-	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link }))).message).toMatch(/does not hold/);
-	await system.messaging.send(SEAN, 'issue_plan', { issue: ISSUE, link, approved: true });
-	expect(system.bus.pending(SLOT).at(-1)?.body).toMatchObject({ event: 'plan approved', text: link });
+	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link: one }))).message).toMatch(/does not hold/);
+	expect((await refusal(() => system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: two, name: 'two\nlines' }))).message).toMatch(/one line/);
 });
 
-test('a closed issue keeps taking its plan from the slot that closed it, and from sean', async () => {
+test("sean's approval on his page is recorded and tells the holder to check it and carry on", async () => {
+	const { system } = await withIssue();
+	const link = 'https://claude.ai/artifact/plan2';
+	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link, name: 'Phase 2' });
+	await system.messaging.send(SEAN, 'issue_plan', { issue: ISSUE, link, approved: true });
+	expect(system.bus.issue(ISSUE)!.plans[0].approved_at).not.toBeNull();
+	expect(system.bus.liveAt(SLOT)?.stage).toBe('building');
+	const told = system.bus.pending(SLOT).at(-1)?.body;
+	expect(told).toMatchObject({ event: 'plan approved' });
+	expect(String(told?.text)).toMatch(new RegExp(`^Phase 2: ${link}\\. Sean approved it on his page; check it with issues`));
+});
+
+test("an issue's one plan from before carries over as its first plan", () => {
+	const loaded = IssueSchema.parse({ repo: 'acme/api', slug: 'old', title: 'Old', opened_by: SEAN, plan: { link: 'https://claude.ai/artifact/p', by: SLOT, approved_at: '2026-01-01T00:00:00+00:00' } });
+	expect(loaded.plans).toMatchObject([{ name: 'Plan', link: 'https://claude.ai/artifact/p', approved_at: '2026-01-01T00:00:00+00:00' }]);
+	expect('plan' in loaded).toBe(false);
+});
+
+test('a closed issue keeps taking plans from the slot that closed it, and from sean', async () => {
 	const { system } = await withIssue();
 	await system.messaging.send(SLOT, 'landed', { commit: apiCommit(system).short, about: ISSUE });
 	await system.messaging.send(SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/p', approved: true });
-	expect(system.bus.issue(ISSUE)?.plan).toMatchObject({ link: 'https://claude.ai/artifact/p' });
+	expect(system.bus.issue(ISSUE)?.plans).toMatchObject([{ link: 'https://claude.ai/artifact/p' }]);
 	add(system, 'b', { repo: 'acme/api', track: 'b' });
 	expect((await refusal(() => system.messaging.send('acme/api@b', 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/x' }))).message).toMatch(/did not close it/);
 });

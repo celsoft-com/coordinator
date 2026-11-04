@@ -153,8 +153,9 @@ export const IssueUnblockBody = z.strictObject({ issue: issueField(), on: issueF
 export const IssueCommentBody = z.strictObject({ issue: issueField(), text: text('the comment') });
 export const IssuePlanBody = z.strictObject({
 	issue: issueField(),
-	link: Link.describe("the plan's page, an https URL, as the plan skill publishes it"),
-	approved: z.boolean().describe('true once Sean has approved this plan; a new link without it is a plan not yet approved').optional()
+	link: Link.describe("the plan's page, an https URL, as the plan skill publishes it; a new link adds a plan, a known one updates it"),
+	name: oneLine('A plan name', 60).describe('what this plan covers, any name that suits the work, such as Phase 2: the page; Plan when left out').optional(),
+	approved: z.boolean().describe('true once Sean has approved this plan; the bus is the record of approval').optional()
 });
 export const IssueCloseBody = z.strictObject({ issue: issueField(), note: text('what was done, or why it is closed') });
 export const IssuesBody = z.strictObject({
@@ -302,8 +303,9 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_keep', 'Keep an issue you hold that a slot asked for, saying why.', IssueKeepBody),
 		t('issue_release', "Stop holding an issue, leaving it open, last in its repo's order, for any slot of its repo to take.", IssueReleaseBody),
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
-		t('issue_plan', "Record an issue's plan on it: its page's link, and approved once Sean approves it; by the issue's holder " +
-			'or sean. A cleared or new session finds the plan here.', IssuePlanBody),
+		t('issue_plan', "Record one of an issue's plans on it as soon as it is published: its page's link, a name for its part of " +
+			'the work, and approved once Sean approves it; by the issue\'s holder or sean. A new link adds a plan, so an issue keeps ' +
+			'as many as the work needs; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),
 		t('issue_followers', "Sean's alone: set an issue's follower repos, kept repos other than its own; when it is started or " +
 			"passed to a slot, each one's slot on that track comes up as the holder's follower.", IssueFollowersBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),

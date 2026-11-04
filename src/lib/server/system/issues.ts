@@ -13,6 +13,7 @@ import {
 	Refused,
 	SEAN,
 	type Issue,
+	type Plan,
 	type IssueMove,
 	type IssueState,
 	type IssueType,
@@ -21,6 +22,9 @@ import {
 	waitingOn
 } from '../model';
 import type { Catalogs } from './catalog';
+
+/** What a holder is told when Sean approves its plan on his page, away from its session. */
+const APPROVED_HINT = '. Sean approved it on his page; check it with issues, read the plan\'s comments, and carry on with it.';
 
 export class Issues {
 	constructor(
@@ -194,19 +198,21 @@ export class Issues {
 		return issue;
 	}
 
-	/** Record the issue's plan: its holder or sean, or once closed the slot that closed it, so finished work keeps its plan.
-	 * The same link approved keeps the plan and marks it; a new link starts over. */
-	plan(actor: string, address: string, link: string, approved: boolean): Issue {
+	/** Record one of the issue's plans: its holder or sean, or once closed the slot that closed it, so finished work keeps its
+	 * plans. A new link adds a plan; a known one renames it when named, and marks it approved, which stays once set. */
+	plan(actor: string, address: string, link: string, name: string | undefined, approved: boolean): Issue {
+		let plan: Plan | undefined;
 		const issue = this.change(address, (issue) => {
 			const owner = unclosed(issue) ? issue.holder : issue.closed_by;
 			if (actor !== SEAN && owner !== actor)
-				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${unclosed(issue) ? '' : ' and did not close it'}, so its plan is not yours to record`);
-			const same = issue.plan?.link === link ? issue.plan : null;
-			issue.plan = {
-				link, by: same?.by ?? actor, at: same?.at ?? now(), approved_at: approved ? (same?.approved_at ?? now()) : null
-			};
+				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${unclosed(issue) ? '' : ' and did not close it'}, so its plans are not yours to record`);
+			plan = issue.plans.find((p) => p.link === link);
+			if (!plan) issue.plans.push((plan = { name: name ?? 'Plan', link, by: actor, at: now(), approved_at: null }));
+			else if (name) plan.name = name;
+			if (approved) plan.approved_at ??= now();
 		});
-		if (issue.holder && issue.holder !== actor) this.tell(actor, issue.holder, issue, approved ? 'plan approved' : 'plan recorded', link);
+		if (issue.holder && issue.holder !== actor)
+			this.tell(actor, issue.holder, issue, approved ? 'plan approved' : 'plan recorded', `${plan!.name}: ${link}${approved && actor === SEAN ? APPROVED_HINT : ''}`);
 		return issue;
 	}
 

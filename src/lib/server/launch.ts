@@ -83,9 +83,12 @@ export function working(leash: Leash = 'gated', keepOpen = false, lead: string |
 	const approver = lead ? 'your lead, by bus message,' : 'Sean';
 	const steps =
 		leash === 'gated'
-			? 'Your leash is gated. Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan, ' +
-				`and ask ${approver} to approve it${lead ? '' : ' (kind plan)'}; once approved, record it again with approved: true. ` +
-				`build only once approved, revising and asking again when changes are asked for. When the work is done, ask ${approver} ` +
+			? 'Your leash is gated. Before changing any file, plan the work by the plan skill, record it on your issue with issue_plan ' +
+				'as soon as you publish it, named for its part of the work (an issue keeps as many plans as you make, such as one per phase), ' +
+				`and ask ${approver} to approve it${lead ? '' : ' (kind plan)'}. The bus is the record of approval: when approved in your ` +
+				'session, record it at once with approved: true; Sean may also approve it on his page, which records it and messages you, ' +
+				'so check the bus (issues) to know a plan is approved. ' +
+				`Build only once approved, revising and asking again when changes are asked for. When the work is done, ask ${approver} ` +
 				`to approve landing it${lead ? '' : ' (kind done)'}, saying what you did and what land will carry; send land only once approved. ` +
 				`Before you send pr, ask ${approver} to approve it${lead ? '' : ' (kind pr)'}, naming its repo, head, base, and title.`
 			: 'Your leash is free: build and land without asking first.';

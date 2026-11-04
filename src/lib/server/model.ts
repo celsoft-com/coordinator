@@ -233,8 +233,10 @@ export const ThrottleStateSchema = z.object({
 });
 export type ThrottleState = z.infer<typeof ThrottleStateSchema>;
 
-/** An issue's plan: the link to its plan page, who recorded it and when, and when Sean approved it, null until he does. */
+/** One of an issue's plans: its name, the link to its plan page, who recorded it and when, and when Sean approved it, null
+ * until he does. An issue has as many as its work needs, such as one per phase; the link tells them apart. */
 export const PlanSchema = z.object({
+	name: z.string().default('Plan'),
 	link: z.string(),
 	by: z.string(),
 	at: z.string().default(() => now()),
@@ -262,7 +264,10 @@ export const IssueSchema = z
 		holder: Slot.nullable().default(null),
 		request: RequestSchema.nullable().default(null),
 		comments: z.array(NoteSchema).default([]),
-		plan: PlanSchema.nullable().default(null),
+		/** Its plans, oldest first. */
+		plans: z.array(PlanSchema).default([]),
+		/** The single plan an issue kept before it had many, carried into plans on load. */
+		plan: PlanSchema.nullable().optional(),
 		closed_by: z.string().nullable().default(null),
 		closed_at: z.string().nullable().default(null),
 		closing_note: z.string().nullable().default(null),
@@ -273,10 +278,10 @@ export const IssueSchema = z
 		/** Repos whose slots on its holder's track follow the holder, brought up when it is started or passed; Sean's word alone. */
 		followers: z.array(Repo).default([])
 	})
-	.transform((i) => {
+	.transform(({ plan, ...i }) => {
 		const state: IssueState = i.state === 'closed' ? 'closed' : i.holder ? 'held' : 'open';
 		return {
-			...i, state, holder: state === 'closed' ? null : i.holder, landed: state === 'closed' && i.landed,
+			...i, plans: i.plans.length || !plan ? i.plans : [plan], state, holder: state === 'closed' ? null : i.holder, landed: state === 'closed' && i.landed,
 			state_at: i.state_at ?? i.closed_at ?? i.opened_at
 		};
 	});

@@ -312,7 +312,7 @@ export class Messaging {
 
 	/** Record a plan; once approved, the holder's work is building. */
 	private plan(sender: string, body: Body): Answer {
-		const issue = this.issues.plan(sender, body.issue, body.link, body.approved ?? false);
+		const issue = this.issues.plan(sender, body.issue, body.link, body.name, body.approved ?? false);
 		const holder = body.approved && issue.holder ? this.bus.liveAt(issue.holder) : null;
 		if (holder && !holder.landed_at) this.bus.updateSession(holder.id, { stage: BUILDING });
 		return issueAnswer(this.issues, issue);
