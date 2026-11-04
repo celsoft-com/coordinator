@@ -23,6 +23,8 @@ export async function mockState(): Promise<PageState> {
 	await system.issues.open('acme/api@planning', 'rate-limits', 'Rate limit the public API', 'Bursts from one client slow everyone.', null);
 	bus.changeIssue('acme/api#rate-limits', (i) => void (i.followers = ['acme/web', 'acme/infra']));
 	system.issues.take('acme/api@api/review', 'acme/api#fix-login');
+	system.issues.plan('acme/api@api/review', 'acme/api#fix-login', 'https://claude.ai/artifact/plan-fix-login', 'Phase 1: the redirect', true);
+	system.issues.plan('acme/api@api/review', 'acme/api#fix-login', 'https://claude.ai/artifact/plan-fix-login-tests', 'Phase 2: the session tests', false);
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/api', head: 'api/review', base: 'main', title: 'Preview: the login redirect fix', about: 'acme/api#fix-login',
 		number: 41, link: 'https://github.com/acme/api/pull/41', account: 'acme-bot', state: 'closed' });
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/infra', head: 'bootstrap-api-deploy', base: 'main', title: 'Bootstrap the API deploy', about: 'acme/api#fix-login',

@@ -139,7 +139,7 @@ export interface IssueView {
 	holder: string | null;
 	request: { by: string; reason: string } | null;
 	comments: { by: string; at: string; text: string }[];
-	plan: { link: string; by: string; at: string; approved_at: string | null } | null;
+	plans: { name: string; link: string; by: string; at: string; approved_at: string | null }[];
 	closed_by: string | null;
 	closing_note: string | null;
 	/** Closed through a landing, so its dependents may go ahead. */

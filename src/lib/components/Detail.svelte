@@ -11,6 +11,7 @@
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
+	import PlanLine from './PlanLine.svelte';
 
 	/** One slot and the agent driving it: what it is, what it is doing, and every Message it sent and got. */
 	let { s }: { s: SessionView } = $props();
@@ -124,6 +125,16 @@
 			{#if s.task}
 				<Panel title="Task"><div class="panel-body" data-test="task">{s.task}</div></Panel>
 			{/if}
+			{#if held.length}
+				<Panel title="Issues it holds">
+					<div class="rows">
+						{#each held as i (i.address)}
+							<div class="row-item"><div class="row-main"><div class="row-line"><a class="mono" href={issueHash(i.address)}>{i.address}</a><span>{i.title}</span></div>
+								{#each i.plans as p (p.link)}<PlanLine {i} {p} />{/each}</div></div>
+						{/each}
+					</div>
+				</Panel>
+			{/if}
 		</div>
 	</div>
 
@@ -138,15 +149,6 @@
 		</Panel>
 	{/if}
 
-	{#if held.length}
-		<Panel title="Issues it holds">
-			<div class="rows">
-				{#each held as i (i.address)}
-					<div class="row-item"><div class="row-line"><a class="mono" href={issueHash(i.address)}>{i.address}</a><span>{i.title}</span>{#if i.plan}<a href={i.plan.link} target="_blank" rel="noopener" data-plan-link={i.address}>{i.plan.approved_at ? 'Approved plan' : 'Plan, not approved yet'}</a>{/if}</div></div>
-				{/each}
-			</div>
-		</Panel>
-	{/if}
 
 	<Panel title="Messages">
 		<div id="thread" class="rows">

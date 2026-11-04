@@ -9,6 +9,7 @@
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
+	import PlanLine from './PlanLine.svelte';
 
 	/** One issue: its properties, description, comments, and the Messages about it. */
 	let { i }: { i: IssueView } = $props();
@@ -21,14 +22,10 @@
 		{ key: 'Waits on', show: waits, test: 'waits-on' },
 		{ key: 'Waited on by', show: waited, test: 'waited-on-by' },
 		{ key: 'Follower repos', show: followers, test: 'follower-repos' },
-		{ key: 'Plan', show: plan, test: 'plan' },
 		{ key: 'Opened by', value: i.opened_by, mono: true },
 		{ key: 'Opened', value: when(i.opened_at) }
 	]);
 </script>
-
-{#snippet plan()}{#if i.plan}<a href={i.plan.link} target="_blank" rel="noopener" data-plan-link>Open the plan</a>
-	<span data-test="plan-state"><Badge tone={i.plan.approved_at ? 'success' : 'warning'}>{i.plan.approved_at ? `approved ${when(i.plan.approved_at)}` : 'not approved yet'}</Badge></span>{:else}none yet{/if}{/snippet}
 
 {#snippet waits()}{#each i.blocked_by as b (b)}{@const badge = blockerBadge(page.st!.issues.find((x) => x.address === b))}<div class="row-line" data-blocker={b}><a class="mono" href={issueHash(b)}>{b}</a><Badge tone={badge.tone}>{badge.label}</Badge>{#if i.state !== 'closed'}<IconButton icon="x" label="Stop waiting on {b}" data-unblock={b}
 	onclick={() => page.act({ type: 'issue_unblock', body: { issue: i.address, on: b } })} />{/if}</div>{:else}nothing{/each}{/snippet}
@@ -64,6 +61,9 @@
 		<Panel title="Properties"><PropertyList {rows} /></Panel>
 		{#if i.description}<Panel title="Description"><div class="panel-body" data-test="description">{i.description}</div></Panel>{/if}
 	</div>
+	{#if i.plans.length}
+		<Panel title="Plans"><div class="rows" data-test="plans">{#each i.plans as p (p.link)}<div class="row-item"><PlanLine {i} {p} /></div>{/each}</div></Panel>
+	{/if}
 	<Panel title="Comments">
 		<div class="rows" id="comments">
 			{#each i.comments as c, n (n)}

@@ -831,15 +831,31 @@ test('an agent gone quiet past the Idle warning is flagged on the overview', asy
 	await expect(signed.locator('nav [data-session="t1"] [data-test=dot]')).toHaveAttribute('data-state', 'quiet');
 });
 
-test("an issue shows its plan's link and whether Sean approved it, on the issue and its holder's view", async ({ signed, server }) => {
-	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue: 'acme/api#fix-login', link: 'https://claude.ai/artifact/p1' });
-	await signed.evaluate(() => (location.hash = '#i=' + encodeURIComponent('acme/api#fix-login')));
-	await expect(signed.locator('[data-issue-detail] [data-plan-link]')).toHaveAttribute('href', 'https://claude.ai/artifact/p1');
-	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toHaveText('not approved yet');
-	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue: 'acme/api#fix-login', link: 'https://claude.ai/artifact/p1', approved: true });
-	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toContainText('approved');
+test("an issue lists every plan by name with whether Sean approved it, on the issue and its holder's view", async ({ signed, server }) => {
+	const issue = 'acme/api#fix-login';
+	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: 'https://claude.ai/artifact/p1', name: 'Phase 1: the redirect', approved: true });
+	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: 'https://claude.ai/artifact/p2', name: 'Phase 2: the tests' });
+	await signed.evaluate((i) => (location.hash = '#i=' + encodeURIComponent(i)), issue);
+	const plans = signed.locator('[data-issue-detail] [data-test=plans] [data-plan]');
+	await expect(plans.locator('[data-plan-link]')).toHaveText(['Phase 1: the redirect', 'Phase 2: the tests']);
+	await expect(plans.nth(1).locator('[data-plan-link]')).toHaveAttribute('href', 'https://claude.ai/artifact/p2');
+	await expect(plans.locator('[data-test=plan-state]')).toHaveText([/^approved/, 'not approved yet']);
+	await expect(plans.nth(0).locator('[data-approve-plan]')).toHaveCount(0);
 	await select(signed, 'r1');
-	await expect(signed.locator('[data-detail] [data-plan-link="acme/api#fix-login"]')).toHaveText('Approved plan');
+	const held = signed.locator('[data-detail] [data-plan]');
+	await expect(held.locator('[data-plan-link]')).toHaveText(['Phase 1: the redirect', 'Phase 2: the tests']);
+	await expect(held.nth(1).locator('[data-approve-plan]')).toBeVisible();
+});
+
+test('Approve plan records Sean\'s approval on the bus and tells the holder to check it', async ({ signed, server }) => {
+	const issue = 'acme/api#fix-login';
+	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: 'https://claude.ai/artifact/p2', name: 'Phase 2' });
+	await signed.evaluate((i) => (location.hash = '#i=' + encodeURIComponent(i)), issue);
+	await signed.locator('[data-issue-detail] [data-approve-plan="https://claude.ai/artifact/p2"]').click();
+	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toHaveText(/^approved/);
+	await expect(signed.locator('[data-issue-detail] [data-approve-plan]')).toHaveCount(0);
+	expect(server.bus.issue(issue)!.plans[0].approved_at).not.toBeNull();
+	expect(server.bus.pending('acme/api@api/review').at(-1)?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*Sean approved it on his page/) });
 });
 
 const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
