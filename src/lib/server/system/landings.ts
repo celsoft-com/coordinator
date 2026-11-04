@@ -7,7 +7,7 @@ import type { Bus } from '../bus';
 import { COMMAND_TIMEOUT_MS, failure, runCommand } from '../commands';
 import { GitHub, GitHubError, RateLimited, type GitHubApi, type PrState } from '../github';
 import { get } from '../log';
-import { now, Refused, SEAN, type Landing, type Repo, type Session, type WorkPr } from '../model';
+import { now, Refused, USER, type Landing, type Repo, type Session, type WorkPr } from '../model';
 import { Repos } from '../repos';
 import { BUILDING, LANDING, PR_OPEN } from '../stages';
 import type { Config } from './config';
@@ -29,7 +29,7 @@ import type { Event } from '../../schemas/profiles';
 
 const NOTE_LIMIT = 600;
 
-/** What finishing a Landing does on the bus: messaging owns closing the issue and telling Sean. */
+/** What finishing a Landing does on the bus: messaging owns closing the issue and telling the user. */
 export interface LandingHooks {
 	landed(slot: string, link: string, note: string, about: string | null, end: boolean, commit: string | null): void;
 	tell(slot: string, text: string, about: string | null): Promise<void>;
@@ -87,7 +87,7 @@ export class Landings {
 		const { me, repo } = this.slotOf(slot);
 		const last = this.bus.landing(slot);
 		if (!repo.settings.landing)
-			throw new Refused(`Sean has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask him to set its Landing Method in the repo's settings, then send land again`);
+			throw new Refused(`The user has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask them to set its Landing Method in the repo's settings, then send land again`);
 		if (last?.state === 'landing') throw new Refused('your last land is still landing; you are told by message when it is done');
 		const work = this.openWorkPr(slot, repo.repo, me.track, repo.default_branch);
 		if (work)
@@ -180,7 +180,7 @@ export class Landings {
 		const pushed = await this.git.push(wt, commit, landing.branch, remote ?? '');
 		if (pushed.code) return this.end(landing, 'failed', `the push of ${landing.branch} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
 		const pr = await this.github.openPr(account, repo.repo, landing.branch, repo.default_branch, landing.title, landing.body);
-		const reason = pr.auto_merge === true ? null : `auto-merge is off (${pr.auto_merge}); Sean merges it on GitHub`;
+		const reason = pr.auto_merge === true ? null : `auto-merge is off (${pr.auto_merge}); the user merges it on GitHub`;
 		const open = this.end(landing, 'pr_open', reason, {
 			link: pr.url, pr: pr.number, account, auto_merge: pr.auto_merge === true, polled_at: null,
 			...(pr.created ? { seen: [], checks: null, mergeable: null } : {})
@@ -429,7 +429,7 @@ export class Landings {
 	}
 
 	/** Run the repo's After landing command, in the repo's turn, in the folder that has its default branch checked out, once
-	 * that folder has the landed work; a merged PR's commit is read from origin. Sean and the slot are told only when it
+	 * that folder has the landed work; a merged PR's commit is read from origin. The user and the slot are told only when it
 	 * fails or cannot run; the work stays landed either way. */
 	private afterLanding(landing: Landing, landed: string | null): void {
 		const repo = this.bus.repo(landing.repo);
@@ -437,7 +437,7 @@ export class Landings {
 		if (!repo || !post) return;
 		const base = repo.default_branch;
 		const tell = async (text: string) => {
-			await this.hooks.tell(SEAN, `${landing.repo} (${landing.slot}): ${text}`, landing.about);
+			await this.hooks.tell(USER, `${landing.repo} (${landing.slot}): ${text}`, landing.about);
 			await this.hooks.tell(landing.slot, text, landing.about);
 		};
 		void this.inTurn(repo.repo, async () => {
@@ -461,7 +461,7 @@ export class Landings {
 	}
 
 	private slotOf(slot: string): { me: Session; repo: Repo } {
-		if (slot === SEAN) throw new Refused("land, push, pr, and pr_close are for agents, from their own slot's worktree");
+		if (slot === USER) throw new Refused("land, push, pr, and pr_close are for agents, from their own slot's worktree");
 		const me = this.bus.liveAt(slot);
 		if (!me?.repo) throw new Refused(`${slot} has no agent running`);
 		const repo = this.bus.repo(me.repo);

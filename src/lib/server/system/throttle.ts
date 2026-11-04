@@ -1,12 +1,12 @@
 /** The throttle: acts on each resources sample. Past the soft limit it holds new work and closes idle agents, longest idle
  * first, holding a bring-up for each whose work has not landed; past the hard limit it also asks working agents to pause, biggest first, and closes them once they say so or
  * after a deadline; below it again, it brings them back one a minute; once all is clear, it runs the held work in order.
- * Leaders go after every other agent, and Sean's own agents last. One action at a time, paced, since memory frees slowly. Its state lives on the bus. */
+ * Leaders go after every other agent, and the user's own agents last. One action at a time, paced, since memory frees slowly. Its state lives on the bus. */
 
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { BUS, isLive, now, Refused, SEAN, slotOf, unfinishedFollowers, type Held, type Session, type ThrottleLevel } from '../model';
+import { BUS, isLive, now, Refused, USER, slotOf, unfinishedFollowers, type Held, type Session, type ThrottleLevel } from '../model';
 import { agentMemory } from '../resources';
 import type { Settings } from '../settings';
 import { LANDED } from '../stages';
@@ -30,8 +30,8 @@ export const PAUSE_TEXT =
 export type Release = (item: Held) => Promise<void>;
 
 const gb = (n: number) => `${n.toFixed(1)} GB`;
-const isSeans = (s: Session) => s.parent === SEAN;
-const seanLast = (a: Session, b: Session) => Number(isSeans(a)) - Number(isSeans(b));
+const isUsers = (s: Session) => s.parent === USER;
+const seanLast = (a: Session, b: Session) => Number(isUsers(a)) - Number(isUsers(b));
 
 export class Throttle {
 	release: Release = async () => {};
@@ -80,14 +80,14 @@ export class Throttle {
 		return t.held[t.held.length - 1];
 	}
 
-	/** Take held work out of the queue to run now, as Sean's Start now does; null when it is no longer held. */
+	/** Take held work out of the queue to run now, as the user's Start now does; null when it is no longer held. */
 	take(id: number): Held | null {
 		const item = this.bus.throttle().held.find((h) => h.id === id) ?? null;
 		if (item) this.bus.changeThrottle((t) => (t.held = t.held.filter((h) => h.id !== id)));
 		return item;
 	}
 
-	/** Take in a sample: the level, anything new to tell Sean, then the next action unless one is under way. */
+	/** Take in a sample: the level, anything new to tell the user, then the next action unless one is under way. */
 	async step(r: Resources, at = Date.now()): Promise<void> {
 		this.latest = r;
 		const s = this.settings;
@@ -152,7 +152,7 @@ export class Throttle {
 		this.bus.changeThrottle((t) => (t.last = what));
 	}
 
-	/** Agents at rest with nothing to read, leaders and then Sean's only once no other is left, longest at rest first. */
+	/** Agents at rest with nothing to read, leaders and then the user's only once no other is left, longest at rest first. */
 	idle(): Session[] {
 		const asked = this.bus.throttle().pausing?.slot;
 		const last = this.lastToStop();
@@ -161,7 +161,7 @@ export class Throttle {
 			.sort((a, b) => last(a, b) || (a.idle_since ?? '￿').localeCompare(b.idle_since ?? '￿'));
 	}
 
-	/** The working agent to pause first: leaders and then Sean's only once no other is left, the most memory first. */
+	/** The working agent to pause first: leaders and then the user's only once no other is left, the most memory first. */
 	async biggestWorking(): Promise<Session | null> {
 		const working = this.live().filter((s) => s.state === 'working');
 		if (!working.length) return null;
@@ -170,7 +170,7 @@ export class Throttle {
 		return working.sort((a, b) => last(a, b) || (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0))[0];
 	}
 
-	/** Orders the agents the throttle stops last: Sean's after all others, then leaders, slots with followers not yet landed. */
+	/** Orders the agents the throttle stops last: The user's after all others, then leaders, slots with followers not yet landed. */
 	private lastToStop(): (a: Session, b: Session) => number {
 		const sessions = this.bus.sessions();
 		const leads = (s: Session) => Number(unfinishedFollowers(sessions, slotOf(s)!).length > 0);
@@ -248,7 +248,7 @@ export class Throttle {
 		return `brought back ${slot}`;
 	}
 
-	/** Tell Sean once of each condition the throttle cannot fix by closing agents, and again only after it clears. */
+	/** Tell the user once of each condition the throttle cannot fix by closing agents, and again only after it clears. */
 	private tell(r: Resources, s: Settings, level: ThrottleLevel): void {
 		const found = new Map<string, string>();
 		if (s.throttle && lowDisk(r, s)) found.set('disk', `Disk is nearly full (${gb(r.disk.free)} free); new work is held until you free some space.`);
@@ -256,7 +256,7 @@ export class Throttle {
 		if (s.throttle && this.stuck(level))
 			found.set('stuck', 'Memory is still short, but the throttle has no agent left to close; other apps are using it.');
 		const told = this.bus.throttle().told;
-		for (const [kind, text] of found) if (!told.includes(kind)) this.bus.record(BUS, SEAN, 'message', { to: SEAN, text });
+		for (const [kind, text] of found) if (!told.includes(kind)) this.bus.record(BUS, USER, 'message', { to: USER, text });
 		const next = [...found.keys()];
 		if (next.join() !== told.join()) this.bus.changeThrottle((t) => (t.told = next));
 	}

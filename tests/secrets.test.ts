@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { SEAN } from '../src/lib/server/model';
+import { USER } from '../src/lib/server/model';
 import * as secrets from '../src/lib/server/secrets';
 import { Repos } from '../src/lib/server/repos';
 import { add, makeSystem, tmpPath } from './helpers';
@@ -78,7 +78,7 @@ async function withRepo(ignore = true) {
 	return { ...made, path };
 }
 
-test("an agent adds an empty name to its own repo, learns only added or already there, and sean is told", async () => {
+test("an agent adds an empty name to its own repo, learns only added or already there, and user is told", async () => {
 	const { system, path } = await withRepo();
 	const agent = 'acme/api@feature';
 	expect(await system.messaging.send(agent, 'secret_key', { name: 'STRIPE_KEY' })).toEqual({ name: 'STRIPE_KEY', repo: API, result: 'added' });
@@ -87,7 +87,7 @@ test("an agent adds an empty name to its own repo, learns only added or already 
 	expect(reply).toEqual({ name: 'TOKEN', repo: API, result: 'already there' });
 	expect(JSON.stringify(reply)).not.toContain('hunter2');
 	expect(read(path)).toBe('TOKEN=hunter2\nSTRIPE_KEY=\n');
-	const told = system.bus.messages().filter((m) => m.to === SEAN && m.type === 'message');
+	const told = system.bus.messages().filter((m) => m.to === USER && m.type === 'message');
 	expect(told.map((m) => (m.body as { text: string }).text)).toEqual([expect.stringContaining('added an empty STRIPE_KEY to acme/api')]);
 	expect(JSON.stringify(system.bus.messages())).not.toContain('hunter2');
 });
@@ -98,7 +98,7 @@ test('a name that could carry a value, or a repo whose file git does not ignore,
 		await expect(system.messaging.send('acme/api@feature', 'secret_key', { name })).rejects.toThrow(/name/);
 	await expect(system.messaging.send('acme/api@feature', 'secret_key', { name: 'OK', value: 'x' })).rejects.toThrow(/value/);
 	await expect(system.messaging.send('acme/api@feature', 'secret_key', { name: 'OK' })).rejects.toThrow(/not gitignored/);
-	await expect(system.messaging.send(SEAN, 'secret_key', { name: 'OK' })).rejects.toThrow(/name the repo/);
+	await expect(system.messaging.send(USER, 'secret_key', { name: 'OK' })).rejects.toThrow(/name the repo/);
 });
 
 test("a repo's summary carries its secrets' names and states, and whether git ignores the file", async () => {
@@ -115,7 +115,7 @@ test("a repo's summary carries its secrets' names and states, and whether git ig
 function slotWorktree(system: ReturnType<typeof makeSystem>['system'], track: string): string {
 	const path = Repos.worktree(system.config.developmentPath(), track, API);
 	execFileSync('git', ['-C', system.repos.checkout(API), 'worktree', 'add', '-q', '-b', track, path]);
-	add(system, 'w1', { track, repo: API, type: 'free', parent: SEAN, state: 'idle' });
+	add(system, 'w1', { track, repo: API, type: 'free', parent: USER, state: 'idle' });
 	return path;
 }
 
@@ -140,6 +140,6 @@ test("a slot's secrets are its worktree's own .env.secrets, apart from the main 
 test('a slot the bus does not know, or one whose worktree is gone, is refused', async () => {
 	const { system } = await withRepo();
 	await expect(system.repos.secretValues({ slot: `${API}@nowhere` })).rejects.toThrow(/knows no slot/);
-	add(system, 'g1', { track: 'gone', repo: API, type: 'free', parent: SEAN });
+	add(system, 'g1', { track: 'gone', repo: API, type: 'free', parent: USER });
 	await expect(system.repos.secretValues({ slot: `${API}@gone` })).rejects.toThrow(/has no worktree/);
 });

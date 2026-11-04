@@ -3,7 +3,7 @@
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { BUS, isLive, now, Refused, SEAN, slotOf, type Session } from '../model';
+import { BUS, isLive, now, Refused, USER, slotOf, type Session } from '../model';
 import { Repos } from '../repos';
 import { LANDED } from '../stages';
 import type { Issues } from './issues';
@@ -122,10 +122,10 @@ export class Cleanup {
 			for (const issue of this.issues.find(null, null, slot)) this.issues.release(slot, `${issue.repo}#${issue.slug}`);
 			const messages = this.bus.snapshot().messages;
 			const others = new Set([...messages.filter((m) => m.to === slot).map((m) => m.from), ...messages.filter((m) => m.from === slot).map((m) => m.to)]);
-			for (const other of [...others].filter((o) => ![slot, SEAN, BUS].includes(o)).sort())
+			for (const other of [...others].filter((o) => ![slot, USER, BUS].includes(o)).sort())
 				this.bus.record(BUS, other, 'message', {
 					to: other,
-					text: `Sean cleaned up the slot ${slot} and removed it: messages to it are refused now, and its messages are gone.`
+					text: `The user cleaned up the slot ${slot} and removed it: messages to it are refused now, and its messages are gone.`
 				});
 		}
 		const ids = new Set([...this.bus.sessions().filter((x) => slot && slotOf(x) === slot).map((x) => x.id), s.id]);

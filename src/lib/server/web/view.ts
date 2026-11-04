@@ -3,7 +3,7 @@
 
 import { startable } from '../agentTypes';
 import type { State } from '../bus';
-import { addressOfIssue, BUS, cmp, followersOf, unfinishedFollowers, isLive, issueOrder, latestPerSlot, openAsk, SEAN, slotOf, type Issue, type Message, type Session, waitingOn } from '../model';
+import { addressOfIssue, BUS, cmp, followersOf, unfinishedFollowers, isLive, issueOrder, latestPerSlot, openAsk, USER, slotOf, type Issue, type Message, type Session, waitingOn } from '../model';
 import type { Settings } from '../settings';
 import { quiet } from '../system/waker';
 import * as settings from '../settings';
@@ -106,7 +106,7 @@ export function shown(sessions: Record<string, Session>): Session[] {
 	return latestPerSlot(Object.values(sessions));
 }
 
-/** Sean's console as the sidebar shows it: its latest Session, live or not, while the setting keeps it. */
+/** The user's console as the sidebar shows it: its latest Session, live or not, while the setting keeps it. */
 function consoleView(system: System, all: Session[]): Record<string, unknown> | null {
 	const latest = system.console.latest();
 	return latest && system.config.current().console ? sessionView(latest, all, system.bus.messages(), system.config.current()) : null;
@@ -124,7 +124,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		sessions: Object.fromEntries(live.map((s) => [s.id, sessionView(s, all, state.messages, system.config.current(), state.landings, state.work_prs, state.follower_requests)])),
 		slots: Object.fromEntries(live.map((s) => [slotOf(s), s.id])),
 		messages: msgs,
-		inbox: msgs.filter((m) => m.to === SEAN),
+		inbox: msgs.filter((m) => m.to === USER),
 		bus: BUS,
 		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues)),
 		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),

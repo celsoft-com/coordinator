@@ -6,7 +6,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { GitFork } from '@lucide/svelte';
 
-	/** The slot that leads this one, chosen from the slots the bus knows, and the slots this one leads; a change is sent as sean. */
+	/** The slot that leads this one, chosen from the slots the bus knows, and the slots this one leads; a change is sent as user. */
 	let { s }: { s: SessionView } = $props();
 	const page = usePage();
 	const others = $derived(Object.keys(page.st!.slots).filter((slot) => slot !== s.slot).sort());

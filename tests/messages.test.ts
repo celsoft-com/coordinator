@@ -3,7 +3,7 @@ import { Catalog, fieldsOf, parse, schemaOf, TYPES } from '../src/lib/server/mes
 
 test('a body is parsed into its type', () => {
 	expect(parse('message', { to: 'acme/api@web/login', text: 'hi' }).body).toEqual({ to: 'acme/api@web/login', text: 'hi' });
-	expect(parse('message', { to: 'sean', text: 'hi' }).body.to).toBe('sean');
+	expect(parse('message', { to: 'user', text: 'hi' }).body.to).toBe('user');
 	expect(parse('start', { type: 'free', track: 'web/login', task: 't' }).body.repo).toBeUndefined();
 	expect(() => parse('start', { type: 'free', track: 'a..b', task: 't' })).toThrow(/track: A track is a git branch name/);
 });

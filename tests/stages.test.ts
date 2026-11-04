@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { SEAN } from '../src/lib/server/model';
+import { USER } from '../src/lib/server/model';
 import { add, apiCommit, makeSystem, refusal } from './helpers';
 
 const SLOT = 'acme/api@a';
@@ -8,7 +8,7 @@ const ISSUE = 'acme/api#fix-login';
 async function withIssue() {
 	const made = makeSystem();
 	add(made.system, 'a', { repo: 'acme/api', track: 'a', pane: 'w1:p1', state: 'working' });
-	await made.system.messaging.send(SEAN, 'issue_open', { slug: 'fix-login', title: 'Fix login', repo: 'acme/api', holder: SLOT });
+	await made.system.messaging.send(USER, 'issue_open', { slug: 'fix-login', title: 'Fix login', repo: 'acme/api', holder: SLOT });
 	return made;
 }
 
@@ -37,7 +37,7 @@ test('status names a stage with a description, and the slots list shows both', a
 	const { system } = await withIssue();
 	await system.messaging.send(SLOT, 'status', { stage: 'building', text: 'writing the handler' });
 	expect(system.bus.session('a')).toMatchObject({ stage: 'building', status: 'writing the handler' });
-	const { slots } = (await system.messaging.send(SEAN, 'slots', {})) as { slots: Record<string, unknown>[] };
+	const { slots } = (await system.messaging.send(USER, 'slots', {})) as { slots: Record<string, unknown>[] };
 	expect(slots[0]).toMatchObject({ stage: 'building', status: 'writing the handler' });
 });
 
@@ -48,7 +48,7 @@ test('status refuses gated stages, unregistered ones, and anything after landing
 	await system.messaging.send(SLOT, 'landed', { commit: apiCommit(system).short, about: ISSUE });
 	expect((await refusal(() => system.messaging.send(SLOT, 'status', { stage: 'building', text: 'pushing' }))).message).toMatch(/your work landed/);
 	expect(system.bus.session('a').status).toBe(`Landed: https://github.com/acme/api/commit/${apiCommit(system).full}`);
-	await system.messaging.send(SEAN, 'message', { to: SLOT, text: 'one more thing' });
+	await system.messaging.send(USER, 'message', { to: SLOT, text: 'one more thing' });
 	expect(system.bus.session('a')).toMatchObject({ stage: 'planning', landed_at: null });
 	await system.messaging.send(SLOT, 'status', { stage: 'building' });
 	expect(system.bus.session('a').status).toBeNull();
@@ -81,7 +81,7 @@ test.each([
 ])("a slot brought back up from stage %s is at %s", async (was, now) => {
 	const { system } = makeSystem();
 	system.launcher.launches = true;
-	const s = await system.launcher.start('free', 'web/login', 'fix the login', SEAN, 'acme/api');
+	const s = await system.launcher.start('free', 'web/login', 'fix the login', USER, 'acme/api');
 	system.bus.updateSession(s.id, { ended: '2026-01-01T00:00:00+00:00', state: 'gone', stage: was });
 	await system.slots.bringUp('acme/api@web/login', true);
 	expect(system.bus.liveAt('acme/api@web/login')!.stage).toBe(now);

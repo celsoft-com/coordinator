@@ -11,7 +11,7 @@
 	import SlotLink from './SlotLink.svelte';
 
 	/** One repo: its record, its open and held issues, then its branches and worktrees from git, each branch joined to the slot on it,
-	 * and last the worktrees outside the layout. Asked of the bus as sean on opening, every few seconds, and on Refresh. */
+	 * and last the worktrees outside the layout. Asked of the bus as user on opening, every few seconds, and on Refresh. */
 	let { repo }: { repo: string } = $props();
 	const page = usePage();
 	let d = $state<RepoDetail | null>(null);

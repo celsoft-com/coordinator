@@ -27,9 +27,9 @@ export function liveDevelopment(): string {
 
 export function instructions(web: string, pair: string, webPort: number, busPort: number): string {
 	return (
-		`Give Sean this link every time you mention the Sandbox: ${web} (pairing code ${pair}). It reloads the page and ` +
+		`Give the user this link every time you mention the Sandbox: ${web} (pairing code ${pair}). It reloads the page and ` +
 		`restarts itself when its code changes. To stop it, send SIGTERM to the process listening on ${webPort}, so it gives up its ` +
-		`tailnet port; if it exits, run mise run sandbox --web-port ${webPort} --bus-port ${busPort} and give Sean the link again.`
+		`tailnet port; if it exits, run mise run sandbox --web-port ${webPort} --bus-port ${busPort} and give the user the link again.`
 	);
 }
 
@@ -46,7 +46,7 @@ export function config(options: { home?: string; development?: string; webPort?:
 		developmentRoot: development,
 		title: 'Coordinator sandbox',
 		page: 'dev',
-		// Off until Sean turns it on in its settings, and named apart from the live console.
+		// Off until the user turns it on in its settings, and named apart from the live console.
 		console: false,
 		consoleName: 'console-sandbox'
 	};

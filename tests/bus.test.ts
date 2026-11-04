@@ -7,7 +7,7 @@ import { Bus, tokenHash } from '../src/lib/server/bus';
 import { FORMAT } from '../src/lib/server/upgrades';
 import { tmpPath } from './helpers';
 
-test('Sessions Sean started himself in an older bus are dropped on load', () => {
+test('Sessions the user started themselves in an older bus are dropped on load', () => {
 	const path = join(tmpPath(), 'bus.json');
 	writeFileSync(
 		path,
@@ -25,11 +25,11 @@ test('the bus survives a restart, typed', () => {
 	const path = join(tmpPath(), 'bus.json');
 	const bus = new Bus(path);
 	bus.addSession({ id: 'a', token: tokenHash('t') });
-	bus.record('sean', 'a', 'message', { to: 'a', text: 'hi' });
+	bus.record('user', 'a', 'message', { to: 'a', text: 'hi' });
 	const again = new Bus(path);
 	expect(again.session('a').state).toBe('starting');
-	expect(again.pending('a').map((m) => [m.from, m.body.text])).toEqual([['sean', 'hi']]);
-	expect(readFileSync(path, 'utf8')).toContain('"from": "sean"');
+	expect(again.pending('a').map((m) => [m.from, m.body.text])).toEqual([['user', 'hi']]);
+	expect(readFileSync(path, 'utf8')).toContain('"from": "user"');
 	expect(again.byToken('t')?.id).toBe('a');
 	expect(again.byToken('nope')).toBeNull();
 });
@@ -51,16 +51,16 @@ test('a saved bus.json loads with every record intact', () => {
 	const saved = {
 		sessions: {
 			s1: {
-				id: 's1', track: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
+				id: 's1', track: 'web/login', type: 'free', parent: 'user', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
 				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: [], events: ['From this repo\'s profile, on landed:\n\nPost the link.'],
 				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null }
 			}
 		},
-		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'sean', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
+		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'user', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
 		seq: 1,
 		issues: {
-			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', type: 'bug', description: '', state: 'open', state_at: '2026-01-01T00:00:00+00:00', opened_by: 'sean', opened_at: '2026-01-01T00:00:00+00:00',
+			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', type: 'bug', description: '', state: 'open', state_at: '2026-01-01T00:00:00+00:00', opened_by: 'user', opened_at: '2026-01-01T00:00:00+00:00',
 				rank: 0, holder: null, request: null, comments: [], plans: [], closed_by: null, closed_at: null, closing_note: null, landed: false, blocked_by: [], followers: ['acme/web'] }
 		},
 		catalog_fingerprint: 'abc',
@@ -68,7 +68,7 @@ test('a saved bus.json loads with every record intact', () => {
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
 		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
 		repos: {
-			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, settings: { profile: 'web-app', landing: 'push', pre_land: 'mise run test', post_land: null } }
+			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true, settings: { profile: 'web-app', landing: 'push', pre_land: 'mise run test', post_land: null } }
 		},
 		notices: ['landing-through-the-bus'],
 		landings: {
@@ -96,12 +96,12 @@ test('a saved bus.json loads with every record intact', () => {
 	writeFileSync(path, JSON.stringify(saved));
 	const bus = new Bus(path);
 	const { settings, ...rest } = saved;
-	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT });
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
 	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings });
 	expect(JSON.parse(readFileSync(`${path}.format-0.bak`, 'utf8'))).toEqual(saved);
 	expect(bus.storedSettings()).toEqual(settings);
 	new Bus(path).setSettings({});
-	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT });
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
 });
 
 test('settings are saved in config.toml, keeping its other tables, and never in bus.json', () => {
@@ -136,7 +136,7 @@ test('paths are stored anchored at the coordinator folder, the development folde
 	bus.addSession({ id: 'a', cwd: join(dev, 'worktrees', 't', 'acme', 'api') });
 	bus.addSession({ id: 'c', cwd: join(root, '.coord', 'state', 'console') });
 	bus.addSession({ id: 'h', cwd: join(homedir(), 'elsewhere') });
-	bus.putRepo({ repo: 'acme/api', path: join(dev, 'repos', 'acme', 'api'), default_branch: 'main', added_by: 'sean' });
+	bus.putRepo({ repo: 'acme/api', path: join(dev, 'repos', 'acme', 'api'), default_branch: 'main', added_by: 'user' });
 	const stored = JSON.parse(readFileSync(path, 'utf8'));
 	expect(stored.sessions.a.cwd).toBe('$DEVELOPMENT/worktrees/t/acme/api');
 	expect(stored.sessions.c.cwd).toBe('$COORDINATOR_ROOT/.coord/state/console');
@@ -190,7 +190,7 @@ test('a bus already at this format is loaded without a backup', () => {
 
 test("a repo saved before repo settings loads with its landing carried into its settings", () => {
 	const path = join(tmpPath(), 'bus.json');
-	const repo = { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true };
+	const repo = { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true };
 	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, repos: { 'acme/api': { ...repo, landing: 'pr' }, 'acme/web': { ...repo, repo: 'acme/web' } } }));
 	const bus = new Bus(path);
 	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { profile: null, landing: 'pr', pre_land: null, post_land: null } });
@@ -219,4 +219,40 @@ test("a bus from before Agent plugins keeps loading its checkout's harness; a ne
 	mkdirSync(join(fresh, 'harness', '.claude-plugin'), { recursive: true });
 	writeFileSync(join(fresh, 'harness', '.claude-plugin', 'plugin.json'), '{}');
 	expect(new Bus(join(fresh, 'bus.json'), { root: fresh }).storedSettings().agent_plugins).toBeUndefined();
+});
+
+test("a bus from before Agent plugins keeps loading its checkout's harness; a new one loads none", () => {
+	const tmp = tmpPath();
+	const root = join(tmp, 'clone');
+	mkdirSync(join(root, 'harness', '.claude-plugin'), { recursive: true });
+	writeFileSync(join(root, 'harness', '.claude-plugin', 'plugin.json'), '{}');
+	const path = join(root, '.coord', 'state', 'bus.json');
+	mkdirSync(join(root, '.coord', 'state'), { recursive: true });
+	writeFileSync(path, JSON.stringify({ sessions: {} }));
+	expect(new Bus(path, { config: join(root, '.coord', 'config.toml'), root }).storedSettings().agent_plugins).toBe('$COORDINATOR_ROOT/harness');
+	const fresh = join(tmp, 'fresh');
+	mkdirSync(join(fresh, 'harness', '.claude-plugin'), { recursive: true });
+	writeFileSync(join(fresh, 'harness', '.claude-plugin', 'plugin.json'), '{}');
+	expect(new Bus(join(fresh, 'bus.json'), { root: fresh }).storedSettings().agent_plugins).toBeUndefined();
+});
+
+test('a bus from when the user was sean names them user everywhere, and nothing else changes', () => {
+	const path = join(tmpPath(), 'bus.json');
+	writeFileSync(path, JSON.stringify({
+		sessions: { a: { id: 'a', track: 't', repo: 'acme/api', parent: 'sean', task: 'sean asked for seans thing' } },
+		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'acme/api@t', to: 'sean', type: 'ask', body: { kind: 'plan', text: 'ok sean?' }, delivered: null, started: null }],
+		seq: 1
+	}));
+	const bus = new Bus(path);
+	expect(bus.session('a').parent).toBe('user');
+	expect(bus.session('a').task).toBe('sean asked for seans thing');
+	expect(bus.pending('user').map((m) => [m.to, m.body.text])).toEqual([['user', 'ok sean?']]);
+	expect(readFileSync(path, 'utf8')).not.toContain('"sean"');
+});
+
+test('where a bus is served from is recorded, and the last place returned', () => {
+	const bus = new Bus(null, { root: '/a' });
+	expect(bus.servedFrom('/a', 'mac')).toBeNull();
+	expect(bus.servedFrom('/b', 'mac')).toEqual({ root: '/a', machine: 'mac' });
+	expect(bus.servedFrom('/b', 'mac')).toEqual({ root: '/b', machine: 'mac' });
 });

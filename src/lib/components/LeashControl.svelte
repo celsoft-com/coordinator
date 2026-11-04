@@ -4,7 +4,7 @@
 	import { usePage } from '#lib/page.svelte.ts';
 	import type { SessionView } from '#lib/view.ts';
 
-	/** A slot's leash, gated or free, and whether its agent stays open after landing; each change is sent as sean. */
+	/** A slot's leash, gated or free, and whether its agent stays open after landing; each change is sent as user. */
 	let { s }: { s: SessionView } = $props();
 	const page = usePage();
 	const set = (body: Record<string, unknown>) => page.act({ type: 'leash', body: { to: s.slot, ...body } });

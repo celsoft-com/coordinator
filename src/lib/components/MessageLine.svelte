@@ -6,7 +6,7 @@
 	/** One Message as a row: who to whom in mono, its type and time, and its text. */
 	let { m }: { m: MessageView } = $props();
 	const page = usePage();
-	const pending = $derived(m.to !== page.st!.bus && m.to !== 'sean' && !m.delivered);
+	const pending = $derived(m.to !== page.st!.bus && m.to !== 'user' && !m.delivered);
 </script>
 
 <div class="row-item" data-msg={m.id}>

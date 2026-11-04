@@ -32,9 +32,9 @@ export const FOLLOWERS = 'followers';
 
 export const FIXED: Stage[] = [
 	fixed(PLANNING, 'Reading the issue and drafting a plan, before any plan is asked about.'),
-	fixed(PLAN_REVIEW, 'A plan is in front of Sean, or being revised for his comments.'),
+	fixed(PLAN_REVIEW, 'A plan is in front of the user, or being revised for their comments.'),
 	fixed(BUILDING, 'Building and testing an approved plan.'),
-	fixed(LAND_REVIEW, 'The work is finished and Sean is asked to approve landing it. Set by the bus only.'),
+	fixed(LAND_REVIEW, 'The work is finished and the user is asked to approve landing it. Set by the bus only.'),
 	fixed(LANDING, 'The bus is checking and landing the work, after land. Set by the bus only.'),
 	fixed(PR_OPEN, "The work's PR is open, waiting for its merge; the agent rests until something needs it. Set by the bus only."),
 	fixed(FOLLOWERS, 'The work landed, and its issue closes once every follower has landed too; the agent waits up for them. Set by the bus only.'),

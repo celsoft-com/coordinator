@@ -13,7 +13,7 @@ function paneless(s: Session, name: string): string | null {
 	return null;
 }
 
-/** Sean picked a Session: switch Herdr to its pane, or say why Herdr cannot. */
+/** The user picked a Session: switch Herdr to its pane, or say why Herdr cannot. */
 export const POST: RequestHandler = (event) =>
 	answer(event, async () => {
 		const { system } = event.locals.served;

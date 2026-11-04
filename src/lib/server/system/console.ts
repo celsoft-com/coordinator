@@ -1,5 +1,5 @@
-/** Sean's console: one Claude Session the server keeps running, always, in an empty folder of its own and
- * outside any slot. Its Port speaks as sean, within its Agent Type's Message Types, so it can do no more than the Web Page. */
+/** The user's console: one Claude Session the server keeps running, always, in an empty folder of its own and
+ * outside any slot. Its Port speaks as user, within its Agent Type's Message Types, so it can do no more than the Web Page. */
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -16,10 +16,10 @@ const EVERY_MS = 15_000;
 /** How long to wait after a failed try before trying again, since each step may wait a minute for Claude. */
 const RETRY_MS = 5 * 60_000;
 
-/** What a fresh console is first asked, so Sean finds it introduced and up to date when he opens it. */
+/** What a fresh console is first asked, so the user finds it introduced and up to date when they open it. */
 export const INTRO =
-	'Introduce yourself to Sean in two or three lines: you are his console for the coordinator, and you can do on the bus ' +
-	'only what his Web Page can. Then sum up the bus now: what is running, anything blocked or waiting on him, open issues, ' +
+	'Introduce yourself to the user in two or three lines: you are their console for the coordinator, and you can do on the bus ' +
+	'only what their Web Page can. Then sum up the bus now: what is running, anything blocked or waiting on them, open issues, ' +
 	'and unread Messages (look, but leave them unread).';
 
 export class Console {
@@ -46,7 +46,7 @@ export class Console {
 		return all.length ? all.reduce((a, b) => (cmp(b.started, a.started) >= 0 ? b : a)) : null;
 	}
 
-	/** One pass: bring the console up when it should run and does not, or end it when Sean turned it off. */
+	/** One pass: bring the console up when it should run and does not, or end it when the user turned it off. */
 	async keep(): Promise<void> {
 		if (this.busy || !this.launcher.launches) return;
 		const last = this.latest();

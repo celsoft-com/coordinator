@@ -1,4 +1,4 @@
-/** What Sean has typed into a Claude Code prompt box, read from the pane's screen as Herdr renders it with its styling. */
+/** What the user has typed into a Claude Code prompt box, read from the pane's screen as Herdr renders it with its styling. */
 
 import { stripVTControlCharacters } from 'node:util';
 

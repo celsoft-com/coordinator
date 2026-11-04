@@ -31,7 +31,7 @@
 	]);
 </script>
 
-{#snippet startedBy()}{#if s.parent === 'sean'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
+{#snippet startedBy()}{#if s.parent === 'user'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
 
 <div class="content-stack" data-detail={s.id}>
 	<div class="page-head">

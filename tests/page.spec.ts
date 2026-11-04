@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
-import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
+import { addressOfIssue, USER, slotOf, type Session } from '../src/lib/server/model';
 import { paths } from '../src/lib/server/paths';
 import { shown } from '../src/lib/server/web/view';
 import { pane } from '../src/lib/server/herdr';
@@ -46,15 +46,15 @@ const test = base.extend<Fixtures>({
 		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
 		const sample = async () => structuredClone(reading);
-		// Herdr faked, so nothing the throttle does reaches Sean's real panes.
+		// Herdr faked, so nothing the throttle does reaches the user's real panes.
 		const s = new Server({
 			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample, herdr: new FakeHerdr()
 		});
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
 		for (const session of [
-			{ id: 'u1', track: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', pane: 'w1:p1', cwd },
-			{ id: 's1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', token: tokenHash('t-sean'), cwd: tmp },
+			{ id: 'u1', track: 'pages-backups', type: 'free', parent: USER, repo: 'acme/web', state: 'working', pane: 'w1:p1', cwd },
+			{ id: 's1', track: 'planning', type: 'free', parent: USER, repo: 'acme/api', state: 'idle', token: tokenHash('t-sean'), cwd: tmp },
 			{ id: 'r1', track: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the <b>API</b> & fix it',
 				state: 'working', status: 'reading routes', token: tokenHash('t1'), cwd: tmp },
 			{ id: 'r2', track: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests', state: 'blocked',
@@ -65,7 +65,7 @@ const test = base.extend<Fixtures>({
 		] as const)
 			s.bus.addSession(session);
 		await s.system.messaging.send('acme/api@api/review', 'message', { to: 'acme/web@api/review', text: 'please add tests for /users' });
-		await s.system.messaging.send('acme/web@api/review', 'message', { to: SEAN, text: 'Need a decision: keep v1 routes? ' + 'x'.repeat(300) });
+		await s.system.messaging.send('acme/web@api/review', 'message', { to: USER, text: 'Need a decision: keep v1 routes? ' + 'x'.repeat(300) });
 		await s.system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops.', null);
 		s.system.issues.take('acme/api@api/review', 'acme/api#fix-login');
 		await seedSkills(s.system);
@@ -197,9 +197,9 @@ test('selecting a Session shows its track, uuid, repo, task, and only its messag
 	}
 });
 
-test('messages to sean and the log match the bus and name Sessions by slot', async ({ signed, server }) => {
+test('messages to user and the log match the bus and name Sessions by slot', async ({ signed, server }) => {
 	const msgs = server.bus.snapshot().messages;
-	expect(await dataOf(signed, '#inbox [data-msg]', 'msg')).toEqual(msgs.filter((m) => m.to === SEAN).map((m) => String(m.id)).reverse());
+	expect(await dataOf(signed, '#inbox [data-msg]', 'msg')).toEqual(msgs.filter((m) => m.to === USER).map((m) => String(m.id)).reverse());
 	expect(await dataOf(signed, '#log [data-msg]', 'msg')).toEqual(msgs.map((m) => String(m.id)).reverse());
 	await expect(signed.locator('#inbox')).toContainText('keep v1 routes?');
 	await expect(signed.locator(`#log [data-msg="${msgs[0].id}"] .name`)).toHaveText('acme/api@api/review → acme/web@api/review');
@@ -211,7 +211,7 @@ test('task text is shown as text, never HTML', async ({ signed }) => {
 	await expect(signed.locator('[data-test=task]')).toContainText('<b>API</b>');
 });
 
-test('Sean sends a message from the page', async ({ signed, server }) => {
+test('The user sends a message from the page', async ({ signed, server }) => {
 	await select(signed, 'r1');
 	await signed.locator('[data-to="acme/api@api/review"]').click();
 	await expect(signed.locator('#send-dialog dialog')).toHaveJSProperty('open', true);
@@ -220,11 +220,11 @@ test('Sean sends a message from the page', async ({ signed, server }) => {
 	await signed.locator('button[form=send]').click();
 	await expect(signed.locator('#send-dialog dialog')).toHaveJSProperty('open', false);
 	const last = server.bus.snapshot().messages.at(-1)!;
-	expect([last.from, last.to, last.body.text]).toEqual([SEAN, 'acme/api@api/review', 'carry on']);
+	expect([last.from, last.to, last.body.text]).toEqual([USER, 'acme/api@api/review', 'carry on']);
 	await expect(signed.locator('#thread')).toContainText('carry on');
 });
 
-test('Sean starts and stops an agent from the page', async ({ signed, server }) => {
+test('The user starts and stops an agent from the page', async ({ signed, server }) => {
 	await signed.locator('#open-start').click();
 	await expect(signed.locator('#start-dialog dialog')).toHaveJSProperty('open', true);
 	expect(await signed.locator('#repo option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))).toEqual(['', 'acme/api']);
@@ -234,7 +234,7 @@ test('Sean starts and stops an agent from the page', async ({ signed, server }) 
 	await signed.locator('button[form=start]').click();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('survey/api');
 	const rec = server.bus.liveAt('acme/api@survey/api')!;
-	expect([rec.parent, rec.task, rec.repo]).toEqual([SEAN, 'survey the repo', 'acme/api']);
+	expect([rec.parent, rec.task, rec.repo]).toEqual([USER, 'survey the repo', 'acme/api']);
 	await expect(signed.locator('[data-track="survey/api"] [data-test=repo]')).toHaveText('acme/api');
 	await signed.locator(`[data-stop="${slotOf(rec)}"]`).click();
 	await signed.locator(`nav [data-session="${rec.id}"] a.ended`).waitFor();
@@ -278,7 +278,7 @@ test('a track that breaks a rule is flagged as it is typed, and Start waits', as
 
 test('the page follows the bus as it changes', async ({ signed, server }) => {
 	server.bus.updateSession('r1', { state: 'idle', status: 'done reading' });
-	await server.system.messaging.send('acme/api@api/review', 'message', { to: SEAN, text: 'all done' });
+	await server.system.messaging.send('acme/api@api/review', 'message', { to: USER, text: 'all done' });
 	await expect(signed.locator('nav [data-session="r1"] [data-test=dot]')).toHaveAttribute('data-state', 'idle');
 	await expect(signed.locator('#inbox')).toContainText('all done');
 	await select(signed, 'r1');
@@ -350,7 +350,7 @@ test("the stage shows beside Herdr's state, never in the sidebar, and a landed s
 });
 
 test('an agent stuck before Claude says where to answer', async ({ page, server }) => {
-	server.bus.addSession({ id: 'z9', track: 'stuck', type: 'free', parent: SEAN, repo: 'acme/api', task: 'x', pane: 'w1:p7', started: '2020-01-01T00:00:00+00:00' });
+	server.bus.addSession({ id: 'z9', track: 'stuck', type: 'free', parent: USER, repo: 'acme/api', task: 'x', pane: 'w1:p7', started: '2020-01-01T00:00:00+00:00' });
 	await signIn(page, server);
 	await select(page, 'z9');
 	await expect(page.locator('[data-test=waiting]')).toContainText('pane w1:p7');
@@ -400,7 +400,7 @@ test('the Issues view lists held issues on their own tab, and an issue shows its
 	await signed.locator('#comment-text').fill('try the new cookie path');
 	await signed.locator('button[form=comment]').click();
 	await expect(signed.locator('#comments')).toContainText('try the new cookie path');
-	expect(server.bus.issue('acme/api#fix-login')!.comments.at(-1)!.by).toBe(SEAN);
+	expect(server.bus.issue('acme/api#fix-login')!.comments.at(-1)!.by).toBe(USER);
 	await signed.locator('[data-close-issue="acme/api#fix-login"]').click();
 	await signed.locator('#close-text').fill('fixed');
 	await signed.locator('button[form=close]').click();
@@ -409,11 +409,11 @@ test('the Issues view lists held issues on their own tab, and an issue shows its
 });
 
 test('a blocked issue is marked with what it waits on, and its page links both ways, adds, and drops a dependency', async ({ signed, server }) => {
-	await server.system.issues.open(SEAN, 'base', 'Base', '', 'acme/api');
-	await server.system.issues.open(SEAN, 'next', 'Next', '', 'acme/api', null, null, ['acme/api#base']);
-	await server.system.issues.open(SEAN, 'free', 'Free', '', 'acme/api');
+	await server.system.issues.open(USER, 'base', 'Base', '', 'acme/api');
+	await server.system.issues.open(USER, 'next', 'Next', '', 'acme/api', null, null, ['acme/api#base']);
+	await server.system.issues.open(USER, 'free', 'Free', '', 'acme/api');
 	for (const [slug, landed] of [['done', true], ['dropped', false]] as const) {
-		await server.system.issues.open(SEAN, slug, slug, '', 'acme/api');
+		await server.system.issues.open(USER, slug, slug, '', 'acme/api');
 		server.bus.changeIssue(`acme/api#${slug}`, (i) => void Object.assign(i, { state: 'closed', landed }));
 	}
 	await signed.locator('#issues-link').click();
@@ -455,9 +455,9 @@ test('a blocked issue is marked with what it waits on, and its page links both w
 });
 
 test('each tab lists only its own issues, and All lists every one', async ({ signed, server }) => {
-	await server.system.issues.open(SEAN, 'free', 'Free', '', 'acme/api');
-	await server.system.issues.open(SEAN, 'done', 'Done', '', 'acme/api');
-	await server.system.issues.close(SEAN, 'acme/api#done', 'n');
+	await server.system.issues.open(USER, 'free', 'Free', '', 'acme/api');
+	await server.system.issues.open(USER, 'done', 'Done', '', 'acme/api');
+	await server.system.issues.close(USER, 'acme/api#done', 'n');
 	await signed.locator('#issues-link').click();
 	const listed = () => dataOf(signed, '[data-view=issues] [data-issue]', 'issue');
 	await expect.poll(listed).toEqual(['acme/api#free']);
@@ -472,7 +472,7 @@ test('each tab lists only its own issues, and All lists every one', async ({ sig
 	await expect.poll(listed).toEqual(['acme/api#free', 'acme/api#fix-login']);
 });
 
-test('Sean says what an issue is in one box, edits the drafted title, type, and slug, and opens it', async ({ signed, server }) => {
+test('The user says what an issue is in one box, edits the drafted title, type, and slug, and opens it', async ({ signed, server }) => {
 	const text = 'The login page loops back to itself after SSO on Safari.\nSeen twice today.';
 	await signed.goto(url(server, '#issues'));
 	await signed.locator('#open-issue').click();
@@ -507,7 +507,7 @@ test('Sean says what an issue is in one box, edits the drafted title, type, and 
 	await signed.locator('[data-issue-detail="acme/api#login-loops"]').waitFor();
 	await expect(signed.locator('[data-test=issue-type]')).toHaveText('Feature');
 	const opened = server.bus.issue('acme/api#login-loops')!;
-	expect([opened.title, opened.type, opened.description, opened.opened_by]).toEqual(['Login loops', 'feature', text, SEAN]);
+	expect([opened.title, opened.type, opened.description, opened.opened_by]).toEqual(['Login loops', 'feature', text, USER]);
 });
 
 test('Open issue is in the top bar on every view, its repo the selected agent\'s', async ({ signed }) => {
@@ -524,7 +524,7 @@ test('Open issue is in the top bar on every view, its repo the selected agent\'s
 	await expect(signed.locator('[data-view=issues] #open-issue')).toHaveCount(0);
 });
 
-test('when no draft comes back, Sean fills in the title and slug himself', async ({ signed, server }) => {
+test('when no draft comes back, the user fills in the title and slug himself', async ({ signed, server }) => {
 	await signed.goto(url(server, '#issues'));
 	await signed.locator('#open-issue').click();
 	await signed.locator('#issue-repo').selectOption('acme/api');
@@ -599,8 +599,8 @@ test('a cleanup step that fails brings the slot back with where it stopped', asy
 	expect(server.bus.find({ id: 'r1' })!.status).toBe('cleanup stopped at Stop Claude: pane is stuck');
 });
 
-test('Sean orders open issues with top, up, and down', async ({ signed, server }) => {
-	for (const slug of ['first', 'second', 'third']) await server.system.issues.open(SEAN, slug, slug, '', 'acme/api');
+test('The user orders open issues with top, up, and down', async ({ signed, server }) => {
+	for (const slug of ['first', 'second', 'third']) await server.system.issues.open(USER, slug, slug, '', 'acme/api');
 	await signed.locator('#issues-link').click();
 	const order = () => dataOf(signed, '[data-view=issues] [data-issue]', 'issue');
 	await expect.poll(order).toEqual(['acme/api#first', 'acme/api#second', 'acme/api#third']);
@@ -614,7 +614,7 @@ test('Sean orders open issues with top, up, and down', async ({ signed, server }
 });
 
 test('the issue list offers Pass and Start on each open issue, and a passed one leaves the Open tab', async ({ signed, server }) => {
-	await server.system.issues.open(SEAN, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
+	await server.system.issues.open(USER, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
 	await signed.locator('#issues-link').click();
 	const list = signed.locator('[data-view=issues]');
 	await expect(list.locator('[data-pass-issue="acme/api#fix-login"]')).toHaveCount(0);
@@ -631,7 +631,7 @@ test('the issue list offers Pass and Start on each open issue, and a passed one 
 });
 
 test('Start track on an issue starts an agent on a new track in its repo, holding the issue', async ({ signed, server }) => {
-	await server.system.issues.open(SEAN, 'loops', 'Login loops', 'After SSO on Safari.', 'acme/api', null, 'bug');
+	await server.system.issues.open(USER, 'loops', 'Login loops', 'After SSO on Safari.', 'acme/api', null, 'bug');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
 	await signed.locator('[data-track-issue="acme/api#loops"]').click();
 	await expect(signed.locator('#track-dialog dialog')).toHaveJSProperty('open', true);
@@ -655,7 +655,7 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	release();
 	await expect(signed.locator('[data-detail] [data-test=track]')).toHaveText('fix/loops');
 	const agent = server.bus.liveAt('acme/api@fix/loops')!;
-	expect([agent.parent, agent.repo]).toEqual([SEAN, 'acme/api']);
+	expect([agent.parent, agent.repo]).toEqual([USER, 'acme/api']);
 	expect(agent.task).toContain('You hold the issue acme/api#loops.');
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
 });
@@ -664,7 +664,7 @@ test('Start track while the throttle holds new work holds the issue for the slot
 	reading.memory = { available: 0.3, total: 8, pressure: 'critical' };
 	await server.system.throttle.step(reading, Date.now() - 5);
 	await server.system.throttle.step(reading, Date.now());
-	await server.system.issues.open(SEAN, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
+	await server.system.issues.open(USER, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
 	await signed.locator('[data-track-issue="acme/api#loops"]').click();
 	await expect(signed.locator('#track-name')).toHaveValue('loops');
@@ -680,7 +680,7 @@ test('Start track while the throttle holds new work holds the issue for the slot
 });
 
 test("Pass to slot offers only its repo's slots, gives it the issue, and tells it over the bus", async ({ signed, server }) => {
-	await server.system.issues.open(SEAN, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
+	await server.system.issues.open(USER, 'tidy', 'Tidy routes', '', 'acme/api', null, 'chore');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#tidy')));
 	await signed.locator('[data-pass-issue="acme/api#tidy"]').click();
 	await expect(signed.locator('#pass-dialog dialog')).toHaveJSProperty('open', true);
@@ -692,7 +692,7 @@ test("Pass to slot offers only its repo's slots, gives it the issue, and tells i
 	await expect(signed.locator('#pass-dialog dialog')).toHaveJSProperty('open', false);
 	expect(server.bus.issue('acme/api#tidy')!.holder).toBe('acme/api@old');
 	const told = server.bus.snapshot().messages.at(-1)!;
-	expect([told.from, told.to, told.body.about]).toEqual([SEAN, 'acme/api@old', 'acme/api#tidy']);
+	expect([told.from, told.to, told.body.about]).toEqual([USER, 'acme/api@old', 'acme/api#tidy']);
 	expect(told.body.text).toBe('You hold the issue acme/api#tidy now: Tidy routes.\n\nStart with the users routes.');
 });
 
@@ -707,7 +707,7 @@ test('an issue whose holder has an agent running is not passed, and the dialog s
 
 test("Start track names a distinctive track when the issue's slug is already one, and warns of joining an existing track", async ({ signed, server }) => {
 	// "old" is already a track (acme/api@old), so the slug cannot simply be the track.
-	await server.system.issues.open(SEAN, 'old', 'Old routes', 'Remove the v1 routes.', 'acme/api', null, 'chore');
+	await server.system.issues.open(USER, 'old', 'Old routes', 'Remove the v1 routes.', 'acme/api', null, 'chore');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#old')));
 	await signed.locator('[data-track-issue="acme/api#old"]').click();
 	await expect(signed.locator('#track-name')).toHaveValue('old-routes-cleanup');
@@ -765,9 +765,9 @@ test('a banner on every view says what the throttle sees and does, and held work
 		await expect(banner.locator('[data-notice=hard]')).toBeVisible();
 	}
 	await signed.evaluate(() => (location.hash = ''));
-	await server.system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'Later work', repo: 'acme/api' });
+	await server.system.messaging.send(USER, 'start', { type: 'free', track: 'later', task: 'Later work', repo: 'acme/api' });
 	const row = signed.locator('#held [data-held]');
-	await expect(row).toContainText('start of free on later in acme/api · from sean');
+	await expect(row).toContainText('start of free on later in acme/api · from user');
 	await row.locator('[data-start-now]').click();
 	await expect(signed.locator('#held')).toHaveCount(0);
 	expect(server.bus.liveAt('acme/api@later')).not.toBeNull();
@@ -782,7 +782,7 @@ test('a slot the throttle paused shows as paused, and the banner goes once all i
 	await expect(signed.locator('[data-test=banner]')).toHaveCount(0);
 });
 
-test('an agent waiting on Sean shows on the overview and its own view, with its pane one click away, until it carries on', async ({ signed, server }) => {
+test('an agent waiting on the user shows on the overview and its own view, with its pane one click away, until it carries on', async ({ signed, server }) => {
 	const herdr = server.system.herdr as FakeHerdr;
 	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];
 	await server.system.messaging.send('acme/web@pages-backups', 'ask', { kind: 'plan', text: 'Approve the backup plan?' });
@@ -799,7 +799,7 @@ test('an agent waiting on Sean shows on the overview and its own view, with its 
 	await expect(signed.locator('#asks')).toHaveCount(0);
 });
 
-test("Sean sets an agent's leash and keep open on its view, and the slot is told", async ({ signed, server }) => {
+test("The user sets an agent's leash and keep open on its view, and the slot is told", async ({ signed, server }) => {
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-leash]')).toHaveAttribute('data-leash', 'gated');
 	await signed.locator('[data-detail] [data-set-leash=free]').click();
@@ -811,13 +811,13 @@ test("Sean sets an agent's leash and keep open on its view, and the slot is told
 	expect(server.bus.pending('acme/api@api/review').at(-1)?.body.text).toMatch(/Your leash is now free/);
 });
 
-test("Sean gives a slot its lead on its view, the lead lists it, and clearing it hands it back", async ({ signed, server }) => {
+test("The user gives a slot its lead on its view, the lead lists it, and clearing it hands it back", async ({ signed, server }) => {
 	await select(signed, 'r2');
 	await expect(signed.locator('[data-detail] [data-lead]')).toHaveAttribute('data-lead', '');
 	await signed.locator('[data-detail] [data-set-lead]').selectOption('acme/api@api/review');
 	await expect(signed.locator('[data-detail] [data-lead]')).toHaveAttribute('data-lead', 'acme/api@api/review');
 	expect(server.bus.session('r2').lead).toBe('acme/api@api/review');
-	expect(server.bus.session('r2').prompts.at(-1)).toMatch(/^From Sean: acme\/api@api\/review is now your lead/);
+	expect(server.bus.session('r2').prompts.at(-1)).toMatch(/^From the user: acme\/api@api\/review is now your lead/);
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-test=followers]')).toContainText('acme/web@api/review');
 	await select(signed, 'r2');
@@ -839,7 +839,7 @@ test('a slot that leads another on its track sits first under it, with a crown n
 	await expect(signed.locator('nav [data-session="r1"] [data-test=leads]')).toHaveCount(0);
 });
 
-test('Sean picks the leash and keep open when he starts an agent', async ({ signed, server }) => {
+test('The user picks the leash and keep open when he starts an agent', async ({ signed, server }) => {
 	await signed.locator('#open-start').click();
 	await signed.locator('#track').fill('loose/api');
 	await signed.locator('#task').fill('tidy up');
@@ -858,7 +858,7 @@ test('an agent gone quiet past the Idle warning is flagged on the overview', asy
 	await expect(signed.locator('nav [data-session="t1"] [data-test=dot]')).toHaveAttribute('data-state', 'quiet');
 });
 
-test("an issue lists every plan by name with whether Sean approved it, on the issue and its holder's view", async ({ signed, server }) => {
+test("an issue lists every plan by name with whether the user approved it, on the issue and its holder's view", async ({ signed, server }) => {
 	const issue = 'acme/api#fix-login';
 	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: 'https://claude.ai/artifact/p1', name: 'Phase 1: the redirect', approved: true });
 	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: 'https://claude.ai/artifact/p2', name: 'Phase 2: the tests' });
@@ -874,7 +874,7 @@ test("an issue lists every plan by name with whether Sean approved it, on the is
 	await expect(held.nth(1).locator('[data-approve-plan]')).toBeVisible();
 });
 
-test('Approve plan records Sean\'s approval on the bus and tells the holder to check it', async ({ signed, server }) => {
+test('Approve plan records the user\'s approval on the bus and tells the holder to check it', async ({ signed, server }) => {
 	const issue = 'acme/api#fix-login';
 	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: 'https://claude.ai/artifact/p2', name: 'Phase 2' });
 	await signed.evaluate((i) => (location.hash = '#i=' + encodeURIComponent(i)), issue);
@@ -882,7 +882,7 @@ test('Approve plan records Sean\'s approval on the bus and tells the holder to c
 	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toHaveText(/^approved/);
 	await expect(signed.locator('[data-issue-detail] [data-approve-plan]')).toHaveCount(0);
 	expect(server.bus.issue(issue)!.plans[0].approved_at).not.toBeNull();
-	expect(server.bus.pending('acme/api@api/review').at(-1)?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*Sean approved it on his page/) });
+	expect(server.bus.pending('acme/api@api/review').at(-1)?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*the user approved it on his page/) });
 });
 
 const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
@@ -973,7 +973,7 @@ test('Add repo corrects a GitHub URL to org/repo and waits until it names one, t
 	await expect(add).toBeEnabled();
 	await add.click();
 	await expect(signed.locator('[data-repo-detail="acme/web"]')).toBeVisible();
-	expect(server.bus.repo('acme/web')).toMatchObject({ added_by: SEAN, imported: false, default_branch: 'main' });
+	expect(server.bus.repo('acme/web')).toMatchObject({ added_by: USER, imported: false, default_branch: 'main' });
 	await expect(signed.locator('#repo-count')).toHaveText('2');
 	await signed.locator('#open-start').click();
 	expect(await signed.locator('#repo option').allTextContents()).toEqual(['Choose a repo', 'acme/api', 'acme/web']);
@@ -981,7 +981,7 @@ test('Add repo corrects a GitHub URL to org/repo and waits until it names one, t
 
 test('a repo with nothing working in it can be forgotten from its page, leaving its files', async ({ signed, server }) => {
 	const path = clone(join(server.system.config.developmentPath(), 'repos', 'acme', 'docs'));
-	await server.system.repos.add(SEAN, 'acme/docs');
+	await server.system.repos.add(USER, 'acme/docs');
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/docs')));
 	await signed.locator('#forget-repo').click();
 	await signed.locator('#forget-repo-dialog button[type=submit]').click();
@@ -1120,7 +1120,7 @@ test("a slot's Secrets button opens its worktree's own .env.secrets, read only t
 	const main = (await server.system.repos.known('acme/api')).path;
 	const tree = Repos.worktree(server.system.config.developmentPath(), 'vault', 'acme/api');
 	execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', 'vault', tree]);
-	server.bus.addSession({ id: 'v1', track: 'vault', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle' });
+	server.bus.addSession({ id: 'v1', track: 'vault', type: 'free', parent: USER, repo: 'acme/api', state: 'idle' });
 	writeFileSync(join(tree, '.gitignore'), '.env.secrets\n');
 	writeFileSync(join(tree, '.env.secrets'), 'DATABASE_URL=postgres://vault\n');
 	writeFileSync(join(tree, 'secrets.tmpl'), 'DATABASE_URL=\nSTRIPE_KEY=\n');
@@ -1146,13 +1146,13 @@ test("a slot's Secrets button opens its worktree's own .env.secrets, read only t
 async function keep(server: Server, tmp: string, ...repos: string[]): Promise<void> {
 	for (const repo of repos) {
 		clone(join(devRoot(tmp), 'repos', ...repo.split('/')));
-		await server.system.repos.add(SEAN, repo);
+		await server.system.repos.add(USER, repo);
 	}
 }
 
-test("Sean adds a follower repo from a slot's Lead panel, told as he picks what it gets, and an existing slot only by choice", async ({ signed, server, tmp }) => {
+test("The user adds a follower repo from a slot's Lead panel, told as he picks what it gets, and an existing slot only by choice", async ({ signed, server, tmp }) => {
 	await keep(server, tmp, 'acme/web', 'acme/ops');
-	server.bus.addSession({ id: 'o1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/ops', state: 'idle' });
+	server.bus.addSession({ id: 'o1', track: 'planning', type: 'free', parent: USER, repo: 'acme/ops', state: 'idle' });
 	await select(signed, 's1');
 	await signed.locator('[data-add-follower="acme/api@planning"]').click();
 	await expect(signed.locator('#follower-dialog dialog')).toHaveJSProperty('open', true);
@@ -1176,7 +1176,7 @@ test("Sean adds a follower repo from a slot's Lead panel, told as he picks what 
 
 test("an issue's follower repos are added and dropped on its page, and Start track brings them up under its holder", async ({ signed, server, tmp }) => {
 	await keep(server, tmp, 'acme/web');
-	await server.system.issues.open(SEAN, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
+	await server.system.issues.open(USER, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#loops')));
 	await expect(signed.locator('[data-test=follower-repos]')).toContainText('none');
 	await signed.locator('[data-add-issue-follower="acme/api#loops"]').click();
@@ -1187,7 +1187,7 @@ test("an issue's follower repos are added and dropped on its page, and Start tra
 	expect(server.bus.issue('acme/api#loops')!.followers).toEqual(['acme/web']);
 	await signed.locator('[data-drop-follower="acme/web"]').click();
 	await expect(signed.locator('[data-follower-repo="acme/web"]')).toHaveCount(0);
-	await server.system.messaging.send(SEAN, 'issue_followers', { issue: 'acme/api#loops', repos: ['acme/web'] });
+	await server.system.messaging.send(USER, 'issue_followers', { issue: 'acme/api#loops', repos: ['acme/web'] });
 
 	await signed.locator('[data-track-issue="acme/api#loops"]').click();
 	await expect(signed.locator('button[form=issue-track]')).toHaveText('Start track');
@@ -1199,7 +1199,7 @@ test("an issue's follower repos are added and dropped on its page, and Start tra
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
 });
 
-test("a lead's follower request waits on Sean on its page until he approves it, and a lead waiting on followers says so", async ({ signed, server, tmp }) => {
+test("a lead's follower request waits on the user on its page until he approves it, and a lead waiting on followers says so", async ({ signed, server, tmp }) => {
 	await keep(server, tmp, 'acme/web');
 	const asked = await server.system.messaging.send('acme/api@planning', 'follower', { lead: 'acme/api@planning', repo: 'acme/web', task: 'Build the page' });
 	await select(signed, 's1');

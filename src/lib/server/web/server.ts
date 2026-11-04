@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { Bus } from '../bus';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
 import * as log from '../log';
-import { isRefusal, SEAN } from '../model';
+import { isRefusal, USER } from '../model';
 import { mainRoot, paths, ROOT } from '../paths';
 import { claudeDrafter, claudeTrackNamer, type Drafter, type TrackNamer } from '../drafting';
 import { ResourceJob } from '../resources';
@@ -48,11 +48,11 @@ export interface ServerConfig {
 	title?: string;
 	page?: PageMode;
 	herdr?: HerdrService;
-	/** Who drafts a new issue from Sean's text: Haiku through claude, unless a test stands in. */
+	/** Who drafts a new issue from the user's text: Haiku through claude, unless a test stands in. */
 	drafter?: Drafter;
 	/** Who names a new track when an issue's slug is already one: Haiku through claude, unless a test stands in. */
 	namer?: TrackNamer;
-	/** Whether the console runs on a new bus, until Sean changes the setting: a Sandbox's starts off. */
+	/** Whether the console runs on a new bus, until the user changes the setting: a Sandbox's starts off. */
 	console?: boolean;
 	/** The console's name, its Session's title and track. */
 	consoleName?: string;
@@ -209,21 +209,21 @@ export class Server {
 		}
 	}
 
-	/** For Ports and Sean's commands on this Mac; every Session's call carries its token. */
+	/** For Ports and the user's commands on this Mac; every Session's call carries its token. */
 	private async busApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		const path = new URL(req.url ?? '/', 'http://x').pathname;
 		try {
 			const auth = req.headers.authorization ?? '';
 			const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : null;
-			if (path === '/api/state' || path === '/api/sean') {
-				// Sean's own commands on this Mac, which act as sean, as the Web Page does, with the token in the Home.
-				if (!this.auth.isSean(bearer)) return reply(res, 401, { error: "not sean's token" });
+			if (path === '/api/state' || path === '/api/user') {
+				// The user's own commands on this Mac, which act as user, as the Web Page does, with the token in the Home.
+				if (!this.auth.isUser(bearer)) return reply(res, 401, { error: "not the user's token" });
 				if (req.method === 'GET' && path === '/api/state') return reply(res, 200, this.bus.snapshot());
 			}
 			if (req.method === 'GET') return reply(res, 404, { error: 'not found' });
-			if (path === '/api/sean') {
+			if (path === '/api/user') {
 				const data = await readJson(req);
-				return reply(res, 200, await this.system.messaging.send(SEAN, data.type, data.body ?? {}));
+				return reply(res, 200, await this.system.messaging.send(USER, data.type, data.body ?? {}));
 			}
 			if (path !== '/api/send') return reply(res, 404, { error: 'not found' });
 			const me = bearer ? this.bus.byToken(bearer) : null;

@@ -57,7 +57,7 @@ test("a free agent's sends are allowed outright, so auto mode's classifier never
 test('a launch runs exactly the Agent Type', () => {
 	const kind = kindOf({ prompt: 'Body.', model: 'sonnet', permission_mode: 'auto', settings: { env: { A: '1' } }, mcp: { other: { command: 'x' } } });
 	const launch = prepare(kind, {
-		id: '1111-uuid', track: 'fix-login', token: 'tok', busUrl: 'http://127.0.0.1:9', state: tmpPath(), task: 'do it', parent: 'sean', catalog: 'The bus catalog.'
+		id: '1111-uuid', track: 'fix-login', token: 'tok', busUrl: 'http://127.0.0.1:9', state: tmpPath(), task: 'do it', parent: 'user', catalog: 'The bus catalog.'
 	});
 	const argv = launch.argv;
 	expect(argv[0]).toBe('claude');
@@ -73,7 +73,7 @@ test('a launch runs exactly the Agent Type', () => {
 	expect(json(join(launch.folder, 'settings.json')).env).toEqual({ A: '1' });
 	const prompt = readFileSync(join(launch.folder, 'prompt.md'), 'utf8');
 	expect(prompt.startsWith('Body.')).toBe(true);
-	expect(prompt).toContain('Sean started you');
+	expect(prompt).toContain('The user started you');
 	expect(prompt).toContain('Session 1111-uuid');
 	expect(prompt.endsWith('The bus catalog.')).toBe(true);
 	expect(json(join(launch.folder, 'launch.json'))).toEqual(argv);

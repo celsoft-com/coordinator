@@ -7,7 +7,7 @@ import { HerdrError, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
 import type { Resolved } from './skills';
 import { get } from '../log';
-import { followersOf, now, Refused, SEAN, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
+import { followersOf, now, Refused, USER, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
 import { Repos } from '../repos';
 import { caseClash } from '../../schemas/track';
 import type { Catalogs } from './catalog';
@@ -60,7 +60,7 @@ export class Launcher {
 	async startable(typeName: string, track: string, parent: string, repo?: string | null): Promise<{ repo: string; track: string; slot: string }> {
 		this.startableType(typeName);
 		track = checkedTrack(track);
-		const starter = parent !== SEAN ? this.bus.liveAt(parent) : null;
+		const starter = parent !== USER ? this.bus.liveAt(parent) : null;
 		repo = await this.repoOk(repo || starter?.repo || null);
 		const slot = slotName(repo, track);
 		this.free(slot);
@@ -108,7 +108,7 @@ export class Launcher {
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
 			catalog: (await this.catalogs.current(kind.messages)).render(false), resume, repo: session.repo, worktree: session.cwd,
-			leash: session.leash, keepOpen: session.keep_open, lead: session.lead, plugins: session.repo ? this.config.agentPlugins() : [],
+			leash: session.leash, keepOpen: session.keep_open, lead: session.lead, plugins: session.repo ? this.config.agentPlugins() : [], info: this.config.info(),
 			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : [],
 			skills: profile.skills, started: profile.handlers.agent_started ?? []
 		});

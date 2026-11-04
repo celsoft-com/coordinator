@@ -1,4 +1,4 @@
-/** Reading Sean's draft out of a Claude Code prompt box, on screens captured from Herdr's pane.read with their styling. */
+/** Reading the user's draft out of a Claude Code prompt box, on screens captured from Herdr's pane.read with their styling. */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

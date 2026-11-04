@@ -1,6 +1,6 @@
-/** Drafting with Haiku from what Sean typed: an issue's title, type, and slug, or a distinctive name for a new track. Each is
+/** Drafting with Haiku from what the user typed: an issue's title, type, and slug, or a distinctive name for a new track. Each is
  * one bare `claude -p` call, with no tools, MCP servers, settings, skills, session, or thinking, from an empty folder so no
- * CLAUDE.md is found; one round trip, about 860 input tokens and a second. Haiku only names: Sean's own text is its input,
+ * CLAUDE.md is found; one round trip, about 860 input tokens and a second. Haiku only names: The user's own text is its input,
  * never its output, and is never changed. */
 
 import { spawn } from 'node:child_process';

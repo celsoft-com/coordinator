@@ -1,5 +1,5 @@
 /** Firing the bus's events: each built-in moment in a slot's work, named in EVENTS, recorded on the bus and answered with
- * the handlers of the slot's repo's profile, queued to be typed into its agent as Sean. */
+ * the handlers of the slot's repo's profile, queued to be typed into its agent as the user. */
 
 import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';

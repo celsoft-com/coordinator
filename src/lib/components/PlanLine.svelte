@@ -5,7 +5,7 @@
 	import { when, type IssueView } from '#lib/view.ts';
 	import { CircleCheck } from '@lucide/svelte';
 
-	/** One of an issue's plans: its name linking to its page, whether Sean approved it, and Approve plan while he has not. */
+	/** One of an issue's plans: its name linking to its page, whether the user approved it, and Approve plan while they have not. */
 	let { i, p }: { i: IssueView; p: IssueView['plans'][number] } = $props();
 	const page = usePage();
 </script>

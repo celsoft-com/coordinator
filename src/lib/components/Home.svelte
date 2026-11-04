@@ -11,7 +11,7 @@
 	const inbox = $derived(page.st!.inbox.slice(-20).reverse());
 	const log = $derived(page.st!.messages.slice(-100).reverse());
 	const held = $derived(page.st!.throttle.held);
-	/** Agents waiting on Sean, oldest ask first, then those gone quiet. */
+	/** Agents waiting on the user, oldest ask first, then those gone quiet. */
 	const asking = $derived(Object.values(page.st!.sessions).filter((s) => s.ask).sort((a, b) => a.ask!.id - b.ask!.id));
 	const quiet = $derived(Object.values(page.st!.sessions).filter((s) => !s.ask && s.quiet));
 

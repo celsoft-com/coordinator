@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT_VAR } from '../schemas/anchored';
 import { anchor, type Anchors } from './anchors';
+import { FORMER_USER, USER } from './model';
 
 /** The two stored files as plain data: bus.json and config.toml. */
 export interface Files {
@@ -40,7 +41,7 @@ export const STEPS: Step[] = [
 	},
 	{
 		to: 2,
-		what: 'drop Sessions Sean started himself, from before every Session was an agent',
+		what: 'drop Sessions the user started themselves, from before every Session was an agent',
 		run({ bus }) {
 			bus.sessions = Object.fromEntries(Object.entries(records(bus.sessions)).filter(([, s]) => !(s && s.kind === 'user')));
 		}
@@ -79,6 +80,15 @@ export const STEPS: Step[] = [
 			const settings = records(config.settings) as Record<string, unknown>;
 			if (anchors.root && !('agent_plugins' in settings) && existsSync(join(anchors.root, 'harness', '.claude-plugin', 'plugin.json')))
 				config.settings = { ...settings, agent_plugins: `${ROOT_VAR}/harness` };
+		}
+	},
+	{
+		to: 7,
+		what: "address the user as user, no longer user",
+		run({ bus }) {
+			const walk = (value: unknown): unknown =>
+				value === FORMER_USER ? USER : Array.isArray(value) ? value.map(walk) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)])) : value;
+			for (const key of Object.keys(bus)) bus[key] = walk(bus[key]);
 		}
 	}
 ];

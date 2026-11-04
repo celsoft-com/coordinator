@@ -112,7 +112,7 @@ export class Herdr implements HerdrService {
 	/** Run the command in a tab of its own in the repo's worktree for branch (see place). Returns its pane. */
 	async launchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
 		const where = await this.place(checkout, branch, path, ours);
-		// A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
+		// A tab of its own: The user's Herdr layout may replace the panes a new workspace opens with.
 		const pane = await this.api.createTab(where.workspace, where.path, repoName(repo));
 		await this.run(pane, where.path, argv);
 		if (where.newTab) await this.closeIfBare(where.newTab);
@@ -141,7 +141,7 @@ export class Herdr implements HerdrService {
 		for (const p of there) if (!p.claudeSession && (await this.api.isBareShell(p.id))) pane ??= p.id;
 		if (!pane) {
 			const made = there[0]?.workspace ? null : await this.api.createWorkspace(folder, label);
-			// A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
+			// A tab of its own: The user's Herdr layout may replace the panes a new workspace opens with.
 			pane = await this.api.createTab(made ?? there[0].workspace!, folder, label);
 			if (made) for (const p of await this.panes()) if (p.workspace === made && p.id !== pane && p.tab) await this.closeIfBare(p.tab);
 		}
@@ -242,7 +242,7 @@ export class Herdr implements HerdrService {
 		await this.api.sendInput(pane, `cd ${shellQuote(cwd)} && ${argv.map(shellQuote).join(' ')}`, ['Enter']);
 	}
 
-	/** Submit text to the agent in a pane; false while Sean has a draft in its prompt box, so it is never typed over, or when
+	/** Submit text to the agent in a pane; false while the user has a draft in its prompt box, so it is never typed over, or when
 	 * Herdr refuses, as it does while the agent is on a Dialog. */
 	async wake(pane: string, text: string): Promise<boolean> {
 		try {

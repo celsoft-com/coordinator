@@ -1,4 +1,4 @@
-/** A repo's landing commands: one line of shell Sean set in its settings, run with sh -c in a folder of the repo, with the
+/** A repo's landing commands: one line of shell the user set in its settings, run with sh -c in a folder of the repo, with the
  * server's environment plus what is landing, killed with everything it started once it runs too long. */
 
 import { spawn } from 'node:child_process';
@@ -50,7 +50,7 @@ export async function runCommand(command: string, cwd: string, env: Record<strin
 	});
 }
 
-/** A failed run in a sentence and its output, for the agent or Sean. */
+/** A failed run in a sentence and its output, for the agent or the user. */
 export function failure(what: string, command: string, run: CommandRun): string {
 	const how = run.timedOut ? `ran past ${COMMAND_TIMEOUT_MS / 60_000} minutes and was killed` : `failed (exit ${run.code ?? 'none'})`;
 	return `${what} \`${command}\` ${how}` + (run.output ? `; the end of its output:\n${run.output}` : ', with no output.');

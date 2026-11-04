@@ -7,7 +7,7 @@ import { parse as parseToml } from 'smol-toml';
 import { Home } from '../lib/server/home';
 import { paths } from '../lib/server/paths';
 import { LIVE_HTTPS } from '../lib/server/tailnet';
-import { SEAN_TOKEN } from '../lib/server/web/auth';
+import { USER_TOKEN } from '../lib/server/web/auth';
 import { BUS_PORT, WEB_PORT } from '../lib/server/web/server';
 
 /** The ports a folder serves on, from config.toml's [server] table, defaulting to the clone's own. */
@@ -73,15 +73,15 @@ export class Folder {
 		}
 	}
 
-	/** Sean's token for the bus API, or null before a server has made one. */
+	/** The user's token for the bus API, or null before a server has made one. */
 	seanToken(): string | null {
-		const file = join(this.home.state, 'web', SEAN_TOKEN);
+		const file = join(this.home.state, 'web', USER_TOKEN);
 		return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as string) : null;
 	}
 
-	/** A Message sent as sean through the folder's running server, as the Web Page sends it. */
+	/** A Message sent as user through the folder's running server, as the Web Page sends it. */
 	async send(type: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-		return this.api('/api/sean', { type, body });
+		return this.api('/api/user', { type, body });
 	}
 
 	async state(): Promise<Record<string, any>> {

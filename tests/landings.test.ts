@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { failure, runCommand } from '../src/lib/server/commands';
 import type { Budget, GitHubApi, OpenedPr, PrState } from '../src/lib/server/github';
-import { BUS, SEAN, type LandingMethod } from '../src/lib/server/model';
+import { BUS, USER, type LandingMethod } from '../src/lib/server/model';
 import { POLL_MS, READS_PER_MINUTE } from '../src/lib/server/system/landings';
 import { Bus } from '../src/lib/server/bus';
 import { System } from '../src/lib/server/system';
@@ -94,7 +94,7 @@ test('a push landing moves origin and the clean local default branch to the chec
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'closed' });
 	expect(stage(w)).toBe('landed');
 	expect(w.system.bus.liveAt(SLOT)!.landed_at).not.toBeNull();
-	expect(w.system.bus.messages().some((m) => m.type === 'landed' && m.to === SEAN && m.body.link.includes(sha))).toBe(true);
+	expect(w.system.bus.messages().some((m) => m.type === 'landed' && m.to === USER && m.body.link.includes(sha))).toBe(true);
 });
 
 test('a branch behind origin is refused with nothing pushed, and the slot goes back to building', async () => {
@@ -114,7 +114,7 @@ test('a branch behind origin is refused with nothing pushed, and the slot goes b
 
 test('uncommitted changes, nothing to land, and a repo with no method are each refused', async () => {
 	const w = await world(null);
-	expect((await refusal(() => w.send('land', { title: 'x' }))).message).toMatch(/Sean has not chosen how acme\/api lands/);
+	expect((await refusal(() => w.send('land', { title: 'x' }))).message).toMatch(/The user has not chosen how acme\/api lands/);
 	w.system.bus.putRepo({ ...w.system.bus.repo(REPO)!, settings: { landing: 'push' } });
 	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/nothing to land/) });
 	w.commit('a.txt');
@@ -124,7 +124,7 @@ test('uncommitted changes, nothing to land, and a repo with no method are each r
 
 test('a push landing leaves a local default branch with changes alone, and says so', async () => {
 	const w = await world('push');
-	writeFileSync(join(w.checkout, 'edit.txt'), 'Sean is editing');
+	writeFileSync(join(w.checkout, 'edit.txt'), 'The user is editing');
 	const sha = w.commit('a.txt');
 	const out = await w.send('land', { title: 'x' });
 	expect(out).toMatchObject({ state: 'landed', reason: expect.stringMatching(/not fast-forwarded/) });
@@ -164,9 +164,9 @@ test('a pr landing pushes the branch and opens a PR; the watcher passes on revie
 	expect(stage(w)).toBe('pr_open');
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
 
-	w.github.pr = { notes: [{ id: 'r1', author: 'sean', kind: 'review', state: 'CHANGES_REQUESTED', body: 'Rename it.', url: 'u' }], checks: 'FAILURE', check_runs: [{ name: 'test', state: 'FAILURE', url: null }] };
+	w.github.pr = { notes: [{ id: 'r1', author: 'user', kind: 'review', state: 'CHANGES_REQUESTED', body: 'Rename it.', url: 'u' }], checks: 'FAILURE', check_runs: [{ name: 'test', state: 'FAILURE', url: null }] };
 	await w.system.landings.watch();
-	expect(w.told().join('\n')).toMatch(/sean \(review changes_requested\): Rename it\.[\s\S]*Checks failed on your PR .*: test/);
+	expect(w.told().join('\n')).toMatch(/user \(review changes_requested\): Rename it\.[\s\S]*Checks failed on your PR .*: test/);
 	await w.system.landings.watch(Date.now() + POLL_MS);
 	expect(w.told()).toHaveLength(1);
 
@@ -400,14 +400,14 @@ test('the After landing command runs in the default branch checkout once a push 
 	w.commit('b.txt');
 	await w.send('land', { title: 'y', about: ISSUE });
 	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing command `echo deploy broke; exit 2` failed \(exit 2\)[\s\S]*deploy broke[\s\S]*The work is landed/));
-	expect(w.system.bus.messages().some((m) => m.from === BUS && m.to === SEAN && /After landing command/.test(String(m.body.text)))).toBe(true);
+	expect(w.system.bus.messages().some((m) => m.from === BUS && m.to === USER && /After landing command/.test(String(m.body.text)))).toBe(true);
 	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed' });
 });
 
 test('the After landing command does not run on a checkout that was not fast-forwarded, and says why', async () => {
 	const w = await world('push');
 	withCommands(w, { post_land: 'touch ran' });
-	writeFileSync(join(w.checkout, 'edit.txt'), 'Sean is editing');
+	writeFileSync(join(w.checkout, 'edit.txt'), 'The user is editing');
 	w.commit('a.txt');
 	await w.send('land', { title: 'x', about: ISSUE });
 	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/did not run: the main checkout .* does not have the landed work/));
@@ -434,10 +434,10 @@ test('a landing command that runs too long is killed and counted as failed', asy
 
 test("a refused land fires land_refused and PR feedback fires pr_feedback, each giving the profile's handlers", async () => {
 	const w = await world('pr');
-	await w.system.messaging.send(SEAN, 'profile_save', {
+	await w.system.messaging.send(USER, 'profile_save', {
 		kind: 'profile', name: 'strict', change: { handlers: [{ event: 'land_refused', text: 'Rebase and rerun the tests.' }, { event: 'pr_feedback', text: 'Fix checks first.' }] }
 	});
-	await w.system.messaging.send(SEAN, 'repo_settings', { repo: REPO, settings: { profile: 'strict' } });
+	await w.system.messaging.send(USER, 'repo_settings', { repo: REPO, settings: { profile: 'strict' } });
 	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused' });
 	expect(w.system.bus.liveAt(SLOT)!.events).toEqual(["From this repo's profile, on land_refused:\n\nRebase and rerun the tests."]);
 	w.system.bus.updateSession('a1', { events: [] });

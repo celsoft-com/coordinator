@@ -60,7 +60,7 @@ export function view(checkout: string, ignored: boolean): SecretsView {
 	return { ignored, keys };
 }
 
-/** Every value in the file, by name. Only the page's secrets route asks, for Sean's open Secrets category. */
+/** Every value in the file, by name. Only the page's secrets route asks, for the user's open Secrets category. */
 export function values(checkout: string): Record<string, string> {
 	return Object.fromEntries(lastValues(checkout));
 }

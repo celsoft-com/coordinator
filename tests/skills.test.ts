@@ -1,9 +1,9 @@
-/** Profiles, skill groups, and event handlers: stored on the bus, managed by sean, loaded at launch, and given at events. */
+/** Profiles, skill groups, and event handlers: stored on the bus, managed by user, loaded at launch, and given at events. */
 
 import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { BUS, SEAN } from '../src/lib/server/model';
+import { BUS, USER } from '../src/lib/server/model';
 import { ROOT } from '../src/lib/server/paths';
 import type { System } from '../src/lib/server/system';
 import { add, FakeHerdr, makeSystem, refusal } from './helpers';
@@ -14,7 +14,7 @@ const HARNESS = ['plan', 'git-workflow', 'github', 'writing-style', 'code-qualit
 
 function world(herdr = new FakeHerdr()) {
 	const { system, tmp } = makeSystem(undefined, herdr, { skills: () => HARNESS });
-	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(SEAN, 'profile_save', { kind, name, change });
+	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
 	return { system, tmp, herdr, save };
 }
 
@@ -27,7 +27,7 @@ async function webProfile(w: ReturnType<typeof world>) {
 		handlers: [{ event: 'agent_started', text: 'Run the dev server first.' }, { handler: 'screenshots' }, { event: 'plan_approved', text: 'Then write tests.' }, { event: 'landed', text: 'Post the preview link.' }]
 	});
 	await w.system.repos.summaries();
-	await w.system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { profile: 'web-app' } });
+	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: 'web-app' } });
 }
 
 const launched = (system: System, id: string) => JSON.parse(readFileSync(join(system.launcher.state, 'agents', id, 'launch.json'), 'utf8')) as string[];
@@ -41,9 +41,9 @@ test('a fresh bus has the core group, which the free Agent Type always loads', (
 	expect(v.skills.map((s) => s.name)).toEqual(HARNESS.map((s) => s.name));
 });
 
-test('only sean saves and deletes, and every name a resource links to must exist', async () => {
+test('only user saves and deletes, and every name a resource links to must exist', async () => {
 	const w = world();
-	await expect(w.system.messaging.send(SLOT, 'profile_save', { kind: 'profile', name: 'x', change: {} })).rejects.toThrow(/only sean/);
+	await expect(w.system.messaging.send(SLOT, 'profile_save', { kind: 'profile', name: 'x', change: {} })).rejects.toThrow(/only user/);
 	expect((await refusal(() => w.save('skill_group', 'web', { skills: ['nope'] }))).message).toMatch(/no skill nope/);
 	expect((await refusal(() => w.save('profile', 'p', { skill_groups: ['missing'] }))).message).toMatch(/no skill group missing/);
 	expect((await refusal(() => w.save('profile', 'p', { handlers: [{ handler: 'gone' }] }))).message).toMatch(/no event handler gone/);
@@ -62,24 +62,24 @@ test('a resource in use is not deleted, and the view says what uses each', async
 	expect(v.profiles[0].used_by).toEqual([API]);
 	expect(v.skill_groups.find((g) => g.name === 'web')!.used_by).toEqual(['web-app']);
 	expect(v.handlers[0].used_by).toEqual(['web-app']);
-	expect((await refusal(() => w.system.messaging.send(SEAN, 'profile_delete', { kind: 'profile', name: 'web-app' }))).message).toMatch(/used by acme\/api/);
-	expect((await refusal(() => w.system.messaging.send(SEAN, 'profile_delete', { kind: 'skill_group', name: 'core' }))).message).toMatch(/the free Agent Type/);
-	expect((await refusal(() => w.system.messaging.send(SEAN, 'profile_delete', { kind: 'handler', name: 'screenshots' }))).message).toMatch(/used by web-app/);
-	await w.system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { profile: null } });
-	expect(await w.system.messaging.send(SEAN, 'profile_delete', { kind: 'profile', name: 'web-app' })).toEqual({ deleted: 'web-app', kind: 'profile' });
+	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'profile', name: 'web-app' }))).message).toMatch(/used by acme\/api/);
+	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'skill_group', name: 'core' }))).message).toMatch(/the free Agent Type/);
+	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'handler', name: 'screenshots' }))).message).toMatch(/used by web-app/);
+	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: null } });
+	expect(await w.system.messaging.send(USER, 'profile_delete', { kind: 'profile', name: 'web-app' })).toEqual({ deleted: 'web-app', kind: 'profile' });
 	expect(w.system.bus.skills().profiles).toEqual({});
 });
 
 test("a repo's profile must exist", async () => {
 	const w = world();
 	await w.system.repos.summaries();
-	expect((await refusal(() => w.system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { profile: 'nope' } }))).message).toMatch(/no profile nope/);
+	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: 'nope' } }))).message).toMatch(/no profile nope/);
 });
 
 test("an agent loads its type's groups and its repo's profile's skills, and is told its start handlers", async () => {
 	const w = world();
 	await webProfile(w);
-	const s = await w.system.launcher.start('free', 'work', 'do it', SEAN, API);
+	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
 	const argv = launched(w.system, s.id);
 	const plugin = argv[argv.indexOf('--plugin-dir') + 1];
 	expect(plugin).toBe(join(w.system.launcher.state, 'agents', s.id, 'harness'));
@@ -95,7 +95,7 @@ test("an agent loads its type's groups and its repo's profile's skills, and is t
 
 test('an agent in a repo with no profile loads the whole harness, as before', async () => {
 	const w = world();
-	const s = await w.system.launcher.start('free', 'work', 'do it', SEAN, API);
+	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
 	const argv = launched(w.system, s.id);
 	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'harness'));
 	expect(readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8')).not.toMatch(/From this repo's profile/);

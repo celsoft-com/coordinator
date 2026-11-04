@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { pane } from '../src/lib/server/herdr/pane';
-import { isLive, SEAN, slotOf, type Session } from '../src/lib/server/model';
+import { isLive, USER, slotOf, type Session } from '../src/lib/server/model';
 import type { System } from '../src/lib/server/system';
 import { add, makeSystem, type FakeHerdr } from './helpers';
 
@@ -15,7 +15,7 @@ const API = 'acme/api';
 async function withAgent(): Promise<{ system: System; herdr: FakeHerdr; tmp: string; agent: Session; slot: string }> {
 	const { system, herdr, tmp } = makeSystem();
 	system.launcher.launches = true;
-	const s = await system.launcher.start('free', 'web/login', 'x', SEAN, API);
+	const s = await system.launcher.start('free', 'web/login', 'x', USER, API);
 	const agent = system.bus.session(s.id);
 	return { system, herdr, tmp, agent, slot: slotOf(agent)! };
 }
@@ -71,7 +71,7 @@ test('forget releases its issues, tells the slots it messaged, then removes it a
 	const { system, agent, slot } = await withAgent();
 	add(system, 'other', { repo: API, track: 'other' });
 	await system.messaging.send('acme/api@other', 'message', { to: slot, text: 'hi' });
-	await system.messaging.send(slot, 'message', { to: SEAN, text: 'for sean' });
+	await system.messaging.send(slot, 'message', { to: USER, text: 'for user' });
 	await system.issues.open(slot, 'fix', 'Fix it', '', null, slot);
 	await system.cleanup.run(agent.id, ['stop', 'forget'], true);
 	expect(system.bus.latestAt(slot)).toBeNull();
@@ -82,7 +82,7 @@ test('forget releases its issues, tells the slots it messaged, then removes it a
 	const told = msgs.filter((m) => m.to === 'acme/api@other');
 	expect(told.at(-1)!.from).toBe('bus');
 	expect(told.at(-1)!.body.text).toContain('cleaned up the slot acme/api@web/login');
-	await expect(system.messaging.send(SEAN, 'message', { to: slot, text: 'x' })).rejects.toThrow(/no record of the slot/);
+	await expect(system.messaging.send(USER, 'message', { to: slot, text: 'x' })).rejects.toThrow(/no record of the slot/);
 });
 
 test('a cleanup with no steps or an unknown step is refused', async () => {
@@ -109,7 +109,7 @@ test('a pane that now runs another Claude is never stopped or closed', async () 
 test('forgetting an older Session of a slot removes only its record', async () => {
 	const { system, agent, slot } = await withAgent();
 	system.bus.addSession({ ...agent, id: 'newer', started: '2099-01-01T00:00:00+00:00' });
-	await system.messaging.send(SEAN, 'message', { to: slot, text: 'keep me' });
+	await system.messaging.send(USER, 'message', { to: slot, text: 'keep me' });
 	await system.cleanup.run(agent.id, ['forget'], true);
 	expect(system.bus.find({ id: agent.id })).toBeNull();
 	expect(system.bus.latestAt(slot)!.id).toBe('newer');

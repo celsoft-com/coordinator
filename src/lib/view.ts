@@ -42,10 +42,10 @@ export interface SessionView {
 	started_ids: string[];
 	leash: 'gated' | 'free';
 	keep_open: boolean;
-	/** The slot Sean gave control of this one, and the slots this one leads. */
+	/** The slot the user gave control of this one, and the slots this one leads. */
 	lead: string | null;
 	followers: string[];
-	/** What it waits on Sean for, while it does. */
+	/** What it waits on the user for, while it does. */
 	ask: { id: number; at: string; kind: 'plan' | 'done' | 'pr' | 'question'; text: string; about: string | null } | null;
 	idle_since: string | null;
 	/** At rest past the Idle warning, with nothing asked and nothing unread. */
@@ -54,7 +54,7 @@ export interface SessionView {
 	landing: LandingView | null;
 	/** The Work PRs it opened with pr, newest first. */
 	work_prs: WorkPrView[];
-	/** Its asks for follower repos of its own slot, waiting on Sean. */
+	/** Its asks for follower repos of its own slot, waiting on the user. */
 	follower_requests: { id: number; repo: string; type: string; task: string; existing: boolean; at: string }[];
 	/** Its landing waits on these followers before its issue closes. */
 	waits_on: string[];
@@ -106,8 +106,8 @@ export const LANDING_BADGE: Record<LandingState, { label: string; tone: 'info' |
 	dry_run: { label: 'Dry run', tone: 'neutral' }
 };
 
-/** A repo's Landing Method as Sean picks it. */
-/** An ask's kind as Sean reads it. */
+/** A repo's Landing Method as the user picks it. */
+/** An ask's kind as the user reads it. */
 export const ASK_LABEL: Record<'plan' | 'done' | 'pr' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', pr: 'PR to open', question: 'Question' };
 
 export interface TrackNode {
@@ -184,7 +184,7 @@ export interface RepoSummary {
 	added: string;
 	added_by: string;
 	imported: boolean;
-	/** Its settings by name, each as its Field Schema in repoSettings.ts stores it (landing: null until Sean picks it). */
+	/** Its settings by name, each as its Field Schema in repoSettings.ts stores it (landing: null until the user picks it). */
 	settings: RepoSettings;
 	/** Its secrets' names and states, read from its checkout by the server; never a value. */
 	secrets: SecretsView;
@@ -273,7 +273,7 @@ export interface PageState {
 	settings: SettingView[];
 	resources: Resources | null;
 	throttle: ThrottleView;
-	/** Sean's console, while the setting keeps it running. */
+	/** The user's console, while the setting keeps it running. */
 	console: SessionView | null;
 }
 

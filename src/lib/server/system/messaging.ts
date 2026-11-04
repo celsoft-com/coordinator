@@ -1,4 +1,4 @@
-/** Acting on typed Messages, sent by a slot or sean: each Message Type's body is handled by the one method registered for it. */
+/** Acting on typed Messages, sent by a slot or user: each Message Type's body is handled by the one method registered for it. */
 
 import type { Bus } from '../bus';
 import { briefing, handover, leadsFollowers, released, unled } from '../leads';
@@ -6,7 +6,7 @@ import { Repos } from '../repos';
 import * as messages from '../messages';
 import { allStages, BUILDING, FOLLOWERS, LAND_REVIEW, LANDED, LANDING, nameable, PLAN_REVIEW, PLANNING, registrable } from '../stages';
 import {
-	addressOfIssue, BUS, parseSlot, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, SEAN, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
+	addressOfIssue, BUS, parseSlot, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, USER, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
 	type IssueState, type Message, type Session
 } from '../model';
 import type { Catalogs } from './catalog';
@@ -75,6 +75,7 @@ export class Messaging {
 			adopt: (s, b) => this.adopt(s, b),
 			status: (s, b) => this.status(s, b),
 			stages: () => ({ stages: allStages(this.bus.registeredStages()) }),
+			server: () => ({ ...this.launcher.config.info() }),
 			stage_add: (s, b) => this.stageAdd(s, b),
 			ask: (s, b) => this.ask(s, b),
 			landed: (s, b) => this.landed(s, b),
@@ -125,7 +126,7 @@ export class Messaging {
 		};
 	}
 
-	/** Act on one typed Message from a slot (or sean) and return the bus's answer. */
+	/** Act on one typed Message from a slot (or user) and return the bus's answer. */
 	async send(sender: string, typeName: unknown, body: unknown, allowed: Allowed = null): Promise<Answer> {
 		if (allowed && !allowed.includes(String(typeName)))
 			throw new Refused(`'${String(typeName)}' is not yours to send; you may send ${allowed.join(', ')}`);
@@ -134,14 +135,14 @@ export class Messaging {
 		return this.handlers[parsed.type](sender, parsed.body, allowed);
 	}
 
-	/** Sean answered a landing ask once the agent sends anything after it: its work is landing. */
+	/** The user answered a landing ask once the agent sends anything after it: its work is landing. */
 	private carriedOn(sender: string, type: string): void {
-		const me = sender !== SEAN ? this.bus.liveAt(sender) : null;
+		const me = sender !== USER ? this.bus.liveAt(sender) : null;
 		if (me?.stage === LAND_REVIEW && type !== 'ask' && openAsk(this.bus.messages(), sender)?.body.kind === 'done')
 			this.bus.updateSession(me.id, { stage: LANDING });
 	}
 
-	/** A Message from a Session's Port: from its slot, or as sean for the console, within its Agent Type's Message Types. */
+	/** A Message from a Session's Port: from its slot, or as user for the console, within its Agent Type's Message Types. */
 	sendFrom(session: Session, typeName: unknown, body: unknown): Promise<Answer> {
 		const sender = inboxOf(session);
 		if (!sender) throw new Refused('this Session has no slot, so it cannot use the bus');
@@ -166,18 +167,18 @@ export class Messaging {
 
 	// Messages and slots
 
-	/** An empty secret name, appended to a repo's .env.secrets; sean is told so he fills it in. No value is ever written or
+	/** An empty secret name, appended to a repo's .env.secrets; the user is told so they fill it in. No value is ever written or
 	 * said. */
 	private async secretKey(sender: string, body: Body): Promise<Answer> {
 		if (body.about) this.issues.exists(body.about);
-		const named = body.repo ?? (sender !== SEAN ? parseSlot(sender)[0] : '');
+		const named = body.repo ?? (sender !== USER ? parseSlot(sender)[0] : '');
 		if (!named) throw new Refused('name the repo whose .env.secrets gets the secret');
 		const repo = (await this.catalogs.repos.known(named)).repo;
 		const result = await this.catalogs.repos.addSecret(repo, body.name);
 		this.bus.record(sender, BUS, 'secret_key', { ...body, repo });
-		if (result === 'added' && sender !== SEAN)
+		if (result === 'added' && sender !== USER)
 			await this.send(BUS, 'message', {
-				to: SEAN, text: `${sender} added an empty ${body.name} to ${repo}'s .env.secrets. Fill it in from ${repo}'s Settings, Secrets.`,
+				to: USER, text: `${sender} added an empty ${body.name} to ${repo}'s .env.secrets. Fill it in from ${repo}'s Settings, Secrets.`,
 				...(body.about ? { about: body.about } : {})
 			});
 		return { name: body.name, repo, result };
@@ -185,12 +186,12 @@ export class Messaging {
 
 	private async message(sender: string, body: Body): Promise<Answer> {
 		if (body.about) this.issues.exists(body.about);
-		if (body.to !== SEAN) this.slots.known(body.to);
+		if (body.to !== USER) this.slots.known(body.to);
 		const msg = this.bus.record(sender, body.to, 'message', body);
 		// New word to an agent whose work landed is new work, so the bus no longer ends it at rest.
-		const there = body.to !== SEAN ? this.bus.liveAt(body.to) : null;
+		const there = body.to !== USER ? this.bus.liveAt(body.to) : null;
 		if (there?.landed_at) this.bus.updateSession(there.id, { landed_at: null, stage: PLANNING });
-		const held = body.to !== SEAN ? await this.wakeSlot(sender, body.to) : null;
+		const held = body.to !== USER ? await this.wakeSlot(sender, body.to) : null;
 		return held ? { sent: msg.id, to: body.to, held } : { sent: msg.id, to: body.to };
 	}
 
@@ -236,11 +237,11 @@ export class Messaging {
 		return { ...held, followers: await this.bringFor(sender, body.to, fates, issue!) };
 	}
 
-	/** Add a follower repo to a slot: at once from sean, or as a request a lead agent makes for its own slot. */
+	/** Add a follower repo to a slot: at once from user, or as a request a lead agent makes for its own slot. */
 	private async follower(sender: string, body: Body): Promise<Answer> {
-		if (sender !== SEAN) {
+		if (sender !== USER) {
 			const request = await this.followers.request(sender, body.lead, body.repo, body.task, body.type, !!body.existing);
-			return { requested: request.id, next: 'Sean is told; you hear by message when he approves or declines it' };
+			return { requested: request.id, next: 'The user is told; you hear by message when they approve or decline it' };
 		}
 		return { followers: await this.followers.add(body.lead, body.repo, body.task, body.type, !!body.existing) };
 	}
@@ -267,9 +268,9 @@ export class Messaging {
 		}
 	}
 
-	/** Sean's Start now: held work run at once, whatever resources say. Only he overrides the throttle. */
+	/** The user's Start now: held work run at once, whatever resources say. Only they override the throttle. */
 	private async startHeld(sender: string, id: number): Promise<Answer> {
-		if (sender !== SEAN) throw new Refused('only sean starts held work early; the throttle runs it once resources recover');
+		if (sender !== USER) throw new Refused('only user starts held work early; the throttle runs it once resources recover');
 		const item = this.throttle.take(id);
 		if (!item) throw new Refused(`nothing held as ${id}`);
 		await this.release(item);
@@ -348,14 +349,14 @@ export class Messaging {
 		return issueAnswer(this.issues, issue);
 	}
 
-	/** An agent about to ask Sean in its own session: recorded to him, so his console hears of it and his page shows it waiting. */
+	/** An agent about to ask the user in its own session: recorded to them, so their console hears of it and their page shows it waiting. */
 	private ask(sender: string, body: Body): Answer {
 		const me = this.liveOrRefuse(sender);
 		if (body.about) this.issues.exists(body.about);
 		const stage = body.kind === 'plan' ? PLAN_REVIEW : body.kind === 'done' ? LAND_REVIEW : null;
 		if (stage) this.bus.updateSession(me.id, { stage });
-		const msg = this.bus.record(sender, SEAN, 'ask', body);
-		return { asked: msg.id, next: 'Sean is told you are waiting; ask him now with your AskUserQuestion tool, and wait for his answer' };
+		const msg = this.bus.record(sender, USER, 'ask', body);
+		return { asked: msg.id, next: 'The user is told you are waiting; ask them now with your AskUserQuestion tool, and wait for their answer' };
 	}
 
 	/** A Work PR opened for the sender, commented on the issue it is about, which is checked first so nothing opens for an issue that is not there. */
@@ -397,7 +398,7 @@ export class Messaging {
 		};
 	}
 
-	/** Work landed: the issue it was for closes with its link, Sean and any lead are told, and the agent is ended once it
+	/** Work landed: the issue it was for closes with its link, the user and any lead are told, and the agent is ended once it
 	 * comes to rest unless kept open; without end, only the telling, and the agent carries on building. */
 	private finish(
 		slot: string, link: string | null, note: string | null, about: string | null, end: boolean, commit: string | null = null, settled = false
@@ -409,7 +410,7 @@ export class Messaging {
 		if (me && waiting.length) {
 			if (about) this.mayClose(slot, about);
 			this.bus.updateSession(me.id, { finishing: { link, note, about, commit }, stage: FOLLOWERS, status: `${said}; waiting on ${waiting.join(', ')}`, status_at: now() });
-			this.bus.record(slot, SEAN, 'landed', {
+			this.bus.record(slot, USER, 'landed', {
 				...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), waiting
 			});
 			for (const f of waiting) this.bus.record(BUS, f, 'message', { to: f, text: `${slot}, your lead, landed its work and waits for yours to land.`, ...(about ? { about } : {}) });
@@ -418,7 +419,7 @@ export class Messaging {
 		if (about && end) this.issues.close(slot, about, said, true);
 		if (me && !end) this.bus.updateSession(me.id, { stage: BUILDING, status: said, status_at: now() });
 		else if (me) this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: said, status_at: now() });
-		this.bus.record(slot, SEAN, 'landed', {
+		this.bus.record(slot, USER, 'landed', {
 			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(end ? {} : { more: true })
 		});
 		if (me?.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${slot}, which you lead, landed its work: ${said}`, ...(about ? { about } : {}) });
@@ -463,30 +464,30 @@ export class Messaging {
 		};
 	}
 
-	/** Sean sets a slot's leash and keep open, on the slot's record so every agent there has it; the slot is told. */
+	/** The user sets a slot's leash and keep open, on the slot's record so every agent there has it; the slot is told. */
 	private leash(sender: string, body: Body): Answer {
-		if (sender !== SEAN) throw new Refused("only sean sets a slot's leash");
+		if (sender !== USER) throw new Refused("only user sets a slot's leash");
 		const last = this.slots.known(body.to);
 		const fields: Partial<Session> = {};
 		if (body.leash) fields.leash = body.leash;
 		if (body.keep_open !== undefined) fields.keep_open = body.keep_open;
 		this.bus.updateSession(last.id, fields);
 		const s = this.bus.session(last.id);
-		const said = (s.leash === 'gated' ? 'gated: ask Sean before building and before landing' : 'free: build and land without asking first') +
+		const said = (s.leash === 'gated' ? 'gated: ask the user before building and before landing' : 'free: build and land without asking first') +
 			(s.keep_open ? '; kept open after landing' : '; ended once your work lands');
-		this.bus.record(SEAN, body.to, 'message', { to: body.to, text: `Your leash is now ${said}. Follow it from your next step.` });
+		this.bus.record(USER, body.to, 'message', { to: body.to, text: `Your leash is now ${said}. Follow it from your next step.` });
 		return { to: body.to, leash: s.leash, keep_open: s.keep_open };
 	}
 
-	/** Sean gives a slot a lead, or clears it; each slot it concerns is told in its own session, as Sean, once at rest. */
+	/** The user gives a slot a lead, or clears it; each slot it concerns is told in its own session, as the user, once at rest. */
 	private async lead(sender: string, body: Body): Promise<Answer> {
-		if (sender !== SEAN) throw new Refused("only sean gives a slot its lead");
+		if (sender !== USER) throw new Refused("only user gives a slot its lead");
 		return this.grantLead(body.to, body.lead ?? null);
 	}
 
-	/** Give a slot its lead, or clear it, as Sean; a former lead waiting on its followers may finish now. */
+	/** Give a slot its lead, or clear it, as the user; a former lead waiting on its followers may finish now. */
 	private async grantLead(to: string, lead: string | null): Promise<Answer> {
-		const sender = SEAN;
+		const sender = USER;
 		const body = lead ? { to, lead } : { to };
 		const follower = this.slots.known(body.to);
 		if (lead) {
@@ -497,7 +498,7 @@ export class Messaging {
 		const was = follower.lead;
 		if (was === lead) return { to: body.to, lead };
 		this.bus.updateSession(follower.id, { lead });
-		this.bus.record(SEAN, BUS, 'lead', body);
+		this.bus.record(USER, BUS, 'lead', body);
 		if (was) {
 			this.say(body.to, released(was));
 			this.say(was, unled(body.to));
@@ -515,7 +516,7 @@ export class Messaging {
 		return { to: body.to, lead, ...(Object.keys(held).length ? { held } : {}) };
 	}
 
-	/** Queue words to type into a slot's agent as Sean, once it is at rest; the slot's latest Session carries them to its next agent. */
+	/** Queue words to type into a slot's agent as the user, once it is at rest; the slot's latest Session carries them to its next agent. */
 	private say(slot: string, text: string): void {
 		const s = this.bus.liveAt(slot) ?? this.slots.known(slot);
 		this.bus.updateSession(s.id, { prompts: [...s.prompts, text] });

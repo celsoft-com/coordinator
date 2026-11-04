@@ -1,4 +1,4 @@
-/** The page's state and actions: the polled bus view, the location hash it routes on, and posting Sean's actions. */
+/** The page's state and actions: the polled bus view, the location hash it routes on, and posting the user's actions. */
 
 import { getContext, setContext } from 'svelte';
 import { hashOf, type PageState } from './view';
@@ -13,7 +13,7 @@ export class Page {
 	hash = $state('');
 	note = $state('');
 	navOpen = $state(false);
-	/** Why Herdr did not switch to the pane Sean asked for, shown in a warning dialog until he closes it. */
+	/** Why Herdr did not switch to the pane the user asked for, shown in a warning dialog until they close it. */
 	switchWarning = $state('');
 	/** The dialog asked for, and what it is for: a slot, a Session, or an issue. n changes on every ask, so asking again reopens it. */
 	dialog = $state<{ kind: DialogKind; arg: string; n: number } | null>(null);
@@ -107,7 +107,7 @@ export class Page {
 		this.note = out.error || '';
 	}
 
-	/** Send a Message as sean; the note under the header says why when it is refused. */
+	/** Send a Message as user; the note under the header says why when it is refused. */
 	async act(body: { type: string; body: Record<string, unknown> }): Promise<Record<string, any>> {
 		const out = await this.post('act', body);
 		this.note = out.error || '';

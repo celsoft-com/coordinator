@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { identity, working } from '../src/lib/server/launch';
 import { briefing, handover, released, unled } from '../src/lib/server/leads';
-import { SEAN } from '../src/lib/server/model';
+import { USER } from '../src/lib/server/model';
 import { quiet } from '../src/lib/server/system/waker';
 import { add, apiCommit, makeSystem, refusal } from './helpers';
 
@@ -15,18 +15,18 @@ function pair() {
 	return made;
 }
 
-test('only sean gives a slot its lead, and never one that closes a loop', async () => {
+test('only user gives a slot its lead, and never one that closes a loop', async () => {
 	const { system } = pair();
-	expect((await refusal(() => system.messaging.send(LEAD, 'lead', { to: FOLLOWER, lead: LEAD }))).message).toMatch(/only sean/);
-	expect((await refusal(() => system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: FOLLOWER }))).message).toMatch(/itself/);
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
+	expect((await refusal(() => system.messaging.send(LEAD, 'lead', { to: FOLLOWER, lead: LEAD }))).message).toMatch(/only user/);
+	expect((await refusal(() => system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: FOLLOWER }))).message).toMatch(/itself/);
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: LEAD });
 	expect(system.bus.session('follower').lead).toBe(LEAD);
-	expect((await refusal(() => system.messaging.send(SEAN, 'lead', { to: LEAD, lead: FOLLOWER }))).message).toMatch(/already leads/);
+	expect((await refusal(() => system.messaging.send(USER, 'lead', { to: LEAD, lead: FOLLOWER }))).message).toMatch(/already leads/);
 });
 
-test('a grant queues the handover for the follower and the briefing for its lead, typed as Sean one at a time at rest', async () => {
+test('a grant queues the handover for the follower and the briefing for its lead, typed as the user one at a time at rest', async () => {
 	const { system, herdr } = pair();
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: LEAD });
 	expect(system.bus.session('follower').prompts).toEqual([handover(LEAD)]);
 	expect(system.bus.session('lead').prompts).toEqual([briefing(FOLLOWER)]);
 	await system.messaging.send(LEAD, 'message', { to: FOLLOWER, text: 'add a file' });
@@ -42,18 +42,18 @@ test('a grant queues the handover for the follower and the briefing for its lead
 test('clearing a lead tells both, and a new lead takes over from the old', async () => {
 	const { system } = pair();
 	add(system, 'other', { repo: 'acme/ops', track: 't', pane: 'w3:p1', state: 'idle' });
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: 'acme/ops@t' });
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: LEAD });
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: 'acme/ops@t' });
 	expect(system.bus.session('follower').prompts.slice(1)).toEqual([released(LEAD), handover('acme/ops@t')]);
 	expect(system.bus.session('lead').prompts.at(-1)).toBe(unled(FOLLOWER));
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER });
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER });
 	expect(system.bus.session('follower').lead).toBeNull();
 	expect(system.bus.session('other').prompts.at(-1)).toBe(unled(FOLLOWER));
 });
 
 test("a follower's landing and its block on a prompt reach its lead; it is never nudged as quiet", async () => {
 	const { system } = pair();
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: LEAD });
 	system.bus.updateSession('follower', { prompts: [] });
 	await system.messaging.send(FOLLOWER, 'landed', { commit: apiCommit(system).short });
 	expect(system.bus.pending(LEAD).at(-1)?.body.text).toMatch(/acme\/api@t, which you lead, landed its work: Landed: https:\/\/github.com\/acme\/api\/commit\/[0-9a-f]{40}/);
@@ -67,16 +67,16 @@ test("a follower's landing and its block on a prompt reach its lead; it is never
 	expect(quiet(system.bus.session('follower'), system.bus.messages(), system.config.current())).toBe(false);
 });
 
-test("the briefs name a follower's lead and a lead's followers, and a follower asks its lead, never Sean", async () => {
+test("the briefs name a follower's lead and a lead's followers, and a follower asks its lead, never the user", async () => {
 	const { system } = pair();
-	await system.messaging.send(SEAN, 'lead', { to: FOLLOWER, lead: LEAD });
+	await system.messaging.send(USER, 'lead', { to: FOLLOWER, lead: LEAD });
 	const kind = system.launcher.types.free;
-	const req = { id: 'x', track: 't', token: '', busUrl: '', state: '', task: null, parent: SEAN, catalog: '', repo: 'acme/api', worktree: '/w' };
+	const req = { id: 'x', track: 't', token: '', busUrl: '', state: '', task: null, parent: USER, catalog: '', repo: 'acme/api', worktree: '/w' };
 	expect(identity(kind, { ...req, lead: LEAD })).toMatch(/Your lead is acme\/web@t/);
 	expect(identity(kind, { ...req, followers: [FOLLOWER] })).toMatch(/You lead acme\/api@t/);
 	const following = working('gated', false, LEAD);
 	expect(following).toMatch(/ask your lead, by bus message, to approve it/);
 	expect(following).not.toMatch(/AskUserQuestion tool/);
-	expect(working('gated')).toMatch(/ask Sean to approve it \(kind plan\)/);
-	expect((await system.messaging.send(SEAN, 'slots', {})).slots).toContainEqual(expect.objectContaining({ slot: FOLLOWER, lead: LEAD }));
+	expect(working('gated')).toMatch(/ask the user to approve it \(kind plan\)/);
+	expect((await system.messaging.send(USER, 'slots', {})).slots).toContainEqual(expect.objectContaining({ slot: FOLLOWER, lead: LEAD }));
 });

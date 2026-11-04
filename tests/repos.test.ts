@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { SEAN } from '../src/lib/server/model';
+import { USER } from '../src/lib/server/model';
 import { isRepo, repoFrom } from '../src/lib/schemas/repo';
 import { add, clone, devRoot, makeSystem, refusal, tmpPath } from './helpers';
 
@@ -40,7 +40,7 @@ test('the first ask imports the clones under the development folder once, and ne
 	const { system, tmp } = makeSystem();
 	expect(system.bus.repos()).toBeNull();
 	const [imported] = await system.repos.list();
-	expect(imported).toMatchObject({ repo: API, path: join(tmp, 'Development', 'repos', API), default_branch: 'main', imported: true, added_by: SEAN });
+	expect(imported).toMatchObject({ repo: API, path: join(tmp, 'Development', 'repos', API), default_branch: 'main', imported: true, added_by: USER });
 	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
 	expect(await system.repos.names()).toEqual([API]);
 });
@@ -48,7 +48,7 @@ test('the first ask imports the clones under the development folder once, and ne
 test('a bus with no repos left does not import again', async () => {
 	const { system } = makeSystem();
 	await system.repos.list();
-	await system.repos.forget(SEAN, API);
+	await system.repos.forget(USER, API);
 	expect(await system.repos.names()).toEqual([]);
 });
 
@@ -58,9 +58,9 @@ test('adding records the clone at its place, from any GitHub URL, once', async (
 	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
 	const out = await system.repos.add('acme/api@x', 'https://github.com/acme/web/pull/3');
 	expect(out).toMatchObject({ added: true, cloned: false, repo: { repo: 'acme/web', added_by: 'acme/api@x', imported: false } });
-	expect((await system.repos.add(SEAN, 'git@github.com:Acme/Web.git')).added).toBe(false);
+	expect((await system.repos.add(USER, 'git@github.com:Acme/Web.git')).added).toBe(false);
 	expect(await system.repos.names()).toEqual([API, 'acme/web']);
-	expect((await refusal(() => system.repos.add(SEAN, 'https://github.com/acme'))).message).toMatch(/Name a repo/);
+	expect((await refusal(() => system.repos.add(USER, 'https://github.com/acme'))).message).toMatch(/Name a repo/);
 });
 
 test('adding a repo not yet cloned clones it to its place first', async () => {
@@ -70,13 +70,13 @@ test('adding a repo not yet cloned clones it to its place first', async () => {
 		cloned.push(repo);
 		return clone(join(root, 'repos', repo));
 	};
-	const out = await system.repos.add(SEAN, 'acme/new');
+	const out = await system.repos.add(USER, 'acme/new');
 	expect(cloned).toEqual(['acme/new']);
 	expect(out).toMatchObject({ added: true, cloned: true, repo: { path: join(tmp, 'Development', 'repos', 'acme', 'new') } });
 	system.repos.git.clone = async () => {
 		throw new Error('could not clone acme/gone: denied');
 	};
-	expect((await refusal(() => system.repos.add(SEAN, 'acme/gone'))).message).toMatch(/denied/);
+	expect((await refusal(() => system.repos.add(USER, 'acme/gone'))).message).toMatch(/denied/);
 	expect(await system.repos.names()).toEqual([API, 'acme/new']);
 });
 
@@ -85,24 +85,24 @@ test('the default branch is the remote HEAD, else the checked out branch', async
 	await system.repos.list();
 	const path = clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
 	git(path, 'checkout', '-q', '-b', 'trunk');
-	expect((await system.repos.add(SEAN, 'acme/web')).repo.default_branch).toBe('trunk');
+	expect((await system.repos.add(USER, 'acme/web')).repo.default_branch).toBe('trunk');
 	git(path, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
 	git(path, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/develop');
 	expect((await system.repos.detail('acme/web')).default_branch).toBe('trunk');
 	expect((await system.repos.detail('acme/web', true)).default_branch).toBe('develop');
 });
 
-test('only sean forgets a repo, never while it has an agent running or open issues', async () => {
+test('only user forgets a repo, never while it has an agent running or open issues', async () => {
 	const { system } = makeSystem();
 	await system.repos.list();
 	add(system, 'a', { repo: API, track: 'x' });
-	expect((await refusal(() => system.repos.forget('acme/api@x', API))).message).toMatch(/only sean/);
-	expect((await refusal(() => system.repos.forget(SEAN, API))).message).toMatch(/agents running at acme\/api@x/);
+	expect((await refusal(() => system.repos.forget('acme/api@x', API))).message).toMatch(/only user/);
+	expect((await refusal(() => system.repos.forget(USER, API))).message).toMatch(/agents running at acme\/api@x/);
 	system.bus.updateSession('a', { ended: '2026-11-02T00:00:00+00:00', state: 'stopped' });
-	await system.issues.open(SEAN, 'fix', 'Fix it', '', API);
-	expect((await refusal(() => system.repos.forget(SEAN, API))).message).toMatch(/open or held issues: acme\/api#fix/);
-	system.issues.close(SEAN, 'acme/api#fix', 'done');
-	expect((await system.repos.forget(SEAN, API)).repo).toBe(API);
+	await system.issues.open(USER, 'fix', 'Fix it', '', API);
+	expect((await refusal(() => system.repos.forget(USER, API))).message).toMatch(/open or held issues: acme\/api#fix/);
+	system.issues.close(USER, 'acme/api#fix', 'done');
+	expect((await system.repos.forget(USER, API)).repo).toBe(API);
 	expect(await system.catalogs.repoList()).toEqual([]);
 });
 
@@ -117,8 +117,8 @@ test("a repo's detail joins its branches and worktrees to slots and issues, and 
 	git(checkout, 'worktree', 'add', '-q', '--detach', stray);
 	mkdirSync(join(tmp, 'Development', 'worktrees', 'other'), { recursive: true });
 	add(system, 'a', { repo: API, track: 'login', cwd: wt });
-	await system.issues.open(SEAN, 'login', 'Log in', '', API, 'acme/api@login');
-	await system.issues.open(SEAN, 'later', 'Later', '', API);
+	await system.issues.open(USER, 'login', 'Log in', '', API, 'acme/api@login');
+	await system.issues.open(USER, 'later', 'Later', '', API);
 
 	const d = await system.repos.detail(API);
 	expect(d).toMatchObject({ repo: API, default_branch: 'main', live: 1, slots: 1, open_issues: 2, remote: null });
@@ -139,38 +139,38 @@ test("a repo's detail joins its branches and worktrees to slots and issues, and 
 test('the repo Message Types answer as the registry does', async () => {
 	const { system, tmp } = makeSystem();
 	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
-	const listed = await system.messaging.send(SEAN, 'repos', {});
+	const listed = await system.messaging.send(USER, 'repos', {});
 	expect((listed.repos as { repo: string }[]).map((r) => r.repo)).toEqual([API, 'acme/web']);
 	expect(await system.messaging.send('acme/api@x', 'repo_add', { repo: 'https://github.com/acme/web' })).toMatchObject({ added: false });
-	expect(await system.messaging.send(SEAN, 'repos', { repo: API })).toMatchObject({ repo: API, branches: [{ name: 'main' }] });
-	await expect(system.messaging.send('acme/api@x', 'repo_forget', { repo: 'acme/web' })).rejects.toThrow(/only sean/);
-	expect(await system.messaging.send(SEAN, 'repo_forget', { repo: 'acme/web' })).toEqual({ forgot: 'acme/web' });
+	expect(await system.messaging.send(USER, 'repos', { repo: API })).toMatchObject({ repo: API, branches: [{ name: 'main' }] });
+	await expect(system.messaging.send('acme/api@x', 'repo_forget', { repo: 'acme/web' })).rejects.toThrow(/only user/);
+	expect(await system.messaging.send(USER, 'repo_forget', { repo: 'acme/web' })).toEqual({ forgot: 'acme/web' });
 });
 
-test("only sean changes a repo's settings, each value checked by its own rule", async () => {
+test("only user changes a repo's settings, each value checked by its own rule", async () => {
 	const { system } = makeSystem();
 	await system.repos.summaries();
 	expect(system.bus.repo(API)!.settings).toEqual({ profile: null, landing: null, pre_land: null, post_land: null });
-	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: 'pr' } })).toMatchObject({ repo: API, settings: { landing: 'pr' } });
+	expect(await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { landing: 'pr' } })).toMatchObject({ repo: API, settings: { landing: 'pr' } });
 	expect(system.bus.repo(API)!.settings.landing).toBe('pr');
-	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: null } })).toMatchObject({ settings: { landing: null } });
-	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { landing: 'push' } })).rejects.toThrow(/only sean/);
-	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: 'merge' } })).rejects.toThrow(/landing/);
-	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { colour: 'red' } })).rejects.toThrow(/colour/);
-	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: {} })).rejects.toThrow(/at least one setting/);
-	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: 'acme/none', settings: { landing: 'pr' } })).rejects.toThrow(/no repo acme\/none/);
+	expect(await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { landing: null } })).toMatchObject({ settings: { landing: null } });
+	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { landing: 'push' } })).rejects.toThrow(/only user/);
+	await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: { landing: 'merge' } })).rejects.toThrow(/landing/);
+	await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: { colour: 'red' } })).rejects.toThrow(/colour/);
+	await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: {} })).rejects.toThrow(/at least one setting/);
+	await expect(system.messaging.send(USER, 'repo_settings', { repo: 'acme/none', settings: { landing: 'pr' } })).rejects.toThrow(/no repo acme\/none/);
 	expect(system.bus.repo(API)!.settings.landing).toBeNull();
 });
 
 test('a landing command is one trimmed line of shell, and blank clears it', async () => {
 	const { system } = makeSystem();
 	await system.repos.summaries();
-	await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { pre_land: '  mise run test ', post_land: 'mise run deploy' } });
+	await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { pre_land: '  mise run test ', post_land: 'mise run deploy' } });
 	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: 'mise run test', post_land: 'mise run deploy' });
-	await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { pre_land: '   ' } });
+	await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { pre_land: '   ' } });
 	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: null, post_land: 'mise run deploy' });
-	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { post_land: 'x'.repeat(2001) } })).rejects.toThrow(/post_land/);
-	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { pre_land: 'rm -rf /' } })).rejects.toThrow(/only sean/);
+	await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: { post_land: 'x'.repeat(2001) } })).rejects.toThrow(/post_land/);
+	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { pre_land: 'rm -rf /' } })).rejects.toThrow(/only user/);
 });
 
 test('the import finds clones under repos/<org>/<repo> without any script, never plain folders or worktrees', async () => {

@@ -2,7 +2,7 @@
 
 import { join } from 'node:path';
 import { clone, makeSystem, seedSkills } from '../tests/helpers';
-import { SEAN } from '../src/lib/server/model';
+import { USER } from '../src/lib/server/model';
 import { model } from '../src/lib/server/web/view';
 import type { PageState } from '../src/lib/view';
 
@@ -11,14 +11,14 @@ export async function mockState(): Promise<PageState> {
 	const bus = system.bus;
 	for (const r of ['web', 'infra']) clone(join(system.config.developmentPath(), 'repos', 'acme', r));
 	for (const s of [
-		{ id: 'u1', track: 'pages-backups', type: 'free', parent: SEAN, repo: 'acme/web', state: 'working', status: 'building the backup page', cwd: '/w' },
-		{ id: 's1', track: 'planning', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle', cwd: '/w' },
+		{ id: 'u1', track: 'pages-backups', type: 'free', parent: USER, repo: 'acme/web', state: 'working', status: 'building the backup page', cwd: '/w' },
+		{ id: 's1', track: 'planning', type: 'free', parent: USER, repo: 'acme/api', state: 'idle', cwd: '/w' },
 		{ id: 'r1', track: 'api/review', type: 'free', parent: 'acme/api@planning', repo: 'acme/api', task: 'Review the API and fix it', state: 'working', status: 'reading routes', cwd: '/w', lead: 'acme/web@api/review' },
 		{ id: 'r2', track: 'api/review', type: 'free', parent: 'acme/api@api/review', repo: 'acme/web', task: 'Write tests for /users', state: 'blocked', cwd: '/w' }
 	] as const)
 		bus.addSession(s);
 	await system.messaging.send('acme/api@api/review', 'message', { to: 'acme/web@api/review', text: 'please add tests for /users' });
-	await system.messaging.send('acme/web@api/review', 'message', { to: SEAN, text: 'Need a decision: keep the v1 routes?' });
+	await system.messaging.send('acme/web@api/review', 'message', { to: USER, text: 'Need a decision: keep the v1 routes?' });
 	await system.issues.open('acme/api@planning', 'fix-login', 'Fix the login redirect', 'It loops after sign in.', null);
 	await system.issues.open('acme/api@planning', 'rate-limits', 'Rate limit the public API', 'Bursts from one client slow everyone.', null);
 	bus.changeIssue('acme/api#rate-limits', (i) => void (i.followers = ['acme/web', 'acme/infra']));

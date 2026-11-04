@@ -71,7 +71,9 @@ const StateSchema = z.object({
 	/** Lead agents' asks for follower repos, oldest first. */
 	follower_requests: z.array(FollowerRequestSchema).default([]),
 	/** Profiles, skill groups, and shared event handlers, by name. */
-	skills: SkillsStateSchema.default(() => SkillsStateSchema.parse({}))
+	skills: SkillsStateSchema.default(() => SkillsStateSchema.parse({})),
+	/** Where it was last served from: its folder and the Mac, so a move is noticed. The one absolute path it keeps. */
+	served: z.object({ root: z.string().nullable(), machine: z.string() }).nullable().default(null)
 });
 export type State = z.infer<typeof StateSchema>;
 
@@ -254,7 +256,7 @@ export class Bus {
 		return this.state.messages.map(copy);
 	}
 
-	/** Messages to a slot (or sean) not yet read: they wait there, whichever Session drives the slot. */
+	/** Messages to a slot (or user) not yet read: they wait there, whichever Session drives the slot. */
 	pending(to: string): Message[] {
 		return this.state.messages.filter((m) => m.to === to && !m.delivered).map(copy);
 	}
@@ -475,6 +477,16 @@ export class Bus {
 		this.state.throttle = ThrottleStateSchema.parse(working);
 		this.changed();
 		return copy(this.state.throttle);
+	}
+
+	/** Record where it is served from now, returning where it was last served from. */
+	servedFrom(root: string | null, machine: string): State['served'] {
+		const last = this.state.served ? copy(this.state.served) : null;
+		if (last?.root !== root || last?.machine !== machine) {
+			this.state.served = { root, machine };
+			this.changed();
+		}
+		return last;
 	}
 
 	storedSettings(): Record<string, unknown> {

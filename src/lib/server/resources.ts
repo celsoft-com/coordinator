@@ -1,5 +1,5 @@
 /** The resources of the machine the server and its agents run on: available memory and macOS's pressure level, swap in
- * use, free disk on the volume holding Sean's files, and load against cores. A job in the server samples them while it
+ * use, free disk on the volume holding the user's files, and load against cores. A job in the server samples them while it
  * runs, whether or not a page is open; the sidebar shows the latest sample. */
 
 import { execFile } from 'node:child_process';

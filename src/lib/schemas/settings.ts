@@ -34,6 +34,14 @@ export const SETTINGS: Record<string, SettingField> = {
 		default: '~/Development',
 		schema: z.string().min(1, 'Name a folder.')
 	},
+	user_name: {
+		label: 'Your name',
+		description: "What agents call you. Left empty, it is your Mac account's full name. Your address on the bus is always user.",
+		category: 'agents',
+		type: 'string',
+		default: '',
+		schema: z.string().max(80, 'At most 80 characters.')
+	},
 	agent_plugins: {
 		label: 'Agent plugins',
 		description:

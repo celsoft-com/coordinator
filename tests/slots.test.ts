@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { pane } from '../src/lib/server/herdr/pane';
-import { isLive, SEAN, slotOf, type Session } from '../src/lib/server/model';
+import { isLive, USER, slotOf, type Session } from '../src/lib/server/model';
 import type { System } from '../src/lib/server/system';
 import { makeSystem, type FakeHerdr } from './helpers';
 
@@ -20,7 +20,7 @@ function typed(command: string[]): string[] {
 async function withEnded(): Promise<{ system: System; herdr: FakeHerdr; ended: Session; slot: string }> {
 	const { system, herdr } = makeSystem();
 	system.launcher.launches = true;
-	const s = await system.launcher.start('free', 'web/login', 'fix the login', SEAN, API);
+	const s = await system.launcher.start('free', 'web/login', 'fix the login', USER, API);
 	system.bus.updateSession(s.id, { ended: '2026-01-01T00:00:00+00:00', state: 'gone' });
 	return { system, herdr, ended: system.bus.session(s.id), slot: slotOf(s)! };
 }
@@ -62,7 +62,7 @@ test('when resume fails, a fresh Claude is told it was restarted', async () => {
 	await system.slots.bringUp(slot, true);
 	const s = system.bus.liveAt(slot)!;
 	expect(s.id).not.toBe(ended.id);
-	expect([s.track, s.parent, s.task]).toEqual(['web/login', SEAN, 'fix the login']);
+	expect([s.track, s.parent, s.task]).toEqual(['web/login', USER, 'fix the login']);
 	const argv = typed(herdr.relaunched[1][2]);
 	expect(argv[argv.indexOf('--session-id') + 1]).toBe(s.id);
 	expect(argv.at(-1)).toContain('You were restarted in your slot');
@@ -87,7 +87,7 @@ test('a missing clone is cloned before the fresh start', async () => {
 
 test('a message to a known slot with no agent is held and brings it up', async () => {
 	const { system, slot } = await withEnded();
-	const out = await system.messaging.send(SEAN, 'message', { to: slot, text: 'carry on' });
+	const out = await system.messaging.send(USER, 'message', { to: slot, text: 'carry on' });
 	expect(out).toHaveProperty('held');
 	await untilLive(system, slot);
 	expect(system.bus.liveAt(slot)).toBeTruthy();
@@ -96,9 +96,9 @@ test('a message to a known slot with no agent is held and brings it up', async (
 
 test('resume brings a slot back up and is refused while it runs', async () => {
 	const { system, slot } = await withEnded();
-	await system.messaging.send(SEAN, 'resume', { to: slot });
+	await system.messaging.send(USER, 'resume', { to: slot });
 	await untilLive(system, slot);
-	await expect(system.messaging.send(SEAN, 'resume', { to: slot })).rejects.toThrow(/already has an agent running/);
+	await expect(system.messaging.send(USER, 'resume', { to: slot })).rejects.toThrow(/already has an agent running/);
 });
 
 test('an existing worktree is adopted as a slot and comes up fresh when messaged', async () => {
@@ -106,13 +106,13 @@ test('an existing worktree is adopted as a slot and comes up fresh when messaged
 	const checkout = system.launcher.checkout(API);
 	const path = system.launcher.worktree(API, 'old/work');
 	execFileSync('git', ['-C', checkout, 'worktree', 'add', '-q', '-b', 'old/work', path]);
-	const out = await system.messaging.send(SEAN, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'finish the old work' });
+	const out = await system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'finish the old work' });
 	expect(out).toEqual({ adopted: 'acme/api@old/work' });
 	const rec = system.bus.latestAt('acme/api@old/work')!;
 	expect(rec.adopted).toBe(true);
 	expect(isLive(rec)).toBe(false);
 	expect(rec.cwd).toBe(path);
-	await expect(system.messaging.send(SEAN, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'x' })).rejects.toThrow(
+	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'x' })).rejects.toThrow(
 		/already knows/
 	);
 	system.launcher.launches = true;
@@ -127,7 +127,7 @@ test('an existing worktree is adopted as a slot and comes up fresh when messaged
 
 test('adopting needs the worktree at its slot place', async () => {
 	const { system } = makeSystem();
-	await expect(system.messaging.send(SEAN, 'adopt', { type: 'free', track: 'nowhere', repo: API, task: 'x' })).rejects.toThrow(
+	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'nowhere', repo: API, task: 'x' })).rejects.toThrow(
 		/no worktree of acme\/api on branch nowhere/
 	);
 });

@@ -1,6 +1,9 @@
 /** The system's services, each with one responsibility, wired together: settings, the catalog, the launcher, slots, issues,
  * the repos, Landings, messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
 
+import { existsSync } from 'node:fs';
+import { BUS, USER } from '../model';
+import { hostname } from 'node:os';
 import * as agentTypes from '../agentTypes';
 import type { Bus } from '../bus';
 import { Herdr, type HerdrService } from '../herdr';
@@ -49,6 +52,8 @@ export interface SystemOptions {
 	github?: GitHubApi;
 	/** The harness's skills, unless a test names its own. */
 	skills?: () => { name: string; description: string }[];
+	/** This Mac's name, to notice a bus carried to another: its host name, unless a test stands in. */
+	machine?: string;
 }
 
 export class System {
@@ -71,6 +76,25 @@ export class System {
 	readonly console: Console;
 	readonly skills: Skills;
 	readonly events: Events;
+
+	/** A folder moved, or carried to another Mac: running agents are told their new root, and the user what stayed behind. */
+	private noticeMove(machine: string): void {
+		const last = this.bus.servedFrom(this.bus.root, machine);
+		if (!last) return;
+		if (last.machine !== machine) {
+			const missing = (this.bus.repos() ?? []).filter((r) => !existsSync(r.path)).map((r) => r.repo);
+			const text =
+				`This coordinator was last served on ${last.machine}, and now on ${machine}. Its agents' conversations stayed on that Mac, so ` +
+				'each slot comes back as a fresh agent, told what it was doing, when it is messaged; branches never pushed stayed there too, ' +
+				'and browsers pair again.' +
+				(missing.length ? ` Repos to clone again, with repo_add: ${missing.join(', ')}.` : '');
+			this.bus.record(BUS, USER, 'message', { to: USER, text });
+		} else if (last.root !== this.bus.root && this.bus.root)
+			this.messaging.tellLive(
+				`The coordinator moved from ${last.root} to ${this.bus.root}: $COORDINATOR_ROOT is now ${this.bus.root}. Your skills still ` +
+					'load from the old place until you are resumed; read them from $COORDINATOR_ROOT meanwhile, and send server for the rest.'
+			);
+	}
 
 	constructor(
 		readonly bus: Bus,
@@ -102,6 +126,7 @@ export class System {
 		// A restart that brought new or changed Message or Agent Types tells every running agent.
 		if (this.catalogs.check()) this.messaging.announceCatalog();
 		if (bus.noticeOnce(LANDING_NOTICE)) this.messaging.tellLive(LANDING_TEXT);
+		this.noticeMove(options.machine ?? hostname());
 		if (bus.noticeOnce(GH_READS_NOTICE)) this.messaging.tellLive(GH_READS_TEXT);
 	}
 }

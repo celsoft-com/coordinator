@@ -10,9 +10,12 @@ export { LandingMethod };
 import { Branch, Slot, Track, TRACK_RULE } from '../schemas/track';
 import { now } from './paths';
 
-export const SEAN = 'sean';
+/** The user's address on the bus. */
+export const USER = 'user';
+/** Its address before it was user, still taken from agents started then, and rewritten in stored files. */
+export const FORMER_USER = 'sean';
 export const BUS = 'bus';
-/** Sean's console: the one Agent Type the server runs itself, always, outside any slot. Its Port speaks as sean. */
+/** the user's console: the one Agent Type the server runs itself, always, outside any slot. Its Port speaks as user. */
 export const CONSOLE = 'console';
 
 const branchNames = new Map<string, boolean>();
@@ -55,11 +58,11 @@ export function parseSlot(value: string): [string, string] {
 export const SessionState = z.enum(['starting', 'idle', 'working', 'blocked', 'done', 'unknown', 'gone', 'stopped', 'failed', 'paused']);
 export type SessionState = z.infer<typeof SessionState>;
 
-/** How much a slot's agent may do without asking Sean: gated asks before building and before landing; free asks neither. */
+/** How much a slot's agent may do without asking the user: gated asks before building and before landing; free asks neither. */
 export const Leash = z.enum(['gated', 'free']);
 export type Leash = z.infer<typeof Leash>;
 
-/** What an agent asks Sean for: its plan approved, its finished work approved to land, or a decision. */
+/** What an agent asks the user for: its plan approved, its finished work approved to land, or a decision. */
 export const AskKind = z.enum(['plan', 'done', 'pr', 'question']);
 export type AskKind = z.infer<typeof AskKind>;
 
@@ -91,11 +94,11 @@ export const SessionSchema = z.object({
 	keep_open: z.boolean().default(false),
 	/** When it last reported its work landed; the bus ends it once it comes to rest, unless keep_open. */
 	landed_at: z.string().nullable().default(null),
-	/** The slot Sean gave control of this one: its bus messages count as his. */
+	/** The slot the user gave control of this one: its bus messages count as theirs. */
 	lead: z.string().nullable().default(null),
-	/** Words the bus types into the agent's prompt as Sean once it is at rest, oldest first. */
+	/** Words the bus types into the agent's prompt as the user once it is at rest, oldest first. */
 	prompts: z.array(z.string()).default([]),
-	/** Event handlers the bus types into the agent as Sean as soon as Herdr takes them, even while it works, oldest first. */
+	/** Event handlers the bus types into the agent as the user as soon as Herdr takes them, even while it works, oldest first. */
 	events: z.array(z.string()).default([]),
 	/** Its last landing, held back while its followers work: the issue closes and the agent ends once they are all done. */
 	finishing: z.object({ link: z.string().nullable(), note: z.string().nullable(), about: z.string().nullable(), commit: z.string().nullable() })
@@ -113,9 +116,9 @@ export function slotOf(s: Session): string | null {
 	return s.repo ? slotName(s.repo, s.track) : null;
 }
 
-/** Whose Messages a Session reads: its slot's, or sean's for the console. */
+/** Whose Messages a Session reads: its slot's, or the user's for the console. */
 export function inboxOf(s: Session): string | null {
-	return s.type === CONSOLE && !s.repo ? SEAN : slotOf(s);
+	return s.type === CONSOLE && !s.repo ? USER : slotOf(s);
 }
 
 /** Every slot the bus still knows until it is forgotten, each once: its live agent, else its latest. */
@@ -224,7 +227,7 @@ export const HeldSchema = z.object({
 export type Held = z.infer<typeof HeldSchema>;
 
 /** The throttle's state, kept on the bus so a restart carries on: its level, the work it holds, the agent it has asked to
- * pause, its last action in words, and the conditions Sean has been told of. */
+ * pause, its last action in words, and the conditions the user has been told of. */
 export const ThrottleStateSchema = z.object({
 	level: ThrottleLevel.default('ok'),
 	held: z.array(HeldSchema).default([]),
@@ -235,8 +238,8 @@ export const ThrottleStateSchema = z.object({
 });
 export type ThrottleState = z.infer<typeof ThrottleStateSchema>;
 
-/** One of an issue's plans: its name, the link to its plan page, who recorded it and when, and when Sean approved it, null
- * until he does. An issue has as many as its work needs, such as one per phase; the link tells them apart. */
+/** One of an issue's plans: its name, the link to its plan page, who recorded it and when, and when the user approved it, null
+ * until they do. An issue has as many as its work needs, such as one per phase; the link tells them apart. */
 export const PlanSchema = z.object({
 	name: z.string().default('Plan'),
 	link: z.string(),
@@ -277,7 +280,7 @@ export const IssueSchema = z
 		landed: z.boolean().default(false),
 		/** The issues it depends on, in any repo: it is blocked while any of them has not landed. */
 		blocked_by: z.array(IssueAddress).default([]),
-		/** Repos whose slots on its holder's track follow the holder, brought up when it is started or passed; Sean's word alone. */
+		/** Repos whose slots on its holder's track follow the holder, brought up when it is started or passed; the user's word alone. */
 		followers: z.array(Repo).default([])
 	})
 	.transform(({ plan, ...i }) => {
@@ -299,7 +302,7 @@ export const RepoSchema = z.object({
 	added_by: z.string(),
 	/** Found by the one-time import of the clones under the development folder, rather than added. */
 	imported: z.boolean().default(false),
-	/** Its settings, each a Field Schema in repoSettings.ts, set by Sean with repo_settings. */
+	/** Its settings, each a Field Schema in repoSettings.ts, set by the user with repo_settings. */
 	settings: RepoSettingsSchema.default(() => RepoSettingsSchema.parse({}))
 });
 export type Repo = z.infer<typeof RepoSchema>;
@@ -348,7 +351,7 @@ export type Landing = z.infer<typeof LandingSchema>;
 export const WorkPrState = z.enum(['open', 'closed', 'dry_run']);
 export type WorkPrState = z.infer<typeof WorkPrState>;
 
-/** A lead agent's ask for a follower repo of its own slot, held until Sean approves or declines it. */
+/** A lead agent's ask for a follower repo of its own slot, held until the user approves or declines it. */
 export const FollowerRequestState = z.enum(['pending', 'approved', 'declined']);
 export const FollowerRequestSchema = z.object({
 	id: z.number().int(),

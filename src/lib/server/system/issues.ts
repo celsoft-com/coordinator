@@ -11,7 +11,7 @@ import {
 	parseSlot,
 	parseIssue,
 	Refused,
-	SEAN,
+	USER,
 	type Issue,
 	type Plan,
 	type IssueMove,
@@ -23,8 +23,8 @@ import {
 } from '../model';
 import type { Catalogs } from './catalog';
 
-/** What a holder is told when Sean approves its plan on his page, away from its session. */
-const APPROVED_HINT = '. Sean approved it on his page; check it with issues, read the plan\'s comments, and carry on with it.';
+/** What a holder is told when the user approves its plan on their page, away from its session. */
+const APPROVED_HINT = '. The user approved it on their page; check it with issues, read the plan\'s comments, and carry on with it.';
 
 export class Issues {
 	constructor(
@@ -36,7 +36,7 @@ export class Issues {
 		actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null, type?: IssueType | null,
 		blocked_by?: string[] | null
 	): Promise<Issue> {
-		repo = repo || (actor !== SEAN ? parseSlot(actor)[0] : null);
+		repo = repo || (actor !== USER ? parseSlot(actor)[0] : null);
 		if (!repo) throw new Refused('name the repo the issue is for, as org/repo');
 		await this.catalogs.repos.known(repo);
 		blocked_by = [...new Set(blocked_by ?? [])];
@@ -58,7 +58,7 @@ export class Issues {
 	/** Hold the issue named, or with none named, the first free open issue in the order of the actor's repo. */
 	take(actor: string, address?: string | null): Issue {
 		if (address) return this.assign(actor, address, actor);
-		const repo = actor !== SEAN ? parseSlot(actor)[0] : null;
+		const repo = actor !== USER ? parseSlot(actor)[0] : null;
 		if (!repo) throw new Refused('name the issue to take');
 		for (const issue of this.find(repo).filter(unclosed)) {
 			if (this.waitingOn(issue).length) continue;
@@ -101,9 +101,9 @@ export class Issues {
 		});
 	}
 
-	/** Set an issue's follower repos, Sean's word alone: kept repos other than its own, while it is not closed. */
+	/** Set an issue's follower repos, the user's word alone: kept repos other than its own, while it is not closed. */
 	async setFollowers(actor: string, address: string, repos: string[]): Promise<Issue> {
-		if (actor !== SEAN) throw new Refused("only sean sets an issue's follower repos");
+		if (actor !== USER) throw new Refused("only user sets an issue's follower repos");
 		const own = this.get(address).repo;
 		const kept: string[] = [];
 		for (const r of repos) {
@@ -198,13 +198,13 @@ export class Issues {
 		return issue;
 	}
 
-	/** Record one of the issue's plans: its holder or sean, or once closed the slot that closed it, so finished work keeps its
+	/** Record one of the issue's plans: its holder or user, or once closed the slot that closed it, so finished work keeps its
 	 * plans. A new link adds a plan; a known one renames it when named, and marks it approved, which stays once set. */
 	plan(actor: string, address: string, link: string, name: string | undefined, approved: boolean): Issue {
 		let plan: Plan | undefined;
 		const issue = this.change(address, (issue) => {
 			const owner = unclosed(issue) ? issue.holder : issue.closed_by;
-			if (actor !== SEAN && owner !== actor)
+			if (actor !== USER && owner !== actor)
 				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${unclosed(issue) ? '' : ' and did not close it'}, so its plans are not yours to record`);
 			plan = issue.plans.find((p) => p.link === link);
 			if (!plan) issue.plans.push((plan = { name: name ?? 'Plan', link, by: actor, at: now(), approved_at: null }));
@@ -212,7 +212,7 @@ export class Issues {
 			if (approved) plan.approved_at ??= now();
 		});
 		if (issue.holder && issue.holder !== actor)
-			this.tell(actor, issue.holder, issue, approved ? 'plan approved' : 'plan recorded', `${plan!.name}: ${link}${approved && actor === SEAN ? APPROVED_HINT : ''}`);
+			this.tell(actor, issue.holder, issue, approved ? 'plan approved' : 'plan recorded', `${plan!.name}: ${link}${approved && actor === USER ? APPROVED_HINT : ''}`);
 		return issue;
 	}
 
@@ -222,9 +222,9 @@ export class Issues {
 		const issue = this.change(address, (issue) => {
 			mustBeOpen(issue);
 			if (landing && issue.holder !== actor) throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}, so its landing cannot close it`);
-			if (!landing && actor !== SEAN && issue.holder === actor && this.bus.liveAt(actor)?.leash === 'gated')
+			if (!landing && actor !== USER && issue.holder === actor && this.bus.liveAt(actor)?.leash === 'gated')
 				throw new Refused(
-					`${addressOfIssue(issue)} is your own work on a gated leash: ask Sean to approve landing it (ask, kind done), then ` +
+					`${addressOfIssue(issue)} is your own work on a gated leash: ask the user to approve landing it (ask, kind done), then ` +
 						'send land with about: the issue, which closes it once the work lands'
 				);
 			held = issue.holder;
@@ -241,7 +241,7 @@ export class Issues {
 		if (landing) {
 			for (const i of waiting) if (!this.waitingOn(i).length) this.ready(BUS, i, `${address} landed`);
 		} else if (waiting.length) {
-			this.tell(BUS, SEAN, issue, 'closed without landing',
+			this.tell(BUS, USER, issue, 'closed without landing',
 				`it still blocks ${waiting.map(addressOfIssue).join(', ')}; drop the dependency with issue_unblock to free them`);
 		}
 		return issue;
@@ -281,9 +281,9 @@ export class Issues {
 		return null;
 	}
 
-	/** An issue that waits on nothing unlanded is ready: its holder, if any, and sean are told. */
+	/** An issue that waits on nothing unlanded is ready: its holder, if any, and user are told. */
 	private ready(actor: string, issue: Issue, why: string): void {
-		for (const to of new Set([issue.holder, SEAN])) if (to && to !== actor) this.tell(actor, to, issue, 'ready', `${why}; it waits on nothing now`);
+		for (const to of new Set([issue.holder, USER])) if (to && to !== actor) this.tell(actor, to, issue, 'ready', `${why}; it waits on nothing now`);
 	}
 
 	private get(address: string): Issue {
@@ -312,7 +312,7 @@ function mustBeOpen(issue: Issue): void {
 
 /** Only a slot of the issue's own repo may hold it: a slot of another repo is no place its work can happen. */
 function slotOfRepo(slot: string, address: string): string {
-	if (slot === SEAN) throw new Refused('an issue is held by a slot, and sean is not one; give it to a slot of its repo');
+	if (slot === USER) throw new Refused('an issue is held by a slot, and user is not one; give it to a slot of its repo');
 	const repo = parseIssue(address)[0];
 	if (parseSlot(slot)[0] !== repo) throw new Refused(`${slot} works in another repo; only a slot of ${repo} may hold ${address}`);
 	return slot;

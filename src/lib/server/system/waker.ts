@@ -16,10 +16,10 @@ const AT_REST = new Set(['idle', 'done']);
 /** An event's handlers are typed as soon as Herdr takes them: Claude Code queues text typed while it works. */
 const TAKES_EVENTS = new Set(['idle', 'done', 'working']);
 
-/** Minutes a live agent has been at rest, or null while it works, waits on Sean, has Messages to read, or is kept open. */
+/** Minutes a live agent has been at rest, or null while it works, waits on the user, has Messages to read, or is kept open. */
 export function restMinutes(s: Session, messages: Message[], at = Date.now()): number | null {
 	const slot = slotOf(s);
-	// A follower at rest waits on its lead, which is the lead's to notice, not Sean's.
+	// A follower at rest waits on its lead, which is the lead's to notice, not the user's.
 	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.stage === PR_OPEN || s.lead || s.finishing || s.prompts.length) return null;
 	if (openAsk(messages, slot) || messages.some((m) => m.to === slot && !m.delivered)) return null;
 	return (at - Date.parse(s.idle_since)) / 60000;
@@ -54,7 +54,7 @@ export class Waker {
 				continue;
 			}
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			// Words from Sean go first, one at a time, each typed only once the agent is at rest again.
+			// Words from the user go first, one at a time, each typed only once the agent is at rest again.
 			if (s.prompts.length) {
 				if (await this.herdr.wake(s.pane, s.prompts[0])) this.bus.updateSession(s.id, { prompts: s.prompts.slice(1) });
 				continue;
@@ -89,7 +89,7 @@ export class Waker {
 		}
 		if (this.blocked.has(s.id)) return;
 		this.blocked.add(s.id);
-		const text = `${slot}, which you lead, is blocked on a prompt in its session; tell Sean if it needs him there.`;
+		const text = `${slot}, which you lead, is blocked on a prompt in its session; tell the user if it needs them there.`;
 		this.bus.record(BUS, s.lead, 'message', { to: s.lead, text });
 	}
 

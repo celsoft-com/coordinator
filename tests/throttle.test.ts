@@ -1,7 +1,7 @@
 /** The throttle: its rules on one sample, a level that moves only when samples hold, and what it does at each level. */
 
 import { expect, test, vi } from 'vitest';
-import { BUS, SEAN, type SessionInput } from '../src/lib/server/model';
+import { BUS, USER, type SessionInput } from '../src/lib/server/model';
 import { agentMemory, parsePs } from '../src/lib/server/resources';
 import * as settings from '../src/lib/server/settings';
 import { ASK_MS, PACE_MS, PAUSE_TEXT, RESUME_MS } from '../src/lib/server/system/throttle';
@@ -76,29 +76,29 @@ test('past soft, new work is held: a start, a message bringing a slot up, and a 
 	const { system, t } = withAgents([{ id: 'x', track: 'old', ended: '2099-01-01T00:00:00+00:00', state: 'stopped' }]);
 	await at(t, SOFT, 1_000_000);
 	expect(t.holding()).toBe('memory is short');
-	const started = await system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
+	const started = await system.messaging.send(USER, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
 	expect(started).toEqual({ held: 1, reason: 'memory is short, so the throttle starts it once resources recover and tells you by message' });
-	const sent = await system.messaging.send(SEAN, 'message', { to: 'acme/api@old', text: 'hi' });
+	const sent = await system.messaging.send(USER, 'message', { to: 'acme/api@old', text: 'hi' });
 	expect(sent.held).toContain('memory is short');
-	await system.messaging.send(SEAN, 'resume', { to: 'acme/api@old' });
+	await system.messaging.send(USER, 'resume', { to: 'acme/api@old' });
 	expect(system.bus.throttle().held.map((h) => [h.kind, h.body.to ?? h.body.track])).toEqual([['start', 'later'], ['bring_up', 'acme/api@old']]);
 	expect(system.bus.pending('acme/api@old').map((m) => m.body.text)).toEqual(['hi']);
 });
 
 test('a held start naming an issue holds the issue for its slot at once, and gives it the task line when it runs', async () => {
 	const { system, t } = withAgents([]);
-	await system.issues.open(SEAN, 'later', 'Later', '', 'acme/api');
+	await system.issues.open(USER, 'later', 'Later', '', 'acme/api');
 	await at(t, SOFT, 1_000_000);
-	const started = await system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api', issue: 'acme/api#later' });
+	const started = await system.messaging.send(USER, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api', issue: 'acme/api#later' });
 	expect(started.held).toBe(1);
 	expect(system.bus.issue('acme/api#later')!.holder).toBe('acme/api@later');
 	await system.messaging.release(system.bus.throttle().held[0]);
 	expect(system.bus.liveAt('acme/api@later')!.task).toContain('You hold the issue acme/api#later.');
 });
 
-test('past soft, idle agents are closed one at a time, longest idle first, never one with Messages to read, and Sean\'s last', async () => {
+test('past soft, idle agents are closed one at a time, longest idle first, never one with Messages to read, and the user\'s last', async () => {
 	const { system, t } = withAgents([
-		{ id: 'sean', track: 'mine', parent: SEAN, pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
+		{ id: 'user', track: 'mine', parent: USER, pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
 		{ id: 'old', track: 'old', pane: 'w:2', state: 'idle', idle_since: '2026-01-02T00:00:00+00:00' },
 		{ id: 'new', track: 'new', pane: 'w:3', state: 'done', idle_since: '2026-01-03T00:00:00+00:00' },
 		{ id: 'mail', track: 'mail', pane: 'w:4', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
@@ -166,12 +166,12 @@ test('a dip that sets the level closes nothing once a sample is fine again, thou
 	expect(system.bus.throttle().pausing).toBeNull();
 });
 
-test('past hard, the biggest working agent is asked to pause, Sean\'s last; it is closed as paused once it says so', async () => {
+test('past hard, the biggest working agent is asked to pause, the user\'s last; it is closed as paused once it says so', async () => {
 	const { system, herdr, t } = withAgents(
 		[
 			{ id: 'small', track: 'small', pane: 'w:1', state: 'working' },
 			{ id: 'big', track: 'big', pane: 'w:2', state: 'working' },
-			{ id: 'seans', track: 'seans', parent: SEAN, pane: 'w:3', state: 'working' }
+			{ id: 'seans', track: 'seans', parent: USER, pane: 'w:3', state: 'working' }
 		],
 		{ small: 100, big: 900, seans: 5000 }
 	);
@@ -192,12 +192,12 @@ test('past hard, the biggest working agent is asked to pause, Sean\'s last; it i
 	expect(system.bus.throttle().pausing?.slot).toBe('acme/api@small');
 });
 
-test('leaders, slots with followers not yet landed, are closed and paused after every other agent, Sean\'s still last', async () => {
+test('leaders, slots with followers not yet landed, are closed and paused after every other agent, the user\'s still last', async () => {
 	const { t } = withAgents(
 		[
 			{ id: 'lead', track: 'road', repo: 'acme/api', pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
 			{ id: 'follower', track: 'road', repo: 'acme/web', lead: 'acme/api@road', pane: 'w:2', state: 'idle', idle_since: '2026-01-02T00:00:00+00:00' },
-			{ id: 'seans', track: 'mine', parent: SEAN, pane: 'w:3', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
+			{ id: 'seans', track: 'mine', parent: USER, pane: 'w:3', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
 			{ id: 'done', track: 'done', repo: 'acme/api', pane: 'w:4', state: 'idle', idle_since: '2026-01-03T00:00:00+00:00' },
 			{ id: 'landed', track: 'done', repo: 'acme/web', lead: 'acme/api@done', stage: 'landed', state: 'stopped', ended: '2026-01-03T00:00:00+00:00' }
 		]
@@ -207,7 +207,7 @@ test('leaders, slots with followers not yet landed, are closed and paused after 
 		[
 			{ id: 'lead', track: 'road', repo: 'acme/api', pane: 'w:1', state: 'working' },
 			{ id: 'follower', track: 'road', repo: 'acme/web', lead: 'acme/api@road', pane: 'w:2', state: 'working' },
-			{ id: 'seans', track: 'mine', parent: SEAN, pane: 'w:3', state: 'working' }
+			{ id: 'seans', track: 'mine', parent: USER, pane: 'w:3', state: 'working' }
 		],
 		{ lead: 5000, follower: 100, seans: 9000 }
 	);
@@ -238,7 +238,7 @@ test('below hard, paused agents come back one a minute, oldest first, told to ca
 	});
 	const release = vi.fn(async () => {});
 	t.release = release;
-	t.hold('start', SEAN, { type: 'free', track: 'later', task: 'T' });
+	t.hold('start', USER, { type: 'free', track: 'later', task: 'T' });
 	const T = 1_000_000;
 	await t.step(OK, T);
 	expect(up.mock.calls).toEqual([['acme/api@p1']]);
@@ -257,9 +257,9 @@ test('a held start tells its sender how it went once it runs', async () => {
 	const { system } = withAgents([]);
 	vi.spyOn(system.launcher, 'start').mockRejectedValueOnce(new Error('no such type')).mockResolvedValueOnce({ id: 'n', repo: 'acme/api', track: 'later' } as never);
 	await system.messaging.release({ id: 1, kind: 'start', sender: 'acme/api@planning', body: { type: 'free', track: 'later', task: 'T' }, at: '' });
-	await system.messaging.release({ id: 2, kind: 'start', sender: SEAN, body: { type: 'free', track: 'later', task: 'T' }, at: '' });
+	await system.messaging.release({ id: 2, kind: 'start', sender: USER, body: { type: 'free', track: 'later', task: 'T' }, at: '' });
 	expect(system.bus.pending('acme/api@planning')[0].body.text).toBe('Your held start of free on later failed: no such type');
-	expect(system.bus.pending(SEAN)[0].body.text).toBe('Your held start of free on later is running now, at acme/api@later.');
+	expect(system.bus.pending(USER)[0].body.text).toBe('Your held start of free on later is running now, at acme/api@later.');
 });
 
 test('off, the throttle holds and closes nothing, but still runs held work and brings paused agents back', async () => {
@@ -267,7 +267,7 @@ test('off, the throttle holds and closes nothing, but still runs held work and b
 	system.config.change({ throttle: false });
 	const release = vi.fn(async () => {});
 	t.release = release;
-	t.hold('start', SEAN, { type: 'free', track: 'later', task: 'T' });
+	t.hold('start', USER, { type: 'free', track: 'later', task: 'T' });
 	await at(t, HARD, 1_000_000);
 	expect(t.holding()).toBeNull();
 	expect(system.bus.session('i').ended).toBeNull();
@@ -275,7 +275,7 @@ test('off, the throttle holds and closes nothing, but still runs held work and b
 	expect(t.view().notices.map((n) => n.kind)).toEqual(['off']);
 });
 
-test('a low disk holds new work and tells Sean once, and again only after it clears and comes back', async () => {
+test('a low disk holds new work and tells the user once, and again only after it clears and comes back', async () => {
 	const { system, t } = withAgents([]);
 	const low = reading({ free: 20 });
 	await t.step(low, 1);
@@ -283,18 +283,18 @@ test('a low disk holds new work and tells Sean once, and again only after it cle
 	expect(t.holding()).toBe('the disk is nearly full');
 	await t.step(OK, 3);
 	await t.step(low, 4);
-	const told = system.bus.pending(SEAN).filter((m) => m.from === BUS).map((m) => m.body.text);
+	const told = system.bus.pending(USER).filter((m) => m.from === BUS).map((m) => m.body.text);
 	expect(told).toEqual([expect.stringContaining('Disk is nearly full (20.0 GB free)'), expect.stringContaining('Disk is nearly full')]);
 });
 
 test('the banner says what is in force and what the throttle is doing', async () => {
 	const { system, t } = withAgents([{ id: 'w', track: 'w', pane: 'w:1', state: 'working' }]);
-	t.hold('start', SEAN, { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
+	t.hold('start', USER, { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
 	await at(t, reading({ pressure: 'critical', available: 0.3, free: 20, load: 20 }), Date.now());
 	const notices = t.view().notices;
 	expect(notices.map((n) => [n.kind, n.tone])).toEqual([['hard', 'danger'], ['disk', 'warning'], ['load', 'warning']]);
 	expect(notices[0].text).toMatch(/^Memory is nearly out \(pressure critical, 0\.3 GB available\)\. New work is held \(1 waiting\); idle agents are closed and working agents paused, biggest first\. Waiting on acme\/api@w to stop at a safe point \(\d:\d\d left\)\. Last: asked acme\/api@w to pause \(pressure critical, 0\.3 GB available \(4%, soft at 15%\), swap 0\.0 GB \(0%, soft at 50%\)\)\.$/);
-	expect(t.view().held).toEqual([expect.objectContaining({ kind: 'start', what: 'start of free on later in acme/api', sender: SEAN })]);
+	expect(t.view().held).toEqual([expect.objectContaining({ kind: 'start', what: 'start of free on later in acme/api', sender: USER })]);
 	expect(t.view().marks).toEqual({ memory: [85, 95], swap: [50, 75], disk: [90] });
 	system.bus.updateSession('w', { ended: '2026-01-01T00:00:00+00:00', state: 'paused' });
 	system.bus.changeThrottle((x) => ((x.pausing = null), (x.level = 'ok'), (x.held = []), (x.last = null)));
@@ -302,11 +302,11 @@ test('the banner says what is in force and what the throttle is doing', async ()
 	expect(t.view().notices).toEqual([{ kind: 'recovering', tone: 'info', title: 'Recovering', text: 'Memory has recovered. Bringing paused agents back one a minute: 1 left.' }]);
 });
 
-test('with memory short and nothing left to close, Sean is told other apps are using it', async () => {
+test('with memory short and nothing left to close, the user is told other apps are using it', async () => {
 	const { system, t } = withAgents([]);
 	await at(t, HARD, 1_000_000);
 	expect(t.view().notices.map((n) => n.kind)).toEqual(['hard', 'stuck']);
-	expect(system.bus.pending(SEAN).map((m) => m.body.text)).toEqual(['Memory is still short, but the throttle has no agent left to close; other apps are using it.']);
+	expect(system.bus.pending(USER).map((m) => m.body.text)).toEqual(['Memory is still short, but the throttle has no agent left to close; other apps are using it.']);
 });
 
 test('the level survives a restart, since it is on the bus', async () => {
@@ -348,7 +348,7 @@ test('one bad sample never brings a paused agent back or starts held work, even 
 	const up = vi.spyOn(system.slots, 'bringUp').mockResolvedValue();
 	const release = vi.fn(async () => {});
 	t.release = release;
-	t.hold('start', SEAN, { type: 'free', track: 'later', task: 'T' });
+	t.hold('start', USER, { type: 'free', track: 'later', task: 'T' });
 	await t.step(HARD, 1_000_000);
 	expect(system.bus.throttle().level).toBe('ok');
 	expect(up).not.toHaveBeenCalled();
@@ -370,20 +370,20 @@ test("the console is never closed or paused, at any level, and never counts as a
 	expect(system.bus.session('con')).toMatchObject({ ended: null });
 	expect(system.bus.throttle().pausing).toBeNull();
 	expect(herdr.ended).not.toContain('w:9');
-	expect(system.bus.pending('sean').map((m) => m.body.text).join()).toContain('other apps are using it');
+	expect(system.bus.pending('user').map((m) => m.body.text).join()).toContain('other apps are using it');
 });
 
-test('throttle shows the level, notices, and held work; start_now runs one at once, for sean alone', async () => {
+test('throttle shows the level, notices, and held work; start_now runs one at once, for user alone', async () => {
 	const { system, t } = withAgents([]);
 	await at(t, SOFT, 1_000_000);
-	const held = await system.messaging.send(SEAN, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
+	const held = await system.messaging.send(USER, 'start', { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
 	const seen = await system.messaging.send('acme/api@planning', 'throttle', {});
-	expect(seen).toMatchObject({ level: 'soft', on: true, held: [{ id: held.held, kind: 'start', sender: SEAN }] });
+	expect(seen).toMatchObject({ level: 'soft', on: true, held: [{ id: held.held, kind: 'start', sender: USER }] });
 	expect((seen.notices as { kind: string }[]).map((n) => n.kind)).toContain('soft');
 	const refused = await refusal(() => system.messaging.send('acme/api@planning', 'start_now', { held: held.held }));
-	expect(refused.message).toContain('only sean');
-	expect(await system.messaging.send(SEAN, 'start_now', { held: held.held })).toEqual({ released: held.held });
+	expect(refused.message).toContain('only user');
+	expect(await system.messaging.send(USER, 'start_now', { held: held.held })).toEqual({ released: held.held });
 	expect(system.bus.liveAt('acme/api@later')).not.toBeNull();
 	expect(system.bus.throttle().held).toEqual([]);
-	expect((await refusal(() => system.messaging.send(SEAN, 'start_now', { held: held.held }))).message).toContain('nothing held as');
+	expect((await refusal(() => system.messaging.send(USER, 'start_now', { held: held.held }))).message).toContain('nothing held as');
 });

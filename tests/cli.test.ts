@@ -111,7 +111,7 @@ test('the command serves a folder, reports it, pairs, and stops it, as its own p
 		expect((await cli(folder, 'agent', 'acme/none', 't')).stderr).toMatch(/refused: .*acme\/none/);
 		expect((await cli(folder, 'stop')).stdout.trim()).toBe('stopped');
 		expect(folder.running()).toBeNull();
-		expect(statSync(join(folder.home.state, 'web', 'sean-token')).mode & 0o777).toBe(0o600);
+		expect(statSync(join(folder.home.state, 'web', 'user-token')).mode & 0o777).toBe(0o600);
 	} finally {
 		server.kill();
 	}

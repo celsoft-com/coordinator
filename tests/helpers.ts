@@ -1,11 +1,11 @@
-/** What the tests share: temporary folders, a development folder like Sean's, a fake Herdr, and a system built on them. */
+/** What the tests share: temporary folders, a development folder like the user's, a fake Herdr, and a system built on them. */
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Bus } from '../src/lib/server/bus';
 import { HerdrError, type HerdrService, type Pane, type Spot } from '../src/lib/server/herdr';
-import { SEAN, type Session, type SessionInput } from '../src/lib/server/model';
+import { USER, type Session, type SessionInput } from '../src/lib/server/model';
 import { System, type SystemOptions } from '../src/lib/server/system';
 import { tmpPath } from './tmp';
 
@@ -21,7 +21,7 @@ export function clone(path: string, commit = true): string {
 	return path;
 }
 
-/** A development folder like Sean's: one clone, one plain folder, and one linked worktree (its .git is a file). */
+/** A development folder like the user's: one clone, one plain folder, and one linked worktree (its .git is a file). */
 export function devRoot(tmp: string): string {
 	const root = join(tmp, 'Development');
 	clone(join(root, 'repos', 'acme', 'api'));
@@ -131,7 +131,7 @@ export class FakeHerdr implements HerdrService {
 	}
 }
 
-/** A system on a fresh bus and a development folder like Sean's, with Herdr faked and launches off. */
+/** A system on a fresh bus and a development folder like the user's, with Herdr faked and launches off. */
 export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: SystemOptions = {}): { system: System; herdr: FakeHerdr; tmp: string } {
 	const state = join(tmp, 'state');
 	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, ...options });
@@ -139,9 +139,9 @@ export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: Sy
 	return { system, herdr, tmp };
 }
 
-/** Realistic profiles, skill groups, and shared handlers, saved as Sean does, with acme/api picking api-service. */
+/** Realistic profiles, skill groups, and shared handlers, saved as the user does, with acme/api picking api-service. */
 export async function seedSkills(system: System): Promise<void> {
-	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(SEAN, 'profile_save', { kind, name, change });
+	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
 	await save('skill_group', 'testing', { description: 'Reviewing and testing code.', skills: ['code-review', 'grilling'] });
 	await save('skill_group', 'web', { description: 'Serving and deploying web pages.', skills: ['netlify', 'serve', 'artifacts'] });
 	for (const [name, event, description, text] of [
@@ -167,7 +167,7 @@ export async function seedSkills(system: System): Promise<void> {
 		]
 	});
 	await system.repos.summaries();
-	await system.messaging.send(SEAN, 'repo_settings', { repo: 'acme/api', settings: { profile: 'api-service' } });
+	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { profile: 'api-service' } });
 }
 
 /** The hash of the one commit in the development folder's acme/api, short as an agent might send it, and in full. */

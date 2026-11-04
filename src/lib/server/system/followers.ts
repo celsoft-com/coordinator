@@ -1,11 +1,11 @@
 /** Follower repos: a repo's slot on a lead's track brought up under that lead, by a new agent, or by leading or adopting what
  * is already there when asked. Every follower of a request is checked before any is touched, so a refusal changes nothing.
- * Sean adds followers at once; a lead agent asks for its own, and its ask waits as a request until he answers it. */
+ * The user adds followers at once; a lead agent asks for its own, and its ask waits as a request until they answer it. */
 
 import type { Bus } from '../bus';
 import { fateOk, fateText, followerFate, type Fate } from '../../followers';
 import { followerTask } from '../leads';
-import { BUS, now, parseSlot, Refused, SEAN, type FollowerRequest } from '../model';
+import { BUS, now, parseSlot, Refused, USER, type FollowerRequest } from '../model';
 import { Repos } from '../repos';
 import type { Launcher } from './launcher';
 
@@ -43,7 +43,7 @@ export class Followers {
 			let fate = followerFate(repo, lead, leadOf);
 			if (fate.kind === 'new' && (await Repos.branchAt(this.launcher.worktree(repo, track))) === track) fate = { ...fate, kind: 'worktree' };
 			if (!fateOk(fate, existing)) throw new Refused(fateText(fate, lead).replace('if you make existing slots followers', 'with existing: true'));
-			if (fate.kind === 'new' || fate.kind === 'worktree') await this.launcher.startable(type, track, SEAN, repo);
+			if (fate.kind === 'new' || fate.kind === 'worktree') await this.launcher.startable(type, track, USER, repo);
 			fates.push(fate);
 		}
 		return fates;
@@ -72,37 +72,37 @@ export class Followers {
 			} catch (e) {
 				const reason = (e as Error).message;
 				out.push({ repo: f.repo, slot: f.slot, outcome: 'failed', reason });
-				this.bus.record(BUS, SEAN, 'message', { to: SEAN, text: `${f.slot} did not come up as ${lead}'s follower: ${reason}`, ...(issue ? { about: issue.address } : {}) });
+				this.bus.record(BUS, USER, 'message', { to: USER, text: `${f.slot} did not come up as ${lead}'s follower: ${reason}`, ...(issue ? { about: issue.address } : {}) });
 			}
 		}
 		return out;
 	}
 
-	/** Check and bring up followers at once, as Sean. */
+	/** Check and bring up followers at once, as the user. */
 	async add(lead: string, repo: string, task: string | undefined, type: string | undefined, existing: boolean): Promise<Outcome[]> {
 		this.leadKnown(lead);
 		const fates = await this.check(lead, [repo], existing, type);
-		return this.bring(SEAN, lead, fates, task ?? defaultTask(lead), type);
+		return this.bring(USER, lead, fates, task ?? defaultTask(lead), type);
 	}
 
-	/** A lead agent's ask for a follower of its own slot: checked now, and held for Sean, who is told. */
+	/** A lead agent's ask for a follower of its own slot: checked now, and held for the user, who is told. */
 	async request(sender: string, lead: string, repo: string, task: string | undefined, type: string | undefined, existing: boolean): Promise<FollowerRequest> {
-		if (lead !== sender) throw new Refused(`you may ask for followers of your own slot, ${sender}, only; Sean adds them to other slots`);
+		if (lead !== sender) throw new Refused(`you may ask for followers of your own slot, ${sender}, only; the user adds them to other slots`);
 		this.leadKnown(lead);
 		const [fate] = await this.check(lead, [repo], existing, type);
 		if (this.bus.followerRequests().some((r) => r.state === 'pending' && r.lead === lead && r.repo === fate.repo))
-			throw new Refused(`you already asked for ${fate.repo} as a follower; Sean has not answered yet`);
+			throw new Refused(`you already asked for ${fate.repo} as a follower; the user has not answered yet`);
 		const request = this.bus.addFollowerRequest({ lead, repo: fate.repo, type: type ?? DEFAULT_TYPE, task: task ?? defaultTask(lead), existing });
-		this.bus.record(BUS, SEAN, 'message', {
-			to: SEAN,
+		this.bus.record(BUS, USER, 'message', {
+			to: USER,
 			text: `${lead} asks for ${fate.repo} as its follower (request ${request.id}): ${fateText(fate, lead)} Approve or decline it on its page.`
 		});
 		return request;
 	}
 
-	/** Sean's answer to a request: approving checks it again and runs it as his; a refusal leaves it pending. */
+	/** The user's answer to a request: approving checks it again and runs it as theirs; a refusal leaves it pending. */
 	async answer(sender: string, id: number, approve: boolean, note?: string): Promise<{ request: FollowerRequest; followers: Outcome[] }> {
-		if (sender !== SEAN) throw new Refused("only sean answers a follower request");
+		if (sender !== USER) throw new Refused("only user answers a follower request");
 		const request = this.bus.followerRequests().find((r) => r.id === id);
 		if (!request) throw new Refused(`no follower request ${id}`);
 		if (request.state !== 'pending') throw new Refused(`follower request ${id} was already ${request.state}`);
@@ -113,7 +113,7 @@ export class Followers {
 			r.answered_at = now();
 		});
 		const said = approve ? `approved: ${followers.map((f) => `${f.slot} ${f.outcome}`).join(', ')}` : 'declined';
-		this.bus.record(SEAN, request.lead, 'message', { to: request.lead, text: `Sean ${said} your follower request for ${request.repo}${note ? `: ${note}` : '.'}` });
+		this.bus.record(USER, request.lead, 'message', { to: request.lead, text: `The user ${said} your follower request for ${request.repo}${note ? `: ${note}` : '.'}` });
 		return { request: answered, followers };
 	}
 

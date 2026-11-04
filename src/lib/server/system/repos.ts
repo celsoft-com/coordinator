@@ -3,7 +3,7 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
-import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, parseSlot, Refused, SEAN, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
+import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, parseSlot, Refused, USER, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { RepoSettingsChange } from '../../schemas/repoSettings';
@@ -110,10 +110,10 @@ export class RepoRegistry {
 	}
 
 	/** Stop keeping a repo; its files stay. Refused while it has an agent running or open or held issues, which would name a repo the bus no longer keeps. */
-	/** Sean changes some of a repo's settings, each already checked by its Field Schema. A setting that needs the bus or
+	/** The user changes some of a repo's settings, each already checked by its Field Schema. A setting that needs the bus or
 	 * git to check it gets its Context Check here. */
 	async setSettings(sender: string, name: string, change: RepoSettingsChange): Promise<Repo> {
-		if (sender !== SEAN) throw new Refused("only sean changes a repo's settings");
+		if (sender !== USER) throw new Refused("only user changes a repo's settings");
 		await this.list();
 		const repo = this.bus.repo(name);
 		if (!repo) throw new Refused(`no repo ${name}`);
@@ -121,7 +121,7 @@ export class RepoRegistry {
 	}
 
 	async forget(sender: string, name: string): Promise<Repo> {
-		if (sender !== SEAN) throw new Refused('only sean forgets a repo');
+		if (sender !== USER) throw new Refused('only user forgets a repo');
 		const repo = await this.known(name);
 		const live = this.bus.sessions().filter((s) => s.repo === name && isLive(s)).map(slotOf);
 		if (live.length) throw new Refused(`${name} has agents running at ${live.join(', ')}; stop them first`);
@@ -182,7 +182,7 @@ export class RepoRegistry {
 		return secrets.view(path, await this.ignored(path));
 	}
 
-	/** A checkout's secrets' values, for Sean's open Secrets view only. */
+	/** A checkout's secrets' values, for the user's open Secrets view only. */
 	async secretValues(target: SecretsTarget): Promise<Record<string, string>> {
 		return secrets.values(await this.secretsCheckout(target));
 	}
@@ -254,7 +254,7 @@ export class RepoRegistry {
 		const repos = await Promise.all(
 			found.map(async (repo) => {
 				const path = Repos.path(development, repo);
-				return { repo, path, default_branch: await this.git.defaultBranch(path), added: at, added_by: SEAN, imported: true };
+				return { repo, path, default_branch: await this.git.defaultBranch(path), added: at, added_by: USER, imported: true };
 			})
 		);
 		this.bus.importRepos(repos);

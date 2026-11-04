@@ -288,7 +288,7 @@ test("wake is false when Herdr refuses, and Herdr's message is kept", async () =
 	expect(e.message).toMatch('agent.prompt: agent is blocked');
 });
 
-test("wake types nothing over Sean's draft in the prompt box, and is false so the waker tries again", async () => {
+test("wake types nothing over the user's draft in the prompt box, and is false so the waker tries again", async () => {
 	const rule = '─'.repeat(20);
 	const f = await fake({ answers: { 'pane.read': { type: 'pane_read', read: { text: `${rule}\n❯ half a thought\n${rule}\n` } } } });
 	expect(await herdrFor(f).wake('w1:p1', 'BUS: 1 new')).toBe(false);

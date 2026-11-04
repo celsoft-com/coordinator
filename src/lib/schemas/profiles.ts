@@ -18,19 +18,19 @@ export const EVENTS = {
 		source: 'The launch, building the start prompt.'
 	},
 	plan_approved: {
-		label: 'Plan approved', when: 'The agent records that Sean approved its plan, before it builds.', how: "Its handlers are typed into the agent's session as Sean.",
+		label: 'Plan approved', when: 'The agent records that the user approved its plan, before it builds.', how: "Its handlers are typed into the agent's session as the user.",
 		source: 'issue_plan with approved: true, from the issue\'s holder.'
 	},
 	land_refused: {
-		label: 'Land refused', when: "The bus refuses the agent's land, or the landing fails.", how: "Its handlers are typed into the agent's session as Sean.",
+		label: 'Land refused', when: "The bus refuses the agent's land, or the landing fails.", how: "Its handlers are typed into the agent's session as the user.",
 		source: 'A Landing ending refused or failed.'
 	},
 	pr_feedback: {
-		label: 'PR feedback', when: "The agent's PR gets a review, a comment, a failed check, or a conflict.", how: "Its handlers are typed into the agent's session as Sean.",
+		label: 'PR feedback', when: "The agent's PR gets a review, a comment, a failed check, or a conflict.", how: "Its handlers are typed into the agent's session as the user.",
 		source: 'The PR watcher, telling the slot what changed.'
 	},
 	landed: {
-		label: 'Landed', when: "The agent's work reaches the default branch, before the agent ends.", how: "Its handlers are typed into the agent's session as Sean.",
+		label: 'Landed', when: "The agent's work reaches the default branch, before the agent ends.", how: "Its handlers are typed into the agent's session as the user.",
 		source: 'The bus recording the landing, from land or landed.'
 	}
 } as const;
@@ -45,7 +45,7 @@ export const PART_KINDS = {
 	skill: { label: 'Skill', plural: 'Skills' }
 } as const;
 export type PartKind = keyof typeof PART_KINDS;
-/** The kinds Sean creates, changes, and deletes; skills come from the server's harness/. */
+/** The kinds the user creates, changes, and deletes; skills come from the server's harness/. */
 export const EditableKind = z.enum(['profile', 'skill_group', 'handler']);
 export type EditableKind = z.infer<typeof EditableKind>;
 

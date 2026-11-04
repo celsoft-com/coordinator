@@ -1,4 +1,4 @@
-/** The server's properties as one typed schema: each a title, what it does, its type, and its default. Sean changes them from the Web Page. */
+/** The server's properties as one typed schema: each a title, what it does, its type, and its default. The user changes them from the Web Page. */
 
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -26,6 +26,7 @@ export const FIELDS: Record<string, SettingField> = {
 
 export interface Settings {
 	development_root: string;
+	user_name: string;
 	agent_plugins: string;
 	console: boolean;
 	wake_retry_seconds: number;

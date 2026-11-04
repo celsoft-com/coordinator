@@ -47,7 +47,7 @@
 	}
 	const startTrackError = $derived(trackError(track, repo));
 
-	// A new issue is written in one box first; Haiku drafts its title, type, and slug, and then every field is Sean's to edit.
+	// A new issue is written in one box first; Haiku drafts its title, type, and slug, and then every field is the user's to edit.
 	let issueStep = $state<'write' | 'edit'>('write');
 	let drafting = $state(false);
 	let issueRepo = $state('');

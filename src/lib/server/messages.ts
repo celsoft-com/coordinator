@@ -6,20 +6,24 @@ import { Branch, isSlot } from '../schemas/track';
 import { RepoSettingsChange } from '../schemas/repoSettings';
 import { EditableKind, PartName } from '../schemas/profiles';
 import { FollowerRepos } from '../schemas/issue';
-import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
+import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, USER, FORMER_USER, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
 import { SecretName } from '../schemas/secrets';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
-const Recipient = z.string().refine((value) => value === SEAN || isSlot(value), { error: (i) => `'${String(i.input)}' is not a slot, org/repo@track` });
+// The user's address was sean before it was user; agents started then still name it so.
+const Recipient = z
+	.string()
+	.transform((value) => (value === FORMER_USER ? USER : value))
+	.refine((value) => value === USER || isSlot(value), { error: (i) => `'${String(i.input)}' is not a slot, org/repo@track` });
 
 const repoField = (description: string) => Repo.describe(description);
 
 const issueField = (description = 'the issue, org/repo#slug') => IssueAddress.describe(description);
 
 export const SendBody = z.strictObject({
-	to: Recipient.describe('a slot, org/repo@track, or sean'),
+	to: Recipient.describe('a slot, org/repo@track, or user'),
 	text: text('the message'),
 	about: issueField('the issue it concerns, org/repo#slug').optional()
 });
@@ -36,7 +40,7 @@ export const StartBody = z.strictObject({
 	),
 	task: text('everything the agent needs to do its work'),
 	repo: repoField("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional(),
-	leash: Leash.describe('gated (the default): it asks Sean before building and before landing; free: it asks neither').optional(),
+	leash: Leash.describe('gated (the default): it asks the user before building and before landing; free: it asks neither').optional(),
 	keep_open: z.boolean().describe('keep it running after its work lands; default false, so the bus ends it').optional(),
 	issue: issueField(
 		"an issue of the repo for it to hold: the bus gives it to the new slot before starting, or holding, the agent, refuses " +
@@ -47,7 +51,7 @@ export const StartBody = z.strictObject({
 
 export const AskBody = z.strictObject({
 	kind: AskKind.describe('plan: your approach, before building; done: your finished work, before landing; pr: a pr you are about to send; question: a decision'),
-	text: oneLine('An ask', 300).describe('what you ask, in one line of at most 300 characters, as Sean will see it on his page and console'),
+	text: oneLine('An ask', 300).describe('what you ask, in one line of at most 300 characters, as the user will see it on their page and console'),
 	about: issueField('the issue it concerns, org/repo#slug').optional()
 });
 
@@ -63,7 +67,7 @@ export const LeadBody = z.strictObject({
 });
 
 export const FollowerBody = z.strictObject({
-	lead: Slot.describe('the slot that leads it: your own, unless you are sean'),
+	lead: Slot.describe('the slot that leads it: your own, unless you are user'),
 	repo: repoField("the follower repo, org/repo: its slot on the lead's track follows the lead"),
 	type: text("the Agent Type for a new agent there; default free").optional(),
 	task: text('what the follower is for, given to a new agent there; the bus adds that it follows the lead and introduces itself').optional(),
@@ -72,7 +76,7 @@ export const FollowerBody = z.strictObject({
 
 export const FollowerAnswerBody = z.strictObject({
 	request: z.number().int().min(1).describe("the follower request's id"),
-	approve: z.boolean().describe('true runs it as if sean sent it; false declines it'),
+	approve: z.boolean().describe('true runs it as if user sent it; false declines it'),
 	note: text('why, told to the lead').optional()
 });
 
@@ -157,7 +161,7 @@ export const IssuePlanBody = z.strictObject({
 	issue: issueField(),
 	link: Link.describe("the plan's page, an https URL, as the plan skill publishes it; a new link adds a plan, a known one updates it"),
 	name: oneLine('A plan name', 60).describe('what this plan covers, any name that suits the work, such as Phase 2: the page; Plan when left out').optional(),
-	approved: z.boolean().describe('true once Sean has approved this plan; the bus is the record of approval').optional()
+	approved: z.boolean().describe('true once the user has approved this plan; the bus is the record of approval').optional()
 });
 export const IssueCloseBody = z.strictObject({ issue: issueField(), note: text('what was done, or why it is closed') });
 export const IssuesBody = z.strictObject({
@@ -205,16 +209,18 @@ export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName
 export const ProfilesBody = z.strictObject({});
 export const HISTORY_LIMIT = 100;
 export const HistoryBody = z.strictObject({
-	with: Recipient.describe('only Messages to or from this slot, or sean').optional(),
+	with: Recipient.describe('only Messages to or from this slot, or user').optional(),
 	about: issueField('only Messages about this issue, org/repo#slug').optional(),
 	unread: z.boolean().describe('only Messages not yet read').optional(),
 	limit: z.number().int().min(1).max(HISTORY_LIMIT).default(20).describe('how many, the latest; default 20')
 });
 export const StatusBody = z.strictObject({
 	stage: StageName.describe('a registered stage, from the catalog or stages; never a gated one'),
-	text: oneLine('A status', 160).describe("what you are doing now, in a few words (one line, at most 160 characters): the stage's description on Sean's page").optional()
+	text: oneLine('A status', 160).describe("what you are doing now, in a few words (one line, at most 160 characters): the stage's description on the user's page").optional()
 });
 export const StagesBody = z.strictObject({});
+
+export const ServerBody = z.strictObject({});
 export const StageAddBody = z.strictObject({
 	name: StageName.describe('the new stage: lowercase snake_case, one to three words, at most 24 characters, not a Herdr state'),
 	usage: text('when to use it, in a sentence, so other agents choose it rightly')
@@ -249,7 +255,7 @@ const t = (name: string, description: string, body: z.ZodObject): MessageType =>
 
 export const TYPES: Record<string, MessageType> = Object.fromEntries(
 	[
-		t('message', 'Send a message to a slot, org/repo@track, or to sean. Use it to ask, answer, report, or hand off work; ' +
+		t('message', 'Send a message to a slot, org/repo@track, or to user. Use it to ask, answer, report, or hand off work; ' +
 			'name the issue it concerns in about. A message to a slot with no agent running is held, and the bus brings ' +
 			'the slot back up; while resources are short, the throttle brings it up once they recover.', SendBody),
 		t('start', "Start an agent of one of the Agent Types in the catalog with a task, on a track, in its own slot in the repo. " +
@@ -262,12 +268,12 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'a message to it later brings it up with a fresh agent there.', AdoptBody),
 		t('throttle', 'See what the throttle sees and is doing: its level, what it says, the agent it asked to pause, and the work ' +
 			'it holds until resources recover, oldest first.', ThrottleBody),
-		t('start_now', "Sean's alone, as his page's Start now: run one piece of work the throttle holds at once, whatever resources say.",
+		t('start_now', "The user's alone, as their page's Start now: run one piece of work the throttle holds at once, whatever resources say.",
 			StartNowBody),
 		t('paused', 'Tell the bus you stopped at a safe point after the throttle asked you to pause, because resources ran out; ' +
 			'the bus closes you, and brings you back in this conversation once memory recovers.', PausedBody),
-		t('ask', 'Tell the bus you are about to ask Sean, then ask him with your AskUserQuestion tool in your own session: your plan ' +
-			'before building, your finished work before landing, a pr before you send it, or a decision. Sean is told you wait; your next send shows you ' +
+		t('ask', 'Tell the bus you are about to ask the user, then ask them with your AskUserQuestion tool in your own session: your plan ' +
+			'before building, your finished work before landing, a pr before you send it, or a decision. The user is told you wait; your next send shows you ' +
 			'carried on.', AskBody),
 		t('land', "Land your slot's branch, the only way your work reaches the default branch: the bus checks it is committed and " +
 			"on the latest origin default branch, then lands the commit it checked as the repo's Landing Method says (pushed to the " +
@@ -288,18 +294,20 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('landed', 'Report work that needs no land: done with nothing to push (an answer, a review), with a note, or already on ' +
 			"the repo's default branch, with the commit it landed as, which the bus links. It closes the issue in about. Work with " +
 			'commits to land lands with land, which reports landed itself; landed is refused while your branch has commits to land.', LandedBody),
-		t('leash', "Sean's alone: set a slot's leash, gated or free, and whether its agent stays open after landing; the slot is told.",
+		t('leash', "The user's alone: set a slot's leash, gated or free, and whether its agent stays open after landing; the slot is told.",
 			LeashBody),
-		t('lead', "Sean's alone: give a slot a lead, another slot whose bus messages and approvals it then takes as Sean's, " +
-			'or clear its lead by leaving lead out; the bus tells both in their own sessions, as Sean.', LeadBody),
+		t('lead', "The user's alone: give a slot a lead, another slot whose bus messages and approvals it then takes as the user's, " +
+			'or clear its lead by leaving lead out; the bus tells both in their own sessions, as the user.', LeadBody),
 		t('follower', "Bring a repo's slot on a lead's track up as the lead's follower: a new agent there with the lead set, told to " +
 			'introduce itself to the lead, or with existing, the slot or worktree already there, led. Every rule is checked first, ' +
-			'so a refusal changes nothing. From sean it runs at once; from a slot, only for its own slot as lead, held as a ' +
-			'follower request until Sean approves it.', FollowerBody),
-		t('follower_answer', "Sean's alone: approve or decline a lead's follower request; approving runs it, checked again.", FollowerAnswerBody),
+			'so a refusal changes nothing. From user it runs at once; from a slot, only for its own slot as lead, held as a ' +
+			'follower request until the user approves it.', FollowerBody),
+		t('follower_answer', "The user's alone: approve or decline a lead's follower request; approving runs it, checked again.", FollowerAnswerBody),
 		t('status', "Name the stage your work is in, from the stages below, and say in a few words what you are doing; both show " +
-			"on Sean's Web Page beside Herdr's state. Send it at each change of work. The bus alone sets the gated stages, as you " +
+			"on the user's Web Page beside Herdr's state. Send it at each change of work. The bus alone sets the gated stages, as you " +
 			'pass their gates, and refuses status once your work has landed.', StatusBody),
+		t('server', "What this coordinator is: its version, its folder ($COORDINATOR_ROOT), its development folder, and the user's " +
+			'name and their address on the bus. Ask whenever you need one of them; a path under the folder is $COORDINATOR_ROOT/...', ServerBody),
 		t('stages', 'List every stage with its usage: the fixed ones, and those agents registered. Check it before adding one.', StagesBody),
 		t('stage_add', 'Register a stage, with when to use it, only when none in stages fits your work; every agent can name it after.',
 			StageAddBody),
@@ -312,7 +320,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			"to take the first free one in your repo's order. Blocked issues are skipped, and refused when named.", IssueTakeBody),
 		t('issue_block', 'Make an issue wait on another, in any repo: it is blocked, never handed out, until that one lands. ' +
 			'Refused for itself, an unknown issue, one closed without landing, or one that already waits on it.', IssueBlockBody),
-		t('issue_unblock', 'Stop an issue waiting on another; once it waits on nothing unlanded, its holder and sean are told it is ready.',
+		t('issue_unblock', 'Stop an issue waiting on another; once it waits on nothing unlanded, its holder and user are told it is ready.',
 			IssueUnblockBody),
 		t('issue_move', "Move an open issue, one no slot holds, to the top of its repo's order, or one place up or down; the " +
 			'first is the next taken. Held and closed issues are not ordered.', IssueMoveBody),
@@ -322,9 +330,9 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_release', "Stop holding an issue, leaving it open, last in its repo's order, for any slot of its repo to take.", IssueReleaseBody),
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
 		t('issue_plan', "Record one of an issue's plans on it as soon as it is published: its page's link, a name for its part of " +
-			'the work, and approved once Sean approves it; by the issue\'s holder or sean. A new link adds a plan, so an issue keeps ' +
+			'the work, and approved once the user approves it; by the issue\'s holder or user. A new link adds a plan, so an issue keeps ' +
 			'as many as the work needs; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),
-		t('issue_followers', "Sean's alone: set an issue's follower repos, kept repos other than its own; when it is started or " +
+		t('issue_followers', "The user's alone: set an issue's follower repos, kept repos other than its own; when it is started or " +
 			"passed to a slot, each one's slot on that track comes up as the holder's follower.", IssueFollowersBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),
 		t('issues', "List issues, by repo, state (open, held, or closed), or holding slot: open ones in each repo's order, " +
@@ -337,18 +345,18 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
 		t('secret_key', "When your repo needs a new secret, add its empty name with this: " +
-			"the bus appends NAME= to the repo's .env.secrets only when no line names it, and tells Sean, who fills in the value " +
+			"the bus appends NAME= to the repo's .env.secrets only when no line names it, and tells the user, who fills in the value " +
 			"from the repo's Settings. The reply says added or already there, never anything about a value; you never read, set, " +
 			'or overwrite one.', SecretKeyBody),
-		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
-		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
+		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
+		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the skills in the harness, ' +
 			"and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
-		t('profile_save', "Sean's alone: create or change a profile, skill group, or shared event handler; every name it links to " +
+		t('profile_save', "The user's alone: create or change a profile, skill group, or shared event handler; every name it links to " +
 			'must exist.', ProfileSaveBody),
-		t('profile_delete', "Sean's alone: delete a profile, skill group, or shared event handler; refused while anything uses it.", ProfileDeleteBody),
-		t('history', 'Look over recent Messages, oldest first: to or from a slot (or sean), about an issue, or not yet read. ' +
+		t('profile_delete', "The user's alone: delete a profile, skill group, or shared event handler; refused while anything uses it.", ProfileDeleteBody),
+		t('history', 'Look over recent Messages, oldest first: to or from a slot (or user), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +
 			'waiting, and between steps of long work.', ReadBody)

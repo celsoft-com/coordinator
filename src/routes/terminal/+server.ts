@@ -7,7 +7,7 @@ import { answer, parsed } from '#lib/server/web/answer.ts';
 
 const Terminal = z.strictObject({ repo: Repo });
 
-/** Sean asked for a terminal on a kept repo: a shell on its main checkout in Herdr, switched to. Nothing goes on the bus. */
+/** the user asked for a terminal on a kept repo: a shell on its main checkout in Herdr, switched to. Nothing goes on the bus. */
 export const POST: RequestHandler = (event) =>
 	answer(event, async () => {
 		const { system } = event.locals.served;

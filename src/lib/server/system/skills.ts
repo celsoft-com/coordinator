@@ -1,9 +1,9 @@
-/** The skills agents get: profiles, skill groups, and shared event handlers stored on the bus, managed by Sean, and read
+/** The skills agents get: profiles, skill groups, and shared event handlers stored on the bus, managed by the user, and read
  * at each launch and event to give a repo's agents their skills and handlers. */
 
 import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
-import { invalid, Refused, SEAN } from '../model';
+import { invalid, Refused, USER } from '../model';
 import { skills as harnessSkills } from '../harness';
 import {
 	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState
@@ -47,7 +47,7 @@ export class Skills {
 
 	/** Create a resource or change some of its fields, each checked by its schema, then every name it links to. */
 	save(sender: string, kind: EditableKind, name: string, change: unknown): Record<string, unknown> {
-		if (sender !== SEAN) throw new Refused('only sean changes profiles, skill groups, and event handlers');
+		if (sender !== USER) throw new Refused('only user changes profiles, skill groups, and event handlers');
 		const parsed = PART_CHANGES[kind].safeParse(change);
 		if (!parsed.success) throw invalid(`${PART_KINDS[kind].label}: `, parsed.error);
 		const s = this.bus.skills();
@@ -60,7 +60,7 @@ export class Skills {
 
 	/** Delete a resource nothing uses. */
 	remove(sender: string, kind: EditableKind, name: string): Record<string, unknown> {
-		if (sender !== SEAN) throw new Refused('only sean deletes profiles, skill groups, and event handlers');
+		if (sender !== USER) throw new Refused('only user deletes profiles, skill groups, and event handlers');
 		const v = this.view();
 		const found = { profile: v.profiles, skill_group: v.skill_groups, handler: v.handlers }[kind].find((x) => x.name === name);
 		if (!found) throw new Refused(`no ${PART_KINDS[kind].label.toLowerCase()} ${name}`);

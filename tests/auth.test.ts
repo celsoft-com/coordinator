@@ -1,4 +1,4 @@
-/** The server reads the pairing files Sean's Python `pair` command writes, so their format is a contract. */
+/** The server reads the pairing files the user's Python `pair` command writes, so their format is a contract. */
 
 import { createHash, createHmac } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
