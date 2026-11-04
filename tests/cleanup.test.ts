@@ -113,5 +113,5 @@ test('forgetting an older Session of a slot removes only its record', async () =
 	await system.cleanup.run(agent.id, ['forget'], true);
 	expect(system.bus.find({ id: agent.id })).toBeNull();
 	expect(system.bus.latestAt(slot)!.id).toBe('newer');
-	expect(system.bus.snapshot().messages.filter((m) => m.to === slot).map((m) => m.body.text)).toEqual(['keep me']);
+	expect(system.bus.snapshot().messages.filter((m) => m.to === slot && m.type === 'message').map((m) => m.body.text)).toEqual(['keep me']);
 });

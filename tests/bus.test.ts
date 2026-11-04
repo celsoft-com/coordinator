@@ -50,7 +50,7 @@ test('a saved bus.json loads with every record intact', () => {
 			s1: {
 				id: 's1', track: 'web/login', type: 'free', parent: 'sean', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
-				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: [],
+				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: [], events: ['From this repo\'s profile, on landed:\n\nPost the link.'],
 				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null }
 			}
 		},
@@ -65,7 +65,7 @@ test('a saved bus.json loads with every record intact', () => {
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
 		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
 		repos: {
-			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, settings: { landing: 'push', pre_land: 'mise run test', post_land: null } }
+			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true, settings: { profile: 'web-app', landing: 'push', pre_land: 'mise run test', post_land: null } }
 		},
 		notices: ['landing-through-the-bus'],
 		landings: {
@@ -83,7 +83,12 @@ test('a saved bus.json loads with every record intact', () => {
 		follower_requests: [
 			{ id: 1, lead: 'acme/api@web/login', repo: 'acme/web', type: 'free', task: 'Build the page', existing: false, state: 'pending', note: null,
 				at: '2026-01-01T00:00:00+00:00', answered_at: null }
-		]
+		],
+		skills: {
+			profiles: { 'web-app': { name: 'web-app', description: 'Web work.', skill_groups: ['web'], skills: ['questions'], handlers: [{ handler: 'screenshots' }, { event: 'landed', text: 'Post the link.' }] } },
+			skill_groups: { web: { name: 'web', description: '', skills: ['netlify', 'serve'] } },
+			handlers: { screenshots: { name: 'screenshots', description: 'Screens.', event: 'plan_approved', text: 'Take screenshots.' } }
+		}
 	};
 	writeFileSync(path, JSON.stringify(saved));
 	const bus = new Bus(path);
@@ -96,6 +101,15 @@ test("a repo saved before repo settings loads with its landing carried into its 
 	const repo = { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'sean', imported: true };
 	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, repos: { 'acme/api': { ...repo, landing: 'pr' }, 'acme/web': { ...repo, repo: 'acme/web' } } }));
 	const bus = new Bus(path);
-	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { landing: 'pr', pre_land: null, post_land: null } });
-	expect(bus.repo('acme/web')!.settings).toEqual({ landing: null, pre_land: null, post_land: null });
+	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { profile: null, landing: 'pr', pre_land: null, post_land: null } });
+	expect(bus.repo('acme/web')!.settings).toEqual({ profile: null, landing: null, pre_land: null, post_land: null });
+});
+
+test('a bus saved before profiles loads with none, and the core skill group', () => {
+	const path = join(tmpPath(), 'bus.json');
+	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0 }));
+	const skills = new Bus(path).skills();
+	expect(skills.profiles).toEqual({});
+	expect(skills.handlers).toEqual({});
+	expect(Object.keys(skills.skill_groups)).toEqual(['core']);
 });

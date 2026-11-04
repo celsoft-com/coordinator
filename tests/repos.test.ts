@@ -150,7 +150,7 @@ test('the repo Message Types answer as the registry does', async () => {
 test("only sean changes a repo's settings, each value checked by its own rule", async () => {
 	const { system } = makeSystem();
 	await system.repos.summaries();
-	expect(system.bus.repo(API)!.settings).toEqual({ landing: null, pre_land: null, post_land: null });
+	expect(system.bus.repo(API)!.settings).toEqual({ profile: null, landing: null, pre_land: null, post_land: null });
 	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: 'pr' } })).toMatchObject({ repo: API, settings: { landing: 'pr' } });
 	expect(system.bus.repo(API)!.settings.landing).toBe('pr');
 	expect(await system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { landing: null } })).toMatchObject({ settings: { landing: null } });

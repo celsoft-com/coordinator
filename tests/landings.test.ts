@@ -68,7 +68,7 @@ async function world(method: LandingMethod | null = 'push', pushes = true) {
 	system.bus.putRepo({ ...repo, settings: { landing: method } });
 	const wt = join(tmp, 'Development', 'worktrees', TRACK, REPO);
 	git(checkout, 'worktree', 'add', '-q', '-b', TRACK, wt, 'main');
-	add(system, 'a1', { track: TRACK, repo: REPO, state: 'idle', cwd: wt });
+	add(system, 'a1', { track: TRACK, repo: REPO, type: 'free', state: 'idle', cwd: wt });
 	await system.issues.open(SLOT, 'fix-login', 'Fix the login redirect', '', null);
 	system.issues.take(SLOT, ISSUE);
 	const commit = (file: string, at = wt) => {
@@ -78,7 +78,7 @@ async function world(method: LandingMethod | null = 'push', pushes = true) {
 		return git(at, 'rev-parse', 'HEAD');
 	};
 	const send = (type: string, body: Record<string, unknown> = {}) => system.messaging.send(SLOT, type, body);
-	const told = () => system.bus.messages().filter((m) => m.from === BUS && m.to === SLOT).map((m) => String(m.body.text));
+	const told = () => system.bus.messages().filter((m) => m.from === BUS && m.to === SLOT && m.type === 'message').map((m) => String(m.body.text));
 	return { system, github, checkout, origin, wt, commit, send, told, tmp };
 }
 
@@ -430,4 +430,21 @@ test('a landing command that runs too long is killed and counted as failed', asy
 	const ran = await runCommand('echo started; sleep 5', tmpPath(), {}, 200);
 	expect(ran).toMatchObject({ ok: false, timedOut: true, output: 'started' });
 	expect(failure('The command', 'sleep 5', ran)).toMatch(/ran past .* minutes and was killed/);
+});
+
+test("a refused land fires land_refused and PR feedback fires pr_feedback, each giving the profile's handlers", async () => {
+	const w = await world('pr');
+	await w.system.messaging.send(SEAN, 'profile_save', {
+		kind: 'profile', name: 'strict', change: { handlers: [{ event: 'land_refused', text: 'Rebase and rerun the tests.' }, { event: 'pr_feedback', text: 'Fix checks first.' }] }
+	});
+	await w.system.messaging.send(SEAN, 'repo_settings', { repo: REPO, settings: { profile: 'strict' } });
+	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused' });
+	expect(w.system.bus.liveAt(SLOT)!.events).toEqual(["From this repo's profile, on land_refused:\n\nRebase and rerun the tests."]);
+	w.system.bus.updateSession('a1', { events: [] });
+	w.commit('a.txt');
+	await w.send('land', { title: 'Fix', about: ISSUE, end: true });
+	w.github.pr = { checks: 'FAILURE', check_runs: [{ name: 'test', state: 'FAILURE', url: null }] };
+	await w.system.landings.watch();
+	expect(w.system.bus.liveAt(SLOT)!.events).toEqual(["From this repo's profile, on pr_feedback:\n\nFix checks first."]);
+	expect(w.system.bus.messages().filter((m) => m.type === 'event').map((m) => m.body.name)).toEqual(['land_refused', 'pr_feedback']);
 });

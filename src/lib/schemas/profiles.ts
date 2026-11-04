@@ -51,19 +51,29 @@ export type EditableKind = z.infer<typeof EditableKind>;
 
 const Description = z.string().max(300, 'Keep it to 300 characters.');
 
-export const SkillGroupSchema = z.object({ name: PartName, description: Description.default(''), skills: z.array(z.string()).default([]) });
+/** Each resource's fields as they are changed: no defaults, so a change of some never resets the rest. */
+const GROUP_FIELDS = { description: Description, skills: z.array(z.string()) };
+const HANDLER_FIELDS = { description: Description, event: Event, text: z.string().max(4000) };
+const PROFILE_FIELDS = {
+	description: Description,
+	skill_groups: z.array(PartName),
+	skills: z.array(z.string()),
+	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
+	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000) })]))
+};
+
+export const SkillGroupSchema = z.object({ name: PartName, description: Description.default(''), skills: GROUP_FIELDS.skills.default([]) });
 export type SkillGroup = z.infer<typeof SkillGroupSchema>;
 
-export const HandlerSchema = z.object({ name: PartName, description: Description.default(''), event: Event.default('agent_started'), text: z.string().max(4000).default('') });
+export const HandlerSchema = z.object({ name: PartName, description: Description.default(''), event: Event.default('agent_started'), text: HANDLER_FIELDS.text.default('') });
 export type Handler = z.infer<typeof HandlerSchema>;
 
 export const ProfileSchema = z.object({
 	name: PartName,
 	description: Description.default(''),
-	skill_groups: z.array(PartName).default([]),
-	skills: z.array(z.string()).default([]),
-	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
-	handlers: z.array(z.union([z.object({ handler: PartName }), z.object({ event: Event, text: z.string().max(4000) })])).default([])
+	skill_groups: PROFILE_FIELDS.skill_groups.default([]),
+	skills: PROFILE_FIELDS.skills.default([]),
+	handlers: PROFILE_FIELDS.handlers.default([])
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 export type ProfileHandler = Profile['handlers'][number];
@@ -87,9 +97,9 @@ export type SkillsState = z.infer<typeof SkillsStateSchema>;
 
 /** A change to one resource, each field checked by its own schema; its name never changes. */
 export const PART_CHANGES = {
-	profile: ProfileSchema.omit({ name: true }).partial().strict(),
-	skill_group: SkillGroupSchema.omit({ name: true }).partial().strict(),
-	handler: HandlerSchema.omit({ name: true }).partial().strict()
+	profile: z.strictObject(PROFILE_FIELDS).partial(),
+	skill_group: z.strictObject(GROUP_FIELDS).partial(),
+	handler: z.strictObject(HANDLER_FIELDS).partial()
 } as const;
 
 /** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
