@@ -1,5 +1,0 @@
-{
-  "name": "coordinator-agents",
-  "version": "1.0.0",
-  "description": "The skills every agent the coordinator starts on a slot needs to follow its brief: plan, for plans the user approves before building."
-}

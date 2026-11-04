@@ -38,7 +38,7 @@ main_checkout() {
 # org/repo comes from origin's URL, never from where the checkout sits on disk:
 # that is what lets a clone outside repos/ (a tool's own source directory, say)
 # still land its worktrees under its own org/repo with the rest of the set.
-# Handles ssh aliases (git@github.com-seanodell:org/repo.git) and https alike.
+# Handles ssh aliases (git@github.com-acme:org/repo.git) and https alike.
 repo_slug() {
     local url remote_path org repo
     url=$(git -C "$1" config --get remote.origin.url 2>/dev/null)

@@ -60,7 +60,7 @@ test('the mockup is the real page on mock state, navigating with no server behin
 });
 
 test('the plan page frames a mockup at phone and desktop widths, opens it full size, and closes it', async ({ page, dir }) => {
-	copyFileSync('plugins/agents/skills/plan/assets/index.html', join(dir, 'index.html'));
+	copyFileSync('skills/default/skills/plan-page/assets/index.html', join(dir, 'index.html'));
 	const plan = {
 		title: 'A plan',
 		sections: [{ title: 'The change', summary: 'One mockup.', lines: [{ label: 'Try it', text: 'Click through it.', mockups: [{ src: 'mockups/page.html', caption: 'The page' }] }] }]

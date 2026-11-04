@@ -26,9 +26,9 @@ Never leave a known-wrong skill in place. Fix it in the same session it's discov
 Two kinds, and the difference decides what you must do after editing:
 
 - **Project-local:** `.claude/skills/<name>/SKILL.md` in the repo being worked on. Loads from the working copy.
-- **Shared:** `harness/skills/<name>/SKILL.md` in the coordinator repo. Each one is a `symlink` item in that repo's `install.toml`, so `~/.claude/skills/<name>` links to its directory in the coordinator's **main checkout**, not to a worktree or branch.
+- **Shared:** a skill in a collection or plugin repo of its own, installed into `~/.claude/skills`, a plugin, or wherever that collection says. It loads from where it was installed, not from the copy you edit.
 
-Editing a shared skill changes nothing until the change is on the coordinator's main checkout and installed. See [After every change](#after-every-change): that step is mandatory.
+Editing a shared skill changes nothing until the change reaches where it is installed. See [After every change](#after-every-change): that step is mandatory.
 
 ## Skill file format
 
@@ -67,9 +67,9 @@ description: Owns every decision: the entry point, the approval flow    # BROKEN
 description: "Owns every decision: the entry point, the approval flow"  # correct
 ```
 
-Verify before committing: `mise run test` in the coordinator repo checks every
-`harness/skills/*/SKILL.md` strictly (frontmatter present, `name` equal to its directory, and
-no plain value a strict YAML reader would reject).
+Verify before committing: run the collection's own tests where it has them, and check every
+`SKILL.md` strictly (frontmatter present, `name` equal to its directory, and no plain value a
+strict YAML reader would reject).
 
 ### Optional frontmatter
 
@@ -85,14 +85,14 @@ no plain value a strict YAML reader would reject).
 
 ## After every change
 
-Any edit to a shared skill (new skill, reworded description, one-word typo fix) is not live until it is on main and installed. Do all three steps, every time, without being asked:
+Any edit to a shared skill (new skill, reworded description, one-word typo fix) is not live until it is released and installed. Do all three steps, every time, without being asked:
 
 1. **Commit it.** Never end a skill edit with the work sitting uncommitted:
    - Stage the edited skill files: specific paths only, never `git add .`.
-   - Follow the coordinator repo's `CLAUDE.md` and the `git-workflow` skill for the rest: conventional message, committed without asking.
+   - Follow the repo's `CLAUDE.md` and the `git-workflow` skill for the rest: conventional message, committed without asking.
    - Commit even a one-line fix, and even if the user didn't mention git.
 
-2. **Install it.** The change reaches `~/.claude/skills` only from the coordinator's main checkout: once it is on main, `mise run install` there runs the Install Manifest, which links any new skill and retires what its `replaces` names. A new skill also needs its own `symlink` item in `install.toml`. Never install a shared skill any other way: no `npx skills add`, and no copy or link made by hand in `~/.claude/skills` or `~/.agents/skills`.
+2. **Install it.** Once the change is released the way its collection releases (merged to its default branch, a new plugin version), update the installed copy the way it was installed (`npx skills update`, `claude plugin update`, the collection's own install), never by hand-copying into `~/.claude/skills` or `~/.agents/skills`.
 
 3. **Tell the user to restart Claude Code.** Say it explicitly as the last thing in the response, e.g. *"Restart Claude Code to load the change."* Do not restart it yourself, and do not claim the change is in effect before the restart: the running session still holds the old copy.
 

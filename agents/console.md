@@ -3,7 +3,7 @@ description = "The user's console: the one Session the server keeps running for 
 model = "opus"
 permission_mode = "dontAsk"
 tools = ["Skill"]
-plugins = ["console"]
+plugins = ["skills/console"]
 messages = ["read", "slots", "issues", "history", "message", "start", "stop", "issue_open", "issue_assign", "issue_comment", "issue_close", "issue_move", "issue_block", "issue_unblock", "throttle", "start_now", "leash", "lead", "follower", "follower_answer", "issue_followers", "repos", "repo_add", "repo_settings", "repo_forget", "profiles", "profile_save", "profile_delete", "server"]
 
 [settings.permissions]

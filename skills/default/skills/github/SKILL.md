@@ -12,15 +12,6 @@ The fix is per-command, not global: this skill's `scripts/gh-org` picks the acco
 
 Companion skills: `setup-org-key` wires the **SSH/git** side (push, clone) per org. This wires the **API** side (`gh`). They're independent: having one set up says nothing about the other. `git-workflow` owns commit rules, per-repo identity, and the on-disk repo/worktree layout.
 
-## Agents on the coordinator bus
-
-An agent the coordinator bus started may only read with `gh`: `run view` (`--log-failed` for a failed
-check's log), `run list`, `run watch`, `pr view`, `pr checks`, `pr diff`, `pr list`, `issue view`,
-`issue list`, `workflow view`, `workflow list`, `repo view`, bare or as `gh-org run [<org>] -- gh ...`
-for another org's account. Every write, and `gh api`, is denied. The bus does its GitHub work:
-`land` opens or updates its PR, `github` reads the PR's state, checks and comments, and the bus
-messages it reviews, failed checks and the merge. The rest of this skill is for Sean's own sessions.
-
 ## The rule
 
 Anything that touches a repo, PR, issue, run, or org goes through:
@@ -41,8 +32,8 @@ Examples:
 scripts/gh-org run -- gh pr create --fill                       # org from the remote
 scripts/gh-org run -- gh pr list --state open
 scripts/gh-org run -- gh pr checks
-scripts/gh-org run Widgetco -- gh issue view 42 --repo Widgetco/nexus --json title,body
-scripts/gh-org run seanodell -- gh repo list --limit 20
+scripts/gh-org run acme -- gh issue view 42 --repo acme/api --json title,body
+scripts/gh-org run octo-user -- gh repo list --limit 20
 ```
 
 The script prints `gh-org: running as '<account>' for org '<org>'` to stderr: quote that account when reporting to the user, so they know which identity acted.
@@ -115,7 +106,7 @@ Two gotchas, both learned the hard way:
 
 ## How the account is resolved
 
-1. **Cached mapping:** `git config --global gh-org.account.<org>` (field first, org lowercased; git keys are case-insensitive, so `Widgetco` and `widgetco` are one entry).
+1. **Cached mapping:** `git config --global gh-org.account.<org>` (field first, org lowercased; git keys are case-insensitive, so `Acme` and `acme` are one entry).
 2. **Probe:** otherwise each logged-in account is tested: does its login equal `<org>` (personal namespace), or is it an active member of `<org>`? First match wins and is **cached** into the git config above.
 3. **Fail:** if no account has access, the script stops and says to run `gh auth login`.
 

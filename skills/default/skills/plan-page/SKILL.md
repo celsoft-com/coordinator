@@ -1,12 +1,12 @@
 ---
-name: plan
-description: "MUST READ before starting any piece of work that changes something, however small: every change gets a plan the user approves before it is built, written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published to a Claude artifact whose renderer this skill owns, where the user comments on any line."
+name: plan-page
+description: "How to make a plan page, the artifact the plan skill requires: a plan written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer, where the user comments on any line. Read it with the plan skill whenever you publish a plan."
 ---
 
-# Plan
+# Plan page
 
-Every piece of work that changes something starts with a plan, and the user approves it before
-anything is built. Never skip it, never pad it.
+The `plan` skill says every change gets a plan the user approves, published as an artifact. This
+skill is how that artifact is made: what a good plan says, and the page that shows it.
 
 ## A plan is a lesson
 
@@ -87,7 +87,7 @@ A plan is a Claude artifact made of two files:
 ```json
 {
   "title": "Agent approval gates",
-  "eyebrow": "seanodell/coordinator#agent-approval-gates",
+  "eyebrow": "acme/api#agent-approval-gates",
   "status": "Small. Waiting for your approval",
   "gist": "Gated agents stop and ask you before they build or land, on a prompt in their own session.",
   "marks": {
@@ -188,8 +188,8 @@ what they approve instead of reading about it.
 5. **Each repo's recipe:** look at how the repo's UI is built and take the cheapest way that
    fits, then write the recipe in the repo's `CLAUDE.md` so the next plan follows it:
    1. **Bundled app** (Svelte, React, Vue on Vite or similar): build the app's real entry with a
-      small stub that answers its requests from a JSON file, then inline the build. The
-      coordinator's is `pnpm exec tsx mockups/build.ts <out.html>` (see its `CLAUDE.md`).
+      small stub that answers its requests from a JSON file, then inline the build, such as a
+      repo task `mockups/build <out.html>` that the repo's `CLAUDE.md` names.
    2. **Server pages:** render the real template on mock data, save the page, and inline it;
       clicks do what its own scripts do.
    3. **Not practical** (a terminal, a native app, UI that cannot draw without a live service):
@@ -233,33 +233,9 @@ unplaced, in the shell's comment list.
    and on the first publish only `capabilities` `{"comments": {"customAnchors": true}}` and
    `icon` `checklist`.
 4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
-5. **Attach:** record the plan on the issue the work is tracked by, approved or not. On the bus,
-   send `issue_plan` (issue, link, name) as soon as you first publish it, naming its part of the
-   work (`Phase 2: the page`), and again with `approved: true` the moment the user approves it in your
-   session; a plan republished at the same link keeps its record. The bus is the record of
-   approval: the user may also approve on their page, which records it and messages you, so check
-   `issues` to know a plan is approved. Elsewhere, comment the link on the repo's
-   issue tracker. A cleared or new session then finds the plan from the issue.
-6. **Another plan:** an issue keeps as many plans as the work needs. A new plan, such as the next
-   phase, gets its own artifact (stage a fresh folder and publish without `url`), so its link is
-   new and its approval its own; republishing at an old link only revises that plan.
-
-## Without artifacts
-
-When the Artifact tool is missing (an account without claude.ai artifacts), write the same plan as
-`PLAN.md` at the worktree's root, a heading per section and its summary as the first line under it,
-commit nothing of it, note its path on the issue with `issue_comment` (`issue_plan` takes only a
-link), and ask for approval naming the file. Comments come back in chat; work them in and ask again.
-
-## Reading comments
-
-When woken by a thread sent to Claude, or told in chat, read the threads with `ArtifactComments`;
-each thread's anchor names its line. Work each into `plan.json`, republish, reply in each thread
-with one line on what changed, and resolve it.
-
-## Later sessions
-
-After `/clear`, a resume, or a new agent on the slot, find the plan on the issue: `issues` shows
-each issue's `plans`, each with its name, link, and whether the user approved it. Read the artifact with
-`action: "read"`, fetch `plan.json` with `path: "plan.json"`, stage into a fresh folder, put the
-fetched `plan.json` there, and publish with the artifact's `url`.
+5. **Record and ask:** record the link and ask for approval as the `plan` skill says.
+6. **Another plan:** stage a fresh folder and publish without `url`, so a new plan gets its own
+   link.
+7. **Later sessions:** to revise a plan after `/clear` or a resume, read the artifact, fetch
+   `plan.json` with `path: "plan.json"`, stage into a fresh folder, put the fetched `plan.json`
+   there, and publish with the artifact's `url`.

@@ -1,0 +1,5 @@
+{
+  "name": "coordinator-extra",
+  "version": "1.0.0",
+  "description": "Extra Skills: shipped with the coordinator as a bonus, used by an agent only when the user chooses them in a profile."
+}

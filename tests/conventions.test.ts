@@ -55,7 +55,7 @@ test('a folder carried to another home, its development folder under that home, 
 });
 
 test('the code that ships names no person, org, home, or machine', () => {
-	const shipped = ['src/lib', 'src/cli', 'src/port', 'src/routes', 'agents', 'console', 'plugins'];
+	const shipped = ['src/lib', 'src/cli', 'src/port', 'src/routes', 'agents', 'skills'];
 	const found: string[] = [];
 	for (const dir of shipped)
 		for (const entry of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {

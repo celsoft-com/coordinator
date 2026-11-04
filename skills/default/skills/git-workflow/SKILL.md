@@ -55,12 +55,7 @@ Committing never pushes.
 
 ### Pushing
 
-**An agent on the coordinator bus never pushes.** Its brief says so, and its permissions deny
-`git push`. It sends the bus's `push` to put its branch on GitHub, and `land` to land finished work.
-`land` checks the branch and lands it the repo's way. When `land` says the branch is behind, the
-agent rebases it onto the origin default branch, resolves the conflicts, tests, and sends `land`
-again; that rebase needs no ask. Where the repo has a Before landing command, `land` runs it before
-it pushes and says so, so the agent leaves that testing to `land`. The rest of this section is for Sean's own sessions.
+An agent on the coordinator bus never pushes; its `bus-work` skill says what it does instead.
 
 Offer a push when the work is ready to share, or when the user asks for one. Even when
 the user says "push" in chat, show the summary and ask; the prompt exists so they see what
@@ -184,7 +179,7 @@ $DEVELOPMENT_ROOT/
 - **Branch-first worktrees.** Every repo touched by one branch is in a single directory,
   so one editor window covers the whole set. This skill owns the paths only; opening them
   belongs to `vscode` or `herdr`.
-- **Slashes nest literally.** `env/sean/PROJ-7734/Acme-Apps/web-app` is a real path,
+- **Slashes nest literally.** `env/alex/PROJ-1234/web/app` is a real path,
   so the branch/org boundary cannot be recovered from it. Read the branch back with
   `git -C <dir> branch --show-current`, never by parsing.
 
@@ -212,7 +207,7 @@ mise run <skill>/mise-tasks/worktree-add <src> <branch> [base]
 form. `<src>` is a path to any checkout of the repo: a clone, or one of its linked worktrees,
 which resolves to the main checkout since the two share every ref. The destination is derived,
 not passed: `org/repo` comes from parsing `remote.origin.url` (ssh aliases like
-`git@github.com-seanodell:org/repo.git` included), so **the source does not have to live under
+`git@github.com-acme:org/repo.git` included), so **the source does not have to live under
 `repos/<org>/<repo>`**: a checkout anywhere on disk still lands its worktrees with the rest of
 that branch's set. A checkout with no remote at all falls back to its own directory and parent
 as `repo` and `org`.

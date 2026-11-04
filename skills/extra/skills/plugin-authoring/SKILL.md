@@ -13,10 +13,6 @@ everywhere it is installed.
 Companion: **`skill-maintenance`** owns the format and lifecycle of an individual
 `SKILL.md`. This skill owns everything around it.
 
-Sean's own skills are not a distributed collection: they live in the coordinator repo's
-`harness/skills` and are installed by its Install Manifest (`mise run install`). For them, follow
-`skill-maintenance`, not the install or local-development steps here.
-
 ## Pick a distribution model first
 
 | | **Skills collection** (default) | **Claude Code plugin** |
@@ -145,8 +141,7 @@ copies must agree:
   (`<prefix>-homebrew`, `<prefix>-git-workflow`). A flat install shares one global namespace
   across every collection the user has, and installing a same-named skill from anywhere
   else **silently overwrites** the existing one: no warning, no prompt, and `skills list`
-  records no provenance to trace it afterwards. The prefix is the whole defence. Sean's own
-  skills are unprefixed: they install only from the coordinator repo, never as a collection.
+  records no provenance to trace it afterwards. The prefix is the whole defence.
 - **In a plugin, the plugin supplies the namespace.** Skills are invoked as
   `/<plugin>:<skill>`, so name a skill for what it covers (`git`, `homebrew`) rather than
   repeating the plugin. Split into topic-qualified names (`git-commit`, `git-clone`) only
@@ -307,8 +302,6 @@ A **skills collection has no version and no cache:** an install resolves current
 there is nothing to bump and no way for an edit to go stale.
 
 ## Adding a skill
-
-For Sean's skills, follow `skill-maintenance` instead.
 
 **Step 0 is a gate.** If you are working in an overlay marketplace, check the base layer
 first: list its skills and read any that touch the same topic. If it already covers this,

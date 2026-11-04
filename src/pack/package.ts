@@ -11,10 +11,10 @@ import { ROOT } from '../lib/server/paths';
 export const NAME = '@seanodell/coordinator';
 
 /** Everything the package holds, by its top-level name; anything else in the staging folder fails the checks. */
-export const SHIPPED = ['package.json', 'README.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'console', 'plugins'];
+export const SHIPPED = ['package.json', 'README.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills'];
 
 /** Folders copied as they are, leaving out each one's tests. */
-const COPIED = ['agents', 'console', 'plugins'];
+const COPIED = ['agents', 'skills'];
 
 /** Licenses that let the bundled code be passed on, with its notice. */
 export const ALLOWED_LICENSES = ['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'BlueOak-1.0.0', 'CC0-1.0', 'Unlicense'];

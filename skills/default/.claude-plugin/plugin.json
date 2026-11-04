@@ -1,0 +1,5 @@
+{
+  "name": "coordinator-default",
+  "version": "1.0.0",
+  "description": "Default Skills: shipped with the coordinator and configured for every agent at first; the user can change that in a profile."
+}

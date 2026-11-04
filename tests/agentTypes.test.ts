@@ -95,9 +95,9 @@ test('a launch loads no user settings, only its Agent Type\'s shipped plugins an
 	const free = agentTypes.load().free;
 	const argv = prepare(free, { ...req, plugins: ['/mine/skills'] }).argv;
 	const dirs = argv.flatMap((a, i) => (argv[i - 1] === '--plugin-dir' ? [a] : []));
-	expect(dirs).toEqual([join(ROOT, 'plugins', 'agents'), '/mine/skills']);
-	expect(existsSync(join(ROOT, 'plugins', 'agents', '.claude-plugin', 'plugin.json'))).toBe(true);
-	expect(existsSync(join(ROOT, 'plugins', 'agents', 'skills', 'plan', 'SKILL.md'))).toBe(true);
+	expect(dirs).toEqual([join(ROOT, 'skills', 'agents'), '/mine/skills']);
+	expect(existsSync(join(ROOT, 'skills', 'agents', '.claude-plugin', 'plugin.json'))).toBe(true);
+	expect(existsSync(join(ROOT, 'skills', 'agents', 'skills', 'plan', 'SKILL.md'))).toBe(true);
 });
 
 test('every agent attributes nothing to Claude unless its Agent Type says otherwise', () => {
@@ -132,19 +132,19 @@ test("Herdr's hooks are read as installed and given to every agent", () => {
 
 test("the console's launch has only the Skill tool, the console plugin, no Remote Control, and no agent brief", () => {
 	const kind = agentTypes.load().console;
-	expect([kind.tools, kind.plugins, kind.permission_mode]).toEqual([['Skill'], ['console'], 'dontAsk']);
+	expect([kind.tools, kind.plugins, kind.permission_mode]).toEqual([['Skill'], ['skills/console'], 'dontAsk']);
 	const launch = prepare(kind, { id: '1', track: 'console', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: 'Cat.' });
 	const argv = launch.argv;
 	expect(argv[argv.indexOf('--tools') + 1]).toBe('Skill');
 	expect(argv.indexOf('--tools')).toBeLessThan(argv.indexOf('--model'));
-	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'console'));
+	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'skills', 'console'));
 	expect(argv.filter((a) => a === '--plugin-dir')).toHaveLength(1);
 	expect(argv).not.toContain('--remote-control');
 	expect(argv.slice(-2)).toEqual(['--name', 'console']);
 	expect(json(join(launch.folder, 'settings.json')).permissions.allow).toEqual(['mcp__bus__send', 'Skill']);
 	const prompt = readFileSync(join(launch.folder, 'prompt.md'), 'utf8');
 	expect(prompt).not.toContain('report what you are doing with a status message');
-	expect(existsSync(join(ROOT, 'console', 'skills', 'bus', 'SKILL.md'))).toBe(true);
+	expect(existsSync(join(ROOT, 'skills', 'console', 'skills', 'bus', 'SKILL.md'))).toBe(true);
 });
 
 test('an Agent Type names only Message Types that exist', () => {

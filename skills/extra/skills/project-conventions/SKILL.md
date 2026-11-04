@@ -36,15 +36,6 @@ Do it without asking: the user wants the file in place, not a discussion of it.
 
 Re-running this skill on a project that already has every convention changes nothing.
 
-## Required skills
-
-The conventions depend on the `codebase-design` skill from `mattpocock/skills`, installed
-from the coordinator repo as the `code-quality` skill describes. If it is not among this
-session's available skills, read it for the rest of this session from
-`harness/skills/codebase-design/SKILL.md` in the coordinator repo, and tell the user to
-restart to load it. If it is not there either, stop and report it; do not write the
-conventions without the skill they point to.
-
 ## The conventions
 
 Copy this section into the project's `CLAUDE.md`:
@@ -52,8 +43,8 @@ Copy this section into the project's `CLAUDE.md`:
 ```markdown
 ## Code conventions
 
-- **Design:** design and change code following the `codebase-design` skill, installed from
-  the coordinator repo's `harness/skills`.
+- **Design:** design and change code as deep modules: small interfaces hiding a lot of
+  behavior, each with one responsibility, no logic written twice.
 - **Commits:** commit each finished change as you go, without asking; push only after
   showing every unpushed commit and getting approval, per the `git-workflow` skill.
 - **Tools:** pin every tool version in this project's `mise.toml` and run tools through
