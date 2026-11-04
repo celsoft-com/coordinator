@@ -54,7 +54,7 @@ TypeScript on SvelteKit (Node 22, pnpm), layered by responsibility; each layer u
 
 ## Landing
 
-This repo's Landing Method is `push`: an agent lands with the bus's `land`, which pushes the checked commit to `main`; no PR. Agents never push themselves (DESIGN.md Landing).
+This repo's Landing Method is `push`: an agent lands with the bus's `land`, which pushes the checked commit to `main`; no PR. Agents never push themselves (DESIGN.md Landing). Each repo may also set Before and After landing commands (`pre_land`, `post_land`), shell the server runs around each landing ([commands.ts](src/lib/server/commands.ts), DESIGN.md Landing).
 
 ## Running
 
