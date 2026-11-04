@@ -59,7 +59,8 @@ Committing never pushes.
 `git push`. It sends the bus's `push` to put its branch on GitHub, and `land` to land finished work.
 `land` checks the branch and lands it the repo's way. When `land` says the branch is behind, the
 agent rebases it onto the origin default branch, resolves the conflicts, tests, and sends `land`
-again; that rebase needs no ask. The rest of this section is for Sean's own sessions.
+again; that rebase needs no ask. Where the repo has a Before landing command, `land` runs it before
+it pushes and says so, so the agent leaves that testing to `land`. The rest of this section is for Sean's own sessions.
 
 Offer a push when the work is ready to share, or when the user asks for one. Even when
 the user says "push" in chat, show the summary and ask; the prompt exists so they see what

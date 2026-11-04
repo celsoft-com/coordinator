@@ -64,7 +64,8 @@ const LAND =
 	"and on the latest origin default branch, lands it the repo's way (a push to the default branch, or a PR with auto-merge " +
 	'on), and reports landed itself; with end, it closes the issue once the work is on the default branch, and without it ' +
 	'you keep working. Send land more than once only when you really land in pieces. If land refuses, do what it says: when your ' +
-	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again. ' +
+	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again; where the ' +
+	"repo has a Before landing command, land runs it before it pushes and its refusals name it, so leave that testing to land. " +
 	'While your PR is open you may rest; the bus messages you its reviews, failed checks, conflicts, and merge, and send ' +
 	'github reads it. The git-workflow skill\'s push steps are for Sean\'s own sessions; you land with land. For work with ' +
 	'nothing to push, send land with no_code: true (title saying what was done, about: your issue, end: true). Never close an issue your work is for with issue_close. ' +
