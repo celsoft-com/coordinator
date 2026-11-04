@@ -4,6 +4,7 @@ model = "opus"
 permission_mode = "auto"
 # The groups every free agent loads under a repo's profile, so the brief's plan and land steps always have their skills.
 skill_groups = ["core"]
+plugins = ["plugins/agents"]
 
 # An agent never reads or writes a .env file with its own tools: it adds an empty secret name with the bus's secret_key,
 # and Sean fills values in on the repo's Settings.

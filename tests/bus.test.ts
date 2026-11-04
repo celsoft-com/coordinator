@@ -205,3 +205,18 @@ test('a bus saved before profiles loads with none, and the core skill group', ()
 	expect(skills.handlers).toEqual({});
 	expect(Object.keys(skills.skill_groups)).toEqual(['core']);
 });
+
+test("a bus from before Agent plugins keeps loading its checkout's harness; a new one loads none", () => {
+	const tmp = tmpPath();
+	const root = join(tmp, 'clone');
+	mkdirSync(join(root, 'harness', '.claude-plugin'), { recursive: true });
+	writeFileSync(join(root, 'harness', '.claude-plugin', 'plugin.json'), '{}');
+	const path = join(root, '.coord', 'state', 'bus.json');
+	mkdirSync(join(root, '.coord', 'state'), { recursive: true });
+	writeFileSync(path, JSON.stringify({ sessions: {} }));
+	expect(new Bus(path, { config: join(root, '.coord', 'config.toml'), root }).storedSettings().agent_plugins).toBe('$COORDINATOR_ROOT/harness');
+	const fresh = join(tmp, 'fresh');
+	mkdirSync(join(fresh, 'harness', '.claude-plugin'), { recursive: true });
+	writeFileSync(join(fresh, 'harness', '.claude-plugin', 'plugin.json'), '{}');
+	expect(new Bus(join(fresh, 'bus.json'), { root: fresh }).storedSettings().agent_plugins).toBeUndefined();
+});

@@ -20,6 +20,7 @@ def repo(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     for part in ("claude", "skills"):
         shutil.copytree(ROOT / "harness" / part, root / "harness" / part)
+    shutil.copytree(ROOT / "plugins", root / "plugins")
     shutil.copy(ROOT / "install.toml", root / "install.toml")
     shutil.copy(ROOT / "harness" / "exceptions.toml", root / "harness" / "exceptions.toml")
     calls = []
@@ -395,7 +396,7 @@ def test_a_repointed_skill_link_is_drift_and_put_back(repo, tmp_path):
     link.unlink()
     link.symlink_to(tmp_path)
     result = install.run(root=repo.root)
-    assert result["drift"] == ["skill-plan"] and Path(os.readlink(link)) == repo.root / "harness/skills/plan"
+    assert result["drift"] == ["skill-plan"] and Path(os.readlink(link)) == repo.root / "plugins/agents/skills/plan"
 
 
 def test_an_edited_skill_is_reported_changed(repo):
@@ -410,7 +411,7 @@ def test_dropping_a_skill_removes_only_its_link(repo):
     manifest = repo.root / "install.toml"
     manifest.write_text("[[item]]".join(b for b in manifest.read_text().split("[[item]]") if 'name = "skill-plan"' not in b))
     assert install.run(root=repo.root)["removed"] == ["skill-plan"]
-    assert not install.expand("~/.claude/skills/plan").exists() and (repo.root / "harness/skills/plan/SKILL.md").exists()
+    assert not install.expand("~/.claude/skills/plan").exists() and (repo.root / "plugins/agents/skills/plan/SKILL.md").exists()
 
 
 def test_skills_carry_no_old_names_no_reaper_and_no_dashes():

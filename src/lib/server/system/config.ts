@@ -1,5 +1,7 @@
 /** The server's settings, read from and saved to the bus. */
 
+import { homedir } from 'node:os';
+import { resolve } from '../anchors';
 import type { Bus } from '../bus';
 import * as settings from '../settings';
 import type { Settings } from '../settings';
@@ -19,5 +21,15 @@ export class Config {
 
 	developmentPath(): string {
 		return settings.developmentPath(this.current());
+	}
+
+	/** The Agent plugins setting's folders, each resolved from ~ or $COORDINATOR_ROOT. */
+	agentPlugins(): string[] {
+		const a = { root: this.bus.root, development: this.developmentPath(), home: homedir() };
+		return this.current()
+			.agent_plugins.split(',')
+			.map((p) => p.trim())
+			.filter(Boolean)
+			.map((p) => resolve(p, a));
 	}
 }

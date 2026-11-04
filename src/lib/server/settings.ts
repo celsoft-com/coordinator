@@ -26,6 +26,7 @@ export const FIELDS: Record<string, SettingField> = {
 
 export interface Settings {
 	development_root: string;
+	agent_plugins: string;
 	console: boolean;
 	wake_retry_seconds: number;
 	idle_warning_minutes: number;

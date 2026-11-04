@@ -33,3 +33,14 @@ test('describe gives the page each setting typed', () => {
 test('a stored Remote Control setting, now gone, is dropped on load', () => {
 	expect('remote_control_for_sean' in settings.load({ remote_control_for_sean: true })).toBe(false);
 });
+
+test('Agent plugins resolve each folder from ~ or $COORDINATOR_ROOT, for agents on slots only', async () => {
+	const { homedir } = await import('node:os');
+	const { join } = await import('node:path');
+	const { Bus } = await import('../src/lib/server/bus');
+	const { Config } = await import('../src/lib/server/system/config');
+	const config = new Config(new Bus(null, { root: '/coord' }));
+	expect(config.agentPlugins()).toEqual([]);
+	config.change({ agent_plugins: ' ~/skills , $COORDINATOR_ROOT/harness,,/abs ' });
+	expect(config.agentPlugins()).toEqual([join(homedir(), 'skills'), '/coord/harness', '/abs']);
+});

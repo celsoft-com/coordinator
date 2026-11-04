@@ -47,6 +47,8 @@ export interface Request {
 	worktree?: string | null;
 	leash?: Leash;
 	keepOpen?: boolean;
+	/** Plugin folders beside its Agent Type's own: the Agent plugins setting's, for an agent on a slot. */
+	plugins?: string[];
 	/** The slot Sean gave control of this one, and the slots this one leads. */
 	lead?: string | null;
 	followers?: string[];
@@ -171,8 +173,7 @@ export function prepare(kind: AgentType, req: Request): Launch {
 		['--setting-sources', SETTING_SOURCES]
 	] as const)
 		if (value) argv.push(flag, value);
-	for (const plugin of kind.plugins)
-		argv.push('--plugin-dir', plugin === HARNESS && req.skills ? harnessWith(folder, req.skills) : join(ROOT, plugin));
+	for (const plugin of [...kind.plugins.map((p) => join(ROOT, p)), ...(req.plugins ?? [])]) argv.push('--plugin-dir', plugin);
 	argv.push('--settings', settings, '--append-system-prompt-file', prompt, req.resume ? '--resume' : '--session-id', req.id, '--name', title);
 	if (req.task && !req.resume) argv.push(req.task);
 	writeFileSync(join(folder, 'launch.json'), JSON.stringify(argv, null, 1));

@@ -108,7 +108,7 @@ export class Launcher {
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
 			catalog: (await this.catalogs.current(kind.messages)).render(false), resume, repo: session.repo, worktree: session.cwd,
-			leash: session.leash, keepOpen: session.keep_open, lead: session.lead,
+			leash: session.leash, keepOpen: session.keep_open, lead: session.lead, plugins: session.repo ? this.config.agentPlugins() : [],
 			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : [],
 			skills: profile.skills, started: profile.handlers.agent_started ?? []
 		});

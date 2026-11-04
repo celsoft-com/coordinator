@@ -87,12 +87,17 @@ test("the Port is this checkout's TypeScript Port, run by this Node with tsx", (
 	expect(existsSync(new URL(TSX_LOADER))).toBe(true);
 });
 
-test("a launch loads no user settings and this checkout's skills", () => {
-	const launch = prepare(kindOf({}), { id: '1111-uuid', track: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' });
-	const argv = launch.argv;
-	expect(argv[argv.indexOf('--setting-sources') + 1]).toBe('project,local');
-	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'harness'));
-	expect(existsSync(join(ROOT, 'harness', '.claude-plugin', 'plugin.json'))).toBe(true);
+test('a launch loads no user settings, only its Agent Type\'s shipped plugins and the Agent plugins setting\'s', () => {
+	const req = { id: '1111-uuid', track: 'k', token: 'tok', busUrl: 'http://x', state: tmpPath(), task: null, parent: null, catalog: '' };
+	const bare = prepare(kindOf({}), req).argv;
+	expect(bare[bare.indexOf('--setting-sources') + 1]).toBe('project,local');
+	expect(bare).not.toContain('--plugin-dir');
+	const free = agentTypes.load().free;
+	const argv = prepare(free, { ...req, plugins: ['/mine/skills'] }).argv;
+	const dirs = argv.flatMap((a, i) => (argv[i - 1] === '--plugin-dir' ? [a] : []));
+	expect(dirs).toEqual([join(ROOT, 'plugins', 'agents'), '/mine/skills']);
+	expect(existsSync(join(ROOT, 'plugins', 'agents', '.claude-plugin', 'plugin.json'))).toBe(true);
+	expect(existsSync(join(ROOT, 'plugins', 'agents', 'skills', 'plan', 'SKILL.md'))).toBe(true);
 });
 
 test('every agent attributes nothing to Claude unless its Agent Type says otherwise', () => {

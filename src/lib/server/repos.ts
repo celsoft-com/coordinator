@@ -1,15 +1,13 @@
-/** The repos' git: clones at <development folder>/repos/<org>/<repo>, as the git-workflow skill lays them out, and what
+/** The repos' git: clones at <development folder>/repos/<org>/<repo>, and what
  * git says of a checkout's branches and worktrees. Which repos there are is the bus's record (system/repos.ts). */
 
 import { execFile } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { cmp } from './model';
-import { ROOT } from './paths';
 
 const run = promisify(execFile);
-const TASKS = join(ROOT, 'harness', 'skills', 'git-workflow', 'mise-tasks');
 
 interface Result {
 	code: number;
@@ -49,21 +47,17 @@ export interface Worktree {
 
 const SEP = '\x1f';
 
-/** The repos' git: the one place that runs git or the git-workflow skill's tasks on them. Every method but the import and a
+/** The repos' git: the one place that runs git on them. Every method but the import and a
  * clone takes the repo's checkout, wherever it is. */
 export class Repos {
-	/** Every clone under the development folder as org/repo, from the skill's own repo-list task (a folder, or a worktree, is
-	 * never one): only the one-time import asks. */
+	/** Every clone under the development folder as org/repo, a folder at repos/<org>/<repo> with a .git folder (a plain
+	 * folder, or a worktree whose .git is a file, is never one): only the one-time import asks. */
 	async found(developmentRoot: string): Promise<string[]> {
-		const proc = await exec('mise', ['run', '-q', join(TASKS, 'repo-list')], {
-			cwd: '/',
-			timeout: 30_000,
-			env: { ...process.env, DEVELOPMENT_ROOT: developmentRoot }
-		});
-		return proc.stdout
-			.split('\n')
-			.map((l) => l.trim())
-			.filter((l) => l && l.split('/').length === 2)
+		const repos = join(developmentRoot, 'repos');
+		const dirs = (path: string) => (existsSync(path) ? readdirSync(path, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : []);
+		return dirs(repos)
+			.flatMap((org) => dirs(join(repos, org)).map((name) => `${org}/${name}`))
+			.filter((repo) => Repos.isClone(join(repos, repo)))
 			.sort((a, b) => cmp(a.toLowerCase(), b.toLowerCase()));
 	}
 
@@ -77,15 +71,13 @@ export class Repos {
 		return existsSync(git) && statSync(git).isDirectory();
 	}
 
-	/** Clone org/repo from GitHub to its place under repos, with the git-workflow skill's own clone task. */
+	/** Clone org/repo from GitHub to its place under repos, over SSH so a user's per-org keys and URL rewrites apply. */
 	async clone(developmentRoot: string, repo: string): Promise<string> {
-		const [org, name] = repo.split('/', 2);
-		const proc = await exec('mise', ['run', '-q', join(TASKS, 'clone'), org, name], {
-			cwd: '/',
-			timeout: 600_000,
-			env: { ...process.env, DEVELOPMENT_ROOT: developmentRoot }
-		});
 		const path = Repos.path(developmentRoot, repo);
+		if (Repos.isClone(path)) return path;
+		if (existsSync(path)) throw new Error(`could not clone ${repo}: ${path} exists but is not a git clone`);
+		mkdirSync(dirname(path), { recursive: true });
+		const proc = await exec('git', ['clone', '--quiet', `git@github.com:${repo}.git`, path], { cwd: '/', timeout: 600_000 });
 		if (proc.code || !Repos.isClone(path)) throw new Error(`could not clone ${repo}: ${(proc.stderr || proc.stdout).trim().slice(-300)}`);
 		return path;
 	}

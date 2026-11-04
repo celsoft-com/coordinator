@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { SEAN } from '../src/lib/server/model';
 import { isRepo, repoFrom } from '../src/lib/schemas/repo';
-import { add, clone, makeSystem, refusal } from './helpers';
+import { add, clone, devRoot, makeSystem, refusal, tmpPath } from './helpers';
 
 const API = 'acme/api';
 const git = (path: string, ...args: string[]) =>
@@ -171,4 +171,31 @@ test('a landing command is one trimmed line of shell, and blank clears it', asyn
 	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: null, post_land: 'mise run deploy' });
 	await expect(system.messaging.send(SEAN, 'repo_settings', { repo: API, settings: { post_land: 'x'.repeat(2001) } })).rejects.toThrow(/post_land/);
 	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { pre_land: 'rm -rf /' } })).rejects.toThrow(/only sean/);
+});
+
+test('the import finds clones under repos/<org>/<repo> without any script, never plain folders or worktrees', async () => {
+	const { Repos } = await import('../src/lib/server/repos');
+	expect(await new Repos().found(devRoot(tmpPath()))).toEqual(['acme/api']);
+	expect(await new Repos().found(join(tmpPath(), 'none'))).toEqual([]);
+});
+
+test('a repo is cloned over SSH from GitHub to its place with git alone, once', async () => {
+	const { Repos } = await import('../src/lib/server/repos');
+	const tmp = tmpPath();
+	const remote = join(tmp, 'remotes', 'acme', 'new.git');
+	clone(join(tmp, 'seed'));
+	execFileSync('git', ['clone', '-q', '--bare', join(tmp, 'seed'), remote]);
+	const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${join(tmp, 'remotes')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'git@github.com:' };
+	Object.assign(process.env, env);
+	try {
+		const dev = join(tmp, 'Dev');
+		const path = await new Repos().clone(dev, 'acme/new');
+		expect(path).toBe(join(dev, 'repos', 'acme', 'new'));
+		expect(Repos.isClone(path)).toBe(true);
+		expect(await new Repos().clone(dev, 'acme/new')).toBe(path);
+		mkdirSync(join(dev, 'repos', 'acme', 'plain'));
+		await expect(new Repos().clone(dev, 'acme/plain')).rejects.toThrow(/exists but is not a git clone/);
+	} finally {
+		for (const k of Object.keys(env)) delete process.env[k];
+	}
 });

@@ -1,11 +1,11 @@
-/** GitHub for Landings: every call names its account, mapped from the repo's org the way the github skill's gh-org does
- * (sharing its cache), and goes straight to GitHub's API with that account's token, never through gh's active account. */
+/** GitHub for Landings: every call names its account, mapped from the repo's org (cached in git's global config as
+ * gh-org.account.<org>, the cache the github skill's gh-org shares), and goes straight to GitHub's API with that account's
+ * token from gh, never through gh's active account. */
 
-import { join } from 'node:path';
 import { exec } from './repos';
-import { ROOT } from './paths';
 
-const GH_ORG = join(ROOT, 'harness', 'skills', 'github', 'scripts', 'gh-org');
+/** How the server runs gh and git here: exec, unless a test stands in. */
+export type Run = typeof exec;
 const API = 'https://api.github.com';
 const TOKEN_MS = 10 * 60_000;
 
@@ -106,20 +106,40 @@ function prOf(repo: string, pr: Json): PrState {
 export class GitHub implements GitHubApi {
 	private tokens = new Map<string, { token: string; at: number }>();
 
-	constructor(private readonly fetcher: typeof fetch = fetch) {}
+	constructor(private readonly fetcher: typeof fetch = fetch, private readonly run: Run = exec) {}
 
+	/** The gh account that acts for org: the one cached for it, else the first signed-in account that is the org or an active
+	 * member of it, then cached. */
 	async account(org: string): Promise<string> {
-		const proc = await exec(GH_ORG, ['account', org], { cwd: '/', timeout: 60_000 });
-		const account = proc.stdout.trim().split('\n').pop()?.trim();
-		if (proc.code || !account) throw new GitHubError(`no GitHub account is mapped to ${org}: ${proc.stderr.trim().split('\n').pop() ?? ''}`);
-		return account;
+		const key = `gh-org.account.${org.toLowerCase()}`;
+		const cached = (await this.run('git', ['config', '--global', '--get', key], { cwd: '/' })).stdout.trim();
+		if (cached) return cached;
+		const status = await this.run('gh', ['auth', 'status', '--hostname', 'github.com'], { cwd: '/', timeout: 30_000 });
+		const accounts = [...`${status.stdout}\n${status.stderr}`.matchAll(/account ([A-Za-z0-9._-]+)/g)].map((m) => m[1]);
+		for (const account of [...new Set(accounts)]) {
+			const proc = await this.run('gh', ['auth', 'token', '--hostname', 'github.com', '--user', account], { cwd: '/', timeout: 30_000 });
+			const token = proc.stdout.trim();
+			if (proc.code || !token) continue;
+			const login = String((await this.rest(token, '/user'))?.login ?? '');
+			const member = login.toLowerCase() === org.toLowerCase() || (await this.rest(token, `/user/memberships/orgs/${org}`))?.state === 'active';
+			if (!member) continue;
+			await this.run('git', ['config', '--global', key, account], { cwd: '/' });
+			return account;
+		}
+		throw new GitHubError(`no GitHub account is mapped to ${org}: no signed-in gh account has access to it; run gh auth login`);
+	}
+
+	/** A REST read as the token's account, or null when GitHub answers anything but success. */
+	private async rest(token: string, path: string): Promise<Json | null> {
+		const res = await this.fetcher(`${API}${path}`, { headers: { Authorization: `bearer ${token}`, 'User-Agent': 'coordinator', Accept: 'application/vnd.github+json' } });
+		return res.ok ? ((await res.json()) as Json) : null;
 	}
 
 	/** The account's own token, checked to be that account's before it is used. */
 	private async token(account: string): Promise<string> {
 		const kept = this.tokens.get(account);
 		if (kept && Date.now() - kept.at < TOKEN_MS) return kept.token;
-		const proc = await exec('gh', ['auth', 'token', '--hostname', 'github.com', '--user', account], { cwd: '/', timeout: 30_000 });
+		const proc = await this.run('gh', ['auth', 'token', '--hostname', 'github.com', '--user', account], { cwd: '/', timeout: 30_000 });
 		const token = proc.stdout.trim();
 		if (proc.code || !token) throw new GitHubError(`no gh token for ${account}: run gh auth login as ${account}`);
 		const login = (await this.graphql(token, 'query { viewer { login } }', {})).viewer.login as string;

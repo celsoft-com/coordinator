@@ -26,8 +26,8 @@ export const AgentTypeSchema = z.strictObject({
 	tools: z.array(z.string()).nullable().default(null),
 	/** The skill groups its agents always load when their repo has a profile; without one they load every skill. */
 	skill_groups: z.array(z.string()).default([]),
-	/** Plugin folders it loads, relative to the server's checkout. */
-	plugins: z.array(z.string()).default(['harness']),
+	/** Plugin folders it loads from the coordinator's own package; the Agent plugins setting adds the user's to a slot's agent. */
+	plugins: z.array(z.string()).default([]),
 	/** The Message Types its Port may send; all of them when unset. */
 	messages: z.array(z.string().refine((m) => m in TYPES, { error: (i) => `no Message Type ${String(i.input)}` })).nullable().default(null),
 	sandbox: z.boolean().default(false)

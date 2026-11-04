@@ -2,6 +2,9 @@
  * its format; at start every step from the files' format to this code's runs once, in order, on copies, and the files are
  * written only once all pass. A file of a newer format than this code knows is refused, never loaded leniently. */
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT_VAR } from '../schemas/anchored';
 import { anchor, type Anchors } from './anchors';
 
 /** The two stored files as plain data: bus.json and config.toml. */
@@ -67,6 +70,15 @@ export const STEPS: Step[] = [
 		run({ bus }, anchors) {
 			for (const s of Object.values(records(bus.sessions))) if (typeof s.cwd === 'string') s.cwd = anchor(s.cwd, anchors);
 			if (bus.repos) for (const r of Object.values(records(bus.repos))) if (typeof r.path === 'string') r.path = anchor(r.path, anchors);
+		}
+	},
+	{
+		to: 6,
+		what: "keep loading the checkout's harness, which agents loaded before the Agent plugins setting",
+		run({ config }, anchors) {
+			const settings = records(config.settings) as Record<string, unknown>;
+			if (anchors.root && !('agent_plugins' in settings) && existsSync(join(anchors.root, 'harness', '.claude-plugin', 'plugin.json')))
+				config.settings = { ...settings, agent_plugins: `${ROOT_VAR}/harness` };
 		}
 	}
 ];

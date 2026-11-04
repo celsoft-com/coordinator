@@ -23,6 +23,6 @@ if (!state) writeFileSync((state = join(work, 'state.json')), JSON.stringify(awa
 const answers = values.answers ? resolve(values.answers) : here('answers.ts');
 
 await build(mockupConfig(state, answers, join(work, 'dist')));
-execFileSync(here('../harness/skills/plan/scripts/inline'), [join(work, 'dist', 'index.html'), resolve(positionals[0])], { stdio: 'inherit' });
+execFileSync(here('../plugins/agents/skills/plan/scripts/inline'), [join(work, 'dist', 'index.html'), resolve(positionals[0])], { stdio: 'inherit' });
 removeTmp();
 process.exit(0);

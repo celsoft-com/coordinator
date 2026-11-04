@@ -184,7 +184,7 @@ replaces = ["~/.claude/skills/seanodell-oh-my-zsh", "~/.agents/skills/seanodell-
 [[item]]
 name = "skill-plan"
 method = "symlink"
-source = "harness/skills/plan"
+source = "plugins/agents/skills/plan"
 destination = "~/.claude/skills/plan"
 replaces = ["~/.claude/skills/seanodell-plan", "~/.agents/skills/seanodell-plan", "~/.agents/.skill-lock.json#skills.seanodell-plan"]
 
