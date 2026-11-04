@@ -882,7 +882,7 @@ test('Approve plan records the user\'s approval on the bus and tells the holder 
 	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toHaveText(/^approved/);
 	await expect(signed.locator('[data-issue-detail] [data-approve-plan]')).toHaveCount(0);
 	expect(server.bus.issue(issue)!.plans[0].approved_at).not.toBeNull();
-	expect(server.bus.pending('acme/api@api/review').at(-1)?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*the user approved it on his page/) });
+	expect(server.bus.pending('acme/api@api/review').at(-1)?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*The user approved it on their page/) });
 });
 
 const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
