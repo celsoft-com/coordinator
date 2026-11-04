@@ -59,7 +59,7 @@
 	{#if s.ask}
 		<div class="waiting" data-test="asks">
 			<Hand class="sd-icon" size={16} strokeWidth={2} />
-			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text} Answer it in its session, in the Claude app or its Herdr pane.</span>
+			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text} Answer it in its session, in its Herdr pane.</span>
 			{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
 		</div>
 	{:else if s.quiet}

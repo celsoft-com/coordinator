@@ -28,7 +28,7 @@ test('the console is started in a folder of its own, outside any slot, and kept 
 	expect([folder, label]).toEqual([join(system.state, 'console'), 'console']);
 	const argv = JSON.parse(readFileSync(join(system.state, 'agents', s.id, 'launch.json'), 'utf8'));
 	expect(command).toEqual(['sh', join(system.state, 'agents', s.id, 'launch.sh')]);
-	expect(argv).toContain('--remote-control');
+	expect(argv).not.toContain('--remote-control');
 	expect(argv.at(-1)).toBe(INTRO);
 	await system.console.keep();
 	expect(herdr.inFolder).toHaveLength(1);

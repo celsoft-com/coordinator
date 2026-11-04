@@ -34,19 +34,11 @@ export const SETTINGS: Record<string, SettingField> = {
 		default: '~/Development',
 		schema: z.string().min(1, 'Name a folder.')
 	},
-	remote_control_for_sean: {
-		label: 'Remote Control for agents',
-		description: 'Every agent runs with Remote Control, so you can answer it in its own session from the Claude app.',
-		category: 'agents',
-		type: 'boolean',
-		default: true,
-		schema: z.boolean()
-	},
 	console: {
 		label: 'Console',
 		description:
-			'Keep your console running: a Claude Session with Remote Control, for the Claude app, that can do through the bus only ' +
-			'what this page can, and nothing else.',
+			'Keep your console running: a Claude Session in a Herdr workspace of its own that can do through the bus only ' +
+			'what this page can, and nothing else. Turn on Remote Control for it in Herdr to reach it from the Claude app.',
 		category: 'agents',
 		type: 'boolean',
 		default: true,

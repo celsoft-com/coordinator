@@ -42,7 +42,6 @@ export interface Request {
 	task: string | null;
 	parent: string | null;
 	catalog: string;
-	remoteControl?: boolean;
 	resume?: boolean;
 	repo?: string | null;
 	worktree?: string | null;
@@ -128,11 +127,10 @@ export function prepare(kind: AgentType, req: Request): Launch {
 	writeFileSync(prompt, parts.filter(Boolean).join('\n\n'));
 	// Claude's app titles a session by --name and groups sessions by repo, so the track alone names it there.
 	const title = req.track;
-	// Flags taking a list (MCP configs) or an optional value (Remote Control) come first, and a single-value flag comes
-	// last, so the task is never read as one of their values.
+	// Flags taking a list (MCP configs) come first, and a single-value flag comes last, so the task is never read as one of
+	// their values.
 	const argv = ['claude', '--mcp-config', mcp, '--strict-mcp-config'];
 	if (kind.tools) argv.push('--tools', kind.tools.join(','));
-	if (kind.remote_control || req.remoteControl) argv.push('--remote-control', title);
 	for (const [flag, value] of [
 		['--model', kind.model],
 		['--permission-mode', kind.permission_mode],

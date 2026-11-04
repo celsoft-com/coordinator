@@ -26,7 +26,6 @@ export const FIELDS: Record<string, SettingField> = {
 
 export interface Settings {
 	development_root: string;
-	remote_control_for_sean: boolean;
 	console: boolean;
 	wake_retry_seconds: number;
 	idle_warning_minutes: number;

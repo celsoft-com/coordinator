@@ -89,7 +89,7 @@
 		<div class="sd-side-foot">
 			{#if st?.resources}<ResourceMeters r={st.resources} throttle={st.throttle} />{/if}
 			{#if st?.console}
-				<div class="sd-nav-item console" data-test="console" title="Your console, in the Claude app as {st.console.track}">
+				<div class="sd-nav-item console" data-test="console" title="Your console, in Herdr as {st.console.track}">
 					<Dot session={st.console} /><span class="sd-nav-label">Console</span><span class="sd-nav-badge">{stateOf(st.console)}</span>
 				</div>
 			{/if}

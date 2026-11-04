@@ -50,7 +50,7 @@ export interface ServerConfig {
 	namer?: TrackNamer;
 	/** Whether the console runs on a new bus, until Sean changes the setting: a Sandbox's starts off. */
 	console?: boolean;
-	/** The console's name, its title in the Claude app. */
+	/** The console's name, its Session's title and track. */
 	consoleName?: string;
 	/** Let Landings push and open PRs on a server that is not the live one, as a test against local remotes does. */
 	pushes?: boolean;

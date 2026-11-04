@@ -22,7 +22,6 @@ export const AgentTypeSchema = z.strictObject({
 	settings: z.record(z.string(), z.any()).default({}),
 	mcp: z.record(z.string(), z.record(z.string(), z.any())).default({}),
 	files: z.array(z.string()).default([]),
-	remote_control: z.boolean().default(false),
 	/** The built-in tools it has, as claude's --tools names them; all of them when unset, none when empty. */
 	tools: z.array(z.string()).nullable().default(null),
 	/** Plugin folders it loads, relative to the server's checkout. */

@@ -1,4 +1,4 @@
-/** Sean's console: one Claude Session the server keeps running, always, with Remote Control, in an empty folder of its own and
+/** Sean's console: one Claude Session the server keeps running, always, in an empty folder of its own and
  * outside any slot. Its Port speaks as sean, within its Agent Type's Message Types, so it can do no more than the Web Page. */
 
 import { randomUUID } from 'node:crypto';
@@ -32,7 +32,7 @@ export class Console {
 		readonly launcher: Launcher,
 		readonly config: Config,
 		readonly state: string,
-		/** Its title in the Claude app and its Session's track: a Sandbox's names itself apart from the live one. */
+		/** Its Session's title and track: a Sandbox's names itself apart from the live one. */
 		readonly name: string = CONSOLE
 	) {}
 

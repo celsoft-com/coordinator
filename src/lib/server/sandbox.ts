@@ -39,7 +39,7 @@ export function config(options: { state?: string; development?: string; webPort?
 		developmentRoot: development,
 		title: 'Coordinator sandbox',
 		page: 'dev',
-		// Off until Sean turns it on in its settings, and named apart from the live console in the Claude app.
+		// Off until Sean turns it on in its settings, and named apart from the live console.
 		console: false,
 		consoleName: 'console-sandbox'
 	};

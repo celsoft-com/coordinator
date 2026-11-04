@@ -94,12 +94,10 @@ export class Launcher {
 	/** Write the Session's launch files and claude command; its token, hashed for the bus. */
 	async prepare(kind: AgentType, session: Session, resume: boolean, note?: string): Promise<[Launch, string]> {
 		const token = randomBytes(32).toString('base64url');
-		// Sean answers every agent's asks in its own session, from his phone, so each runs with Remote Control while the setting says so.
-		const remote = !!session.repo && this.config.current().remote_control_for_sean;
 		const task = note && session.task ? `${note}\n\nYour task was: ${session.task}` : (note ?? session.task);
 		const launch = prepare(kind, {
 			id: session.id, track: session.track, token, busUrl: this.busUrl, state: this.state, task, parent: session.parent,
-			catalog: (await this.catalogs.current(kind.messages)).render(false), remoteControl: remote, resume, repo: session.repo, worktree: session.cwd,
+			catalog: (await this.catalogs.current(kind.messages)).render(false), resume, repo: session.repo, worktree: session.cwd,
 			leash: session.leash, keepOpen: session.keep_open, lead: session.lead,
 			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : []
 		});

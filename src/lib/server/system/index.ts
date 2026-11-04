@@ -38,7 +38,7 @@ export interface SystemOptions {
 	launches?: boolean;
 	/** Each agent's memory, for the throttle: from ps, unless a test stands in. */
 	agentMemory?: (ids: string[]) => Promise<Map<string, number>>;
-	/** The console's name: its title in the Claude app. */
+	/** The console's name: its Session's title and track. */
 	console?: string;
 	/** Whether Landings may push and open PRs: only the live bus, unless a test says so. */
 	pushes?: boolean;

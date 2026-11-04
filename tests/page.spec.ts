@@ -350,11 +350,11 @@ test('settings are a view of the kit\'s Settings, each valid change saved on the
 	await expect(signed.locator('#settings-note')).toContainText('no repos folder');
 	await view.getByRole('textbox', { name: 'Development folder' }).fill(join(tmp, 'Development'));
 	await expect(signed.locator('#settings-note')).toHaveText('');
-	await view.getByRole('switch', { name: 'Remote Control for agents' }).click();
+	await expect(view.getByRole('switch', { name: /Remote Control/ })).toHaveCount(0);
 	await view.getByRole('button', { name: 'Throttle' }).click();
 	await view.getByRole('spinbutton', { name: 'Soft limit: available memory' }).fill('20');
 	await expect.poll(() => server.bus.storedSettings()).toMatchObject({
-		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, remote_control_for_sean: false, soft_available_percent: 20
+		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, soft_available_percent: 20
 	});
 	await expect(view.getByRole('switch', { name: 'Throttle' })).toHaveAttribute('aria-checked', 'true');
 	await signed.reload();

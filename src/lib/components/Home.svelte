@@ -43,7 +43,7 @@
 		</Panel>
 	{/if}
 	{#if asking.length || quiet.length}
-		<Panel title="Waiting on you" sub="Answer each in its own session, in the Claude app or its Herdr pane.">
+		<Panel title="Waiting on you" sub="Answer each in its own session, in its Herdr pane.">
 			<div id="asks" class="rows">
 				{#each asking as s (s.id)}
 					<div class="row-item" data-ask={s.slot}>

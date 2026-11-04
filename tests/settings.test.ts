@@ -26,6 +26,10 @@ test('a stored value that no longer fits falls back to its default', () => {
 test('describe gives the page each setting typed', () => {
 	const rows = Object.fromEntries(settings.describe(settings.load({})).map((r) => [r.name, r]));
 	expect(rows.wake_retry_seconds.type).toBe('integer');
-	expect(rows.remote_control_for_sean.type).toBe('boolean');
+	expect(rows.console.type).toBe('boolean');
 	expect(rows.development_root.label).toBe('Development folder');
+});
+
+test('a stored Remote Control setting, now gone, is dropped on load', () => {
+	expect('remote_control_for_sean' in settings.load({ remote_control_for_sean: true })).toBe(false);
 });
