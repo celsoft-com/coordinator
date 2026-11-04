@@ -67,7 +67,7 @@ test('a worktree the bus does not know is adopted as the follower only with exis
 	expect(system.bus.latestAt('acme/web@t')).toMatchObject({ adopted: true, lead: LEAD });
 });
 
-test('a lead agent asks for its own follower; the user approves or declines it, and only he answers', async () => {
+test('a lead agent asks for its own follower; the user approves or declines it, and only they answer', async () => {
 	const { system } = team();
 	expect((await refusal(() => system.messaging.send('acme/web@x', 'follower', { lead: LEAD, repo: 'acme/web' }))).message).toMatch(/own slot/);
 	const asked = await system.messaging.send(LEAD, 'follower', { lead: LEAD, repo: 'acme/web', task: 'Build the web half' });

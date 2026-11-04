@@ -524,7 +524,7 @@ test('Open issue is in the top bar on every view, its repo the selected agent\'s
 	await expect(signed.locator('[data-view=issues] #open-issue')).toHaveCount(0);
 });
 
-test('when no draft comes back, the user fills in the title and slug himself', async ({ signed, server }) => {
+test('when no draft comes back, the user fills in the title and slug themselves', async ({ signed, server }) => {
 	await signed.goto(url(server, '#issues'));
 	await signed.locator('#open-issue').click();
 	await signed.locator('#issue-repo').selectOption('acme/api');
@@ -839,7 +839,7 @@ test('a slot that leads another on its track sits first under it, with a crown n
 	await expect(signed.locator('nav [data-session="r1"] [data-test=leads]')).toHaveCount(0);
 });
 
-test('The user picks the leash and keep open when he starts an agent', async ({ signed, server }) => {
+test('The user picks the leash and keep open when they start an agent', async ({ signed, server }) => {
 	await signed.locator('#open-start').click();
 	await signed.locator('#track').fill('loose/api');
 	await signed.locator('#task').fill('tidy up');
@@ -1150,7 +1150,7 @@ async function keep(server: Server, tmp: string, ...repos: string[]): Promise<vo
 	}
 }
 
-test("The user adds a follower repo from a slot's Lead panel, told as he picks what it gets, and an existing slot only by choice", async ({ signed, server, tmp }) => {
+test("The user adds a follower repo from a slot's Lead panel, told as they pick what it gets, and an existing slot only by choice", async ({ signed, server, tmp }) => {
 	await keep(server, tmp, 'acme/web', 'acme/ops');
 	server.bus.addSession({ id: 'o1', track: 'planning', type: 'free', parent: USER, repo: 'acme/ops', state: 'idle' });
 	await select(signed, 's1');
@@ -1199,7 +1199,7 @@ test("an issue's follower repos are added and dropped on its page, and Start tra
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
 });
 
-test("a lead's follower request waits on the user on its page until he approves it, and a lead waiting on followers says so", async ({ signed, server, tmp }) => {
+test("a lead's follower request waits on the user on its page until they approve it, and a lead waiting on followers says so", async ({ signed, server, tmp }) => {
 	await keep(server, tmp, 'acme/web');
 	const asked = await server.system.messaging.send('acme/api@planning', 'follower', { lead: 'acme/api@planning', repo: 'acme/web', task: 'Build the page' });
 	await select(signed, 's1');
