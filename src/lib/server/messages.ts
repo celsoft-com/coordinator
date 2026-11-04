@@ -330,7 +330,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
-		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), and pre_land and post_land (shell commands the server runs before and after each landing).", RepoSettingsBody),
+		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
 		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the skills in the harness, ' +
