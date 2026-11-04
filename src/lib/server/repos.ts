@@ -232,6 +232,11 @@ export class Repos {
 		return (await exec('git', ['-C', checkout, 'update-ref', `refs/heads/${branch}`, commit])).code === 0;
 	}
 
+	/** The folder that has branch checked out in this clone, or null when none has. */
+	async checkedOut(checkout: string, branch: string): Promise<string | null> {
+		return (await this.worktrees(checkout)).find((w) => w.branch === branch)?.path ?? null;
+	}
+
 	/** Where the repo's worktree for a branch lives, branch first, as the git-workflow skill lays them out. */
 	static worktree(developmentRoot: string, branch: string, repo: string): string {
 		return join(developmentRoot, 'worktrees', branch, repo);

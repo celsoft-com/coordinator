@@ -4,6 +4,7 @@
  * agents the GitHub reads it allows. Nothing pushes unless the server was told it may (the live bus). */
 
 import type { Bus } from '../bus';
+import { COMMAND_TIMEOUT_MS, failure, runCommand } from '../commands';
 import { GitHub, GitHubError, RateLimited, type GitHubApi, type PrState } from '../github';
 import { get } from '../log';
 import { now, Refused, SEAN, type Landing, type Repo, type Session, type WorkPr } from '../model';
@@ -70,7 +71,9 @@ export class Landings {
 		/** Whether this server may push and open PRs; a Sandbox or test server only says what it would have sent. */
 		readonly pushes: boolean,
 		readonly git = new Repos(),
-		readonly github: GitHubApi = new GitHub()
+		readonly github: GitHubApi = new GitHub(),
+		/** How long a repo's landing command may run. */
+		readonly commandTimeoutMs = COMMAND_TIMEOUT_MS
 	) {}
 
 	// land
@@ -131,13 +134,19 @@ export class Landings {
 		const onto = await this.git.rev(wt, `refs/remotes/origin/${base}`);
 		if (!commit || !onto) return this.end(landing, 'refused', `origin has no ${base} to land on`);
 		if (!(await this.git.isAncestor(wt, onto, commit)))
-			return this.end(landing, 'refused', `${landing.branch} is not on the latest origin/${base}: rebase onto it, resolve any conflicts, test, and send land again`);
+			return this.end(landing, 'refused', `${landing.branch} is not on the latest origin/${base}: rebase onto it, ${this.retest(repo)}`);
 		const commits = await this.git.commitsBetween(wt, onto, commit);
 		if (!commits.length) return this.end(landing, 'refused', `nothing to land: ${landing.branch} has no commits that origin/${base} lacks; if your work needs no push, send landed`);
 		landing = this.bus.putLanding({ ...landing, commit, base: onto, commits });
+		const pre = repo.settings.pre_land;
+		if (pre) {
+			const ran = await runCommand(pre, wt, this.env(landing, repo, commit), this.commandTimeoutMs);
+			if (!ran.ok) return this.end(landing, 'refused', `${failure("the repo's Before landing command", pre, ran)}\nFix the cause, commit, and send land again.`);
+		}
 		if (!this.pushes) {
 			const would = landing.method === 'push' ? `push ${commit.slice(0, 7)} to origin/${base}` : `push ${landing.branch} and open or update its PR to ${base}`;
-			return this.end(landing, 'dry_run', `this server lands nothing (a Sandbox or test); it would have checked out fine and would ${would}`);
+			const post = repo.settings.post_land ? `, then run its After landing command \`${repo.settings.post_land}\`` : '';
+			return this.end(landing, 'dry_run', `this server lands nothing (a Sandbox or test); it would have checked out fine and would ${would}${post}`);
 		}
 		return landing.method === 'push' ? this.pushToDefault(landing, repo, wt, commit) : this.openPr(landing, repo, wt, commit);
 	}
@@ -157,6 +166,7 @@ export class Landings {
 		const link = `https://github.com/${repo.repo}/commit/${commit}`;
 		const done = this.end(landing, 'landed', moved ? null : `your ${base} checkout was not fast-forwarded (it has changes or is elsewhere)`, { link });
 		this.hooks.landed(landing.slot, link, landing.title, landing.about, landing.end, commit);
+		this.afterLanding(done, commit);
 		return done;
 	}
 
@@ -188,6 +198,7 @@ export class Landings {
 		const out: Answer = { landing: l.slot, state: l.state, link: l.link, reason: l.reason, commits: l.commits };
 		if (l.state === 'pr_open') out.next = 'its PR is open; you can come to rest, and you are told by message of reviews, failed checks, conflicts, or its merge';
 		if (l.state === 'landed') out.next = l.end ? 'landed, and its issue closed' : 'landed; carry on, and send land with end: true on your last piece';
+		if (l.state === 'landed' && this.bus.repo(l.repo)?.settings.post_land) out.next += "; the repo's After landing command runs now, and you are told only if it fails";
 		return out;
 	}
 
@@ -332,6 +343,7 @@ export class Landings {
 		if (pr.state === 'MERGED') {
 			this.end(next, 'landed', null);
 			this.hooks.landed(l.slot, pr.url, l.title, l.about, l.end, null);
+			this.afterLanding(next, null);
 			if (!l.end) await this.hooks.tell(l.slot, `Your PR ${pr.url} merged. Put your branch on the latest origin default branch (rebase onto it) before your next land.`, l.about);
 			return;
 		}
@@ -349,7 +361,7 @@ export class Landings {
 			said.push(`Checks failed on your PR ${pr.url}: ${failing.join(', ') || pr.checks}. Fix them and send land again.`);
 		}
 		if (pr.mergeable !== l.mergeable && pr.mergeable === 'CONFLICTING')
-			said.push(`Your PR ${pr.url} conflicts with its base: rebase onto the latest origin default branch, resolve the conflicts, test, and send land again.`);
+			said.push(`Your PR ${pr.url} conflicts with its base: rebase onto the latest origin default branch, ${this.retest(this.bus.repo(l.repo))}.`);
 		if (said.length) await this.hooks.tell(l.slot, said.join('\n\n'), l.about);
 	}
 
@@ -367,6 +379,7 @@ export class Landings {
 				const link = `https://github.com/${l.repo}/commit/${l.commit}`;
 				this.end(l, 'landed', 'settled after a restart', { link });
 				this.hooks.landed(l.slot, link, l.title, l.about, l.end, l.commit);
+				this.afterLanding(l, l.commit);
 			} else {
 				this.end(l, 'failed', 'a restart interrupted it before it landed; send land again');
 				await this.hooks.tell(l.slot, 'A server restart interrupted your land before it finished; nothing landed. Send land again.', l.about);
@@ -394,6 +407,45 @@ export class Landings {
 		const wt = Repos.worktree(this.config.developmentPath(), s.track, repo.repo);
 		const onto = (await this.git.rev(wt, `refs/remotes/origin/${repo.default_branch}`)) ?? (await this.git.rev(wt, `refs/heads/${repo.default_branch}`));
 		return onto ? (await this.git.commitsBetween(wt, onto, 'HEAD')).length : 0;
+	}
+
+	/** What an agent does after rebasing: test and land, or only land where the repo's Before landing command tests. */
+	private retest(repo: Repo | null): string {
+		const pre = repo?.settings.pre_land;
+		return pre ? `resolve any conflicts, and send land again; land runs \`${pre}\` before it pushes` : 'resolve any conflicts, test, and send land again';
+	}
+
+	/** What a landing command is told of the landing, as LAND_ variables. */
+	private env(l: Landing, repo: Repo, commit: string): Record<string, string> {
+		return { LAND_REPO: repo.repo, LAND_SLOT: l.slot, LAND_BRANCH: l.branch, LAND_BASE: repo.default_branch, LAND_COMMIT: commit };
+	}
+
+	/** Run the repo's After landing command, in the repo's turn, in the folder that has its default branch checked out, once
+	 * that folder has the landed work; a merged PR's commit is read from origin. Sean and the slot are told only when it
+	 * fails or cannot run; the work stays landed either way. */
+	private afterLanding(landing: Landing, landed: string | null): void {
+		const repo = this.bus.repo(landing.repo);
+		const post = repo?.settings.post_land;
+		if (!repo || !post) return;
+		const base = repo.default_branch;
+		const tell = async (text: string) => {
+			await this.hooks.tell(SEAN, `${landing.repo} (${landing.slot}): ${text}`, landing.about);
+			await this.hooks.tell(landing.slot, text, landing.about);
+		};
+		void this.inTurn(repo.repo, async () => {
+			let commit = landed;
+			if (!commit) {
+				const fetched = await this.git.fetch(repo.path);
+				commit = fetched.code ? null : await this.git.rev(repo.path, `refs/remotes/origin/${base}`);
+				if (commit) await this.git.fastForward(repo.path, base, commit);
+			}
+			const at = await this.git.checkedOut(repo.path, base);
+			const head = at ? await this.git.rev(at, 'HEAD') : null;
+			if (!commit || !at || !head || !(await this.git.isAncestor(at, commit, head)))
+				return tell(`The After landing command \`${post}\` did not run: ${at ? `the ${base} checkout at ${at} does not have the landed work (it has changes, or is elsewhere)` : `no folder has ${base} checked out`}. The work is landed.`);
+			const ran = await runCommand(post, at, this.env(landing, repo, commit), this.commandTimeoutMs);
+			if (!ran.ok) return tell(`${failure('The After landing command', post, ran)}\nThe work is landed.`);
+		}).catch((e) => LOG.exception(e, `the After landing command for ${landing.slot} failed to run`));
 	}
 
 	private worktree(l: Landing): string {
