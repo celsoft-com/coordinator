@@ -1,4 +1,0 @@
-#!/usr/bin/env zsh
-#MISE description="Apply the Install Manifest (install.toml)"
-set -euo pipefail
-exec uv run --quiet --project "$MISE_PROJECT_ROOT" python -m coordinator install "$@"
