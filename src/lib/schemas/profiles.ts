@@ -114,9 +114,8 @@ export interface ProfilesView {
 }
 
 /** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's groups and skills. */
-export function loadedSkills(v: ProfilesView, p: Profile, type = 'free'): string[] {
-	const groups = [...(v.base[type] ?? []), ...p.skill_groups];
-	const fromGroups = groups.flatMap((g) => v.skill_groups.find((x) => x.name === g)?.skills ?? []);
+export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], base: string[], p: Pick<Profile, 'skill_groups' | 'skills'>): string[] {
+	const fromGroups = [...base, ...p.skill_groups].flatMap((g) => groups.find((x) => x.name === g)?.skills ?? []);
 	return [...new Set([...fromGroups, ...p.skills])].sort();
 }
 

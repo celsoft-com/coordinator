@@ -4,9 +4,9 @@
 import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { invalid, Refused, SEAN } from '../model';
-import { skills as harnessSkills } from '../profiles';
+import { skills as harnessSkills } from '../harness';
 import {
-	PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState
+	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState
 } from '../../schemas/profiles';
 
 const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'handlers' } as const;
@@ -84,8 +84,7 @@ export class Skills {
 		const p = name ? s.profiles[name] : undefined;
 		if (!p) return { profile: null, skills: null, handlers: {} };
 		const known = new Set(this.harness().map((k) => k.name));
-		const groups = [...type.skill_groups, ...p.skill_groups].flatMap((g) => s.skill_groups[g]?.skills ?? []);
-		const skills = [...new Set([...groups, ...p.skills])].filter((k) => known.has(k)).sort();
+		const skills = loadedSkills(Object.values(s.skill_groups), type.skill_groups, p).filter((k) => known.has(k));
 		const handlers: Partial<Record<Event, string[]>> = {};
 		for (const h of p.handlers) {
 			const shared = sharedName(h);

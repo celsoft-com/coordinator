@@ -35,6 +35,7 @@
 		return shared ? handlerOf(shared)?.event : (h as { event: Event }).event;
 	};
 	/** The profile's entries for one event, each with its place in the profile's list. */
+	const loaded = $derived(profile ? loadedSkills(v.skill_groups, v.base.free ?? [], profile) : []);
 	const ofEvent = (p: Profile, e: Event) => p.handlers.map((h, at) => ({ h, at })).filter(({ h }) => eventOf(h) === e);
 	/** Move an entry one place among those of its own event. */
 	function move(p: Profile, at: number, by: -1 | 1): void {
@@ -122,7 +123,7 @@
 						{@render removeButton(`Remove ${s}`, () => save({ skills: without(profile.skills, s) }))}
 					</div>
 				{/each}
-				<div class="row-item body-sm sub" data-test="loaded">An agent of the free Agent Type here loads {loadedSkills(v, profile).length} skills: {loadedSkills(v, profile).join(', ')}.</div>
+				<div class="row-item body-sm sub" data-test="loaded">An agent of the free Agent Type here loads {loaded.length} skills: {loaded.join(', ')}.</div>
 			</div>
 		</Panel>
 		<Panel title="Events" sub="Its event handlers under the event each handles: shared ones from the Events tab, or ad hoc ones written here for this profile alone. At one event its agents are told them in this order." data-test="handlers">
