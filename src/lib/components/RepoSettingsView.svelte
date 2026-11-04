@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Settings from '#lib/service-dark/components/Settings.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { REPO_SETTINGS_SCHEMA, shownSettings, storedValue } from '#lib/schemas/repoSettings.ts';
+	import { REPO_SETTINGS, REPO_SETTINGS_SCHEMA, shownSettings, storedValue, type RepoSettingField } from '#lib/schemas/repoSettings.ts';
 	import { untrack } from 'svelte';
 
 	/** One repo's settings in the kit's Settings, each valid change sent to the bus at once as repo_settings. */
@@ -13,8 +13,20 @@
 	let category = $state<string>();
 	let note = $state('');
 
-	async function changed({ path, value: v }: { path: string; value: unknown }): Promise<void> {
-		const out = await page.post('act', { type: 'repo_settings', body: { repo, settings: { [path.split('.')[1]]: storedValue(v) } } });
+	/** A typed setting (one without choices) is saved once typing pauses, not on every key. */
+	const TYPING_MS = 700;
+	const typing = new Map<string, ReturnType<typeof setTimeout>>();
+
+	function changed({ path, value: v }: { path: string; value: unknown }): void {
+		const name = path.split('.')[1];
+		clearTimeout(typing.get(name));
+		if ((REPO_SETTINGS as Record<string, RepoSettingField>)[name]?.options) void save(name, v);
+		else typing.set(name, setTimeout(() => void save(name, v), TYPING_MS));
+	}
+
+	async function save(name: string, v: unknown): Promise<void> {
+		typing.delete(name);
+		const out = await page.post('act', { type: 'repo_settings', body: { repo, settings: { [name]: storedValue(v) } } });
 		note = out.error ?? '';
 		await page.poll();
 		if (out.error) value = stored();
