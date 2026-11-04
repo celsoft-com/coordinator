@@ -291,7 +291,7 @@ export type Issue = z.infer<typeof IssueSchema>;
 
 /** A repo the bus keeps: where its main checkout is and its default branch. Its branches and worktrees are git's, read
  * when asked, never stored. */
-export const RepoSchema = z.preprocess(carryLanding, z.object({
+export const RepoSchema = z.object({
 	repo: Repo,
 	path: z.string(),
 	default_branch: Branch,
@@ -301,15 +301,9 @@ export const RepoSchema = z.preprocess(carryLanding, z.object({
 	imported: z.boolean().default(false),
 	/** Its settings, each a Field Schema in repoSettings.ts, set by Sean with repo_settings. */
 	settings: RepoSettingsSchema.default(() => RepoSettingsSchema.parse({}))
-}));
+});
 export type Repo = z.infer<typeof RepoSchema>;
 
-/** A record from before repo settings kept its Landing Method as landing: carry it into its settings. */
-function carryLanding(raw: unknown): unknown {
-	if (!raw || typeof raw !== 'object' || !('landing' in raw)) return raw;
-	const { landing, ...rest } = raw as Record<string, unknown> & { settings?: Record<string, unknown> };
-	return { ...rest, settings: { landing, ...rest.settings } };
-}
 
 /** Where a Landing is: landing (checking and pushing), pr_open (waiting for its merge), landed, refused (a check failed,
  * nothing pushed), failed (a push or GitHub refused it), closed (its PR closed unmerged), dry_run (a Sandbox's, nothing pushed). */

@@ -1,5 +1,5 @@
 /** The server's log: refusals, failed starts, and unexpected errors, one line each (with the stack for an error), in
- * <state>/server.log beside the bus, kept to a few rotated files, and on the console it runs in. */
+ * the Home's logs/server.log, kept to a few rotated files, and on the console it runs in. */
 
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,9 +10,9 @@ const KEEP = 3;
 const KEY = Symbol.for('coordinator.log');
 const holder = globalThis as unknown as Record<symbol, string | null>;
 
-export function toFile(state: string): string {
-	mkdirSync(state, { recursive: true });
-	holder[KEY] = join(state, 'server.log');
+export function toFile(folder: string): string {
+	mkdirSync(folder, { recursive: true, mode: 0o700 });
+	holder[KEY] = join(folder, 'server.log');
 	return holder[KEY];
 }
 
@@ -34,7 +34,7 @@ function write(level: string, name: string, text: string): void {
 	const file = holder[KEY];
 	if (file) {
 		rotate(file);
-		appendFileSync(file, line + '\n');
+		appendFileSync(file, line + '\n', { mode: 0o600 });
 	}
 }
 

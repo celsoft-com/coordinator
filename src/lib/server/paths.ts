@@ -1,4 +1,4 @@
-/** Where things live: this checkout, the main checkout, and the live and Sandbox state folders. */
+/** Where things live: this checkout, the main checkout, and the live and Sandbox Homes. */
 
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -28,9 +28,12 @@ export function mainRoot(): string {
 
 export const paths = {
 	isMainCheckout: (): boolean => ROOT === mainRoot(),
-	liveState: (): string => join(mainRoot(), 'tmp', 'v1'),
+	/** The live bus's Home, in the main checkout. */
+	liveHome: (): string => join(mainRoot(), '.coord'),
+	/** Where the live bus kept its state before Homes, copied into its Home once. */
+	liveLegacy: (): string => join(mainRoot(), 'tmp', 'v1'),
 	/** This checkout's own Sandbox, so each worktree has one of its own. */
-	sandboxState: (): string => join(ROOT, 'tmp', 'sandbox')
+	sandboxHome: (): string => join(ROOT, 'tmp', 'sandbox')
 };
 
 export function now(): string {

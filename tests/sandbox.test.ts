@@ -17,7 +17,7 @@ const started: Server[] = [];
 beforeEach(() => {
 	tmp = tmpPath();
 	liveDev = devRoot(tmp);
-	new Bus(join(paths.liveState(), 'bus.json')).setSettings({ development_root: liveDev });
+	new Bus(null, { config: join(paths.liveHome(), 'config.toml') }).setSettings({ development_root: liveDev });
 });
 
 afterEach(async () => {
@@ -29,7 +29,7 @@ function quiet(config: ServerConfig, page: ServerConfig['page'] = 'none'): Serve
 }
 
 async function served(page: ServerConfig['page'] = 'none'): Promise<Server> {
-	const s = new Server(quiet(sandbox.config({ state: join(tmp, 'sandbox') }), page));
+	const s = new Server(quiet(sandbox.config({ home: join(tmp, 'sandbox') }), page));
 	await s.start();
 	started.push(s);
 	return s;
@@ -37,17 +37,17 @@ async function served(page: ServerConfig['page'] = 'none'): Promise<Server> {
 
 test('the live bus is refused from a worktree', async () => {
 	vi.spyOn(paths, 'isMainCheckout').mockReturnValue(false);
-	const e = await refusal(() => new Server({ state: paths.liveState(), webPort: 0, busPort: 0, live: true, track: false }));
+	const e = await refusal(() => new Server({ home: paths.liveHome(), webPort: 0, busPort: 0, live: true, track: false }));
 	expect(e).toBeInstanceOf(LiveRefused);
 	expect(e.message).toMatch('mise run sandbox');
 });
 
 test("a sandbox defaults to this checkout's tmp/sandbox and free ports", () => {
-	vi.mocked(paths.sandboxState).mockRestore();
-	expect(paths.sandboxState()).toBe(join(ROOT, 'tmp', 'sandbox'));
-	vi.spyOn(paths, 'sandboxState').mockReturnValue(join(tmp, 'sb'));
+	vi.mocked(paths.sandboxHome).mockRestore();
+	expect(paths.sandboxHome()).toBe(join(ROOT, 'tmp', 'sandbox'));
+	vi.spyOn(paths, 'sandboxHome').mockReturnValue(join(tmp, 'sb'));
 	const config = sandbox.config();
-	expect(config.state).toBe(resolve(join(tmp, 'sb')));
+	expect(config.home).toBe(resolve(join(tmp, 'sb')));
 	expect([config.webPort, config.busPort, config.live ?? false]).toEqual([0, 0, false]);
 });
 
@@ -57,8 +57,9 @@ test("a sandbox works in the live bus's development folder", async () => {
 	expect(await s.system.catalogs.repoList()).toEqual(['acme/api']);
 });
 
-test('a live bus awaiting conversion still gives a sandbox its development folder', () => {
-	const live = join(paths.liveState(), 'bus.json');
+test('a live bus from before Homes, even one awaiting conversion, still gives a sandbox its development folder', () => {
+	const live = join(paths.liveLegacy(), 'bus.json');
+	mkdirSync(paths.liveLegacy(), { recursive: true });
 	writeFileSync(live, JSON.stringify({ sessions: { a: { id: 'a', key: 'old', repo: 'acme/api' } }, settings: { development_root: liveDev } }));
 	expect(sandbox.liveDevelopment()).toBe(liveDev);
 });
@@ -67,7 +68,7 @@ test('a changed development folder stays changed across restarts', async () => {
 	const other = join(tmp, 'other');
 	mkdirSync(join(other, 'repos'), { recursive: true });
 	for (const expected of [resolve(liveDev), other]) {
-		const s = new Server(quiet(sandbox.config({ state: join(tmp, 'sandbox') })));
+		const s = new Server(quiet(sandbox.config({ home: join(tmp, 'sandbox') })));
 		expect(s.system.config.developmentPath()).toBe(expected);
 		s.system.config.change({ development_root: other });
 		await s.start();
@@ -77,7 +78,7 @@ test('a changed development folder stays changed across restarts', async () => {
 
 test('a sandbox is refused on a folder with no repos', async () => {
 	mkdirSync(join(tmp, 'empty'));
-	const e = await refusal(() => sandbox.config({ state: join(tmp, 'sandbox'), development: join(tmp, 'empty') }));
+	const e = await refusal(() => sandbox.config({ home: join(tmp, 'sandbox'), development: join(tmp, 'empty') }));
 	expect(e).toBeInstanceOf(LiveRefused);
 	expect(e.message).toMatch('no repos folder');
 });

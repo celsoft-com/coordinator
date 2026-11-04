@@ -1,4 +1,4 @@
-/** The process: `serve` runs the live server (or one on a state folder named), `sandbox` this checkout's Sandbox. Each prints
+/** The process: `serve` runs the live server (or one on a Home named), `sandbox` this checkout's Sandbox. Each prints
  * one JSON line saying where it serves, and runs until SIGINT or SIGTERM. */
 
 import { resolve } from 'node:path';
@@ -8,15 +8,15 @@ import * as sandbox from '../lib/server/sandbox';
 import { LIVE_HTTPS, Tailnet } from '../lib/server/tailnet';
 import { BUS_PORT, LiveRefused, Server, WEB_PORT, type ServerConfig } from '../lib/server/web/server';
 
-const USAGE = 'usage: main.ts serve [--live] [--state DIR] [--web-port N] [--bus-port N] [--herdr-socket PATH]\n' +
-	'       main.ts sandbox [--state DIR] [--dev DIR] [--web-port N] [--bus-port N] [--herdr-socket PATH]';
+const USAGE = 'usage: main.ts serve [--live] [--home DIR] [--web-port N] [--bus-port N] [--herdr-socket PATH]\n' +
+	'       main.ts sandbox [--home DIR] [--dev DIR] [--web-port N] [--bus-port N] [--herdr-socket PATH]';
 
 const [command, ...rest] = process.argv.slice(2);
 const { values } = parseArgs({
 	args: rest,
 	options: {
 		live: { type: 'boolean', default: false },
-		state: { type: 'string' },
+		home: { type: 'string' },
 		dev: { type: 'string' },
 		'web-port': { type: 'string' },
 		'bus-port': { type: 'string' },
@@ -28,7 +28,8 @@ const port = (value: string | undefined) => (value === undefined ? undefined : N
 function configFor(): ServerConfig {
 	if (command === 'serve')
 		return {
-			state: values.state ? resolve(values.state) : paths.liveState(),
+			home: values.home ? resolve(values.home) : paths.liveHome(),
+			legacy: values.live ? paths.liveLegacy() : null,
 			webPort: port(values['web-port']) ?? WEB_PORT,
 			busPort: port(values['bus-port']) ?? BUS_PORT,
 			herdrSocket: values['herdr-socket'] ?? null,
@@ -36,7 +37,7 @@ function configFor(): ServerConfig {
 		};
 	if (command === 'sandbox')
 		return sandbox.config({
-			state: values.state,
+			home: values.home,
 			development: values.dev,
 			webPort: port(values['web-port']),
 			busPort: port(values['bus-port']),
@@ -67,7 +68,7 @@ const https = config.live ? LIVE_HTTPS : sandboxed ? webPort : null;
 const tailnet = new Tailnet();
 const onTailnet = https ? tailnet.serve(https, webPort) : null;
 const local = `http://127.0.0.1:${webPort}/`;
-const out: Record<string, unknown> = { serving: true, state: config.state, web: onTailnet ?? local, local, bus: `http://127.0.0.1:${busPort}/` };
+const out: Record<string, unknown> = { serving: true, home: server.home.path, web: onTailnet ?? local, local, bus: `http://127.0.0.1:${busPort}/` };
 if (sandboxed) {
 	out.development = config.developmentRoot;
 	out.pair = server.auth.newCode();

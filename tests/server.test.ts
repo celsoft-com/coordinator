@@ -12,8 +12,8 @@ import { devRoot, refusal, tmpPath } from './helpers';
 let tmp: string;
 let server: Server;
 
-function config(state: string, more: Partial<ServerConfig> = {}): ServerConfig {
-	return { state, webPort: 0, busPort: 0, track: false, launches: false, page: 'none', ...more };
+function config(home: string, more: Partial<ServerConfig> = {}): ServerConfig {
+	return { home, webPort: 0, busPort: 0, track: false, launches: false, page: 'none', ...more };
 }
 
 beforeEach(async () => {
@@ -41,8 +41,8 @@ function agent(s: Server, track: string, token: string): void {
 	s.system.bus.addSession({ id: `id-${track}`, repo: 'acme/api', track, token: tokenHash(token), state: 'idle' });
 }
 
-test('the live state is refused without --live', async () => {
-	vi.spyOn(paths, 'liveState').mockReturnValue(join(tmp, 'live'));
+test('the live Home is refused without --live', async () => {
+	vi.spyOn(paths, 'liveHome').mockReturnValue(join(tmp, 'live'));
 	expect(() => new Server(config(join(tmp, 'live')))).toThrow(LiveRefused);
 	expect(() => new Server(config(join(tmp, 'live')))).toThrow('--live');
 	const e = await refusal(() => new Server(config(join(tmp, 'other'), { live: true })));
@@ -144,7 +144,7 @@ test('no message starts a console, from an agent or from sean', async () => {
 test("refusals and failed requests go to the server's log", async () => {
 	agent(server, 'a', 'ta');
 	await api(server, '/api/send', { type: 'message', body: { to: 'acme/api@nobody', text: 'x' } }, 'ta');
-	const text = readFileSync(join(server.config.state, 'server.log'), 'utf8');
+	const text = readFileSync(join(server.home.logs, 'server.log'), 'utf8');
 	expect(text).toContain('WARNING coordinator.http: refused POST /api/send: the bus has no record of the slot acme/api@nobody');
 });
 

@@ -1,0 +1,92 @@
+/** Upgrade Steps: the ordered changes that take a coordinator's stored files from one format to the next. Each file records
+ * its format; at start every step from the files' format to this code's runs once, in order, on copies, and the files are
+ * written only once all pass. A file of a newer format than this code knows is refused, never loaded leniently. */
+
+import { anchor, type Anchors } from './anchors';
+
+/** The two stored files as plain data: bus.json and config.toml. */
+export interface Files {
+	bus: Record<string, unknown>;
+	config: Record<string, unknown>;
+}
+
+export interface Step {
+	/** The format the files are in once this step has run. */
+	to: number;
+	/** What it does, for the log. */
+	what: string;
+	run(files: Files, anchors: Anchors): void;
+}
+
+export class Unconverted extends Error {
+	readonly refusal = true;
+}
+
+type Records = Record<string, Record<string, unknown>>;
+
+const records = (value: unknown): Records => (value && typeof value === 'object' ? (value as Records) : {});
+
+export const STEPS: Step[] = [
+	{
+		to: 1,
+		what: 'refuse a bus from before tracks and slots',
+		run({ bus }) {
+			if (Object.values(records(bus.sessions)).some((s) => s && 'key' in s && !('track' in s)))
+				throw new Unconverted('the bus names Sessions\' tracks "key", from before tracks and slots; convert it before serving it');
+		}
+	},
+	{
+		to: 2,
+		what: 'drop Sessions Sean started himself, from before every Session was an agent',
+		run({ bus }) {
+			bus.sessions = Object.fromEntries(Object.entries(records(bus.sessions)).filter(([, s]) => !(s && s.kind === 'user')));
+		}
+	},
+	{
+		to: 3,
+		what: "carry each repo's old landing into its settings",
+		run({ bus }) {
+			if (!bus.repos) return;
+			bus.repos = Object.fromEntries(
+				Object.entries(records(bus.repos)).map(([name, { landing, ...rest }]) =>
+					[name, landing === undefined ? rest : { ...rest, settings: { landing, ...records(rest.settings) } }])
+			);
+		}
+	},
+	{
+		to: 4,
+		what: 'move the server settings out of bus.json into config.toml',
+		run({ bus, config }) {
+			config.settings = { ...records(bus.settings), ...records(config.settings) };
+			delete bus.settings;
+		}
+	},
+	{
+		to: 5,
+		what: 'store paths anchored, never absolute',
+		run({ bus }, anchors) {
+			for (const s of Object.values(records(bus.sessions))) if (typeof s.cwd === 'string') s.cwd = anchor(s.cwd, anchors);
+			if (bus.repos) for (const r of Object.values(records(bus.repos))) if (typeof r.path === 'string') r.path = anchor(r.path, anchors);
+		}
+	}
+];
+
+export const FORMAT = STEPS[STEPS.length - 1].to;
+
+/** The format stored files are in: what they record, else 0 for files from before formats, or this code's own for none. */
+export function formatOf(files: Files, exists: boolean): number {
+	if (!exists) return FORMAT;
+	const n = files.bus.format;
+	return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+/** Copies of the files upgraded from their format to this code's, and the steps that ran; the files given are untouched. */
+export function upgrade(files: Files, from: number, anchors: Anchors): { files: Files; ran: Step[] } {
+	if (from > FORMAT) throw new Unconverted(`its files are format ${from}, newer than this coordinator's format ${FORMAT}`);
+	const copy: Files = structuredClone(files);
+	const ran = STEPS.filter((s) => s.to > from);
+	for (const step of ran) step.run(copy, anchors);
+	copy.bus.format = FORMAT;
+	copy.config.format = FORMAT;
+	return { files: copy, ran };
+}

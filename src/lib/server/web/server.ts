@@ -3,10 +3,11 @@
 
 import type { GitHubApi } from '../github';
 import { randomUUID } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
+import { Home } from '../home';
 import { pathToFileURL } from 'node:url';
 import { Bus } from '../bus';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
@@ -32,7 +33,10 @@ export class LiveRefused extends Error {}
 export type PageMode = 'build' | 'dev' | 'none';
 
 export interface ServerConfig {
-	state: string;
+	/** The Home it serves: a coordinator folder's .coord. */
+	home: string;
+	/** A state folder from before Homes, copied into an empty Home once: the clone's tmp/v1 for the live bus. */
+	legacy?: string | null;
 	webPort?: number;
 	busPort?: number;
 	herdrSocket?: string | null;
@@ -59,26 +63,16 @@ export interface ServerConfig {
 	sample?: () => Promise<Resources>;
 }
 
-/** A server never takes the live state folder unless told it is the live one, so a sandbox cannot take it over. */
-export function checkState(config: ServerConfig): void {
-	const state = resolve(config.state);
-	const live = resolve(paths.liveState());
-	if (state === live && !config.live) throw new LiveRefused(`${config.state} is the live bus; start with --live to serve it`);
-	if (config.live && state !== live) throw new LiveRefused(`--live serves only ${paths.liveState()}`);
+/** A server never takes the live Home unless told it is the live one, so a sandbox cannot take it over. */
+export function checkHome(config: ServerConfig): void {
+	const home = resolve(config.home);
+	const live = resolve(paths.liveHome());
+	if (home === live && !config.live) throw new LiveRefused(`${config.home} is the live bus; start with --live to serve it`);
+	if (config.live && home !== live) throw new LiveRefused(`--live serves only ${paths.liveHome()}`);
 	if (config.live && !paths.isMainCheckout())
 		throw new LiveRefused(
 			`${ROOT} is a worktree; the live bus runs only from the main checkout, ${mainRoot()}. Run mise run sandbox here instead`
 		);
-}
-
-/** Paired browsers stay paired across the move to v1: the old web folder's cookie store and secret are copied once. */
-function carryPairing(config: ServerConfig): void {
-	const old = join(mainRoot(), 'tmp', 'web');
-	const fresh = join(config.state, 'web');
-	if (config.live && !existsSync(fresh) && existsSync(old)) {
-		mkdirSync(fresh, { recursive: true });
-		for (const name of ['sessions.json', 'secret']) if (existsSync(join(old, name))) cpSync(join(old, name), join(fresh, name));
-	}
 }
 
 function listen(server: HttpServer, port: number): Promise<number> {
@@ -118,6 +112,7 @@ export class BadRequest extends Error {
 
 export class Server {
 	readonly config: ServerConfig;
+	readonly home: Home;
 	readonly id = randomUUID();
 	readonly auth: Auth;
 	readonly bus: Bus;
@@ -131,18 +126,20 @@ export class Server {
 	private closePage: (() => Promise<void>) | null = null;
 
 	constructor(config: ServerConfig) {
-		checkState(config);
-		carryPairing(config);
-		log.toFile(config.state);
+		checkHome(config);
+		this.home = new Home(resolve(config.home));
+		const loosened = this.home.prepare(config.legacy ?? null);
+		log.toFile(this.home.logs);
+		for (const path of loosened) SERVER_LOG.warning('%s was readable by others; it is now private to you', path);
 		this.config = config;
-		this.auth = new Auth(join(config.state, 'web'));
-		this.bus = new Bus(join(config.state, 'bus.json'));
+		this.auth = new Auth(join(this.home.state, 'web'));
+		this.bus = new Bus(this.home.bus, { config: this.home.config, root: this.home.root });
 		this.busHttp = createServer((req, res) => void this.busApi(req, res));
 		this.webHttp = createServer();
 		this.resources = new ResourceJob(config.sample);
 		const herdr = config.herdr ?? new Herdr(new HerdrApi(new Transport(config.herdrSocket)));
 		// The bus URL needs the bus port, known once it listens; launches read it only after start.
-		this.system = new System(this.bus, config.state, '', {
+		this.system = new System(this.bus, this.home.state, '', {
 			herdr, typesFolder: config.typesFolder, launches: config.launches ?? true, console: config.consoleName,
 			pushes: config.pushes ?? !!config.live, github: config.github
 		});

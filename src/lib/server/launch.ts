@@ -1,6 +1,6 @@
 /** Building an agent's launch: its settings, MCP config, and prompt files, and the claude command that runs them. */
 
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync as write } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AgentType } from './agentTypes';
@@ -136,15 +136,21 @@ export function portServer(req: Request): Record<string, unknown> {
 	};
 }
 
+/** A launch file, readable and writable by its owner alone, even one written before files were made private. */
+function writePrivate(path: string, text: string): void {
+	write(path, text, { mode: 0o600 });
+	chmodSync(path, 0o600);
+}
+
 /** Write the agent's settings, MCP config, and prompt, and build its claude command. */
 export function prepare(kind: AgentType, req: Request): Launch {
 	const folder = join(req.state, 'agents', req.id);
-	mkdirSync(folder, { recursive: true });
+	mkdirSync(folder, { recursive: true, mode: 0o700 });
+	const writeFileSync = (path: string, text: string) => writePrivate(path, text);
 	const settings = join(folder, 'settings.json');
 	writeFileSync(settings, JSON.stringify(withHooks({ attribution: NO_ATTRIBUTION, ...kind.settings }, claudeHooks()), null, 1));
 	const mcp = join(folder, 'mcp.json');
 	writeFileSync(mcp, JSON.stringify({ mcpServers: { bus: portServer(req), ...kind.mcp } }, null, 1));
-	chmodSync(mcp, 0o600);
 	const prompt = join(folder, 'prompt.md');
 	// The brief is for agents on slots; a Session outside one (the console) has its own text.
 	const parts = [

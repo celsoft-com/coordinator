@@ -1,7 +1,10 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { parse as parseToml } from 'smol-toml';
 import { expect, test } from 'vitest';
 import { Bus, tokenHash } from '../src/lib/server/bus';
+import { FORMAT } from '../src/lib/server/upgrades';
 import { tmpPath } from './helpers';
 
 test('Sessions Sean started himself in an older bus are dropped on load', () => {
@@ -92,8 +95,97 @@ test('a saved bus.json loads with every record intact', () => {
 	};
 	writeFileSync(path, JSON.stringify(saved));
 	const bus = new Bus(path);
-	bus.setSettings({});
-	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(saved);
+	const { settings, ...rest } = saved;
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT });
+	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings });
+	expect(JSON.parse(readFileSync(`${path}.format-0.bak`, 'utf8'))).toEqual(saved);
+	expect(bus.storedSettings()).toEqual(settings);
+	new Bus(path).setSettings({});
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT });
+});
+
+test('settings are saved in config.toml, keeping its other tables, and never in bus.json', () => {
+	const tmp = tmpPath();
+	const config = join(tmp, 'config.toml');
+	writeFileSync(config, `format = ${FORMAT}\n[server]\nweb_port = 9000\n`);
+	const bus = new Bus(join(tmp, 'bus.json'));
+	bus.addSession({ id: 'a' });
+	bus.setSettings({ wake_retry_seconds: 45 });
+	expect(parseToml(readFileSync(config, 'utf8'))).toEqual({ format: FORMAT, server: { web_port: 9000 }, settings: { wake_retry_seconds: 45 } });
+	expect(new Bus(join(tmp, 'bus.json')).storedSettings()).toEqual({ wake_retry_seconds: 45 });
+	expect(readFileSync(join(tmp, 'bus.json'), 'utf8')).not.toContain('wake_retry_seconds');
+});
+
+test('stored files are readable and writable by their owner alone', () => {
+	const tmp = tmpPath();
+	const bus = new Bus(join(tmp, 'state', 'bus.json'), { config: join(tmp, 'config.toml') });
+	bus.addSession({ id: 'a' });
+	bus.setSettings({ wake_retry_seconds: 45 });
+	expect(statSync(join(tmp, 'state', 'bus.json')).mode & 0o777).toBe(0o600);
+	expect(statSync(join(tmp, 'config.toml')).mode & 0o777).toBe(0o600);
+});
+
+test('paths are stored anchored at the coordinator folder, the development folder, or home, and loaded absolute', () => {
+	const tmp = tmpPath();
+	const dev = join(tmp, 'Dev');
+	mkdirSync(join(dev, 'repos'), { recursive: true });
+	const root = join(tmp, 'coord');
+	const path = join(root, '.coord', 'state', 'bus.json');
+	const bus = new Bus(path, { config: join(root, '.coord', 'config.toml'), root });
+	bus.setSettings({ development_root: dev });
+	bus.addSession({ id: 'a', cwd: join(dev, 'worktrees', 't', 'acme', 'api') });
+	bus.addSession({ id: 'c', cwd: join(root, '.coord', 'state', 'console') });
+	bus.addSession({ id: 'h', cwd: join(homedir(), 'elsewhere') });
+	bus.putRepo({ repo: 'acme/api', path: join(dev, 'repos', 'acme', 'api'), default_branch: 'main', added_by: 'sean' });
+	const stored = JSON.parse(readFileSync(path, 'utf8'));
+	expect(stored.sessions.a.cwd).toBe('$DEVELOPMENT/worktrees/t/acme/api');
+	expect(stored.sessions.c.cwd).toBe('$COORDINATOR_ROOT/.coord/state/console');
+	expect(stored.sessions.h.cwd).toBe('~/elsewhere');
+	expect(stored.repos['acme/api'].path).toBe('$DEVELOPMENT/repos/acme/api');
+	const again = new Bus(path, { config: join(root, '.coord', 'config.toml'), root });
+	expect(again.session('a').cwd).toBe(join(dev, 'worktrees', 't', 'acme', 'api'));
+	expect(again.session('c').cwd).toBe(join(root, '.coord', 'state', 'console'));
+	expect(again.repo('acme/api')!.path).toBe(join(dev, 'repos', 'acme', 'api'));
+});
+
+test('a moved coordinator folder finds its paths at the new place', () => {
+	const tmp = tmpPath();
+	const root = join(tmp, 'one');
+	const bus = new Bus(join(root, '.coord', 'state', 'bus.json'), { config: join(root, '.coord', 'config.toml'), root });
+	bus.addSession({ id: 'c', cwd: join(root, '.coord', 'state', 'console') });
+	const moved = join(tmp, 'two');
+	mkdirSync(join(moved, '.coord', 'state'), { recursive: true });
+	for (const f of ['state/bus.json', 'config.toml'])
+		if (existsSync(join(root, '.coord', f))) writeFileSync(join(moved, '.coord', f), readFileSync(join(root, '.coord', f)));
+	const there = new Bus(join(moved, '.coord', 'state', 'bus.json'), { config: join(moved, '.coord', 'config.toml'), root: moved });
+	expect(there.session('c').cwd).toBe(join(moved, '.coord', 'state', 'console'));
+});
+
+test('files from a newer coordinator are refused, naming the backups an older one can use', () => {
+	const tmp = tmpPath();
+	const path = join(tmp, 'bus.json');
+	writeFileSync(path, JSON.stringify({ format: FORMAT + 1, sessions: {} }));
+	writeFileSync(`${path}.format-${FORMAT}.bak`, '{}');
+	expect(() => new Bus(path)).toThrow(new RegExp(`format ${FORMAT + 1}.*newer.*bus.json.format-${FORMAT}.bak`));
+	expect(JSON.parse(readFileSync(path, 'utf8')).format).toBe(FORMAT + 1);
+});
+
+test('an upgrade that fails leaves the files as they were and writes no backup', () => {
+	const tmp = tmpPath();
+	const path = join(tmp, 'bus.json');
+	const old = JSON.stringify({ sessions: { a: { id: 'a', key: 'web/login' } }, settings: { wake_retry_seconds: 30 } });
+	writeFileSync(path, old);
+	expect(() => new Bus(path)).toThrow(/convert it before serving it/);
+	expect(readFileSync(path, 'utf8')).toBe(old);
+	expect(readdirSync(tmp)).toEqual(['bus.json']);
+});
+
+test('a bus already at this format is loaded without a backup', () => {
+	const tmp = tmpPath();
+	const path = join(tmp, 'bus.json');
+	new Bus(path).addSession({ id: 'a' });
+	new Bus(path).addSession({ id: 'b' });
+	expect(readdirSync(tmp).filter((f) => f.endsWith('.bak'))).toEqual([]);
 });
 
 test("a repo saved before repo settings loads with its landing carried into its settings", () => {

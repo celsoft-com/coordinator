@@ -9,8 +9,9 @@ import { removeTmp, tmpPath } from './tmp';
 
 beforeEach(() => {
 	const tmp = tmpPath('coord-');
-	vi.spyOn(paths, 'liveState').mockReturnValue(join(tmp, 'live-never-used'));
-	vi.spyOn(paths, 'sandboxState').mockReturnValue(join(tmp, 'sandbox-never-used'));
+	vi.spyOn(paths, 'liveHome').mockReturnValue(join(tmp, 'live-never-used', '.coord'));
+	vi.spyOn(paths, 'liveLegacy').mockReturnValue(join(tmp, 'live-never-used', 'tmp', 'v1'));
+	vi.spyOn(paths, 'sandboxHome').mockReturnValue(join(tmp, 'sandbox-never-used'));
 	// Herdr's default socket points nowhere, so only a test's own fake Herdr is ever reached.
 	herdrDefaults.socket = join(tmp, 'no-herdr.sock');
 	claudeDefaults.claudeSettings = join(tmp, 'no-claude-settings.json');

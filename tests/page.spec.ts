@@ -29,10 +29,10 @@ const test = base.extend<Fixtures>({
 	tmp: async ({}, use) => {
 		const tmp = tmpPath();
 		// No test touches the live bus.
-		const live = paths.liveState;
-		paths.liveState = () => join(tmp, 'live-never-used');
+		const live = paths.liveHome;
+		paths.liveHome = () => join(tmp, 'live-never-used', '.coord');
 		await use(tmp);
-		paths.liveState = live;
+		paths.liveHome = live;
 		rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
 	},
 	// This Mac's resources as the server samples them: plenty, unless a test changes them.
@@ -48,7 +48,7 @@ const test = base.extend<Fixtures>({
 		const sample = async () => structuredClone(reading);
 		// Herdr faked, so nothing the throttle does reaches Sean's real panes.
 		const s = new Server({
-			state: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample, herdr: new FakeHerdr()
+			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample, herdr: new FakeHerdr()
 		});
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');

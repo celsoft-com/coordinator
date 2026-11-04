@@ -2,9 +2,12 @@
  * Node runs it on one thread, so each method is one uninterrupted step. */
 
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { parse as parseToml, stringify as toToml } from 'smol-toml';
 import { z } from 'zod';
+import { anchor, resolve as resolveAnchored, type Anchors } from './anchors';
 import {
 	addressOfIssue,
 	IssueSchema,
@@ -32,6 +35,10 @@ import {
 } from './model';
 import { StageSchema, type Stage } from './stages';
 import { SkillsStateSchema, type SkillsState } from '../schemas/profiles';
+import { SETTINGS } from '../schemas/settings';
+import { FORMAT, formatOf, Unconverted, upgrade, type Files } from './upgrades';
+
+export { Unconverted } from './upgrades';
 
 export const KEEP_MESSAGES = 5000;
 
@@ -42,6 +49,8 @@ export function tokenHash(token: string): string {
 }
 
 const StateSchema = z.object({
+	/** Its files' format, as upgrades.ts numbers it. */
+	format: z.number().int().default(FORMAT),
 	sessions: z.record(z.string(), SessionSchema).default({}),
 	messages: z.array(MessageSchema).default([]),
 	seq: z.number().int().default(0),
@@ -66,54 +75,104 @@ const StateSchema = z.object({
 });
 export type State = z.infer<typeof StateSchema>;
 
-/** A bus saved before every Session was an agent may hold Sessions Sean started himself (kind user); they are dropped. */
-function withoutUserSessions(data: Record<string, unknown>): Record<string, unknown> {
-	const sessions = data.sessions;
-	if (!sessions || typeof sessions !== 'object') return data;
-	const kept = Object.fromEntries(
-		Object.entries(sessions as Record<string, { kind?: string }>).filter(([, s]) => !(s && s.kind === 'user'))
-	);
-	return { ...data, sessions: kept };
+/** Write a file whole or not at all, readable and writable by its owner alone. */
+function writeAtomic(path: string, text: string): void {
+	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+	const tmp = `${path}.tmp`;
+	const fd = openSync(tmp, 'w', 0o600);
+	try {
+		writeSync(fd, text);
+		fsyncSync(fd);
+	} finally {
+		closeSync(fd);
+	}
+	renameSync(tmp, path);
 }
 
-export class Unconverted extends Error {}
+/** Where the bus's settings live beside it unless told otherwise: config.toml in the same folder. */
+function configBeside(path: string | null): string | null {
+	return path ? join(dirname(path), 'config.toml') : null;
+}
 
-/** A bus saved before tracks and slots names each Session's track `key`; loading it would drop every track, so it is
- * refused until converted. */
-function refuseUnconverted(path: string, data: Record<string, unknown>): void {
-	const sessions = Object.values((data.sessions as Record<string, Record<string, unknown>>) ?? {});
-	if (sessions.some((s) => s && 'key' in s && !('track' in s)))
-		throw new Unconverted(`${path} names Sessions' tracks "key", from before tracks and slots; convert it before serving it`);
+export interface BusOptions {
+	/** The config file holding the settings; config.toml beside bus.json unless named, none for a bus with no file. */
+	config?: string | null;
+	/** The coordinator folder paths are anchored at, if there is one. */
+	root?: string | null;
 }
 
 const copy = <T>(value: T): T => structuredClone(value);
 
 export class Bus {
 	readonly path: string | null;
+	readonly configPath: string | null;
+	readonly root: string | null;
 	private state: State;
+	/** config.toml as read, so writing the settings keeps every other table in it. */
+	private config: Record<string, unknown>;
 	private listeners = new Set<() => void>();
 
-	constructor(path: string | null) {
+	constructor(path: string | null, options: BusOptions = {}) {
 		this.path = path;
-		const raw = path && existsSync(path) ? withoutUserSessions(JSON.parse(readFileSync(path, 'utf8'))) : {};
-		if (path) refuseUnconverted(path, raw);
-		this.state = StateSchema.parse(raw);
+		this.configPath = options.config !== undefined ? options.config : configBeside(path);
+		this.root = options.root ?? null;
+		const exists = !!path && existsSync(path);
+		const files: Files = {
+			bus: exists ? JSON.parse(readFileSync(path!, 'utf8')) : {},
+			config: this.configPath && existsSync(this.configPath) ? (parseToml(readFileSync(this.configPath, 'utf8')) as Record<string, unknown>) : {}
+		};
+		const from = formatOf(files, exists);
+		if (from > FORMAT) throw new Unconverted(newer(path!, from));
+		let upgraded: Files;
+		try {
+			const result = upgrade(files, from, this.anchorsFor((files.config.settings as Record<string, unknown>) ?? {}));
+			upgraded = result.files;
+		} catch (e) {
+			if (e instanceof Unconverted && path) throw new Unconverted(`${path}: ${e.message}`);
+			throw e;
+		}
+		this.config = upgraded.config;
+		const settings = (upgraded.config.settings as Record<string, unknown>) ?? {};
+		this.state = StateSchema.parse({ ...upgraded.bus, settings });
+		this.resolvePaths();
+		if (exists && from < FORMAT) {
+			backup(path!, from);
+			if (this.configPath && existsSync(this.configPath)) backup(this.configPath, from);
+			this.changed();
+			this.writeConfig();
+		}
+	}
+
+	/** Where stored paths are anchored: the coordinator folder, the development folder in these settings, and the home folder. */
+	private anchorsFor(settings: Record<string, unknown>): Anchors {
+		const home = homedir();
+		const dev = typeof settings.development_root === 'string' ? settings.development_root : String(SETTINGS.development_root.default);
+		return { root: this.root, development: dev === '~' || dev.startsWith('~/') ? join(home, dev.slice(1)) : dev, home };
+	}
+
+	private resolvePaths(): void {
+		const a = this.anchorsFor(this.state.settings);
+		for (const s of Object.values(this.state.sessions)) if (s.cwd) s.cwd = resolveAnchored(s.cwd, a);
+		for (const r of Object.values(this.state.repos ?? {})) r.path = resolveAnchored(r.path, a);
+	}
+
+	/** The state as stored: paths anchored, and the settings left to config.toml. */
+	private stored(): Record<string, unknown> {
+		const a = this.anchorsFor(this.state.settings);
+		const { settings: _settings, ...rest } = copy(this.state);
+		for (const s of Object.values(rest.sessions)) if (s.cwd) s.cwd = anchor(s.cwd, a);
+		for (const r of Object.values(rest.repos ?? {})) r.path = anchor(r.path, a);
+		return { ...rest, format: FORMAT };
 	}
 
 	private changed(): void {
-		if (this.path) {
-			mkdirSync(dirname(this.path), { recursive: true });
-			const tmp = this.path.replace(/\.json$/, '') + '.tmp';
-			const fd = openSync(tmp, 'w');
-			try {
-				writeSync(fd, JSON.stringify(this.state, null, 1));
-				fsyncSync(fd);
-			} finally {
-				closeSync(fd);
-			}
-			renameSync(tmp, this.path);
-		}
+		if (this.path) writeAtomic(this.path, JSON.stringify(this.stored(), null, 1));
 		for (const listener of this.listeners) listener();
+	}
+
+	private writeConfig(): void {
+		this.config = { ...this.config, format: FORMAT, settings: { ...this.state.settings } };
+		if (this.configPath) writeAtomic(this.configPath, toToml(this.config) + '\n');
 	}
 
 	/** Be told after every change. */
@@ -424,6 +483,21 @@ export class Bus {
 
 	setSettings(changes: Record<string, unknown>): void {
 		Object.assign(this.state.settings, changes);
-		this.changed();
+		this.writeConfig();
+		for (const listener of this.listeners) listener();
 	}
+}
+
+/** Keep a copy of a file as it was before an upgrade from its format, named for that format. */
+function backup(path: string, format: number): void {
+	const name = `${path}.format-${format}.bak`;
+	if (!existsSync(name)) copyFileSync(path, name);
+}
+
+/** Why a file from a newer coordinator is refused, and which backups an older one left beside it. */
+function newer(path: string, format: number): string {
+	const prefix = `${basename(path)}.format-`;
+	const backups = existsSync(dirname(path)) ? readdirSync(dirname(path)).filter((f) => f.startsWith(prefix)) : [];
+	const left = backups.length ? ` Backups beside it: ${backups.join(', ')}; copy the one for format ${FORMAT} or older back over it to use this version.` : '';
+	return `${path} is format ${format}, written by a newer coordinator than this one (format ${FORMAT}); upgrade this coordinator to serve it.${left}`;
 }
