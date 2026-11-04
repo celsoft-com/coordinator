@@ -234,10 +234,16 @@ unplaced, in the shell's comment list.
    and on the first publish only `capabilities` `{"comments": {"customAnchors": true}}` and
    `icon` `checklist`.
 4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
-5. **Attach:** record the plan on the issue the work is tracked by. On the bus, send `issue_plan`
-   (issue, link) when you first publish it, and again with `approved: true` once Sean approves it;
-   a plan republished at the same link keeps its record. Elsewhere, comment the link on the repo's
-   tracker per the `ticketing` skill. A cleared or new session then finds the plan from the issue.
+5. **Attach:** record the plan on the issue the work is tracked by, approved or not. On the bus,
+   send `issue_plan` (issue, link, name) as soon as you first publish it, naming its part of the
+   work (`Phase 2: the page`), and again with `approved: true` the moment Sean approves it in your
+   session; a plan republished at the same link keeps its record. The bus is the record of
+   approval: Sean may also approve on his page, which records it and messages you, so check
+   `issues` to know a plan is approved. Elsewhere, comment the link on the repo's tracker per the
+   `ticketing` skill. A cleared or new session then finds the plan from the issue.
+6. **Another plan:** an issue keeps as many plans as the work needs. A new plan, such as the next
+   phase, gets its own artifact (stage a fresh folder and publish without `url`), so its link is
+   new and its approval its own; republishing at an old link only revises that plan.
 
 ## Reading comments
 
@@ -248,6 +254,6 @@ with one line on what changed, and resolve it.
 ## Later sessions
 
 After `/clear`, a resume, or a new agent on the slot, find the plan on the issue: `issues` shows
-each issue's `plan`, its link and whether Sean approved it. Read the artifact with
+each issue's `plans`, each with its name, link, and whether Sean approved it. Read the artifact with
 `action: "read"`, fetch `plan.json` with `path: "plan.json"`, stage into a fresh folder, put the
 fetched `plan.json` there, and publish with the artifact's `url`.
