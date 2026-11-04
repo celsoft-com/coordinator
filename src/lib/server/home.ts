@@ -10,11 +10,15 @@ const STATE_ENTRIES = ['bus.json', 'web', 'agents', 'console'];
 const LOG = 'server.log';
 
 export class Home {
-	constructor(readonly path: string) {}
+	/** root names the coordinator folder when the Home is not its .coord, as a Sandbox's is not. */
+	constructor(
+		readonly path: string,
+		private readonly folder: string | null = null
+	) {}
 
-	/** The coordinator folder this Home is in: $COORDINATOR_ROOT. */
+	/** The coordinator folder this Home serves: $COORDINATOR_ROOT. */
 	get root(): string {
-		return dirname(this.path);
+		return this.folder ?? dirname(this.path);
 	}
 
 	get config(): string {

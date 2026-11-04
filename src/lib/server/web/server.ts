@@ -45,6 +45,8 @@ export type PageMode = 'build' | 'dev' | 'none';
 export interface ServerConfig {
 	/** The Home it serves: a coordinator folder's .coord. */
 	home: string;
+	/** The coordinator folder, when the Home is not its .coord: a Sandbox's is the checkout. */
+	root?: string;
 	/** A state folder from before Homes, copied into an empty Home once: the clone's tmp/v1 for the live bus. */
 	legacy?: string | null;
 	webPort?: number;
@@ -137,7 +139,7 @@ export class Server {
 
 	constructor(config: ServerConfig) {
 		checkHome(config);
-		this.home = new Home(resolve(config.home));
+		this.home = new Home(resolve(config.home), config.root ?? null);
 		const loosened = this.home.prepare(config.legacy ?? null);
 		log.toFile(this.home.logs);
 		for (const path of loosened) SERVER_LOG.warning('%s was readable by others; it is now private to you', path);

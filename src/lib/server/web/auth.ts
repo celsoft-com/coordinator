@@ -24,7 +24,7 @@ export class Auth {
 	}
 
 	private write(name: string, data: unknown): void {
-		mkdirSync(this.folder, { recursive: true });
+		mkdirSync(this.folder, { recursive: true, mode: 0o700 });
 		const path = join(this.folder, name);
 		writeFileSync(path, JSON.stringify(data));
 		chmodSync(path, 0o600);

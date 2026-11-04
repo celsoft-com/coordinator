@@ -8,7 +8,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { Home } from './home';
-import { paths } from './paths';
+import { paths, ROOT } from './paths';
 import { developmentPath, expandHome, load } from './settings';
 import { LiveRefused, type ServerConfig } from './web/server';
 
@@ -40,6 +40,7 @@ export function config(options: { home?: string; development?: string; webPort?:
 	if (!(existsSync(repos) && statSync(repos).isDirectory())) throw new LiveRefused(`no repos folder in ${development}`);
 	return {
 		home,
+		root: ROOT,
 		webPort: options.webPort ?? 0,
 		busPort: options.busPort ?? 0,
 		herdrSocket: options.herdrSocket ?? null,

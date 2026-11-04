@@ -93,3 +93,16 @@ test('a server on a live bus from before Homes upgrades a copy, keeps the origin
 	expect(server.system.bus.session('a').cwd).toBe(join(dev, 'worktrees', 't', 'acme', 'api'));
 	expect(mode(server.home.bus)).toBe(0o600);
 });
+
+test("a Home's pairing folder is private from the start, and a Sandbox's coordinator folder is its checkout", async () => {
+	const { Auth } = await import('../src/lib/server/web/auth');
+	const home = new Home(join(tmpPath(), '.coord'));
+	home.prepare();
+	new Auth(join(home.state, 'web')).newCode();
+	expect(mode(join(home.state, 'web'))).toBe(0o700);
+	expect(new Home('/x/tmp/sandbox', '/x').root).toBe('/x');
+	const { ROOT } = await import('../src/lib/server/paths');
+	const sandbox = await import('../src/lib/server/sandbox');
+	const tmp = tmpPath();
+	expect(sandbox.config({ home: join(tmp, 'sb'), development: devRoot(tmp) }).root).toBe(ROOT);
+});
