@@ -131,3 +131,9 @@ test('start runs serve for the folder in a Herdr tab of its own and waits for it
 	expect(herdr.inFolder).toEqual([[folder.root, 'coordinator my coord', [...process.argv.slice(0, 1).map(() => process.execPath), ...process.execArgv, process.argv[1], 'serve', '--root', folder.root]]]);
 	await expect(start(folder, herdr)).rejects.toThrow(/already serving http:\/\/w\//);
 });
+
+test("an installed folder's console is named for its folder; the clone's keeps its plain name", async () => {
+	const { consoleName } = await import('../src/lib/server/web/server');
+	expect(consoleName('/x/my-coord')).toBe('console');
+	expect(consoleName('/x/my-coord', true)).toBe('console-my-coord');
+});

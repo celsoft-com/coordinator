@@ -1,6 +1,6 @@
 /** Agent Types: each defined by one file, agents/<name>.md, with TOML front matter between +++ lines and the text the agent is given. */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
@@ -57,7 +57,14 @@ export function parse(name: string, text: string): AgentType {
 	return parsed.data;
 }
 
-export function load(folder: string = AGENTS): Record<string, AgentType> {
-	const files = readdirSync(folder).filter((f) => f.endsWith('.md')).sort();
-	return Object.fromEntries(files.map((f) => [f.slice(0, -3), parse(f.slice(0, -3), readFileSync(join(folder, f), 'utf8'))]));
+/** The Agent Types in folder, and those in own, which add to them or replace one by its name; own may be missing. */
+export function load(folder: string = AGENTS, own: string | null = null): Record<string, AgentType> {
+	const read = (dir: string) =>
+		existsSync(dir)
+			? readdirSync(dir)
+					.filter((f) => f.endsWith('.md'))
+					.sort()
+					.map((f) => [f.slice(0, -3), parse(f.slice(0, -3), readFileSync(join(dir, f), 'utf8'))] as const)
+			: [];
+	return Object.fromEntries([...read(folder), ...(own ? read(own) : [])]);
 }

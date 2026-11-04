@@ -52,6 +52,8 @@ export interface SystemOptions {
 	github?: GitHubApi;
 	/** The harness's skills, unless a test names its own. */
 	skills?: () => { name: string; description: string }[];
+	/** Agent Types the coordinator folder adds or replaces, in its Home. */
+	ownTypes?: string;
 	/** This Mac's name, to notice a bus carried to another: its host name, unless a test stands in. */
 	machine?: string;
 }
@@ -103,7 +105,7 @@ export class System {
 		options: SystemOptions = {}
 	) {
 		this.herdr = options.herdr ?? new Herdr();
-		this.types = options.typesFolder ? agentTypes.load(options.typesFolder) : agentTypes.load();
+		this.types = agentTypes.load(options.typesFolder, options.ownTypes ?? null);
 		this.config = new Config(bus);
 		this.catalogs = new Catalogs(bus, this.types, (this.repos = new RepoRegistry(bus, this.config)), this.config);
 		this.skills = new Skills(bus, this.types, options.skills);

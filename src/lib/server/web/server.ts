@@ -6,20 +6,24 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { Home } from '../home';
 import { pathToFileURL } from 'node:url';
 import { Bus } from '../bus';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
 import * as log from '../log';
 import { isRefusal, USER } from '../model';
-import { mainRoot, paths, ROOT } from '../paths';
+import { installedFolder, mainRoot, paths, ROOT } from '../paths';
 import { claudeDrafter, claudeTrackNamer, type Drafter, type TrackNamer } from '../drafting';
 import { ResourceJob } from '../resources';
 import type { Resources } from '../../view';
 import { System } from '../system';
 import { Auth, COOKIE } from './auth';
 import { HEADER, register, unregister } from './registry';
+import { PROTOCOL, PROTOCOL_HEADER } from '../../../port/port';
+
+/** The Port protocols this server answers: its own, and every older one it still can. */
+export const PROTOCOLS = [0, PROTOCOL];
 
 export const WEB_PORT = 8787;
 export const BUS_PORT = 8788;
@@ -28,6 +32,12 @@ const LOG = log.get('http');
 const SERVER_LOG = log.get('server');
 
 export class LiveRefused extends Error {}
+
+/** Each coordinator folder's console has a name of its own, so two folders' consoles are never confused in Herdr; the clone's
+ * keeps the plain name it always had. */
+export function consoleName(root: string, installed = installedFolder() !== null): string {
+	return installed ? `console-${basename(root)}` : 'console';
+}
 
 /** How the page is served: the built SvelteKit app, Vite's dev server with hot reload, or not at all. */
 export type PageMode = 'build' | 'dev' | 'none';
@@ -141,7 +151,8 @@ export class Server {
 		const herdr = config.herdr ?? new Herdr(new HerdrApi(new Transport(config.herdrSocket)));
 		// The bus URL needs the bus port, known once it listens; launches read it only after start.
 		this.system = new System(this.bus, this.home.state, '', {
-			herdr, typesFolder: config.typesFolder, launches: config.launches ?? true, console: config.consoleName,
+			herdr, typesFolder: config.typesFolder, ownTypes: this.home.agents, launches: config.launches ?? true,
+			console: config.consoleName ?? consoleName(this.home.root),
 			pushes: config.pushes ?? !!config.live, github: config.github
 		});
 		if (config.developmentRoot && !('development_root' in this.bus.storedSettings()))
@@ -226,6 +237,10 @@ export class Server {
 				return reply(res, 200, await this.system.messaging.send(USER, data.type, data.body ?? {}));
 			}
 			if (path !== '/api/send') return reply(res, 404, { error: 'not found' });
+			// A Port from before protocols sends none; one newer than this server knows is told to come back on a restart.
+			const protocol = Number(req.headers[PROTOCOL_HEADER.toLowerCase()] ?? 0);
+			if (!PROTOCOLS.includes(protocol))
+				return reply(res, 426, { error: `your Port speaks protocol ${protocol}, which this coordinator (protocols ${PROTOCOLS.join(', ')}) does not; ask the user to resume you, which starts a Port that matches` });
 			const me = bearer ? this.bus.byToken(bearer) : null;
 			if (!me) return reply(res, 401, { error: 'unknown token' });
 			const data = await readJson(req);

@@ -180,3 +180,29 @@ test('each server names its cookie by its port, so pairing one keeps the others'
 		for (const s of servers) await s.stop();
 	}
 });
+
+test("a Port of a protocol this server knows is answered, with or without saying it; a newer one is told to resume", async () => {
+	agent(server, 'p', 'tp');
+	const call = (protocol?: string) =>
+		fetch(`http://127.0.0.1:${server.ports[0]}/api/send`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tp', ...(protocol ? { 'X-Coordinator-Port': protocol } : {}) },
+			body: JSON.stringify({ type: 'stages', body: {} })
+		});
+	expect((await call()).status).toBe(200);
+	expect((await call('1')).status).toBe(200);
+	const newer = await call('99');
+	expect(newer.status).toBe(426);
+	expect((await newer.json()).error).toMatch(/protocol 99.*resume you/);
+});
+
+test("a folder's own Agent Types, in its Home, add to the shipped ones and replace one by name", async () => {
+	const { writeFileSync } = await import('node:fs');
+	const s = new Server(config(join(tmp, 'own')));
+	writeFileSync(join(s.home.agents, 'reviewer.md'), '+++\ndescription = "Reviews."\n+++\nReview.');
+	writeFileSync(join(s.home.agents, 'free.md'), '+++\ndescription = "Mine."\n+++\nMine.');
+	const again = new Server(config(join(tmp, 'own')));
+	expect(again.system.types.reviewer.description).toBe('Reviews.');
+	expect(again.system.types.free.description).toBe('Mine.');
+	expect(again.system.types.console).toBeDefined();
+});

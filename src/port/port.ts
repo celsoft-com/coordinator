@@ -10,6 +10,10 @@ export const SEND =
 	'Send a typed Message on the coordinator bus. The catalog in your instructions lists every Message Type with when to ' +
 	"use it and its body; the reply is the bus's answer.";
 
+/** The version of the Port's calls on the bus; the server answers every Port whose protocol it still knows. */
+export const PROTOCOL = 1;
+export const PROTOCOL_HEADER = 'X-Coordinator-Port';
+
 export function build(busUrl: string, token: string): McpServer {
 	const server = new McpServer({ name: 'bus', version: '1.0.0' }, { instructions: INSTRUCTIONS });
 	server.registerTool(
@@ -26,7 +30,7 @@ export function build(busUrl: string, token: string): McpServer {
 			try {
 				const r = await fetch(new URL('/api/send', busUrl), {
 					method: 'POST',
-					headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+					headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, [PROTOCOL_HEADER]: String(PROTOCOL) },
 					body: JSON.stringify({ type, body }),
 					signal: AbortSignal.timeout(30_000)
 				});
