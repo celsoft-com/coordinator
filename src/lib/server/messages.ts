@@ -336,7 +336,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
-		t('secret_key', "When your repo needs a new secret, add its empty name with this, and declare it in secrets.tmpl too: " +
+		t('secret_key', "When your repo needs a new secret, add its empty name with this: " +
 			"the bus appends NAME= to the repo's .env.secrets only when no line names it, and tells Sean, who fills in the value " +
 			"from the repo's Settings. The reply says added or already there, never anything about a value; you never read, set, " +
 			'or overwrite one.', SecretKeyBody),
