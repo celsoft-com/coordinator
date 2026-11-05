@@ -113,13 +113,14 @@ test('panes come back typed', async () => {
 	]);
 });
 
-test("an agent runs in a new worktree made from the repo's own workspace", async () => {
+test("an agent runs in a new worktree nested under the repo's own workspace, its tab named for the repo", async () => {
 	const f = await fake({
 		answers: {
 			'worktree.list': {
-				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				source: { repo_root: '/r' },
 				worktrees: [{ path: '/r', branch: 'main', is_linked_worktree: false, open_workspace_id: 'w1' }]
 			},
+			'worktree.open': { workspace: { workspace_id: 'w1' } },
 			'worktree.create': { workspace: { workspace_id: 'w9' }, tab: { tab_id: 'w9:t1' } },
 			'tab.create': { root_pane: { pane_id: 'w9:p5' } },
 			'pane.list': { panes: [{ pane_id: 'w9:p1', tab_id: 'w9:t1' }, { pane_id: 'w9:p5', tab_id: 'w9:t2' }] },
@@ -129,10 +130,10 @@ test("an agent runs in a new worktree made from the repo's own workspace", async
 	const p = await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/dev/worktrees/web/login/acme/api', ['claude', "it's a task"]);
 	expect(p).toBe('w9:p5');
 	expect(f.requests).toEqual([
+		['worktree.open', { cwd: '/r', path: '/r', focus: false }],
 		['worktree.list', { cwd: '/r' }],
-		['worktree.list', { workspace_id: 'w1' }],
-		['worktree.create', { workspace_id: 'w1', branch: 'web/login', path: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
-		['tab.create', { workspace_id: 'w9', cwd: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
+		['worktree.create', { cwd: '/r', branch: 'web/login', path: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
+		['tab.create', { workspace_id: 'w9', cwd: '/dev/worktrees/web/login/acme/api', label: 'api', focus: false }],
 		['pane.send_input', { pane_id: 'w9:p5', keys: ['Enter'], text: `cd /dev/worktrees/web/login/acme/api && claude 'it'"'"'s a task'` }],
 		['pane.list', {}],
 		['pane.process_info', { pane_id: 'w9:p1' }],
@@ -140,15 +141,10 @@ test("an agent runs in a new worktree made from the repo's own workspace", async
 	]);
 });
 
-test('the repo gets a workspace with no agent when none is open', async () => {
-	const f = await fake({
-		answers: {
-			'worktree.list': { source: { repo_root: '/r', source_workspace_id: null }, worktrees: [] },
-			'workspace.create': { workspace: { workspace_id: 'w5' } }
-		}
-	});
-	expect(await herdrFor(f).repoWorkspace('/r', 'acme/api')).toBe('w5');
-	expect(f.requests[1]).toEqual(['workspace.create', { cwd: '/r', label: 'acme/api', focus: false }]);
+test("the repo's own workspace is Herdr's record of its main checkout, opened or adopted by its folder", async () => {
+	const f = await fake({ answers: { 'worktree.open': { already_open: false, workspace: { workspace_id: 'w5' } } } });
+	expect(await herdrFor(f).repoWorkspace('/r')).toBe('w5');
+	expect(f.requests).toEqual([['worktree.open', { cwd: '/r', path: '/r', focus: false }]]);
 });
 
 test('a branch with a worktree is reused when no claude runs there', async () => {
@@ -164,7 +160,8 @@ test('a branch with a worktree is reused when no claude runs there', async () =>
 		}
 	});
 	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w8:p3');
-	expect(f.requests).toContainEqual(['worktree.open', { workspace_id: 'w1', path: '/old/place', label: 'web/login', focus: false }]);
+	expect(f.requests).toContainEqual(['worktree.open', { cwd: '/r', path: '/old/place', label: 'web/login', focus: false }]);
+	expect(f.requests.filter(([m, b]) => m.startsWith('worktree.') && 'workspace_id' in b)).toEqual([]);
 	expect(f.requests.at(-1)![1].text).toBe('cd /old/place && claude');
 });
 
@@ -173,14 +170,110 @@ test('a worktree already open gets a new tab in its workspace', async () => {
 		answers: {
 			'pane.list': { panes: [] },
 			'worktree.list': {
-				source: { repo_root: '/r', source_workspace_id: 'w1' },
+				source: { repo_root: '/r' },
 				worktrees: [{ path: '/old/place', branch: 'web/login', is_linked_worktree: true, open_workspace_id: 'w7' }]
 			},
+			'worktree.open': { already_open: true, workspace: { workspace_id: 'w7' } },
 			'tab.create': { root_pane: { pane_id: 'w7:p4' } }
 		}
 	});
 	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w7:p4');
-	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w7', cwd: '/old/place', label: 'web/login', focus: false }]);
+	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w7', cwd: '/old/place', label: 'api', focus: false }]);
+});
+
+test('an agent brought back up in a waiting pane gets its tab named for the repo', async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [{ pane_id: 'w7:p2', workspace_id: 'w7', tab_id: 'w7:t1', cwd: '/old/place', agent: null }] },
+			'worktree.list': {
+				source: { repo_root: '/r' },
+				worktrees: [{ path: '/old/place', branch: 'web/login', is_linked_worktree: true, open_workspace_id: 'w7' }]
+			},
+			'worktree.open': { already_open: true, workspace: { workspace_id: 'w7' } },
+			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 10 } }
+		}
+	});
+	expect(await herdrFor(f).relaunchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w7:p2');
+	expect(f.requests).toContainEqual(['tab.rename', { tab_id: 'w7:t1', label: 'api' }]);
+	expect(f.requests.some(([m]) => m === 'tab.create')).toBe(false);
+});
+
+const SPACES = {
+	type: 'workspace_list',
+	workspaces: [
+		{ workspace_id: 'w1', label: 'api', worktree: { checkout_path: '/r', is_linked_worktree: false } },
+		{ workspace_id: 'w7', label: 's/api', worktree: { checkout_path: '/wt', is_linked_worktree: true } },
+		{ workspace_id: 'w8', label: 'mine', worktree: null }
+	]
+};
+
+test("align names an agent's workspace for its track and its tab for its repo, and touches nothing else", async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [
+				{ pane_id: 'w7:p1', workspace_id: 'w7', tab_id: 'w7:t1', cwd: '/wt', agent: 'claude' },
+				{ pane_id: 'w8:p1', workspace_id: 'w8', tab_id: 'w8:t1', cwd: '/x', agent: null }
+			] },
+			'workspace.list': SPACES,
+			'tab.list': { tabs: [{ tab_id: 'w7:t1', workspace_id: 'w7', label: '1' }, { tab_id: 'w8:t1', workspace_id: 'w8', label: 'edit' }] }
+		}
+	});
+	await herdrFor(f).align([{ pane: 'w7:p1', space: 'web/login', tab: 'api', nest: { checkout: '/r', path: '/wt' } }, { pane: 'gone', space: 'x', tab: 'y' }]);
+	const writes = f.requests.filter(([m]) => !m.endsWith('.list'));
+	expect(writes).toEqual([
+		['workspace.rename', { workspace_id: 'w7', label: 'web/login' }],
+		['tab.rename', { tab_id: 'w7:t1', label: 'api' }]
+	]);
+});
+
+test('align leaves names that are already right alone', async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [{ pane_id: 'w9:p1', workspace_id: 'w9', tab_id: 'w9:t1', cwd: '/c', agent: 'claude' }] },
+			'workspace.list': { workspaces: [{ workspace_id: 'w9', label: 'console', worktree: null }] },
+			'tab.list': { tabs: [{ tab_id: 'w9:t1', workspace_id: 'w9', label: 'console' }] }
+		}
+	});
+	await herdrFor(f).align([{ pane: 'w9:p1', space: 'console', tab: 'console' }]);
+	expect(f.requests.filter(([m]) => !m.endsWith('.list'))).toEqual([]);
+});
+
+test("align nests a floating agent under its repo's workspace, adopting the workspace it runs in", async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [{ pane_id: 'w8:p1', workspace_id: 'w8', tab_id: 'w8:t1', cwd: '/wt', agent: 'claude' }] },
+			'workspace.list': { workspaces: [{ workspace_id: 'w8', label: 'web/login', worktree: null }] },
+			'worktree.open': { already_open: true, workspace: { workspace_id: 'w8' } },
+			'tab.list': { tabs: [{ tab_id: 'w8:t1', workspace_id: 'w8', label: 'api' }] }
+		}
+	});
+	await herdrFor(f).align([{ pane: 'w8:p1', space: 'web/login', tab: 'api', nest: { checkout: '/r', path: '/wt' } }]);
+	expect(f.requests.filter(([m]) => m === 'worktree.open' || m === 'pane.move')).toEqual([
+		['worktree.open', { cwd: '/r', path: '/r', focus: false }],
+		['worktree.open', { cwd: '/r', path: '/wt', label: 'web/login', focus: false }]
+	]);
+});
+
+test("align moves an agent running elsewhere into its worktree's workspace, still running", async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [{ pane_id: 'w3:p4', workspace_id: 'w3', tab_id: 'w3:t2', cwd: '/wt', agent: 'claude' }] },
+			'workspace.list': { workspaces: [{ workspace_id: 'w3', label: 'mine', worktree: null }] },
+			'worktree.open': { already_open: false, workspace: { workspace_id: 'w7' } },
+			'tab.list': { tabs: [] }
+		}
+	});
+	await herdrFor(f).align([{ pane: 'w3:p4', space: 'web/login', tab: 'api', nest: { checkout: '/r', path: '/wt' } }]);
+	expect(f.requests).toContainEqual(['pane.move', { pane_id: 'w3:p4', destination: { type: 'new_tab', workspace_id: 'w7', label: 'api' }, focus: false }]);
+});
+
+test("Herdr's hooks for Claude are installed only when they are not current", async () => {
+	const outdated = await fake({ answers: { 'integration.list': { integrations: [{ target: 'claude', state: 'outdated' }] } } });
+	expect(await herdrFor(outdated).integrate('claude')).toBe(true);
+	expect(outdated.requests.at(-1)).toEqual(['integration.install', { target: 'claude' }]);
+	const current = await fake({ answers: { 'integration.list': { integrations: [{ target: 'claude', state: 'current' }] } } });
+	expect(await herdrFor(current).integrate('claude')).toBe(false);
+	expect(current.requests.map(([m]) => m)).toEqual(['integration.list']);
 });
 
 test("wake is false when Herdr refuses, and Herdr's message is kept", async () => {
@@ -264,7 +357,8 @@ test('a worktree another Session is working in is refused', async () => {
 			'worktree.list': {
 				source: { repo_root: '/r', source_workspace_id: 'w1' },
 				worktrees: [{ path: worktree, branch: 'web/login', is_linked_worktree: true, open_workspace_id: 'w7' }]
-			}
+			},
+			'worktree.open': { workspace: { workspace_id: 'w1' } }
 		}
 	});
 	const e = await refusal(() => herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude']));
@@ -285,6 +379,7 @@ test('a worktree with only our own Session in it is taken back', async () => {
 				source: { repo_root: '/r', source_workspace_id: 'w1' },
 				worktrees: [{ path: worktree, branch: 'k', is_linked_worktree: true, open_workspace_id: 'w7' }]
 			},
+			'worktree.open': { workspace: { workspace_id: 'w7' } },
 			'tab.create': { root_pane: { pane_id: 'w7:p9' } }
 		}
 	});
@@ -345,7 +440,7 @@ test('a bare shell already in the folder runs the console, with no new workspace
 test("a repo's terminal reuses a bare shell on its checkout in the repo's workspace, and focuses it", async () => {
 	const f = await fake({
 		answers: {
-			'worktree.list': { source: { repo_root: '/r', source_workspace_id: 'w1' }, worktrees: [] },
+			'worktree.open': { already_open: true, workspace: { workspace_id: 'w1' } },
 			'pane.list': { panes: [
 				{ pane_id: 'w2:p1', workspace_id: 'w2', tab_id: 'w2:t1', cwd: '/r', agent: null },
 				{ pane_id: 'w1:p1', workspace_id: 'w1', tab_id: 'w1:t1', cwd: '/r', agent: 'claude', agent_session: { value: 's' } },
@@ -362,7 +457,7 @@ test("a repo's terminal reuses a bare shell on its checkout in the repo's worksp
 test("a repo's terminal opens a new tab on its checkout when no shell there is free", async () => {
 	const f = await fake({
 		answers: {
-			'worktree.list': { source: { repo_root: '/r', source_workspace_id: 'w1' }, worktrees: [] },
+			'worktree.open': { already_open: true, workspace: { workspace_id: 'w1' } },
 			'pane.list': { panes: [{ pane_id: 'w1:p1', workspace_id: 'w1', tab_id: 'w1:t1', cwd: '/r', agent: null }] },
 			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 12 } },
 			'tab.create': { root_pane: { pane_id: 'w1:p3' } }

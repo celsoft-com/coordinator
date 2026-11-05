@@ -17,6 +17,7 @@ import { Slots } from './slots';
 import { Launcher } from './launcher';
 import { Messaging } from './messaging';
 import { Throttle } from './throttle';
+import { Layout } from './layout';
 import { Tracker } from './tracker';
 import { Waker } from './waker';
 import { Skills } from './skills';
@@ -64,6 +65,7 @@ export class System {
 	readonly waker: Waker;
 	readonly messaging: Messaging;
 	readonly tracker: Tracker;
+	readonly layout: Layout;
 	readonly cleanup: Cleanup;
 	readonly throttle: Throttle;
 	readonly console: Console;
@@ -94,6 +96,7 @@ export class System {
 		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
+		this.layout = new Layout(bus, this.herdr, (repo) => this.launcher.checkout(repo));
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);
 		this.console = new Console(bus, this.herdr, this.launcher, this.config, state, options.console);
 		// A restart that brought new or changed Message or Agent Types tells every running agent.

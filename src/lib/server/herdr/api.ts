@@ -47,11 +47,10 @@ export interface Worktree {
 	workspace: string | null;
 }
 
-/** A repo's checkouts, and the workspace its main checkout is open in, if any. */
+/** A repo's checkouts. */
 export class Worktrees {
 	constructor(
 		readonly repoRoot: string,
-		readonly workspace: string | null,
 		readonly checkouts: Worktree[]
 	) {}
 
@@ -60,7 +59,6 @@ export class Worktrees {
 		const list = (raw.worktrees as Json[]) ?? [];
 		return new Worktrees(
 			(source.repo_root as string) ?? '',
-			(source.source_workspace_id as string) ?? null,
 			list.map((w) => ({
 				path: w.path as string,
 				branch: (w.branch as string) ?? null,
@@ -80,6 +78,24 @@ export interface NewWorktree {
 	workspace: string;
 	tab: string;
 }
+
+/** A Herdr workspace: its label, and the checkout Herdr recorded for it, if it is a repo's space. A recorded main
+ * checkout is a repo's space; a recorded linked worktree nests under it. */
+export interface Space {
+	id: string;
+	label: string;
+	checkout: string | null;
+	linked: boolean;
+}
+
+export interface Tab {
+	id: string;
+	workspace: string;
+	label: string;
+}
+
+/** Whether Herdr's hooks for an agent are installed and up to date. */
+export type IntegrationState = 'not_installed' | 'current' | 'outdated';
 
 export class HerdrApi {
 	readonly transport: Transport;
@@ -107,17 +123,57 @@ export class HerdrApi {
 		return (made.workspace as Json).workspace_id as string;
 	}
 
-	/** A repo's checkouts, found from any folder in it or a workspace open on it (Herdr takes one or the other). */
-	async worktrees(where: { cwd?: string; workspace?: string }): Promise<Worktrees> {
-		return Worktrees.of(
-			await this.transport.call('worktree.list', where.workspace ? { workspace_id: where.workspace } : { cwd: where.cwd })
-		);
+	/** A repo's checkouts, found from its main checkout's folder: git runs there, so a workspace whose record is stale
+	 * cannot break it. */
+	async worktrees(checkout: string): Promise<Worktrees> {
+		return Worktrees.of(await this.transport.call('worktree.list', { cwd: checkout }));
 	}
 
-	/** A linked worktree of the repo open in workspace, on a new branch, opened in a workspace of its own. */
-	async createWorktree(workspace: string, branch: string, path: string, label: string): Promise<NewWorktree> {
-		const made = await this.transport.call('worktree.create', { workspace_id: workspace, branch, path, label, focus: false });
+	/** A linked worktree of the repo, on a new branch, opened in a workspace of its own nested under the repo's. */
+	async createWorktree(checkout: string, branch: string, path: string, label: string): Promise<NewWorktree> {
+		const made = await this.transport.call('worktree.create', { cwd: checkout, branch, path, label, focus: false });
 		return { workspace: (made.workspace as Json).workspace_id as string, tab: (made.tab as Json).tab_id as string };
+	}
+
+	async workspaces(): Promise<Space[]> {
+		const result = await this.transport.call('workspace.list', {});
+		return ((result.workspaces as Json[]) ?? []).map((w) => {
+			const tree = (w.worktree as Json | null) ?? null;
+			return {
+				id: w.workspace_id as string,
+				label: (w.label as string) ?? '',
+				checkout: (tree?.checkout_path as string) ?? null,
+				linked: Boolean(tree?.is_linked_worktree)
+			};
+		});
+	}
+
+	async renameWorkspace(workspace: string, label: string): Promise<void> {
+		await this.transport.call('workspace.rename', { workspace_id: workspace, label });
+	}
+
+	async tabs(): Promise<Tab[]> {
+		const result = await this.transport.call('tab.list', {});
+		return ((result.tabs as Json[]) ?? []).map((t) => ({ id: t.tab_id as string, workspace: t.workspace_id as string, label: (t.label as string) ?? '' }));
+	}
+
+	async renameTab(tab: string, label: string): Promise<void> {
+		await this.transport.call('tab.rename', { tab_id: tab, label });
+	}
+
+	/** Move a pane, running as it is, into a new tab of the workspace. */
+	async movePane(pane: string, workspace: string, label: string): Promise<void> {
+		await this.transport.call('pane.move', { pane_id: pane, destination: { type: 'new_tab', workspace_id: workspace, label }, focus: false });
+	}
+
+	async integration(target: string): Promise<IntegrationState | null> {
+		const result = await this.transport.call('integration.list', {});
+		const found = ((result.integrations as Json[]) ?? []).find((i) => i.target === target);
+		return found ? (found.state as IntegrationState) : null;
+	}
+
+	async installIntegration(target: string): Promise<void> {
+		await this.transport.call('integration.install', { target });
 	}
 
 	/** Whether the pane runs nothing but its shell: its foreground process group is the shell's own. */
@@ -135,9 +191,11 @@ export class HerdrApi {
 		await this.transport.call('tab.close', { tab_id: tab });
 	}
 
-	/** An existing worktree of the repo open in workspace, opened in a workspace of its own; that workspace's id. */
-	async openWorktree(workspace: string, path: string, label: string): Promise<string> {
-		const opened = await this.transport.call('worktree.open', { workspace_id: workspace, path, label, focus: false });
+	/** A checkout of the repo, its main checkout or a linked worktree, open in a workspace Herdr records as that checkout:
+	 * the one already open on it (a plain one is adopted, keeping what runs in it), else a new one, nested under the repo's
+	 * own, which Herdr opens too when there is none. Labelled, when a label is given. That workspace's id. */
+	async openWorktree(checkout: string, path: string, label?: string): Promise<string> {
+		const opened = await this.transport.call('worktree.open', { cwd: checkout, path, ...(label ? { label } : {}), focus: false });
 		return (opened.workspace as Json).workspace_id as string;
 	}
 

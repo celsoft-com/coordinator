@@ -38,6 +38,15 @@ interface Place {
 	newTab: string | null;
 }
 
+/** Where one of the system's panes belongs and what it is called: its workspace's label and its tab's, and for an agent
+ * in a repo's worktree, the checkouts that place it under its repo's workspace. */
+export interface Spot {
+	pane: string;
+	space: string;
+	tab: string;
+	nest?: { checkout: string; path: string };
+}
+
 /** What the system needs of Herdr; tests stand in a fake for it. */
 export interface HerdrService {
 	panes(): Promise<Pane[]>;
@@ -52,6 +61,8 @@ export interface HerdrService {
 	focus(pane: string): Promise<string | null>;
 	terminal(checkout: string, repo: string): Promise<string>;
 	removeWorktree(checkout: string, repo: string, branch: string, force?: boolean, ours?: Set<string>): Promise<boolean>;
+	align(spots: Spot[]): Promise<void>;
+	integrate(target: string): Promise<boolean>;
 	watch(onChange: (panes: Pane[]) => void, stop: () => boolean): Promise<void>;
 }
 
@@ -68,6 +79,9 @@ function inside(folder: string, path: string): boolean {
 	return rel === '' || (!rel.startsWith('..') && !rel.startsWith('/'));
 }
 
+/** An agent's tab is named for its repo, as the page names a slot under its track. */
+export const repoName = (repo: string) => repo.split('/').pop()!;
+
 const shellQuote = (s: string) => (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(s) ? s : `'${s.replace(/'/g, `'"'"'`)}'`);
 
 export class Herdr implements HerdrService {
@@ -81,26 +95,25 @@ export class Herdr implements HerdrService {
 		return this.api.panes();
 	}
 
-	/** The workspace of the repo's worktree for branch: an existing one (which must have no Claude Session but ours in it),
-	 * or one Herdr makes, from the repo's own workspace so Herdr groups them. */
-	async place(checkout: string, repo: string, branch: string, path: string, ours: Set<string> = new Set()): Promise<Place> {
-		const repoWorkspace = await this.repoWorkspace(checkout, repo);
-		const existing = (await this.api.worktrees({ workspace: repoWorkspace })).branch(branch);
+	/** The workspace of the repo's worktree for branch, nested under the repo's own and labelled with the branch: an existing
+	 * worktree's (which must have no Claude Session but ours in it), or one Herdr makes. */
+	async place(checkout: string, branch: string, path: string, ours: Set<string> = new Set()): Promise<Place> {
+		await this.repoWorkspace(checkout);
+		const existing = (await this.api.worktrees(checkout)).branch(branch);
 		if (!existing) {
-			const made = await this.api.createWorktree(repoWorkspace, branch, path, branch);
+			const made = await this.api.createWorktree(checkout, branch, path, branch);
 			return { workspace: made.workspace, path, newTab: made.tab };
 		}
 		const busy = (await this.sessionsIn(existing.path)).filter((s) => !ours.has(s));
 		if (busy.length) throw new WorktreeBusy(branch, existing.path, busy);
-		const workspace = existing.workspace ?? (await this.api.openWorktree(repoWorkspace, existing.path, branch));
-		return { workspace, path: existing.path, newTab: null };
+		return { workspace: await this.api.openWorktree(checkout, existing.path, branch), path: existing.path, newTab: null };
 	}
 
 	/** Run the command in a tab of its own in the repo's worktree for branch (see place). Returns its pane. */
 	async launchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
-		const where = await this.place(checkout, repo, branch, path, ours);
+		const where = await this.place(checkout, branch, path, ours);
 		// A tab of its own: Sean's Herdr layout may replace the panes a new workspace opens with.
-		const pane = await this.api.createTab(where.workspace, where.path, branch);
+		const pane = await this.api.createTab(where.workspace, where.path, repoName(repo));
 		await this.run(pane, where.path, argv);
 		if (where.newTab) await this.closeIfBare(where.newTab);
 		return pane;
@@ -108,10 +121,11 @@ export class Herdr implements HerdrService {
 
 	/** Run the command in the worktree for branch again: in an empty pane there if one is waiting, else in a new tab. */
 	async relaunchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
-		const where = await this.place(checkout, repo, branch, path, ours);
+		const where = await this.place(checkout, branch, path, ours);
 		let pane = where.newTab ? null : await this.barePane(where.workspace);
-		if (!pane) {
-			pane = await this.api.createTab(where.workspace, where.path, branch);
+		if (pane) await this.labelTab(pane, repoName(repo));
+		else {
+			pane = await this.api.createTab(where.workspace, where.path, repoName(repo));
 			if (where.newTab) await this.closeIfBare(where.newTab);
 		}
 		await this.run(pane, where.path, argv);
@@ -173,9 +187,55 @@ export class Herdr implements HerdrService {
 		return (await this.panes()).filter((p) => p.claudeSession && p.cwd && inside(root, real(p.cwd))).map((p) => p.claudeSession!);
 	}
 
-	/** The workspace open on the repo's main checkout, its default branch, made when there is none. No agent runs in it. */
-	async repoWorkspace(checkout: string, repo: string): Promise<string> {
-		return (await this.api.worktrees({ cwd: checkout })).workspace ?? (await this.api.createWorkspace(checkout, repo));
+	/** The repo's own workspace, on its main checkout, where its worktrees' workspaces nest: the one open there (a plain one
+	 * is adopted), made when there is none. No agent runs in it. */
+	repoWorkspace(checkout: string): Promise<string> {
+		return this.api.openWorktree(checkout, checkout);
+	}
+
+	/** Put each pane where it belongs, with its names: an agent's workspace nested under its repo's, the pane moved there
+	 * running if it is elsewhere, then any workspace or tab label that differs set again. Panes Herdr no longer has are
+	 * skipped, and nothing else is touched. */
+	async align(spots: Spot[]): Promise<void> {
+		const [panes, spaces] = await Promise.all([this.panes(), this.api.workspaces()]);
+		const byId = new Map(panes.map((p) => [p.id, p]));
+		const spaceOf = new Map(spaces.map((w) => [w.id, w]));
+		for (const spot of spots) {
+			const p = byId.get(spot.pane);
+			if (!p?.workspace || !spot.nest) continue;
+			const { checkout, path } = spot.nest;
+			const here = spaceOf.get(p.workspace);
+			const nested = here?.linked && here.checkout && real(here.checkout) === real(path);
+			const parent = spaces.some((w) => !w.linked && w.checkout && real(w.checkout) === real(checkout));
+			if (nested && parent) continue;
+			await this.repoWorkspace(checkout);
+			const workspace = await this.api.openWorktree(checkout, path, spot.space);
+			if (workspace !== p.workspace) await this.api.movePane(p.id, workspace, spot.tab);
+		}
+		const [now, labels, tabs] = await Promise.all([this.panes(), this.api.workspaces(), this.api.tabs()]);
+		const label = new Map(labels.map((w) => [w.id, w.label]));
+		const tabLabel = new Map(tabs.map((t) => [t.id, t.label]));
+		const where = new Map(now.map((p) => [p.id, p]));
+		for (const spot of spots) {
+			const p = where.get(spot.pane);
+			if (p?.workspace && label.get(p.workspace) !== spot.space) {
+				await this.api.renameWorkspace(p.workspace, spot.space);
+				label.set(p.workspace, spot.space);
+			}
+			if (p?.tab && tabLabel.get(p.tab) !== spot.tab) await this.api.renameTab(p.tab, spot.tab);
+		}
+	}
+
+	/** Install or update Herdr's hooks for an agent when they are missing or outdated; whether it did. */
+	async integrate(target: string): Promise<boolean> {
+		if ((await this.api.integration(target)) === 'current') return false;
+		await this.api.installIntegration(target);
+		return true;
+	}
+
+	private async labelTab(pane: string, label: string): Promise<void> {
+		const tab = (await this.panes()).find((p) => p.id === pane)?.tab;
+		if (tab) await this.api.renameTab(tab, label);
 	}
 
 	async run(pane: string, cwd: string, argv: string[]): Promise<void> {
@@ -221,7 +281,7 @@ export class Herdr implements HerdrService {
 	/** A shell on the repo's main checkout, in the repo's workspace, focused: one running nothing there already, else a new tab.
 	 * Returns its pane. */
 	async terminal(checkout: string, repo: string): Promise<string> {
-		const workspace = await this.repoWorkspace(checkout, repo);
+		const workspace = await this.repoWorkspace(checkout);
 		const root = real(checkout);
 		let pane: string | null = null;
 		for (const p of await this.panes())
@@ -239,12 +299,11 @@ export class Herdr implements HerdrService {
 	/** Remove the repo's worktree for branch through Herdr, its folder included; false when it has none. Refused while a
 	 * Claude Session not in ours runs in it. */
 	async removeWorktree(checkout: string, repo: string, branch: string, force = false, ours: Set<string> = new Set()): Promise<boolean> {
-		const repoWorkspace = await this.repoWorkspace(checkout, repo);
-		const existing = (await this.api.worktrees({ workspace: repoWorkspace })).branch(branch);
+		const existing = (await this.api.worktrees(checkout)).branch(branch);
 		if (!existing) return false;
 		const busy = (await this.sessionsIn(existing.path)).filter((s) => !ours.has(s));
 		if (busy.length) throw new WorktreeBusy(branch, existing.path, busy);
-		await this.api.removeWorktree(existing.workspace ?? (await this.api.openWorktree(repoWorkspace, existing.path, branch)), force);
+		await this.api.removeWorktree(existing.workspace ?? (await this.api.openWorktree(checkout, existing.path, branch)), force);
 		return true;
 	}
 

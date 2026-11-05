@@ -177,6 +177,7 @@ export class Server {
 		if (this.config.track ?? true)
 			this.loops.push(
 				this.system.tracker.run(() => this.stopping),
+				this.system.layout.run(() => this.stopping),
 				this.system.waker.run(() => this.stopping),
 				this.system.console.run(() => this.stopping),
 				this.system.landings.run(() => this.stopping)
