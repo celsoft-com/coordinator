@@ -23,12 +23,12 @@ if [[ -e "$dest" ]]; then
     exit 1
 fi
 
-# SSH so the per-org keys and URL rewrites from setup-org-key apply.
+# SSH so any per-org keys and URL rewrites apply.
 info "Cloning $org/$repo into $dest..."
 mkdir -p "${dest:h}"
 if ! git clone "git@github.com:$org/$repo.git" "$dest"; then
     error "Clone failed for $org/$repo."
-    dim "  If this is an auth or permission error, run the setup-org-key skill for '$org'."
+    dim "  If this is an auth or permission error, the SSH key in use is not one GitHub accepts for '$org'."
     exit 1
 fi
 

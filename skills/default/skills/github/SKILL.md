@@ -10,7 +10,7 @@ The machine has **more than one GitHub account logged into `gh`** (a personal on
 
 The fix is per-command, not global: this skill's `scripts/gh-org` picks the account for the **target org** and injects that account's token as `GH_TOKEN` for one invocation. Nothing global is switched, so parallel sessions on different orgs don't fight.
 
-Companion skills: `setup-org-key` wires the **SSH/git** side (push, clone) per org. This wires the **API** side (`gh`). They're independent: having one set up says nothing about the other. `git-workflow` owns commit rules, per-repo identity, and the on-disk repo/worktree layout.
+This wires the **API** side (`gh`). The **SSH/git** side (push, clone) is separate: an SSH key GitHub accepts for the org. Having one set up says nothing about the other. `git-workflow` owns commit rules, per-repo identity, and the on-disk repo/worktree layout.
 
 ## The rule
 
@@ -142,8 +142,7 @@ scripts/gh-org map <org> <account>
 ```
 
 Note that **API access and SSH access are independent**. A healthy `gh` login says nothing
-about whether pushes work; that is `setup-org-key`, and it needs running once per
-org *and* once for your own login.
+about whether pushes work; that needs an SSH key GitHub accepts for each org you push to.
 
 ## Git identity setup (one time)
 
@@ -181,7 +180,7 @@ Run `scripts/gh-org doctor`: it reports `GH:`, `BREW:`, `ACCOUNTS:`, the org map
   ```bash
   brew install gh
   ```
-- **`BREW: MISSING`:** Homebrew isn't set up. Read the `homebrew` skill, which installs it at the standard prefix, then `brew install gh`.
+- **`BREW: MISSING`:** Homebrew isn't set up. Install it from https://brew.sh at its standard prefix, then `brew install gh`.
 - **`ACCOUNTS: NONE`**, or the target org has no account: add one (see below).
 - **Everything `OK`:** auth is not the problem; read the actual error.
 

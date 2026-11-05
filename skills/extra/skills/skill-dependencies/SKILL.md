@@ -9,18 +9,9 @@ verified: 2026-09-02
 Every skill in this collection defers to this skill for missing-tool handling. Skills never
 precheck for tools and never hand-roll their own install logic.
 
-This skill owns the **posture**: when to declare, when to react, when to stop. It does not
-own how any particular tool is installed. Those live in one place each:
-
-| Tool | Skill that owns installing it |
-| --- | --- |
-| Homebrew | `homebrew` |
-| mise | `mise` |
-| Xcode Command Line Tools | `xcode-clt` |
-| Anything a shell needs to know about | `shell-config` |
-
-Never restate an install command from one of those here, and never invent a second way to
-install something they cover. If one of them is wrong, fix it there.
+This skill owns the **posture**: when to declare, when to react, when to stop. Where the
+user has a skill of their own that installs a tool, follow it; otherwise use the tool's own
+official installer, never a second way you invent.
 
 ## Core rule: assume, don't check
 
@@ -38,8 +29,8 @@ exit 127).
    belong in its own header, checked against `mise registry` for what mise can supply. A
    declared dependency never goes missing, which is why this tier is not really about
    failure handling at all.
-2. **React with one install, then one retry.** For a tool this collection owns, follow that
-   tool's own skill from the table above. For a script's tool dependency that `mise registry`
+2. **React with one install, then one retry.** For a tool with an installer skill of its own,
+   follow it. For a script's tool dependency that `mise registry`
    genuinely has no entry for, `brew install <formula>` and retry the original command once.
    No approval needed here: a named formula is a known, deterministic, low-risk install.
 3. **Stop and ask.** If the install fails, or nothing packages the tool, present the user with
@@ -52,10 +43,9 @@ exit 127).
 other: when a command calls `uv`, run `uv`; when it calls `mise`, run `mise`.
 
 - **`uv` missing:** `brew install uv`, then retry the original command exactly as written.
-- **`mise` missing:** follow `mise`, which installs it from its own official
-  installer rather than through Homebrew, then retry.
-- **`brew` missing:** follow `homebrew`, which installs it at the standard prefix
-  and wires it into the shell through a `shell-config` fragment, then retry.
+- **`mise` missing:** install it from its own official installer (https://mise.jdx.dev),
+  not through Homebrew, then retry.
+- **`brew` missing:** install it from https://brew.sh at its standard prefix, then retry.
 - **A script's declared tool missing:** the script's own `#MISE tools={...}` header should
   have covered it; fix the header rather than installing by hand.
 

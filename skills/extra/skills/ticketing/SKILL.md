@@ -85,7 +85,7 @@ it runs as the account with access to the org.
 
 ## File it on Jira
 
-Use the Atlassian connector described in the `atlassian-mcp` skill.
+Use the Atlassian connector (claude.ai's Atlassian MCP connector, enabled for the account).
 
 1. `createJiraIssue` with the project key from the override, issue type `Bug` for bugs and
    `Story` for features unless the override names others.

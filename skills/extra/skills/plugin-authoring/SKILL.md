@@ -138,12 +138,12 @@ copies must agree:
   skill inside a plugin, not a plugin of its own. Add a new plugin only when a distinct
   group needs a distinct install set.
 - **In a collection, prefix every skill directory with the collection's name**
-  (`<prefix>-homebrew`, `<prefix>-git-workflow`). A flat install shares one global namespace
+  (`<prefix>-deploy`, `<prefix>-git-workflow`). A flat install shares one global namespace
   across every collection the user has, and installing a same-named skill from anywhere
   else **silently overwrites** the existing one: no warning, no prompt, and `skills list`
   records no provenance to trace it afterwards. The prefix is the whole defence.
 - **In a plugin, the plugin supplies the namespace.** Skills are invoked as
-  `/<plugin>:<skill>`, so name a skill for what it covers (`git`, `homebrew`) rather than
+  `/<plugin>:<skill>`, so name a skill for what it covers (`git`, `deploy`) rather than
   repeating the plugin. Split into topic-qualified names (`git-commit`, `git-clone`) only
   when a skill actually splits.
 - **Name a modifier after the skill it modifies**, so the pairing is obvious at a glance.

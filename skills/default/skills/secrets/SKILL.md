@@ -7,8 +7,8 @@ description: MUST READ before touching any secret, credential, .env file, or API
 
 Secrets live in files, and this skill owns those files. It is deliberately independent of
 any secret manager: everything here works the same whether values were typed in by hand or
-pulled from a vault. If you do use 1Password, the `1password` skill can fill the file for you,
-but nothing in this skill requires it.
+pulled from a vault. A secret manager's own CLI (such as 1Password's `op inject`) can fill the file
+for you, but nothing in this skill requires one.
 
 ## Hard rules
 
@@ -55,7 +55,7 @@ STRIPE_KEY={{ op://Employee/stripe-live/password }}
 **The reference syntax belongs to whatever resolves it**, not to this skill. The example
 above is 1Password's, where `{{ op://vault/item/field }}` is what `op inject` substitutes
 and a bare `op://...` is copied through untouched, producing a file full of reference text
-and no error. See the `1password` skill for the exact rules.
+and no error. Check the manager's own docs for the exact rules.
 
 Naming a **per-user** vault such as `Employee` is what lets one committed manifest serve
 the whole team: every person resolves their own values from the same file, because the
@@ -72,7 +72,7 @@ skill's concern.
 - **By hand.** Copy the names out of `secrets.tmpl` and fill in real values. The references
   act as pointers telling you where to look.
 - **With a resolver.** If the repo's references point at a secret manager you use, a single
-  command can materialize the file. For 1Password that is the `1password` skill.
+  command can materialize the file. For 1Password that is `op inject -i secrets.tmpl -o .env.secrets`.
 
 Either way `.env.secrets` must be gitignored **before** it is filled in. That is the one
 mistake here that cannot be undone by editing a file.

@@ -135,13 +135,12 @@ command -v mise          # should print a path
 echo $MISE_SHELL         # should print "zsh", "bash", etc.; empty means not activated
 ```
 
-**Do not append an activation line to `~/.zshrc`.** Setup is owned by the `mise`
-skill: its `scripts/doctor` diagnoses exactly this state, and `scripts/configure` writes the
-`30-mise` fragment through `shell-config`. Appending to `~/.zshrc` directly both
-duplicates that and breaks the fragment contract, which is what keeps a stray second
-activation from appearing.
+**Do not activate it yourself.** Tell the user mise is not activated in their shell, and
+point them at mise's own activation docs (https://mise.jdx.dev/getting-started.html). Their
+shell startup files are theirs: a line you append may duplicate one their dotfiles already
+manage.
 
-After the fragment is written, open a new terminal; the current session will not pick it up.
+After it is activated, open a new terminal; the current session will not pick it up.
 Once activated, `mise install` installs the tools declared in `mise.toml` for the current
 project.
 

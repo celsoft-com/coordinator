@@ -149,8 +149,8 @@ Everything else is your patterns. The server will not second-guess them.
 
 `scripts/serve` reports `FAIL: <reason>` and exits non-zero.
 
-- **`python3 not found`:** install it: read `homebrew`, or `xcode-clt` if the
-  Command Line Tools are also missing.
+- **`python3 not found`:** install it with `xcode-select --install` (the Command Line Tools
+  carry it) or `brew install python`.
 - **`no free port`:** everything in 8000-8099 is taken; `serve list` and `serve stop`
   something.
 - **`bind target ... is unavailable`:** run `serve hosts` and pick a target it lists.
@@ -160,6 +160,6 @@ Everything else is your patterns. The server will not second-guess them.
 
 - **A project's own dev server** (Vite, Next, Django, `mise run dev`): run that instead;
   this serves static files only, with no build step and no API.
-- **Sharing a page with someone outside your network:** publish an Artifact, or use
-  `netlify`. `--bind lan` reaches the local network only and `--bind tailscale`
+- **Sharing a page with someone outside your network:** publish an Artifact, or deploy it to
+  a static host. `--bind lan` reaches the local network only and `--bind tailscale`
   reaches your tailnet only; neither is a public URL.

@@ -177,8 +177,8 @@ $DEVELOPMENT_ROOT/
 - **Root is `DEVELOPMENT_ROOT`**, defaulting to `~/Development`. Read the variable; never
   hardcode the default anywhere but the one fallback in `mise-tasks/_lib.sh`.
 - **Branch-first worktrees.** Every repo touched by one branch is in a single directory,
-  so one editor window covers the whole set. This skill owns the paths only; opening them
-  belongs to `vscode` or `herdr`.
+  so one editor window covers the whole set. This skill owns the paths only, not how they are
+  opened.
 - **Slashes nest literally.** `env/alex/PROJ-1234/web/app` is a real path,
   so the branch/org boundary cannot be recovered from it. Read the branch back with
   `git -C <dir> branch --show-current`, never by parsing.
@@ -199,7 +199,7 @@ mise run <skill>/mise-tasks/worktree-add <src> <branch> [base]
   else, so it pipes straight into a prompt. Ask it rather than globbing the path yourself.
   A directory whose `.git` is a *file* is a linked worktree, not a clone, and is skipped.
 - **`clone`:** clones `git@github.com:<org>/<repo>` into `repos/<org>/<repo>`. SSH always,
-  so the per-org keys and URL rewrites from `setup-org-key` apply.
+  so any per-org SSH keys and URL rewrites apply.
 - **`worktree-add`:** adds a worktree at `worktrees/<branch>/<org>/<repo>`: reuses a local
   branch if one exists, else tracks `origin/<branch>`, else creates the branch off a base.
 
@@ -220,12 +220,10 @@ progress (`✓`, `•`, `!`) prints to stderr. The *only* stdout line, on every 
 including "already exists", is the resolved path, so a caller does
 `dest=$(mise run <skill>/mise-tasks/worktree-add <src> <branch>)` and gets exactly
 that path, with no risk of it drifting from what this skill actually wrote to disk. Any
-other skill that needs a repo or worktree path (`herdr`'s `--cwd`/`--path`
-included) takes it from here rather than restating `repos/<org>/<repo>` or
+other skill that needs a repo or worktree path takes it from here rather than restating `repos/<org>/<repo>` or
 `worktrees/<branch>/<org>/<repo>` itself.
 
-If `clone` fails on auth or permission, run the `setup-org-key` skill for that
-org and retry.
+If `clone` fails on auth or permission, see [Credential errors](#credential-errors-on-push-or-clone).
 
 #### Choosing the base
 
@@ -273,8 +271,8 @@ When the user hands over a URL rather than an `<org>/<repo>` pair:
      mise run <skill>/mise-tasks/clone <org> <repo>
      ```
    - **Custom path:** clone by hand. If the URL is HTTPS, ask first with
-     `AskUserQuestion` (Header: "Protocol", options "SSH" (recommended, works with org
-     keys from `setup-org-key`) and "HTTPS") and convert to `git@github.com:<org>/<repo>.git`
+     `AskUserQuestion` (Header: "Protocol", options "SSH" (recommended, works with per-org
+     SSH keys) and "HTTPS") and convert to `git@github.com:<org>/<repo>.git`
      if chosen.
      ```bash
      mkdir -p <parent>
@@ -285,11 +283,10 @@ When the user hands over a URL rather than an `<org>/<repo>` pair:
    A fresh clone has none, by design.
 
 5. **Credential failure.** If the clone fails with an authentication or permission error,
-   suggest running the `setup-org-key` skill to generate and register an SSH key
-   for the org, then retry with SSH.
+   see [Credential errors](#credential-errors-on-push-or-clone).
 
 6. **Stop on no.** If the user declines or provides no path, stop.
 
 ## Credential errors on push or clone
 
-Any time `git push` or `git clone` fails with an authentication or permission error, suggest running the `setup-org-key` skill. It generates an ed25519 key scoped to the org, uploads it to GitHub, and configures an SSH host alias and URL rewrite so future operations use the right key automatically.
+Any time `git push` or `git clone` fails with an authentication or permission error, the SSH key in use is not one GitHub accepts for that org. Tell the user, and suggest an ed25519 key for the org, uploaded to their GitHub account, with an SSH host alias and a `url.<alias>:<org>/.insteadOf` rewrite so later commands use it automatically. Never generate or upload a key without their approval.
