@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { ISSUE_TYPES, IssueTitle, Slug, TITLE_MAX, type IssueType } from '../schemas/issue';
+import { ISSUE_TYPES, IssueTitle, Slug, SLUG_RULE, TITLE_MAX, type IssueType } from '../schemas/issue';
 import { get } from './log';
 
 const LOG = get('drafting');
@@ -16,16 +16,27 @@ const TIMEOUT_MS = 60_000;
 const TRIES = 3;
 
 // Plain JSON replies, not --json-schema: the schema's tool call costs a second round trip. A reply is checked here
-// against the same rules the prompt states, and one that breaks them is asked for again, once, told what was wrong.
+// against the same rules the prompt states, and one that breaks them is asked for again, once, told what was wrong; a
+// slug or track that is only too long is shortened instead.
 const ASKS = 2;
 const WORDS = 4;
 const MAX = 24;
 
-/** A slug or track: a valid slug, of min to MAX characters and at most WORDS words. */
+/** Its first words, at most WORDS, that fit in MAX characters; a first word longer than MAX is cut. */
+export function shorten(name: string): string {
+	const [first, ...rest] = name.split('-').slice(0, WORDS);
+	let out = first.slice(0, MAX);
+	for (const word of rest) {
+		if (out.length + 1 + word.length > MAX) break;
+		out += `-${word}`;
+	}
+	return out;
+}
+
+/** A slug or track: lowercase words joined by dashes, shortened here rather than asked for again, since Haiku often runs
+ * long; then a valid slug of at least min characters. */
 const name = (min: number) =>
-	Slug.min(min, `at least ${min} characters`)
-		.max(MAX, `at most ${MAX} characters`)
-		.refine((s) => s.split('-').length <= WORDS, `at most ${WORDS} words`);
+	z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, SLUG_RULE).transform(shorten).pipe(Slug.min(min, `at least ${min} characters`));
 const IssueReply = z.object({
 	title: IssueTitle,
 	type: z.enum(ISSUE_TYPES),

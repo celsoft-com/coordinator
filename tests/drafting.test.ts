@@ -38,22 +38,31 @@ test('a reply that breaks a rule the prompt states is asked for again, told what
 	expect(told).toContain('slug: A slug is 1 to 40 lowercase letters, digits, or dashes');
 });
 
-test('the rules: a slug of at most four words and 24 characters, a title of one line and 120 characters, a track of at least 3 characters', async () => {
-	const drafts = async (draft: Partial<Draft>) => (await claudeDrafter(async () => reply(draft))('text')) !== null;
-	expect(await drafts({ slug: 'one-two-three-four' })).toBe(true);
-	expect(await drafts({ slug: 'one-two-three-four-five' })).toBe(false);
-	expect(await drafts({ slug: 'login-' })).toBe(false);
-	expect(await drafts({ slug: 'internal-repo-management' })).toBe(true);
-	expect(await drafts({ slug: 'internal-repo-managements' })).toBe(false);
-	expect(await drafts({ title: 'x'.repeat(120) })).toBe(true);
-	expect(await drafts({ title: 'Login\nloops' })).toBe(false);
-	expect(await drafts({ title: '   ' })).toBe(false);
+test('the rules: a slug or track too long is cut to its first words within four words and 24 characters, a title of one line and 120 characters, a track of at least 3 characters', async () => {
+	const slug = async (draft: Partial<Draft>) => (await claudeDrafter(async () => reply(draft))('text'))?.slug ?? null;
+	expect(await slug({ slug: 'one-two-three-four' })).toBe('one-two-three-four');
+	expect(await slug({ slug: 'one-two-three-four-five' })).toBe('one-two-three-four');
+	expect(await slug({ slug: 'internal-repo-management' })).toBe('internal-repo-management');
+	expect(await slug({ slug: 'internal-repo-managements' })).toBe('internal-repo');
+	expect(await slug({ slug: 'refactor-agent-launch-configuration' })).toBe('refactor-agent-launch');
+	expect(await slug({ slug: 'x'.repeat(50) })).toBe('x'.repeat(24));
+	expect(await slug({ slug: 'login-' })).toBeNull();
+	expect(await slug({ title: 'x'.repeat(120) })).toBe('s');
+	expect(await slug({ title: 'Login\nloops' })).toBeNull();
+	expect(await slug({ title: '   ' })).toBeNull();
 	const names = async (track: string) => claudeTrackNamer(async () => envelope(JSON.stringify({ track })))('text');
 	expect(await names('sso')).toBe('sso');
 	expect(await names('ab')).toBeNull();
 	expect(await names('Safari SSO/Login Loop!')).toBeNull();
-	expect(await names('safari-sso-login-redirect-loop')).toBeNull();
-	expect(await names('internal-repos-management')).toBeNull();
+	expect(await names('safari-sso-login-redirect-loop')).toBe('safari-sso-login');
+	expect(await names('internal-repos-management')).toBe('internal-repos');
+});
+
+test('a too-long slug is shortened on the first reply, never asked for again', async () => {
+	let calls = 0;
+	const draft = await claudeDrafter(async () => (calls++, reply({ slug: 'drafting-issue-fails-on-long-slugs' })))('text');
+	expect(draft!.slug).toBe('drafting-issue-fails-on');
+	expect(calls).toBe(1);
 });
 
 test('any failure, asked twice, is no draft: claude refusing, bad JSON, no object, a wrong shape, or empty text', async () => {
