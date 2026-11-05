@@ -25,12 +25,13 @@ export function memoryReading(r: Resources, s: Settings): string {
 	);
 }
 
-/** How short memory is in this one sample, by macOS's pressure level, the share of RAM available, and swap in use. */
+/** How short memory is in this one sample, by the share of RAM available and swap in use against the marks the bar
+ * shows, and macOS's critical pressure level. A warning pressure alone moves nothing, since the bar cannot show it. */
 export function memoryLevel(r: Resources, s: Settings): ThrottleLevel {
 	const available = percentOf(r.memory.available, r.memory.total);
 	const swap = percentOf(r.swap, r.memory.total);
 	if (r.memory.pressure === 'critical' || available <= s.hard_available_percent || swap >= s.hard_swap_percent) return 'hard';
-	if (r.memory.pressure === 'warning' || available <= s.soft_available_percent || swap >= s.soft_swap_percent) return 'soft';
+	if (available <= s.soft_available_percent || swap >= s.soft_swap_percent) return 'soft';
 	return 'ok';
 }
 

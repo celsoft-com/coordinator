@@ -21,12 +21,13 @@ function reading(change: Partial<{ available: number; pressure: Resources['memor
 		load: { now: change.load ?? 2, cores: 8 }
 	};
 }
-const SOFT = reading({ pressure: 'warning' });
+const SOFT = reading({ available: 1.2 });
 const HARD = reading({ pressure: 'critical' });
 const OK = reading();
 
-test('memory is short by pressure, available memory, or swap, each against its own limit', () => {
+test('memory is short by available memory, swap, or a critical pressure, each against its own limit; a warning pressure alone is not', () => {
 	expect(memoryLevel(OK, S)).toBe('ok');
+	expect(memoryLevel(reading({ pressure: 'warning' }), S)).toBe('ok');
 	expect(memoryLevel(SOFT, S)).toBe('soft');
 	expect(memoryLevel(HARD, S)).toBe('hard');
 	expect(memoryLevel(reading({ available: 1.2 }), S)).toBe('soft');
@@ -110,13 +111,13 @@ test('past soft, idle agents are closed one at a time, longest idle first, never
 	const ended = () => system.bus.sessions().filter((s) => s.ended).map((s) => s.id);
 	expect(ended()).toEqual(['old']);
 	expect(system.bus.session('old').state).toBe('stopped');
-	expect(system.bus.pending('acme/api@old')[0].body.text).toContain('while you were idle, because memory was short (pressure warning, 4.0 GB available (50%, soft at 15%), swap 0.0 GB (0%, soft at 50%)).');
+	expect(system.bus.pending('acme/api@old')[0].body.text).toContain('while you were idle, because memory was short (pressure normal, 1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%)).');
 	await t.step(SOFT, T + PACE_MS - 1);
 	expect(ended()).toEqual(['old']);
 	await t.step(SOFT, T + PACE_MS);
-	expect(system.bus.throttle().last).toBe('closed idle acme/api@new (pressure warning, 4.0 GB available (50%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
+	expect(system.bus.throttle().last).toBe('closed idle acme/api@new (pressure normal, 1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
 	await t.step(SOFT, T + 2 * PACE_MS);
-	expect(system.bus.throttle().last).toBe('closed idle acme/api@mine (pressure warning, 4.0 GB available (50%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
+	expect(system.bus.throttle().last).toBe('closed idle acme/api@mine (pressure normal, 1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
 	await t.step(SOFT, T + 3 * PACE_MS);
 	expect(ended()).not.toContain('busy');
 	expect(ended()).not.toContain('ask');

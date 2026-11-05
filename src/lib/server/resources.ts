@@ -14,7 +14,7 @@ const EVERY_MS = 5000;
 const GB = 2 ** 30;
 const PRESSURE: Record<string, Pressure> = { '1': 'normal', '2': 'warning', '4': 'critical' };
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30 };
-const NAMES = ['kern.memorystatus_vm_pressure_level', 'kern.memorystatus_level', 'hw.memsize', 'vm.swapusage'];
+const NAMES = ['kern.memorystatus_vm_pressure_level', 'hw.memsize', 'vm.swapusage'];
 
 /** sysctl's values for the names, one per name, in order. */
 export type Sysctl = (names: string[]) => Promise<string[]>;
@@ -27,12 +27,23 @@ export function swapUsed(usage: string): number {
 	return m ? Number(m[1]) * UNIT[m[2]] : 0;
 }
 
-export async function sample(ask: Sysctl = sysctl, home = homedir()): Promise<Resources> {
-	const [pressure, availablePercent, memsize, swap] = await ask(NAMES);
+const vmStat = async () => (await promisify(execFile)('vm_stat')).stdout;
+
+/** Memory in use, in bytes, from vm_stat, as Activity Monitor counts it: app memory (anonymous pages less purgeable
+ * ones), wired, and what the compressor occupies. kern.memorystatus_level reads far higher, counting memory macOS could
+ * reclaim by compressing as free. */
+export function memoryUsed(text: string): number {
+	const page = Number(text.match(/page size of (\d+) bytes/)?.[1] ?? 0);
+	const pages = (name: string) => Number(text.match(new RegExp(`${name}:\\s+(\\d+)`))?.[1] ?? 0);
+	return page * (pages('Anonymous pages') - pages('Pages purgeable') + pages('Pages wired down') + pages('Pages occupied by compressor'));
+}
+
+export async function sample(ask: Sysctl = sysctl, home = homedir(), vm: () => Promise<string> = vmStat): Promise<Resources> {
+	const [[pressure, memsize, swap], vmText] = await Promise.all([ask(NAMES), vm()]);
 	const disk = await statfs(home);
 	const memory = Number(memsize) / GB;
 	return {
-		memory: { available: (memory * Number(availablePercent)) / 100, total: memory, pressure: PRESSURE[pressure] ?? 'unknown' },
+		memory: { available: Math.max(0, memory - memoryUsed(vmText) / GB), total: memory, pressure: PRESSURE[pressure] ?? 'unknown' },
 		swap: swapUsed(swap) / GB,
 		disk: { free: (disk.bavail * disk.bsize) / GB, total: (disk.blocks * disk.bsize) / GB },
 		load: { now: loadavg()[0], cores: availableParallelism() }
