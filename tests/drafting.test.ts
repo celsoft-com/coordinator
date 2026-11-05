@@ -3,7 +3,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { argv, claudeDrafter, claudeTrackNamer, draftFree, trackArgv, trackFor, type Draft, type Runner } from '../src/lib/server/drafting';
+import { argv, claudeDrafter, claudeRelater, claudeTrackNamer, draftFree, relatedInput, trackArgv, trackFor, type Draft, type Runner } from '../src/lib/server/drafting';
 
 /** claude's JSON envelope around Haiku's reply text. */
 const envelope = (result: string) => JSON.stringify({ type: 'result', result });
@@ -134,4 +134,16 @@ test('the track call names what is taken, and its answer is a valid branch or no
 	const namer = claudeTrackNamer(async () => envelope('{"track": "safari-sso-loop"}'));
 	expect(await namer('Login loops', ['fix-login'])).toBe('safari-sso-loop');
 	expect(await claudeTrackNamer(async () => 'nope')('Login loops')).toBeNull();
+});
+
+test('the related call names only the other issues it was given, each once, and none when there are none', async () => {
+	const inputs: string[] = [];
+	const relater = claudeRelater(async (_argv, input) => (inputs.push(input),
+		envelope('{"related": [{"slug": "session-expiry", "why": "both change the session cookie."}, {"slug": "session-expiry", "why": "again"}, {"slug": "made-up", "why": "x"}]}')));
+	const issue = { slug: 'fix-login', text: 'Fix login' };
+	expect(await relater(issue, [{ slug: 'session-expiry', text: 'Sessions expire early' }, { slug: 'csv-export', text: 'CSV' }]))
+		.toEqual([{ slug: 'session-expiry', why: 'both change the session cookie.' }]);
+	expect(inputs[0]).toBe(relatedInput(issue, [{ slug: 'session-expiry', text: 'Sessions expire early' }, { slug: 'csv-export', text: 'CSV' }]));
+	expect(await relater(issue, [])).toEqual([]);
+	expect(inputs).toHaveLength(1);
 });

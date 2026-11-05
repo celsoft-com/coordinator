@@ -45,10 +45,13 @@ const test = base.extend<Fixtures>({
 			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
 		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
+		// The related call's stand-in: the others that mention a cookie, when the issue does too.
+		const relater = async (issue: { text: string }, others: { slug: string; text: string }[]) =>
+			issue.text.includes('cookie') ? others.filter((o) => o.text.includes('cookie')).map((o) => ({ slug: o.slug, why: 'both change the session cookie.' })) : [];
 		const sample = async () => structuredClone(reading);
 		// Herdr faked, so nothing the throttle does reaches the user's real panes.
 		const s = new Server({
-			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, sample, herdr: new FakeHerdr()
+			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, relater, sample, herdr: new FakeHerdr()
 		});
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
@@ -669,6 +672,28 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	expect([agent.parent, agent.repo]).toEqual([USER, 'acme/api']);
 	expect(agent.task).toContain('You hold the issue acme/api#loops.');
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
+});
+
+test('Start track suggests related issues switched on, and the agent holds every one left on', async ({ signed, server }) => {
+	await server.system.issues.open(USER, 'sso-loop', 'SSO loops on Safari', 'The SSO callback drops the session cookie.', 'acme/api');
+	await server.system.issues.open(USER, 'expiry', 'Sessions expire early', 'The session cookie expires an hour early.', 'acme/api');
+	await server.system.issues.open(USER, 'remember', 'Remember me', 'Keep the session cookie for 30 days.', 'acme/api');
+	await server.system.issues.open(USER, 'csv', 'Export CSV', 'A download button.', 'acme/api');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#sso-loop')));
+	await signed.locator('[data-track-issue="acme/api#sso-loop"]').click();
+	const batch = signed.locator('#track-dialog [data-test=track-batch]');
+	const on = (a: string) => batch.locator(`[data-batch="${a}"] [role=switch]`);
+	await expect(on('acme/api#expiry')).toHaveAttribute('aria-checked', 'true');
+	await expect(on('acme/api#remember')).toHaveAttribute('aria-checked', 'true');
+	await expect(on('acme/api#csv')).toHaveAttribute('aria-checked', 'false');
+	await expect(batch.locator('[data-batch="acme/api#expiry"]')).toContainText('Suggested: both change the session cookie.');
+	await expect(batch.locator('[data-batch="acme/api#fix-login"]')).toHaveCount(0);
+	await on('acme/api#remember').click();
+	await signed.locator('button[form=issue-track]').click();
+	await expect.poll(() => server.bus.liveAt('acme/api@sso-loop')).toBeTruthy();
+	expect(server.bus.issue('acme/api#expiry')!.holder).toBe('acme/api@sso-loop');
+	expect(server.bus.issue('acme/api#remember')!.holder).toBeNull();
+	expect(server.bus.liveAt('acme/api@sso-loop')!.task).toContain('and with it the related issues acme/api#expiry,');
 });
 
 test('Start track while the throttle holds new work holds the issue for the slot at once, and says the start is held', async ({ signed, server, reading }) => {

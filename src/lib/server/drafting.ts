@@ -1,4 +1,5 @@
-/** Drafting with Haiku from what the user typed: an issue's title, type, and slug, or a distinctive name for a new track. Each is
+/** Drafting with Haiku from what the user typed: an issue's title, type, and slug, a distinctive name for a new track, or the
+ * other issues that touch what one issue touches. Each is
  * one bare `claude -p` call, with no tools, MCP servers, settings, skills, session, or thinking, from an empty folder so no
  * CLAUDE.md is found; one round trip, about 860 input tokens and a second. Haiku only names: The user's own text is its input,
  * never its output, and is never changed. */
@@ -43,6 +44,7 @@ const IssueReply = z.object({
 	slug: name(1)
 });
 const TrackReply = z.object({ track: name(3) });
+const RelatedReply = z.object({ related: z.array(z.object({ slug: Slug, why: z.string().trim().min(1).max(160) })) });
 
 // Slugs and tracks as short as they can be and still say what the work is.
 const SHORT =
@@ -56,6 +58,27 @@ const ISSUE_PROMPT =
 const TRACK_PROMPT =
 	`Name a git branch for this work: ${SHORT}; 3 to ${MAX} lowercase letters, digits, or dashes, specific to this work so it is ` +
 	'not confused with existing branches. Reply with only JSON, no prose: {"track": the name}.';
+
+const RELATED_PROMPT =
+	'The first issue is about to be worked on in a code repository. Of the other issues listed after it, name those that would ' +
+	'change the same files, modules, or behavior, so one person would best do them together; leave out any that only share a ' +
+	'topic. Reply with only JSON, no prose: {"related": [{"slug": the issue\'s slug, "why": one short lowercase clause saying ' +
+	'what both touch, such as "both change the session cookie set at sign in."}]}; an empty list when none are.';
+
+/** An issue for the related call: its slug and its words. */
+export interface IssueText {
+	slug: string;
+	text: string;
+}
+
+/** One issue Haiku finds related to another, and why. */
+export interface Related {
+	slug: string;
+	why: string;
+}
+
+/** Names the others that touch what the issue touches; null when it could not say. */
+export type Relater = (issue: IssueText, others: IssueText[]) => Promise<Related[] | null>;
 
 export interface Draft {
 	title: string;
@@ -89,6 +112,11 @@ export function argv(avoid: string[] = []): string[] {
 /** The track call, its system prompt naming the tracks that exist under similar names. */
 export function trackArgv(avoid: string[] = []): string[] {
 	return bare(avoid.length ? `${TRACK_PROMPT} These are taken: ${avoid.join(', ')}.` : TRACK_PROMPT);
+}
+
+/** The related call's input: the issue, then each other one, by slug. */
+export function relatedInput(issue: IssueText, others: IssueText[]): string {
+	return [`Issue ${issue.slug}:\n${issue.text}`, 'Other issues:', ...others.map((o) => `${o.slug}:\n${o.text}`)].join('\n\n');
 }
 
 /** The JSON object in a reply, whatever prose or code fence surrounds it. */
@@ -197,4 +225,16 @@ export function claudeDrafter(runner: Runner = run): Drafter {
  * branch. */
 export function claudeTrackNamer(runner: Runner = run): TrackNamer {
 	return async (text, avoid = []) => (await ask(runner, trackArgv(avoid), text, TrackReply, 'naming a track'))?.track ?? null;
+}
+
+/** A relater on the real claude, or on a runner a test stands in for it: only the other issues' own slugs, each once. */
+export function claudeRelater(runner: Runner = run): Relater {
+	return async (issue, others) => {
+		if (!others.length) return [];
+		const out = await ask(runner, bare(RELATED_PROMPT), relatedInput(issue, others), RelatedReply, 'finding related issues');
+		if (!out) return null;
+		const known = new Set(others.map((o) => o.slug));
+		const seen = new Set<string>();
+		return out.related.filter((r) => known.has(r.slug) && !seen.has(r.slug) && seen.add(r.slug));
+	};
 }
