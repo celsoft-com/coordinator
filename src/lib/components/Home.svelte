@@ -3,8 +3,8 @@
 	import { usePage } from '#lib/page.svelte.ts';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
-	import { ASK_LABEL, sessionHash, when } from '#lib/view.ts';
-	import { Moon, PanelTop, Play } from '@lucide/svelte';
+	import { ASK_LABEL, askedPlan, sessionHash, when } from '#lib/view.ts';
+	import { MessageSquareReply, Moon, PanelTop, Play } from '@lucide/svelte';
 
 	/** The overview: Messages to you, then every Message on the bus, newest first. */
 	const page = usePage();
@@ -43,11 +43,13 @@
 		</Panel>
 	{/if}
 	{#if asking.length || quiet.length}
-		<Panel title="Waiting on you" sub="Answer each in its own session, in its Herdr pane.">
+		<Panel title="Waiting on you" sub="Answer each in its own session, in its Herdr pane, or a plan here with Respond.">
 			<div id="asks" class="rows">
 				{#each asking as s (s.id)}
+					{@const asked = askedPlan(page.st!.issues, s.ask)}
 					<div class="row-item" data-ask={s.slot}>
-						<div class="body-sm"><strong>{ASK_LABEL[s.ask!.kind]}</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a> <span class="sub">· {when(s.ask!.at)}</span><div>{s.ask!.text}</div></div>
+						<div class="body-sm"><strong>{ASK_LABEL[s.ask!.kind]}</strong> · <a class="mono" href={sessionHash(s.id)}>{s.slot}</a> <span class="sub">· {when(s.ask!.at)}</span><div>{s.ask!.text}</div>{#if asked}<div><a href={asked.plan.link} target="_blank" rel="noopener" data-plan-link>{asked.plan.name}</a></div>{/if}</div>
+						{#if asked}<Button variant="primary" size="sm" data-respond={s.id} onclick={() => page.open('respond', s.id)}><MessageSquareReply class="sd-icon" size={16} strokeWidth={2} />Respond</Button>{/if}
 						{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
 					</div>
 				{/each}

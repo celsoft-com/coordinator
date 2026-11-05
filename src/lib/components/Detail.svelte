@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
-	import { GitFork, Hand, KeyRound, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
+	import { ASK_LABEL, askedPlan, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
+	import { GitFork, Hand, KeyRound, MessageSquare, MessageSquareReply, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
@@ -18,6 +18,7 @@
 	const page = usePage();
 	const st = $derived(page.st!);
 	const thread = $derived(s.slot ? st.messages.filter((m) => m.from === s.slot || m.to === s.slot).reverse() : []);
+	const asked = $derived(askedPlan(st.issues, s.ask));
 	const held = $derived(st.issues.filter((i) => i.state === 'held' && i.holder === s.slot));
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
@@ -78,7 +79,8 @@
 	{#if s.ask}
 		<div class="waiting" data-test="asks">
 			<Hand class="sd-icon" size={16} strokeWidth={2} />
-			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text} Answer it in its session, in its Herdr pane.</span>
+			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text}{#if asked}{" "}<a href={asked.plan.link} target="_blank" rel="noopener" data-plan-link>{asked.plan.name}</a>.{/if} {asked ? 'Respond here, or in its session.' : 'Answer it in its session, in its Herdr pane.'}</span>
+			{#if asked}<Button variant="primary" size="sm" data-respond={s.id} onclick={() => page.open('respond', s.id)}><MessageSquareReply class="sd-icon" size={16} strokeWidth={2} />Respond</Button>{/if}
 			{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
 		</div>
 	{:else if s.quiet}

@@ -18,7 +18,8 @@
 		size = 'md',
 		open = $bindable(false),
 		onsubmit,
-		children
+		children,
+		extra
 	}: {
 		id: string;
 		form: string;
@@ -35,6 +36,8 @@
 		open?: boolean;
 		onsubmit: (e: SubmitEvent) => void;
 		children: Snippet;
+		/** A second action, between Cancel and the form's own. */
+		extra?: Snippet;
 	} = $props();
 </script>
 
@@ -46,6 +49,7 @@
 		</form>
 		{#snippet footer()}
 			<Button variant="quiet" data-close={id} onclick={() => (open = false)}>Cancel</Button>
+			{@render extra?.()}
 			<Button variant={danger ? 'danger' : 'primary'} type="submit" {form} {disabled}>{action}</Button>
 		{/snippet}
 	</KitDialog>

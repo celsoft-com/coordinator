@@ -110,6 +110,14 @@ export const LANDING_BADGE: Record<LandingState, { label: string; tone: 'info' |
 /** An ask's kind as the user reads it. */
 export const ASK_LABEL: Record<'plan' | 'done' | 'pr' | 'question', string> = { plan: 'Plan to approve', done: 'Ready to land', pr: 'PR to open', question: 'Question' };
 
+/** The plan an agent's plan ask is about: its issue's latest plan not yet approved, else its latest. */
+export function askedPlan(issues: IssueView[], ask: SessionView['ask']): { issue: IssueView; plan: IssueView['plans'][number] } | null {
+	if (ask?.kind !== 'plan' || !ask.about) return null;
+	const issue = issues.find((i) => i.address === ask.about);
+	const plan = issue && (issue.plans.findLast((p) => !p.approved_at) ?? issue.plans.at(-1));
+	return issue && plan ? { issue, plan } : null;
+}
+
 export interface TrackNode {
 	name: string;
 	path: string;

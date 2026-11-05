@@ -4,7 +4,8 @@
 	import { ISSUE_TYPES, IssueTitle, Slug, type IssueType } from '#lib/schemas/issue.ts';
 	import { isRepo, REPO_RULE, repoFrom } from '#lib/schemas/repo.ts';
 	import { caseClash, Track } from '#lib/schemas/track.ts';
-	import { issueHash, leadOfIn, repoHash, sessionHash } from '#lib/view.ts';
+	import { askedPlan, issueHash, leadOfIn, repoHash, sessionHash } from '#lib/view.ts';
+	import Button from '#lib/service-dark/components/Button.svelte';
 	import { fateOk, fateText, followerFate, type Fate } from '#lib/followers.ts';
 	import { EVENTS, PART_KINDS, PartName, partHash, sharedName, type EditableKind, type Event, type ProfileHandler } from '#lib/schemas/profiles.ts';
 	import Tabs from '#lib/service-dark/components/Tabs.svelte';
@@ -12,13 +13,20 @@
 	import Icon from '#lib/service-dark/components/Icon.svelte';
 	import Switch from '#lib/service-dark/components/Switch.svelte';
 	import { tick, untrack } from 'svelte';
+	import { CircleCheck } from '@lucide/svelte';
 	import Dialog from './Dialog.svelte';
 
 	const page = usePage();
 	const st = $derived(page.st);
 	const opened: Record<DialogKind, boolean> = $state({
-		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false
+		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false, respond: false
 	});
+
+	let responding = $state('');
+	let response = $state('');
+	let respondNote = $state('');
+	const respondTo = $derived(responding ? st?.sessions[responding] : undefined);
+	const respondPlan = $derived(respondTo && st ? askedPlan(st.issues, respondTo.ask) : null);
 
 	let to = $state('');
 	let text = $state('');
@@ -238,6 +246,9 @@
 			partEvent = ins?.event ?? 'agent_started';
 			partText = ins?.text ?? '';
 			partNote = '';
+		} else if (kind === 'respond') {
+			responding = arg;
+			respondNote = '';
 		} else if (kind === 'pick') {
 			picking = JSON.parse(arg);
 			await tick();
@@ -482,6 +493,28 @@
 		const out = await page.act({ type: 'profile_save', body: { kind: picking.kind, name: picking.name, change: { [key]: next } } });
 		if (out.error) return void (pickNote = out.error);
 		close('pick');
+	}
+
+	/** Send the user's comment on the plan to the agent asking, about its issue. */
+	async function sendResponse(): Promise<boolean> {
+		if (!response.trim()) return true;
+		const out = await page.act({ type: 'message', body: { to: respondTo!.slot, text: response, about: respondTo!.ask?.about ?? undefined } });
+		if (out.error) return void (respondNote = out.error), false;
+		response = '';
+		return true;
+	}
+
+	async function respond(e: SubmitEvent) {
+		e.preventDefault();
+		if (await sendResponse()) close('respond');
+	}
+
+	/** Approve the plan, sending any comment written first. */
+	async function approve() {
+		if (!respondPlan || !(await sendResponse())) return;
+		const out = await page.act({ type: 'issue_plan', body: { issue: respondPlan.issue.address, link: respondPlan.plan.link, approved: true } });
+		if (out.error) return void (respondNote = out.error);
+		close('respond');
 	}
 
 	async function forgetRepo(e: SubmitEvent) {
@@ -806,4 +839,19 @@
 	{:else}
 		<p class="body-sm sub" data-test="nothing-to-pick">Every one is already in it, or none exist yet. Make one on the Skills view.</p>
 	{/if}
+</Dialog>
+
+<Dialog id="respond-dialog" form="respond" title="Respond to the plan" sub={respondTo?.slot ? `From ${respondTo.slot}` : undefined}
+	action="Send comment" disabled={!response.trim()} note={respondNote} bind:open={opened.respond} onsubmit={respond}>
+	{#if respondPlan}
+		<p class="body-sm" data-test="respond-plan"><a href={respondPlan.plan.link} target="_blank" rel="noopener" data-plan-link>{respondPlan.plan.name}</a> · {respondPlan.issue.address}</p>
+	{/if}
+	{#if respondTo?.ask}<p class="body-sm sub" data-test="respond-ask">{respondTo.ask.text}</p>{/if}
+	<div class="sd-field">
+		<label class="sd-field-label" for="response">Comment</label>
+		<textarea class="sd-input sd-textarea" id="response" rows="4" placeholder="What to change, or a note to go with your approval" bind:value={response}></textarea>
+	</div>
+	{#snippet extra()}
+		{#if respondPlan && !respondPlan.plan.approved_at}<Button variant="secondary" data-respond-approve onclick={approve}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Approve plan</Button>{/if}
+	{/snippet}
 </Dialog>

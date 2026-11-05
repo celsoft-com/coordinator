@@ -810,6 +810,36 @@ test('an agent waiting on the user shows on the overview and its own view, with 
 	await expect(signed.locator('#asks')).toHaveCount(0);
 });
 
+test('a plan ask links its plan, and Respond sends a comment, then approves the plan', async ({ signed, server }) => {
+	const slot = 'acme/api@api/review';
+	const link = 'https://claude.ai/artifact/plan-tests';
+	server.system.issues.plan(slot, 'acme/api#fix-login', link, 'Phase 1: the tests', false);
+	await server.system.messaging.send(slot, 'ask', { kind: 'plan', text: 'Approve the test plan?', about: 'acme/api#fix-login' });
+	await expect(signed.locator(`#asks [data-ask="${slot}"] [data-plan-link]`)).toHaveAttribute('href', link);
+	await select(signed, 'r1');
+	const notice = signed.locator('[data-detail] [data-test=asks]');
+	await expect(notice.locator('[data-plan-link]')).toHaveText('Phase 1: the tests');
+	await notice.locator('[data-respond="r1"]').click();
+	const dialog = signed.locator('#respond-dialog');
+	await expect(dialog.locator('[data-test=respond-plan]')).toContainText('Phase 1: the tests · acme/api#fix-login');
+	await expect(dialog.locator('button[type=submit]')).toBeDisabled();
+	await dialog.locator('#response').fill('Cover the redirect too.');
+	await dialog.locator('button[type=submit]').click();
+	await expect.poll(() => server.bus.messages().some((m) => m.from === USER && m.to === slot && m.body.text === 'Cover the redirect too.' && m.body.about === 'acme/api#fix-login')).toBe(true);
+	await expect(dialog.locator('dialog')).not.toBeVisible();
+	await notice.locator('[data-respond="r1"]').click();
+	await dialog.locator('#response').fill('Looks good.');
+	await dialog.locator('[data-respond-approve]').click();
+	await expect.poll(() => server.bus.issue('acme/api#fix-login')!.plans.find((p) => p.link === link)!.approved_at).not.toBeNull();
+	expect(server.bus.messages().some((m) => m.from === USER && m.to === slot && m.body.text === 'Looks good.')).toBe(true);
+});
+
+test('an ask about no recorded plan has no Respond', async ({ signed, server }) => {
+	await server.system.messaging.send('acme/web@pages-backups', 'ask', { kind: 'question', text: 'Keep the v1 routes?' });
+	await expect(signed.locator('#asks [data-ask="acme/web@pages-backups"]')).toContainText('Keep the v1 routes?');
+	await expect(signed.locator('#asks [data-respond]')).toHaveCount(0);
+});
+
 test("The user sets an agent's leash and keep open on its view, and the slot is told", async ({ signed, server }) => {
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-leash]')).toHaveAttribute('data-leash', 'gated');
