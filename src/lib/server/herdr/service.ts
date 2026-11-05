@@ -49,7 +49,7 @@ export interface HerdrService {
 	wake(pane: string, text: string): Promise<boolean>;
 	end(pane: string, seconds?: number, close?: boolean): Promise<void>;
 	close(pane: string): Promise<void>;
-	focus(pane: string): Promise<boolean>;
+	focus(pane: string): Promise<string | null>;
 	terminal(checkout: string, repo: string): Promise<string>;
 	removeWorktree(checkout: string, repo: string, branch: string, force?: boolean, ours?: Set<string>): Promise<boolean>;
 	watch(onChange: (panes: Pane[]) => void, stop: () => boolean): Promise<void>;
@@ -207,13 +207,13 @@ export class Herdr implements HerdrService {
 		if (close) await this.close(pane);
 	}
 
-	/** Switch Herdr to the pane; false when Herdr refuses, as it does once the pane is gone. */
-	async focus(pane: string): Promise<boolean> {
+	/** Switch Herdr to the pane: null once it has, else why Herdr refused, as it does once the pane is gone. */
+	async focus(pane: string): Promise<string | null> {
 		try {
 			await this.api.focusPane(pane);
-			return true;
+			return null;
 		} catch (e) {
-			if (e instanceof HerdrError) return false;
+			if (e instanceof HerdrError) return e.message;
 			throw e;
 		}
 	}

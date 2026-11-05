@@ -100,10 +100,10 @@ export class FakeHerdr implements HerdrService {
 		this.closed.push(pane);
 	}
 
-	async focus(pane: string): Promise<boolean> {
-		if (!this.panesNow.some((p) => p.id === pane)) return false;
+	async focus(pane: string): Promise<string | null> {
+		if (!this.panesNow.some((p) => p.id === pane)) return `pane.focus: no such pane ${pane}`;
 		this.focused.push(pane);
-		return true;
+		return null;
 	}
 
 	async terminal(checkout: string, repo: string): Promise<string> {

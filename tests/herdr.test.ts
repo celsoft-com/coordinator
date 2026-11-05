@@ -373,11 +373,11 @@ test("a repo's terminal opens a new tab on its checkout when no shell there is f
 	expect(f.requests.at(-1)).toEqual(['pane.focus', { pane_id: 'w1:p3' }]);
 });
 
-test("focus switches Herdr to the pane, and is false once Herdr refuses", async () => {
+test("focus switches Herdr to the pane, and says why once Herdr refuses", async () => {
 	const f = await fake({ answers: { 'pane.focus': { error: { code: 'pane_not_found', message: 'no such pane' } } } });
-	expect(await herdrFor(f).focus('w1:p9')).toBe(false);
+	expect(await herdrFor(f).focus('w1:p9')).toContain('no such pane');
 	expect(f.requests).toEqual([['pane.focus', { pane_id: 'w1:p9' }]]);
 	const ok = await fake();
-	expect(await herdrFor(ok).focus('w1:p1')).toBe(true);
+	expect(await herdrFor(ok).focus('w1:p1')).toBeNull();
 	expect(ok.requests).toEqual([['pane.focus', { pane_id: 'w1:p1' }]]);
 });

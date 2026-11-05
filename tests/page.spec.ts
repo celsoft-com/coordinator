@@ -150,15 +150,32 @@ test('tracks nest by slash, and a shared track lists one slot per repo', async (
 	await expect(signed.locator('[data-track="api/tests"] [data-test=repo]')).toHaveText('acme/api');
 });
 
-test('clicking a slot in the sidebar switches Herdr to its pane, and an ended one does not', async ({ signed, server }) => {
+test('clicking a slot in the sidebar switches Herdr to its pane, and an ended one warns why it did not', async ({ signed, server }) => {
 	const herdr = server.system.herdr as FakeHerdr;
 	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];
 	await signed.locator('nav [data-session="u1"] a').click();
 	await expect(signed).toHaveURL(/#s=u1/);
 	await expect.poll(() => herdr.focused).toEqual(['w1:p1']);
+	await expect(signed.locator('#switch-warning')).toBeHidden();
 	await signed.locator('nav [data-session="x1"] a').click();
 	await expect(signed).toHaveURL(/#s=x1/);
+	await expect(signed.locator('#switch-warning')).toHaveText('acme/api@old ended (stopped), so its pane is closed. Message it to bring it back.');
+	await signed.locator('[data-close="switch-warning"]').click();
+	await expect(signed.locator('#switch-warning')).toBeHidden();
 	expect(herdr.focused).toEqual(['w1:p1']);
+});
+
+test('switching to a paused slot, or a pane Herdr refuses, warns why Herdr did not switch', async ({ signed, server }) => {
+	const herdr = server.system.herdr as FakeHerdr;
+	server.bus.updateSession('t1', { state: 'paused', ended: '2026-01-01T00:00:00+00:00' });
+	await signed.locator('nav [data-session="t1"] a').click();
+	await expect(signed.locator('#switch-warning')).toContainText('was paused by the throttle when memory ran short');
+	await signed.keyboard.press('Escape');
+	await expect(signed.locator('#switch-warning')).toBeHidden();
+	herdr.panesNow = [];
+	await signed.locator('nav [data-session="u1"] a').click();
+	await expect(signed.locator('#switch-warning')).toContainText('Herdr could not switch to the pane of acme/web@pages-backups: pane.focus: no such pane');
+	expect(herdr.focused).toEqual([]);
 });
 
 test('selecting a Session shows its track, uuid, repo, task, and only its messages', async ({ signed, server }) => {
