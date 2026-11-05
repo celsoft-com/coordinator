@@ -2,7 +2,7 @@
 
 import { test as base, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { extname, join } from 'node:path';
 import { tmpPath } from './helpers';
@@ -23,6 +23,7 @@ const test = base.extend<{ dir: string }>({
 			mkdirSync(join(dir, 'mockups'));
 			execFileSync('pnpm', ['exec', 'tsx', 'mockups/build.ts', join(dir, 'mockups', 'page.html')], { stdio: 'pipe' });
 			await use(dir);
+			rmSync(dir, { recursive: true, force: true });
 		},
 		{ scope: 'worker' } as never
 	]

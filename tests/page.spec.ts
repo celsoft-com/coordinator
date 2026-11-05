@@ -2,7 +2,7 @@
 
 import { test as base, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
 import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
@@ -33,6 +33,7 @@ const test = base.extend<Fixtures>({
 		paths.liveState = () => join(tmp, 'live-never-used');
 		await use(tmp);
 		paths.liveState = live;
+		rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
 	},
 	// This Mac's resources as the server samples them: plenty, unless a test changes them.
 	reading: async ({}, use) => {

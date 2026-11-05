@@ -1,17 +1,15 @@
 /** What the tests share: temporary folders, a development folder like Sean's, a fake Herdr, and a system built on them. */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Bus } from '../src/lib/server/bus';
 import { HerdrError, type HerdrService, type Pane, type Spot } from '../src/lib/server/herdr';
 import { SEAN, type Session, type SessionInput } from '../src/lib/server/model';
 import { System, type SystemOptions } from '../src/lib/server/system';
+import { tmpPath } from './tmp';
 
-export function tmpPath(): string {
-	return mkdtempSync(join(tmpdir(), 'coord-test-'));
-}
+export { tmpPath };
 
 /** A real git repository, with one commit unless asked for none. */
 export function clone(path: string, commit = true): string {
