@@ -4,17 +4,20 @@
 import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { invalid, Refused, USER } from '../model';
-import { skills as harnessSkills } from '../harness';
+import { userSkills } from '../userSkills';
 import {
-	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState
+	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill
 } from '../../schemas/profiles';
 
 const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'handlers' } as const;
 
-/** What one repo's agents get from its profile: the skills to load (null for every one) and each event's handler texts. */
+/** A shipped User Skill and the folder it is read from. */
+export type SkillFolder = UserSkill & { path: string };
+
+/** What one repo's agents get from its profile: the User Skills to load and each event's handler texts. */
 export interface Resolved {
 	profile: string | null;
-	skills: string[] | null;
+	skills: SkillFolder[];
 	handlers: Partial<Record<Event, string[]>>;
 }
 
@@ -22,8 +25,8 @@ export class Skills {
 	constructor(
 		readonly bus: Bus,
 		readonly types: Record<string, AgentType>,
-		/** The skills in the server's harness; a test names its own. */
-		readonly harness: () => { name: string; description: string }[] = harnessSkills
+		/** The User Skills the coordinator ships; a test names its own. */
+		readonly shipped: () => SkillFolder[] = userSkills
 	) {}
 
 	/** The skill groups each Agent Type always loads, by type. */
@@ -40,7 +43,7 @@ export class Skills {
 			profiles: profiles.map((p) => ({ ...p, used_by: repos.filter((r) => r.settings.profile === p.name).map((r) => r.repo).sort() })),
 			skill_groups: Object.values(s.skill_groups).sort(byName).map((g) => ({ ...g, used_by: profiles.filter((p) => p.skill_groups.includes(g.name)).map((p) => p.name) })),
 			handlers: Object.values(s.handlers).sort(byName).map((h) => ({ ...h, used_by: profiles.filter((p) => p.handlers.some((x) => sharedName(x) === h.name)).map((p) => p.name) })),
-			skills: this.harness(),
+			skills: this.shipped().map(({ name, kind, description }) => ({ name, kind, description })),
 			base: this.base()
 		};
 	}
@@ -77,14 +80,16 @@ export class Skills {
 			throw new Refused(`no profile ${name}; known: ${Object.keys(this.bus.skills().profiles).sort().join(', ') || 'none yet'}`);
 	}
 
-	/** What an agent of the type in the repo gets: with no profile (or one gone), every skill and no handlers. */
+	/** What an agent of the type in the repo gets: with no profile (or one gone), the Default Skills and no handlers; skills no
+	 * longer shipped are skipped. */
 	resolve(repo: string | null, type: AgentType): Resolved {
 		const name = repo ? (this.bus.repo(repo)?.settings.profile ?? null) : null;
 		const s = this.bus.skills();
 		const p = name ? s.profiles[name] : undefined;
-		if (!p) return { profile: null, skills: null, handlers: {} };
-		const known = new Set(this.harness().map((k) => k.name));
-		const skills = loadedSkills(Object.values(s.skill_groups), type.skill_groups, p).filter((k) => known.has(k));
+		const shipped = this.shipped();
+		if (!p) return { profile: null, skills: shipped.filter((k) => k.kind === 'default'), handlers: {} };
+		const named = new Set(loadedSkills(Object.values(s.skill_groups), type.skill_groups, p));
+		const skills = shipped.filter((k) => named.has(k.name));
 		const handlers: Partial<Record<Event, string[]>> = {};
 		for (const h of p.handlers) {
 			const shared = sharedName(h);
@@ -96,7 +101,7 @@ export class Skills {
 
 	/** Every group, skill, and shared handler the resource names exists; a handler of a profile is one of its event's. */
 	private linksExist(kind: EditableKind, next: Record<string, unknown>, s: SkillsState): void {
-		const skills = new Set(this.harness().map((k) => k.name));
+		const skills = new Set(this.shipped().map((k) => k.name));
 		const missing = (names: string[], known: (n: string) => boolean, what: string) => {
 			const bad = names.filter((n) => !known(n));
 			if (bad.length) throw new Refused(`no ${what} ${bad.join(', ')}`);

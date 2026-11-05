@@ -1,6 +1,6 @@
 /** Profiles, skill groups, and event handlers: stored on the bus, managed by user, loaded at launch, and given at events. */
 
-import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { BUS, USER } from '../src/lib/server/model';
@@ -10,10 +10,16 @@ import { add, FakeHerdr, makeSystem, refusal } from './helpers';
 
 const API = 'acme/api';
 const SLOT = `${API}@work`;
-const HARNESS = ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design', 'netlify', 'serve', 'questions'].map((name) => ({ name, description: `the ${name} skill` }));
+const DEFAULT = ['git-workflow', 'github', 'plan-page', 'secrets', 'writing-style'];
+const EXTRA = ['netlify', 'questions', 'serve'];
+const folder = (kind: string, name: string) => `/shipped/${kind}/skills/${name}`;
+const SHIPPED = [
+	...DEFAULT.map((name) => ({ name, kind: 'default' as const, description: `the ${name} skill`, path: folder('default', name) })),
+	...EXTRA.map((name) => ({ name, kind: 'extra' as const, description: `the ${name} skill`, path: folder('extra', name) }))
+].sort((a, b) => a.name.localeCompare(b.name));
 
 function world(herdr = new FakeHerdr()) {
-	const { system, tmp } = makeSystem(undefined, herdr, { skills: () => HARNESS });
+	const { system, tmp } = makeSystem(undefined, herdr, { skills: () => SHIPPED });
 	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
 	return { system, tmp, herdr, save };
 }
@@ -30,15 +36,17 @@ async function webProfile(w: ReturnType<typeof world>) {
 	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: 'web-app' } });
 }
 
+const pluginDirs = (argv: string[]) => argv.flatMap((a, i) => (argv[i - 1] === '--plugin-dir' ? [a] : []));
+const userPlugin = (argv: string[]) => pluginDirs(argv).find((p) => p.endsWith('user-skills'))!;
 const launched = (system: System, id: string) => JSON.parse(readFileSync(join(system.launcher.state, 'agents', id, 'launch.json'), 'utf8')) as string[];
 
-test('a fresh bus has the core group, which the free Agent Type always loads', () => {
+test('a fresh bus has the core group of Default Skills, which the free Agent Type always loads', () => {
 	const { system } = world();
 	const v = system.skills.view();
 	expect(v.skill_groups.map((g) => g.name)).toEqual(['core']);
-	expect(v.skill_groups[0].skills).toContain('plan');
+	expect(v.skill_groups[0].skills).toEqual(DEFAULT);
 	expect(v.base).toEqual({ free: ['core'] });
-	expect(v.skills.map((s) => s.name)).toEqual(HARNESS.map((s) => s.name));
+	expect(v.skills).toEqual(SHIPPED.map(({ name, kind, description }) => ({ name, kind, description })));
 });
 
 test('only user saves and deletes, and every name a resource links to must exist', async () => {
@@ -47,12 +55,13 @@ test('only user saves and deletes, and every name a resource links to must exist
 	expect((await refusal(() => w.save('skill_group', 'web', { skills: ['nope'] }))).message).toMatch(/no skill nope/);
 	expect((await refusal(() => w.save('profile', 'p', { skill_groups: ['missing'] }))).message).toMatch(/no skill group missing/);
 	expect((await refusal(() => w.save('profile', 'p', { handlers: [{ handler: 'gone' }] }))).message).toMatch(/no event handler gone/);
-	expect((await refusal(() => w.save('profile', 'p', { skills: ['plan', 'plan'] }))).message).toMatch(/plan named twice/);
+	expect((await refusal(() => w.save('profile', 'p', { skills: ['github', 'github'] }))).message).toMatch(/github named twice/);
 	expect((await refusal(() => w.save('handler', 'h', { event: 'deployed' }))).message).toMatch(/event/);
 	expect((await refusal(() => w.save('profile', 'Bad Name', {}))).message).toMatch(/lowercase words/);
 	expect((await refusal(() => w.save('profile', 'p', { colour: 'red' }))).message).toMatch(/colour/);
 	expect(await w.save('profile', 'p', { description: 'A profile.' })).toMatchObject({ kind: 'profile', name: 'p', description: 'A profile.', skills: [] });
-	expect(await w.save('profile', 'p', { skills: ['plan'] })).toMatchObject({ description: 'A profile.', skills: ['plan'] });
+	expect((await refusal(() => w.save('profile', 'p', { skills: ['plan'] }))).message).toMatch(/no skill plan/);
+	expect(await w.save('profile', 'p', { skills: ['github'] })).toMatchObject({ description: 'A profile.', skills: ['github'] });
 });
 
 test('a resource in use is not deleted, and the view says what uses each', async () => {
@@ -81,23 +90,23 @@ test("an agent loads its type's groups and its repo's profile's skills, and is t
 	await webProfile(w);
 	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
 	const argv = launched(w.system, s.id);
-	const plugin = argv[argv.indexOf('--plugin-dir') + 1];
-	expect(plugin).toBe(join(w.system.launcher.state, 'agents', s.id, 'harness'));
-	const skills = readdirSync(join(plugin, 'skills')).sort();
-	expect(skills).toEqual(['code-quality', 'codebase-design', 'git-workflow', 'github', 'netlify', 'plan', 'questions', 'serve', 'writing-style']);
-	expect(readlinkSync(join(plugin, 'skills', 'plan'))).toBe(join(ROOT, 'harness', 'skills', 'plan'));
-	expect(existsSync(join(plugin, '.claude-plugin', 'plugin.json'))).toBe(true);
+	const plugin = userPlugin(argv);
+	expect(plugin).toBe(join(w.system.launcher.state, 'agents', s.id, 'user-skills'));
+	expect(readdirSync(join(plugin, 'skills')).sort()).toEqual([...DEFAULT, ...EXTRA].sort());
+	expect(readlinkSync(join(plugin, 'skills', 'serve'))).toBe(folder('extra', 'serve'));
+	expect(JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('coordinator');
 	const prompt = readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8');
 	expect(prompt).toMatch(/From this repo's profile, at start:\n\nRun the dev server first\./);
 	expect(prompt).not.toMatch(/Take screenshots/);
 	expect(w.system.bus.messages().find((m) => m.type === 'event')).toMatchObject({ from: BUS, to: SLOT, body: { name: 'agent_started', handlers: ['Run the dev server first.'] } });
 });
 
-test('an agent in a repo with no profile loads the whole harness, as before', async () => {
+test('an agent in a repo with no profile loads the Default Skills, and its Agent Skills once', async () => {
 	const w = world();
 	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
 	const argv = launched(w.system, s.id);
-	expect(argv[argv.indexOf('--plugin-dir') + 1]).toBe(join(ROOT, 'harness'));
+	expect(readdirSync(join(userPlugin(argv), 'skills')).sort()).toEqual(DEFAULT);
+	expect(pluginDirs(argv)).toEqual([join(ROOT, 'skills', 'agents'), userPlugin(argv)]);
 	expect(readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8')).not.toMatch(/From this repo's profile/);
 });
 

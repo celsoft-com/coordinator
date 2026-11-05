@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT_VAR } from '../schemas/anchored';
+import { CORE } from '../schemas/profiles';
 import { anchor, type Anchors } from './anchors';
 import { FORMER_USER, USER } from './model';
 
@@ -90,8 +91,26 @@ export const STEPS: Step[] = [
 				value === FORMER_USER ? USER : Array.isArray(value) ? value.map(walk) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)])) : value;
 			for (const key of Object.keys(bus)) bus[key] = walk(bus[key]);
 		}
+	},
+	{
+		to: 8,
+		what: 'load User Skills from skills/ by kind: drop the harness from Agent plugins, and give an untouched core group the Default Skills',
+		run({ bus, config }) {
+			const settings = records(config.settings) as Record<string, unknown>;
+			if (typeof settings.agent_plugins === 'string') {
+				const kept = settings.agent_plugins.split(',').map((p) => p.trim()).filter((p) => p && p.replace(/\/+$/, '') !== `${ROOT_VAR}/harness`);
+				config.settings = { ...settings, agent_plugins: kept.join(',') };
+			}
+			const core = records(records(bus.skills).skill_groups).core;
+			if (core && JSON.stringify(core.skills) === JSON.stringify(OLD_CORE) && core.description === OLD_CORE_DESCRIPTION)
+				Object.assign(core, { skills: CORE.skills, description: CORE.description });
+		}
 	}
 ];
+
+/** The core group a bus started with before User Skills were read by kind. */
+const OLD_CORE = ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design'];
+const OLD_CORE_DESCRIPTION = 'What the brief leans on: planning, git, GitHub, and writing.';
 
 export const FORMAT = STEPS[STEPS.length - 1].to;
 

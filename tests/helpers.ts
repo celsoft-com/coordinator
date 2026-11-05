@@ -142,8 +142,8 @@ export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: Sy
 /** Realistic profiles, skill groups, and shared handlers, saved as the user does, with acme/api picking api-service. */
 export async function seedSkills(system: System): Promise<void> {
 	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
-	await save('skill_group', 'testing', { description: 'Reviewing and testing code.', skills: ['code-review', 'grilling'] });
-	await save('skill_group', 'web', { description: 'Serving and deploying web pages.', skills: ['netlify', 'serve', 'artifacts'] });
+	await save('skill_group', 'testing', { description: 'Reviewing and testing code.', skills: ['markdown-review', 'skill-dependencies'] });
+	await save('skill_group', 'web', { description: 'Serving and deploying web pages.', skills: ['serve', 'artifacts'] });
 	for (const [name, event, description, text] of [
 		['comment-endpoints', 'landed', 'Document new endpoints on the issue.', 'Comment the new endpoints on the issue, with an example request for each.'],
 		['contract-tests', 'plan_approved', 'Every API change gets a contract test.', 'Write a contract test for each endpoint the plan changes before you change the endpoint.'],

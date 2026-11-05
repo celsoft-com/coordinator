@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { expect, test } from 'vitest';
 import { Bus, tokenHash } from '../src/lib/server/bus';
+import { CORE } from '../src/lib/schemas/profiles';
 import { FORMAT } from '../src/lib/server/upgrades';
 import { tmpPath } from './helpers';
 
@@ -206,7 +207,7 @@ test('a bus saved before profiles loads with none, and the core skill group', ()
 	expect(Object.keys(skills.skill_groups)).toEqual(['core']);
 });
 
-test("a bus from before Agent plugins keeps loading its checkout's harness; a new one loads none", () => {
+test('a bus from before User Skills by kind stops loading the harness, keeping the rest of Agent plugins', () => {
 	const tmp = tmpPath();
 	const root = join(tmp, 'clone');
 	mkdirSync(join(root, 'harness', '.claude-plugin'), { recursive: true });
@@ -214,26 +215,24 @@ test("a bus from before Agent plugins keeps loading its checkout's harness; a ne
 	const path = join(root, '.coord', 'state', 'bus.json');
 	mkdirSync(join(root, '.coord', 'state'), { recursive: true });
 	writeFileSync(path, JSON.stringify({ sessions: {} }));
-	expect(new Bus(path, { config: join(root, '.coord', 'config.toml'), root }).storedSettings().agent_plugins).toBe('$COORDINATOR_ROOT/harness');
-	const fresh = join(tmp, 'fresh');
-	mkdirSync(join(fresh, 'harness', '.claude-plugin'), { recursive: true });
-	writeFileSync(join(fresh, 'harness', '.claude-plugin', 'plugin.json'), '{}');
-	expect(new Bus(join(fresh, 'bus.json'), { root: fresh }).storedSettings().agent_plugins).toBeUndefined();
+	expect(new Bus(path, { config: join(root, '.coord', 'config.toml'), root }).storedSettings().agent_plugins).toBe('');
+	const mine = join(tmp, 'mine');
+	mkdirSync(join(mine, '.coord', 'state'), { recursive: true });
+	writeFileSync(join(mine, '.coord', 'config.toml'), 'format = 7\n[settings]\nagent_plugins = "~/skills, $COORDINATOR_ROOT/harness/"\n');
+	writeFileSync(join(mine, '.coord', 'state', 'bus.json'), JSON.stringify({ format: 7, sessions: {} }));
+	expect(new Bus(join(mine, '.coord', 'state', 'bus.json'), { config: join(mine, '.coord', 'config.toml'), root: mine }).storedSettings().agent_plugins).toBe('~/skills');
 });
 
-test("a bus from before Agent plugins keeps loading its checkout's harness; a new one loads none", () => {
-	const tmp = tmpPath();
-	const root = join(tmp, 'clone');
-	mkdirSync(join(root, 'harness', '.claude-plugin'), { recursive: true });
-	writeFileSync(join(root, 'harness', '.claude-plugin', 'plugin.json'), '{}');
-	const path = join(root, '.coord', 'state', 'bus.json');
-	mkdirSync(join(root, '.coord', 'state'), { recursive: true });
-	writeFileSync(path, JSON.stringify({ sessions: {} }));
-	expect(new Bus(path, { config: join(root, '.coord', 'config.toml'), root }).storedSettings().agent_plugins).toBe('$COORDINATOR_ROOT/harness');
-	const fresh = join(tmp, 'fresh');
-	mkdirSync(join(fresh, 'harness', '.claude-plugin'), { recursive: true });
-	writeFileSync(join(fresh, 'harness', '.claude-plugin', 'plugin.json'), '{}');
-	expect(new Bus(join(fresh, 'bus.json'), { root: fresh }).storedSettings().agent_plugins).toBeUndefined();
+test('a bus from before User Skills by kind gives an untouched core group the Default Skills, and leaves an edited one', () => {
+	const old = { name: 'core', description: 'What the brief leans on: planning, git, GitHub, and writing.', skills: ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design'] };
+	const load = (core: object) => {
+		const path = join(tmpPath(), 'bus.json');
+		writeFileSync(path, JSON.stringify({ format: 7, sessions: {}, skills: { profiles: {}, skill_groups: { core }, handlers: {} } }));
+		return new Bus(path).skills().skill_groups.core;
+	};
+	expect(load(old)).toEqual(CORE);
+	const edited = { ...old, skills: ['plan', 'github'] };
+	expect(load(edited)).toEqual(edited);
 });
 
 test('a bus from when the user was sean names them user everywhere, and nothing else changes', () => {

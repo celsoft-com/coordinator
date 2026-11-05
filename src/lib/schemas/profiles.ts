@@ -45,7 +45,7 @@ export const PART_KINDS = {
 	skill: { label: 'Skill', plural: 'Skills' }
 } as const;
 export type PartKind = keyof typeof PART_KINDS;
-/** The kinds the user creates, changes, and deletes; skills come from the server's harness/. */
+/** The kinds the user creates, changes, and deletes; skills are the User Skills the coordinator ships, read from its skills/. */
 export const EditableKind = z.enum(['profile', 'skill_group', 'handler']);
 export type EditableKind = z.infer<typeof EditableKind>;
 
@@ -80,12 +80,23 @@ export type ProfileHandler = Profile['handlers'][number];
 /** The shared handler an entry names, or null for one written for the profile alone. */
 export const sharedName = (h: ProfileHandler): string | null => ('handler' in h ? h.handler : null);
 
-/** The core group a fresh bus starts with: the skills the brief and its plan and land steps lean on. */
+/** The core group a fresh bus starts with: the Default Skills, configured for every agent at first. */
 export const CORE: SkillGroup = {
 	name: 'core',
-	description: 'What the brief leans on: planning, git, GitHub, and writing.',
-	skills: ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design']
+	description: 'The Default Skills: plan pages, git, GitHub, writing, and secrets.',
+	skills: ['git-workflow', 'github', 'plan-page', 'secrets', 'writing-style']
 };
+
+/** The User Skills the coordinator ships, by kind: Default Skills are configured for every agent at first, Extra Skills only when chosen. */
+export const UserSkillKind = z.enum(['default', 'extra']);
+export type UserSkillKind = z.infer<typeof UserSkillKind>;
+
+/** One shipped User Skill, as profiles and the page see it. */
+export interface UserSkill {
+	name: string;
+	kind: UserSkillKind;
+	description: string;
+}
 
 /** Everything stored on the bus, by name; a bus from before them gets the core group. */
 export const SkillsStateSchema = z.object({
@@ -107,8 +118,8 @@ export interface ProfilesView {
 	profiles: (Profile & { used_by: string[] })[];
 	skill_groups: (SkillGroup & { used_by: string[] })[];
 	handlers: (Handler & { used_by: string[] })[];
-	/** The skills in the server's harness/, by name, with their descriptions. */
-	skills: { name: string; description: string }[];
+	/** The User Skills the coordinator ships, by name, each with its kind and description. */
+	skills: UserSkill[];
 	/** The skill groups each Agent Type always loads, whatever the profile. */
 	base: Record<string, string[]>;
 }

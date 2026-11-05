@@ -28,7 +28,7 @@ export class Launcher {
 	) {}
 
 	/** What a repo's profile gives an agent of the type: set by the system once its skills service exists. */
-	profile: (repo: string | null, kind: AgentType) => Resolved = () => ({ profile: null, skills: null, handlers: {} });
+	profile: (repo: string | null, kind: AgentType) => Resolved = () => ({ profile: null, skills: [], handlers: {} });
 	/** An agent of the type is launching in the slot: set by the system to fire agent_started. */
 	launching: (slot: string, kind: AgentType) => void = () => {};
 

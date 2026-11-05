@@ -351,7 +351,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
-		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the skills in the harness, ' +
+		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the User Skills the coordinator ships (Default and Extra), ' +
 			"and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
 		t('profile_save', "The user's alone: create or change a profile, skill group, or shared event handler; every name it links to " +
 			'must exist.', ProfileSaveBody),

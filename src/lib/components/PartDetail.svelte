@@ -21,7 +21,7 @@
 	const base = $derived(kind === 'skill_group' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => t) : []);
 	const usedBy = $derived(profile?.used_by ?? group?.used_by ?? handler?.used_by ?? []);
 	const inUse = $derived(usedBy.length > 0 || base.length > 0);
-	const skillDesc = (s: string) => v.skills.find((x) => x.name === s)?.description ?? 'Not in the harness any more; skipped at launch.';
+	const skillDesc = (s: string) => v.skills.find((x) => x.name === s)?.description ?? 'No longer shipped; skipped at launch.';
 	const groupOf = (g: string) => v.skill_groups.find((x) => x.name === g);
 	const handlerOf = (i: string) => v.handlers.find((x) => x.name === i);
 
@@ -91,7 +91,7 @@
 				{:else}<p class="empty">No repo picks it yet.</p>{/each}
 			</div>
 		</Panel>
-		<Panel title="Skills" sub="What its agents load on top of their Agent Type's base groups; nothing else from the harness." actions={addSkills} data-test="skills">
+		<Panel title="Skills" sub="What its agents load on top of their Agent Type's base groups; no other User Skill." actions={addSkills} data-test="skills">
 			<div class="rows">
 				{#each Object.entries(v.base) as [type, groups] (type)}
 					{#each groups as g (g)}

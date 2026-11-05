@@ -45,7 +45,7 @@ export const SETTINGS: Record<string, SettingField> = {
 	agent_plugins: {
 		label: 'Agent plugins',
 		description:
-			'Plugin folders every agent on a slot loads beside the coordinator\'s own, separated by commas: your skills, for example. ' +
+			'Plugin folders every agent on a slot loads whole beside the coordinator\'s own, separated by commas: your Attached Skills. ' +
 			'A folder may start with ~ or $COORDINATOR_ROOT. Each agent loads them when it starts or is resumed.',
 		category: 'agents',
 		type: 'string',

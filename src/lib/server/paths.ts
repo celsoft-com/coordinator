@@ -18,7 +18,8 @@ function packageRoot(from: string): string {
 export const PACKAGE_NAMES = ['@seanodell/coordinator', 'coordinator'];
 export const ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
 export const AGENTS = join(ROOT, 'agents');
-export const SKILLS = join(ROOT, 'harness', 'skills');
+/** The shipped skills, one folder per Skill Kind, each a plugin. */
+export const SKILL_KINDS = join(ROOT, 'skills');
 
 /** The coordinator folder an installed package serves: the folder whose node_modules holds it; null for a checkout. */
 export function installedFolder(root: string = ROOT): string | null {

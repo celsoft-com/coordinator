@@ -18,7 +18,7 @@
 		skill_group: 'Named sets of skills that profiles include; an Agent Type always loads its own base groups.',
 		handler: '',
 		event: "The bus's events: the moments in an agent's work it sees, fixed in its code. Under each are its shared handlers, named text the agent is told when the event happens, in every profile that includes one.",
-		skill: "The skills in the server's harness, which skill groups and profiles include. They are read from the checkout, not edited here."
+		skill: 'The User Skills the coordinator ships, which skill groups and profiles include: Default Skills, which every agent gets at first, and Extra Skills, used only when chosen. They are read from the coordinator folder, not edited here.'
 	};
 	const tabs = $derived([
 		{ id: 'profile', label: 'Profiles', count: v.profiles.length },
@@ -60,7 +60,7 @@
 						</div>
 						<div class="counts body-sm">{usedBy(p.used_by)}</div>
 					</a>
-				{:else}<p class="empty">No profiles yet. Every agent loads every skill and gets its Agent Type's brief alone.</p>{/each}
+				{:else}<p class="empty">No profiles yet. Every agent loads the Default Skills and gets its Agent Type's brief alone.</p>{/each}
 			{:else if tab === 'skill_group'}
 				{#each v.skill_groups as g (g.name)}
 					<a class="row-item row-link" href={partHash('skill_group', g.name)} data-part="skill_group:{g.name}">

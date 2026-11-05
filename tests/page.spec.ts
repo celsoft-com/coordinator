@@ -1223,7 +1223,8 @@ test('the Skills view lists profiles, skill groups, skills, and events by name, 
 	await expect(signed).toHaveURL(/#skills=skill_group$/);
 	await expect(signed.locator('[data-part="skill_group:core"]')).toContainText('Used by free Agent Type');
 	await signed.getByRole('tab', { name: /^Skills/ }).click();
-	await expect(signed.locator('[data-skill=plan]')).toContainText('core');
+	await expect(signed.locator('[data-skill=plan-page]')).toContainText('core');
+	await expect(signed.locator('[data-skill=plan]')).toHaveCount(0);
 	await signed.getByRole('tab', { name: /Events/ }).click();
 	const events = signed.locator('[data-test=list-event] [data-part^="event:"]');
 	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /landed/]);
@@ -1239,11 +1240,11 @@ test("a profile's page adds and removes skill groups, skills, and handlers by pi
 	const page = signed.locator('[data-part="profile:web-app"]');
 	await expect(page.locator('[data-base=core]')).toContainText('From the free Agent Type');
 	await page.locator('[data-pick=skill]').click();
-	await signed.locator('#pick-choice').selectOption('plan');
+	await signed.locator('#pick-choice').selectOption('serve');
 	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['questions', 'plan']);
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['questions', 'serve']);
 	await page.locator('[data-skill=questions]').getByRole('button', { name: 'Remove questions' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['plan']);
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['serve']);
 
 	await page.locator('[data-pick-handler=land_refused]').click();
 	await signed.locator('#pick-choice').selectOption('rebase-then-land');

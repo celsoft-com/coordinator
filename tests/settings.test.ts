@@ -41,6 +41,6 @@ test('Agent plugins resolve each folder from ~ or $COORDINATOR_ROOT, for agents 
 	const { Config } = await import('../src/lib/server/system/config');
 	const config = new Config(new Bus(null, { root: '/coord' }));
 	expect(config.agentPlugins()).toEqual([]);
-	config.change({ agent_plugins: ' ~/skills , $COORDINATOR_ROOT/harness,,/abs ' });
-	expect(config.agentPlugins()).toEqual([join(homedir(), 'skills'), '/coord/harness', '/abs']);
+	config.change({ agent_plugins: ' ~/skills , $COORDINATOR_ROOT/mine,,/abs ' });
+	expect(config.agentPlugins()).toEqual([join(homedir(), 'skills'), '/coord/mine', '/abs']);
 });

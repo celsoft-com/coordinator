@@ -23,7 +23,7 @@ import { Throttle } from './throttle';
 import { Layout } from './layout';
 import { Tracker } from './tracker';
 import { Waker } from './waker';
-import { Skills } from './skills';
+import { Skills, type SkillFolder } from './skills';
 import { Events } from './events';
 
 /** Agents running when landing through the bus arrived keep their old permissions until relaunched, so each is told once. */
@@ -50,8 +50,8 @@ export interface SystemOptions {
 	/** Whether Landings may push and open PRs: only the live bus, unless a test says so. */
 	pushes?: boolean;
 	github?: GitHubApi;
-	/** The harness's skills, unless a test names its own. */
-	skills?: () => { name: string; description: string }[];
+	/** The User Skills the coordinator ships, unless a test names its own. */
+	skills?: () => SkillFolder[];
 	/** Agent Types the coordinator folder adds or replaces, in its Home. */
 	ownTypes?: string;
 	/** This Mac's name, to notice a bus carried to another: its host name, unless a test stands in. */
