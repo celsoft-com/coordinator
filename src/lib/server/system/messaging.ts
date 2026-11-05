@@ -173,14 +173,26 @@ export class Messaging {
 
 	// Messages and slots
 
-	/** An empty secret name, appended to a repo's .env.secrets; the user is told so they fill it in. No value is ever written or
-	 * said. */
+	/** An empty secret name, appended to a repo's .env.secrets, or with slot to the sender's own slot's; the user is told so they
+	 * fill it in. No value is ever written or said. */
 	private async secretKey(sender: string, body: Body): Promise<Answer> {
 		if (body.about) this.issues.exists(body.about);
+		if (body.slot) {
+			if (sender === USER) throw new Refused('only an agent on a slot adds a secret to its slot');
+			if (body.repo) throw new Refused('a slot secret goes in your own slot; leave out repo');
+			const result = await this.catalogs.repos.addSecret({ slot: sender }, body.name);
+			this.bus.record(sender, BUS, 'secret_key', body);
+			if (result === 'added')
+				await this.send(BUS, 'message', {
+					to: USER, text: `${sender} added an empty ${body.name} to its slot's .env.secrets, for this track only. Fill it in from the slot's Secrets.`,
+					...(body.about ? { about: body.about } : {})
+				});
+			return { name: body.name, slot: sender, result };
+		}
 		const named = body.repo ?? (sender !== USER ? parseSlot(sender)[0] : '');
 		if (!named) throw new Refused('name the repo whose .env.secrets gets the secret');
 		const repo = (await this.catalogs.repos.known(named)).repo;
-		const result = await this.catalogs.repos.addSecret(repo, body.name);
+		const result = await this.catalogs.repos.addSecret({ repo }, body.name);
 		this.bus.record(sender, BUS, 'secret_key', { ...body, repo });
 		if (result === 'added' && sender !== USER)
 			await this.send(BUS, 'message', {

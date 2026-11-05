@@ -198,6 +198,7 @@ export const RepoAddBody = z.strictObject({
 export const SecretKeyBody = z.strictObject({
 	name: SecretName.describe('the secret\'s name, an environment variable\'s: capitals, digits, and underscores, such as STRIPE_KEY'),
 	repo: repoField("the repo whose .env.secrets gets it, org/repo; default is your own").optional(),
+	slot: z.boolean().describe("true to add it to your own slot's .env.secrets instead, for this track's work only").optional(),
 	about: issueField('the issue it is for, org/repo#slug').optional()
 });
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
@@ -349,10 +350,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
-		t('secret_key', "When your repo needs a new secret, add its empty name with this: " +
+		t('secret_key', "When your work needs a new secret, add its empty name with this: " +
 			"the bus appends NAME= to the repo's .env.secrets only when no line names it, and tells the user, who fills in the value " +
-			"from the repo's Settings. The reply says added or already there, never anything about a value; you never read, set, " +
-			'or overwrite one.', SecretKeyBody),
+			"from the repo's Settings. Your slot's worktree starts with a copy of the repo's file, made when your agent starts; with slot, " +
+			"the name goes in your slot's own file instead, for a secret only this track needs, gone when the track is cleaned up. " +
+			"The reply says added or already there, never anything about a value; you never read, set, or overwrite one.", SecretKeyBody),
 		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),

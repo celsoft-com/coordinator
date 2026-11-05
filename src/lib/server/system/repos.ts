@@ -2,6 +2,7 @@
  * each one's branches and worktrees from git, joined to the slots, agents, and issues the bus knows. */
 
 import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Bus } from '../bus';
 import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, parseSlot, Refused, USER, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
@@ -197,10 +198,16 @@ export class RepoRegistry {
 		secrets.save(path, await this.ignoredNow(path), changes);
 	}
 
-	/** Add an empty secret name to a repo, refused unless its .env.secrets is gitignored, checked now. */
-	async addSecret(name: string, key: string): Promise<'added' | 'already there'> {
-		const repo = await this.known(name);
-		return secrets.addEmpty(repo.path, await this.ignoredNow(repo.path), key);
+	/** Add an empty secret name to a repo's or a slot's .env.secrets, refused unless it is gitignored, checked now. */
+	async addSecret(target: SecretsTarget, key: string): Promise<'added' | 'already there'> {
+		const path = await this.secretsCheckout(target);
+		return secrets.addEmpty(path, await this.ignoredNow(path), key);
+	}
+
+	/** Give a slot's worktree a copy of its repo's .env.secrets, when it has none and git ignores the file there. */
+	async seedSecrets(repo: string, worktree: string): Promise<boolean> {
+		if (existsSync(join(worktree, secrets.SECRETS_FILE))) return false;
+		return secrets.seed((await this.known(repo)).path, worktree, await this.ignoredNow(worktree));
 	}
 
 	private async ignoredNow(path: string): Promise<boolean> {

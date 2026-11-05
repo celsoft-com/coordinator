@@ -48,6 +48,7 @@ export class Launcher {
 			try {
 				const pane = await this.herdr.launchInWorktree(this.checkout(repo), track, session.cwd!, launch.command);
 				this.bus.updateSession(session.id, { pane });
+				await this.seedSecrets(session);
 			} catch (e) {
 				if (e instanceof HerdrError) this.failed(session, e);
 				throw e;
@@ -127,6 +128,15 @@ export class Launcher {
 
 	checkout(repo: string): string {
 		return this.catalogs.repos.checkout(repo);
+	}
+
+	/** The slot's worktree starts with a copy of its repo's .env.secrets; a failure is logged, never a failed start. */
+	async seedSecrets(session: Session): Promise<void> {
+		try {
+			if (await this.catalogs.repos.seedSecrets(session.repo!, session.cwd!)) LOG.info('copied %s\'s .env.secrets into %s', session.repo, slotOf(session));
+		} catch (e) {
+			LOG.warning('could not copy %s\'s .env.secrets into %s: %s', session.repo, slotOf(session), (e as Error).message);
+		}
 	}
 
 	worktree(repo: string, track: string): string {

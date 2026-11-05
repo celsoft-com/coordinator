@@ -107,6 +107,7 @@ export class Slots {
 		const pane = await this.herdr.relaunchInWorktree(this.launcher.checkout(session.repo!), session.track, session.cwd!, argv,
 			new Set([session.id]));
 		this.bus.updateSession(session.id, { pane });
+		await this.launcher.seedSecrets(session);
 		if (await this.herdr.waitFor(pane, claudeSession)) return true;
 		this.bus.updateSession(session.id, { ended: now(), state: 'failed', status: 'did not come up' });
 		return false;

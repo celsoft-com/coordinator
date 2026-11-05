@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { USER } from '../src/lib/server/model';
@@ -142,4 +142,46 @@ test('a slot the bus does not know, or one whose worktree is gone, is refused', 
 	await expect(system.repos.secretValues({ slot: `${API}@nowhere` })).rejects.toThrow(/knows no slot/);
 	add(system, 'g1', { track: 'gone', repo: API, type: 'free', parent: USER });
 	await expect(system.repos.secretValues({ slot: `${API}@gone` })).rejects.toThrow(/has no worktree/);
+});
+
+test("a seed copies the main checkout's file into a worktree at mode 600, never over a file, and only where git ignores it", () => {
+	const main = checkout('TOKEN=hunter2\n');
+	const tree = checkout(null);
+	expect(secrets.seed(main, tree, false)).toBe(false);
+	expect(secrets.seed(main, tree, true)).toBe(true);
+	expect(read(tree)).toBe('TOKEN=hunter2\n');
+	expect(statSync(join(tree, '.env.secrets')).mode & 0o777).toBe(0o600);
+	const own = checkout('TOKEN=mine\n');
+	expect(secrets.seed(main, own, true)).toBe(false);
+	expect(read(own)).toBe('TOKEN=mine\n');
+	expect(secrets.seed(checkout(null), checkout(null), true)).toBe(false);
+});
+
+test("a slot's worktree gets a copy of its repo's secrets when it has none, apart from it after, and none where git does not ignore it", async () => {
+	const { system, path: main } = await withRepo();
+	const tree = slotWorktree(system, 'feature');
+	const session = { ...system.bus.latestAt(`${API}@feature`)!, cwd: tree };
+	await system.launcher.seedSecrets(session);
+	expect(existsSync(join(tree, '.env.secrets'))).toBe(false);
+	writeFileSync(join(tree, '.gitignore'), '.env.secrets\n');
+	await system.launcher.seedSecrets(session);
+	expect(read(tree)).toBe('TOKEN=hunter2\n');
+	await system.repos.saveSecrets({ slot: `${API}@feature` }, { TOKEN: 'worktree' });
+	expect(read(main)).toBe('TOKEN=hunter2\n');
+	await system.launcher.seedSecrets(session);
+	expect(read(tree)).toBe('TOKEN=worktree\n');
+});
+
+test("an agent adds a name to its own slot's file with slot, and user is told it is for this track only", async () => {
+	const { system, path: main } = await withRepo();
+	const tree = slotWorktree(system, 'feature');
+	writeFileSync(join(tree, '.gitignore'), '.env.secrets\n');
+	const agent = `${API}@feature`;
+	expect(await system.messaging.send(agent, 'secret_key', { name: 'PREVIEW_KEY', slot: true })).toEqual({ name: 'PREVIEW_KEY', slot: agent, result: 'added' });
+	expect(read(tree)).toBe('PREVIEW_KEY=\n');
+	expect(read(main)).toBe('TOKEN=hunter2\n');
+	const told = system.bus.messages().filter((m) => m.to === USER && m.type === 'message');
+	expect(told.map((m) => (m.body as { text: string }).text)).toEqual([expect.stringContaining("PREVIEW_KEY to its slot's .env.secrets, for this track only")]);
+	await expect(system.messaging.send(agent, 'secret_key', { name: 'X', slot: true, repo: API })).rejects.toThrow(/leave out repo/);
+	await expect(system.messaging.send(USER, 'secret_key', { name: 'X', slot: true })).rejects.toThrow(/only an agent/);
 });

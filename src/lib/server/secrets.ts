@@ -2,7 +2,7 @@
  * through `values`, which only the page's secrets route calls, and is never logged, stored, or sent as a Message. */
 
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, constants, copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Refused } from './model';
 import type { SecretKeyView, SecretsView } from '../schemas/secrets';
@@ -104,4 +104,15 @@ export function addEmpty(checkout: string, ignored: boolean, name: string): 'add
 	const before = existsSync(file) ? readFileSync(file, 'utf8') : '';
 	appendFileSync(file, `${before && !before.endsWith('\n') ? '\n' : ''}${name}=\n`, { mode: 0o600 });
 	return 'added';
+}
+
+/** Copy a main checkout's file into a slot's worktree that has none, at mode 600: never over a file already there, and only
+ * where git ignores it. True when it copied. */
+export function seed(from: string, to: string, ignored: boolean): boolean {
+	const source = join(from, SECRETS_FILE);
+	const target = join(to, SECRETS_FILE);
+	if (!ignored || !existsSync(source) || existsSync(target)) return false;
+	copyFileSync(source, target, constants.COPYFILE_EXCL);
+	chmodSync(target, 0o600);
+	return true;
 }
