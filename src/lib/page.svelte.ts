@@ -13,6 +13,8 @@ export class Page {
 	hash = $state('');
 	note = $state('');
 	navOpen = $state(false);
+	/** Why Herdr did not switch to the pane Sean asked for, shown in a warning dialog until he closes it. */
+	switchWarning = $state('');
 	/** The dialog asked for, and what it is for: a slot, a Session, or an issue. n changes on every ask, so asking again reopens it. */
 	dialog = $state<{ kind: DialogKind; arg: string; n: number } | null>(null);
 	private last = '';
@@ -88,9 +90,10 @@ export class Page {
 		return r.json();
 	}
 
-	/** Switch Herdr to the Session's pane, quietly: the page shows the Session either way. */
-	focus(session: string): void {
-		void this.post('focus', { session }).catch(() => {});
+	/** Switch Herdr to the Session's pane; the page shows the Session either way, and a warning says why when Herdr did not switch. */
+	async focus(session: string): Promise<void> {
+		const out = await this.post('focus', { session }).catch(() => ({ error: 'the server did not answer' }));
+		this.switchWarning = out.error || '';
 	}
 
 	/** Open a shell on the repo's checkout in Herdr and switch to it; the note under the header says why when Herdr refuses. */

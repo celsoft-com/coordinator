@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
+	import KitDialog from '#lib/service-dark/components/Dialog.svelte';
 	import Detail from '#lib/components/Detail.svelte';
 	import Dot from '#lib/components/Dot.svelte';
 	import Dialogs from '#lib/components/Dialogs.svelte';
@@ -160,3 +161,7 @@
 	</main>
 </div>
 <Dialogs />
+<KitDialog open={!!page.switchWarning} size="sm" icon="terminal" title="Herdr did not switch" description="Herdr is still on the pane it was showing." onclose={() => (page.switchWarning = '')}>
+	<p class="body" id="switch-warning">{page.switchWarning}</p>
+	{#snippet footer()}<Button variant="primary" data-close="switch-warning" onclick={() => (page.switchWarning = '')}>OK</Button>{/snippet}
+</KitDialog>
