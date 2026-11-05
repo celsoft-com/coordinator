@@ -62,7 +62,9 @@ export const STEPS: Step[] = [
 		to: 4,
 		what: 'move the server settings out of bus.json into config.toml',
 		run({ bus, config }) {
-			config.settings = { ...records(bus.settings), ...records(config.settings) };
+			// Remote Control's setting was removed before Homes; it has no place in config.toml.
+			const { remote_control_for_sean: _, ...kept } = records(bus.settings);
+			config.settings = { ...kept, ...records(config.settings) };
 			delete bus.settings;
 		}
 	},

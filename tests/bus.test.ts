@@ -105,6 +105,14 @@ test('a saved bus.json loads with every record intact', () => {
 	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
 });
 
+test('a setting removed before Homes is left out of config.toml', () => {
+	const path = join(tmpPath(), 'state', 'bus.json');
+	mkdirSync(join(path, '..'), { recursive: true });
+	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, settings: { wake_retry_seconds: 60, remote_control_for_sean: true } }));
+	new Bus(path);
+	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings: { wake_retry_seconds: 60 } });
+});
+
 test('settings are saved in config.toml, keeping its other tables, and never in bus.json', () => {
 	const tmp = tmpPath();
 	const config = join(tmp, 'config.toml');
