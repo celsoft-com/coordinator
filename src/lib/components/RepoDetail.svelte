@@ -1,10 +1,10 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ago, issueHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
+	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
 	import { partHash } from '#lib/schemas/profiles.ts';
-	import { Folder, FolderMinus, GitBranch, RefreshCw, Settings, SquareTerminal } from '@lucide/svelte';
+	import { Folder, FolderMinus, GitBranch, KeyRound, RefreshCw, Settings, SquareTerminal } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -68,6 +68,7 @@
 		<div class="actions">
 			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)}><SquareTerminal {...icon} />Open a terminal</Button>
 			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))}><Settings {...icon} />Settings</Button>
+			<Button variant="secondary" id="repo-secrets" title="Its main checkout's .env.secrets" onclick={() => page.go(repoSecretsHash(repo))}><KeyRound {...icon} />Secrets</Button>
 			<Button variant="secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</Button>
 			<Button variant="secondary" id="forget-repo" disabled={busy}
 				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}

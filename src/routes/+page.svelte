@@ -9,7 +9,7 @@
 	import IssuesView from '#lib/components/IssuesView.svelte';
 	import SettingsView from '#lib/components/SettingsView.svelte';
 	import RepoSettingsView from '#lib/components/RepoSettingsView.svelte';
-	import SlotSecretsView from '#lib/components/SlotSecretsView.svelte';
+	import SecretsView from '#lib/components/SecretsView.svelte';
 	import RepoDetail from '#lib/components/RepoDetail.svelte';
 	import ReposView from '#lib/components/ReposView.svelte';
 	import SkillsView from '#lib/components/SkillsView.svelte';
@@ -36,7 +36,10 @@
 	const listing = $derived(page.hash === '#issues');
 	const repo = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepo)?.repo ?? '' : '');
 	const repoSettings = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSettings)?.repo ?? '' : '');
-	const repoListing = $derived(page.hash === '#repos' || (!!page.selectedRepo && !repo) || (!!page.selectedRepoSettings && !repoSettings));
+	const repoSecrets = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSecrets)?.repo ?? '' : '');
+	const repoListing = $derived(
+		page.hash === '#repos' || (!!page.selectedRepo && !repo) || (!!page.selectedRepoSettings && !repoSettings) || (!!page.selectedRepoSecrets && !repoSecrets)
+	);
 	const settings = $derived(page.hash === '#settings');
 	const part = $derived.by(() => {
 		const [kind, ...rest] = page.selectedPart.split(':');
@@ -81,11 +84,11 @@
 		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
-			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoListing || settings || part || profiles) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoSecrets || repoListing || settings || part || profiles) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
 			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing ? 'page' : undefined} href="#issues"
 				><ListTodo {...icon} /><span class="sd-nav-label">Issues</span><span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
 			>
-			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoSettings || repoListing ? 'page' : undefined} href="#repos"
+			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoSettings || repoSecrets || repoListing ? 'page' : undefined} href="#repos"
 				><FolderGit2 {...icon} /><span class="sd-nav-label">Repos</span><span class="sd-nav-badge" id="repo-count">{st?.repos.length || ''}</span></a
 			>
 			<a id="skills-link" class="sd-nav-item" aria-current={part || profiles ? 'page' : undefined} href="#skills"
@@ -126,6 +129,8 @@
 					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="here mono-sm" href={repoHash(repo)}>{repo}</a>
 				{:else if repoSettings}
 					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="mono-sm" href={repoHash(repoSettings)}>{repoSettings}</a><ChevronRight {...icon} /><span class="here">Settings</span>
+				{:else if repoSecrets}
+					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="mono-sm" href={repoHash(repoSecrets)}>{repoSecrets}</a><ChevronRight {...icon} /><span class="here">Secrets</span>
 				{:else if repoListing}
 					<span class="here">Repos</span>
 				{:else if part}
@@ -149,11 +154,12 @@
 		<div id="view" class="content">
 			{#if st}
 				{#if session}<Detail s={session} />
-				{:else if slotSecrets}<SlotSecretsView slot={slotSecrets} />
+				{:else if slotSecrets}<SecretsView target={{ slot: slotSecrets }} />
 				{:else if issue}<IssueDetail i={issue} />
 				{:else if listing}<IssuesView />
 				{:else if repo}<RepoDetail {repo} />
 				{:else if repoSettings}<RepoSettingsView repo={repoSettings} />
+				{:else if repoSecrets}<SecretsView target={{ repo: repoSecrets }} />
 				{:else if repoListing}<ReposView />
 				{:else if part}<PartDetail kind={part.kind} name={part.name} />
 				{:else if profiles}<SkillsView />

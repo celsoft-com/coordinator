@@ -318,6 +318,8 @@ export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
 export const repoHash = (r: string) => '#r=' + encodeURIComponent(r);
 export const repoSettingsHash = (r: string) => '#rs=' + encodeURIComponent(r);
 /** A slot's Secrets view: its worktree's .env.secrets. */
+/** A repo's Secrets view: its main checkout's .env.secrets. */
+export const repoSecretsHash = (r: string) => '#rk=' + encodeURIComponent(r);
 export const slotSecretsHash = (slot: string) => '#ss=' + encodeURIComponent(slot);
 export const sessionHash = (id: string) => '#s=' + encodeURIComponent(id);
 

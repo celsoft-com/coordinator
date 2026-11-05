@@ -43,6 +43,11 @@ export class Page {
 		return hashOf(this.hash, 'rs');
 	}
 
+	/** The repo whose Secrets view is open. */
+	get selectedRepoSecrets(): string {
+		return hashOf(this.hash, 'rk');
+	}
+
 	/** The slot whose Secrets view is open. */
 	get selectedSlotSecrets(): string {
 		return hashOf(this.hash, 'ss');

@@ -1174,7 +1174,7 @@ test("a repo's landing commands are typed on its Settings view, saved once typin
 	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBeNull();
 });
 
-test("a repo's secrets are shown masked on its Settings view, read only when Secrets opens, and written only on Save", async ({ signed, server }) => {
+test("a repo's Secrets button opens its own Secrets view, apart from its Settings, read only then, and written only on Save", async ({ signed, server }) => {
 	const path = (await server.system.repos.known('acme/api')).path;
 	writeFileSync(join(path, '.gitignore'), '.env.secrets\n');
 	writeFileSync(join(path, '.env.secrets'), '# local\nSTRIPE_KEY=sk_live_example\nSENTRY_DSN=\n');
@@ -1182,16 +1182,21 @@ test("a repo's secrets are shown masked on its Settings view, read only when Sec
 	const reads: string[] = [];
 	signed.on('request', (r) => void (r.url().endsWith('/secrets') && reads.push(r.postData() ?? '')));
 	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
-	const view = signed.locator('[data-repo-settings="acme/api"]');
-	await expect(view.getByRole('button', { name: 'Work' })).toBeVisible();
+	const settings = signed.locator('[data-repo-settings="acme/api"]');
+	await expect(settings.getByRole('button', { name: 'Work' })).toBeVisible();
+	await expect(settings.getByRole('button', { name: 'Secrets' })).toHaveCount(0);
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await expect(signed.locator('#repo-secrets')).toBeVisible();
 	expect(reads).toEqual([]);
 	const state = await (await signed.request.get(url(server, 'state.json'))).text();
 	expect(state).toContain('OPENROUTER_API_KEY');
 	expect(state).not.toContain('sk_live_example');
-	await view.getByRole('button', { name: 'Secrets' }).click();
+	await signed.locator('#repo-secrets').click();
+	const view = signed.locator('[data-secrets-of="acme/api"]');
+	await expect(signed.locator('span.here', { hasText: 'Secrets' })).toBeVisible();
 	await expect(view.locator('.sd-token code').first()).toHaveText(/a9F2$/);
 	await expect(view.locator('.sd-token code').first()).not.toHaveText(/51HfQ2nE8x/);
-	expect(reads).toHaveLength(1);
+	expect(reads).toEqual([JSON.stringify({ repo: 'acme/api' })]);
 	await view.getByRole('button', { name: 'Edit SENTRY_DSN' }).click();
 	await view.locator('.sd-input-masked').fill('https://k3y9@o1.ingest.sentry.io/42');
 	await signed.waitForTimeout(1000);
@@ -1200,7 +1205,7 @@ test("a repo's secrets are shown masked on its Settings view, read only when Sec
 	await view.locator('.sd-input-masked').last().fill('sk-or-v1-abc');
 	await expect(view.getByText('2 unsaved changes')).toBeVisible();
 	await view.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(view.locator('#repo-settings-note')).toHaveText('SENTRY_DSN, OPENROUTER_API_KEY saved to .env.secrets.');
+	await expect(view.locator('#secrets-note')).toHaveText('SENTRY_DSN, OPENROUTER_API_KEY saved to .env.secrets.');
 	expect(readFileSync(join(path, '.env.secrets'), 'utf8')).toBe(
 		"# local\nSTRIPE_KEY=sk_live_example\nSENTRY_DSN=https://k3y9@o1.ingest.sentry.io/42\nOPENROUTER_API_KEY=sk-or-v1-abc\n"
 	);
@@ -1226,14 +1231,14 @@ test("a slot's Secrets button opens its worktree's own .env.secrets, read only t
 	await signed.goto(url(server, '#s=v1'));
 	expect(reads).toEqual([]);
 	await signed.locator('[data-secrets="acme/api@vault"]').click();
-	const view = signed.locator('[data-slot-secrets="acme/api@vault"]');
+	const view = signed.locator('[data-secrets-of="acme/api@vault"]');
 	await expect(view.getByText('STRIPE_KEY', { exact: true })).toBeVisible();
 	await expect(view.locator('.sd-token code').first()).toHaveText(/ault$/);
 	expect(reads).toEqual([JSON.stringify({ slot: 'acme/api@vault' })]);
 	await view.getByRole('button', { name: 'Edit STRIPE_KEY' }).click();
 	await view.locator('.sd-input-masked').fill('sk_test_vault');
 	await view.getByRole('button', { name: 'Save', exact: true }).click();
-	await expect(view.locator('#slot-secrets-note')).toHaveText('STRIPE_KEY saved to .env.secrets.');
+	await expect(view.locator('#secrets-note')).toHaveText('STRIPE_KEY saved to .env.secrets.');
 	expect(readFileSync(join(tree, '.env.secrets'), 'utf8')).toBe('DATABASE_URL=postgres://vault\nSTRIPE_KEY=sk_test_vault\n');
 	expect(existsSync(join(main, '.env.secrets'))).toBe(false);
 	expect(JSON.stringify(server.bus.messages())).not.toContain('sk_test_vault');
