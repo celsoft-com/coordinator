@@ -21,7 +21,7 @@
 
 	/** Values reach the page only on this request, never in the state it polls. */
 	async function loadSecrets(): Promise<void> {
-		const out = await page.post('secrets', { repo }).catch(() => ({ error: 'the server did not answer' }));
+		const out: Record<string, any> = await page.post('secrets', { repo }).catch(() => ({ error: 'the server did not answer' }));
 		if (out.error) note = out.error;
 		else value = { ...value, [SECRETS_CATEGORY]: out.values ?? {} };
 	}

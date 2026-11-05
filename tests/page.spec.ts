@@ -2,6 +2,7 @@
 
 import { test as base, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
 import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
@@ -1055,6 +1056,45 @@ test("a repo's landing commands are typed on its Settings view, saved once typin
 	await view.getByRole('button', { name: 'Landing commands' }).click();
 	await pre.fill('');
 	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBeNull();
+});
+
+test("a repo's secrets are shown masked on its Settings view, read only when Secrets opens, and written only on Save", async ({ signed, server }) => {
+	const path = (await server.system.repos.known('acme/api')).path;
+	writeFileSync(join(path, '.gitignore'), '.env.secrets\n');
+	writeFileSync(join(path, '.env.secrets'), '# local\nSTRIPE_KEY=sk_live_example\nSENTRY_DSN=\n');
+	writeFileSync(join(path, 'secrets.tmpl'), 'STRIPE_KEY=\nSENTRY_DSN=\nOPENROUTER_API_KEY=\n');
+	const reads: string[] = [];
+	signed.on('request', (r) => void (r.url().endsWith('/secrets') && reads.push(r.postData() ?? '')));
+	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
+	const view = signed.locator('[data-repo-settings="acme/api"]');
+	await expect(view.getByRole('button', { name: 'Work' })).toBeVisible();
+	expect(reads).toEqual([]);
+	const state = await (await signed.request.get(url(server, 'state.json'))).text();
+	expect(state).toContain('OPENROUTER_API_KEY');
+	expect(state).not.toContain('sk_live_example');
+	await view.getByRole('button', { name: 'Secrets' }).click();
+	await expect(view.locator('.sd-token code').first()).toHaveText(/a9F2$/);
+	await expect(view.locator('.sd-token code').first()).not.toHaveText(/51HfQ2nE8x/);
+	expect(reads).toHaveLength(1);
+	await view.getByRole('button', { name: 'Edit SENTRY_DSN' }).click();
+	await view.locator('.sd-input-masked').fill('https://k3y9@o1.ingest.sentry.io/42');
+	await signed.waitForTimeout(1000);
+	expect(readFileSync(join(path, '.env.secrets'), 'utf8')).toContain('SENTRY_DSN=\n');
+	await view.getByRole('button', { name: 'Edit OPENROUTER_API_KEY' }).click();
+	await view.locator('.sd-input-masked').last().fill('sk-or-v1-abc');
+	await expect(view.getByText('2 unsaved changes')).toBeVisible();
+	await view.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(view.locator('#repo-settings-note')).toHaveText('SENTRY_DSN, OPENROUTER_API_KEY saved to .env.secrets.');
+	expect(readFileSync(join(path, '.env.secrets'), 'utf8')).toBe(
+		"# local\nSTRIPE_KEY=sk_live_example\nSENTRY_DSN=https://k3y9@o1.ingest.sentry.io/42\nOPENROUTER_API_KEY=sk-or-v1-abc\n"
+	);
+	expect(JSON.stringify(server.bus.messages())).not.toContain('sk-or-v1-abc');
+	writeFileSync(join(path, '.gitignore'), '');
+	await view.getByRole('button', { name: 'Edit STRIPE_KEY' }).click();
+	await view.locator('.sd-input-masked').fill('sk_test_new');
+	await view.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(view.getByText(/not gitignored/)).toBeVisible();
+	expect(readFileSync(join(path, '.env.secrets'), 'utf8')).toContain('STRIPE_KEY=sk_live_example');
 });
 
 /** Keep more repos beside acme/api, for followers. */
