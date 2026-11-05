@@ -5,6 +5,8 @@ permission_mode = "auto"
 # The groups every free agent loads under a repo's profile, so the brief's plan and land steps always have their skills.
 skill_groups = ["core"]
 
+# An agent never reads or writes a .env file with its own tools: it adds an empty secret name with the bus's secret_key,
+# and Sean fills values in on the repo's Settings.
 # Agents' work reaches GitHub only through the bus (land, push, github). They may read GitHub with gh (runs and their logs,
 # PRs, issues), bare or through the github skill's gh-org for another org's account; every gh write is denied, bare or
 # after gh-org, since a deny beats any allow. A gh command on neither list is left to auto mode. A deny stops honest
@@ -40,6 +42,15 @@ allow = [
 	"Bash(*gh-org run * gh repo view *)",
 ]
 deny = [
+	"Read(**/.env)",
+	"Read(**/.env.*)",
+	"Read(**/*.secrets)",
+	"Edit(**/.env)",
+	"Edit(**/.env.*)",
+	"Edit(**/*.secrets)",
+	"Write(**/.env)",
+	"Write(**/.env.*)",
+	"Write(**/*.secrets)",
 	"Bash(git push *)",
 	"Bash(git * push *)",
 	"Bash(*gh api *)",

@@ -146,3 +146,9 @@ test('an Agent Type names only Message Types that exist', () => {
 	expect(() => agentTypes.parse('x', '+++\ndescription = "d"\nmessages = ["read", "fly"]\n+++\n')).toThrow(/no Message Type fly/);
 	expect(agentTypes.parse('x', '+++\ndescription = "d"\nmessages = ["read"]\n+++\n').messages).toEqual(['read']);
 });
+
+test("a free agent's own tools may never read or write a .env file", () => {
+	const deny: string[] = agentTypes.load().free.settings.permissions.deny;
+	for (const tool of ['Read', 'Edit', 'Write'])
+		for (const path of ['**/.env', '**/.env.*', '**/*.secrets']) expect(deny).toContain(`${tool}(${path})`);
+});
