@@ -1,5 +1,5 @@
 /** The throttle: acts on each resources sample. Past the soft limit it holds new work and closes idle agents, longest idle
- * first; past the hard limit it also asks working agents to pause, biggest first, and closes them once they say so or
+ * first, holding a bring-up for each whose work has not landed; past the hard limit it also asks working agents to pause, biggest first, and closes them once they say so or
  * after a deadline; below it again, it brings them back one a minute; once all is clear, it runs the held work in order.
  * Leaders go after every other agent, and Sean's own agents last. One action at a time, paced, since memory frees slowly. Its state lives on the bus. */
 
@@ -9,6 +9,7 @@ import { get } from '../log';
 import { BUS, isLive, now, Refused, SEAN, slotOf, unfinishedFollowers, type Held, type Session, type ThrottleLevel } from '../model';
 import { agentMemory } from '../resources';
 import type { Settings } from '../settings';
+import { LANDED } from '../stages';
 import { highLoad, lower, lowDisk, memoryLevel, memoryReading, percentOf, Steady } from '../throttle';
 import type { HeldView, Notice, Resources, ThrottleView } from '../../view';
 import type { Config } from './config';
@@ -191,11 +192,15 @@ export class Throttle {
 	private async close(s: Session): Promise<string> {
 		const slot = slotOf(s)!;
 		const reading = memoryReading(this.latest!, this.settings);
+		const unfinished = s.stage !== LANDED;
+		const back = unfinished ? ' You are brought back once resources recover.' : '';
 		this.bus.record(BUS, slot, 'message', {
 			to: slot,
-			text: `The throttle closed you at ${now()} while you were idle, because memory was short (${reading}). Carry on with your work.`
+			text: `The throttle closed you at ${now()} while you were idle, because memory was short (${reading}).${back} Carry on with your work.`
 		});
 		await this.launcher.stop(slot, 'stopped', true);
+		// Its work is not done, so it comes back with the held work once resources recover; a landed one waits for a message.
+		if (unfinished) this.hold('bring_up', BUS, { to: slot });
 		return `closed idle ${slot} (${reading})`;
 	}
 

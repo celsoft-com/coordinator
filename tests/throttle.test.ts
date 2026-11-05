@@ -123,6 +123,28 @@ test('past soft, idle agents are closed one at a time, longest idle first, never
 	expect(ended()).not.toContain('mail');
 });
 
+test('an idle agent closed before its work landed is held to come back once resources recover; a landed one is not', async () => {
+	const { system, t } = withAgents([
+		{ id: 'mid', track: 'mid', pane: 'w:1', state: 'idle', stage: 'building', idle_since: '2026-01-01T00:00:00+00:00' },
+		{ id: 'done', track: 'done', pane: 'w:2', state: 'idle', stage: 'landed', idle_since: '2026-01-02T00:00:00+00:00' }
+	]);
+	const release = vi.fn(async () => {});
+	t.release = release;
+	const T = 1_000_000;
+	await at(t, SOFT, T);
+	await t.step(SOFT, T + PACE_MS);
+	expect(system.bus.session('mid').ended).not.toBeNull();
+	expect(system.bus.session('done').ended).not.toBeNull();
+	expect(system.bus.pending('acme/api@mid')[0].body.text).toContain('You are brought back once resources recover.');
+	expect(system.bus.pending('acme/api@done')[0].body.text).not.toContain('brought back');
+	expect(system.bus.throttle().held.map((h) => [h.kind, h.sender, h.body.to])).toEqual([['bring_up', BUS, 'acme/api@mid']]);
+	await t.step(OK, T + 2 * PACE_MS);
+	expect(release).not.toHaveBeenCalled();
+	await t.step(OK, T + 2 * PACE_MS + LEAVE_MS);
+	expect(release).toHaveBeenCalledWith(expect.objectContaining({ kind: 'bring_up', body: { to: 'acme/api@mid' } }));
+	expect(system.bus.throttle().held).toEqual([]);
+});
+
 test('a dip that sets the level closes nothing once a sample is fine again, though the level stays up for a minute', async () => {
 	const { system, t } = withAgents([
 		{ id: 'a', track: 'a', pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
