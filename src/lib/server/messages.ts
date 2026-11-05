@@ -336,10 +336,10 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
-		t('secret_key', "Add an empty secret name, NAME=, to a repo's .env.secrets, so Sean can fill it in from its Settings: only " +
-			'appended when no line names it, never a value, never over a line already there. The reply says added or already ' +
-			'there, never whether it holds a value; sean is told when one is added. Declare it in secrets.tmpl too. You can never ' +
-			'read, set, or overwrite a value.', SecretKeyBody),
+		t('secret_key', "When your repo needs a new secret, add its empty name with this, and declare it in secrets.tmpl too: " +
+			"the bus appends NAME= to the repo's .env.secrets only when no line names it, and tells Sean, who fills in the value " +
+			"from the repo's Settings. The reply says added or already there, never anything about a value; you never read, set, " +
+			'or overwrite one.', SecretKeyBody),
 		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
 		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
