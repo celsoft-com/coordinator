@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, issueHash, slotSecretsHash, LANDING_BADGE, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
+	import { ASK_LABEL, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
 	import { GitFork, Hand, KeyRound, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
@@ -22,7 +22,7 @@
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },
-		{ key: 'Repo', value: repoOf(s), mono: true, test: 'repo' },
+		{ key: 'Repo', value: repoOf(s), mono: true, test: 'repo', show: s.repo ? repoLink : undefined },
 		{ key: 'Agent type', value: s.type },
 		{ key: 'Started by', show: startedBy },
 		{ key: 'Started', value: when(s.started) },
@@ -31,6 +31,7 @@
 	]);
 </script>
 
+{#snippet repoLink()}<a href={repoHash(s.repo!)} data-repo-link={s.repo}>{s.repo}</a>{/snippet}
 {#snippet startedBy()}{#if s.parent === 'user'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
 
 <div class="content-stack" data-detail={s.id}>
