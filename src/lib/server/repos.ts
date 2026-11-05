@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import type { StaleCheckout } from '../view';
 import { cmp } from './model';
 
 const run = promisify(execFile);
@@ -46,6 +47,9 @@ export interface Worktree {
 }
 
 const SEP = '\x1f';
+
+/** The first few of a list of files, and how many more. */
+const listed = (files: string[], shown = 5) => files.slice(0, shown).join(', ') + (files.length > shown ? `, and ${files.length - shown} more` : '');
 
 /** The repos' git: the one place that runs git on them. Every method but the import and a
  * clone takes the repo's checkout, wherever it is. */
@@ -217,16 +221,32 @@ export class Repos {
 	}
 
 	/** Fast-forward the local branch to commit, only where that disturbs nothing: in the worktree that has it checked out
-	 * only when that worktree is clean, else the bare ref when it is checked out nowhere. Whether it moved. */
-	async fastForward(checkout: string, branch: string, commit: string): Promise<boolean> {
+	 * only when it has no tracked changes (git refuses an untracked file it would overwrite), else the bare ref when it is
+	 * checked out nowhere. Null when it is at commit now, else what stopped it and how to clear it. */
+	async fastForward(checkout: string, branch: string, commit: string): Promise<StaleCheckout | null> {
 		const local = await this.rev(checkout, `refs/heads/${branch}`);
-		if (local && !(await this.isAncestor(checkout, local, commit))) return false;
-		const at = (await this.worktrees(checkout)).find((w) => w.branch === branch);
-		if (at) {
-			if ((await Repos.changes(at.path)).length) return false;
-			return (await exec('git', ['-C', at.path, 'merge', '--quiet', '--ff-only', commit])).code === 0;
+		const where = (await this.worktrees(checkout)).find((w) => w.branch === branch)?.path ?? null;
+		const at = where ?? checkout;
+		const stuck = async (why: string, fix: string): Promise<StaleCheckout> => ({ at, behind: local ? await this.count(checkout, local, commit) : 0, why, fix });
+		if (local === commit) return null;
+		if (local && !(await this.isAncestor(checkout, local, commit))) {
+			const ahead = await this.count(checkout, commit, local);
+			return stuck(`${branch} has ${ahead} commit${ahead === 1 ? '' : 's'} origin does not`, 'Push or drop them.');
 		}
-		return (await exec('git', ['-C', checkout, 'update-ref', `refs/heads/${branch}`, commit])).code === 0;
+		if (!where)
+			return (await exec('git', ['-C', checkout, 'update-ref', `refs/heads/${branch}`, commit])).code ? stuck('git could not move the branch', 'Run git pull --ff-only there.') : null;
+		const changed = (await exec('git', ['-C', at, 'status', '--porcelain', '--untracked-files=no'])).stdout.split('\n').filter((l) => l.trim()).map((l) => l.slice(3));
+		if (changed.length) return stuck(`it has uncommitted changes: ${listed(changed)}`, 'Commit, stash, or discard them.');
+		const merged = await exec('git', ['-C', at, 'merge', '--quiet', '--ff-only', commit]);
+		if (!merged.code) return null;
+		const blocking = merged.stderr.split('\n').filter((l) => l.startsWith('\t')).map((l) => l.trim());
+		return blocking.length
+			? stuck(`untracked files would be overwritten: ${listed(blocking)}`, 'Delete or move them.')
+			: stuck(`git refused: ${merged.stderr.trim().split('\n')[0]}`, 'Run git pull --ff-only there.');
+	}
+
+	private async count(cwd: string, from: string, to: string): Promise<number> {
+		return Number((await exec('git', ['-C', cwd, 'rev-list', '--count', `${from}..${to}`])).stdout.trim()) || 0;
 	}
 
 	/** The folder that has branch checked out in this clone, or null when none has. */

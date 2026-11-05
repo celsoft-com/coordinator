@@ -10,6 +10,7 @@ import { get } from '../log';
 import { now, Refused, USER, type Landing, type Repo, type Session, type WorkPr } from '../model';
 import { Repos } from '../repos';
 import { BUILDING, LANDING, PR_OPEN } from '../stages';
+import { Checkouts } from './checkouts';
 import type { Config } from './config';
 
 const LOG = get('landings');
@@ -69,6 +70,9 @@ export class Landings {
 	private reads = new Map<string, number[]>();
 	private cache = new Map<string, { at: number; pr: PrState }>();
 	private waitUntil = new Map<string, number>();
+	/** Each repo's latest landing whose After landing command waits on its stuck checkout, run once it is current. */
+	private waiting = new Map<string, Landing>();
+	readonly checkouts: Checkouts;
 
 	constructor(
 		readonly bus: Bus,
@@ -79,7 +83,13 @@ export class Landings {
 		readonly github: GitHubApi = new GitHub(),
 		/** How long a repo's landing command may run. */
 		readonly commandTimeoutMs = COMMAND_TIMEOUT_MS
-	) {}
+	) {
+		this.checkouts = new Checkouts(bus, git);
+		this.checkouts.hooks = {
+			tell: (text) => this.hooks.tell(USER, text, null),
+			current: (repo, commit) => this.caughtUp(repo, commit)
+		};
+	}
 
 	// land
 
@@ -165,11 +175,11 @@ export class Landings {
 				? `origin/${base} moved while landing: rebase onto it and send land again`
 				: `the push was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
 		}
-		const moved = await this.git.fastForward(repo.path, base, commit);
+		const stuck = await this.checkouts.sync(repo.repo, commit);
 		const remote = await this.git.remoteBranch(wt, landing.branch);
 		if (remote && (await this.git.isAncestor(wt, remote, commit))) await this.git.deleteRemote(wt, landing.branch, remote);
 		const link = `https://github.com/${repo.repo}/commit/${commit}`;
-		const done = this.end(landing, 'landed', moved ? null : `your ${base} checkout was not fast-forwarded (it has changes or is elsewhere)`, { link });
+		const done = this.end(landing, 'landed', stuck && `your ${base} checkout at ${stuck.at} was not fast-forwarded: ${stuck.why}. ${stuck.fix} The bus retries every minute, and the user is told`, { link });
 		this.hooks.landed(landing.slot, link, landing.title, landing.about, landing.end, commit, landing.also);
 		this.afterLanding(done, commit);
 		return done;
@@ -446,15 +456,27 @@ export class Landings {
 			if (!commit) {
 				const fetched = await this.git.fetch(repo.path);
 				commit = fetched.code ? null : await this.git.rev(repo.path, `refs/remotes/origin/${base}`);
-				if (commit) await this.git.fastForward(repo.path, base, commit);
+				if (commit) await this.checkouts.sync(repo.repo, commit);
 			}
 			const at = await this.git.checkedOut(repo.path, base);
 			const head = at ? await this.git.rev(at, 'HEAD') : null;
+			if (commit && this.checkouts.get(repo.repo)) {
+				this.waiting.set(repo.repo, landing);
+				return tell(`The After landing command \`${post}\` waits: the ${base} checkout is stuck behind origin (${this.checkouts.get(repo.repo)!.why}). It runs once the checkout is current. The work is landed.`);
+			}
 			if (!commit || !at || !head || !(await this.git.isAncestor(at, commit, head)))
 				return tell(`The After landing command \`${post}\` did not run: ${at ? `the ${base} checkout at ${at} does not have the landed work (it has changes, or is elsewhere)` : `no folder has ${base} checked out`}. The work is landed.`);
 			const ran = await runCommand(post, at, this.env(landing, repo, commit), this.commandTimeoutMs);
 			if (!ran.ok) return tell(`${failure('The After landing command', post, ran)}\nThe work is landed.`);
 		}).catch((e) => LOG.exception(e, `the After landing command for ${landing.slot} failed to run`));
+	}
+
+	/** A stuck checkout is current again: run the After landing command that waited on it, on the commit it is at now. */
+	private caughtUp(repo: string, commit: string): void {
+		const landing = this.waiting.get(repo);
+		if (!landing) return;
+		this.waiting.delete(repo);
+		this.afterLanding(landing, commit);
 	}
 
 	private worktree(l: Landing): string {

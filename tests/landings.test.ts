@@ -136,14 +136,59 @@ test('uncommitted changes, nothing to land, and a repo with no method are each r
 	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/uncommitted changes[\s\S]*loose\.txt/) });
 });
 
-test('a push landing leaves a local default branch with changes alone, and says so', async () => {
+test('a push landing fast-forwards a checkout past untracked files that are not in the way', async () => {
 	const w = await world('push');
-	writeFileSync(join(w.checkout, 'edit.txt'), 'The user is editing');
+	writeFileSync(join(w.checkout, 'stray.pyc'), 'x');
+	const sha = w.commit('a.txt');
+	expect(await w.send('land', { title: 'x' })).toMatchObject({ state: 'landed', reason: null });
+	expect(git(w.checkout, 'rev-parse', 'main')).toBe(sha);
+	expect(existsSync(join(w.checkout, 'stray.pyc'))).toBe(true);
+});
+
+test('a checkout an untracked file blocks is named, told to the user, shown, and caught up once it is cleared', async () => {
+	const w = await world('push');
+	writeFileSync(join(w.checkout, 'a.txt'), 'The user wrote this');
 	const sha = w.commit('a.txt');
 	const out = await w.send('land', { title: 'x' });
-	expect(out).toMatchObject({ state: 'landed', reason: expect.stringMatching(/not fast-forwarded/) });
-	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+	expect(out).toMatchObject({ state: 'landed', reason: expect.stringMatching(/not fast-forwarded: untracked files would be overwritten: a\.txt\. Delete or move them/) });
 	expect(git(w.checkout, 'rev-parse', 'main')).not.toBe(sha);
+	expect(readFileSync(join(w.checkout, 'a.txt'), 'utf8')).toBe('The user wrote this');
+	const toUser = () => w.system.bus.messages().filter((m) => m.from === BUS && m.to === USER && m.type === 'message').map((m) => String(m.body.text));
+	await vi.waitFor(() => expect(toUser().join('\n')).toMatch(/acme\/api's main checkout at .* is 1 behind origin/));
+	expect((await w.system.repos.summaries())[0].checkout).toMatchObject({ behind: 1, why: 'untracked files would be overwritten: a.txt' });
+	expect(await w.system.landings.checkouts.sync(REPO)).toMatchObject({ behind: 1 });
+	expect(toUser().filter((t) => /behind origin/.test(t))).toHaveLength(1);
+	execFileSync('rm', [join(w.checkout, 'a.txt')]);
+	expect(await w.system.landings.checkouts.sync(REPO)).toBeNull();
+	expect(git(w.checkout, 'rev-parse', 'main')).toBe(sha);
+	expect(toUser().join('\n')).toMatch(/acme\/api's main checkout at .* is current again/);
+	expect((await w.system.repos.summaries())[0].checkout).toBeNull();
+});
+
+test('a start checks every repo, and finds a checkout left behind', async () => {
+	const w = await world('push');
+	const sha = w.commit('a.txt');
+	git(w.wt, 'push', '-q', 'origin', `${sha}:refs/heads/main`);
+	writeFileSync(join(w.checkout, 'a.txt'), 'The user wrote this');
+	await w.system.landings.checkouts.run(() => true);
+	expect(w.system.landings.checkouts.get(REPO)).toMatchObject({ behind: 1, why: 'untracked files would be overwritten: a.txt' });
+});
+
+test('a checkout with tracked changes is named and left alone', async () => {
+	const w = await world('push');
+	w.commit('a.txt');
+	await w.send('land', { title: 'x' });
+	writeFileSync(join(w.checkout, 'a.txt'), 'The user is editing');
+	w.commit('b.txt');
+	expect(await w.send('land', { title: 'y' })).toMatchObject({ state: 'landed', reason: expect.stringMatching(/uncommitted changes: a\.txt\. Commit, stash, or discard them/) });
+	expect(readFileSync(join(w.checkout, 'a.txt'), 'utf8')).toBe('The user is editing');
+});
+
+test('a checkout with commits origin lacks is named', async () => {
+	const w = await world('push');
+	w.commit('mine.txt', w.checkout);
+	w.commit('a.txt');
+	expect(await w.send('land', { title: 'x' })).toMatchObject({ reason: expect.stringMatching(/main has 1 commit origin does not\. Push or drop them/) });
 });
 
 test('a server that may not push only says what it would have sent', async () => {
@@ -418,14 +463,17 @@ test('the After landing command runs in the default branch checkout once a push 
 	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed' });
 });
 
-test('the After landing command does not run on a checkout that was not fast-forwarded, and says why', async () => {
+test('the After landing command waits on a stuck checkout, and runs once it is current', async () => {
 	const w = await world('push');
-	withCommands(w, { post_land: 'touch ran' });
-	writeFileSync(join(w.checkout, 'edit.txt'), 'The user is editing');
-	w.commit('a.txt');
+	withCommands(w, { post_land: 'echo "$LAND_COMMIT" > ran' });
+	writeFileSync(join(w.checkout, 'a.txt'), 'The user wrote this');
+	const sha = w.commit('a.txt');
 	await w.send('land', { title: 'x', about: ISSUE });
-	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/did not run: the main checkout .* does not have the landed work/));
+	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing command .* waits: the main checkout is stuck behind origin/));
 	expect(existsSync(join(w.checkout, 'ran'))).toBe(false);
+	execFileSync('rm', [join(w.checkout, 'a.txt')]);
+	await w.system.landings.checkouts.sync(REPO);
+	await vi.waitFor(() => expect(readFileSync(join(w.checkout, 'ran'), 'utf8').trim()).toBe(sha));
 });
 
 test("a merged PR fast-forwards the checkout and runs the After landing command on origin's commit", async () => {

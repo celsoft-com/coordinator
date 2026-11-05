@@ -835,6 +835,20 @@ test('a slot the throttle paused shows as paused, and the banner goes once all i
 	await expect(signed.locator('[data-test=banner]')).toHaveCount(0);
 });
 
+test('a checkout left behind shows in the banner on every view, linking its repo, until it is current', async ({ signed, server }) => {
+	const stuck = { at: '/dev/repos/acme/api', behind: 3, why: 'untracked files would be overwritten: tests/__pycache__/a.pyc', fix: 'Delete or move them.' };
+	let current = false;
+	server.system.repos.stale = (repo) => (repo === 'acme/api' && !current ? stuck : null);
+	const line = signed.locator('[data-test=banner] [data-notice=checkout]');
+	await expect(line).toContainText('acme/api checkout behind. Its main at /dev/repos/acme/api is 3 behind origin and was not fast-forwarded: untracked files would be overwritten: tests/__pycache__/a.pyc. Delete or move them. The bus retries every minute.');
+	await signed.evaluate(() => (location.hash = '#issues'));
+	await expect(line).toBeVisible();
+	await line.getByRole('link').click();
+	await expect(signed.locator('[data-repo-detail="acme/api"]')).toBeVisible();
+	current = true;
+	await expect(line).toHaveCount(0);
+});
+
 test('an agent waiting on the user shows on the overview and its own view, with its pane one click away, until it carries on', async ({ signed, server }) => {
 	const herdr = server.system.herdr as FakeHerdr;
 	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];

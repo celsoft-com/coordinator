@@ -199,6 +199,28 @@ export interface RepoSummary {
 	live: number;
 	slots: number;
 	open_issues: number;
+	/** Its checkout's default branch when it is behind origin's and could not be fast-forwarded; null when it is current. */
+	checkout: StaleCheckout | null;
+}
+
+/** A checkout left behind origin's default branch, read from git, so it shows until it is fixed: why, and how to clear it. */
+export interface StaleCheckout {
+	/** The folder that has the default branch checked out. */
+	at: string;
+	behind: number;
+	/** What stops the fast-forward, naming the files or branch. */
+	why: string;
+	/** How to clear it, as commands to run in that folder. */
+	fix: string;
+}
+
+/** The banner's line for each repo whose checkout is behind origin and could not be fast-forwarded. */
+export function checkoutNotices(repos: RepoSummary[]): Notice[] {
+	return repos.filter((r) => r.checkout).map((r) => ({
+		kind: 'checkout', key: `checkout:${r.repo}`, tone: 'warning', href: repoHash(r.repo),
+		title: `${r.repo} checkout behind`,
+		text: `Its ${r.default_branch} at ${r.checkout!.at} is ${r.checkout!.behind} behind origin and was not fast-forwarded: ${r.checkout!.why}. ${r.checkout!.fix} The bus retries every minute.`
+	}));
 }
 
 export interface BranchView {
@@ -243,10 +265,14 @@ export interface Resources {
 
 /** One line of the banner: a condition in force, what it means, and what the throttle is doing about it. */
 export interface Notice {
-	kind: 'soft' | 'hard' | 'recovering' | 'disk' | 'load' | 'stuck' | 'off';
+	kind: 'soft' | 'hard' | 'recovering' | 'disk' | 'load' | 'stuck' | 'off' | 'checkout';
+	/** Unique among the banner's lines when a kind shows more than once; the kind otherwise. */
+	key?: string;
 	tone: 'info' | 'warning' | 'danger';
 	title: string;
 	text: string;
+	/** Where its title links, when it is about one thing. */
+	href?: string;
 }
 
 export interface HeldView {

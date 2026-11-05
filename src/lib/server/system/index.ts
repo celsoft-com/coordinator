@@ -119,6 +119,7 @@ export class System {
 		this.waker = new Waker(bus, this.herdr, this.config, (slot) => this.launcher.stop(slot));
 		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
 		this.landings = new Landings(bus, this.config, options.pushes ?? false, this.repos.git, options.github);
+		this.repos.stale = (repo) => this.landings.checkouts.get(repo);
 		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);

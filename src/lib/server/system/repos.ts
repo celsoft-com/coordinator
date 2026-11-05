@@ -7,6 +7,7 @@ import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, parseSlo
 import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { RepoSettingsChange } from '../../schemas/repoSettings';
+import type { StaleCheckout } from '../../view';
 import type { Config } from './config';
 import * as secrets from '../secrets';
 import type { SecretsTarget, SecretsView } from '../../schemas/secrets';
@@ -20,6 +21,7 @@ export interface RepoSummary extends Repo {
 	live: number;
 	slots: number;
 	open_issues: number;
+	checkout: StaleCheckout | null;
 }
 
 export interface BranchView extends Branch {
@@ -49,6 +51,8 @@ export class RepoRegistry {
 	private importing: Promise<void> | null = null;
 	private reads = new Map<string, GitRead>();
 	private ignores = new Map<string, { at: number; ignored: boolean }>();
+	/** What keeps a repo's checkout behind origin, from the Landings' Checkouts. */
+	stale: (repo: string) => StaleCheckout | null = () => null;
 
 	constructor(
 		readonly bus: Bus,
@@ -218,7 +222,8 @@ export class RepoRegistry {
 			secrets: secrets.view(repo.path, existsSync(repo.path) && (await this.ignored(repo.path))),
 			live: this.bus.sessions().filter((s) => s.repo === repo.repo && isLive(s)).length,
 			slots: slots.size,
-			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && unclosed(i)).length
+			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && unclosed(i)).length,
+			checkout: this.stale(repo.repo)
 		};
 	}
 

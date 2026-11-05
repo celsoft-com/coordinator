@@ -196,6 +196,7 @@ export class Server {
 				this.system.console.run(() => this.stopping),
 				this.system.landings.run(() => this.stopping)
 			);
+		if (this.system.landings.pushes) this.loops.push(this.system.landings.checkouts.run(() => this.stopping));
 	}
 
 	private async pageHandler(): Promise<(req: IncomingMessage, res: ServerResponse) => void> {
