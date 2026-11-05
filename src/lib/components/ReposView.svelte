@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { repoHash } from '#lib/view.ts';
-	import { GitBranch, Plus, SquareTerminal } from '@lucide/svelte';
+	import { repoHash, repoSettingsHash } from '#lib/view.ts';
+	import { GitBranch, Plus, Settings, SquareTerminal } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 
@@ -31,6 +31,7 @@
 								<a class="mono" href={repoHash(r.repo)}>{r.repo}</a>
 								<span data-test="default-branch"><Badge><GitBranch class="sd-icon" size={16} strokeWidth={2} />{r.default_branch}</Badge></span>
 								<Button variant="quiet" size="sm" data-repo-terminal={r.repo} title="Open a terminal on its checkout in Herdr" aria-label="Open a terminal on {r.repo}" onclick={() => page.terminal(r.repo)}><SquareTerminal class="sd-icon" size={16} strokeWidth={2} /></Button>
+								<Button variant="quiet" size="sm" data-repo-settings-link={r.repo} title="Open its settings" aria-label="Open the settings of {r.repo}" onclick={() => page.go(repoSettingsHash(r.repo))}><Settings class="sd-icon" size={16} strokeWidth={2} /></Button>
 							</div>
 							<div class="body-sm sub mono-sm">{r.path}</div>
 						</div>
