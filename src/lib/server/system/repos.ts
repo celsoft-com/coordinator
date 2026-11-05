@@ -3,13 +3,13 @@
 
 import { existsSync, realpathSync } from 'node:fs';
 import type { Bus } from '../bus';
-import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, Refused, SEAN, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
+import { addressOfIssue, cmp, isLive, type IssueState, issueOrder, now, parseSlot, Refused, SEAN, slotName, slotOf, type Repo, unclosed, waitingOn } from '../model';
 import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { RepoSettingsChange } from '../../schemas/repoSettings';
 import type { Config } from './config';
 import * as secrets from '../secrets';
-import type { SecretsView } from '../../schemas/secrets';
+import type { SecretsTarget, SecretsView } from '../../schemas/secrets';
 
 /** How long a repo's git reads are kept before they are read again. */
 const FRESH_MS = 5000;
@@ -129,7 +129,7 @@ export class RepoRegistry {
 		if (open.length) throw new Refused(`${name} has open or held issues: ${open.join(', ')}; close them first`);
 		this.bus.forgetRepo(name);
 		this.reads.delete(name);
-		this.ignores.delete(name);
+		this.ignores.delete(repo.path);
 		return repo;
 	}
 
@@ -165,40 +165,57 @@ export class RepoRegistry {
 		};
 	}
 
-	/** A repo's secrets' values, for Sean's open Secrets category only. */
-	async secretValues(name: string): Promise<Record<string, string>> {
-		return secrets.values((await this.known(name)).path);
+	/** The checkout whose .env.secrets a request names: a repo's main checkout, or a slot's worktree, which must be there. */
+	async secretsCheckout(target: SecretsTarget): Promise<string> {
+		if ('repo' in target) return (await this.known(target.repo)).path;
+		const [name, track] = parseSlot(target.slot);
+		await this.known(name);
+		if (!this.bus.latestAt(target.slot)) throw new Refused(`the bus knows no slot ${target.slot}`);
+		const path = Repos.worktree(this.config.developmentPath(), track, name);
+		if (!existsSync(path)) throw new Refused(`${target.slot} has no worktree at ${path}`);
+		return path;
 	}
 
-	/** Set some of a repo's secrets, refused unless its .env.secrets is gitignored, checked now. */
-	async saveSecrets(name: string, changes: Record<string, string>): Promise<void> {
-		const repo = await this.known(name);
-		secrets.save(repo.path, await this.ignoredNow(repo), changes);
+	/** A checkout's secrets' names and states, for a slot's Secrets view, which is not in the polled state. */
+	async secretsView(target: SecretsTarget): Promise<SecretsView> {
+		const path = await this.secretsCheckout(target);
+		return secrets.view(path, await this.ignored(path));
+	}
+
+	/** A checkout's secrets' values, for Sean's open Secrets view only. */
+	async secretValues(target: SecretsTarget): Promise<Record<string, string>> {
+		return secrets.values(await this.secretsCheckout(target));
+	}
+
+	/** Set some of a checkout's secrets, refused unless its .env.secrets is gitignored, checked now. */
+	async saveSecrets(target: SecretsTarget, changes: Record<string, string>): Promise<void> {
+		const path = await this.secretsCheckout(target);
+		secrets.save(path, await this.ignoredNow(path), changes);
 	}
 
 	/** Add an empty secret name to a repo, refused unless its .env.secrets is gitignored, checked now. */
 	async addSecret(name: string, key: string): Promise<'added' | 'already there'> {
 		const repo = await this.known(name);
-		return secrets.addEmpty(repo.path, await this.ignoredNow(repo), key);
+		return secrets.addEmpty(repo.path, await this.ignoredNow(repo.path), key);
 	}
 
-	private async ignoredNow(repo: Repo): Promise<boolean> {
-		const ignored = await this.git.ignored(repo.path, secrets.SECRETS_FILE);
-		this.ignores.set(repo.repo, { at: Date.now(), ignored });
+	private async ignoredNow(path: string): Promise<boolean> {
+		const ignored = await this.git.ignored(path, secrets.SECRETS_FILE);
+		this.ignores.set(path, { at: Date.now(), ignored });
 		return ignored;
 	}
 
 	/** Whether the file is ignored is git's answer, kept as long as a git read, since the page asks every few seconds. */
-	private async ignored(repo: Repo): Promise<boolean> {
-		const kept = this.ignores.get(repo.repo);
-		return kept && Date.now() - kept.at < FRESH_MS ? kept.ignored : this.ignoredNow(repo);
+	private async ignored(path: string): Promise<boolean> {
+		const kept = this.ignores.get(path);
+		return kept && Date.now() - kept.at < FRESH_MS ? kept.ignored : this.ignoredNow(path);
 	}
 
 	private async summary(repo: Repo): Promise<RepoSummary> {
 		const slots = new Set(this.bus.sessions().filter((s) => s.repo === repo.repo).map(slotOf));
 		return {
 			...repo,
-			secrets: secrets.view(repo.path, existsSync(repo.path) && (await this.ignored(repo))),
+			secrets: secrets.view(repo.path, existsSync(repo.path) && (await this.ignored(repo.path))),
 			live: this.bus.sessions().filter((s) => s.repo === repo.repo && isLive(s)).length,
 			slots: slots.size,
 			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && unclosed(i)).length

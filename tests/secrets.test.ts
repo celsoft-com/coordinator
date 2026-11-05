@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { SEAN } from '../src/lib/server/model';
 import * as secrets from '../src/lib/server/secrets';
-import { makeSystem, tmpPath } from './helpers';
+import { Repos } from '../src/lib/server/repos';
+import { add, makeSystem, tmpPath } from './helpers';
 
 const API = 'acme/api';
 
@@ -104,7 +106,40 @@ test("a repo's summary carries its secrets' names and states, and whether git ig
 	const summary = (await system.repos.summaries()).find((r) => r.repo === API)!;
 	expect(summary.secrets).toEqual({ ignored: true, keys: [{ name: 'TOKEN', declared: false, state: 'filled' }] });
 	expect(JSON.stringify(await system.repos.summaries())).not.toContain('hunter2');
-	expect(await system.repos.secretValues(API)).toEqual({ TOKEN: 'hunter2' });
-	await system.repos.saveSecrets(API, { TOKEN: 'swordfish' });
-	expect(await system.repos.secretValues(API)).toEqual({ TOKEN: 'swordfish' });
+	expect(await system.repos.secretValues({ repo: API })).toEqual({ TOKEN: 'hunter2' });
+	await system.repos.saveSecrets({ repo: API }, { TOKEN: 'swordfish' });
+	expect(await system.repos.secretValues({ repo: API })).toEqual({ TOKEN: 'swordfish' });
+});
+
+/** acme/api's slot on a track, with its worktree made by git where the layout puts it. */
+function slotWorktree(system: ReturnType<typeof makeSystem>['system'], track: string): string {
+	const path = Repos.worktree(system.config.developmentPath(), track, API);
+	execFileSync('git', ['-C', system.repos.checkout(API), 'worktree', 'add', '-q', '-b', track, path]);
+	add(system, 'w1', { track, repo: API, type: 'free', parent: SEAN, state: 'idle' });
+	return path;
+}
+
+test("a slot's secrets are its worktree's own .env.secrets, apart from the main checkout's, and its view is read on request", async () => {
+	const { system, path: main } = await withRepo();
+	const target = { slot: `${API}@feature` };
+	const tree = slotWorktree(system, 'feature');
+	writeFileSync(join(tree, '.gitignore'), '.env.secrets\n');
+	writeFileSync(join(tree, '.env.secrets'), 'TOKEN=worktree\n');
+	writeFileSync(join(tree, 'secrets.tmpl'), 'TOKEN=\nSTRIPE_KEY=\n');
+	expect(await system.repos.secretsView(target)).toEqual({
+		ignored: true, keys: [{ name: 'TOKEN', declared: true, state: 'filled' }, { name: 'STRIPE_KEY', declared: true, state: 'missing' }]
+	});
+	expect(await system.repos.secretValues(target)).toEqual({ TOKEN: 'worktree' });
+	await system.repos.saveSecrets(target, { STRIPE_KEY: 'sk_test' });
+	expect(read(tree)).toBe('TOKEN=worktree\nSTRIPE_KEY=sk_test\n');
+	expect(read(main)).toBe('TOKEN=hunter2\n');
+	writeFileSync(join(tree, '.gitignore'), '');
+	await expect(system.repos.saveSecrets(target, { TOKEN: 'x' })).rejects.toThrow(/not gitignored/);
+});
+
+test('a slot the bus does not know, or one whose worktree is gone, is refused', async () => {
+	const { system } = await withRepo();
+	await expect(system.repos.secretValues({ slot: `${API}@nowhere` })).rejects.toThrow(/knows no slot/);
+	add(system, 'g1', { track: 'gone', repo: API, type: 'free', parent: SEAN });
+	await expect(system.repos.secretValues({ slot: `${API}@gone` })).rejects.toThrow(/has no worktree/);
 });

@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { Repo } from './repo';
+import { Slot } from './track';
 
 /** A secret's name: an environment variable's, so it can never carry `=`, a newline, or a value. */
 export const SecretName = z
@@ -33,11 +34,13 @@ export interface SecretsView {
 	keys: SecretKeyView[];
 }
 
-/** The Secrets category's request: read the values, or save some. */
-export const SecretsRequest = z.strictObject({
-	repo: Repo,
-	changes: z.record(SecretName, SecretValue).refine((c) => Object.keys(c).length > 0, 'Change at least one secret.').optional()
-});
+/** Whose .env.secrets: a repo's main checkout, or a slot's worktree. */
+export type SecretsTarget = { repo: string } | { slot: string };
+
+const changes = z.record(SecretName, SecretValue).refine((c) => Object.keys(c).length > 0, 'Change at least one secret.').optional();
+
+/** The Secrets category's request, for a repo or a slot: read the values, or save some. */
+export const SecretsRequest = z.union([z.strictObject({ repo: Repo, changes }), z.strictObject({ slot: Slot, changes })]);
 
 export const SECRETS_CATEGORY = 'secrets';
 
@@ -48,7 +51,7 @@ const STATE_TEXT: Record<SecretState, string> = {
 };
 
 /** The Secrets category as the kit's Settings reads it: each name a secret setting, saved only with the Save bar. */
-export function secretsCategory(view: SecretsView) {
+export function secretsCategory(view: SecretsView, where: 'repo' | 'worktree' = 'repo') {
 	return z
 		.object(
 			Object.fromEntries(
@@ -66,8 +69,8 @@ export function secretsCategory(view: SecretsView) {
 		.meta({
 			title: 'Secrets',
 			description: view.ignored
-				? "The names in this repo's .env.secrets and secrets.tmpl. A change is written to the file only when you save it, and no agent ever sees a value."
-				: '.env.secrets is not gitignored in this repo, so nothing can be saved. Add it to .gitignore first.',
+				? `The names in this ${where}'s .env.secrets and secrets.tmpl. A change is written to the file only when you save it, and no agent ever sees a value.`
+				: `.env.secrets is not gitignored in this ${where}, so nothing can be saved. Add it to .gitignore first.`,
 			icon: 'key-round',
 			save: 'button'
 		});

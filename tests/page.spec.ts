@@ -2,7 +2,7 @@
 
 import { test as base, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
 import { addressOfIssue, SEAN, slotOf, type Session } from '../src/lib/server/model';
@@ -10,6 +10,7 @@ import { paths } from '../src/lib/server/paths';
 import { shown } from '../src/lib/server/web/view';
 import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
+import { Repos } from '../src/lib/server/repos';
 import type { Resources } from '../src/lib/view';
 import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, tmpPath } from './helpers';
 
@@ -1112,6 +1113,32 @@ test("a repo's secrets are shown masked on its Settings view, read only when Sec
 	await view.getByRole('button', { name: 'Save', exact: true }).click();
 	await expect(view.getByText(/not gitignored/)).toBeVisible();
 	expect(readFileSync(join(path, '.env.secrets'), 'utf8')).toContain('STRIPE_KEY=sk_live_example');
+});
+
+test("a slot's Secrets button opens its worktree's own .env.secrets, read only then, and written only on Save", async ({ signed, server }) => {
+	const main = (await server.system.repos.known('acme/api')).path;
+	const tree = Repos.worktree(server.system.config.developmentPath(), 'vault', 'acme/api');
+	execFileSync('git', ['-C', main, 'worktree', 'add', '-q', '-b', 'vault', tree]);
+	server.bus.addSession({ id: 'v1', track: 'vault', type: 'free', parent: SEAN, repo: 'acme/api', state: 'idle' });
+	writeFileSync(join(tree, '.gitignore'), '.env.secrets\n');
+	writeFileSync(join(tree, '.env.secrets'), 'DATABASE_URL=postgres://vault\n');
+	writeFileSync(join(tree, 'secrets.tmpl'), 'DATABASE_URL=\nSTRIPE_KEY=\n');
+	const reads: string[] = [];
+	signed.on('request', (r) => void (r.url().endsWith('/secrets') && reads.push(r.postData() ?? '')));
+	await signed.goto(url(server, '#s=v1'));
+	expect(reads).toEqual([]);
+	await signed.locator('[data-secrets="acme/api@vault"]').click();
+	const view = signed.locator('[data-slot-secrets="acme/api@vault"]');
+	await expect(view.getByText('STRIPE_KEY', { exact: true })).toBeVisible();
+	await expect(view.locator('.sd-token code').first()).toHaveText(/ault$/);
+	expect(reads).toEqual([JSON.stringify({ slot: 'acme/api@vault' })]);
+	await view.getByRole('button', { name: 'Edit STRIPE_KEY' }).click();
+	await view.locator('.sd-input-masked').fill('sk_test_vault');
+	await view.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(view.locator('#slot-secrets-note')).toHaveText('STRIPE_KEY saved to .env.secrets.');
+	expect(readFileSync(join(tree, '.env.secrets'), 'utf8')).toBe('DATABASE_URL=postgres://vault\nSTRIPE_KEY=sk_test_vault\n');
+	expect(existsSync(join(main, '.env.secrets'))).toBe(false);
+	expect(JSON.stringify(server.bus.messages())).not.toContain('sk_test_vault');
 });
 
 /** Keep more repos beside acme/api, for followers. */

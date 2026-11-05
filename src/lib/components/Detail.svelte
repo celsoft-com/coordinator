@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, issueHash, LANDING_BADGE, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
-	import { GitFork, Hand, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
+	import { ASK_LABEL, issueHash, slotSecretsHash, LANDING_BADGE, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
+	import { GitFork, Hand, KeyRound, MessageSquare, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
@@ -42,6 +42,7 @@
 		<div class="actions">
 			{#if s.slot}
 				<Button variant="secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Message</Button>
+				<Button variant="secondary" data-secrets={s.slot} title="Its worktree's .env.secrets" onclick={() => page.go(slotSecretsHash(s.slot!))}><KeyRound class="sd-icon" size={16} strokeWidth={2} />Secrets</Button>
 			{/if}
 			{#if !s.ended}
 				<Button variant="secondary" data-stop={s.slot} onclick={() => page.act({ type: 'stop', body: { to: s.slot } })}><Square class="sd-icon" size={16} strokeWidth={2} />Stop</Button>

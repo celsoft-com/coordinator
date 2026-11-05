@@ -283,6 +283,8 @@ export const repoOf = (s: SessionView) => s.repo || 'no repo';
 export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
 export const repoHash = (r: string) => '#r=' + encodeURIComponent(r);
 export const repoSettingsHash = (r: string) => '#rs=' + encodeURIComponent(r);
+/** A slot's Secrets view: its worktree's .env.secrets. */
+export const slotSecretsHash = (slot: string) => '#ss=' + encodeURIComponent(slot);
 export const sessionHash = (id: string) => '#s=' + encodeURIComponent(id);
 
 /** An agent still starting after 20 seconds is likely waiting on Claude's folder trust screen. */

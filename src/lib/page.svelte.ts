@@ -43,6 +43,11 @@ export class Page {
 		return hashOf(this.hash, 'rs');
 	}
 
+	/** The slot whose Secrets view is open. */
+	get selectedSlotSecrets(): string {
+		return hashOf(this.hash, 'ss');
+	}
+
 	/** The profile, skill group, or instruction open in its editor, as kind:name. */
 	get selectedPart(): string {
 		return hashOf(this.hash, 'sk');

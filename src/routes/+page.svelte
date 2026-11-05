@@ -9,6 +9,7 @@
 	import IssuesView from '#lib/components/IssuesView.svelte';
 	import SettingsView from '#lib/components/SettingsView.svelte';
 	import RepoSettingsView from '#lib/components/RepoSettingsView.svelte';
+	import SlotSecretsView from '#lib/components/SlotSecretsView.svelte';
 	import RepoDetail from '#lib/components/RepoDetail.svelte';
 	import ReposView from '#lib/components/ReposView.svelte';
 	import SkillsView from '#lib/components/SkillsView.svelte';
@@ -31,6 +32,7 @@
 	const st = $derived(page.st);
 	const session = $derived(st ? st.sessions[page.selected] : undefined);
 	const issue = $derived(st ? st.issues.find((i) => i.address === page.selectedIssue) : undefined);
+	const slotSecrets = $derived(page.selectedSlotSecrets);
 	const listing = $derived(page.hash === '#issues');
 	const repo = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepo)?.repo ?? '' : '');
 	const repoSettings = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSettings)?.repo ?? '' : '');
@@ -147,6 +149,7 @@
 		<div id="view" class="content">
 			{#if st}
 				{#if session}<Detail s={session} />
+				{:else if slotSecrets}<SlotSecretsView slot={slotSecrets} />
 				{:else if issue}<IssueDetail i={issue} />
 				{:else if listing}<IssuesView />
 				{:else if repo}<RepoDetail {repo} />
