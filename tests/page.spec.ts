@@ -200,6 +200,28 @@ test('selecting a Session shows its track, uuid, repo, task, and only its messag
 	}
 });
 
+test('the browser tab names the page it shows, short, without the org', async ({ signed, server }) => {
+	await expect(signed).toHaveTitle('Overview');
+	await select(signed, 'r1');
+	await expect(signed).toHaveTitle('api@api/review');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#fix-login')));
+	await expect(signed).toHaveTitle('#fix-login');
+	await signed.goto(url(server, '#issues'));
+	await expect(signed).toHaveTitle('Issues');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await expect(signed).toHaveTitle('api');
+	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
+	await expect(signed).toHaveTitle('Settings · api');
+	await signed.goto(url(server, '#repos'));
+	await expect(signed).toHaveTitle('Repos');
+	await signed.goto(url(server, '#skills'));
+	await expect(signed).toHaveTitle('Skills');
+	await signed.goto(url(server, '#settings'));
+	await expect(signed).toHaveTitle('Settings');
+	await signed.goto(url(server, '#'));
+	await expect(signed).toHaveTitle('Overview');
+});
+
 test("a slot's Repo row links to its repo's page when the bus keeps the repo", async ({ signed, server }) => {
 	const [id, s] = Object.entries(live(server)).find(([, s]) => s.repo === 'acme/api')!;
 	await select(signed, id);

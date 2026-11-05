@@ -48,6 +48,23 @@
 	const profiles = $derived(page.hash.startsWith('#skills') || (!!page.selectedPart && !part));
 	const openIssues = $derived(st ? st.issues.filter((i) => i.state !== 'closed').length : 0);
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
+	// Short enough for a narrow tab list: no org, and no coordinator name, since the tab's icon says it.
+	const bare = (address: string) => address.slice(address.indexOf('/') + 1);
+	const tabTitle = $derived.by(() => {
+		if (!st) return data.title;
+		if (session) return bare(session.slot ?? session.track);
+		if (slotSecrets) return `Secrets · ${bare(slotSecrets)}`;
+		if (issue) return issue.address.slice(issue.address.indexOf('#'));
+		if (listing) return 'Issues';
+		if (repo) return bare(repo);
+		if (repoSettings) return `Settings · ${bare(repoSettings)}`;
+		if (repoSecrets) return `Secrets · ${bare(repoSecrets)}`;
+		if (repoListing) return 'Repos';
+		if (part) return part.name;
+		if (profiles) return 'Skills';
+		if (settings) return 'Settings';
+		return 'Overview';
+	});
 
 	onMount(() => page.start());
 
@@ -76,7 +93,7 @@
 	}
 </script>
 
-<svelte:head><title>{data.title}</title></svelte:head>
+<svelte:head><title>{tabTitle}</title></svelte:head>
 
 <div class="shell">
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
