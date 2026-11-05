@@ -131,13 +131,13 @@ test('the pairing code is typed one box per character, skipping characters the a
 	await expect.poll(cells).toBe('');
 });
 
-test('every Session is shown under its track with a dot for its state and no chip', async ({ signed, server }) => {
+test('every Session is shown under its track with an icon for its state and no chip', async ({ signed, server }) => {
 	const sessions = live(server);
 	expect((await dataOf(signed, 'nav [data-session]', 'session')).sort()).toEqual(Object.keys(sessions).sort());
 	await expect(signed.locator('nav [data-test=chip]')).toHaveCount(0);
 	for (const [id, s] of Object.entries(sessions)) {
-		expect(await dataOf(signed, `nav [data-session="${id}"] [data-test=dot]`, 'state')).toEqual([s.state]);
-		const next = await signed.evaluate((id) => document.querySelector(`nav [data-session="${id}"] [data-test=dot]`)!.nextElementSibling!.classList.contains('sd-nav-label'), id);
+		expect(await dataOf(signed, `nav [data-session="${id}"] [data-test=state]`, 'state')).toEqual([s.state]);
+		const next = await signed.evaluate((id) => document.querySelector(`nav [data-session="${id}"] [data-test=state]`)!.nextElementSibling!.classList.contains('sd-nav-label'), id);
 		expect(next).toBe(true);
 		const track = await signed.evaluate((id) => (document.querySelector(`nav [data-session="${id}"]`)!.closest('[data-track]') as HTMLElement).dataset.track, id);
 		expect(track).toBe(s.track);
@@ -293,7 +293,7 @@ test('a track that breaks a rule is flagged as it is typed, and Start waits', as
 test('the page follows the bus as it changes', async ({ signed, server }) => {
 	server.bus.updateSession('r1', { state: 'idle', status: 'done reading' });
 	await server.system.messaging.send('acme/api@api/review', 'message', { to: USER, text: 'all done' });
-	await expect(signed.locator('nav [data-session="r1"] [data-test=dot]')).toHaveAttribute('data-state', 'idle');
+	await expect(signed.locator('nav [data-session="r1"] [data-test=state]')).toHaveAttribute('data-state', 'idle');
 	await expect(signed.locator('#inbox')).toContainText('all done');
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-test=status]')).toContainText('done reading');
@@ -348,6 +348,23 @@ test('the status is shown in the main area beside the state chip and never in th
 	await expect(signed.locator('[data-detail] [data-test=status]')).toContainText(/^reading routes/);
 	await select(signed, 't1');
 	await expect(signed.locator('[data-detail] [data-test=status]')).toHaveCount(0);
+});
+
+test('a slot\'s icon says waiting on you first, then landed, PR open, and landing from its stage, each with its word', async ({ signed, server }) => {
+	const icon = signed.locator('nav [data-session="r1"] [data-test=state]');
+	await expect(icon.locator('svg')).toHaveCount(1);
+	server.bus.updateSession('r1', { stage: 'pr_open' });
+	await expect(icon).toHaveAttribute('data-state', 'pr_open');
+	await expect(icon).toHaveAttribute('aria-label', 'PR open');
+	server.bus.updateSession('r1', { stage: 'landing' });
+	await expect(icon).toHaveAttribute('data-state', 'landing');
+	await server.system.messaging.send('acme/api@api/review', 'ask', { kind: 'done', text: 'Land it?' });
+	await expect(icon).toHaveAttribute('data-state', 'waiting');
+	await expect(icon).toHaveAttribute('title', 'waiting on you: done');
+	await server.system.messaging.send('acme/api@api/review', 'message', { to: 'user', text: 'landing it' });
+	server.bus.updateSession('r1', { stage: 'landed', state: 'gone', ended: '2026-01-01T00:00:00+00:00' });
+	await expect(icon).toHaveAttribute('data-state', 'landed');
+	await expect(icon).toHaveAttribute('aria-label', 'landed');
 });
 
 test("the stage shows beside Herdr's state, never in the sidebar, and a landed slot's link replaces its description", async ({ signed, server }) => {
@@ -761,7 +778,7 @@ test('the sidebar shows the console and its state while the setting keeps it, an
 	server.bus.addSession({ id: 'c1', type: 'console', track: 'console', state: 'idle', cwd: '/c' });
 	await expect(signed.locator('[data-test=console]')).toContainText('Console');
 	await expect(signed.locator('[data-test=console] .sd-nav-badge')).toHaveText('idle');
-	await expect(signed.locator('[data-test=console] [data-test=dot]')).toHaveAttribute('data-state', 'idle');
+	await expect(signed.locator('[data-test=console] [data-test=state]')).toHaveAttribute('data-state', 'idle');
 	await expect(signed.locator('#sessions [data-session=c1]')).toHaveCount(0);
 	server.system.config.change({ console: false });
 	await expect(signed.locator('[data-test=console]')).toHaveCount(0);
@@ -812,7 +829,7 @@ test('a banner on every view says what the throttle sees and does, and held work
 
 test('a slot the throttle paused shows as paused, and the banner goes once all is clear', async ({ signed, server }) => {
 	server.bus.updateSession('t1', { state: 'paused', ended: '2026-01-01T00:00:00+00:00' });
-	await expect(signed.locator('a[href="#s=t1"] [data-test=dot]')).toHaveAttribute('data-state', 'paused');
+	await expect(signed.locator('a[href="#s=t1"] [data-test=state]')).toHaveAttribute('data-state', 'paused');
 	await expect(signed.locator('[data-notice=recovering]')).toContainText('Bringing paused agents back one a minute: 1 left.');
 	server.bus.updateSession('t1', { state: 'stopped' });
 	await expect(signed.locator('[data-test=banner]')).toHaveCount(0);
@@ -824,7 +841,7 @@ test('an agent waiting on the user shows on the overview and its own view, with 
 	await server.system.messaging.send('acme/web@pages-backups', 'ask', { kind: 'plan', text: 'Approve the backup plan?' });
 	await expect(signed.locator('#asks [data-ask="acme/web@pages-backups"]')).toContainText('Plan to approve');
 	await expect(signed.locator('#asks [data-ask="acme/web@pages-backups"]')).toContainText('Approve the backup plan?');
-	await expect(signed.locator('nav [data-session="u1"] [data-test=dot]')).toHaveAttribute('data-state', 'waiting');
+	await expect(signed.locator('nav [data-session="u1"] [data-test=state]')).toHaveAttribute('data-state', 'waiting');
 	await signed.locator('#asks [data-open-pane="u1"]').click();
 	await expect.poll(() => herdr.focused).toEqual(['w1:p1']);
 	await select(signed, 'u1');
@@ -921,7 +938,7 @@ test('an agent gone quiet past the Idle warning is flagged on the overview', asy
 	await server.system.messaging.send('acme/api@api/tests', 'read', {});
 	server.bus.updateSession('t1', { idle_since: new Date(Date.now() - 30 * 60000).toISOString() });
 	await expect(signed.locator('#asks [data-quiet="acme/api@api/tests"]')).toContainText('Gone quiet');
-	await expect(signed.locator('nav [data-session="t1"] [data-test=dot]')).toHaveAttribute('data-state', 'quiet');
+	await expect(signed.locator('nav [data-session="t1"] [data-test=state]')).toHaveAttribute('data-state', 'quiet');
 });
 
 test("an issue lists every plan by name with whether the user approved it, on the issue and its holder's view", async ({ signed, server }) => {

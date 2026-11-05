@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import KitDialog from '#lib/service-dark/components/Dialog.svelte';
 	import Detail from '#lib/components/Detail.svelte';
-	import Dot from '#lib/components/Dot.svelte';
+	import StateIcon from '#lib/components/StateIcon.svelte';
 	import Dialogs from '#lib/components/Dialogs.svelte';
 	import Home from '#lib/components/Home.svelte';
 	import IssueDetail from '#lib/components/IssueDetail.svelte';
@@ -104,7 +104,7 @@
 			{#if st?.resources}<ResourceMeters r={st.resources} throttle={st.throttle} />{/if}
 			{#if st?.console}
 				<div class="sd-nav-item console" data-test="console" title="Your console, in Herdr as {st.console.track}">
-					<Dot session={st.console} /><span class="sd-nav-label">Console</span><span class="sd-nav-badge">{stateOf(st.console)}</span>
+					<StateIcon session={st.console} /><span class="sd-nav-label">Console</span><span class="sd-nav-badge">{stateOf(st.console)}</span>
 				</div>
 			{/if}
 			<a class="sd-nav-item" id="open-settings" title="Settings" href="#settings" aria-current={settings ? 'page' : undefined}><Settings {...icon} /><span class="sd-nav-label">Settings</span></a>
