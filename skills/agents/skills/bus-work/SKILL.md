@@ -1,6 +1,6 @@
 ---
 name: bus-work
-description: "MUST READ before any git push or gh command, as an agent the coordinator bus started: your work reaches GitHub only through the bus, so which gh reads you may run, why git push is denied, and what you send the bus instead (push, land, github, pr)."
+description: "MUST READ before any git push or gh command, or before adding a secret, as an agent the coordinator bus started: your work reaches GitHub only through the bus, so which gh reads you may run, why git push is denied, and what you send the bus instead (push, land, github, pr); and where a secret goes, your repo's .env.secrets or your slot's."
 ---
 
 # Working through the bus
@@ -31,3 +31,19 @@ rules hold whatever other skills you have, and win where one of them says otherw
   checks, and merge.
 - **A PR your work needs open** (a preview environment, a bootstrap): send `pr`, and close it with
   `pr_close` when it has done its job.
+
+## Secrets
+
+- **Your slot has its own `.env.secrets`:** when your agent starts, the bus copies the repo's file
+  (in its main checkout) into your worktree, if your worktree has none and git ignores it there.
+  Run commands from your worktree; they read it as written.
+- **The two are apart after that:** a value the user changes in the repo's Settings does not reach
+  your slot, and one changed on your slot's Secrets does not reach the repo.
+- **Your slot's file is temporary:** it goes when the track is cleaned up.
+- **A secret the repo needs from now on:** send `secret_key` (name). It goes in the repo's file,
+  and the user fills it in from the repo's Settings. Your slot's copy was made earlier, so ask the
+  user to fill it in on your slot's Secrets too when you need it now.
+- **A secret only this track's work needs:** send `secret_key` (name, slot: true). It goes in your
+  slot's file only, and the user fills it in from your slot's Secrets.
+- **You decide which:** a secret that will outlast this track goes in the repo; one your work needs
+  only for now goes in the slot.
