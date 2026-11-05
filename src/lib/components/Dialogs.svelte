@@ -97,6 +97,14 @@
 	const issueTrackError = $derived(trackError(trackName, workedIssue?.repo ?? ''));
 	/** While the track's agent starts: its own Session joins the track's repos then, which must not read as a clash. */
 	let starting = $state(false);
+	/** Other issues the new agent may work in the same branch: the repo's free open issues, none blocked or with follower repos. */
+	const batchable = $derived(
+		(st?.issues ?? []).filter((i) => workedIssue && i.repo === workedIssue.repo && i.address !== workedIssue.address && i.state === 'open' && !i.blocked && !i.followers.length)
+	);
+	/** The ones Haiku found touch what the worked issue touches, each with why. */
+	let related = $state<Record<string, string>>({});
+	let finding = $state(false);
+	let batched = $state<Record<string, boolean>>({});
 	/** The repos already on a track by that name, which a new agent on it would join. */
 	const trackRepos = $derived(
 		st ? [...new Set(Object.values(st.sessions).filter((s) => s.track === trackName.trim()).map((s) => s.repo ?? ''))].sort() : []
@@ -203,7 +211,10 @@
 			trackHint = '';
 			trackExisting = false;
 			starting = false;
+			related = {};
+			batched = {};
 			void nameTrack(arg);
+			void findRelated(arg);
 		} else if (kind === 'follower') {
 			followerLead = arg;
 			followerRepo = '';
@@ -286,14 +297,28 @@
 		else if (!out.track) trackHint = `${out.slug} is already a track. Name this one something else.`;
 	}
 
+	/** The repo's other free issues that touch what this one touches, as Haiku reads them, switched on to work in the same branch. */
+	async function findRelated(issue: string): Promise<void> {
+		finding = true;
+		const out = await page.post('issue-related', { issue });
+		finding = false;
+		if (out.error || target !== issue) return;
+		related = Object.fromEntries((out.related ?? []).map((r: { issue: string; why: string }) => [r.issue, r.why]));
+		batched = Object.fromEntries(Object.keys(related).map((a) => [a, true]));
+	}
+
 	/** Start an agent on a new track in the issue's repo, holding the issue: the bus gives it to the slot in the same step. */
 	async function startTrack(e: SubmitEvent) {
 		e.preventDefault();
 		const issue = workedIssue!;
+		const also = batchable.filter((i) => batched[i.address]).map((i) => i.address);
 		starting = true;
 		const out = await page.act({
 			type: 'start',
-			body: { type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo, issue: issue.address, ...(trackExisting ? { existing: true } : {}) }
+			body: {
+				type: trackType, track: trackName.trim(), task: trackTask, repo: issue.repo, issue: issue.address,
+				...(also.length ? { also } : {}), ...(trackExisting ? { existing: true } : {})
+			}
 		});
 		if (out.error) {
 			starting = false;
@@ -640,6 +665,20 @@
 		<label class="sd-field-label" for="track-task">Task</label>
 		<textarea class="sd-input sd-textarea" id="track-task" rows="6" required bind:value={trackTask}></textarea>
 	</div>
+	{#if batchable.length}
+		<div class="sd-field" data-test="track-batch">
+			<span class="sd-field-label">Related issues</span>
+			<span class="sd-field-hint">{finding ? 'Finding the issues that touch the same things…' : 'Switch one on and the agent holds it too, working it in the same branch.'}</span>
+			<div class="content-stack" style="gap: var(--space-2)">
+				{#each [...batchable].sort((a, b) => Number(!!related[b.address]) - Number(!!related[a.address])) as i (i.address)}
+					<div class="content-stack" style="gap: var(--space-1)" data-batch={i.address}>
+						<Switch label="{i.slug}: {i.title}" bind:checked={() => !!batched[i.address], (v) => (batched[i.address] = v)} />
+						{#if related[i.address]}<span class="sd-field-hint">Suggested: {related[i.address]}</span>{/if}
+					</div>
+				{/each}
+			</div>
+		</div>
+	{/if}
 	{#if trackFates.length}
 		<div class="sd-field">
 			<span class="sd-field-label">Follower repos</span>

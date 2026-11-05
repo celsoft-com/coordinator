@@ -101,7 +101,7 @@ export const SessionSchema = z.object({
 	/** Event handlers the bus types into the agent as the user as soon as Herdr takes them, even while it works, oldest first. */
 	events: z.array(z.string()).default([]),
 	/** Its last landing, held back while its followers work: the issue closes and the agent ends once they are all done. */
-	finishing: z.object({ link: z.string().nullable(), note: z.string().nullable(), about: z.string().nullable(), commit: z.string().nullable() })
+	finishing: z.object({ link: z.string().nullable(), note: z.string().nullable(), about: z.string().nullable(), commit: z.string().nullable(), also: z.array(z.string()).default([]) })
 		.nullable().default(null)
 });
 export type Session = z.infer<typeof SessionSchema>;
@@ -328,6 +328,8 @@ export const LandingSchema = z.object({
 	title: z.string().default(''),
 	body: z.string().default(''),
 	about: z.string().nullable().default(null),
+	/** Other issues the slot holds that this landing finishes, closed with about. */
+	also: z.array(z.string()).default([]),
 	state: LandingState.default('landing'),
 	reason: z.string().nullable().default(null),
 	link: z.string().nullable().default(null),

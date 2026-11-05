@@ -87,15 +87,24 @@ export class Issues {
 		return this.get(address);
 	}
 
+	/** Refuses, as assign would, to give the issue to the slot; changes nothing. */
+	mayAssign(address: string, to: string): void {
+		this.assignable(this.get(address), slotOfRepo(to, address));
+	}
+
+	private assignable(issue: Issue, slot: string): void {
+		mustBeOpen(issue);
+		const waits = this.waitingOn(issue);
+		if (waits.length) throw new Refused(`${addressOfIssue(issue)} is blocked: it waits on ${waits.join(', ')} to land`);
+		if (issue.holder && issue.holder !== slot && this.bus.liveAt(issue.holder))
+			throw new Refused(`${addressOfIssue(issue)} is held by ${issue.holder}, which has an agent running; ask it to hand the issue over`);
+	}
+
 	/** Anyone gives an issue to a slot of its repo, while it is free: no holder, or one with no live agent. */
 	assign(actor: string, address: string, to: string): Issue {
 		const slot = slotOfRepo(to, address);
 		return this.change(address, (issue) => {
-			mustBeOpen(issue);
-			const waits = this.waitingOn(issue);
-			if (waits.length) throw new Refused(`${address} is blocked: it waits on ${waits.join(', ')} to land`);
-			if (issue.holder && issue.holder !== slot && this.bus.liveAt(issue.holder))
-				throw new Refused(`${addressOfIssue(issue)} is held by ${issue.holder}, which has an agent running; ask it to hand the issue over`);
+			this.assignable(issue, slot);
 			issue.holder = slot;
 			issue.request = null;
 		});

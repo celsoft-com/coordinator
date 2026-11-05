@@ -97,6 +97,20 @@ test('a push landing moves origin and the clean local default branch to the chec
 	expect(w.system.bus.messages().some((m) => m.type === 'landed' && m.to === USER && m.body.link.includes(sha))).toBe(true);
 });
 
+test('a landing closes the issues in also with its own, and is refused before pushing when the slot does not hold one', async () => {
+	const w = await world('push');
+	await w.system.issues.open(SLOT, 'remember-me', 'Remember me', '', null);
+	w.system.issues.take(SLOT, 'acme/api#remember-me');
+	await w.system.issues.open(USER, 'other', 'Not mine', '', 'acme/api');
+	const sha = w.commit('a.txt');
+	expect((await refusal(() => w.send('land', { title: 'x', about: ISSUE, end: true, also: ['acme/api#other'] }))).message)
+		.toContain('does not hold acme/api#other');
+	expect(git(w.origin, 'rev-parse', 'main')).not.toBe(sha);
+	await w.send('land', { title: 'Fix the redirect', about: ISSUE, end: true, also: ['acme/api#remember-me'] });
+	for (const a of [ISSUE, 'acme/api#remember-me']) expect(w.system.bus.issue(a)).toMatchObject({ state: 'closed', landed: true });
+	expect(w.system.bus.messages().find((m) => m.type === 'landed')!.body.also).toEqual(['acme/api#remember-me']);
+});
+
 test('a branch behind origin is refused with nothing pushed, and the slot goes back to building', async () => {
 	const w = await world('push');
 	const other = join(w.tmp, 'other');

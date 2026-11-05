@@ -46,6 +46,10 @@ export const StartBody = z.strictObject({
 		"an issue of the repo for it to hold: the bus gives it to the new slot before starting, or holding, the agent, refuses " +
 			'the start if it cannot, and tells the agent in its task'
 	).optional(),
+	also: z.array(IssueAddress).describe(
+		'other issues of the repo, related to issue, for it to hold and work in the same branch; each is given to the slot with issue, ' +
+			'or the start is refused whole; none may name follower repos'
+	).optional(),
 	existing: existingField.optional()
 });
 
@@ -96,6 +100,7 @@ export const LandBody = z.strictObject({
 	body: z.string().describe("what was done and why, in a few lines: the PR's description").optional(),
 	about: issueField('the issue the work is for, which landing closes when end is set').optional(),
 	end: z.boolean().describe('this is your last landing: close the issue in about and end you once you rest; leave it out to keep working').optional(),
+	also: z.array(IssueAddress).describe('other issues you hold that this work finishes, closed with about when end is set').optional(),
 	no_code: z.boolean().describe('your work has nothing to push: the bus checks your branch has no commits to land, pushes nothing, and finishes it as a landing with title as its note').optional()
 });
 

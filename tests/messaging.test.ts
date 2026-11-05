@@ -102,6 +102,43 @@ test('a start whose launch fails lets go of the issue it was given', async () =>
 	expect(s.bus.issue('acme/api#fix-login')!.holder).toBeNull();
 });
 
+test('a start naming related issues gives every one to the new slot and names them in its task', async () => {
+	const s = two();
+	for (const slug of ['fix-login', 'session-expiry', 'remember-me']) await s.issues.open(USER, slug, slug, '', 'acme/api');
+	const also = ['acme/api#session-expiry', 'acme/api#remember-me'];
+	await send(s, USER, 'start', { type: 'free', track: 'fix-login', task: 'x', repo: 'acme/api', issue: 'acme/api#fix-login', also });
+	for (const a of ['acme/api#fix-login', ...also]) expect(s.bus.issue(a)!.holder).toBe('acme/api@fix-login');
+	const task = s.bus.liveAt('acme/api@fix-login')!.task;
+	expect(task).toContain('You hold the issue acme/api#fix-login, and with it the related issues acme/api#session-expiry, acme/api#remember-me');
+	expect(task).toContain('also: the related issues you finished');
+});
+
+test('a start whose related issue cannot be held is refused whole, holding none of them', async () => {
+	const s = two();
+	await s.issues.open(USER, 'fix-login', 'Fix login', '', 'acme/api');
+	await s.issues.open(USER, 'held', 'Held', '', 'acme/api', A);
+	await s.issues.open(USER, 'led', 'Led', '', 'acme/api');
+	s.bus.changeIssue('acme/api#led', (i) => void (i.followers = ['acme/web']));
+	const start = (also: string[], track: string, issue: string | null = 'acme/api#fix-login') =>
+		send(s, USER, 'start', { type: 'free', track, task: 'x', repo: 'acme/api', ...(issue ? { issue } : {}), also });
+	await refused(() => start(['acme/api#held'], 't1'), 'held by acme/api@a');
+	await refused(() => start(['acme/api#led'], 't2'), 'names follower repos');
+	await refused(() => start(['acme/api#held'], 't4', null), 'name the issue too');
+	expect(s.bus.issue('acme/api#fix-login')!.holder).toBeNull();
+	expect(s.bus.sessions().map((x) => x.track)).toEqual(['a', 'b']);
+});
+
+test('a start whose launch fails lets go of its related issues too', async () => {
+	const s = two();
+	await s.issues.open(USER, 'fix-login', 'Fix login', '', 'acme/api');
+	await s.issues.open(USER, 'remember-me', 'Remember me', '', 'acme/api');
+	vi.spyOn(s.launcher, 'start').mockRejectedValueOnce(new Error('herdr is down'));
+	await expect(send(s, USER, 'start', {
+		type: 'free', track: 'fix-login', task: 'x', repo: 'acme/api', issue: 'acme/api#fix-login', also: ['acme/api#remember-me']
+	})).rejects.toThrow('herdr is down');
+	expect(s.bus.issue('acme/api#remember-me')!.holder).toBeNull();
+});
+
 test('a catalog change is a message to every running slot, read with the new catalog', async () => {
 	const s = two();
 	s.messaging.announceCatalog();

@@ -32,9 +32,12 @@ type Answer = Record<string, unknown>;
 /** The Message Types the sender may use; all of them when null. */
 type Allowed = readonly string[] | null;
 
-/** The task a start naming an issue gives its agent: the bus says it holds the issue, since the bus made it so. */
-function withIssue(task: string, address: string): string {
-	return `${task}\n\nYou hold the issue ${address}. When your work is done, send land with about: the issue, which closes it once the work lands.`;
+/** The task a start naming an issue gives its agent: the bus says it holds the issue, and any related ones, since the bus made it so. */
+function withIssue(task: string, address: string, also: string[] = []): string {
+	if (!also.length)
+		return `${task}\n\nYou hold the issue ${address}. When your work is done, send land with about: the issue, which closes it once the work lands.`;
+	return `${task}\n\nYou hold the issue ${address}, and with it the related issues ${also.join(', ')}, to work in the same branch. ` +
+		`When your work is done, send land with about: ${address} and also: the related issues you finished, which closes them once the work lands.`;
 }
 
 function issueAnswer(issues: Issues, issue: Issue): Answer {
@@ -58,7 +61,7 @@ export class Messaging {
 		readonly events: Events
 	) {
 		landings.hooks = {
-			landed: (slot, link, note, about, end, commit) => this.finish(slot, link, note, about, end, commit),
+			landed: (slot, link, note, about, end, commit, also) => this.finish(slot, link, note, about, end, commit, false, also),
 			tell: async (slot, text, about) => void (await this.send(BUS, 'message', { to: slot, text, ...(about ? { about } : {}) })),
 			fired: (slot, event, about) => void this.events.fire(slot, event, about)
 		};
@@ -79,7 +82,10 @@ export class Messaging {
 			stage_add: (s, b) => this.stageAdd(s, b),
 			ask: (s, b) => this.ask(s, b),
 			landed: (s, b) => this.landed(s, b),
-			land: (s, b) => (b.no_code ? this.landNoCode(s, b) : this.landings.land(s, b as never)),
+			land: (s, b) => {
+				for (const a of b.also ?? []) this.mayClose(s, a);
+				return b.no_code ? this.landNoCode(s, b) : this.landings.land(s, b as never);
+			},
 			push: (s) => this.landings.push(s),
 			pr: (s, b) => this.pr(s, b),
 			pr_close: (s, b) => this.prClose(s, b),
@@ -210,13 +216,20 @@ export class Messaging {
 	/** Start an agent, or hold the start while resources are short. A start naming an issue gives it to the new slot first, so
 	 * the agent never runs, or waits to run, without the issue its task is about. */
 	private async start(sender: string, body: Body): Promise<Answer> {
+		const also: string[] = [...new Set<string>(body.also ?? [])].filter((a) => a !== body.issue);
+		if (also.length && !body.issue) throw new Refused('also names issues related to issue; name the issue too');
 		if (!body.issue) return this.launchOrHold(sender, body);
 		const { slot } = await this.launcher.startable(body.type, body.track, sender, body.repo);
 		const issue = this.bus.issue(body.issue);
+		for (const a of also) {
+			if (this.bus.issue(a)?.followers.length) throw new Refused(`${a} names follower repos, so it cannot ride along on another issue's track; start it on its own`);
+			this.issues.mayAssign(a, slot);
+		}
 		const fates = issue?.followers.length ? await this.followers.check(slot, issue.followers, !!body.existing) : [];
 		this.issues.assign(sender, body.issue, slot);
-		const task = withIssue(body.task, body.issue) + (fates.length ? leadsFollowers(fates.map((f) => f.slot)) : '');
-		const out = await this.launchOrHold(sender, { ...body, task });
+		for (const a of also) this.issues.assign(sender, a, slot);
+		const task = withIssue(body.task, body.issue, also) + (fates.length ? leadsFollowers(fates.map((f) => f.slot)) : '');
+		const out = await this.launchOrHold(sender, { ...body, task, ...(also.length ? { also } : {}) });
 		if (!fates.length) return out;
 		return { ...out, followers: await this.bringFor(sender, slot, fates, issue!) };
 	}
@@ -283,7 +296,7 @@ export class Messaging {
 		try {
 			session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo, body.leash, body.keep_open, body.lead ?? null);
 		} catch (e) {
-			if (body.issue) this.unhold(body.issue);
+			for (const a of body.issue ? [body.issue, ...(body.also ?? [])] : []) this.unhold(a);
 			throw e;
 		}
 		this.bus.record(sender, BUS, 'start', body, { started: slotOf(session) });
@@ -401,26 +414,28 @@ export class Messaging {
 	/** Work landed: the issue it was for closes with its link, the user and any lead are told, and the agent is ended once it
 	 * comes to rest unless kept open; without end, only the telling, and the agent carries on building. */
 	private finish(
-		slot: string, link: string | null, note: string | null, about: string | null, end: boolean, commit: string | null = null, settled = false
+		slot: string, link: string | null, note: string | null, about: string | null, end: boolean, commit: string | null = null, settled = false,
+		also: string[] = []
 	): void {
 		const said = link ? `Landed: ${link}` + (note ? `. ${note}` : '') : `Done: ${note}`;
 		if (!settled) this.events.fire(slot, 'landed', about);
 		const me = this.bus.liveAt(slot) ?? this.bus.latestAt(slot);
 		const waiting = end && !settled ? unfinishedFollowers(this.bus.sessions(), slot) : [];
 		if (me && waiting.length) {
-			if (about) this.mayClose(slot, about);
-			this.bus.updateSession(me.id, { finishing: { link, note, about, commit }, stage: FOLLOWERS, status: `${said}; waiting on ${waiting.join(', ')}`, status_at: now() });
+			for (const a of about ? [about, ...also] : also) this.mayClose(slot, a);
+			this.bus.updateSession(me.id, { finishing: { link, note, about, commit, also }, stage: FOLLOWERS, status: `${said}; waiting on ${waiting.join(', ')}`, status_at: now() });
 			this.bus.record(slot, USER, 'landed', {
 				...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), waiting
 			});
 			for (const f of waiting) this.bus.record(BUS, f, 'message', { to: f, text: `${slot}, your lead, landed its work and waits for yours to land.`, ...(about ? { about } : {}) });
 			return;
 		}
-		if (about && end) this.issues.close(slot, about, said, true);
+		if (end) for (const a of about ? [about, ...also] : also) this.issues.close(slot, a, said, true);
 		if (me && !end) this.bus.updateSession(me.id, { stage: BUILDING, status: said, status_at: now() });
 		else if (me) this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: said, status_at: now() });
 		this.bus.record(slot, USER, 'landed', {
-			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(end ? {} : { more: true })
+			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(also.length ? { also } : {}),
+			...(end ? {} : { more: true })
 		});
 		if (me?.lead) this.bus.record(BUS, me.lead, 'message', { to: me.lead, text: `${slot}, which you lead, landed its work: ${said}`, ...(about ? { about } : {}) });
 		if (end) this.settle(me?.lead ?? null);
@@ -441,8 +456,9 @@ export class Messaging {
 		if (!s?.finishing || unfinishedFollowers(this.bus.sessions(), lead).length) return;
 		const f = s.finishing;
 		this.bus.updateSession(s.id, { finishing: null });
-		const open = f.about && this.bus.issue(f.about) && unclosed(this.bus.issue(f.about)!) && this.bus.issue(f.about)!.holder === lead;
-		this.finish(lead, f.link, f.note, open ? f.about : null, true, f.commit, true);
+		const held = (a: string | null) => !!a && !!this.bus.issue(a) && unclosed(this.bus.issue(a)!) && this.bus.issue(a)!.holder === lead;
+		const open = held(f.about);
+		this.finish(lead, f.link, f.note, open ? f.about : null, true, f.commit, true, f.also.filter(held));
 		this.bus.record(BUS, lead, 'message', { to: lead, text: `Every follower of yours has landed, so your work is finished${open ? ` and ${f.about} is closed` : ''}.` });
 	}
 
@@ -454,7 +470,7 @@ export class Messaging {
 		const changes = me.cwd ? await Repos.changes(me.cwd) : [];
 		if (changes.length) throw new Refused(`uncommitted changes in your worktree; commit and land them, or remove them:\n${changes.slice(0, 10).join('\n')}`);
 		const note = body.title + (body.body ? `. ${body.body}` : '');
-		this.finish(sender, null, note, body.about ?? null, !!body.end);
+		this.finish(sender, null, note, body.about ?? null, !!body.end, null, false, body.also ?? []);
 		const now_ = this.bus.session(me.id);
 		return {
 			landed: note, closed: now_.finishing ? null : (body.end && body.about) || null,

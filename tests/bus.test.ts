@@ -55,7 +55,7 @@ test('a saved bus.json loads with every record intact', () => {
 				id: 's1', track: 'web/login', type: 'free', parent: 'user', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
 				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: [], events: ['From this repo\'s profile, on landed:\n\nPost the link.'],
-				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null }
+				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null, also: [] }
 			}
 		},
 		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'user', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
@@ -75,7 +75,7 @@ test('a saved bus.json loads with every record intact', () => {
 		landings: {
 			'acme/api@web/login': {
 				slot: 'acme/api@web/login', repo: 'acme/api', branch: 'web/login', end: false, method: 'pr', commit: 'c1', base: 'b1', commits: ['c1 fix it'],
-				title: 'Fix it', body: '', about: 'acme/api#fix', state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/4', pr: 4,
+				title: 'Fix it', body: '', about: 'acme/api#fix', also: [], state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/4', pr: 4,
 				account: 'acme-bot', auto_merge: true, seen: ['r1'], checks: 'PENDING', mergeable: 'MERGEABLE', touched_at: '2026-01-01T00:00:00+00:00',
 				polled_at: '2026-01-01T00:00:00+00:00', at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00'
 			}
