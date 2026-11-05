@@ -66,11 +66,10 @@
 	let commentNote = $state('');
 	let blockOn = $state('');
 	let blockNote = $state('');
-	/** What an issue may wait on, as far as the page can tell: any other issue not already named that has not closed without
-	 * landing. The bus refuses a cycle. */
+	/** What an issue may wait on: any other open or held issue not already named. The bus refuses a cycle. */
 	const blockable = $derived.by(() => {
 		const i = st?.issues.find((x) => x.address === target);
-		return (st?.issues ?? []).filter((x) => x.address !== target && !i?.blocked_by.includes(x.address) && (x.state !== 'closed' || x.landed));
+		return (st?.issues ?? []).filter((x) => x.address !== target && !i?.blocked_by.includes(x.address) && x.state !== 'closed');
 	});
 
 	let closeText = $state('');

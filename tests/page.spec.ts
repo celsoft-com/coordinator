@@ -392,6 +392,10 @@ test('a blocked issue is marked with what it waits on, and its page links both w
 	await server.system.issues.open(SEAN, 'base', 'Base', '', 'acme/api');
 	await server.system.issues.open(SEAN, 'next', 'Next', '', 'acme/api', null, null, ['acme/api#base']);
 	await server.system.issues.open(SEAN, 'free', 'Free', '', 'acme/api');
+	for (const [slug, landed] of [['done', true], ['dropped', false]] as const) {
+		await server.system.issues.open(SEAN, slug, slug, '', 'acme/api');
+		server.bus.changeIssue(`acme/api#${slug}`, (i) => void Object.assign(i, { state: 'closed', landed }));
+	}
 	await signed.locator('#issues-link').click();
 	const next = signed.locator('[data-view=issues] [data-issue="acme/api#next"]');
 	await expect(next.locator('[data-test=blocked]')).toHaveText('Blocked');
@@ -407,6 +411,8 @@ test('a blocked issue is marked with what it waits on, and its page links both w
 	await expect(signed.locator('[data-track-issue="acme/api#next"]')).toHaveCount(0);
 
 	await signed.locator('[data-block-issue="acme/api#next"]').click();
+	await expect(signed.locator('#block-on option[value="acme/api#free"]')).toHaveCount(1);
+	await expect(signed.locator('#block-on option[value="acme/api#done"], #block-on option[value="acme/api#dropped"]')).toHaveCount(0);
 	await signed.locator('#block-on').selectOption('acme/api#free');
 	await signed.locator('button[form=issue-block]').click();
 	await expect(signed.locator('[data-blocker="acme/api#free"]')).toBeVisible();
