@@ -77,6 +77,17 @@ skill's concern.
 Either way `.env.secrets` must be gitignored **before** it is filled in. That is the one
 mistake here that cannot be undone by editing a file.
 
+## Adding a secret as a coordinator agent
+
+An agent the coordinator bus started never touches `.env.secrets` itself: its own tools are denied every `.env*` file.
+When its work needs a new secret:
+
+1. **Declare it** in `secrets.tmpl`, in the same change as the code that uses it.
+2. **Add its name** with the bus's `secret_key` Message Type (`name`, and `repo` when it is not your own). The bus
+   appends an empty `NAME=` line when no line names it yet, and tells Sean so he fills it in from the repo's Settings.
+   The reply is `added` or `already there`, never anything about a value.
+3. **Stop there.** An agent never sets, overwrites, or reads a value; Sean does, on the Web Page.
+
 ## Using secrets
 
 `.env.secrets` is **sourced inside the task that needs it**, so the values exist only in
