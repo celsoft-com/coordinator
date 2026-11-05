@@ -3,6 +3,7 @@
 import type { IssueType } from './schemas/issue';
 import type { ProfilesView } from './schemas/profiles';
 import type { RepoSettings } from './schemas/repoSettings';
+import type { SecretsView } from './schemas/secrets';
 
 /** An issue type as its badge reads, with its tone: bugs warn, features stand out, the rest stay neutral. */
 export const TYPE_BADGE: Record<IssueType, { label: string; tone: 'warning' | 'info' | 'neutral' }> = {
@@ -185,6 +186,8 @@ export interface RepoSummary {
 	imported: boolean;
 	/** Its settings by name, each as its Field Schema in repoSettings.ts stores it (landing: null until Sean picks it). */
 	settings: RepoSettings;
+	/** Its secrets' names and states, read from its checkout by the server; never a value. */
+	secrets: SecretsView;
 	live: number;
 	slots: number;
 	open_issues: number;

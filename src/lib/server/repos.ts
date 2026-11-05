@@ -91,6 +91,11 @@ export class Repos {
 	}
 
 	/** The default branch: the remote's, as origin/HEAD records it, else the branch the checkout is on, else main. */
+	/** Whether git ignores a path in the checkout, so a file there can never be committed. */
+	async ignored(checkout: string, path: string): Promise<boolean> {
+		return (await exec('git', ['-C', checkout, 'check-ignore', '--quiet', '--', path])).code === 0;
+	}
+
 	async defaultBranch(checkout: string): Promise<string> {
 		const origin = await exec('git', ['-C', checkout, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
 		if (!origin.code && origin.stdout.trim()) return origin.stdout.trim().replace(/^origin\//, '');

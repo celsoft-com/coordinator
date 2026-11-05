@@ -8,11 +8,15 @@ import { Repos, type Branch, type Worktree } from '../repos';
 import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { RepoSettingsChange } from '../../schemas/repoSettings';
 import type { Config } from './config';
+import * as secrets from '../secrets';
+import type { SecretsView } from '../../schemas/secrets';
 
 /** How long a repo's git reads are kept before they are read again. */
 const FRESH_MS = 5000;
 
 export interface RepoSummary extends Repo {
+	/** Its checkout's secrets as names and states, never a value. */
+	secrets: SecretsView;
 	live: number;
 	slots: number;
 	open_issues: number;
@@ -44,6 +48,7 @@ const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
 export class RepoRegistry {
 	private importing: Promise<void> | null = null;
 	private reads = new Map<string, GitRead>();
+	private ignores = new Map<string, { at: number; ignored: boolean }>();
 
 	constructor(
 		readonly bus: Bus,
@@ -124,12 +129,13 @@ export class RepoRegistry {
 		if (open.length) throw new Refused(`${name} has open or held issues: ${open.join(', ')}; close them first`);
 		this.bus.forgetRepo(name);
 		this.reads.delete(name);
+		this.ignores.delete(name);
 		return repo;
 	}
 
 	/** Every repo with what the bus knows of it: agents running, slots, and open or held issues. */
 	async summaries(): Promise<RepoSummary[]> {
-		return (await this.list()).map((r) => this.summary(r));
+		return Promise.all((await this.list()).map((r) => this.summary(r)));
 	}
 
 	/** A repo's record, its branches and worktrees from git, each branch joined to the slot on it. Fresh reads git now and
@@ -148,7 +154,7 @@ export class RepoRegistry {
 		const branches = read.branches.map((b) => this.branchView(repo!, b, read.worktrees.find((w) => w.branch === b.name && known(w)) ?? null, main));
 		branches.sort((a, b) => Number(b.default) - Number(a.default) || cmp(b.date, a.date));
 		return {
-			...this.summary(repo),
+			...(await this.summary(repo)),
 			remote: read.remote,
 			branches,
 			unknown_worktrees: read.worktrees.filter((w) => !known(w)),
@@ -159,10 +165,40 @@ export class RepoRegistry {
 		};
 	}
 
-	private summary(repo: Repo): RepoSummary {
+	/** A repo's secrets' values, for Sean's open Secrets category only. */
+	async secretValues(name: string): Promise<Record<string, string>> {
+		return secrets.values((await this.known(name)).path);
+	}
+
+	/** Set some of a repo's secrets, refused unless its .env.secrets is gitignored, checked now. */
+	async saveSecrets(name: string, changes: Record<string, string>): Promise<void> {
+		const repo = await this.known(name);
+		secrets.save(repo.path, await this.ignoredNow(repo), changes);
+	}
+
+	/** Add an empty secret name to a repo, refused unless its .env.secrets is gitignored, checked now. */
+	async addSecret(name: string, key: string): Promise<'added' | 'already there'> {
+		const repo = await this.known(name);
+		return secrets.addEmpty(repo.path, await this.ignoredNow(repo), key);
+	}
+
+	private async ignoredNow(repo: Repo): Promise<boolean> {
+		const ignored = await this.git.ignored(repo.path, secrets.SECRETS_FILE);
+		this.ignores.set(repo.repo, { at: Date.now(), ignored });
+		return ignored;
+	}
+
+	/** Whether the file is ignored is git's answer, kept as long as a git read, since the page asks every few seconds. */
+	private async ignored(repo: Repo): Promise<boolean> {
+		const kept = this.ignores.get(repo.repo);
+		return kept && Date.now() - kept.at < FRESH_MS ? kept.ignored : this.ignoredNow(repo);
+	}
+
+	private async summary(repo: Repo): Promise<RepoSummary> {
 		const slots = new Set(this.bus.sessions().filter((s) => s.repo === repo.repo).map(slotOf));
 		return {
 			...repo,
+			secrets: secrets.view(repo.path, existsSync(repo.path) && (await this.ignored(repo))),
 			live: this.bus.sessions().filter((s) => s.repo === repo.repo && isLive(s)).length,
 			slots: slots.size,
 			open_issues: this.bus.issues().filter((i) => i.repo === repo.repo && unclosed(i)).length

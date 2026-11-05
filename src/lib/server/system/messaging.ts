@@ -6,7 +6,7 @@ import { Repos } from '../repos';
 import * as messages from '../messages';
 import { allStages, BUILDING, FOLLOWERS, LAND_REVIEW, LANDED, LANDING, nameable, PLAN_REVIEW, PLANNING, registrable } from '../stages';
 import {
-	addressOfIssue, BUS, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, SEAN, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
+	addressOfIssue, BUS, parseSlot, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, SEAN, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
 	type IssueState, type Message, type Session
 } from '../model';
 import type { Catalogs } from './catalog';
@@ -87,6 +87,7 @@ export class Messaging {
 				this.skills.checkProfile(b.settings.profile);
 				return { ...(await this.catalogs.repos.setSettings(s, b.repo, b.settings)) };
 			},
+			secret_key: (s, b) => this.secretKey(s, b),
 			profiles: () => ({ ...this.skills.view() }),
 			profile_save: (s, b) => this.skills.save(s, b.kind, b.name, b.change),
 			profile_delete: (s, b) => this.skills.remove(s, b.kind, b.name),
@@ -164,6 +165,23 @@ export class Messaging {
 	}
 
 	// Messages and slots
+
+	/** An empty secret name, appended to a repo's .env.secrets; sean is told so he fills it in. No value is ever written or
+	 * said. */
+	private async secretKey(sender: string, body: Body): Promise<Answer> {
+		if (body.about) this.issues.exists(body.about);
+		const named = body.repo ?? (sender !== SEAN ? parseSlot(sender)[0] : '');
+		if (!named) throw new Refused('name the repo whose .env.secrets gets the secret');
+		const repo = (await this.catalogs.repos.known(named)).repo;
+		const result = await this.catalogs.repos.addSecret(repo, body.name);
+		this.bus.record(sender, BUS, 'secret_key', { ...body, repo });
+		if (result === 'added' && sender !== SEAN)
+			await this.send(BUS, 'message', {
+				to: SEAN, text: `${sender} added an empty ${body.name} to ${repo}'s .env.secrets. Fill it in from ${repo}'s Settings, Secrets.`,
+				...(body.about ? { about: body.about } : {})
+			});
+		return { name: body.name, repo, result };
+	}
 
 	private async message(sender: string, body: Body): Promise<Answer> {
 		if (body.about) this.issues.exists(body.about);

@@ -33,5 +33,17 @@ export async function mockState(): Promise<PageState> {
 	const resources = { memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
-	return { ...(await model(system)), resources, throttle: system.throttle.view() } as PageState;
+	const state = { ...(await model(system)), resources, throttle: system.throttle.view() } as PageState;
+	const secrets: Record<string, PageState['repos'][number]['secrets']> = {
+		'acme/api': { ignored: true, keys: [
+			{ name: 'DATABASE_URL', state: 'filled', declared: true },
+			{ name: 'STRIPE_KEY', state: 'filled', declared: true },
+			{ name: 'SENTRY_DSN', state: 'empty', declared: true },
+			{ name: 'OPENROUTER_API_KEY', state: 'missing', declared: true },
+			{ name: 'OLD_TOKEN', state: 'filled', declared: false }
+		] },
+		'acme/infra': { ignored: false, keys: [{ name: 'AWS_ACCESS_KEY_ID', state: 'empty', declared: true }] }
+	};
+	for (const r of state.repos) r.secrets = secrets[r.repo] ?? { ignored: true, keys: [] };
+	return state;
 }

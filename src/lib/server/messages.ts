@@ -8,6 +8,7 @@ import { EditableKind, PartName } from '../schemas/profiles';
 import { FollowerRepos } from '../schemas/issue';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, SEAN, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
+import { SecretName } from '../schemas/secrets';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
@@ -185,6 +186,11 @@ export const ReposBody = z.strictObject({
 export const RepoAddBody = z.strictObject({
 	repo: text('org/repo, or any GitHub URL to the repo or a page in it')
 });
+export const SecretKeyBody = z.strictObject({
+	name: SecretName.describe('the secret\'s name, an environment variable\'s: capitals, digits, and underscores, such as STRIPE_KEY'),
+	repo: repoField("the repo whose .env.secrets gets it, org/repo; default is your own").optional(),
+	about: issueField('the issue it is for, org/repo#slug').optional()
+});
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
 const partKind = EditableKind.describe('profile, skill_group, or handler (a shared event handler)');
 export const ProfileSaveBody = z.strictObject({
@@ -330,6 +336,10 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
+		t('secret_key', "Add an empty secret name, NAME=, to a repo's .env.secrets, so Sean can fill it in from its Settings: only " +
+			'appended when no line names it, never a value, never over a line already there. The reply says added or already ' +
+			'there, never whether it holds a value; sean is told when one is added. Declare it in secrets.tmpl too. You can never ' +
+			'read, set, or overwrite a value.', SecretKeyBody),
 		t('repo_settings', "Sean's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
 		t('repo_forget', "Sean's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
