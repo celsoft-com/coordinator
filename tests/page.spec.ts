@@ -887,6 +887,12 @@ test("a repo's terminal button, on its row and its page, opens a shell on its ch
 	expect(herdr.terminals.length).toBe(2);
 });
 
+test("a repo's settings button on its row opens its Settings view", async ({ signed }) => {
+	await signed.locator('#repos-link').click();
+	await signed.locator('[data-repo-settings-link="acme/api"]').click();
+	await expect(signed.locator('[data-repo-settings="acme/api"]')).toBeVisible();
+});
+
 test("a repo's page shows its open issues, then its branches joined to slots, then worktrees outside the layout", async ({ signed, server }) => {
 	const checkout = server.system.repos.checkout('acme/api');
 	git(checkout, 'branch', 'api/review');
