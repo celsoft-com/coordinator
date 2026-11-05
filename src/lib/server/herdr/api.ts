@@ -158,6 +158,12 @@ export class HerdrApi {
 		await this.transport.call('pane.close', { pane_id: pane });
 	}
 
+	/** The pane's visible screen, with its styling as ANSI escapes. */
+	async screen(pane: string): Promise<string> {
+		const result = await this.transport.call('pane.read', { pane_id: pane, source: 'visible', format: 'ansi', strip_ansi: false });
+		return (((result.read as Json) ?? {}).text as string | undefined) ?? '';
+	}
+
 	/** Herdr refuses (agent_blocked) while the agent is on a Dialog, before typing anything. */
 	async promptAgent(pane: string, text: string): Promise<void> {
 		await this.transport.call('agent.prompt', { target: pane, text });

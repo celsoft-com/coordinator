@@ -186,10 +186,20 @@ test('a worktree already open gets a new tab in its workspace', async () => {
 test("wake is false when Herdr refuses, and Herdr's message is kept", async () => {
 	const f = await fake({ answers: { 'agent.prompt': { error: { code: 'agent_blocked', message: 'agent is blocked' } } } });
 	expect(await herdrFor(f).wake('w1:p1', 'BUS: 1 new')).toBe(false);
-	expect(f.requests).toEqual([['agent.prompt', { target: 'w1:p1', text: 'BUS: 1 new' }]]);
+	expect(f.requests).toEqual([
+		['pane.read', { pane_id: 'w1:p1', source: 'visible', format: 'ansi', strip_ansi: false }],
+		['agent.prompt', { target: 'w1:p1', text: 'BUS: 1 new' }]
+	]);
 	const e = await refusal(() => new HerdrApi(new Transport(f.path)).promptAgent('w1:p1', 'x'));
 	expect(e).toBeInstanceOf(HerdrError);
 	expect(e.message).toMatch('agent.prompt: agent is blocked');
+});
+
+test("wake types nothing over Sean's draft in the prompt box, and is false so the waker tries again", async () => {
+	const rule = '─'.repeat(20);
+	const f = await fake({ answers: { 'pane.read': { type: 'pane_read', read: { text: `${rule}\n❯ half a thought\n${rule}\n` } } } });
+	expect(await herdrFor(f).wake('w1:p1', 'BUS: 1 new')).toBe(false);
+	expect(f.requests.map(([m]) => m)).toEqual(['pane.read']);
 });
 
 test('end exits claude then closes the pane', async () => {

@@ -6,6 +6,7 @@ import { relative, resolve } from 'node:path';
 import { get } from '../log';
 import { HerdrApi, Subscription } from './api';
 import type { Pane } from './pane';
+import { draftIn } from './prompt';
 import { HerdrError } from './transport';
 import type { EventKind } from './types';
 
@@ -181,9 +182,11 @@ export class Herdr implements HerdrService {
 		await this.api.sendInput(pane, `cd ${shellQuote(cwd)} && ${argv.map(shellQuote).join(' ')}`, ['Enter']);
 	}
 
-	/** Submit text to the agent in a pane; false when Herdr refuses, as it does while the agent is on a Dialog. */
+	/** Submit text to the agent in a pane; false while Sean has a draft in its prompt box, so it is never typed over, or when
+	 * Herdr refuses, as it does while the agent is on a Dialog. */
 	async wake(pane: string, text: string): Promise<boolean> {
 		try {
+			if (draftIn(await this.api.screen(pane))) return false;
 			await this.api.promptAgent(pane, text);
 			return true;
 		} catch (e) {
