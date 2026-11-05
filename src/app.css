@@ -14,7 +14,7 @@ h1, h2, h3, p { margin: 0; }
 .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--ink-300); white-space: nowrap; overflow: hidden; }
 .crumbs a { color: var(--ink-200); }
 .crumbs .here { color: var(--ink-100); overflow: hidden; text-overflow: ellipsis; }
-.actions { display: flex; align-items: center; gap: var(--space-2); }
+.actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 #menu { display: none; }
 .content { box-sizing: border-box; width: 100%; max-width: 1080px; padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-6); }
 #note:empty { display: none; }

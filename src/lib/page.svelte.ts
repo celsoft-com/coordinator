@@ -93,6 +93,12 @@ export class Page {
 		void this.post('focus', { session }).catch(() => {});
 	}
 
+	/** Open a shell on the repo's checkout in Herdr and switch to it; the note under the header says why when Herdr refuses. */
+	async terminal(repo: string): Promise<void> {
+		const out = await this.post('terminal', { repo }).catch(() => ({ error: 'the server did not answer' }));
+		this.note = out.error || '';
+	}
+
 	/** Send a Message as sean; the note under the header says why when it is refused. */
 	async act(body: { type: string; body: Record<string, unknown> }): Promise<Record<string, any>> {
 		const out = await this.post('act', body);

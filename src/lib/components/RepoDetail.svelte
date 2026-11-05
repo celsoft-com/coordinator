@@ -4,7 +4,7 @@
 	import { ago, issueHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
 	import { partHash } from '#lib/schemas/profiles.ts';
-	import { Folder, FolderMinus, GitBranch, RefreshCw, Settings } from '@lucide/svelte';
+	import { Folder, FolderMinus, GitBranch, RefreshCw, Settings, SquareTerminal } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -66,6 +66,7 @@
 			<p class="body-sm sub">Its open and held issues, then its branches and worktrees from git, with the slots and agents on them.</p>
 		</div>
 		<div class="actions">
+			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)}><SquareTerminal {...icon} />Open a terminal</Button>
 			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))}><Settings {...icon} />Settings</Button>
 			<Button variant="secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</Button>
 			<Button variant="secondary" id="forget-repo" disabled={busy}
