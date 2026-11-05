@@ -110,17 +110,37 @@ test('past soft, idle agents are closed one at a time, longest idle first, never
 	const ended = () => system.bus.sessions().filter((s) => s.ended).map((s) => s.id);
 	expect(ended()).toEqual(['old']);
 	expect(system.bus.session('old').state).toBe('stopped');
-	expect(system.bus.pending('acme/api@old')[0].body.text).toContain('closed you');
+	expect(system.bus.pending('acme/api@old')[0].body.text).toContain('while you were idle, because memory was short (pressure warning, 4.0 GB available (50%, soft at 15%), swap 0.0 GB (0%, soft at 50%)).');
 	await t.step(SOFT, T + PACE_MS - 1);
 	expect(ended()).toEqual(['old']);
 	await t.step(SOFT, T + PACE_MS);
-	expect(system.bus.throttle().last).toBe('closed idle acme/api@new');
+	expect(system.bus.throttle().last).toBe('closed idle acme/api@new (pressure warning, 4.0 GB available (50%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
 	await t.step(SOFT, T + 2 * PACE_MS);
-	expect(system.bus.throttle().last).toBe('closed idle acme/api@mine');
+	expect(system.bus.throttle().last).toBe('closed idle acme/api@mine (pressure warning, 4.0 GB available (50%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
 	await t.step(SOFT, T + 3 * PACE_MS);
 	expect(ended()).not.toContain('busy');
 	expect(ended()).not.toContain('ask');
 	expect(ended()).not.toContain('mail');
+});
+
+test('a dip that sets the level closes nothing once a sample is fine again, though the level stays up for a minute', async () => {
+	const { system, t } = withAgents([
+		{ id: 'a', track: 'a', pane: 'w:1', state: 'idle', idle_since: '2026-01-01T00:00:00+00:00' },
+		{ id: 'b', track: 'b', pane: 'w:2', state: 'idle', idle_since: '2026-01-02T00:00:00+00:00' },
+		{ id: 'w', track: 'w', pane: 'w:3', state: 'working' }
+	]);
+	const T = 1_000_000;
+	await at(t, SOFT, T);
+	expect(system.bus.session('a').ended).not.toBeNull();
+	for (let when = T + 5000; when < T + LEAVE_MS; when += 5000) await t.step(OK, when);
+	expect(system.bus.throttle().level).toBe('soft');
+	expect(t.holding()).toBe('memory is short');
+	expect(system.bus.session('b').ended).toBeNull();
+	await at(t, HARD, T + 2 * LEAVE_MS);
+	await t.step(SOFT, T + 2 * LEAVE_MS + PACE_MS);
+	expect(system.bus.throttle().level).toBe('hard');
+	expect(system.bus.session('b').ended).not.toBeNull();
+	expect(system.bus.throttle().pausing).toBeNull();
 });
 
 test('past hard, the biggest working agent is asked to pause, Sean\'s last; it is closed as paused once it says so', async () => {
@@ -250,7 +270,7 @@ test('the banner says what is in force and what the throttle is doing', async ()
 	await at(t, reading({ pressure: 'critical', available: 0.3, free: 20, load: 20 }), Date.now());
 	const notices = t.view().notices;
 	expect(notices.map((n) => [n.kind, n.tone])).toEqual([['hard', 'danger'], ['disk', 'warning'], ['load', 'warning']]);
-	expect(notices[0].text).toMatch(/^Memory is nearly out \(pressure critical, 0\.3 GB available\)\. New work is held \(1 waiting\); idle agents are closed and working agents paused, biggest first\. Waiting on acme\/api@w to stop at a safe point \(\d:\d\d left\)\. Last: asked acme\/api@w to pause\.$/);
+	expect(notices[0].text).toMatch(/^Memory is nearly out \(pressure critical, 0\.3 GB available\)\. New work is held \(1 waiting\); idle agents are closed and working agents paused, biggest first\. Waiting on acme\/api@w to stop at a safe point \(\d:\d\d left\)\. Last: asked acme\/api@w to pause \(pressure critical, 0\.3 GB available \(4%, soft at 15%\), swap 0\.0 GB \(0%, soft at 50%\)\)\.$/);
 	expect(t.view().held).toEqual([expect.objectContaining({ kind: 'start', what: 'start of free on later in acme/api', sender: SEAN })]);
 	expect(t.view().marks).toEqual({ memory: [85, 95], swap: [50, 75], disk: [90] });
 	system.bus.updateSession('w', { ended: '2026-01-01T00:00:00+00:00', state: 'paused' });

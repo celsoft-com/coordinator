@@ -9,7 +9,7 @@ import { get } from '../log';
 import { BUS, isLive, now, Refused, SEAN, slotOf, unfinishedFollowers, type Held, type Session, type ThrottleLevel } from '../model';
 import { agentMemory } from '../resources';
 import type { Settings } from '../settings';
-import { highLoad, lowDisk, memoryLevel, percentOf, Steady } from '../throttle';
+import { highLoad, lower, lowDisk, memoryLevel, memoryReading, percentOf, Steady } from '../throttle';
 import type { HeldView, Notice, Resources, ThrottleView } from '../../view';
 import type { Config } from './config';
 import type { Launcher } from './launcher';
@@ -93,7 +93,7 @@ export class Throttle {
 		const sampled = memoryLevel(r, s);
 		const level = this.steady.next(sampled, at);
 		if (level !== this.bus.throttle().level) {
-			LOG.info('level %s', level);
+			LOG.info('level %s: %s', level, memoryReading(r, s));
 			this.bus.changeThrottle((t) => (t.level = level));
 		}
 		this.tell(r, s, level);
@@ -102,7 +102,7 @@ export class Throttle {
 		if (!s.throttle && this.bus.throttle().pausing) this.bus.changeThrottle((t) => (t.pausing = null));
 		this.acting = true;
 		try {
-			await this.act(s.throttle ? level : 'ok', s.throttle ? sampled : 'ok', at);
+			await this.act(s.throttle ? lower(level, sampled) : 'ok', s.throttle ? sampled : 'ok', at);
 		} catch (e) {
 			LOG.exception(e, 'a throttle action failed');
 		} finally {
@@ -110,8 +110,9 @@ export class Throttle {
 		}
 	}
 
-	/** At most one action. Easing off waits for this sample too, not only the steady level, so one bad sample never brings
-	 * an agent back or starts held work. */
+	/** At most one action, at the lower of the steady level and this sample: closing and pausing need this sample past its
+	 * mark too, so the minute the level waits to fall after a dip closes nothing. Easing off waits for this sample too, so
+	 * one bad sample never brings an agent back or starts held work. */
 	private async act(level: ThrottleLevel, sampled: ThrottleLevel, at: number): Promise<void> {
 		const pausing = this.bus.throttle().pausing;
 		if (pausing) return this.checkPausing(pausing, at);
@@ -189,12 +190,13 @@ export class Throttle {
 
 	private async close(s: Session): Promise<string> {
 		const slot = slotOf(s)!;
+		const reading = memoryReading(this.latest!, this.settings);
 		this.bus.record(BUS, slot, 'message', {
 			to: slot,
-			text: `The throttle closed you at ${now()} while you were idle, because memory was short. Carry on with your work.`
+			text: `The throttle closed you at ${now()} while you were idle, because memory was short (${reading}). Carry on with your work.`
 		});
 		await this.launcher.stop(slot, 'stopped', true);
-		return `closed idle ${slot}`;
+		return `closed idle ${slot} (${reading})`;
 	}
 
 	private async ask(s: Session): Promise<string> {
@@ -202,7 +204,7 @@ export class Throttle {
 		this.bus.record(BUS, slot, 'message', { to: slot, text: PAUSE_TEXT });
 		this.bus.changeThrottle((t) => (t.pausing = { slot, session: s.id, asked: now() }));
 		await this.herdr.wake(s.pane!, 'BUS: resources are critical. Read your Messages now with the bus send tool, type read.');
-		return `asked ${slot} to pause`;
+		return `asked ${slot} to pause (${memoryReading(this.latest!, this.settings)})`;
 	}
 
 	private async checkPausing(p: { slot: string; session: string; asked: string }, at: number): Promise<void> {

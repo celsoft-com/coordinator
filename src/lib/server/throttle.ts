@@ -12,6 +12,19 @@ const RANK: Record<ThrottleLevel, number> = { ok: 0, soft: 1, hard: 2 };
 
 export const percentOf = (part: number, whole: number) => (whole ? (100 * part) / whole : 0);
 
+/** The lower of two levels. */
+export const lower = (a: ThrottleLevel, b: ThrottleLevel): ThrottleLevel => (RANK[a] <= RANK[b] ? a : b);
+
+/** What memoryLevel reads in a sample, beside the soft marks, as the throttle's messages and log say it. */
+export function memoryReading(r: Resources, s: Settings): string {
+	const available = Math.round(percentOf(r.memory.available, r.memory.total));
+	const swap = Math.round(percentOf(r.swap, r.memory.total));
+	return (
+		`pressure ${r.memory.pressure}, ${r.memory.available.toFixed(1)} GB available (${available}%, soft at ${s.soft_available_percent}%), ` +
+		`swap ${r.swap.toFixed(1)} GB (${swap}%, soft at ${s.soft_swap_percent}%)`
+	);
+}
+
 /** How short memory is in this one sample, by macOS's pressure level, the share of RAM available, and swap in use. */
 export function memoryLevel(r: Resources, s: Settings): ThrottleLevel {
 	const available = percentOf(r.memory.available, r.memory.total);
