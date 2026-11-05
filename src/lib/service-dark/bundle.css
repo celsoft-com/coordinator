@@ -32,6 +32,8 @@ body { margin: 0; background: var(--bg-100); color: var(--ink-100); font: 400 14
 .sd-input { box-sizing: border-box; width: 100%; height: var(--control-height); padding: 0 var(--space-3); background: var(--bg-200); color: var(--ink-100); border: 1px solid var(--line-200); border-radius: var(--radius-md); font: 400 14px/20px var(--font-sans); }
 .sd-input::placeholder { color: var(--ink-300); }
 .sd-input-mono { font-family: var(--font-mono); font-size: 13px; }
+/* Hides typed secrets without type="password", so password managers leave the field alone. */
+.sd-input-masked { -webkit-text-security: disc; text-security: disc; }
 .sd-input[aria-invalid="true"] { border-color: var(--danger); }
 .sd-input-wrap { position: relative; display: flex; align-items: center; }
 .sd-input-wrap .sd-input { padding-right: 68px; }
@@ -150,14 +152,14 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-textarea { height: auto; min-height: 72px; padding: 6px var(--space-3); line-height: 20px; resize: vertical; }
 
 /* Settings */
-.sd-settings { container-type: inline-size; flex: 1; min-width: 0; min-height: 0; display: flex; background: var(--bg-100); color: var(--ink-100); }
+.sd-settings { container: sd-settings / inline-size; flex: 1; min-width: 0; min-height: 0; display: flex; background: var(--bg-100); color: var(--ink-100); }
 .sd-settings-layout { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .sd-settings-nav { flex: none; width: 200px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--space-2); border-right: 1px solid var(--line-100); overflow-y: auto; }
 .sd-settings-cat { position: relative; display: flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-200); font: 400 13px/1 var(--font-sans); text-align: left; cursor: pointer; }
 .sd-settings-cat:hover { background: var(--bg-300); color: var(--ink-100); }
 .sd-settings-cat[aria-current="true"] { background: var(--bg-300); color: var(--ink-100); font-weight: 500; }
 .sd-settings-cat[aria-current="true"]::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--accent); }
-.sd-settings-main { flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-8); }
+.sd-settings-main { container: sd-settings-main / inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-8); }
 .sd-settings-search { position: relative; max-width: 520px; margin-bottom: var(--space-4); }
 .sd-settings-search .sd-icon { position: absolute; left: 10px; top: 8px; color: var(--ink-300); pointer-events: none; }
 .sd-settings-search .sd-input { padding-left: 34px; }
@@ -165,7 +167,7 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-settings-head { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line-100); }
 .sd-settings-title { margin: 0; font: 600 20px/28px var(--font-sans); }
 .sd-settings-sub { margin: 2px 0 0; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
-.sd-setting { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 280px) 28px; gap: var(--space-2) var(--space-6); align-items: start; padding: var(--space-4) 0; border-bottom: 1px solid var(--line-100); }
+.sd-setting { position: relative; display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 320px) 28px; gap: var(--space-2) var(--space-6); align-items: start; padding: var(--space-4) 0; border-bottom: 1px solid var(--line-100); }
 .sd-setting-modified::before { content: ""; position: absolute; left: -12px; top: var(--space-4); bottom: var(--space-4); width: 2px; border-radius: 2px; background: var(--info); }
 .sd-setting-text { min-width: 0; }
 .sd-setting-label { display: block; font: 500 14px/20px var(--font-sans); color: var(--ink-100); }
@@ -175,14 +177,28 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-setting-control > .sd-switch-row { min-height: var(--control-height); }
 .sd-setting-readonly { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-height); }
 .sd-setting-readonly code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); color: var(--ink-100); }
+.sd-setting-unsaved::before { content: ""; position: absolute; left: -12px; top: var(--space-4); bottom: var(--space-4); width: 2px; border-radius: 2px; background: var(--warning); }
+.sd-setting-secret { display: flex; align-items: flex-start; gap: var(--space-1); min-height: var(--control-height); }
+.sd-setting-secret > .sd-field, .sd-setting-secret > .sd-input { flex: 1; min-width: 0; }
+.sd-setting-secret:has(> .sd-field) > .sd-iconbtn { margin-top: 6px; }
+.sd-setting-secret > .sd-input-wrap { flex: 1; min-width: 0; }
+.sd-input-wrap:has(.sd-input-actions > :only-child) .sd-input { padding-right: 36px; }
+.sd-setting-secret:has(> .sd-input-wrap) > .sd-iconbtn { margin-top: 2px; }
+.sd-setting-empty { flex: 1; min-width: 0; align-self: center; font: 400 13px/20px var(--font-mono); color: var(--ink-300); }
+.sd-savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); padding: var(--space-2) var(--space-3); background: var(--bg-200); border: 1px solid var(--line-200); border-radius: var(--radius-md); }
+.sd-savebar-text { flex: 1; min-width: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-200); }
+.sd-savebar-text .sd-field-error { margin: 0; }
 .sd-setting-reset { min-height: var(--control-height); display: flex; align-items: center; }
 .sd-settings-empty { margin: var(--space-6) 0; font: 400 14px/20px var(--font-sans); color: var(--ink-300); }
-@container (max-width: 680px) {
+@container sd-settings (max-width: 680px) {
   .sd-settings-layout { flex-direction: column; }
   .sd-settings-nav { width: auto; flex-direction: row; overflow-x: auto; overflow-y: visible; padding: var(--space-2); border-right: 0; border-bottom: 1px solid var(--line-100); }
   .sd-settings-cat { flex: none; }
   .sd-settings-cat[aria-current="true"]::before { left: 8px; right: 8px; top: auto; bottom: -8px; width: auto; height: 2px; }
   .sd-settings-main { padding: var(--space-4); }
+}
+/* Rows stack once the settings column itself is narrow, whatever the page width. */
+@container sd-settings-main (max-width: 600px) {
   .sd-setting { grid-template-columns: minmax(0, 1fr) 28px; }
   .sd-setting-control { grid-column: 1; }
   .sd-setting-reset { grid-row: 1; grid-column: 2; }

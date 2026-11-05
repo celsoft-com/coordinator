@@ -12,6 +12,7 @@ export { default as TokenField } from './components/TokenField.svelte';
 export { default as PairingCode } from './components/PairingCode.svelte';
 export { default as CodeInput } from './components/CodeInput.svelte';
 export { default as Dialog } from './components/Dialog.svelte';
+export { default as SaveBar } from './components/SaveBar.svelte';
 export { default as Settings } from './components/Settings.svelte';
 export { resizable } from './actions/resizable.js';
 export { codeInput } from './actions/codeInput.js';

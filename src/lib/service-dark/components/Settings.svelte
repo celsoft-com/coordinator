@@ -3,6 +3,9 @@
   import type { ZodObject } from 'zod';
   import Icon from './Icon.svelte';
   import Switch from './Switch.svelte';
+  import IconButton from './IconButton.svelte';
+  import TokenField from './TokenField.svelte';
+  import SaveBar from './SaveBar.svelte';
   import { copy } from '../actions/copy.js';
   import { describeSettings, settingSchema, isModified } from '../lib/settings.js';
 
@@ -13,6 +16,15 @@
     path: string;
     value: unknown;
     /** All settings after the change. */
+    settings: Values;
+  }
+
+  interface Save {
+    /** The category whose Save was clicked. */
+    category: string;
+    /** Its unsaved changes, by setting key, each already parsed with its schema. */
+    changes: Record<string, unknown>;
+    /** All settings as they will be once saved. */
     settings: Values;
   }
 
@@ -27,9 +39,12 @@
     label?: string;
     /** Called after each valid change. Save it, then parse again on the server. */
     onchange?: (change: Change) => void;
+    /** Called when Save is clicked in a category whose changes wait for it. Resolve to save them; return a sentence to show
+     * as the error and keep them unsaved. */
+    onsave?: (save: Save) => Promise<string | void> | string | void;
   }
 
-  let { schema, value = $bindable(), category = $bindable(), label = 'Settings', onchange }: Props = $props();
+  let { schema, value = $bindable(), category = $bindable(), label = 'Settings', onchange, onsave }: Props = $props();
 
   const uid = $props.id();
   const categories = $derived(describeSettings(schema));
@@ -38,6 +53,14 @@
   let query = $state('');
   let errors = $state<Record<string, string>>({});
   let drafts = $state<Record<string, string>>({});
+  /** Valid changes waiting for a Save, by category, then key. */
+  let pending = $state<Values>({});
+  /** Secrets whose new value is being typed. */
+  let editing = $state<Record<string, boolean>>({});
+  /** Secrets shown in clear while being typed. */
+  let revealed = $state<Record<string, boolean>>({});
+  let saving = $state<string>();
+  let saveErrors = $state<Record<string, string>>({});
 
   const q = $derived(query.trim().toLowerCase());
   const sections = $derived(
@@ -51,7 +74,11 @@
   type Setting = (typeof categories)[number]['settings'][number];
 
   const fieldId = (s: Setting) => `sd-set-${uid}-${s.id.replace('.', '-')}`;
-  const get = (s: Setting) => value?.[s.category]?.[s.key] ?? s.default;
+  const waitsForSave = (id: string) => categories.find((c) => c.id === id)?.saveButton === true;
+  const isPending = (s: Setting) => pending[s.category] != null && s.key in pending[s.category];
+  const get = (s: Setting) => (isPending(s) ? pending[s.category][s.key] : (value?.[s.category]?.[s.key] ?? s.default));
+  const unsaved = (id: string) => Object.keys(pending[id] ?? {}).length;
+  const invalid = (id: string) => Object.keys(errors).some((e) => e.startsWith(`${id}.`));
 
   function commit(s: Setting, raw: unknown) {
     const result = settingSchema(schema, s.category, s.key).safeParse(raw);
@@ -61,8 +88,49 @@
     }
     delete errors[s.id];
     delete drafts[s.id];
+    if (waitsForSave(s.category)) {
+      const saved = value?.[s.category]?.[s.key] ?? s.default;
+      const rest = { ...pending[s.category] };
+      if (JSON.stringify(result.data) === JSON.stringify(saved)) delete rest[s.key];
+      else rest[s.key] = result.data;
+      pending = { ...pending, [s.category]: rest };
+      delete saveErrors[s.category];
+      return;
+    }
     value = { ...value, [s.category]: { ...value?.[s.category], [s.key]: result.data } };
     onchange?.({ path: s.id, value: result.data, settings: value });
+  }
+
+  function discard(id: string) {
+    pending = { ...pending, [id]: {} };
+    for (const key of Object.keys(errors)) if (key.startsWith(`${id}.`)) delete errors[key];
+    for (const key of Object.keys(drafts)) if (key.startsWith(`${id}.`)) delete drafts[key];
+    for (const key of Object.keys(editing)) if (key.startsWith(`${id}.`)) delete editing[key];
+    for (const key of Object.keys(revealed)) if (key.startsWith(`${id}.`)) delete revealed[key];
+    delete saveErrors[id];
+  }
+
+  async function save(id: string) {
+    const changes = { ...pending[id] };
+    const settings = { ...value, [id]: { ...value?.[id], ...changes } };
+    saving = id;
+    const error = await onsave?.({ category: id, changes, settings });
+    saving = undefined;
+    if (error) {
+      saveErrors[id] = error;
+      return;
+    }
+    value = settings;
+    discard(id);
+  }
+
+  function cancelSecret(s: Setting) {
+    delete editing[s.id];
+    delete revealed[s.id];
+    delete errors[s.id];
+    const rest = { ...pending[s.category] };
+    delete rest[s.key];
+    pending = { ...pending, [s.category]: rest };
   }
 
   function typed(s: Setting, text: string) {
@@ -110,10 +178,10 @@
 
         {#each c.settings as s (s.id)}
           {@const id = fieldId(s)}
-          {@const modified = !s.readOnly && isModified(s, value?.[s.category]?.[s.key])}
-          <div class={['sd-setting', modified && 'sd-setting-modified']}>
+          {@const modified = !s.readOnly && s.kind !== 'secret' && isModified(s, get(s))}
+          <div class={['sd-setting', modified && 'sd-setting-modified', isPending(s) && 'sd-setting-unsaved']}>
             <div class="sd-setting-text">
-              {#if s.kind === 'boolean' || s.readOnly}
+              {#if s.kind === 'boolean' || s.readOnly || (s.kind === 'secret' && !editing[s.id])}
                 <span class="sd-setting-label" id="{id}-label">{s.title}</span>
               {:else}
                 <label class="sd-setting-label" for={id}>{s.title}</label>
@@ -123,7 +191,28 @@
             </div>
 
             <div class="sd-setting-control">
-              {#if s.readOnly}
+              {#if s.kind === 'secret' && !editing[s.id]}
+                <div class="sd-setting-secret" role="group" aria-labelledby="{id}-label">
+                  {#if value?.[s.category]?.[s.key]}
+                    <TokenField value={String(value[s.category][s.key])} masked />
+                  {:else}
+                    <code class="sd-setting-empty">{s.placeholder ?? 'Not set'}</code>
+                  {/if}
+                  <IconButton icon="pencil" label="Edit {s.title}" onclick={() => (editing[s.id] = true)} />
+                </div>
+              {:else if s.kind === 'secret'}
+                <div class="sd-setting-secret">
+                  <div class="sd-input-wrap">
+                    <!-- svelte-ignore a11y_autofocus -->
+                    <input {id} class={['sd-input', 'sd-input-mono', !revealed[s.id] && 'sd-input-masked']} type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" autofocus placeholder="New value" value={drafts[s.id] ?? (isPending(s) ? String(get(s)) : '')} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : `${id}-note`} oninput={(e) => typed(s, e.currentTarget.value)} onkeydown={(e) => e.key === 'Escape' && cancelSecret(s)} />
+                    <div class="sd-input-actions">
+                      <IconButton icon={revealed[s.id] ? 'eye-off' : 'eye'} label={revealed[s.id] ? 'Hide value' : 'Show value'} aria-pressed={revealed[s.id] ? 'true' : 'false'} onclick={() => (revealed[s.id] = !revealed[s.id])} />
+                    </div>
+                  </div>
+                  <IconButton icon="x" label="Keep the saved {s.title}" onclick={() => cancelSecret(s)} />
+                </div>
+                {#if !errors[s.id]}<div class="sd-field-hint" id="{id}-note">{isPending(s) ? 'Replaces the saved value when you save.' : 'Type or paste the new value.'}</div>{/if}
+              {:else if s.readOnly}
                 <div class="sd-setting-readonly" aria-labelledby="{id}-label">
                   <code>{shown(s)}</code>
                   <button type="button" class="sd-iconbtn" aria-label="Copy {s.title}" title="Copy {s.title}" use:copy={{ text: shown(s) }}><Icon name="copy" /></button>
@@ -151,12 +240,15 @@
             </div>
 
             <div class="sd-setting-reset">
-              {#if modified}
+              {#if modified && !isPending(s)}
                 <button type="button" class="sd-iconbtn" aria-label="Reset {s.title} to default" title="Reset to default" onclick={() => commit(s, s.default)}><Icon name="rotate-ccw" /></button>
               {/if}
             </div>
           </div>
         {/each}
+        {#if c.saveButton}
+          <SaveBar changes={unsaved(c.id)} saving={saving === c.id} error={saveErrors[c.id]} valid={!invalid(c.id)} onsave={() => save(c.id)} ondiscard={() => discard(c.id)} />
+        {/if}
       </section>
     {:else}
       <p class="sd-settings-empty" role="status">No settings match “{query}”.</p>

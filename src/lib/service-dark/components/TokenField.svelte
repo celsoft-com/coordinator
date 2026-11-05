@@ -24,7 +24,7 @@
   const shown = $derived(
     !masked || revealed
       ? value
-      : shownPrefix + '\u2022'.repeat(Math.max(8, Math.min(24, value.length - shownPrefix.length - 4))) + value.slice(-4)
+      : shownPrefix + '\u2022'.repeat(Math.max(6, Math.min(12, value.length - shownPrefix.length - 4))) + value.slice(-4)
   );
 </script>
 

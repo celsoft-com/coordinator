@@ -16,6 +16,8 @@
     name?: string;
     disabled?: boolean;
     autofocus?: boolean;
+    /** 'one-time-code' only for a sign-in code sent to the person; 'off' (default) for pairing codes. */
+    autocomplete?: 'off' | 'one-time-code';
     oninput?: (value: string) => void;
     oncomplete?: (value: string) => void;
   }
@@ -30,6 +32,7 @@
     name,
     disabled = false,
     autofocus = false,
+    autocomplete = 'off',
     oninput,
     oncomplete
   }: Props = $props();
@@ -57,7 +60,10 @@
         aria-label="Character {i + 1} of {length}"
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={error || hint ? noteId : undefined}
-        autocomplete={i === 0 ? 'one-time-code' : 'off'}
+        autocomplete={i === 0 ? autocomplete : 'off'}
+        data-1p-ignore={autocomplete === 'off' ? true : undefined}
+        data-lpignore={autocomplete === 'off' ? 'true' : undefined}
+        data-form-type="other"
         autocapitalize="characters"
         spellcheck="false"
         inputmode="text"

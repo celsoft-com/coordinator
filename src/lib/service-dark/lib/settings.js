@@ -5,7 +5,8 @@
 //
 // Metadata read from .meta():
 //   category: title, description, icon (Lucide name)
-//   setting:  title, description, unit, mono, placeholder, readOnly, labels (enum value -> label)
+//   category: save ("button": its changes wait for a Save; a category holding a secret always does)
+//   setting:  title, description, unit, mono, placeholder, readOnly, labels (enum value -> label), secret (a string shown in a masked TokenField)
 // Everything else (type, enum options, min, max, defaults) comes from the schema itself,
 // read through z.toJSONSchema, so the page never depends on Zod internals.
 
@@ -23,7 +24,7 @@ import { z } from "zod";
  * @property {boolean} mono
  * @property {string} [unit]
  * @property {string} [placeholder]
- * @property {"boolean" | "enum" | "number" | "list" | "text"} kind
+ * @property {"boolean" | "enum" | "number" | "list" | "text" | "secret"} kind
  * @property {{ value: string, label: string }[]} [options] enum only
  * @property {number} [min] number only
  * @property {number} [max] number only
@@ -36,6 +37,7 @@ import { z } from "zod";
  * @property {string} title
  * @property {string} [description]
  * @property {string} [icon]
+ * @property {boolean} saveButton true when its changes wait for a Save
  * @property {SettingField[]} settings
  */
 
@@ -56,6 +58,7 @@ function describeSetting(category, key, s) {
     unit: s.unit,
     placeholder: s.placeholder
   };
+  if (s.secret === true && s.type === "string") return { ...base, kind: "secret" };
   if (s.type === "boolean") return { ...base, kind: "boolean" };
   if (Array.isArray(s.enum)) return { ...base, kind: "enum", options: s.enum.map((v) => ({ value: v, label: s.labels?.[v] ?? String(v) })) };
   if (s.type === "number" || s.type === "integer") return { ...base, kind: "number", min: s.minimum, max: s.maximum, step: s.type === "integer" ? 1 : "any" };
@@ -66,13 +69,17 @@ function describeSetting(category, key, s) {
 /** Categories with their settings, in schema order. @param {import("zod").ZodObject} schema @returns {SettingCategory[]} */
 export function describeSettings(schema) {
   const json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
-  return Object.entries(/** @type {Record<string, any>} */ (json.properties ?? {})).map(([id, cat]) => ({
-    id,
-    title: cat.title ?? humanize(id),
-    description: cat.description,
-    icon: cat.icon,
-    settings: Object.entries(/** @type {any} */ (cat).properties ?? {}).map(([key, s]) => describeSetting(id, key, s))
-  }));
+  return Object.entries(/** @type {Record<string, any>} */ (json.properties ?? {})).map(([id, cat]) => {
+    const settings = Object.entries(/** @type {any} */ (cat).properties ?? {}).map(([key, s]) => describeSetting(id, key, s));
+    return {
+      id,
+      title: cat.title ?? humanize(id),
+      description: cat.description,
+      icon: cat.icon,
+      saveButton: cat.save === "button" || settings.some((s) => s.kind === "secret"),
+      settings
+    };
+  });
 }
 
 /** The Zod schema for one setting, used to validate a single change. @param {any} schema @param {string} category @param {string} key @returns {import("zod").ZodType} */
