@@ -5,5 +5,5 @@ export { eventOf, HerdrApi, Subscription, Worktrees, type HerdrEvent, type Workt
 export { claudeHooks } from './integration';
 export { pane, paneOf, type Pane } from './pane';
 export { Herdr, WorktreeBusy, type HerdrService } from './service';
-export { HerdrError, Transport } from './transport';
+export { HerdrError, isHerdrError, Transport } from './transport';
 export type { AgentState, EventKind } from './types';

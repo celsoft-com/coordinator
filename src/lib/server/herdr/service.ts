@@ -49,6 +49,7 @@ export interface HerdrService {
 	end(pane: string, seconds?: number, close?: boolean): Promise<void>;
 	close(pane: string): Promise<void>;
 	focus(pane: string): Promise<boolean>;
+	terminal(checkout: string, repo: string): Promise<string>;
 	removeWorktree(checkout: string, repo: string, branch: string, force?: boolean, ours?: Set<string>): Promise<boolean>;
 	watch(onChange: (panes: Pane[]) => void, stop: () => boolean): Promise<void>;
 }
@@ -212,6 +213,19 @@ export class Herdr implements HerdrService {
 			if (e instanceof HerdrError) return false;
 			throw e;
 		}
+	}
+
+	/** A shell on the repo's main checkout, in the repo's workspace, focused: one running nothing there already, else a new tab.
+	 * Returns its pane. */
+	async terminal(checkout: string, repo: string): Promise<string> {
+		const workspace = await this.repoWorkspace(checkout, repo);
+		const root = real(checkout);
+		let pane: string | null = null;
+		for (const p of await this.panes())
+			if (!pane && p.workspace === workspace && p.cwd && real(p.cwd) === root && !p.claudeSession && (await this.api.isBareShell(p.id))) pane = p.id;
+		pane ??= await this.api.createTab(workspace, checkout, repo);
+		await this.api.focusPane(pane);
+		return pane;
 	}
 
 	/** Close a pane, unless it is already gone. */

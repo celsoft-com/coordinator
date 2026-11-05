@@ -872,6 +872,21 @@ test('the Repos view lists every repo the bus keeps, with its default branch and
 	await expect(signed.locator('[data-org]')).toHaveCount(1);
 });
 
+test("a repo's terminal button, on its row and its page, opens a shell on its checkout in Herdr, and says why when Herdr refuses", async ({ signed, server }) => {
+	const herdr = server.system.herdr as FakeHerdr;
+	const checkout = server.system.repos.checkout('acme/api');
+	await signed.locator('#repos-link').click();
+	await signed.locator('[data-repo-terminal="acme/api"]').click();
+	await expect.poll(() => herdr.terminals).toEqual([[checkout, 'acme/api']]);
+	await signed.locator('[data-repo-row="acme/api"] a').click();
+	await signed.locator('#repo-terminal').click();
+	await expect.poll(() => herdr.terminals.length).toBe(2);
+	herdr.terminalRefusal = "pane.focus: no such pane";
+	await signed.locator('#repo-terminal').click();
+	await expect(signed.locator('#note')).toContainText('Herdr could not open a terminal on acme/api: pane.focus: no such pane');
+	expect(herdr.terminals.length).toBe(2);
+});
+
 test("a repo's page shows its open issues, then its branches joined to slots, then worktrees outside the layout", async ({ signed, server }) => {
 	const checkout = server.system.repos.checkout('acme/api');
 	git(checkout, 'branch', 'api/review');

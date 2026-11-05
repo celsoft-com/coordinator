@@ -7,7 +7,14 @@ import { join } from 'node:path';
 export const defaults = { socket: join(homedir(), '.config', 'herdr', 'herdr.sock') };
 const TIMEOUT_MS = 30_000;
 
-export class HerdrError extends Error {}
+export class HerdrError extends Error {
+	readonly herdr = true;
+}
+
+/** Whether e is a HerdrError, by its mark: a page route sees the server's copy of the class, not its own. */
+export function isHerdrError(e: unknown): e is HerdrError {
+	return e instanceof Error && (e as { herdr?: boolean }).herdr === true;
+}
 
 type Json = Record<string, unknown>;
 

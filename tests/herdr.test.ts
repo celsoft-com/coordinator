@@ -332,6 +332,37 @@ test('a bare shell already in the folder runs the console, with no new workspace
 	expect(f.requests.map(([m]) => m)).toEqual(['pane.list', 'pane.process_info', 'pane.send_input']);
 });
 
+test("a repo's terminal reuses a bare shell on its checkout in the repo's workspace, and focuses it", async () => {
+	const f = await fake({
+		answers: {
+			'worktree.list': { source: { repo_root: '/r', source_workspace_id: 'w1' }, worktrees: [] },
+			'pane.list': { panes: [
+				{ pane_id: 'w2:p1', workspace_id: 'w2', tab_id: 'w2:t1', cwd: '/r', agent: null },
+				{ pane_id: 'w1:p1', workspace_id: 'w1', tab_id: 'w1:t1', cwd: '/r', agent: 'claude', agent_session: { value: 's' } },
+				{ pane_id: 'w1:p2', workspace_id: 'w1', tab_id: 'w1:t2', cwd: '/r', agent: null }
+			] },
+			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 10 } }
+		}
+	});
+	expect(await herdrFor(f).terminal('/r', 'acme/api')).toBe('w1:p2');
+	expect(f.requests.filter(([m]) => m === 'tab.create')).toEqual([]);
+	expect(f.requests.at(-1)).toEqual(['pane.focus', { pane_id: 'w1:p2' }]);
+});
+
+test("a repo's terminal opens a new tab on its checkout when no shell there is free", async () => {
+	const f = await fake({
+		answers: {
+			'worktree.list': { source: { repo_root: '/r', source_workspace_id: 'w1' }, worktrees: [] },
+			'pane.list': { panes: [{ pane_id: 'w1:p1', workspace_id: 'w1', tab_id: 'w1:t1', cwd: '/r', agent: null }] },
+			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 12 } },
+			'tab.create': { root_pane: { pane_id: 'w1:p3' } }
+		}
+	});
+	expect(await herdrFor(f).terminal('/r', 'acme/api')).toBe('w1:p3');
+	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w1', cwd: '/r', label: 'acme/api', focus: false }]);
+	expect(f.requests.at(-1)).toEqual(['pane.focus', { pane_id: 'w1:p3' }]);
+});
+
 test("focus switches Herdr to the pane, and is false once Herdr refuses", async () => {
 	const f = await fake({ answers: { 'pane.focus': { error: { code: 'pane_not_found', message: 'no such pane' } } } });
 	expect(await herdrFor(f).focus('w1:p9')).toBe(false);

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Bus } from '../src/lib/server/bus';
-import type { HerdrService, Pane } from '../src/lib/server/herdr';
+import { HerdrError, type HerdrService, type Pane } from '../src/lib/server/herdr';
 import { SEAN, type Session, type SessionInput } from '../src/lib/server/model';
 import { System, type SystemOptions } from '../src/lib/server/system';
 
@@ -46,6 +46,9 @@ export class FakeHerdr implements HerdrService {
 	ended: string[] = [];
 	closed: string[] = [];
 	focused: string[] = [];
+	terminals: [string, string][] = [];
+	/** Why Herdr refuses to open a terminal, when a test makes it. */
+	terminalRefusal: string | null = null;
 	removed: [string, string, boolean][] = [];
 	fails = new Set<string>();
 
@@ -101,6 +104,12 @@ export class FakeHerdr implements HerdrService {
 		if (!this.panesNow.some((p) => p.id === pane)) return false;
 		this.focused.push(pane);
 		return true;
+	}
+
+	async terminal(checkout: string, repo: string): Promise<string> {
+		if (this.terminalRefusal) throw new HerdrError(this.terminalRefusal);
+		this.terminals.push([checkout, repo]);
+		return `w1:p${this.terminals.length + 70}`;
 	}
 
 	async removeWorktree(_checkout: string, repo: string, branch: string, force = false): Promise<boolean> {
