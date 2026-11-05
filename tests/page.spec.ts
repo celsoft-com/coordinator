@@ -197,6 +197,17 @@ test('selecting a Session shows its track, uuid, repo, task, and only its messag
 	}
 });
 
+test("a slot's Repo row links to its repo's page when the bus keeps the repo", async ({ signed, server }) => {
+	const [id, s] = Object.entries(live(server)).find(([, s]) => s.repo === 'acme/api')!;
+	await select(signed, id);
+	await signed.locator(`[data-detail] [data-repo-link="${s.repo}"]`).click();
+	await expect(signed.locator(`[data-repo-detail="${s.repo}"]`)).toBeVisible();
+	const [unkept] = Object.entries(live(server)).find(([, s]) => s.repo === 'acme/web')!;
+	await select(signed, unkept);
+	await expect(signed.locator('[data-detail] [data-test=repo]')).toHaveText('acme/web');
+	await expect(signed.locator('[data-detail] [data-repo-link]')).toHaveCount(0);
+});
+
 test('messages to user and the log match the bus and name Sessions by slot', async ({ signed, server }) => {
 	const msgs = server.bus.snapshot().messages;
 	expect(await dataOf(signed, '#inbox [data-msg]', 'msg')).toEqual(msgs.filter((m) => m.to === USER).map((m) => String(m.id)).reverse());

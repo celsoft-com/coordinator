@@ -22,7 +22,7 @@
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },
-		{ key: 'Repo', value: repoOf(s), mono: true, test: 'repo', show: s.repo ? repoLink : undefined },
+		{ key: 'Repo', value: repoOf(s), mono: true, test: 'repo', show: st.repos.some((r) => r.repo === s.repo) ? repoLink : undefined },
 		{ key: 'Agent type', value: s.type },
 		{ key: 'Started by', show: startedBy },
 		{ key: 'Started', value: when(s.started) },
