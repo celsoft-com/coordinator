@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { CONSOLE, now } from '../src/lib/server/model';
 import { add, makeSystem } from './helpers';
 
-test("each live agent belongs under its repo, named for its track with its tab named for the repo; the console keeps its name", async () => {
+test("each live agent belongs under its repo, its workspace and tab named for its track; the console keeps its name", async () => {
 	const { system, herdr } = makeSystem();
 	const cwd = '/dev/worktrees/web/login/acme/api';
 	add(system, 'a', { track: 'web/login', repo: 'acme/api', cwd, pane: 'w7:p1', state: 'working' });
@@ -13,7 +13,7 @@ test("each live agent belongs under its repo, named for its track with its tab n
 	add(system, 'starting', { track: 'new', repo: 'acme/api', cwd: '/y', state: 'starting' });
 	await system.layout.align();
 	expect(herdr.aligned).toEqual([[
-		{ pane: 'w7:p1', space: 'web/login', tab: 'api', nest: { checkout: system.repos.checkout('acme/api'), path: cwd } },
+		{ pane: 'w7:p1', space: 'web/login', tab: 'web/login', nest: { checkout: system.repos.checkout('acme/api'), path: cwd } },
 		{ pane: 'w9:p1', space: CONSOLE, tab: CONSOLE }
 	]]);
 });

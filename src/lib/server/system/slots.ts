@@ -104,7 +104,7 @@ export class Slots {
 	}
 
 	private async started(session: Session, argv: string[], claudeSession: string): Promise<boolean> {
-		const pane = await this.herdr.relaunchInWorktree(this.launcher.checkout(session.repo!), session.repo!, session.track, session.cwd!, argv,
+		const pane = await this.herdr.relaunchInWorktree(this.launcher.checkout(session.repo!), session.track, session.cwd!, argv,
 			new Set([session.id]));
 		this.bus.updateSession(session.id, { pane });
 		if (await this.herdr.waitFor(pane, claudeSession)) return true;

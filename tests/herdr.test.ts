@@ -127,13 +127,13 @@ test("an agent runs in a new worktree nested under the repo's own workspace, its
 			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 10 } }
 		}
 	});
-	const p = await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/dev/worktrees/web/login/acme/api', ['claude', "it's a task"]);
+	const p = await herdrFor(f).launchInWorktree('/r', 'web/login', '/dev/worktrees/web/login/acme/api', ['claude', "it's a task"]);
 	expect(p).toBe('w9:p5');
 	expect(f.requests).toEqual([
 		['worktree.open', { cwd: '/r', path: '/r', focus: false }],
 		['worktree.list', { cwd: '/r' }],
 		['worktree.create', { cwd: '/r', branch: 'web/login', path: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
-		['tab.create', { workspace_id: 'w9', cwd: '/dev/worktrees/web/login/acme/api', label: 'api', focus: false }],
+		['tab.create', { workspace_id: 'w9', cwd: '/dev/worktrees/web/login/acme/api', label: 'web/login', focus: false }],
 		['pane.send_input', { pane_id: 'w9:p5', keys: ['Enter'], text: `cd /dev/worktrees/web/login/acme/api && claude 'it'"'"'s a task'` }],
 		['pane.list', {}],
 		['pane.process_info', { pane_id: 'w9:p1' }],
@@ -159,7 +159,7 @@ test('a branch with a worktree is reused when no claude runs there', async () =>
 			'tab.create': { root_pane: { pane_id: 'w8:p3' } }
 		}
 	});
-	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w8:p3');
+	expect(await herdrFor(f).launchInWorktree('/r', 'web/login', '/new/place', ['claude'])).toBe('w8:p3');
 	expect(f.requests).toContainEqual(['worktree.open', { cwd: '/r', path: '/old/place', label: 'web/login', focus: false }]);
 	expect(f.requests.filter(([m, b]) => m.startsWith('worktree.') && 'workspace_id' in b)).toEqual([]);
 	expect(f.requests.at(-1)![1].text).toBe('cd /old/place && claude');
@@ -177,11 +177,11 @@ test('a worktree already open gets a new tab in its workspace', async () => {
 			'tab.create': { root_pane: { pane_id: 'w7:p4' } }
 		}
 	});
-	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w7:p4');
-	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w7', cwd: '/old/place', label: 'api', focus: false }]);
+	expect(await herdrFor(f).launchInWorktree('/r', 'web/login', '/new/place', ['claude'])).toBe('w7:p4');
+	expect(f.requests).toContainEqual(['tab.create', { workspace_id: 'w7', cwd: '/old/place', label: 'web/login', focus: false }]);
 });
 
-test('an agent brought back up in a waiting pane gets its tab named for the repo', async () => {
+test('an agent brought back up in a waiting pane gets its tab named for its track', async () => {
 	const f = await fake({
 		answers: {
 			'pane.list': { panes: [{ pane_id: 'w7:p2', workspace_id: 'w7', tab_id: 'w7:t1', cwd: '/old/place', agent: null }] },
@@ -193,8 +193,8 @@ test('an agent brought back up in a waiting pane gets its tab named for the repo
 			'pane.process_info': { process_info: { shell_pid: 10, foreground_process_group_id: 10 } }
 		}
 	});
-	expect(await herdrFor(f).relaunchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude'])).toBe('w7:p2');
-	expect(f.requests).toContainEqual(['tab.rename', { tab_id: 'w7:t1', label: 'api' }]);
+	expect(await herdrFor(f).relaunchInWorktree('/r', 'web/login', '/new/place', ['claude'])).toBe('w7:p2');
+	expect(f.requests).toContainEqual(['tab.rename', { tab_id: 'w7:t1', label: 'web/login' }]);
 	expect(f.requests.some(([m]) => m === 'tab.create')).toBe(false);
 });
 
@@ -361,7 +361,7 @@ test('a worktree another Session is working in is refused', async () => {
 			'worktree.open': { workspace: { workspace_id: 'w1' } }
 		}
 	});
-	const e = await refusal(() => herdrFor(f).launchInWorktree('/r', 'acme/api', 'web/login', '/new/place', ['claude']));
+	const e = await refusal(() => herdrFor(f).launchInWorktree('/r', 'web/login', '/new/place', ['claude']));
 	expect(e).toBeInstanceOf(WorktreeBusy);
 	expect(e.message).toMatch('someone-else');
 	expect((e as WorktreeBusy).sessions).toEqual(['someone-else']);
@@ -383,7 +383,7 @@ test('a worktree with only our own Session in it is taken back', async () => {
 			'tab.create': { root_pane: { pane_id: 'w7:p9' } }
 		}
 	});
-	expect(await herdrFor(f).launchInWorktree('/r', 'acme/api', 'k', '/x', ['claude'], new Set(['mine']))).toBe('w7:p9');
+	expect(await herdrFor(f).launchInWorktree('/r', 'k', '/x', ['claude'], new Set(['mine']))).toBe('w7:p9');
 	expect((await herdrFor(f).running('mine'))?.id).toBe('w1:p1');
 	expect(await herdrFor(f).running('nobody')).toBeNull();
 });

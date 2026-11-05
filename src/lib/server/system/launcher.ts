@@ -46,7 +46,7 @@ export class Launcher {
 		this.bus.addSession({ ...session, token });
 		if (this.launches) {
 			try {
-				const pane = await this.herdr.launchInWorktree(this.checkout(repo), repo, track, session.cwd!, launch.command);
+				const pane = await this.herdr.launchInWorktree(this.checkout(repo), track, session.cwd!, launch.command);
 				this.bus.updateSession(session.id, { pane });
 			} catch (e) {
 				if (e instanceof HerdrError) this.failed(session, e);

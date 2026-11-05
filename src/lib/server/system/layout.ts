@@ -1,9 +1,9 @@
 /** Keeping Herdr laid out like the page: each agent's workspace nested under its repo's and named for its track, its tab
- * named for its repo, and the console's named for the console, put back whenever anything changes them. Herdr's hooks
+ * named for its track too, and the console's named for the console, put back whenever anything changes them. Herdr's hooks
  * for Claude, through which the system sees every agent, are kept up to date too. Only the system's own panes are touched. */
 
 import type { Bus } from '../bus';
-import { repoName, type HerdrService, type Spot } from '../herdr';
+import { type HerdrService, type Spot } from '../herdr';
 import { get } from '../log';
 import { CONSOLE, isLive, type Session } from '../model';
 
@@ -24,7 +24,7 @@ export class Layout {
 
 	private spot(s: Session): Spot {
 		if (s.type === CONSOLE || !s.repo || !s.cwd) return { pane: s.pane!, space: s.track, tab: s.track };
-		return { pane: s.pane!, space: s.track, tab: repoName(s.repo), nest: { checkout: this.checkout(s.repo), path: s.cwd } };
+		return { pane: s.pane!, space: s.track, tab: s.track, nest: { checkout: this.checkout(s.repo), path: s.cwd } };
 	}
 
 	async align(): Promise<void> {

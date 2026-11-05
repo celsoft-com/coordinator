@@ -50,8 +50,8 @@ export interface Spot {
 /** What the system needs of Herdr; tests stand in a fake for it. */
 export interface HerdrService {
 	panes(): Promise<Pane[]>;
-	launchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours?: Set<string>): Promise<string>;
-	relaunchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours?: Set<string>): Promise<string>;
+	launchInWorktree(checkout: string, branch: string, path: string, argv: string[], ours?: Set<string>): Promise<string>;
+	relaunchInWorktree(checkout: string, branch: string, path: string, argv: string[], ours?: Set<string>): Promise<string>;
 	launchInFolder(folder: string, label: string, argv: string[]): Promise<string>;
 	waitFor(pane: string, claudeSession: string, seconds?: number): Promise<boolean>;
 	running(claudeSession: string): Promise<Pane | null>;
@@ -79,8 +79,6 @@ function inside(folder: string, path: string): boolean {
 	return rel === '' || (!rel.startsWith('..') && !rel.startsWith('/'));
 }
 
-/** An agent's tab is named for its repo, as the page names a slot under its track. */
-export const repoName = (repo: string) => repo.split('/').pop()!;
 
 const shellQuote = (s: string) => (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(s) ? s : `'${s.replace(/'/g, `'"'"'`)}'`);
 
@@ -109,23 +107,23 @@ export class Herdr implements HerdrService {
 		return { workspace: await this.api.openWorktree(checkout, existing.path, branch), path: existing.path, newTab: null };
 	}
 
-	/** Run the command in a tab of its own in the repo's worktree for branch (see place). Returns its pane. */
-	async launchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
+	/** Run the command in a tab of its own, labelled with branch, in the repo's worktree for branch (see place). Returns its pane. */
+	async launchInWorktree(checkout: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
 		const where = await this.place(checkout, branch, path, ours);
 		// A tab of its own: The user's Herdr layout may replace the panes a new workspace opens with.
-		const pane = await this.api.createTab(where.workspace, where.path, repoName(repo));
+		const pane = await this.api.createTab(where.workspace, where.path, branch);
 		await this.run(pane, where.path, argv);
 		if (where.newTab) await this.closeIfBare(where.newTab);
 		return pane;
 	}
 
 	/** Run the command in the worktree for branch again: in an empty pane there if one is waiting, else in a new tab. */
-	async relaunchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
+	async relaunchInWorktree(checkout: string, branch: string, path: string, argv: string[], ours: Set<string> = new Set()): Promise<string> {
 		const where = await this.place(checkout, branch, path, ours);
 		let pane = where.newTab ? null : await this.barePane(where.workspace);
-		if (pane) await this.labelTab(pane, repoName(repo));
+		if (pane) await this.labelTab(pane, branch);
 		else {
-			pane = await this.api.createTab(where.workspace, where.path, repoName(repo));
+			pane = await this.api.createTab(where.workspace, where.path, branch);
 			if (where.newTab) await this.closeIfBare(where.newTab);
 		}
 		await this.run(pane, where.path, argv);

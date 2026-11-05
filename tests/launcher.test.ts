@@ -77,7 +77,7 @@ test("a launch runs in a worktree named by its track, with Claude's name and id 
 	const dev = join(tmp, 'Development');
 	const folder = join(system.launcher.state, 'agents', s.id);
 	expect(herdr.launched).toEqual([
-		[join(dev, 'repos', 'acme', 'api'), API, 'web/login', join(dev, 'worktrees', 'web', 'login', 'acme', 'api'), ['sh', join(folder, 'launch.sh')]]
+		[join(dev, 'repos', 'acme', 'api'), 'web/login', join(dev, 'worktrees', 'web', 'login', 'acme', 'api'), ['sh', join(folder, 'launch.sh')]]
 	]);
 	expect(readFileSync(join(folder, 'launch.sh'), 'utf8')).toBe(`exec ${shlexJoin(argv(system, s))}\n`);
 	expect(system.bus.session(s.id).pane).toBe('w1:p11');

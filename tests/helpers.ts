@@ -31,7 +31,7 @@ export function devRoot(tmp: string): string {
 	return root;
 }
 
-type Launched = [string, string, string, string, string[]];
+type Launched = [string, string, string, string[]];
 
 /** The Herdr services, recorded instead of run: what the system asked of Herdr, and panes a test sets. */
 export class FakeHerdr implements HerdrService {
@@ -61,12 +61,12 @@ export class FakeHerdr implements HerdrService {
 		return this.panesNow;
 	}
 
-	async launchInWorktree(checkout: string, repo: string, branch: string, path: string, argv: string[]): Promise<string> {
-		this.launched.push([checkout, repo, branch, path, argv]);
+	async launchInWorktree(checkout: string, branch: string, path: string, argv: string[]): Promise<string> {
+		this.launched.push([checkout, branch, path, argv]);
 		return `w1:p${this.launched.length + 10}`;
 	}
 
-	async relaunchInWorktree(_checkout: string, _repo: string, branch: string, path: string, argv: string[]): Promise<string> {
+	async relaunchInWorktree(_checkout: string, branch: string, path: string, argv: string[]): Promise<string> {
 		this.relaunched.push([branch, path, argv]);
 		return `w1:p${this.relaunched.length + 50}`;
 	}
