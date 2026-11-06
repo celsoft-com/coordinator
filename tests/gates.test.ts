@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { working } from '../src/lib/server/launch';
+import { working } from '../src/lib/server/brief';
 import { IssueSchema, isLive, openAsk, USER } from '../src/lib/server/model';
 import { quiet } from '../src/lib/server/system/waker';
 import { add, apiCommit, makeSystem, refusal } from './helpers';

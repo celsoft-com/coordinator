@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { identity, working } from '../src/lib/server/launch';
+import { identity, working } from '../src/lib/server/brief';
 import { briefing, handover, released, unled } from '../src/lib/server/leads';
 import { USER } from '../src/lib/server/model';
 import { quiet } from '../src/lib/server/system/waker';
