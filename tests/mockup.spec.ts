@@ -6,10 +6,11 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer, type Server } from 'node:http';
 import { extname, join } from 'node:path';
 import { tmpPath } from './helpers';
+import { launch } from './browser';
 
 const test = base.extend<{ dir: string }>({
 	page: async ({ playwright }, use) => {
-		const browser = await playwright.chromium.launch({ channel: 'chrome', headless: true });
+		const browser = await playwright.chromium.launch(launch);
 		try {
 			await use(await (await browser.newContext()).newPage());
 		} finally {

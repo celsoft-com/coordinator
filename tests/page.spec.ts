@@ -13,13 +13,14 @@ import { Server } from '../src/lib/server/web/server';
 import { Repos } from '../src/lib/server/repos';
 import type { Resources } from '../src/lib/view';
 import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, tmpPath } from './helpers';
+import { launch } from './browser';
 
 type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources };
 
 const test = base.extend<Fixtures>({
 	// Installed Google Chrome quits once its last context closes, so each test gets its own browser rather than one shared.
 	page: async ({ playwright }, use) => {
-		const browser = await playwright.chromium.launch({ channel: 'chrome', headless: true });
+		const browser = await playwright.chromium.launch(launch);
 		try {
 			await use(await (await browser.newContext()).newPage());
 		} finally {
