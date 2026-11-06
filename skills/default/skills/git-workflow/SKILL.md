@@ -116,6 +116,8 @@ git config --local user.email                    # set? done, commit
 
 `gh-org apply` maps `origin` → org → GitHub account → cached name/email, and writes both to the repo's `--local` config. Report the account it used, so a wrong mapping is visible.
 
+In a repo a coordinator keeps, the check always finds the identity set: the coordinator writes it, with the org's SSH key (`core.sshCommand`) and login (`github.user`), into the repo's own config, which its worktrees share. Never change those values there; change the login in the coordinator instead. For a clone it does not keep, `coordinator git apply` writes the same, or `gh-org apply` sets the identity alone.
+
 When `apply` fails:
 
 1. **`IDENTITY: NONE`:** the account has no cached identity. Ask with `AskUserQuestion` which name and email to use for account `<account>`, offering any other cached addresses (`gh-org doctor`) plus "Other". Then cache it and retry:

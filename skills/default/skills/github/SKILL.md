@@ -106,9 +106,10 @@ Two gotchas, both learned the hard way:
 
 ## How the account is resolved
 
-1. **Cached mapping:** `git config --global gh-org.account.<org>` (field first, org lowercased; git keys are case-insensitive, so `Acme` and `acme` are one entry).
-2. **Probe:** otherwise each logged-in account is tested: does its login equal `<org>` (personal namespace), or is it an active member of `<org>`? First match wins and is **cached** into the git config above.
-3. **Fail:** if no account has access, the script stops and says to run `gh auth login`.
+1. **The repo's own login:** inside a repo whose config sets `github.user` (a coordinator writes it, with the repo's identity and SSH key, into every repo it keeps), that login acts for the repo's own org, ahead of everything below.
+2. **Cached mapping:** `git config --global gh-org.account.<org>` (field first, org lowercased; git keys are case-insensitive, so `Acme` and `acme` are one entry).
+3. **Probe:** otherwise each logged-in account is tested: does its login equal `<org>` (personal namespace), or is it an active member of `<org>`? First match wins and is **cached** into the git config above.
+4. **Fail:** if no account has access, the script stops and says to run `gh auth login`.
 
 Manage mappings directly when the probe guesses wrong:
 

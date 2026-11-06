@@ -26,7 +26,11 @@ detect_org() {
 }
 
 resolve() {
-  local org="$1" cached u tok login state match=""
+  local org="$1" cached u tok login state match="" here
+  here=$(git config --local --get github.user 2>/dev/null || true)
+  if [ -n "$here" ] && [ "$(lower "$(detect_org 2>/dev/null || true)")" = "$(lower "$org")" ]; then
+    printf '%s\n' "$here"; return 0
+  fi
   cached=$(git config --global --get "gh-org.account.$(lower "$org")" 2>/dev/null || true)
   if [ -n "$cached" ]; then printf '%s\n' "$cached"; return 0; fi
 
