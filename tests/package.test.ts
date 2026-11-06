@@ -1,14 +1,15 @@
 /** The package as a user gets it: built, checked as safe to share, packed, installed into a coordinator folder from its
  * tarball, and served from there, page, Port, and all, with nothing from this checkout. */
 
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { beforeAll, expect, test } from 'vitest';
-import { allowed, check, FORBIDDEN, pack, packagesOf, SHIPPED, stage } from '../src/pack/package';
+import { allowed, check, FORBIDDEN, pack, packagesOf, REPOSITORY, SHIPPED, stage } from '../src/pack/package';
 import { Folder } from '../src/cli/folder';
 import { ROOT } from '../src/lib/server/paths';
+import { tarballOf } from '../src/pack/release';
 import { throttleOff, tmpPath } from './helpers';
 
 const exec = promisify(execFile);
@@ -26,7 +27,10 @@ beforeAll(async () => {
 test('the package holds only the shipped files, no source map, test, or TypeScript source of the server', () => {
 	expect([...new Set(files.map((f) => f.split('/')[0]))].sort()).toEqual([...SHIPPED].sort());
 	expect(files.filter((f) => f.endsWith('.map') || /(^|\/)tests?\//.test(f) || f.startsWith('src/'))).toEqual([]);
-	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@seanodell/coordinator', bin: { coordinator: 'dist/cli.js' }, private: true });
+	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@seanodell/coordinator', bin: { coordinator: 'dist/cli.js' }, license: 'UNLICENSED', publishConfig: { access: 'public' }, repository: { url: REPOSITORY } });
+	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).private).toBeUndefined();
+	expect(tarball).toBe(tarballOf(join(tmp, 'out'), JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).version));
+	expect(REPOSITORY).toContain(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: ROOT, encoding: 'utf8' }).trim().replace(/^.*[:/]([^/:]+\/[^/]+?)(\.git)?$/, '$1'));
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).dependencies).toBeUndefined();
 });
 

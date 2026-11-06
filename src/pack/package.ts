@@ -10,6 +10,7 @@ import satisfies from 'spdx-satisfies';
 import { ROOT } from '../lib/server/paths';
 
 export const NAME = '@seanodell/coordinator';
+export const REPOSITORY = 'git+https://github.com/seanodell/coordinator.git';
 
 /** Everything the package holds, by its top-level name; anything else in the staging folder fails the checks. */
 export const SHIPPED = ['package.json', 'README.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills'];
@@ -75,8 +76,11 @@ export async function stage(out: string): Promise<string> {
 		type: 'module',
 		bin: { coordinator: 'dist/cli.js' },
 		engines,
-		// Phase 1 tries the package from its tarball; nothing publishes it yet.
-		private: true
+		// All rights reserved: anyone may install and run it, not copy it.
+		license: 'UNLICENSED',
+		// npm trusts a publish from CI only when this names the repo it ran in.
+		repository: { type: 'git', url: REPOSITORY },
+		publishConfig: { access: 'public' }
 	};
 	writeFileSync(join(out, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
 	return out;

@@ -1,0 +1,46 @@
+name: release
+
+# A release is a commit to main whose package.json version npm does not have yet: test it on a Mac, then publish the tarball
+# pack checked, through npm's trusted publishing.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.npm.outputs.new }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: npm
+        run: |
+          spec=$(node -p "const p = require('./package.json'); p.name + '@' + p.version")
+          if npm view "$spec" version >/dev/null 2>&1; then
+            echo "$spec is already on npm"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$spec is new"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v3
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
+      - run: npm install -g npm@11.6.2
+      - run: mise run test
+      - if: github.ref == 'refs/heads/main'
+        run: mise run release
