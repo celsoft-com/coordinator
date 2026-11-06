@@ -5,8 +5,8 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { failure, runCommand } from '../src/lib/server/commands';
-import type { Budget, GitHubApi, OpenedPr, PrState } from '../src/lib/server/github';
-import { BUS, USER, type LandingMethod } from '../src/lib/server/model';
+import { GitHubError, type Budget, type GitHubApi, type OpenedPr, type PrState } from '../src/lib/server/github';
+import { BUS, isRefusal, USER, type LandingMethod } from '../src/lib/server/model';
 import { POLL_MS, READS_PER_MINUTE } from '../src/lib/server/system/landings';
 import { Bus } from '../src/lib/server/bus';
 import { System } from '../src/lib/server/system';
@@ -28,17 +28,21 @@ class FakeGitHub implements GitHubApi {
 	pr: Partial<PrState> = {};
 	budget: Budget = { remaining: 5000, limit: 5000, reset_at: new Date(Date.now() + 3600_000).toISOString() };
 	autoMerge: true | string = true;
+	/** What GitHub answers openPr and closePr with instead, as its error. */
+	error: string | null = null;
 
 	async account(org: string): Promise<string> {
 		return `${org}-bot`;
 	}
 
 	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge = true): Promise<OpenedPr> {
+		if (this.error) throw new GitHubError(this.error);
 		this.opened.push({ repo, head, base, title, body, autoMerge });
 		return { number: 7, url: `https://github.com/${repo}/pull/7`, auto_merge: autoMerge ? this.autoMerge : 'not asked for', created: this.opened.length === 1 };
 	}
 
 	async closePr(_account: string, repo: string, number: number): Promise<PrState['state']> {
+		if (this.error) throw new GitHubError(this.error);
 		this.closed.push({ repo, number });
 		return this.stateOnClose;
 	}
@@ -337,6 +341,28 @@ test('pr pushes the head and opens a Work PR with auto-merge off, from the agent
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held', comments: [{ by: SLOT, text: `Opened the Work PR https://github.com/${REPO}/pull/7: Preview the fix` }] });
 	expect(w.system.bus.landing(SLOT)).toBeNull();
 	expect(stage(w)).not.toMatch(/landing|pr_open|landed/);
+});
+
+test('pr is refused before pushing when its head has no commits beyond its base', async () => {
+	const w = await world('push');
+	expect((await refusal(() => w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE }))).message)
+		.toBe(`${TRACK} has no commits beyond main, so GitHub would open no PR; commit your work on ${TRACK} first`);
+	expect(() => git(w.origin, 'rev-parse', '--verify', '-q', TRACK)).toThrow();
+	expect(w.github.opened).toEqual([]);
+	expect(w.system.bus.workPrs()).toEqual([]);
+});
+
+test('GitHub\'s errors in pr and pr_close come back as refusals with its reason, never an internal error', async () => {
+	const w = await world('push');
+	w.commit('a.txt');
+	await w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE });
+	w.github.error = 'Base branch was modified';
+	expect((await refusal(() => w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE }))).message)
+		.toBe(`GitHub refused the PR from ${TRACK} into main: Base branch was modified`);
+	expect(isRefusal(await refusal(() => w.send('pr', { head: TRACK, base: 'main', title: 'Preview', about: ISSUE })))).toBe(true);
+	expect((await refusal(() => w.send('pr_close', { number: 7 }))).message)
+		.toBe(`GitHub refused to close https://github.com/${REPO}/pull/7: Base branch was modified`);
+	expect(w.system.bus.workPrs()[0].state).toBe('open');
 });
 
 test('pr again for the same head and base pushes and keeps the one Work PR', async () => {

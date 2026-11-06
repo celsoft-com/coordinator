@@ -260,15 +260,18 @@ export class Landings {
 			const commit = await this.git.rev(cwd, `refs/heads/${body.head}`);
 			if (!commit) throw new Refused(`${repo.repo} has no local branch ${body.head}; commit it in a worktree of ${repo.repo} first`);
 			if (!(await this.git.rev(cwd, `refs/remotes/origin/${body.base}`))) throw new Refused(`origin has no ${body.base} for a PR to go into`);
+			if (await this.git.isAncestor(cwd, commit, `refs/remotes/origin/${body.base}`))
+				throw new Refused(`${body.head} has no commits beyond ${body.base}, so GitHub would open no PR; commit your work on ${body.head} first`);
 			if (!this.pushes) {
 				const w = this.bus.putWorkPr({ ...record, state: 'dry_run', reason: `this server opens nothing (a Sandbox or test); it would push ${body.head} at ${commit.slice(0, 7)} and open its PR into ${body.base}` });
 				return this.workAnswer(w);
 			}
-			const account = await this.github.account(repo.repo.split('/')[0]);
+			const refused = `GitHub refused the PR from ${body.head} into ${body.base}`;
+			const account = await this.fromGitHub(refused, () => this.github.account(repo.repo.split('/')[0]));
 			const remote = await this.git.remoteBranch(cwd, body.head);
 			const pushed = await this.git.push(cwd, commit, body.head, remote ?? '');
 			if (pushed.code) throw new Refused(`the push of ${body.head} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
-			const opened = await this.github.openPr(account, repo.repo, body.head, body.base, body.title, body.body ?? '', false);
+			const opened = await this.fromGitHub(refused, () => this.github.openPr(account, repo.repo, body.head, body.base, body.title, body.body ?? '', false));
 			const kept = this.bus.workPrs().find((w) => w.repo === repo.repo && w.number === opened.number);
 			const w = this.bus.putWorkPr({ ...record, ...(kept ? { title: kept.title, about: kept.about, at: kept.at } : {}), number: opened.number, link: opened.url, account, state: 'open', reason: null });
 			return { ...this.workAnswer(w), created: opened.created };
@@ -283,9 +286,19 @@ export class Landings {
 		if (!w) throw new Refused(`${repo}#${body.number} is not a Work PR you opened with pr; pr_close closes only those`);
 		if (w.state === 'closed') return this.workAnswer(w);
 		if (!this.pushes) return { ...this.workAnswer(w), reason: `this server closes nothing (a Sandbox or test); it would close ${w.link}` };
-		const was = await this.inTurn(repo, () => this.github.closePr(w.account!, repo, body.number));
+		const was = await this.inTurn(repo, () => this.fromGitHub(`GitHub refused to close ${w.link}`, () => this.github.closePr(w.account!, repo, body.number)));
 		const reason = was === 'OPEN' ? null : `it was already ${was.toLowerCase()} on GitHub`;
 		return this.workAnswer(this.bus.putWorkPr({ ...w, state: 'closed', reason }));
+	}
+
+	/** GitHub's answer to call, or its error as a refusal that says what was refused and GitHub's reason. */
+	private async fromGitHub<T>(what: string, call: () => Promise<T>): Promise<T> {
+		try {
+			return await call();
+		} catch (e) {
+			if (e instanceof GitHubError) throw new Refused(`${what}: ${e.message}`);
+			throw e;
+		}
 	}
 
 	/** The slot's open Work PR from head into base in repo, if it has one. */
