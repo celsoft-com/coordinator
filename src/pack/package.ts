@@ -6,6 +6,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { build } from 'esbuild';
+import satisfies from 'spdx-satisfies';
 import { ROOT } from '../lib/server/paths';
 
 export const NAME = '@seanodell/coordinator';
@@ -81,6 +82,15 @@ export async function stage(out: string): Promise<string> {
 	return out;
 }
 
+/** Whether a license, an SPDX expression such as `(MIT OR Apache-2.0)`, lets the package be passed on under one we allow. */
+export function allowed(license: string): boolean {
+	try {
+		return satisfies(license, ALLOWED_LICENSES);
+	} catch {
+		return false;
+	}
+}
+
 /** The notices of the packages in these folders, each its license and its license file; one whose license may not be passed on
  * fails the build. */
 export function notices(dirs: string[]): string {
@@ -89,7 +99,7 @@ export function notices(dirs: string[]): string {
 		const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
 		return { ...meta, license: meta.license ?? 'UNKNOWN', text: file ? readFileSync(join(dir, file), 'utf8').trim() : null };
 	});
-	const refused = packages.filter((p) => !ALLOWED_LICENSES.includes(p.license));
+	const refused = packages.filter((p) => !allowed(p.license));
 	if (refused.length) throw new Error(`licenses that may not be bundled: ${refused.map((p) => `${p.name} (${p.license})`).join(', ')}`);
 	const seen = new Set<string>();
 	const parts = packages

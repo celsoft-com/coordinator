@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { beforeAll, expect, test } from 'vitest';
-import { check, FORBIDDEN, pack, packagesOf, SHIPPED, stage } from '../src/pack/package';
+import { allowed, check, FORBIDDEN, pack, packagesOf, SHIPPED, stage } from '../src/pack/package';
 import { Folder } from '../src/cli/folder';
 import { ROOT } from '../src/lib/server/paths';
 import { throttleOff, tmpPath } from './helpers';
@@ -67,7 +67,9 @@ test('a folder made from the tarball serves the page and runs the bundled Port, 
 	expect(existsSync(join(folder, 'node_modules', '.bin', 'coordinator'))).toBe(true);
 	expect(readdirSync(join(folder, 'node_modules')).sort()).toEqual(['.bin', '.package-lock.json', '@seanodell']);
 	const bin = join(folder, 'node_modules', '.bin', 'coordinator');
-	const server = spawn(bin, ['serve', '--herdr-socket', join(tmp, 'no-herdr.sock')], { cwd: folder, env: { ...process.env, COORDINATOR_ROOT: '' } });
+	// The folder's own commands, never the coordinator a test runs under, as an agent's COORDINATOR_ROOT would name.
+	const own = { cwd: folder, env: { ...process.env, COORDINATOR_ROOT: '' } };
+	const server = spawn(bin, ['serve', '--herdr-socket', join(tmp, 'no-herdr.sock')], own);
 	const f = new Folder(folder);
 	try {
 		for (let i = 0; i < 160 && !f.running(); i++) await new Promise((r) => setTimeout(r, 250));
@@ -76,10 +78,10 @@ test('a folder made from the tarball serves the page and runs the bundled Port, 
 		const page = await fetch(running!.local);
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain('Coordinator');
-		const status = await exec(bin, ['status'], { cwd: folder });
+		const status = await exec(bin, ['status'], own);
 		expect(status.stdout).toContain(`folder: ${folder}`);
 		expect(status.stdout).toContain('agents: 0 running');
-		expect((await exec(bin, ['pair'], { cwd: folder })).stdout.trim()).toMatch(/^[A-Z0-9]{8}$/);
+		expect((await exec(bin, ['pair'], own)).stdout.trim()).toMatch(/^[A-Z0-9]{8}$/);
 		const mcp = readdirSync(join(f.home.state, 'agents'))
 			.map((id) => join(f.home.state, 'agents', id, 'mcp.json'))
 			.filter(existsSync)
@@ -90,8 +92,17 @@ test('a folder made from the tarball serves the page and runs the bundled Port, 
 		port.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + '\n');
 		expect(JSON.parse(await answer).result.serverInfo.name).toBe('bus');
 		port.kill();
-		expect((await exec(bin, ['stop'], { cwd: folder })).stdout.trim()).toBe('stopped');
+		expect((await exec(bin, ['stop'], own)).stdout.trim()).toBe('stopped');
 	} finally {
 		server.kill();
 	}
 }, 180_000);
+
+test('a license may be bundled when it, or any choice it offers, is one we allow', () => {
+	expect(allowed('MIT')).toBe(true);
+	expect(allowed('(BSD-2-Clause OR MIT OR Apache-2.0)')).toBe(true);
+	expect(allowed('GPL-3.0-only OR MIT')).toBe(true);
+	expect(allowed('GPL-3.0-only')).toBe(false);
+	expect(allowed('GPL-3.0-only AND MIT')).toBe(false);
+	expect(allowed('UNKNOWN')).toBe(false);
+});
