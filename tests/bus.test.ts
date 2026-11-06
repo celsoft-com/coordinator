@@ -78,7 +78,7 @@ test('a saved bus.json loads with every record intact', () => {
 		landings: {
 			'acme/api@web/login': {
 				slot: 'acme/api@web/login', repo: 'acme/api', branch: 'web/login', end: false, method: 'pr', commit: 'c1', base: 'b1', commits: ['c1 fix it'],
-				title: 'Fix it', body: '', about: 'acme/api#fix', also: [], state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/4', pr: 4,
+				title: 'Fix it', body: '', summary: 'Fixes it.', built: 'A fix.', challenges: '', rebase: false, revised: false, change: null, about: 'acme/api#fix', also: [], state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/4', pr: 4,
 				account: 'acme-bot', auto_merge: true, seen: ['r1'], checks: 'PENDING', mergeable: 'MERGEABLE', touched_at: '2026-01-01T00:00:00+00:00',
 				polled_at: '2026-01-01T00:00:00+00:00', at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00'
 			}

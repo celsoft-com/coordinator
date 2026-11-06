@@ -3,7 +3,9 @@
  * closes, opens and closes Work PRs (PRs that are part of an agent's work, never a landing, and never watched), and passes
  * agents the GitHub reads it allows. Nothing pushes unless the server was told it may (the live bus). */
 
+import { dirname, join } from 'node:path';
 import type { Bus } from '../bus';
+import { Changes } from '../changes';
 import { COMMAND_TIMEOUT_MS, failure, runCommand } from '../commands';
 import { GitHub, GitHubError, RateLimited, type GitHubApi, type PrState } from '../github';
 import { get } from '../log';
@@ -40,6 +42,9 @@ export interface LandingHooks {
 
 export interface LandBody {
 	title: string;
+	summary: string;
+	built: string;
+	challenges?: string;
 	body?: string;
 	about?: string;
 	end?: boolean;
@@ -62,6 +67,12 @@ export interface PrCloseBody {
 
 type Answer = Record<string, unknown>;
 
+/** What every ask to rebase adds, so the summary kept says what really landed. */
+const REVISE = 'If the rebase changed how something works, say so in challenges (and built) when you send land again.';
+
+/** A PR's description when land gave no body: what was built and what was hard. */
+const describe = (l: Landing) => `${l.summary}\n\n## What was built\n\n${l.built}` + (l.challenges ? `\n\n## Challenges\n\n${l.challenges}` : '');
+
 const tail = (text: string) => text.trim().split('\n').slice(-12).join('\n');
 
 export class Landings {
@@ -73,6 +84,8 @@ export class Landings {
 	/** Each repo's latest landing whose After landing command waits on its stuck checkout, run once it is current. */
 	private waiting = new Map<string, Landing>();
 	readonly checkouts: Checkouts;
+	/** Each repo's history of Change Summaries, beside bus.json. */
+	readonly changes: Changes;
 	/** The account the bus acts as on GitHub for an org: its login on the bus, wired by System. */
 	accountFor: (org: string) => string = (org) => {
 		throw new GitHubError(`${org} has no GitHub login`);
@@ -89,6 +102,7 @@ export class Landings {
 		readonly commandTimeoutMs = COMMAND_TIMEOUT_MS
 	) {
 		this.checkouts = new Checkouts(bus, git);
+		this.changes = new Changes(bus.path ? join(dirname(bus.path), 'changes') : null);
 		this.checkouts.hooks = {
 			tell: (text) => this.hooks.tell(USER, text, null),
 			current: (repo, commit) => this.caughtUp(repo, commit)
@@ -108,9 +122,14 @@ export class Landings {
 		const work = this.openWorkPr(slot, repo.repo, me.track, repo.default_branch);
 		if (work)
 			throw new Refused(`your Work PR ${work.link} is open from ${me.track} into ${repo.default_branch}: close it with pr_close (repo ${work.repo}, number ${work.number}), then send land, which opens its own landing`);
+		const challenges = body.challenges?.trim() ?? '';
+		const again = last && last.state !== 'landed' ? last : null;
+		const rewrote = !!again && (again.built !== body.built.trim() || again.challenges !== challenges);
 		const landing = this.bus.putLanding({
 			...(last?.state === 'pr_open' ? last : {}),
 			slot, repo: repo.repo, branch: me.track, method: repo.settings.landing, title: body.title, body: body.body ?? '',
+			summary: body.summary, built: body.built.trim(), challenges,
+			rebase: !!again?.rebase, revised: !!again && (again.revised || (again.rebase && rewrote)), change: null,
 			about: body.about ?? null, also: body.also ?? [], end: !!body.end, state: 'landing', reason: null, at: now()
 		} as Landing);
 		this.bus.updateSession(me.id, { stage: LANDING });
@@ -154,7 +173,7 @@ export class Landings {
 		const onto = await this.git.rev(wt, `refs/remotes/origin/${base}`);
 		if (!commit || !onto) return this.end(landing, 'refused', `origin has no ${base} to land on`);
 		if (!(await this.git.isAncestor(wt, onto, commit)))
-			return this.end(landing, 'refused', `${landing.branch} is not on the latest origin/${base}: rebase onto it, ${this.retest(repo)}`);
+			return this.end(landing, 'refused', `${landing.branch} is not on the latest origin/${base}: rebase onto it, ${this.retest(repo)}`, { rebase: true });
 		const commits = await this.git.commitsBetween(wt, onto, commit);
 		if (!commits.length) return this.end(landing, 'refused', `nothing to land: ${landing.branch} has no commits that origin/${base} lacks; if your work needs no push, send landed`);
 		landing = this.bus.putLanding({ ...landing, commit, base: onto, commits });
@@ -177,14 +196,14 @@ export class Landings {
 		if (pushed.code) {
 			const moved = /non-fast-forward|fetch first|rejected/.test(pushed.stdout + pushed.stderr);
 			return this.end(landing, 'failed', moved
-				? `origin/${base} moved while landing: rebase onto it and send land again`
-				: `the push was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
+				? `origin/${base} moved while landing: rebase onto it and send land again. ${REVISE}`
+				: `the push was refused:\n${tail(pushed.stderr || pushed.stdout)}`, moved ? { rebase: true } : {});
 		}
 		const stuck = await this.checkouts.sync(repo.repo, commit);
 		const remote = await this.git.remoteBranch(wt, landing.branch);
 		if (remote && (await this.git.isAncestor(wt, remote, commit))) await this.git.deleteRemote(wt, landing.branch, remote);
 		const link = `https://github.com/${repo.repo}/commit/${commit}`;
-		const done = this.end(landing, 'landed', stuck && `your ${base} checkout at ${stuck.at} was not fast-forwarded: ${stuck.why}. ${stuck.fix} The bus retries every minute, and the user is told`, { link });
+		const done = this.end(landing, 'landed', stuck && `your ${base} checkout at ${stuck.at} was not fast-forwarded: ${stuck.why}. ${stuck.fix} The bus retries every minute, and the user is told`, { link, change: this.keep(landing, link, commit) });
 		this.hooks.landed(landing.slot, link, landing.title, landing.about, landing.end, commit, landing.also);
 		this.afterLanding(done, commit);
 		return done;
@@ -195,7 +214,7 @@ export class Landings {
 		const remote = await this.git.remoteBranch(wt, landing.branch);
 		const pushed = await this.git.push(wt, commit, landing.branch, remote ?? '');
 		if (pushed.code) return this.end(landing, 'failed', `the push of ${landing.branch} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
-		const pr = await this.github.openPr(account, repo.repo, landing.branch, repo.default_branch, landing.title, landing.body);
+		const pr = await this.github.openPr(account, repo.repo, landing.branch, repo.default_branch, landing.title, landing.body || describe(landing));
 		const reason = pr.auto_merge === true ? null : `auto-merge is off (${pr.auto_merge}); the user merges it on GitHub`;
 		const open = this.end(landing, 'pr_open', reason, {
 			link: pr.url, pr: pr.number, account, auto_merge: pr.auto_merge === true, polled_at: null,
@@ -213,6 +232,14 @@ export class Landings {
 		if (s && ['refused', 'failed', 'dry_run', 'closed'].includes(state)) this.bus.updateSession(s.id, { stage: BUILDING });
 		if (state === 'refused' || state === 'failed') this.hooks.fired(landing.slot, 'land_refused', landing.about);
 		return out;
+	}
+
+	/** Keep a landed Landing's summary in its repo's history, returning its id. */
+	private keep(l: Landing, link: string, commit: string | null): number {
+		return this.changes.add({
+			repo: l.repo, slot: l.slot, title: l.title, summary: l.summary, built: l.built, challenges: l.challenges, about: l.about,
+			method: l.method ?? 'push', link, pr: l.pr, commit, commits: l.commits.length, revised: l.revised, at: now()
+		}).id;
 	}
 
 	private answer(l: Landing): Answer {
@@ -388,7 +415,7 @@ export class Landings {
 		const fresh = pr.notes.filter((n) => !l.seen.includes(n.id));
 		const next: Landing = { ...l, seen: [...l.seen, ...fresh.map((n) => n.id)], checks: pr.checks, mergeable: pr.mergeable, touched_at: pr.updated_at, polled_at: now() };
 		if (pr.state === 'MERGED') {
-			this.end(next, 'landed', null);
+			this.end(next, 'landed', null, { change: this.keep(next, pr.url, null) });
 			this.hooks.landed(l.slot, pr.url, l.title, l.about, l.end, null, l.also);
 			this.afterLanding(next, null);
 			if (!l.end) await this.hooks.tell(l.slot, `Your PR ${pr.url} merged. Put your branch on the latest origin default branch (rebase onto it) before your next land.`, l.about);
@@ -407,8 +434,10 @@ export class Landings {
 			const failing = pr.check_runs.filter((c) => /FAIL|ERROR|TIMED_OUT|CANCELLED/.test(c.state)).map((c) => `${c.name}${c.url ? ' ' + c.url : ''}`);
 			said.push(`Checks failed on your PR ${pr.url}: ${failing.join(', ') || pr.checks}. Fix them and send land again.`);
 		}
-		if (pr.mergeable !== l.mergeable && pr.mergeable === 'CONFLICTING')
-			said.push(`Your PR ${pr.url} conflicts with its base: rebase onto the latest origin default branch, ${this.retest(this.bus.repo(l.repo))}.`);
+		if (pr.mergeable !== l.mergeable && pr.mergeable === 'CONFLICTING') {
+			this.bus.putLanding({ ...next, rebase: true });
+			said.push(`Your PR ${pr.url} conflicts with its base: rebase onto the latest origin default branch, ${this.retest(this.bus.repo(l.repo))}`);
+		}
 		if (said.length) {
 			await this.hooks.tell(l.slot, said.join('\n\n'), l.about);
 			this.hooks.fired(l.slot, 'pr_feedback', l.about);
@@ -427,7 +456,7 @@ export class Landings {
 			}
 			if (arrived) {
 				const link = `https://github.com/${l.repo}/commit/${l.commit}`;
-				this.end(l, 'landed', 'settled after a restart', { link });
+				this.end(l, 'landed', 'settled after a restart', { link, change: this.keep(l, link, l.commit) });
 				this.hooks.landed(l.slot, link, l.title, l.about, l.end, l.commit, l.also);
 				this.afterLanding(l, l.commit);
 			} else {
@@ -462,7 +491,7 @@ export class Landings {
 	/** What an agent does after rebasing: test and land, or only land where the repo's Before landing command tests. */
 	private retest(repo: Repo | null): string {
 		const pre = repo?.settings.pre_land;
-		return pre ? `resolve any conflicts, and send land again; land runs \`${pre}\` before it pushes` : 'resolve any conflicts, test, and send land again';
+		return (pre ? `resolve any conflicts, and send land again; land runs \`${pre}\` before it pushes` : 'resolve any conflicts, test, and send land again') + `. ${REVISE}`;
 	}
 
 	/** What a landing command is told of the landing, as LAND_ variables. */

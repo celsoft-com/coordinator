@@ -129,13 +129,13 @@ test('a lead whose followers have not landed stays up with its issue held, and f
 	await system.issues.open(USER, 'login', 'Fix login', '', 'acme/api', LEAD);
 	await system.messaging.send(USER, 'follower', { lead: LEAD, repo: 'acme/web' });
 	await system.messaging.send(USER, 'follower', { lead: LEAD, repo: 'acme/ops' });
-	const done = await system.messaging.send(LEAD, 'land', { title: 'Nothing to change in the api', about: 'acme/api#login', end: true, no_code: true });
+	const done = await system.messaging.send(LEAD, 'land', { summary: 'The change.', built: 'What was built.', title: 'Nothing to change in the api', about: 'acme/api#login', end: true, no_code: true });
 	expect(done.closed).toBeNull();
 	expect(system.bus.session('lead')).toMatchObject({ stage: FOLLOWERS, landed_at: null });
 	expect(system.bus.issue('acme/api#login')!.state).toBe('held');
 	await system.messaging.send(LEAD, 'status', { stage: 'building', text: 'helping web' });
 	expect(system.bus.session('lead').stage).toBe(FOLLOWERS);
-	await system.messaging.send('acme/web@t', 'land', { title: 'web done', end: true, no_code: true });
+	await system.messaging.send('acme/web@t', 'land', { summary: 'The change.', built: 'What was built.', title: 'web done', end: true, no_code: true });
 	expect(system.bus.issue('acme/api#login')!.state).toBe('held');
 	await system.messaging.send(USER, 'lead', { to: 'acme/ops@t' });
 	expect(system.bus.issue('acme/api#login')).toMatchObject({ state: 'closed', landed: true });
@@ -146,8 +146,8 @@ test('a lead whose followers have not landed stays up with its issue held, and f
 test('land no_code is refused for a slot not holding the issue, and finishes plain work at once', async () => {
 	const { system } = team();
 	await system.issues.open(USER, 'login', 'Fix login', '', 'acme/api');
-	expect((await refusal(() => system.messaging.send(LEAD, 'land', { title: 'x', about: 'acme/api#login', end: true, no_code: true }))).message).toMatch(/does not hold/);
-	const out = await system.messaging.send(LEAD, 'land', { title: 'Answered the question', end: true, no_code: true });
+	expect((await refusal(() => system.messaging.send(LEAD, 'land', { summary: 'The change.', built: 'What was built.', title: 'x', about: 'acme/api#login', end: true, no_code: true }))).message).toMatch(/does not hold/);
+	const out = await system.messaging.send(LEAD, 'land', { summary: 'The change.', built: 'What was built.', title: 'Answered the question', end: true, no_code: true });
 	expect(out.landed).toBe('Answered the question');
 	expect(system.bus.session('lead').stage).toBe(LANDED);
 });

@@ -112,6 +112,7 @@ export class Messaging {
 			slots: async (_s, b) => this.slotList(b.repo ? { ...b, repo: (await this.catalogs.repos.known(b.repo)).repo } : b),
 			history: (_s, b) => this.history(b),
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
+			changes: async (_s, b) => ({ ...this.landings.changes.page((await this.catalogs.repos.known(b.repo)).repo, b.before ?? null) }),
 			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
 			login_set: async (s, b) => ({ ...(await this.logins.set(s, b)) }),
 			login_remove: (s, b) => ({ removed: this.logins.remove(s, b.login).login }),

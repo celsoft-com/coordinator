@@ -98,11 +98,23 @@ export const LandedBody = z.strictObject({
 
 export const LandBody = z.strictObject({
 	title: oneLine('A title', 200).describe("the work in one line of at most 200 characters: the PR's title, or what the push to the default branch carries"),
-	body: z.string().describe("what was done and why, in a few lines: the PR's description").optional(),
+	summary: oneLine('A summary', 300).describe("the change in one plain sentence of at most 300 characters, the line the repo's history shows under the title; required unless no_code").optional(),
+	built: z.string().trim().min(1).max(4000).describe('what was built, in a few plain lines, as the repo\'s history keeps it for this landing; required unless no_code').optional(),
+	challenges: z.string().max(4000).describe('what was hard along the way, in a few plain lines: dead ends, surprises, and above all any change a rebase forced on how something works; empty when nothing was').optional(),
+	body: z.string().describe("the PR's description; left out, it is made from summary, built, and challenges").optional(),
 	about: issueField('the issue the work is for, which landing closes when end is set').optional(),
 	end: z.boolean().describe('this is your last landing: close the issue in about and end you once you rest; leave it out to keep working').optional(),
 	also: z.array(IssueAddress).describe('other issues you hold that this work finishes, closed with about when end is set').optional(),
 	no_code: z.boolean().describe('your work has nothing to push: the bus checks your branch has no commits to land, pushes nothing, and finishes it as a landing with title as its note').optional()
+}).superRefine((b, ctx) => {
+	if (b.no_code) return;
+	for (const field of ['summary', 'built'] as const)
+		if (!b[field]) ctx.addIssue({ code: 'custom', path: [field], message: `${field} is required on a land with code: the repo's history keeps it for this landing` });
+});
+
+export const ChangesBody = z.strictObject({
+	repo: repoField('the repo, org/repo, one the bus keeps'),
+	before: z.number().int().min(1).describe('only those older than this id, for the page after one already read').optional()
 });
 
 export const PushBody = z.strictObject({});
@@ -364,6 +376,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('repos', "List the repos the bus keeps, each with its checkout, default branch, agents running, slots, and open or held issues; " +
 			"name one for its local branches and worktrees from git, each branch with the slot on it, its agent's state and " +
 			'stage, and the issues it holds, then worktrees outside the layout, which the bus never adopts.', ReposBody),
+		t('changes', "Read a repo's Change Summaries, its history of landings: 20 at a time, newest first, each with its title, " +
+			'one-line summary, what was built, the challenges, and its PR or commit link; more says older ones remain, read with before.', ChangesBody),
 		t('repo_add', 'Keep a repo, named by org/repo or a GitHub URL: the clone already at its place under repos, or cloned ' +
 			'there from GitHub first; its default branch is read from git. Agents start only in repos the bus keeps.', RepoAddBody),
 		t('secret_key', "When your work needs a new secret, add its empty name with this: " +

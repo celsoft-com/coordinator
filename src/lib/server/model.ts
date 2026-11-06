@@ -342,6 +342,15 @@ export const LandingSchema = z.object({
 	commits: z.array(z.string()).default([]),
 	title: z.string().default(''),
 	body: z.string().default(''),
+	/** Its Change Summary as the agent's latest land wrote it: one line, what was built, and what was hard. */
+	summary: z.string().default(''),
+	built: z.string().default(''),
+	challenges: z.string().default(''),
+	/** The bus asked the slot to rebase (behind, moved, or conflicting), and whether a land since changed the summary. */
+	rebase: z.boolean().default(false),
+	revised: z.boolean().default(false),
+	/** Once landed, the id of its Change Summary in the repo's history. */
+	change: z.number().int().nullable().default(null),
 	about: z.string().nullable().default(null),
 	/** Other issues the slot holds that this landing finishes, closed with about. */
 	also: z.array(z.string()).default([]),
@@ -362,6 +371,27 @@ export const LandingSchema = z.object({
 	updated_at: z.string().default(() => now())
 });
 export type Landing = z.infer<typeof LandingSchema>;
+
+/** One landing that reached a repo's default branch, kept forever in the repo's history: what its agent said was built and
+ * what was hard, linked to its PR (1:1 with a merged PR) or its commit. Numbered from 1 in each repo, oldest first. */
+export const ChangeSchema = z.object({
+	id: z.number().int(),
+	repo: z.string(),
+	slot: z.string(),
+	title: z.string(),
+	summary: z.string(),
+	built: z.string(),
+	challenges: z.string(),
+	about: z.string().nullable(),
+	method: LandingMethod,
+	link: z.string(),
+	pr: z.number().int().nullable(),
+	commit: z.string().nullable(),
+	commits: z.number().int(),
+	revised: z.boolean(),
+	at: z.string()
+});
+export type Change = z.infer<typeof ChangeSchema>;
 
 /** Where a Work PR is: open (the bus opened it), closed (the bus closed it with pr_close), dry_run (a Sandbox's, nothing sent).
  * The bus never asks GitHub about it after, so a merge or a close on GitHub is not seen here. */
