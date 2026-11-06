@@ -10,7 +10,7 @@ You start agents on tracks in your repos, message them, answer their questions, 
 - **Claude Code** 2.1.316 or newer, signed in.
 - **Herdr**, running: every agent runs in a Herdr tab.
 - **git** 2.31 or newer.
-- **gh**, the GitHub CLI, signed in to each account your repos need: agents land their work through it.
+- **gh**, the GitHub CLI: it holds each GitHub login's token, and the page signs it in to each login your repos need.
 - **Tailscale** (optional): when it is installed and connected, the page is also served on your tailnet, so your phone reaches it.
 
 `npx coordinator check` in a coordinator folder says what is missing and how to get it.
@@ -52,6 +52,14 @@ Run these inside the folder.
 
 `npx coordinator <command>` does the same inside the folder.
 Outside a coordinator folder, `npx coordinator` would fetch another package of that name, so use the npm scripts, or `npx @seanodell/coordinator`.
+
+## GitHub logins
+
+Settings, GitHub lists the GitHub logins your repos use: each one's SSH key, the name and email its commits carry, and its orgs.
+Add one there, or set an org's login from its panel on the Repos page.
+The page signs gh in with a one-time code, makes a key or uses one in `~/.ssh`, and puts it on the account.
+The server checks each login at start and writes it into every repo of its orgs it keeps, so commits and pushes there, yours too, use the right account.
+For a clone it does not keep, `npx coordinator git apply` inside the clone does the same.
 
 ## What is in .coord
 
