@@ -14,8 +14,14 @@ rules hold whatever other skills you have, and win where one of them says otherw
 - **Back up or share a branch:** send the bus's `push`, which puts your branch on GitHub under its
   own name and lands nothing.
 - **Land finished work:** send `land`. It checks the branch and lands it the repo's way.
+- **Change Summary:** every `land` with code carries `summary` (one plain sentence), `built` (what
+  was built, a few plain lines), and `challenges` (what was hard: dead ends, surprises; empty when
+  nothing was). The repo's history keeps the one from the land that reached the default branch, and
+  the user reads it there, so write it for them, not for a reviewer. Leave out `body` and the PR's
+  description is made from them.
 - **Behind:** when `land` says the branch is behind, rebase it onto the origin default branch,
-  resolve the conflicts, test, and send `land` again; that rebase needs no ask.
+  resolve the conflicts, test, and send `land` again; that rebase needs no ask. If the rebase
+  changed how something works, say so in `challenges` (and `built`) on that land.
 - **Before landing:** where the repo has a Before landing command, `land` runs it before it pushes
   and says so, so leave that testing to `land`.
 
