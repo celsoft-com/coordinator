@@ -64,7 +64,7 @@ export interface ServerConfig {
 	drafter?: Drafter;
 	/** Who names a new track when an issue's slug is already one: Haiku through claude, unless a test stands in. */
 	namer?: TrackNamer;
-	/** Who finds the issues related to one a track starts from: Haiku through claude, unless a test stands in. */
+	/** Who finds the few issues that share the context of one a track starts from: Sonnet through claude, unless a test stands in. */
 	relater?: Relater;
 	/** Whether the console runs on a new bus, until the user changes the setting: a Sandbox's starts off. */
 	console?: boolean;

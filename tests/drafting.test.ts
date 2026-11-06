@@ -3,7 +3,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { argv, claudeDrafter, claudeRelater, claudeTrackNamer, draftFree, relatedInput, trackArgv, trackFor, type Draft, type Runner } from '../src/lib/server/drafting';
+import { argv, claudeDrafter, claudeRelater, claudeTrackNamer, draftFree, RELATED_MAX, relatedInput, trackArgv, trackFor, type Draft, type Runner } from '../src/lib/server/drafting';
 
 /** claude's JSON envelope around Haiku's reply text. */
 const envelope = (result: string) => JSON.stringify({ type: 'result', result });
@@ -146,4 +146,14 @@ test('the related call names only the other issues it was given, each once, and 
 	expect(inputs[0]).toBe(relatedInput(issue, [{ slug: 'session-expiry', text: 'Sessions expire early' }, { slug: 'csv-export', text: 'CSV' }]));
 	expect(await relater(issue, [])).toEqual([]);
 	expect(inputs).toHaveLength(1);
+});
+
+test('the related call runs on Sonnet and keeps at most RELATED_MAX picks, in its order', async () => {
+	const argvs: string[][] = [];
+	const others = ['a', 'b', 'c', 'd', 'e'].map((slug) => ({ slug, text: `Fix ${slug}` }));
+	const relater = claudeRelater(async (argv) => (argvs.push(argv),
+		envelope(JSON.stringify({ related: others.map((o) => ({ slug: o.slug, why: 'Both are quick bug fixes.' })) }))));
+	expect((await relater({ slug: 'z', text: 'Fix z' }, others))!.map((r) => r.slug)).toEqual(['a', 'b', 'c'].slice(0, RELATED_MAX));
+	expect(argvs[0][argvs[0].indexOf('--model') + 1]).toBe('sonnet');
+	expect(argvs[0].join(' ')).toContain('alone never qualifies');
 });

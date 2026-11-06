@@ -6,7 +6,7 @@ import { answer, parsed } from '#lib/server/web/answer.ts';
 
 const IssueRelated = z.strictObject({ issue: IssueAddress });
 
-/** The repo's other free issues that touch what this one touches, as Haiku reads them: the ones a new track's agent could hold
+/** The few of the repo's other free issues that share this one's context, as Sonnet reads them: the ones a new track's agent could hold
  * with it. Only open issues no slot holds, waiting on nothing and naming no follower repos, are weighed. */
 export const POST: RequestHandler = (event) =>
 	answer(event, async () => {

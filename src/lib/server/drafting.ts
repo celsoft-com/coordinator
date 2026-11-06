@@ -1,5 +1,5 @@
 /** Drafting with Haiku from what the user typed: an issue's title, type, and slug, a distinctive name for a new track, or the
- * other issues that touch what one issue touches. Each is
+ * few other issues that share one issue's context (on Sonnet). Each is
  * one bare `claude -p` call, with no tools, MCP servers, settings, skills, session, or thinking, from an empty folder so no
  * CLAUDE.md is found; one round trip, about 860 input tokens and a second. Haiku only names: The user's own text is its input,
  * never its output, and is never changed. */
@@ -59,11 +59,17 @@ const TRACK_PROMPT =
 	`Name a git branch for this work: ${SHORT}; 3 to ${MAX} lowercase letters, digits, or dashes, specific to this work so it is ` +
 	'not confused with existing branches. Reply with only JSON, no prose: {"track": the name}.';
 
+/** The most issues the related call suggests doing with one: past a few, a batch stops being one piece of work. */
+export const RELATED_MAX = 3;
 const RELATED_PROMPT =
-	'The first issue is about to be worked on in a code repository. Of the other issues listed after it, name those that would ' +
-	'change the same files, modules, or behavior, so one person would best do them together; leave out any that only share a ' +
-	'topic. Reply with only JSON, no prose: {"related": [{"slug": the issue\'s slug, "why": one short lowercase clause saying ' +
-	'what both touch, such as "both change the session cookie set at sign in."}]}; an empty list when none are.';
+	'The first issue is about to be given to one agent working in a code repository. Of the other issues listed after it, name ' +
+	`the few, at most ${RELATED_MAX}, that the same agent should do with it because they share its context: the same kind of ` +
+	'work for the same purpose, so one mental model covers them all. Good batches: small visual fixes or polish, parts of one ' +
+	'feature, symptoms of one bug, or a handful of quick, low-risk bug fixes, even in different areas. Touching the same files, ' +
+	'module, or page alone never qualifies: a bug fix and an unrelated feature in the same file do not belong together. When in ' +
+	'doubt, leave it out; most issues have none. Reply with only JSON, no prose: {"related": [{"slug": the issue\'s slug, "why": ' +
+	'one short plain sentence saying why one agent should do it with the first, such as "Both are small visual fixes on the slot ' +
+	'page."}]}; an empty list when none are.';
 
 /** An issue for the related call: its slug and its words. */
 export interface IssueText {
@@ -71,13 +77,13 @@ export interface IssueText {
 	text: string;
 }
 
-/** One issue Haiku finds related to another, and why. */
+/** One issue the model finds shares another's context, and why one agent should do both. */
 export interface Related {
 	slug: string;
 	why: string;
 }
 
-/** Names the others that touch what the issue touches; null when it could not say. */
+/** Names the few others that share the issue's context; null when it could not say. */
 export type Relater = (issue: IssueText, others: IssueText[]) => Promise<Related[] | null>;
 
 export interface Draft {
@@ -95,10 +101,10 @@ export type TrackNamer = (text: string, avoid?: string[]) => Promise<string | nu
 /** Runs a command with text on its stdin; its stdout, or throws. */
 export type Runner = (argv: string[], input: string, cwd: string) => Promise<string>;
 
-/** The bare claude call: Haiku with this system prompt, and nothing else. */
-function bare(prompt: string): string[] {
+/** The bare claude call: the model (Haiku unless named) with this system prompt, and nothing else. */
+function bare(prompt: string, model = 'haiku'): string[] {
 	return [
-		'claude', '-p', '--model', 'haiku', '--effort', 'low', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+		'claude', '-p', '--model', model, '--effort', 'low', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
 		'--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--output-format', 'json',
 		'--system-prompt', prompt
 	];
@@ -227,14 +233,15 @@ export function claudeTrackNamer(runner: Runner = run): TrackNamer {
 	return async (text, avoid = []) => (await ask(runner, trackArgv(avoid), text, TrackReply, 'naming a track'))?.track ?? null;
 }
 
-/** A relater on the real claude, or on a runner a test stands in for it: only the other issues' own slugs, each once. */
+/** A relater on Sonnet through the real claude, or on a runner a test stands in for it: only the other issues' own slugs, each
+ * once, at most RELATED_MAX. Sonnet, since telling shared purpose from shared files is judgment Haiku gets wrong. */
 export function claudeRelater(runner: Runner = run): Relater {
 	return async (issue, others) => {
 		if (!others.length) return [];
-		const out = await ask(runner, bare(RELATED_PROMPT), relatedInput(issue, others), RelatedReply, 'finding related issues');
+		const out = await ask(runner, bare(RELATED_PROMPT, 'sonnet'), relatedInput(issue, others), RelatedReply, 'finding related issues');
 		if (!out) return null;
 		const known = new Set(others.map((o) => o.slug));
 		const seen = new Set<string>();
-		return out.related.filter((r) => known.has(r.slug) && !seen.has(r.slug) && seen.add(r.slug));
+		return out.related.filter((r) => known.has(r.slug) && !seen.has(r.slug) && seen.add(r.slug)).slice(0, RELATED_MAX);
 	};
 }
