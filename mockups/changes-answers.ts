@@ -16,7 +16,15 @@ const changes = [
 		slot: 'acme/api@health', about: null, method: 'push', link: 'https://github.com/acme/api/commit/9f2c1ab', pr: null, commit: '9f2c1ab4e0', commits: 1, revised: false, at: day(5) }
 ];
 
+/** Older landings, so Show older has a page to load. */
+const older = Array.from({ length: 6 }, (_, n) => ({
+	id: -n, title: `Earlier change ${n + 1}`, summary: 'An older landing, loaded only when asked for.', built: 'Something built a while ago.', challenges: '',
+	slot: 'acme/api@older', about: null, method: 'push', link: 'https://github.com/acme/api/commit/0000000', pr: null, commit: `000000${n}`, commits: 1, revised: false, at: day(10 + n)
+}));
+
 export default async function answer(path: string, body: { type?: string; body?: Record<string, unknown> }): Promise<unknown> {
+	if (path === 'act' && body.type === 'changes')
+		return String(body.body?.repo) !== 'acme/api' ? { changes: [], more: false } : body.body?.before ? { changes: older, more: false } : { changes, more: true };
 	if (path !== 'act' || body.type !== 'repos' || !body.body?.repo) return undefined;
 	const repo = String(body.body.repo);
 	return {
@@ -25,7 +33,6 @@ export default async function answer(path: string, body: { type?: string; body?:
 		live: 1, slots: 3, open_issues: 1, checkout: null, remote: `git@github.com:${repo}.git`,
 		issues: [{ issue: `${repo}#rate-limits`, title: 'Rate limit the public API', state: 'held', holder: `${repo}@rate-limits`, blocked: false }],
 		branches: [{ name: 'main', sha: 'a1b2c3d', subject: 'Retry failed webhook deliveries with backoff (#318)', date: day(0.2), upstream: 'origin/main', ahead: 0, behind: 0, unpushed: 0, default: true, worktree: `/dev/repos/${repo}`, slot: null }],
-		unknown_worktrees: [],
-		changes: repo === 'acme/api' ? changes : []
+		unknown_worktrees: []
 	};
 }

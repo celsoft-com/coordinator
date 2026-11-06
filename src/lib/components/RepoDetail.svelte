@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
+	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type ChangeView, type ChangesPage, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
 	import { partHash } from '#lib/schemas/profiles.ts';
 	import { ChevronDown, ChevronRight, ExternalLink, Folder, FolderMinus, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, RefreshCw, Settings, SquareTerminal } from '@lucide/svelte';
@@ -27,16 +27,37 @@
 		d = out.error ? null : (out as RepoDetail);
 	}
 
+	let changes = $state<ChangeView[]>([]);
+	let more = $state(false);
+	let older = $state(false);
+
+	/** The newest page of its Change Summaries, or with before the page older than the last one shown; never polled. */
+	async function loadChanges(before?: number): Promise<void> {
+		const asked = repo;
+		const out = (await page.post('act', { type: 'changes', body: before ? { repo: asked, before } : { repo: asked } })) as ChangesPage & { error?: string };
+		if (asked !== repo || out.error) return;
+		changes = before ? [...changes, ...out.changes] : out.changes;
+		more = out.more;
+	}
+
+	async function showOlder(): Promise<void> {
+		older = true;
+		await loadChanges(changes[changes.length - 1]?.id);
+		older = false;
+	}
+
 	async function refresh(): Promise<void> {
 		refreshing = true;
-		await load(true);
+		await Promise.all([load(true), loadChanges()]);
 		refreshing = false;
 	}
 
 	$effect(() => {
 		void repo;
 		d = null;
+		changes = [];
 		void load();
+		void loadChanges();
 		const timer = setInterval(() => void load(), REREAD_MS);
 		return () => clearInterval(timer);
 	});
@@ -104,7 +125,7 @@
 		</Panel>
 		<Panel title="Landings" sub="Each landing on its default branch, newest first, as its agent summed it up. Open one for what was built and what was hard." data-test="changes">
 			<div class="rows">
-				{#each d.changes as c (c.id)}
+				{#each changes as c (c.id)}
 					<div class="row-item" data-change={c.id}>
 						<div class="row-main">
 							<button class="change-toggle" aria-expanded={!!opened[c.id]} onclick={() => (opened[c.id] = !opened[c.id])}>
@@ -132,6 +153,7 @@
 					</div>
 				{:else}<p class="empty">Nothing has landed since the bus began keeping summaries.</p>{/each}
 			</div>
+			{#if more}<div class="change-more"><Button variant="secondary" id="changes-older" disabled={older} onclick={showOlder}>Show older landings</Button></div>{/if}
 		</Panel>
 		<Panel title="Branches" sub="Local branches, the default first, then by last commit." data-test="branches">
 			<div class="rows">

@@ -243,8 +243,12 @@ export interface RepoDetail extends RepoSummary {
 	branches: BranchView[];
 	unknown_worktrees: { path: string; head: string; branch: string | null; date: string | null }[];
 	issues: { issue: string; title: string; state: IssueState; holder: string | null; blocked: boolean }[];
-	/** Its Change Summaries, newest first: one per landing that reached its default branch. */
+}
+
+/** A page of a repo's Change Summaries, newest first, as the changes Message Type answers; more when older ones remain. */
+export interface ChangesPage {
 	changes: ChangeView[];
+	more: boolean;
 }
 
 /** One landing's Change Summary, as the agent wrote it with land: what was built and what was hard, linked to its PR or commit. */

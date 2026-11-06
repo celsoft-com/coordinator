@@ -137,3 +137,4 @@ h1, h2, h3, p { margin: 0; }
 .change-summary { padding-left: calc(16px + var(--space-2)); }
 .change-body { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0 var(--space-1) calc(16px + var(--space-2)); white-space: pre-line; }
 .change-body .label { margin: var(--space-2) 0 0; }
+.change-more { padding: var(--space-2) var(--space-4); }
