@@ -66,3 +66,23 @@ test('the code that ships names no person, org, home, or machine', () => {
 		}
 	expect(found).toEqual([]);
 });
+
+/** What only some OSes have: a check of the platform, a program only one OS ships, or a fixed path to one. Packages that do
+ * the job on every OS stand in for them; anything none covers goes in one compatibility layer, which does not exist yet. */
+const OS_SPECIFIC = [
+	/\bprocess\.platform\b/,
+	/\bplatform\(\)/,
+	/\b(execFile|execFileSync|spawn|spawnSync|exec|execSync)\)?\(\s*['"`](sysctl|vm_stat|id|open|xdg-open|osascript|launchctl|getent|powershell|cmd|security|sw_vers)['"`]/,
+	/['"`]\/(usr\/)?bin\/(?!env node)/
+];
+
+test('no code outside a compatibility layer checks the OS or runs what only one OS has', () => {
+	const found: string[] = [];
+	for (const entry of readdirSync(join(ROOT, 'src'), { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile() || !/\.(ts|svelte)$/.test(entry.name) || /service-dark/.test(entry.parentPath)) continue;
+		const file = join(entry.parentPath, entry.name);
+		const text = readFileSync(file, 'utf8');
+		for (const rule of OS_SPECIFIC) if (rule.test(text)) found.push(`${relative(ROOT, file)}: ${text.match(rule)![0]}`);
+	}
+	expect(found).toEqual([]);
+});
