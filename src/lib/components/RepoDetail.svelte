@@ -4,7 +4,7 @@
 	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
 	import { partHash } from '#lib/schemas/profiles.ts';
-	import { Folder, FolderMinus, GitBranch, KeyRound, RefreshCw, Settings, SquareTerminal } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, ExternalLink, Folder, FolderMinus, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, RefreshCw, Settings, SquareTerminal } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -44,6 +44,7 @@
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 	const stateTone = (s: string, live: boolean) => (!live ? 'neutral' : s === 'working' ? 'success' : s === 'blocked' ? 'warning' : 'neutral');
 	const added = $derived(d ? `${new Date(d.added).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${d.imported ? 'imported from the development folder' : `by ${d.added_by}`}` : '');
+	let opened = $state<Record<number, boolean>>({});
 	const busy = $derived(!!d && (d.live > 0 || d.open_issues > 0));
 </script>
 
@@ -99,6 +100,37 @@
 						</div>
 					</div>
 				{:else}<p class="empty">No open or held issues.</p>{/each}
+			</div>
+		</Panel>
+		<Panel title="Landings" sub="Each landing on its default branch, newest first, as its agent summed it up. Open one for what was built and what was hard." data-test="changes">
+			<div class="rows">
+				{#each d.changes as c (c.id)}
+					<div class="row-item" data-change={c.id}>
+						<div class="row-main">
+							<button class="change-toggle" aria-expanded={!!opened[c.id]} onclick={() => (opened[c.id] = !opened[c.id])}>
+								{#if opened[c.id]}<ChevronDown {...icon} />{:else}<ChevronRight {...icon} />{/if}
+								<span class="change-title">{c.title}</span>
+							</button>
+							<div class="body-sm sub change-summary">{c.summary}</div>
+							<div class="body-sm sub branch-meta">
+								<a href={c.link} target="_blank" rel="noreferrer" data-test="change-link">{#if c.pr}<GitPullRequest {...icon} /> PR #{c.pr}{:else}<GitCommitHorizontal {...icon} /> <span class="mono-sm">{c.commit?.slice(0, 7)}</span>{/if}<ExternalLink {...icon} /></a>
+								<SlotLink slot={c.slot} />
+								{#if c.about}<a class="mono-sm" href={issueHash(c.about)}>{c.about.split('#')[1]}</a>{/if}
+								<span class="num">{c.commits} {c.commits === 1 ? 'commit' : 'commits'}</span>
+								{#if c.revised}<span data-test="revised"><Badge tone="warning">Revised after rebase</Badge></span>{/if}
+								<span>{ago(c.at)}</span>
+							</div>
+							{#if opened[c.id]}
+								<div class="change-body" data-test="change-body">
+									<h3 class="label">What was built</h3>
+									<p class="body-sm">{c.built}</p>
+									<h3 class="label">Challenges</h3>
+									<p class="body-sm">{c.challenges || 'None.'}</p>
+								</div>
+							{/if}
+						</div>
+					</div>
+				{:else}<p class="empty">Nothing has landed since the bus began keeping summaries.</p>{/each}
 			</div>
 		</Panel>
 		<Panel title="Branches" sub="Local branches, the default first, then by last commit." data-test="branches">

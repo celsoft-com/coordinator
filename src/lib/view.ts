@@ -243,6 +243,26 @@ export interface RepoDetail extends RepoSummary {
 	branches: BranchView[];
 	unknown_worktrees: { path: string; head: string; branch: string | null; date: string | null }[];
 	issues: { issue: string; title: string; state: IssueState; holder: string | null; blocked: boolean }[];
+	/** Its Change Summaries, newest first: one per landing that reached its default branch. */
+	changes: ChangeView[];
+}
+
+/** One landing's Change Summary, as the agent wrote it with land: what was built and what was hard, linked to its PR or commit. */
+export interface ChangeView {
+	id: number;
+	title: string;
+	summary: string;
+	built: string;
+	challenges: string;
+	slot: string;
+	about: string | null;
+	method: 'push' | 'pr';
+	link: string;
+	pr: number | null;
+	commit: string | null;
+	commits: number;
+	revised: boolean;
+	at: string;
 }
 
 export interface SettingView {

@@ -131,3 +131,9 @@ h1, h2, h3, p { margin: 0; }
 }
 @media (max-width: 600px) { .actions .btn-text { display: none; } }
 @media (prefers-reduced-motion: reduce) { .shell > .sd-sidebar { transition: none; } }
+
+.change-toggle { display: flex; align-items: center; gap: var(--space-2); background: none; border: 0; padding: 0; color: var(--ink-100); font: inherit; text-align: left; cursor: pointer; }
+.change-title { font-weight: 600; }
+.change-summary { padding-left: calc(16px + var(--space-2)); }
+.change-body { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0 var(--space-1) calc(16px + var(--space-2)); white-space: pre-line; }
+.change-body .label { margin: var(--space-2) 0 0; }
