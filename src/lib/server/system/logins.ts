@@ -32,7 +32,8 @@ export interface SignIn {
 }
 
 export interface LoginView extends Login {
-	check: Check;
+	/** How its last check went, or null before the first. */
+	check: Check | null;
 }
 
 /** The repo config keys the bus owns, and what it writes for a login. */
@@ -86,9 +87,8 @@ export class Logins {
 	}
 
 	view(): { logins: LoginView[]; ssh_keys: string[]; gh_accounts: string[]; sign_in: SignIn | null } {
-		const unchecked: Check = { ok: false, text: 'Not checked yet', at: now() };
 		return {
-			logins: this.list().map((l) => ({ ...l, ssh_key: this.tilde(l.ssh_key), check: this.checks.get(l.login) ?? unchecked })),
+			logins: this.list().map((l) => ({ ...l, ssh_key: this.tilde(l.ssh_key), check: this.checks.get(l.login) ?? null })),
 			ssh_keys: this.sshKeys(),
 			gh_accounts: this.ghCache,
 			sign_in: this.signIn?.view ?? null

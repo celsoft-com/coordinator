@@ -17,7 +17,7 @@
 			.meta({ title: 'GitHub', icon: 'key-round', description: "Each login's SSH key and commit identity, and the orgs that use it. The bus writes them into every repo of those orgs it keeps.", itemName: 'login', itemTitle: 'login', itemSubtitle: 'status' })
 	});
 	const loginRows = () =>
-		(page.st?.logins ?? []).map((l) => ({ login: l.login, status: `${l.check.ok ? 'Checked' : `Problem: ${l.check.text}`} · ${l.name} <${l.email}> · ${l.orgs.join(', ')}` }));
+		(page.st?.logins ?? []).map((l) => ({ login: l.login, status: `${!l.check ? 'Not checked yet' : l.check.ok ? 'Checked' : `Problem: ${l.check.text}`} · ${l.name} <${l.email}> · ${l.orgs.join(', ')}` }));
 
 	function stored(): Record<string, Record<string, unknown>> {
 		const values: Record<string, Record<string, unknown>> = {};
@@ -30,6 +30,11 @@
 	}
 
 	let value = $state(untrack(stored));
+	// The logins change on the bus, not here: each poll's list replaces the shown one.
+	$effect(() => {
+		const rows = loginRows();
+		untrack(() => (value = { ...value, github: rows } as typeof value));
+	});
 	let category = $state<string>();
 	let note = $state('');
 	const timers: Record<string, ReturnType<typeof setTimeout>> = {};

@@ -1422,3 +1422,64 @@ test("a repo picks its profile on its Settings view, and its page links to it", 
 	await expect(signed).toHaveURL(/#sk=profile:web-app$/);
 	await expect(signed.locator('[data-test=used-by]')).toContainText('acme/api');
 });
+
+/** GitHub as the page's tests see it: every account an active member of every org, so no test reaches GitHub. */
+function memberOfAll(server: Server): void {
+	(server.system.logins as unknown as { github: { member: () => Promise<boolean> } }).github = { member: async () => true };
+}
+
+test('Settings lists the GitHub logins; a row opens its login, whose email is checked as an email and which Delete removes', async ({ signed, server, tmp }) => {
+	server.system.bus.importLogins([
+		{ login: 'ada', ssh_key: join(tmp, 'id_ed25519_github_ada'), name: 'Ada Lovelace', email: 'ada@acme.example', orgs: ['acme'] },
+		{ login: 'ada-home', ssh_key: join(tmp, 'id_ed25519_github_home'), name: 'Ada', email: 'ada@example.com', orgs: [] }
+	]);
+	await signed.locator('#open-settings').click();
+	await signed.locator('.sd-settings-cat', { hasText: 'GitHub' }).click();
+	const rows = signed.locator('.sd-item');
+	await expect(rows).toHaveCount(2);
+	await expect(rows.first()).toContainText('ada');
+	await expect(rows.first()).toContainText('Not checked yet · Ada Lovelace <ada@acme.example> · acme');
+	await rows.first().click();
+	const dialog = signed.locator('#login-dialog');
+	await expect(dialog.locator('#login-email')).toHaveValue('ada@acme.example');
+	await expect(dialog.locator('.sd-switch-row', { hasText: 'acme' }).locator('.sd-switch')).toHaveAttribute('aria-checked', 'true');
+	await dialog.locator('#login-email').fill('ada@');
+	await dialog.locator('#login-name').focus();
+	await expect(dialog).toContainText('Enter an email address, like you@example.com.');
+	await dialog.locator('[data-delete-login="ada"]').click();
+	await expect(rows).toHaveCount(1);
+	expect(server.system.logins.list().map((l) => l.login)).toEqual(['ada-home']);
+});
+
+test('Add login keeps an org typed in listed once switched off, and a server that writes nothing says so on save', async ({ signed }) => {
+	await signed.locator('#open-settings').click();
+	await signed.locator('.sd-settings-cat', { hasText: 'GitHub' }).click();
+	await signed.locator('.sd-settings-add').click();
+	const dialog = signed.locator('#login-dialog');
+	await dialog.locator('#login-new-org').fill('hooli');
+	await dialog.locator('#login-new-org').press('Enter');
+	const hooli = dialog.locator('.sd-switch-row', { hasText: 'hooli' }).locator('.sd-switch');
+	await expect(hooli).toHaveAttribute('aria-checked', 'true');
+	await hooli.click();
+	await expect(hooli).toHaveAttribute('aria-checked', 'false');
+	await dialog.locator('#login-pick').selectOption({ label: 'Sign in to GitHub…' });
+	await dialog.locator('#login-name').fill('Ada');
+	await dialog.locator('#login-email').fill('ada@example.com');
+	await dialog.locator('button[type=submit]').click();
+	await expect(dialog).toContainText('a Sandbox or test server signs in to nothing');
+});
+
+test("the Repos view shows each org's login and its check, and Set login points the org at a login the bus keeps", async ({ signed, server, tmp }) => {
+	memberOfAll(server);
+	server.system.bus.importLogins([{ login: 'ada', ssh_key: join(tmp, 'id_ed25519_github_ada'), name: 'Ada Lovelace', email: 'ada@acme.example', orgs: [] }]);
+	await signed.locator('#repos-link').click();
+	const acme = signed.locator('[data-org-account="acme"]');
+	await expect(acme.locator('[data-test=login-check]')).toHaveText('No login');
+	await signed.locator('[data-org-login="acme"]').click();
+	await signed.locator('#org-login-pick').selectOption('ada');
+	await signed.locator('#org-login-dialog button[type=submit]').click();
+	await expect(acme).toContainText('ada');
+	await expect(acme.locator('[data-test=login-check]')).toHaveText(/Checked|Problem/);
+	expect(server.system.logins.loginFor('acme')?.login).toBe('ada');
+	await expect(acme.locator('[data-test=login-problem]')).toContainText('is missing');
+});

@@ -37,10 +37,10 @@
 						{#if l}
 							<div class="row-line">
 								<KeyRound {...icon} /><a class="mono" href="#settings">{l.login}</a>
-								<span data-test="login-check"><Badge tone={l.check.ok ? 'success' : 'danger'} dot>{l.check.ok ? 'Checked' : 'Problem'}</Badge></span>
+								<span data-test="login-check">{#if !l.check}<Badge dot>Not checked</Badge>{:else}<Badge tone={l.check.ok ? 'success' : 'danger'} dot>{l.check.ok ? 'Checked' : 'Problem'}</Badge>{/if}</span>
 								<span class="body-sm sub">{l.name} &lt;{l.email}&gt;</span>
 							</div>
-							{#if !l.check.ok}<div class="body-sm sub">{l.check.text}</div>{/if}
+							{#if l.check && !l.check.ok}<div class="body-sm sub" data-test="login-problem">{l.check.text}</div>{/if}
 						{:else}
 							<div class="row-line"><KeyRound {...icon} /><span data-test="login-check"><Badge tone="warning" dot>No login</Badge></span></div>
 							<div class="body-sm sub">Its repos get no commit identity or SSH key from the bus, and their work cannot land until one is set.</div>

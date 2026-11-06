@@ -302,8 +302,8 @@ export interface LoginView {
 	orgs: string[];
 	added: string;
 	imported: boolean;
-	/** ok, or what is wrong: the key file missing, no gh token for the login, or GitHub signing the key in as another. */
-	check: { ok: boolean; text: string; at: string };
+	/** ok, or what is wrong, or null before its first check: the key file missing, no gh token for the login, or GitHub signing the key in as another. */
+	check: { ok: boolean; text: string; at: string } | null;
 }
 
 export interface PageState {
