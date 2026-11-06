@@ -19,6 +19,7 @@ const USAGE = `usage: coordinator <command> [options]
   pair | revoke                                       pair a browser, or sign every one out
   logs [-f]                                           the server's log
   agent <org/repo> <track> [--type T] [--task TEXT]   start an agent on a track
+  git apply [DIR]                                     give a clone the GitHub login the bus keeps for its org
   serve                                               run the server in this terminal
   sandbox                                             a Sandbox of this checkout (development only)
   version
@@ -98,6 +99,11 @@ async function main(): Promise<number> {
 		case 'agent': {
 			if (positionals.length !== 2) throw new Refusal('name the repo and track: coordinator agent <org/repo> <track>');
 			print(JSON.stringify(await control.agent(folder(), positionals[0], positionals[1], { type: values.type, task: values.task })));
+			return 0;
+		}
+		case 'git': {
+			if (positionals[0] !== 'apply' || positionals.length > 2) throw new Refusal('usage: coordinator git apply [DIR]');
+			print(await control.gitApply(folder(), positionals[1] ?? process.cwd()));
 			return 0;
 		}
 		case 'serve':

@@ -8,6 +8,9 @@ import { Herdr, HerdrApi, Transport, type HerdrService } from '../lib/server/her
 import { version } from '../lib/server/paths';
 import { Auth } from '../lib/server/web/auth';
 import { Folder, Refusal, type Running } from './folder';
+import { repoFrom } from '../lib/schemas/repo';
+import type { Login } from '../lib/server/model';
+import { configFor } from '../lib/server/system/logins';
 
 const WAIT_SECONDS = 60;
 
@@ -100,4 +103,30 @@ export async function agent(folder: Folder, repo: string, track: string, options
 		if (e instanceof Refusal) throw e;
 		throw new Refusal(`the server is not reachable on port ${folder.ports().bus}: ${(e as Error).message}; start it with start`);
 	}
+}
+
+/** Write the GitHub login the bus keeps for a clone's org into that clone's own config, as the server does for the repos it
+ * keeps, for a clone it does not: its identity, its key, and the login gh-org reads. */
+export async function gitApply(folder: Folder, dir: string): Promise<string> {
+	const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+	let origin: string;
+	try {
+		origin = git('remote', 'get-url', 'origin');
+	} catch {
+		throw new Refusal(`${dir} is not a git clone with an origin`);
+	}
+	const repo = repoFrom(origin);
+	if (!repo) throw new Refusal(`${dir}'s origin, ${origin}, is not a GitHub repo`);
+	const org = repo.split('/')[0];
+	let state: Record<string, any>;
+	try {
+		state = await folder.state();
+	} catch (e) {
+		if (e instanceof Refusal) throw e;
+		throw new Refusal(`the server is not reachable on port ${folder.ports().bus}: ${(e as Error).message}; start it with start`);
+	}
+	const login = Object.values((state.logins ?? {}) as Record<string, Login>).find((l) => l.orgs.some((o) => o.toLowerCase() === org.toLowerCase()));
+	if (!login) throw new Refusal(`${org} has no GitHub login on the bus; set one in Settings, GitHub`);
+	for (const [key, value] of Object.entries(configFor(login))) git('config', '--local', key, value);
+	return `${repo} now commits as ${login.name} <${login.email}> and pushes with ${login.ssh_key}, as ${login.login}`;
 }

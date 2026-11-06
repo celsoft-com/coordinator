@@ -109,6 +109,12 @@ test('the command serves a folder, reports it, pairs, and stops it, as its own p
 		expect(status).toContain('agents: 0 running');
 		expect((await cli(folder, 'pair')).stdout.trim()).toMatch(/^[A-Z0-9]{8}$/);
 		expect((await cli(folder, 'agent', 'acme/none', 't')).stderr).toMatch(/refused: .*acme\/none/);
+		const clone = join(tmp, 'clone');
+		mkdirSync(clone);
+		await exec('git', ['-C', clone, 'init', '-q']);
+		await exec('git', ['-C', clone, 'remote', 'add', 'origin', 'git@github.com:zz-no-login-org/site.git']);
+		expect((await cli(folder, 'git', 'apply', clone)).stderr).toMatch(/zz-no-login-org has no GitHub login on the bus/);
+		expect((await cli(folder, 'git', 'apply', tmp)).stderr).toMatch(/is not a git clone with an origin/);
 		expect((await cli(folder, 'stop')).stdout.trim()).toBe('stopped');
 		expect(folder.running()).toBeNull();
 		expect(statSync(join(folder.home.state, 'web', 'user-token')).mode & 0o777).toBe(0o600);
