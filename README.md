@@ -1,11 +1,11 @@
 # Coordinator
 
 A bus and a web page for Claude Code agents running in [Herdr](https://herdr.dev).
-You start agents on tracks in your repos, message them, answer their questions, and land their work, from one page on your Mac or your phone.
+You start agents on tracks in your repos, message them, answer their questions, and land their work, from one page on your computer or your phone.
 
 ## What you need
 
-- **macOS:** the coordinator reads memory and load from macOS.
+- **macOS or Linux** (WSL counts as Linux).
 - **Node 22** or newer.
 - **Claude Code** 2.1.316 or newer, signed in.
 - **Herdr**, running: every agent runs in a Herdr tab.
@@ -25,7 +25,7 @@ cd ~/coordinator
 npm start
 ```
 
-- `init` installs the coordinator into the folder at exactly its own version, chooses free ports, and checks this Mac.
+- `init` installs the coordinator into the folder at exactly its own version, chooses free ports, and checks this machine (`--no-check` skips the check).
 - `--development DIR` names where your repos are (default `~/Development`): clones live in `DIR/repos/<org>/<repo>`, and agents work in `DIR/worktrees/<track>/<org>/<repo>`.
 - `npm start` runs the server in a Herdr tab of its own and prints the page's address.
 - `npm run pair` prints a one-time code; type it on the page to pair that browser.
@@ -48,7 +48,7 @@ Run these inside the folder.
 | `npm run revoke` | Sign out every paired browser. |
 | `npm run logs` | The server's log; `npm run logs -- -f` follows it. |
 | `npm run agent -- <org/repo> <track>` | Start an agent on a track. |
-| `npm run check` | What this Mac needs, and how to get it. |
+| `npm run check` | What this machine needs, and how to get it. |
 
 `npx coordinator <command>` does the same inside the folder.
 Outside a coordinator folder, `npx coordinator` would fetch another package of that name, so use the npm scripts, or `npx @seanodell/coordinator`.
@@ -73,7 +73,7 @@ For a clone it does not keep, `npx coordinator git apply` inside the clone does 
 ## Your skills
 
 Agents load the coordinator's own skills and nothing of yours, unless you name your plugin folders in the **Agent plugins** setting, separated by commas (`~/my-skills`, for example).
-Agents call you by the **Your name** setting, your Mac account's full name until you set it; your address on the bus is always `user`.
+Agents call you by the **Your name** setting, your account's full name until you set it; your address on the bus is always `user`.
 
 ## Upgrading
 
@@ -90,7 +90,7 @@ An older version refuses files a newer one upgraded and names those copies; copy
 
 Stop the server, move the folder anywhere, and start it again.
 Running agents are told the new place; their skills load from the old one until they are resumed.
-Carried to another Mac, the bus keeps its history, issues, and settings, and tells you what stayed behind: running agents' conversations, repos to clone again, branches never pushed, and your pairing.
+Carried to another machine, the bus keeps its history, issues, and settings, and tells you what stayed behind: running agents' conversations, repos to clone again, branches never pushed, and your pairing.
 
 ## What agents can do
 
