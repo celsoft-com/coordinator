@@ -1,10 +1,11 @@
-# Every test on Linux: the tools mise.toml pins, git and ps, and Playwright's own Chromium, since Google ships no Chrome for
-# Linux on ARM. `mise run test-linux` builds it and runs the tests in it against a checkout's files; CI can run it the same way.
+# Every test on Linux: the tools mise.toml pins, git, ps, python3 (for skills' scripts), and Playwright's own Chromium, since
+# Google ships no Chrome for Linux on ARM. `mise run test-linux` builds it and runs the tests in it against a checkout's files;
+# CI can run it the same way.
 # Trixie for git 2.41 or newer; a user of its own, since the package test refuses a bundle naming the home it was built in.
 FROM docker.io/library/debian:trixie-slim
 
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates curl git procps zsh \
+	&& apt-get install -y --no-install-recommends ca-certificates curl git procps python3 zsh \
 	&& rm -rf /var/lib/apt/lists/*
 
 ENV MISE_DATA_DIR=/mise MISE_YES=1 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright npm_config_store_dir=/pnpm-store \
