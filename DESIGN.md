@@ -141,7 +141,7 @@ What goes where, from today's `harness/`, `plugins/agents/`, and `console/`:
 | Leaves this repo | `install.toml` and the Python `install` command |
 | Removed | `hello`, `harness/exceptions.toml`, `harness/from-dotfiles/`, `STYLE.md`, `style-reminder.sh`, `deny-secret-reads.sh`, and `settings.json`'s secret Read denies (reminders and a secrets guard return through issues `reminder-hooks` and `style-and-secrets-reminders`) |
 
-Every skill keeps its scripts, tasks, and assets with it. Agent Types and everything else agents get besides skills stay as they are (issue `unify-agent-instructions`).
+Every skill keeps its scripts, tasks, and assets with it. Everything else agents get besides skills has kinds of its own (Instruction kinds).
 
 - **Named resources on the bus:** `skills` in `bus.json` holds profiles, skill groups, and shared event handlers by name ([schemas/profiles.ts](src/lib/schemas/profiles.ts)), managed by [system/skills.ts](src/lib/server/system/skills.ts). The skills they name are the shipped User Skills, the Default and Extra Skills under `skills/default/skills` and `skills/extra/skills`, read from disk with their kind ([userSkills.ts](src/lib/server/userSkills.ts)), never stored; Agent and Console Skills are never named, since every agent of their type always loads them. A fresh bus, or one from before profiles, gets the `core` group, the Default Skills (git-workflow, github, plan-page, secrets, writing-style); upgrade step 8 gives a stored `core` still equal to the old default the same, and leaves one the user changed.
 - **Linked by name, never typed:** a Skill Group names skills; a Profile names skill groups, single skills, and its handlers in order, each either `{handler}` (a shared one) or `{event, text}` (ad hoc, written for it alone). `profile_save` (kind, name, change), sean's alone, creates or changes one, each field checked by its schema (with no defaults, so a change never resets other fields) and every name it links to checked to exist and named once; `profile_delete` refuses while a repo, profile, or Agent Type uses it. A resource's name never changes.
@@ -150,6 +150,28 @@ Every skill keeps its scripts, tasks, and assets with it. Agent Types and everyt
 - **Events:** `EVENTS` names the bus's built-in moments, each with when it happens, how the agent hears it, and where the bus fires it: `agent_started` (each launch), `plan_approved` (`issue_plan` with approved, for the holder), `land_refused` (a Landing ending refused or failed), `pr_feedback` (the watcher telling the slot of a review, comment, failed check, or conflict), `landed` (`finish`, from `land` or `landed`). Each is fired with `fire(slot, event, about)` ([system/events.ts](src/lib/server/system/events.ts)), which records an `event` Message and queues the handlers' text on the slot's latest Session's `events`. Only the code fires events; there are no custom ones.
 - **Typed at once:** the waker types queued handlers through Herdr's `agent.prompt` as Sean whenever the agent is idle, done, or working (Claude Code takes text typed mid-turn at its next step, checked live on 2026-11-04), before any Wake-Up; a landed agent is not ended while some wait, and a slot with no agent running gets them when it next comes up.
 - **On the page:** Skills in the sidebar (`#skills`, `#skills=<tab>`): tabs for Profiles, Skill groups, Skills, and Events, each row showing what uses it; each resource has its page (`#sk=<kind>:<name>`): a profile's shows the repos using it, its skills (the free Agent Type's base groups, its own groups and skills, then every skill an agent loads), and its handlers under each event, added by picking (shared or ad hoc), moved, edited, and removed; a group's lists its skills; an event's shows when it fires and its shared and ad hoc handlers. The repo's Settings view has the Profile select under Agents, and its page a Profile row linking to the profile.
+
+## Instruction kinds
+
+The words for everything an agent is given besides skills, where each lives, and who may change it, settled with the user on 2026-11-06 (plan: https://claude.ai/artifact/KPdtpD3wNatG37kkHPEqRm, issue `unify-agent-instructions`). The terms are in CLAUDE.md (Instruction Kinds), under the parent Agent Instructions; the rules and places are here.
+
+- **Named by who gives it:** each kind is named by who gives the agent the instruction, as Skill Kinds are, since the giver decides who may change it; naming by when it arrives would split the profile's handlers across two kinds.
+- **Shipped kinds change only with the coordinator:** the Brief and Wiring are the bus's contract with its agents, so the user changes behavior through their own Agent Type or a profile, never by editing them.
+- **The Brief stays code:** it is written from the slot's facts (leash, lead, followers), so a template file would need a language of its own; its words all live in [brief.ts](src/lib/server/brief.ts), and [launch.ts](src/lib/server/launch.ts) only writes them.
+- **The start prompt's order:** the Type Prompt, the Brief (identity always; the bus's rules and Working steps only on a slot), the profile's `agent_started` handlers, then the catalog ([brief.test.ts](tests/brief.test.ts) holds each case to a snapshot).
+- **User memory is kept:** `--setting-sources project,local` does not stop `~/.claude/CLAUDE.md`, so every agent reads it; the user keeps it on purpose (2026-11-06), and lines in it that reach into what profiles manage are raised as issues in their dotfiles.
+
+| Kind | Place | Who changes it |
+| --- | --- | --- |
+| Agent Type | `$COORDINATOR_ROOT/agents/` shipped; `$COORDINATOR_ROOT/.coord/agents/` adds or replaces by name | the user, through the Home |
+| Brief | [brief.ts](src/lib/server/brief.ts), shipped | coordinator development only |
+| Wiring | [launch.ts](src/lib/server/launch.ts), shipped; an Agent Type may set its own attribution | coordinator development only |
+| Profile Instructions | `bus.json` in the Home | the user, on the Skills view or with `profile_save` |
+| Bus Traffic | Messages on the bus | whoever sends them, within the bus's rules |
+| Repo Instructions | In Place, in the repo | the repo's owners |
+| Claude Instructions | In Place, in Claude's own places | the user and their org, outside the system |
+
+Reminders (issue `reminder-hooks`) come next as Profile Instructions the bus types into a working agent every N turns.
 
 ## Approvals
 
