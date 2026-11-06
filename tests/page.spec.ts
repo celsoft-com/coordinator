@@ -47,7 +47,7 @@ const test = base.extend<Fixtures>({
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
 		// The related call's stand-in: the others that mention a cookie, when the issue does too.
 		const relater = async (issue: { text: string }, others: { slug: string; text: string }[]) =>
-			issue.text.includes('cookie') ? others.filter((o) => o.text.includes('cookie')).map((o) => ({ slug: o.slug, why: 'both change the session cookie.' })) : [];
+			issue.text.includes('cookie') ? others.filter((o) => o.text.includes('cookie')).map((o) => ({ slug: o.slug, why: 'Both change the session cookie.' })) : [];
 		const sample = async () => structuredClone(reading);
 		// Herdr faked, so nothing the throttle does reaches the user's real panes.
 		const s = new Server({
@@ -713,7 +713,7 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
 });
 
-test('Start track suggests related issues switched on, and the agent holds every one left on', async ({ signed, server }) => {
+test('Start track offers only the issues to do together, switched on, folds the rest, and the agent holds every one left on', async ({ signed, server }) => {
 	await server.system.issues.open(USER, 'sso-loop', 'SSO loops on Safari', 'The SSO callback drops the session cookie.', 'acme/api');
 	await server.system.issues.open(USER, 'expiry', 'Sessions expire early', 'The session cookie expires an hour early.', 'acme/api');
 	await server.system.issues.open(USER, 'remember', 'Remember me', 'Keep the session cookie for 30 days.', 'acme/api');
@@ -724,14 +724,18 @@ test('Start track suggests related issues switched on, and the agent holds every
 	const on = (a: string) => batch.locator(`[data-batch="${a}"] [role=switch]`);
 	await expect(on('acme/api#expiry')).toHaveAttribute('aria-checked', 'true');
 	await expect(on('acme/api#remember')).toHaveAttribute('aria-checked', 'true');
-	await expect(on('acme/api#csv')).toHaveAttribute('aria-checked', 'false');
-	await expect(batch.locator('[data-batch="acme/api#expiry"]')).toContainText('Suggested: both change the session cookie.');
+	await expect(batch.locator('[data-batch="acme/api#expiry"]')).toContainText('Both change the session cookie.');
+	await expect(batch.locator('[data-batch="acme/api#csv"]')).toHaveCount(0);
 	await expect(batch.locator('[data-batch="acme/api#fix-login"]')).toHaveCount(0);
+	await batch.locator('[data-test=track-others]').click();
+	await expect(on('acme/api#csv')).toHaveAttribute('aria-checked', 'false');
+	await on('acme/api#csv').click();
 	await on('acme/api#remember').click();
 	await signed.locator('button[form=issue-track]').click();
 	await expect.poll(() => server.bus.liveAt('acme/api@sso-loop')).toBeTruthy();
 	expect(server.bus.issue('acme/api#expiry')!.holder).toBe('acme/api@sso-loop');
 	expect(server.bus.issue('acme/api#remember')!.holder).toBeNull();
+	expect(server.bus.issue('acme/api#csv')!.holder).toBe('acme/api@sso-loop');
 	expect(server.bus.liveAt('acme/api@sso-loop')!.task).toContain('and with it the related issues acme/api#expiry,');
 });
 

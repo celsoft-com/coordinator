@@ -102,8 +102,13 @@
 	const batchable = $derived(
 		(st?.issues ?? []).filter((i) => workedIssue && i.repo === workedIssue.repo && i.address !== workedIssue.address && i.state === 'open' && !i.blocked && !i.followers.length)
 	);
-	/** The ones Haiku found touch what the worked issue touches, each with why. */
+	/** The few the model found belong with the worked issue, each with why one agent should do them together. */
 	let related = $state<Record<string, string>>({});
+	/** Those of the free issues it suggested, in its order: the only ones offered. */
+	const suggested = $derived(Object.keys(related).flatMap((a) => batchable.filter((i) => i.address === a)));
+	/** The rest of the free issues, folded away unless shown, for the user to add by hand. */
+	const unsuggested = $derived(batchable.filter((i) => !related[i.address]));
+	let showOthers = $state(false);
 	let finding = $state(false);
 	let batched = $state<Record<string, boolean>>({});
 	/** The repos already on a track by that name, which a new agent on it would join. */
@@ -214,6 +219,7 @@
 			starting = false;
 			related = {};
 			batched = {};
+			showOthers = false;
 			void nameTrack(arg);
 			void findRelated(arg);
 		} else if (kind === 'follower') {
@@ -311,7 +317,7 @@
 		else if (!out.track) trackHint = `${out.slug} is already a track. Name this one something else.`;
 	}
 
-	/** The repo's other free issues that touch what this one touches, as Haiku reads them, switched on to work in the same branch. */
+	/** The few of the repo's other free issues that share this one's context, as Sonnet reads them, switched on to work in the same branch. */
 	async function findRelated(issue: string): Promise<void> {
 		finding = true;
 		const out = await page.post('issue-related', { issue });
@@ -648,6 +654,13 @@
 	</div>
 {/snippet}
 
+{#snippet batchItem(i: { address: string; slug: string; title: string }, why: string)}
+	<div class="content-stack" style="gap: var(--space-1)" data-batch={i.address}>
+		<Switch label="{i.slug}: {i.title}" bind:checked={() => !!batched[i.address], (v) => (batched[i.address] = v)} />
+		{#if why}<span class="sd-field-hint">{why}</span>{/if}
+	</div>
+{/snippet}
+
 <Dialog id="send-dialog" form="send" title="Message a slot" sub="It reaches whichever agent drives the slot; a slot with no agent is brought back up."
 	action="Send" note={sendNote} bind:open={opened.send} onsubmit={send}>
 	<div class="sd-field">
@@ -754,15 +767,22 @@
 	</div>
 	{#if batchable.length}
 		<div class="sd-field" data-test="track-batch">
-			<span class="sd-field-label">Related issues</span>
-			<span class="sd-field-hint">{finding ? 'Finding the issues that touch the same things…' : 'Switch one on and the agent holds it too, working it in the same branch.'}</span>
+			<span class="sd-field-label">Do together</span>
+			{#if finding}
+				<span class="sd-field-hint">Looking for issues one agent should do with this one…</span>
+			{:else if suggested.length}
+				<span class="sd-field-hint">The agent holds each one left on, working it in the same branch.</span>
+			{:else}
+				<span class="sd-field-hint">No other issue shares this one's context.</span>
+			{/if}
 			<div class="content-stack" style="gap: var(--space-2)">
-				{#each [...batchable].sort((a, b) => Number(!!related[b.address]) - Number(!!related[a.address])) as i (i.address)}
-					<div class="content-stack" style="gap: var(--space-1)" data-batch={i.address}>
-						<Switch label="{i.slug}: {i.title}" bind:checked={() => !!batched[i.address], (v) => (batched[i.address] = v)} />
-						{#if related[i.address]}<span class="sd-field-hint">Suggested: {related[i.address]}</span>{/if}
-					</div>
-				{/each}
+				{#each suggested as i (i.address)}{@render batchItem(i, related[i.address])}{/each}
+				{#if unsuggested.length && !finding}
+					<div><Button variant="quiet" size="sm" icon={showOthers ? 'chevron-up' : 'chevron-down'} data-test="track-others" onclick={() => (showOthers = !showOthers)}>
+						{showOthers ? 'Hide' : 'Show'} {unsuggested.length} other {unsuggested.length === 1 ? 'issue' : 'issues'}
+					</Button></div>
+					{#if showOthers}{#each unsuggested as i (i.address)}{@render batchItem(i, '')}{/each}{/if}
+				{/if}
 			</div>
 		</div>
 	{/if}
