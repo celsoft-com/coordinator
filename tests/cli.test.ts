@@ -12,7 +12,7 @@ import { Folder } from '../src/cli/folder';
 import { init, PACKAGE, SCRIPTS } from '../src/cli/init';
 import { ROOT, version } from '../src/lib/server/paths';
 import { FORMAT } from '../src/lib/server/upgrades';
-import { tmpPath } from './helpers';
+import { throttleOff, tmpPath } from './helpers';
 
 const exec = promisify(execFile);
 const noInstall = () => {};
@@ -60,21 +60,21 @@ test('init never takes over a folder that is already a coordinator, or has anyth
 
 test('check names each missing or old tool with how to get it, and passes when only optional ones are missing', async () => {
 	const runner = (cmd: string) => ({ claude: '2.1.200 (Claude Code)', git: 'git version 2.56.0', gh: null, tailscale: null })[cmd] ?? null;
-	const findings = await check(null, { runner, herdr: async () => [], platform: 'darwin' });
+	const findings = await check(null, { runner, herdr: async () => [] });
 	const byName = Object.fromEntries(findings.map((f) => [f.name, f]));
 	expect(byName['Claude Code']).toMatchObject({ ok: false, required: true, detail: '2.1.200, older than 2.1.316' });
 	expect(byName.gh).toMatchObject({ ok: false, required: false, detail: 'not found' });
 	expect(report(findings).ok).toBe(false);
-	const fine = await check(null, { runner: (cmd) => (cmd === 'claude' ? '2.1.318' : cmd === 'git' ? '2.56.0' : null), herdr: async () => [], platform: 'darwin' });
+	const fine = await check(null, { runner: (cmd) => (cmd === 'claude' ? '2.1.318' : cmd === 'git' ? '2.56.0' : null), herdr: async () => [] });
 	expect(report(fine).ok).toBe(true);
-	const linux = await check(null, { runner, herdr: async () => Promise.reject(new Error('no socket')), platform: 'linux' });
-	expect(linux.filter((f) => !f.ok && f.required).map((f) => f.name)).toEqual(['macOS', 'Claude Code', 'Herdr']);
+	const bare = await check(null, { runner, herdr: async () => Promise.reject(new Error('no socket')) });
+	expect(bare.filter((f) => !f.ok && f.required).map((f) => f.name)).toEqual(['Claude Code', 'Herdr']);
 });
 
 test('every npm script and mise task only launches the coordinator command', () => {
 	for (const [name, script] of Object.entries(SCRIPTS)) expect(script).toBe(`coordinator ${name}`);
 	const tasks = join(ROOT, 'mise-tasks');
-	for (const task of readdirSync(tasks).filter((t) => !['test', 'install', 'pack'].includes(t))) {
+	for (const task of readdirSync(tasks).filter((t) => !['test', 'test-linux', 'install', 'pack'].includes(t))) {
 		const last = readFileSync(join(tasks, task), 'utf8').trim().split('\n').at(-1)!;
 		expect(last, task).toMatch(/^exec (node --import \S+|pnpm exec tsx watch .*) "?(\$MISE_PROJECT_ROOT\/)?src\/cli\/main\.ts"? [a-z]+ "\$(@|\{args\[@\]\})"$/);
 	}
@@ -99,6 +99,7 @@ test('the command serves a folder, reports it, pairs, and stops it, as its own p
 			})
 	);
 	const folder = await made(tmp, [free[0], free[1]]);
+	throttleOff(folder.home.config);
 	expect((await cli(folder, 'status')).stdout).toContain('server: stopped');
 	const server = execFile(process.execPath, ['--import', TSX, CLI, 'serve', '--root', folder.root, '--herdr-socket', join(tmp, 'no-herdr.sock')]);
 	try {

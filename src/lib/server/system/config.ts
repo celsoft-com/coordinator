@@ -1,6 +1,6 @@
 /** The server's settings, read from and saved to the bus. */
 
-import { execFileSync } from 'node:child_process';
+import fullName from 'fullname';
 import { homedir, userInfo } from 'node:os';
 import { USER } from '../model';
 import { version } from '../paths';
@@ -17,23 +17,16 @@ export interface ServerInfo {
 	user: { name: string; address: string };
 }
 
-let mac: string | undefined;
-
-/** This Mac account's full name, asked of macOS once. */
-function macName(): string {
-	if (mac === undefined) {
-		try {
-			mac = execFileSync('id', ['-F'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-		} catch {
-			mac = '';
-		}
-		mac ||= userInfo().username;
-	}
-	return mac;
-}
-
 export class Config {
+	/** The account's full name once learnName has found it, else its login. */
+	private accountName = userInfo().username;
+
 	constructor(readonly bus: Bus) {}
+
+	/** Learn the account's full name, as the server does once at start. */
+	async learnName(): Promise<void> {
+		this.accountName = (await fullName().catch(() => undefined))?.trim() || this.accountName;
+	}
 
 	current(): Settings {
 		return settings.load(this.bus.storedSettings());
@@ -49,9 +42,9 @@ export class Config {
 		return settings.developmentPath(this.current());
 	}
 
-	/** The user's name for agents: the setting, else this Mac account's full name, else its login. */
+	/** The user's name for agents: the setting, else the account's full name, else its login. */
 	userName(): string {
-		return this.current().user_name.trim() || macName();
+		return this.current().user_name.trim() || this.accountName;
 	}
 
 	/** What this coordinator is, as the server Message Type answers and every agent's brief says. */

@@ -9,7 +9,7 @@ import { beforeAll, expect, test } from 'vitest';
 import { check, FORBIDDEN, pack, packagesOf, SHIPPED, stage } from '../src/pack/package';
 import { Folder } from '../src/cli/folder';
 import { ROOT } from '../src/lib/server/paths';
-import { tmpPath } from './helpers';
+import { throttleOff, tmpPath } from './helpers';
 
 const exec = promisify(execFile);
 let tmp: string;
@@ -60,7 +60,8 @@ test('a folder made from the tarball serves the page and runs the bundled Port, 
 	const folder = realpathSync(join(tmp, 'my coordinator'));
 	rmSync(folder, { recursive: true });
 	const env = { ...process.env, npm_config_cache: join(tmp, 'npm-cache'), npm_config_offline: 'true' };
-	await exec(process.execPath, [join(staged, 'dist', 'cli.js'), 'init', folder, '--from', tarball, '--development', join(tmp, 'Dev')], { env, timeout: 120_000 });
+	await exec(process.execPath, [join(staged, 'dist', 'cli.js'), 'init', folder, '--from', tarball, '--development', join(tmp, 'Dev'), '--no-check'], { env, timeout: 120_000 });
+	throttleOff(join(folder, '.coord', 'config.toml'));
 	const installed = join(folder, 'node_modules', '@seanodell', 'coordinator');
 	expect(existsSync(join(installed, 'dist', 'cli.js'))).toBe(true);
 	expect(existsSync(join(folder, 'node_modules', '.bin', 'coordinator'))).toBe(true);

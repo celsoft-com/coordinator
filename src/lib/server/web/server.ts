@@ -170,6 +170,7 @@ export class Server {
 	}
 
 	async start(): Promise<void> {
+		await this.system.config.learnName();
 		const busPort = await listen(this.busHttp, this.config.busPort ?? BUS_PORT);
 		this.system.launcher.busUrl = `http://127.0.0.1:${busPort}`;
 		const page = await this.pageHandler();

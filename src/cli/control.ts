@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../lib/server/herdr';
 import { version } from '../lib/server/paths';
 import { Auth } from '../lib/server/web/auth';
+import openUrl from 'open';
 import { Folder, Refusal, type Running } from './folder';
 import { repoFrom } from '../lib/schemas/repo';
 import type { Login } from '../lib/server/model';
@@ -74,11 +75,11 @@ export function revoke(folder: Folder): void {
 }
 
 /** Open the page in the browser, with a pairing code for a browser not yet paired. */
-export function open(folder: Folder, opener: (url: string) => void = (url) => execFileSync('open', [url])): string {
+export async function open(folder: Folder, opener: (url: string) => Promise<unknown> = openUrl): Promise<string> {
 	const running = folder.running();
 	if (!running) throw new Refusal('the server is not running; start it with start');
-	opener(running.web);
-	return `opened ${running.web}; if it asks, pair with ${pair(folder)}`;
+	const opened = await opener(running.web).then(() => 'opened', () => 'open in a browser:');
+	return `${opened} ${running.web}; if it asks, pair with ${pair(folder)}`;
 }
 
 /** The server's log: its last lines, then, following, each new line as it is written. */

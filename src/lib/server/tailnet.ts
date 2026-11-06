@@ -2,6 +2,7 @@
  * Mac's tailnet name proxied to the page on 127.0.0.1. A port already proxied somewhere else is never taken over. */
 
 import { execFileSync } from 'node:child_process';
+import findProgram from 'which';
 import { existsSync } from 'node:fs';
 import { get } from './log';
 
@@ -16,13 +17,7 @@ export interface Ran {
 }
 export type Runner = (argv: string[]) => Ran;
 
-function which(name: string): string | null {
-	try {
-		return execFileSync('/usr/bin/which', [name], { encoding: 'utf8' }).trim() || null;
-	} catch {
-		return null;
-	}
-}
+const which = (name: string): string | null => findProgram.sync(name, { nothrow: true });
 
 const realRun: Runner = (argv) => {
 	try {

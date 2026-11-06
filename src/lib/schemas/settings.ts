@@ -36,7 +36,7 @@ export const SETTINGS: Record<string, SettingField> = {
 	},
 	user_name: {
 		label: 'Your name',
-		description: "What agents call you. Left empty, it is your Mac account's full name. Your address on the bus is always user.",
+		description: "What agents call you. Left empty, it is your account's full name. Your address on the bus is always user.",
 		category: 'agents',
 		type: 'string',
 		default: '',

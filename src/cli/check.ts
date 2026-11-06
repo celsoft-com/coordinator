@@ -1,4 +1,4 @@
-/** check: whether this Mac has what a coordinator needs, each with how to get it, and whether a folder is in shape. */
+/** check: whether this machine has what a coordinator needs, each with how to get it, and whether a folder is in shape. */
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -43,14 +43,12 @@ function tool(name: string, version: string | null, minimum: string, required: b
 
 const versionIn = (text: string | null) => text?.match(/(\d+\.\d+\.\d+)/)?.[1] ?? null;
 
-export async function check(folder: Folder | null, options: { runner?: Runner; herdr?: () => Promise<unknown>; platform?: string } = {}): Promise<Finding[]> {
+export async function check(folder: Folder | null, options: { runner?: Runner; herdr?: () => Promise<unknown> } = {}): Promise<Finding[]> {
 	const r = options.runner ?? run;
-	const platform = options.platform ?? process.platform;
 	const findings: Finding[] = [
-		{ name: 'macOS', ok: platform === 'darwin', required: true, detail: platform, fix: 'The coordinator runs on macOS only; it reads memory and load from macOS.' },
 		tool('Node', process.versions.node, MINIMUM.node, true, 'Install Node 22 or newer: https://nodejs.org'),
 		tool('Claude Code', versionIn(r('claude', ['--version'])), MINIMUM.claude, true, 'Install or update Claude Code: https://claude.com/claude-code'),
-		tool('git', versionIn(r('git', ['--version'])), MINIMUM.git, true, 'Install git, with the Xcode Command Line Tools or Homebrew.'),
+		tool('git', versionIn(r('git', ['--version'])), MINIMUM.git, true, 'Install git: https://git-scm.com/downloads'),
 		tool('gh', versionIn(r('gh', ['--version'])), MINIMUM.gh, false, 'Install the GitHub CLI and sign in (gh auth login): agents land their work through it.')
 	];
 	try {
@@ -60,7 +58,7 @@ export async function check(folder: Folder | null, options: { runner?: Runner; h
 		findings.push({ name: 'Herdr', ok: false, required: true, detail: (e as Error).message, fix: 'Install Herdr and start it: agents run in its panes.' });
 	}
 	const tailscale = r('tailscale', ['version']);
-	findings.push({ name: 'Tailscale', ok: true, required: false, detail: tailscale ? 'found: the page is served on your tailnet too' : 'not found: the page is served on this Mac only' });
+	findings.push({ name: 'Tailscale', ok: true, required: false, detail: tailscale ? 'found: the page is served on your tailnet too' : 'not found: the page is served on this machine only' });
 	if (folder) findings.push(...folderFindings(folder));
 	return findings;
 }

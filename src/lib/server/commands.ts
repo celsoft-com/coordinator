@@ -22,7 +22,7 @@ export async function runCommand(command: string, cwd: string, env: Record<strin
 		let out = '';
 		let timedOut = false;
 		const keep = (b: Buffer) => void (out = (out + b.toString()).slice(-KEEP_CHARS));
-		const child = spawn('/bin/sh', ['-c', command], { cwd, env: { ...process.env, ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+		const child = spawn(command, { shell: true, cwd, env: { ...process.env, ...env }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 		const kill = () => {
 			try {
 				process.kill(-child.pid!, 'SIGKILL');

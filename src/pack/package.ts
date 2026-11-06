@@ -74,7 +74,6 @@ export async function stage(out: string): Promise<string> {
 		type: 'module',
 		bin: { coordinator: 'dist/cli.js' },
 		engines,
-		os: ['darwin'],
 		// Phase 1 tries the package from its tarball; nothing publishes it yet.
 		private: true
 	};

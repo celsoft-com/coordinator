@@ -12,8 +12,9 @@ import { runSandbox, serve } from './serve';
 
 const USAGE = `usage: coordinator <command> [options]
 
-  init <folder> [--from TARBALL] [--development DIR]   make a coordinator folder
-  check                                               what this Mac needs, and how to get it
+  init <folder> [--from TARBALL] [--development DIR]   make a coordinator folder, and check this machine
+       [--no-check]                                   without the check
+  check                                               what this machine needs, and how to get it
   start | stop | restart | status                     the folder's server, in a Herdr tab of its own
   open                                                open the page, with a pairing code
   pair | revoke                                       pair a browser, or sign every one out
@@ -35,6 +36,7 @@ const { values, positionals } = parseArgs({
 		home: { type: 'string' },
 		from: { type: 'string' },
 		development: { type: 'string' },
+		'no-check': { type: 'boolean', default: false },
 		dev: { type: 'string' },
 		follow: { type: 'boolean', short: 'f', default: false },
 		type: { type: 'string' },
@@ -53,9 +55,9 @@ async function main(): Promise<number> {
 		case 'init': {
 			if (positionals.length !== 1) throw new Refusal('name the folder to make: coordinator init <folder>');
 			const made = await init(positionals[0], { from: values.from, development: values.development });
-			const { text, ok } = report(await check(made));
-			print(text);
-			print(`\nMade ${made.root}. Next:\n  cd ${made.root}\n  npm start`);
+			const { text, ok } = values['no-check'] ? { text: '', ok: true } : report(await check(made));
+			if (text) print(text + '\n');
+			print(`Made ${made.root}. Next:\n  cd ${made.root}\n  npm start`);
 			return ok ? 0 : 1;
 		}
 		case 'check': {
@@ -84,7 +86,7 @@ async function main(): Promise<number> {
 			print(await control.status(folder()));
 			return 0;
 		case 'open':
-			print(control.open(folder()));
+			print(await control.open(folder()));
 			return 0;
 		case 'pair':
 			print(control.pair(folder()));
