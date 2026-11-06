@@ -525,6 +525,28 @@ test('each tab lists only its own issues, and All lists every one', async ({ sig
 	await expect.poll(listed).toEqual(['acme/api#free', 'acme/api#fix-login']);
 });
 
+test("a slot's page lists the issues it finished, each linking to its issue, and a closed issue links back to its slot", async ({ signed, server }) => {
+	await server.system.issues.open(USER, 'expiry', 'Expire idle sessions', '', 'acme/api');
+	server.system.issues.take('acme/api@api/review', 'acme/api#expiry');
+	server.system.issues.close('acme/api@api/review', 'acme/api#expiry', 'Idle sessions expire after 30 minutes', true);
+	await server.system.issues.open(USER, 'other', 'Closed by the user', '', 'acme/api');
+	await server.system.issues.close(USER, 'acme/api#other', 'n');
+	await select(signed, 'r1');
+	const finished = signed.locator('[data-test=finished]');
+	await expect(finished.locator('[data-finished]')).toHaveCount(1);
+	const row = finished.locator('[data-finished="acme/api#expiry"]');
+	await expect(row).toContainText('Landed');
+	await expect(row).toContainText('Idle sessions expire after 30 minutes');
+	await select(signed, 's1');
+	await expect(signed.locator('[data-test=finished]')).toHaveCount(0);
+	await select(signed, 'r1');
+	await row.getByRole('link', { name: 'acme/api#expiry' }).click();
+	const closed = signed.locator('[data-test=closed]');
+	await expect(closed).toContainText('Closed by acme/api@api/review');
+	await closed.getByRole('link', { name: 'acme/api@api/review' }).click();
+	await signed.locator('[data-detail="r1"]').waitFor();
+});
+
 test('The user says what an issue is in one box, edits the drafted title, type, and slug, and opens it', async ({ signed, server }) => {
 	const text = 'The login page loops back to itself after SSO on Safari.\nSeen twice today.';
 	await signed.goto(url(server, '#issues'));
