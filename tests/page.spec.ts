@@ -1155,6 +1155,49 @@ test("a slot's page shows its latest Landing: its state, link, reason, and commi
 	await expect(signed.locator('[data-test=landing]')).toHaveCount(0);
 });
 
+test("a repo's page lists its landings 20 at a time, newest first, each opening to what was built and its challenges", async ({ signed, server }) => {
+	for (let n = 1; n <= 25; n++)
+		server.system.landings.changes.add({
+			repo: 'acme/api', slot: 'acme/api@api/review', title: `Landing ${n}`, summary: `Summary ${n}`, built: `Built ${n}`, challenges: n === 25 ? 'The rebase moved it.' : '',
+			about: 'acme/api#fix-login', method: 'pr', link: `https://github.com/acme/api/pull/${n}`, pr: n, commit: null, commits: 2, revised: n === 25, at: new Date().toISOString()
+		});
+	await signed.evaluate(() => (location.hash = '#r=acme%2Fapi'));
+	const panel = signed.locator('[data-test=changes]');
+	await expect(panel.locator('[data-change]')).toHaveCount(20);
+	const newest = panel.locator('[data-change="25"]');
+	await expect(newest).toContainText('Landing 25');
+	await expect(newest).toContainText('Summary 25');
+	await expect(newest.locator('[data-test=change-link]')).toHaveAttribute('href', 'https://github.com/acme/api/pull/25');
+	await expect(newest.locator('[data-test=revised]')).toHaveText('Revised after rebase');
+	await expect(newest.locator('[data-test=change-body]')).toHaveCount(0);
+	await newest.locator('.change-toggle').click();
+	await expect(newest.locator('[data-test=change-body]')).toContainText('Built 25');
+	await expect(newest.locator('[data-test=change-body]')).toContainText('The rebase moved it.');
+	await expect(panel.locator('[data-change="1"] [data-test=change-body]')).toHaveCount(0);
+	await panel.locator('#changes-older').click();
+	await expect(panel.locator('[data-change]')).toHaveCount(25);
+	await expect(panel.locator('#changes-older')).toHaveCount(0);
+});
+
+test("a landed slot shows its one-line summary and links to its landing on the repo's page, opened", async ({ signed, server }) => {
+	for (let n = 1; n <= 25; n++)
+		server.system.landings.changes.add({
+			repo: 'acme/api', slot: 'acme/api@api/review', title: `Landing ${n}`, summary: `Summary ${n}`, built: `Built ${n}`, challenges: '',
+			about: null, method: 'push', link: `https://github.com/acme/api/commit/${n}`, pr: null, commit: `abcdef${n}`, commits: 1, revised: false, at: new Date().toISOString()
+		});
+	server.bus.putLanding({
+		slot: 'acme/api@api/review', repo: 'acme/api', branch: 'api/review', method: 'push', title: 'Landing 3', summary: 'Summary 3', state: 'landed', change: 3,
+		link: 'https://github.com/acme/api/commit/abcdef3', commits: ['abcdef3 fix']
+	});
+	await select(signed, 'r1');
+	const landing = signed.locator('[data-test=landing]');
+	await expect(landing.locator('[data-test=landing-summary]')).toHaveText('Summary 3');
+	await landing.locator('[data-test=landing-change]').click();
+	const opened = signed.locator('[data-change="3"]');
+	await expect(opened.locator('[data-test=change-body]')).toContainText('Built 3');
+	await expect(signed.locator('[data-test=changes] [data-change]')).toHaveCount(25);
+});
+
 test("a slot's page lists its Work PRs, newest first, apart from its Landing, and an ask for one reads as a PR to open", async ({ signed, server }) => {
 	const slot = 'acme/api@api/review';
 	server.bus.putWorkPr({ slot, repo: 'acme/api', head: 'api/review', base: 'main', title: 'Preview the fix', about: 'acme/api#fix-login', number: 41,
@@ -1357,7 +1400,7 @@ test("a lead's follower request waits on the user on its page until they approve
 	await signed.locator(`[data-approve-follower="${asked.requested}"]`).click();
 	await expect(signed.locator('[data-follower-request]')).toHaveCount(0);
 	expect(server.bus.liveAt('acme/web@planning')).toMatchObject({ lead: 'acme/api@planning' });
-	await server.system.messaging.send('acme/api@planning', 'land', { title: 'Nothing here', end: true, no_code: true });
+	await server.system.messaging.send('acme/api@planning', 'land', { summary: 'The change.', built: 'What was built.', title: 'Nothing here', end: true, no_code: true });
 	await expect(signed.locator('[data-test=waits-on-followers]')).toContainText('acme/web@planning');
 	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('followers');
 });

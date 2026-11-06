@@ -35,7 +35,12 @@ export class Page {
 	}
 
 	get selectedRepo(): string {
-		return hashOf(this.hash, 'r');
+		return hashOf(this.hash, 'r').split('~')[0];
+	}
+
+	/** The Change Summary opened on the repo's page, from a slot's link to its landing; 0 when none. */
+	get selectedChange(): number {
+		return Number(hashOf(this.hash, 'r').split('~')[1] ?? 0) || 0;
 	}
 
 	/** The repo whose Settings view is open. */

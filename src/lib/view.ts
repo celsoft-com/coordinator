@@ -92,6 +92,11 @@ export interface LandingView {
 	link: string | null;
 	pr: number | null;
 	commits: string[];
+	/** The one-line summary its latest land gave, and once landed its Change Summary's id in the repo's history. */
+	summary: string;
+	revised: boolean;
+	change: number | null;
+	repo: string;
 	updated_at: string;
 }
 
@@ -361,6 +366,8 @@ export const when = (t: string | null) => (t ? new Date(t).toLocaleTimeString([]
 export const repoOf = (s: SessionView) => s.repo || 'no repo';
 export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
 export const repoHash = (r: string) => '#r=' + encodeURIComponent(r);
+/** A repo's page with one of its Change Summaries opened; a repo's name never holds a tilde. */
+export const changeHash = (r: string, id: number) => repoHash(r) + '~' + id;
 export const repoSettingsHash = (r: string) => '#rs=' + encodeURIComponent(r);
 /** A slot's Secrets view: its worktree's .env.secrets. */
 /** A repo's Secrets view: its main checkout's .env.secrets. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type ChangeView, type ChangesPage, type RepoDetail } from '#lib/view.ts';
@@ -40,6 +41,16 @@
 		more = out.more;
 	}
 
+	/** Open the summary a slot's link names, reading older pages until it is shown, and bring it into view. */
+	async function openLinked(id: number): Promise<void> {
+		await loadChanges();
+		while (!changes.some((c) => c.id === id) && more) await loadChanges(changes[changes.length - 1]?.id);
+		if (!changes.some((c) => c.id === id)) return;
+		opened[id] = true;
+		await tick();
+		document.querySelector(`[data-change="${id}"]`)?.scrollIntoView({ block: 'start' });
+	}
+
 	async function showOlder(): Promise<void> {
 		older = true;
 		await loadChanges(changes[changes.length - 1]?.id);
@@ -55,11 +66,19 @@
 	$effect(() => {
 		void repo;
 		d = null;
-		changes = [];
 		void load();
-		void loadChanges();
 		const timer = setInterval(() => void load(), REREAD_MS);
 		return () => clearInterval(timer);
+	});
+
+	$effect(() => {
+		void repo;
+		const linked = page.selectedChange;
+		untrack(() => {
+			changes = [];
+			opened = {};
+			void (linked ? openLinked(linked) : loadChanges());
+		});
 	});
 
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };

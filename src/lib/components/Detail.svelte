@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, askedPlan, blockerBadge, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
+	import { ASK_LABEL, askedPlan, blockerBadge, changeHash, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
 	import { GitFork, Hand, KeyRound, MessageSquare, MessageSquareReply, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
@@ -98,6 +98,8 @@
 				<Panel title="Landing" sub={`${s.landing.method === 'pr' ? 'By pull request' : s.landing.method === 'push' ? 'By push to the default branch' : 'No method chosen'} · ${when(s.landing.updated_at)}`} data-test="landing">
 					<div class="panel-body landing">
 						<div class="row-line"><span data-test="landing-state"><Badge tone={LANDING_BADGE[s.landing.state].tone}>{LANDING_BADGE[s.landing.state].label}</Badge></span><strong>{s.landing.title}</strong></div>
+						{#if s.landing.summary}<p class="body-sm" data-test="landing-summary">{s.landing.summary}</p>{/if}
+						{#if s.landing.change}<a href={changeHash(s.landing.repo, s.landing.change)} data-test="landing-change">Its summary in {s.landing.repo}'s landings</a>{/if}
 						{#if s.landing.link}<a class="mono-sm" href={s.landing.link} target="_blank" rel="noreferrer" data-test="landing-link">{s.landing.link}</a>{/if}
 						{#if s.landing.reason}<p class="body-sm reason" data-test="landing-reason">{s.landing.reason}</p>{/if}
 						{#if s.landing.commits.length}<ul class="commits mono-sm">{#each s.landing.commits as c (c)}<li>{c}</li>{/each}</ul>{/if}
