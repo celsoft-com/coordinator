@@ -66,8 +66,8 @@ export interface Request {
 export function userSkillsPlugin(folder: string, skills: { name: string; path: string }[]): string {
 	const plugin = join(folder, 'user-skills');
 	rmSync(plugin, { recursive: true, force: true });
-	mkdirSync(join(plugin, '.claude-plugin'), { recursive: true });
-	mkdirSync(join(plugin, 'skills'));
+	mkdirSync(join(plugin, '.claude-plugin'), { recursive: true, mode: 0o700 });
+	mkdirSync(join(plugin, 'skills'), { mode: 0o700 });
 	writePrivate(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'coordinator', description: 'The User Skills its profile gives this agent.' }, null, 1));
 	for (const skill of skills) symlinkSync(skill.path, join(plugin, 'skills', skill.name));
 	return plugin;

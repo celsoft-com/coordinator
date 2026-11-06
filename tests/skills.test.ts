@@ -1,6 +1,6 @@
 /** Profiles, skill groups, and event handlers: stored on the bus, managed by user, loaded at launch, and given at events. */
 
-import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { BUS, USER } from '../src/lib/server/model';
@@ -95,6 +95,8 @@ test("an agent loads its type's groups and its repo's profile's skills, and is t
 	expect(readdirSync(join(plugin, 'skills')).sort()).toEqual([...DEFAULT, ...EXTRA].sort());
 	expect(readlinkSync(join(plugin, 'skills', 'serve'))).toBe(folder('extra', 'serve'));
 	expect(JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('coordinator');
+	for (const p of [plugin, join(plugin, '.claude-plugin'), join(plugin, 'skills'), join(plugin, '.claude-plugin', 'plugin.json')])
+		expect(lstatSync(p).mode & 0o077, `${p} is private`).toBe(0);
 	const prompt = readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8');
 	expect(prompt).toMatch(/From this repo's profile, at start:\n\nRun the dev server first\./);
 	expect(prompt).not.toMatch(/Take screenshots/);
