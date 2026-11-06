@@ -9,6 +9,7 @@
   import Button from './Button.svelte';
   import { copy } from '../actions/copy.js';
   import { describeSettings, settingSchema, isModified } from '../lib/settings.js';
+  import { Latest, timing, nextSeq } from '../lib/pending.svelte.js';
 
   type Item = Record<string, unknown>;
   /** Each category holds an object of settings, or a list of items for a list category. */
@@ -29,6 +30,12 @@
     value: unknown;
     /** All settings after the change. */
     settings: Values;
+    /** Grows with every change, across page loads. Store the highest per path and ignore an older one. */
+    seq: number;
+    /** Pass to fetch. */
+    signal: AbortSignal;
+    /** Idempotency key: the same key means the same change. */
+    key: string;
   }
 
   interface Save {
@@ -49,8 +56,12 @@
     category?: string;
     /** Accessible name for the page. */
     label?: string;
-    /** Called after each valid change. Save it, then parse again on the server. */
-    onchange?: (change: Change) => void;
+    /**
+     * Called after each valid change, once typing pauses or the field loses focus. Return the promise:
+     * the setting shows a spinner, changes to it are sent one at a time with only the latest kept, and a
+     * sentence it resolves to puts the saved value back and shows the sentence under the setting.
+     */
+    onchange?: (change: Change) => unknown;
     /** Called when Save is clicked in a category whose changes wait for it. Resolve to save them; return a sentence to show
      * as the error and keep them unsaved. */
     onsave?: (save: Save) => Promise<string | void> | string | void;
@@ -76,8 +87,14 @@
   let editing = $state<Record<string, boolean>>({});
   /** Secrets shown in clear while being typed. */
   let revealed = $state<Record<string, boolean>>({});
-  let saving = $state<string>();
   let saveErrors = $state<Record<string, string>>({});
+
+  // Saving on change: one queue per setting, so the last value typed is the last one written.
+  let queues = $state<Record<string, Latest>>({});
+  /** The value the server last accepted, to put back if a change fails. */
+  const accepted: Record<string, unknown> = {};
+  const timers: Record<string, ReturnType<typeof setTimeout>> = {};
+  const waiting: Record<string, () => void> = {};
 
   const q = $derived(query.trim().toLowerCase());
   const sections = $derived(
@@ -98,15 +115,18 @@
   const unsaved = (id: string) => new Set([...Object.keys(pending[id] ?? {}), ...Object.keys(errors).filter((e) => e.startsWith(`${id}.`)).map((e) => e.slice(id.length + 1))]).size;
   const invalid = (id: string) => Object.keys(errors).some((e) => e.startsWith(`${id}.`));
 
-  function commit(s: Setting, raw: unknown) {
+  /** later: the change was typed, so it is sent once typing pauses. */
+  function commit(s: Setting, raw: unknown, later = false) {
     const result = settingSchema(schema, s.category, s.key).safeParse(raw);
     if (!result.success) {
       errors[s.id] = result.error.issues[0].message;
+      clearTimeout(timers[s.id]);
+      delete waiting[s.id];
       return;
     }
     delete errors[s.id];
-    delete drafts[s.id];
     if (waitsForSave(s.category)) {
+      delete drafts[s.id];
       const saved = value?.[s.category]?.[s.key] ?? s.default;
       const rest = { ...pending[s.category] };
       if (JSON.stringify(result.data) === JSON.stringify(saved)) delete rest[s.key];
@@ -115,8 +135,58 @@
       delete saveErrors[s.category];
       return;
     }
-    value = { ...value, [s.category]: { ...value?.[s.category], [s.key]: result.data } };
-    onchange?.({ path: s.id, value: result.data, settings: value });
+    if (later) {
+      clearTimeout(timers[s.id]);
+      waiting[s.id] = () => send(s, result.data);
+      timers[s.id] = setTimeout(() => flush(s), timing.debounce);
+    } else {
+      delete drafts[s.id];
+      send(s, result.data);
+    }
+  }
+
+  /** Send a typed change now instead of after the pause, such as on blur. */
+  function flush(s: Setting) {
+    clearTimeout(timers[s.id]);
+    const go = waiting[s.id];
+    delete waiting[s.id];
+    go?.();
+  }
+
+  function send(s: Setting, data: unknown) {
+    if (!(s.id in accepted)) accepted[s.id] = value?.[s.category]?.[s.key] ?? s.default;
+    delete drafts[s.id];
+    const settings = { ...value, [s.category]: { ...value?.[s.category], [s.key]: data } };
+    value = settings;
+    queues[s.id] ??= new Latest((r) => settle(s, r), `Settings onchange for ${s.id}`);
+    queues[s.id].send((w) => onchange?.({ path: s.id, value: data, settings, ...w }));
+  }
+
+  function settle(s: Setting, r: { ok: boolean; error?: string }) {
+    const now = value?.[s.category]?.[s.key];
+    if (r.ok) {
+      accepted[s.id] = now;
+      return;
+    }
+    if (!r.error) return;
+    // Keep what was typed in the field, but put the accepted value back in the settings.
+    if (s.kind === 'text' || s.kind === 'number' || s.kind === 'list') drafts[s.id] = Array.isArray(now) ? now.join('\n') : now == null ? '' : String(now);
+    value = { ...value, [s.category]: { ...value?.[s.category], [s.key]: accepted[s.id] } };
+    errors[s.id] = r.error;
+  }
+
+  /** A switch that flips only once saved (wait in .meta()). */
+  async function saveNow(s: Setting, raw: boolean, w: { signal: AbortSignal; key: string }) {
+    const result = settingSchema(schema, s.category, s.key).safeParse(raw);
+    if (!result.success) return result.error.issues[0].message;
+    const settings = { ...value, [s.category]: { ...value?.[s.category], [s.key]: result.data } };
+    const error = await onchange?.({ path: s.id, value: result.data, settings, seq: nextSeq(), ...w });
+    if (typeof error === 'string' && error) {
+      errors[s.id] = error;
+      return error;
+    }
+    delete errors[s.id];
+    value = settings;
   }
 
   function discard(id: string) {
@@ -128,13 +198,12 @@
     delete saveErrors[id];
   }
 
+  /** The SaveBar waits on this, so it blocks and spins while onsave runs. */
   async function save(id: string) {
     const changes = { ...pending[id] };
     const settings = { ...value, [id]: { ...value?.[id], ...changes } };
-    saving = id;
     const error = await onsave?.({ category: id, changes, settings });
-    saving = undefined;
-    if (error) {
+    if (typeof error === 'string' && error) {
       saveErrors[id] = error;
       return;
     }
@@ -153,9 +222,9 @@
 
   function typed(s: Setting, text: string) {
     drafts[s.id] = text;
-    if (s.kind === 'number') commit(s, text.trim() === '' ? undefined : Number(text));
-    else if (s.kind === 'list') commit(s, text.split('\n').map((l) => l.trim()).filter(Boolean));
-    else commit(s, text);
+    if (s.kind === 'number') commit(s, text.trim() === '' ? undefined : Number(text), true);
+    else if (s.kind === 'list') commit(s, text.split('\n').map((l) => l.trim()).filter(Boolean), true);
+    else commit(s, text, true);
   }
 
   function shown(s: Setting) {
@@ -201,7 +270,7 @@
           {#if openCat.collection}
             <Button variant="primary" size="sm" icon="plus" class="sd-settings-add" onclick={() => onadd?.(openCat.id)}>Add {openCat.collection.itemName}</Button>
           {:else if openCat.saveButton}
-            <SaveBar persistent changes={unsaved(openCat.id)} saving={saving === openCat.id} error={saveErrors[openCat.id]} valid={!invalid(openCat.id)} onsave={() => save(openCat.id)} ondiscard={() => discard(openCat.id)} />
+            <SaveBar persistent changes={unsaved(openCat.id)} error={saveErrors[openCat.id]} valid={!invalid(openCat.id)} onsave={() => save(openCat.id)} ondiscard={() => discard(openCat.id)} />
           {/if}
         </header>
       {/if}
@@ -219,7 +288,7 @@
         {#each c.settings as s (s.id)}
           {@const id = fieldId(s)}
           {@const modified = !s.readOnly && s.kind !== 'secret' && isModified(s, get(s))}
-          <div class={['sd-setting', modified && 'sd-setting-modified', isPending(s) && 'sd-setting-unsaved']}>
+          <div class={['sd-setting', modified && 'sd-setting-modified', isPending(s) && 'sd-setting-unsaved']} aria-busy={queues[s.id]?.pending.spinning ? 'true' : undefined}>
             <div class="sd-setting-text">
               <div class="sd-setting-labelrow">
                 {#if s.kind === 'boolean' || s.readOnly || (s.kind === 'secret' && !editing[s.id])}
@@ -227,6 +296,7 @@
                 {:else}
                   <label class="sd-setting-label" for={id}>{s.title}</label>
                 {/if}
+                {#if queues[s.id]?.pending.spinning}<span class="sd-spinner sd-setting-spinner" aria-hidden="true"></span>{/if}
                 {#if modified && !isPending(s)}
                   <button type="button" class="sd-iconbtn" aria-label="Reset {s.title} to default" title="Reset to default" onclick={() => commit(s, s.default)}><Icon name="rotate-ccw" /></button>
                 {/if}
@@ -263,7 +333,11 @@
                   <button type="button" class="sd-iconbtn" aria-label="Copy {s.title}" title="Copy {s.title}" use:copy={{ text: shown(s) }}><Icon name="copy" /></button>
                 </div>
               {:else if s.kind === 'boolean'}
-                <Switch checked={get(s) === true} aria-label={s.title} onchange={(v) => commit(s, v)} />
+                {#if s.wait}
+                  <Switch wait checked={get(s) === true} aria-label={s.title} onchange={(v, w) => saveNow(s, v, w)} />
+                {:else}
+                  <Switch checked={get(s) === true} aria-label={s.title} onchange={(v) => commit(s, v)} />
+                {/if}
               {:else if s.kind === 'enum'}
                 <div class="sd-select-wrap">
                   <select {id} class={['sd-input', 'sd-select', s.mono && 'sd-input-mono']} value={get(s)} aria-describedby={s.description ? `${id}-desc` : undefined} onchange={(e) => commit(s, e.currentTarget.value)}>
@@ -273,13 +347,13 @@
                 </div>
               {:else if s.kind === 'number'}
                 <div class="sd-input-unit">
-                  <input {id} class="sd-input" type="number" inputmode="decimal" min={s.min} max={s.max} step={s.step} value={shown(s)} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : s.description ? `${id}-desc` : undefined} oninput={(e) => typed(s, e.currentTarget.value)} />
+                  <input {id} class="sd-input" type="number" inputmode="decimal" min={s.min} max={s.max} step={s.step} value={shown(s)} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : s.description ? `${id}-desc` : undefined} oninput={(e) => typed(s, e.currentTarget.value)} onblur={() => flush(s)} />
                   {#if s.unit}<span>{s.unit}</span>{/if}
                 </div>
               {:else if s.kind === 'list'}
-                <textarea {id} class={['sd-input', 'sd-textarea', s.mono && 'sd-input-mono']} rows="3" value={shown(s)} placeholder={s.placeholder} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : s.description ? `${id}-desc` : undefined} oninput={(e) => typed(s, e.currentTarget.value)}></textarea>
+                <textarea {id} class={['sd-input', 'sd-textarea', s.mono && 'sd-input-mono']} rows="3" value={shown(s)} placeholder={s.placeholder} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : s.description ? `${id}-desc` : undefined} oninput={(e) => typed(s, e.currentTarget.value)} onblur={() => flush(s)}></textarea>
               {:else}
-                <input {id} class={['sd-input', s.mono && 'sd-input-mono']} value={shown(s)} placeholder={s.placeholder} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : s.description ? `${id}-desc` : undefined} oninput={(e) => typed(s, e.currentTarget.value)} />
+                <input {id} class={['sd-input', s.mono && 'sd-input-mono']} value={shown(s)} placeholder={s.placeholder} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : s.description ? `${id}-desc` : undefined} oninput={(e) => typed(s, e.currentTarget.value)} onblur={() => flush(s)} />
               {/if}
               {#if errors[s.id]}<div class="sd-field-error" id="{id}-err">{errors[s.id]}</div>{/if}
             </div>
@@ -309,7 +383,7 @@
           {/if}
         {/if}
         {#if q && c.saveButton}
-          <SaveBar changes={unsaved(c.id)} saving={saving === c.id} error={saveErrors[c.id]} valid={!invalid(c.id)} onsave={() => save(c.id)} ondiscard={() => discard(c.id)} />
+          <SaveBar changes={unsaved(c.id)} error={saveErrors[c.id]} valid={!invalid(c.id)} onsave={() => save(c.id)} ondiscard={() => discard(c.id)} />
         {/if}
       </section>
     {:else}

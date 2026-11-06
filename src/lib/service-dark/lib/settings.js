@@ -9,7 +9,8 @@
 //   category: title, description, icon (Lucide name)
 //   category: save ("button": its changes wait for a Save; a category holding a secret always does)
 //   list category: itemName (singular noun for buttons, "webhook"), itemTitle and itemSubtitle (item keys shown in each row)
-//   setting:  title, description, unit, mono, placeholder, readOnly, labels (enum value -> label), secret (a string shown in a masked TokenField)
+//   setting:  title, description, unit, mono, placeholder, readOnly, labels (enum value -> label), secret (a string shown in a masked TokenField),
+//             wait (a boolean whose switch flips only once the save succeeds)
 // Everything else (type, enum options, min, max, defaults) comes from the schema itself,
 // read through z.toJSONSchema, so the page never depends on Zod internals.
 
@@ -24,6 +25,7 @@ import { z } from "zod";
  * @property {string} [description]
  * @property {unknown} default
  * @property {boolean} readOnly
+ * @property {boolean} wait boolean only: flip once saved, for settings with real consequences
  * @property {boolean} mono
  * @property {string} [unit]
  * @property {string} [placeholder]
@@ -66,6 +68,7 @@ function describeSetting(category, key, s) {
     description: s.description,
     default: s.default,
     readOnly: s.readOnly === true,
+    wait: s.wait === true,
     mono: s.mono === true,
     unit: s.unit,
     placeholder: s.placeholder

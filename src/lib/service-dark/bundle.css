@@ -220,3 +220,31 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/20px var(--font-sans); color: var(--ink-100); }
 .sd-item-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
 .sd-item-title.sd-mono, .sd-item-sub.sd-mono { font-family: var(--font-mono); font-size: 13px; }
+
+/* Waiting: one look for every wait in the kit. Timing lives in kit/lib/pending.svelte.js. */
+.sd-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.sd-spinner { box-sizing: border-box; display: inline-block; flex: none; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-pill); animation: sd-spin .7s linear infinite; }
+@keyframes sd-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sd-spinner { animation: sd-pulse 1.6s ease-in-out infinite; border-right-color: currentColor; opacity: .7; } }
+.sd-btn { position: relative; }
+.sd-btn[aria-disabled="true"], .sd-iconbtn[aria-disabled="true"], .sd-switch[aria-disabled="true"] { cursor: progress; }
+.sd-btn[aria-busy="true"] .sd-spinner { width: 16px; height: 16px; }
+.sd-btn-sm[aria-busy="true"] .sd-spinner { width: 14px; height: 14px; }
+.sd-btn-plain.sd-btn-spinning .sd-btn-label { visibility: hidden; }
+.sd-btn-plain.sd-btn-spinning .sd-spinner { position: absolute; inset: 0; margin: auto; }
+.sd-iconbtn .sd-spinner { width: 14px; height: 14px; }
+.sd-busy :is(input, select, textarea) { pointer-events: none; }
+.sd-busy :is(input, select, textarea, .sd-switch) { opacity: .7; }
+.sd-dialog-form { display: contents; }
+.sd-dialog-error { margin: var(--space-4) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--danger); border-radius: var(--radius-md); font: 400 13px/18px var(--font-sans); color: var(--danger); }
+.sd-switch-spinning::after { background: transparent; border: 2px solid var(--ink-200); border-right-color: transparent; box-sizing: border-box; animation: sd-spin .7s linear infinite; }
+.sd-switch-spinning[aria-checked="true"]::after { border-color: var(--on-accent); border-right-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .sd-switch-spinning::after { animation: sd-pulse 1.6s ease-in-out infinite; } }
+.sd-code-row { display: flex; align-items: center; gap: var(--space-3); }
+.sd-code-row > .sd-spinner { color: var(--ink-300); width: 16px; height: 16px; }
+.sd-setting-spinner { color: var(--ink-300); width: 12px; height: 12px; border-width: 1.5px; }
+.sd-pair .sd-field-error { max-width: 32ch; }
+.sd-loadingbar { position: fixed; top: 0; left: 0; right: 0; z-index: 100; height: 2px; overflow: hidden; background: var(--accent-soft); }
+.sd-loadingbar::after { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; background: var(--accent); animation: sd-loading 1.1s ease-in-out infinite; }
+@keyframes sd-loading { to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .sd-loadingbar::after { left: 0; width: 100%; animation: sd-pulse 1.6s ease-in-out infinite; } }
