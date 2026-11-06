@@ -34,7 +34,7 @@ export async function mockState(): Promise<PageState> {
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/infra', head: 'bootstrap-api-deploy', base: 'main', title: 'Bootstrap the API deploy', about: 'acme/api#fix-login',
 		number: 12, link: 'https://github.com/acme/infra/pull/12', account: 'acme-bot' });
 	await system.messaging.send('acme/api@api/review', 'ask', { kind: 'pr', text: 'Open a preview PR from api/review into main?', about: 'acme/api#fix-login' });
-	const resources = { memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
+	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
 	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });

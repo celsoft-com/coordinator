@@ -1,15 +1,27 @@
 /** What the tests share: temporary folders, a development folder like the user's, a fake Herdr, and a system built on them. */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { Bus } from '../src/lib/server/bus';
 import { HerdrError, type HerdrService, type Pane, type Spot } from '../src/lib/server/herdr';
 import { USER, type Session, type SessionInput } from '../src/lib/server/model';
 import { System, type SystemOptions } from '../src/lib/server/system';
+import type { Resources } from '../src/lib/view';
 import { tmpPath } from './tmp';
 
 export { tmpPath };
+
+/** A machine with plenty of everything, which a test's server samples instead of the real one, so a busy machine never
+ * makes the throttle hold its work. */
+export const plenty = async (): Promise<Resources> => ({ memory: { available: 12, total: 16 }, swap: 0, disk: { free: 300, total: 500 }, load: { now: 1, cores: 8 } });
+
+/** Turn the throttle off in a folder's config.toml, for a server a test runs as its own process, which samples the real machine. */
+export function throttleOff(config: string): void {
+	const toml = parseToml(readFileSync(config, 'utf8')) as { settings?: Record<string, unknown> };
+	writeFileSync(config, stringifyToml({ ...toml, settings: { ...toml.settings, throttle: false } }));
+}
 
 /** A real git repository, with one commit unless asked for none. */
 export function clone(path: string, commit = true): string {

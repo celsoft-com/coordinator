@@ -282,11 +282,9 @@ export interface SettingView {
 	value: string | boolean | number;
 }
 
-export type Pressure = 'normal' | 'warning' | 'critical' | 'unknown';
-
-/** This Mac's resources, in GB except load. */
+/** The machine's resources, in GB except load. */
 export interface Resources {
-	memory: { available: number; total: number; pressure: Pressure };
+	memory: { available: number; total: number };
 	swap: number;
 	disk: { free: number; total: number };
 	load: { now: number; cores: number };

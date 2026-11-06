@@ -63,7 +63,6 @@ h1, h2, h3, p { margin: 0; }
 .resource-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-300); font-variant-numeric: tabular-nums; }
 .resource-bar { position: relative; height: 4px; border-radius: var(--radius-pill); background: var(--bg-300); }
 .resource-bar i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--ink-300); }
-.resource-bar i.warn { background: var(--warning); }
 .resource-bar .mark { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--warning); }
 .resource-bar .mark.hard { background: var(--danger); }
 .level-soft { color: var(--warning); }

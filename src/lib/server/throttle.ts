@@ -20,17 +20,17 @@ export function memoryReading(r: Resources, s: Settings): string {
 	const available = Math.round(percentOf(r.memory.available, r.memory.total));
 	const swap = Math.round(percentOf(r.swap, r.memory.total));
 	return (
-		`pressure ${r.memory.pressure}, ${r.memory.available.toFixed(1)} GB available (${available}%, soft at ${s.soft_available_percent}%), ` +
+		`${r.memory.available.toFixed(1)} GB available (${available}%, soft at ${s.soft_available_percent}%), ` +
 		`swap ${r.swap.toFixed(1)} GB (${swap}%, soft at ${s.soft_swap_percent}%)`
 	);
 }
 
 /** How short memory is in this one sample, by the share of RAM available and swap in use against the marks the bar
- * shows, and macOS's critical pressure level. A warning pressure alone moves nothing, since the bar cannot show it. */
+ * shows. */
 export function memoryLevel(r: Resources, s: Settings): ThrottleLevel {
 	const available = percentOf(r.memory.available, r.memory.total);
 	const swap = percentOf(r.swap, r.memory.total);
-	if (r.memory.pressure === 'critical' || available <= s.hard_available_percent || swap >= s.hard_swap_percent) return 'hard';
+	if (available <= s.hard_available_percent || swap >= s.hard_swap_percent) return 'hard';
 	if (available <= s.soft_available_percent || swap >= s.soft_swap_percent) return 'soft';
 	return 'ok';
 }

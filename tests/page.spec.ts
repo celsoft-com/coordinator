@@ -37,7 +37,7 @@ const test = base.extend<Fixtures>({
 	},
 	// This Mac's resources as the server samples them: plenty, unless a test changes them.
 	reading: async ({}, use) => {
-		await use({ memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } });
+		await use({ memory: { available: 4, total: 8 }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } });
 	},
 	server: async ({ tmp, reading }, use) => {
 		// Haiku's stand-in: its first slug is one the fixture already has, so a draft must try again; "cannot say" drafts nothing.
@@ -762,7 +762,7 @@ test('Start track offers only the issues to do together, switched on, folds the 
 });
 
 test('Start track while the throttle holds new work holds the issue for the slot at once, and says the start is held', async ({ signed, server, reading }) => {
-	reading.memory = { available: 0.3, total: 8, pressure: 'critical' };
+	reading.memory = { available: 0.3, total: 8 };
 	await server.system.throttle.step(reading, Date.now() - 5);
 	await server.system.throttle.step(reading, Date.now());
 	await server.system.issues.open(USER, 'loops', 'Login loops', '', 'acme/api', null, 'bug');
@@ -832,16 +832,14 @@ test('the sidebar shows the console and its state while the setting keeps it, an
 	await expect(signed.locator('[data-test=console]')).toHaveCount(0);
 });
 
-test("the sidebar shows this Mac's resources, each a row and a bar, memory's pressure in its words and color", async ({ signed, server, reading }) => {
-	reading.memory = { available: 2, total: 8, pressure: 'warning' };
+test("the sidebar shows the machine's resources, each a row and a bar", async ({ signed, server, reading }) => {
+	reading.memory = { available: 2, total: 8 };
 	await server.resources.step();
 	const meter = (name: string) => signed.locator(`[data-test=resources] [data-resource=${name}]`);
 	await expect(signed.locator('[data-test=resources] .sd-side-label')).toHaveText('Resources');
-	await expect(meter('memory')).toContainText('Memory2.0 GB free · warning');
+	await expect(meter('memory')).toContainText('Memory2.0 GB free');
 	await expect(meter('memory').getByRole('meter')).toHaveAttribute('aria-valuenow', '75');
-	await expect(meter('memory').locator('i')).toHaveClass('warn');
 	await expect(meter('swap')).toContainText('1.5 GB in use');
-	await expect(meter('swap').locator('i')).not.toHaveClass('warn');
 	await expect(meter('disk')).toContainText('120.0 GB free');
 	await expect(meter('disk').getByRole('meter')).toHaveAttribute('aria-valuenow', '74');
 	await expect(meter('load')).toContainText('3.2 on 8 cores');
@@ -849,14 +847,14 @@ test("the sidebar shows this Mac's resources, each a row and a bar, memory's pre
 });
 
 test('a banner on every view says what the throttle sees and does, and held work can be started at once', async ({ signed, server, reading }) => {
-	reading.memory = { available: 0.3, total: 8, pressure: 'critical' };
+	reading.memory = { available: 0.3, total: 8 };
 	reading.disk = { free: 20, total: 460 };
 	await server.resources.step();
 	await server.system.throttle.step(reading, Date.now() - 5);
 	await server.system.throttle.step(reading, Date.now());
 	expect(server.bus.throttle().level).toBe('hard');
 	const banner = signed.locator('[data-test=banner]');
-	await expect(banner.locator('[data-notice=hard]')).toContainText('Hard limit. Memory is nearly out (pressure critical, 0.3 GB available).');
+	await expect(banner.locator('[data-notice=hard]')).toContainText('Hard limit. Memory is nearly out (0.3 GB available).');
 	await expect(banner.locator('[data-notice=hard]')).toContainText('Waiting on acme/web@pages-backups to stop at a safe point');
 	await expect(banner.locator('[data-notice=disk]')).toContainText('Low disk. Disk is nearly full (20.0 GB free, 4%).');
 	await expect(signed.locator('[data-test=level]')).toHaveText(' · Hard limit');

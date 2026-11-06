@@ -7,13 +7,13 @@ import { tokenHash } from '../src/lib/server/bus';
 import { paths } from '../src/lib/server/paths';
 import { LiveRefused, Server, type ServerConfig } from '../src/lib/server/web/server';
 import { build } from '../src/port/port';
-import { devRoot, refusal, tmpPath } from './helpers';
+import { devRoot, plenty, refusal, tmpPath } from './helpers';
 
 let tmp: string;
 let server: Server;
 
 function config(home: string, more: Partial<ServerConfig> = {}): ServerConfig {
-	return { home, webPort: 0, busPort: 0, track: false, launches: false, page: 'none', ...more };
+	return { home, webPort: 0, busPort: 0, track: false, launches: false, page: 'none', sample: plenty, ...more };
 }
 
 beforeEach(async () => {

@@ -294,7 +294,7 @@ export class Throttle {
 				out.push({ kind: 'off', tone: 'info', title: 'Throttle off', text: 'A limit is crossed, but the throttle is off: nothing is held or closed. Turn it on in Settings.' });
 			return out;
 		}
-		const memory = `pressure ${r.memory.pressure}, ${gb(r.memory.available)} available`;
+		const memory = `${gb(r.memory.available)} available`;
 		const waiting = t.held.length ? `${t.held.length} waiting` : 'none waiting';
 		const paused = this.paused().length;
 		const last = t.last ? ` Last: ${t.last}.` : '';

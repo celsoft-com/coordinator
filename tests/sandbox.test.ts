@@ -7,7 +7,7 @@ import { Bus } from '../src/lib/server/bus';
 import { paths, ROOT } from '../src/lib/server/paths';
 import * as sandbox from '../src/lib/server/sandbox';
 import { LiveRefused, Server, type ServerConfig } from '../src/lib/server/web/server';
-import { devRoot, refusal, tmpPath } from './helpers';
+import { devRoot, plenty, refusal, tmpPath } from './helpers';
 
 let tmp: string;
 let liveDev: string;
@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 function quiet(config: ServerConfig, page: ServerConfig['page'] = 'none'): ServerConfig {
-	return { ...config, track: false, launches: false, page };
+	return { ...config, track: false, launches: false, page, sample: plenty };
 }
 
 async function served(page: ServerConfig['page'] = 'none'): Promise<Server> {

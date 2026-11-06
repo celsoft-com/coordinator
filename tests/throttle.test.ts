@@ -13,21 +13,20 @@ import { pane } from '../src/lib/server/herdr/pane';
 const S = settings.load({});
 
 /** A sample of an 8 GB Mac, with whatever a test changes. */
-function reading(change: Partial<{ available: number; pressure: Resources['memory']['pressure']; swap: number; free: number; load: number }> = {}): Resources {
+function reading(change: Partial<{ available: number; swap: number; free: number; load: number }> = {}): Resources {
 	return {
-		memory: { available: change.available ?? 4, total: 8, pressure: change.pressure ?? 'normal' },
+		memory: { available: change.available ?? 4, total: 8 },
 		swap: change.swap ?? 0,
 		disk: { free: change.free ?? 200, total: 400 },
 		load: { now: change.load ?? 2, cores: 8 }
 	};
 }
 const SOFT = reading({ available: 1.2 });
-const HARD = reading({ pressure: 'critical' });
+const HARD = reading({ available: 0.3 });
 const OK = reading();
 
-test('memory is short by available memory, swap, or a critical pressure, each against its own limit; a warning pressure alone is not', () => {
+test('memory is short by available memory or swap, each against its own limit', () => {
 	expect(memoryLevel(OK, S)).toBe('ok');
-	expect(memoryLevel(reading({ pressure: 'warning' }), S)).toBe('ok');
 	expect(memoryLevel(SOFT, S)).toBe('soft');
 	expect(memoryLevel(HARD, S)).toBe('hard');
 	expect(memoryLevel(reading({ available: 1.2 }), S)).toBe('soft');
@@ -111,13 +110,13 @@ test('past soft, idle agents are closed one at a time, longest idle first, never
 	const ended = () => system.bus.sessions().filter((s) => s.ended).map((s) => s.id);
 	expect(ended()).toEqual(['old']);
 	expect(system.bus.session('old').state).toBe('stopped');
-	expect(system.bus.pending('acme/api@old')[0].body.text).toContain('while you were idle, because memory was short (pressure normal, 1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%)).');
+	expect(system.bus.pending('acme/api@old')[0].body.text).toContain('while you were idle, because memory was short (1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%)).');
 	await t.step(SOFT, T + PACE_MS - 1);
 	expect(ended()).toEqual(['old']);
 	await t.step(SOFT, T + PACE_MS);
-	expect(system.bus.throttle().last).toBe('closed idle acme/api@new (pressure normal, 1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
+	expect(system.bus.throttle().last).toBe('closed idle acme/api@new (1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
 	await t.step(SOFT, T + 2 * PACE_MS);
-	expect(system.bus.throttle().last).toBe('closed idle acme/api@mine (pressure normal, 1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
+	expect(system.bus.throttle().last).toBe('closed idle acme/api@mine (1.2 GB available (15%, soft at 15%), swap 0.0 GB (0%, soft at 50%))');
 	await t.step(SOFT, T + 3 * PACE_MS);
 	expect(ended()).not.toContain('busy');
 	expect(ended()).not.toContain('ask');
@@ -290,10 +289,10 @@ test('a low disk holds new work and tells the user once, and again only after it
 test('the banner says what is in force and what the throttle is doing', async () => {
 	const { system, t } = withAgents([{ id: 'w', track: 'w', pane: 'w:1', state: 'working' }]);
 	t.hold('start', USER, { type: 'free', track: 'later', task: 'T', repo: 'acme/api' });
-	await at(t, reading({ pressure: 'critical', available: 0.3, free: 20, load: 20 }), Date.now());
+	await at(t, reading({ available: 0.3, free: 20, load: 20 }), Date.now());
 	const notices = t.view().notices;
 	expect(notices.map((n) => [n.kind, n.tone])).toEqual([['hard', 'danger'], ['disk', 'warning'], ['load', 'warning']]);
-	expect(notices[0].text).toMatch(/^Memory is nearly out \(pressure critical, 0\.3 GB available\)\. New work is held \(1 waiting\); idle agents are closed and working agents paused, biggest first\. Waiting on acme\/api@w to stop at a safe point \(\d:\d\d left\)\. Last: asked acme\/api@w to pause \(pressure critical, 0\.3 GB available \(4%, soft at 15%\), swap 0\.0 GB \(0%, soft at 50%\)\)\.$/);
+	expect(notices[0].text).toMatch(/^Memory is nearly out \(0\.3 GB available\)\. New work is held \(1 waiting\); idle agents are closed and working agents paused, biggest first\. Waiting on acme\/api@w to stop at a safe point \(\d:\d\d left\)\. Last: asked acme\/api@w to pause \(0\.3 GB available \(4%, soft at 15%\), swap 0\.0 GB \(0%, soft at 50%\)\)\.$/);
 	expect(t.view().held).toEqual([expect.objectContaining({ kind: 'start', what: 'start of free on later in acme/api', sender: USER })]);
 	expect(t.view().marks).toEqual({ memory: [85, 95], swap: [50, 75], disk: [90] });
 	system.bus.updateSession('w', { ended: '2026-01-01T00:00:00+00:00', state: 'paused' });

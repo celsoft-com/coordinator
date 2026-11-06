@@ -1,50 +1,27 @@
-/** The resources of the machine the server and its agents run on: available memory and macOS's pressure level, swap in
- * use, free disk on the volume holding the user's files, and load against cores. A job in the server samples them while it
- * runs, whether or not a page is open; the sidebar shows the latest sample. */
+/** The resources of the machine the server and its agents run on: available memory, swap in use, free disk on the volume
+ * holding the user's files, and load against cores, read through systeminformation and Node on any OS. A job in the server
+ * samples them while it runs, whether or not a page is open; the sidebar shows the latest sample. */
 
 import { execFile } from 'node:child_process';
 import { statfs } from 'node:fs/promises';
 import { availableParallelism, homedir, loadavg } from 'node:os';
 import { promisify } from 'node:util';
-import type { Pressure, Resources } from '../view';
+import si from 'systeminformation';
+import type { Resources } from '../view';
 import { get } from './log';
 
 const LOG = get('resources');
 const EVERY_MS = 5000;
 const GB = 2 ** 30;
-const PRESSURE: Record<string, Pressure> = { '1': 'normal', '2': 'warning', '4': 'critical' };
-const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30 };
-const NAMES = ['kern.memorystatus_vm_pressure_level', 'hw.memsize', 'vm.swapusage'];
 
-/** sysctl's values for the names, one per name, in order. */
-export type Sysctl = (names: string[]) => Promise<string[]>;
+/** Memory as systeminformation reads it, in bytes. */
+export type Memory = () => Promise<{ total: number; available: number; swapused: number }>;
 
-const sysctl: Sysctl = async (names) => (await promisify(execFile)('sysctl', ['-n', ...names])).stdout.trim().split('\n');
-
-/** Swap in use, in bytes, from vm.swapusage: "total = 2048.00M  used = 1093.25M  free = 954.75M  (encrypted)". */
-export function swapUsed(usage: string): number {
-	const m = usage.match(/used = ([\d.]+)([KMG])/);
-	return m ? Number(m[1]) * UNIT[m[2]] : 0;
-}
-
-const vmStat = async () => (await promisify(execFile)('vm_stat')).stdout;
-
-/** Memory in use, in bytes, from vm_stat, as Activity Monitor counts it: app memory (anonymous pages less purgeable
- * ones), wired, and what the compressor occupies. kern.memorystatus_level reads far higher, counting memory macOS could
- * reclaim by compressing as free. */
-export function memoryUsed(text: string): number {
-	const page = Number(text.match(/page size of (\d+) bytes/)?.[1] ?? 0);
-	const pages = (name: string) => Number(text.match(new RegExp(`${name}:\\s+(\\d+)`))?.[1] ?? 0);
-	return page * (pages('Anonymous pages') - pages('Pages purgeable') + pages('Pages wired down') + pages('Pages occupied by compressor'));
-}
-
-export async function sample(ask: Sysctl = sysctl, home = homedir(), vm: () => Promise<string> = vmStat): Promise<Resources> {
-	const [[pressure, memsize, swap], vmText] = await Promise.all([ask(NAMES), vm()]);
-	const disk = await statfs(home);
-	const memory = Number(memsize) / GB;
+export async function sample(home = homedir(), memory: Memory = () => si.mem()): Promise<Resources> {
+	const [mem, disk] = await Promise.all([memory(), statfs(home)]);
 	return {
-		memory: { available: Math.max(0, memory - memoryUsed(vmText) / GB), total: memory, pressure: PRESSURE[pressure] ?? 'unknown' },
-		swap: swapUsed(swap) / GB,
+		memory: { available: mem.available / GB, total: mem.total / GB },
+		swap: mem.swapused / GB,
 		disk: { free: (disk.bavail * disk.bsize) / GB, total: (disk.blocks * disk.bsize) / GB },
 		load: { now: loadavg()[0], cores: availableParallelism() }
 	};
@@ -65,7 +42,9 @@ export function parsePs(text: string): Proc[] {
 	});
 }
 
-const ps = async () => (await promisify(execFile)('ps', ['-axo', 'pid=,ppid=,rss=,args='], { maxBuffer: 64 * 2 ** 20 })).stdout;
+/** Every process by POSIX ps, the same on macOS and Linux; systeminformation's list drops the arguments of any command with
+ * a colon in it, such as claude's, so it cannot find a Session by its id. */
+const ps = async () => (await promisify(execFile)('ps', ['-eo', 'pid=,ppid=,rss=,args='], { maxBuffer: 64 * 2 ** 20 })).stdout;
 
 /** The memory each Session's processes use, in bytes: every process whose command names its id (claude runs with
  * --session-id or --resume and the id), and everything those started. */

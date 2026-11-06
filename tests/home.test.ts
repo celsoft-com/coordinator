@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 import { Home } from '../src/lib/server/home';
 import { FORMAT } from '../src/lib/server/upgrades';
 import { Server } from '../src/lib/server/web/server';
-import { devRoot, tmpPath } from './helpers';
+import { devRoot, plenty, tmpPath } from './helpers';
 
 const mode = (path: string) => statSync(path).mode & 0o777;
 
@@ -82,7 +82,7 @@ test('a server on a live bus from before Homes upgrades a copy, keeps the origin
 		settings: { development_root: dev, wake_retry_seconds: 30 }
 	};
 	writeFileSync(join(legacy, 'bus.json'), JSON.stringify(old));
-	const server = new Server({ home: join(tmp, 'clone', '.coord'), legacy, webPort: 0, busPort: 0, track: false, launches: false, page: 'none' });
+	const server = new Server({ home: join(tmp, 'clone', '.coord'), legacy, webPort: 0, busPort: 0, track: false, launches: false, sample: plenty, page: 'none' });
 	await server.start();
 	await server.stop();
 	expect(JSON.parse(readFileSync(join(legacy, 'bus.json'), 'utf8'))).toEqual(old);
