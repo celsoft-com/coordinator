@@ -4,7 +4,7 @@ name: release
 # tarball pack checked, through npm's trusted publishing.
 on:
   push:
-    branches: [main, publish-package]
+    branches: [main]
 
 permissions:
   contents: read
