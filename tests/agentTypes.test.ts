@@ -154,6 +154,15 @@ test('an Agent Type names only Message Types that exist', () => {
 
 test("a free agent's own tools may never read or write a .env file", () => {
 	const deny: string[] = agentTypes.load().free.settings.permissions.deny;
-	for (const tool of ['Read', 'Edit', 'Write'])
+	for (const tool of ['Read', 'Edit'])
 		for (const path of ['**/.env', '**/.env.*', '**/*.secrets']) expect(deny).toContain(`${tool}(${path})`);
+});
+
+test('no Agent Type has a path rule Claude Code never matches, since Edit rules cover every tool that writes a file', () => {
+	for (const kind of Object.values(agentTypes.load())) {
+		const permissions = (kind.settings.permissions ?? {}) as Record<string, unknown>;
+		for (const list of ['allow', 'ask', 'deny'])
+			for (const rule of (permissions[list] ?? []) as string[])
+				expect(rule, `${kind.name} ${list}`).not.toMatch(/^(Write|NotebookEdit|MultiEdit|Glob)\(/);
+	}
 });
