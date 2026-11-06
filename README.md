@@ -9,7 +9,7 @@ You start agents on tracks in your repos, message them, answer their questions, 
 - **Node 22** or newer.
 - **Claude Code** 2.1.316 or newer, signed in.
 - **Herdr**, running: every agent runs in a Herdr tab.
-- **git** 2.31 or newer.
+- **git** 2.41 or newer.
 - **gh**, the GitHub CLI: it holds each GitHub login's token, and the page signs it in to each login your repos need.
 - **Tailscale** (optional): when it is installed and connected, the page is also served on your tailnet, so your phone reaches it.
 

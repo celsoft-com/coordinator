@@ -16,7 +16,7 @@ export interface Finding {
 
 /** Minimum versions: Claude Code's launch flags (--setting-sources, --remote-control, --plugin-dir, --tools), git's
  * --path-format and worktrees, and gh's auth token --user for landing. */
-export const MINIMUM = { node: '22.0.0', claude: '2.1.316', git: '2.31.0', gh: '2.40.0' };
+export const MINIMUM = { node: '22.0.0', claude: '2.1.316', git: '2.41.0', gh: '2.40.0' };
 
 export type Runner = (cmd: string, args: string[]) => string | null;
 
