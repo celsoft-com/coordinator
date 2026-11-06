@@ -300,6 +300,8 @@ export interface LoginView {
 	name: string;
 	email: string;
 	orgs: string[];
+	added: string;
+	imported: boolean;
 	/** ok, or what is wrong: the key file missing, no gh token for the login, or GitHub signing the key in as another. */
 	check: { ok: boolean; text: string; at: string };
 }
@@ -319,6 +321,8 @@ export interface PageState {
 	ssh_keys: string[];
 	/** The GitHub logins gh is signed in as, to add one from. */
 	gh_accounts: string[];
+	/** gh's web sign-in while the page runs one: its one-time code while it waits, the login it got once done. */
+	sign_in: { state: 'waiting' | 'done' | 'failed'; code: string | null; url: string | null; login: string | null; text: string | null } | null;
 	/** The profiles, skill groups, and instructions on the bus, and the skills they may name. */
 	profiles: ProfilesView;
 	settings: SettingView[];

@@ -246,7 +246,6 @@
 			lg = { login: l?.login ?? '', ssh_key: l?.ssh_key ?? '', name: l?.name ?? (st?.settings.find((s) => s.name === 'user_name')?.value as string ?? ''), email: l?.email ?? '', orgs: l?.orgs ?? (orgFor ? [orgFor] : []) };
 			newOrg = '';
 			addedOrgs = [];
-			signInNote = '';
 			lgErrors = {};
 			orgFor = '';
 			loginNote = '';
@@ -473,7 +472,18 @@
 	let lgErrors = $state<{ name?: string; email?: string }>({});
 	const checkName = () => (lgErrors.name = fieldError(CommitName, lg.name) || undefined);
 	const checkEmail = () => (lgErrors.email = fieldError(CommitEmail, lg.email) || undefined);
-	let signInNote = $state('');
+	/** gh's web sign-in as the server reports it: its one-time code while it waits, the login it got once done. */
+	const signIn = $derived(st?.sign_in ?? null);
+	const signInNote = $derived(
+		!signIn ? '' : signIn.state === 'waiting' ? (signIn.code ? `Open ${signIn.url} and enter ${signIn.code}. This updates once you approve it there.` : 'Starting the sign-in…') : (signIn.text ?? '')
+	);
+	$effect(() => {
+		if (signIn?.state === 'done' && signIn.login && lg.login === SIGN_IN) lg.login = signIn.login;
+	});
+	$effect(() => {
+		if (!opened.login && untrack(() => signIn && signIn.state !== 'failed' && !known.has(signIn.login ?? '')))
+			void page.post('act', { type: 'github_sign_in', body: { action: 'cancel' } });
+	});
 	/** Every org the bus keeps a repo of, and any a login already names, to switch on for this login. */
 	const allOrgs = $derived([...new Set([...(st?.repos ?? []).map((r) => r.repo.split('/')[0]), ...(st?.logins ?? []).flatMap((l) => l.orgs), ...lg.orgs, ...addedOrgs])].sort((a, b) => a.localeCompare(b)));
 	const ownerOf = (org: string) => st?.logins.find((l) => l.login !== target && l.orgs.some((o) => o.toLowerCase() === org.toLowerCase()))?.login;
@@ -503,10 +513,14 @@
 		checkName();
 		checkEmail();
 		if (lgErrors.name || lgErrors.email) return;
-		const out = await page.post('act', { type: 'login_set', body: { ...lg } });
+		if (lg.login === SIGN_IN) {
+			const started = await page.post('act', { type: 'github_sign_in', body: { action: 'start' } });
+			loginNote = started.error ?? '';
+			return void (await page.poll());
+		}
+		const out = await page.post('act', { type: 'login_set', body: { ...lg, ssh_key: lg.ssh_key || null } });
 		loginNote = out.error ?? '';
-		signInNote = out.info ?? '';
-		if (out.error || out.info) return;
+		if (out.error) return;
 		close('login');
 		await page.poll();
 	}
