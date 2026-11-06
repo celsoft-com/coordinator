@@ -1,6 +1,13 @@
 // Service Dark icon set: the Lucide icons the components use.
 // Lucide v0.460.0, ISC license (https://lucide.dev). Inner SVG markup on a 24px grid,
-// keyed by Lucide name. For any other icon, import it from @lucide/svelte.
+// keyed by Lucide name.
+//
+// Any other icon works anywhere the kit takes one (Button, IconButton, Dialog, Sidebar items,
+// Settings categories), sized and aligned exactly like these:
+//   pass it:     import { Rocket } from '@lucide/svelte'; <Button icon={Rocket}>Deploy</Button>
+//   register it: registerIcons({ rocket: Rocket }) once in the root +layout.svelte, then icon="rocket",
+//                which also works where only a string fits, such as a Settings category's .meta({ icon }).
+// A registered name replaces a built-in one of the same name, so an app can restyle the kit's own icons.
 /** @type {Record<string, string>} */
 export const icons = {
     "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" />",
@@ -35,3 +42,38 @@ export const icons = {
     "chevron-down": "<path d=\"m6 9 6 6 6-6\" />",
     "circle-help": "<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\" /> <path d=\"M12 17h.01\" />"
     };
+
+/** @typedef {string | import('svelte').Component<any>} IconSource a name, or a Lucide Svelte component */
+
+/** @type {Map<string, string | import('svelte').Component<any>>} */
+const registered = new Map();
+
+/**
+ * Add icons the kit can use by name: Lucide Svelte components, or inner SVG markup on a 24px grid.
+ * Call once in the root +layout.svelte, before anything renders. A name already built in is replaced.
+ * @param {Record<string, string | import('svelte').Component<any>>} map
+ */
+export function registerIcons(map) {
+  for (const [name, icon] of Object.entries(map)) registered.set(name, icon);
+}
+
+const warned = new Set();
+
+/**
+ * What to draw for an icon: a component, or SVG markup, or null if the name is unknown.
+ * @param {IconSource} icon
+ * @returns {{ component: import('svelte').Component<any> } | { markup: string } | null}
+ */
+export function resolveIcon(icon) {
+  if (typeof icon !== "string") return icon ? { component: icon } : null;
+  const found = registered.get(icon) ?? icons[icon];
+  if (found == null) {
+    if (!warned.has(icon)) {
+      warned.add(icon);
+      console.warn(`Service Dark: no icon named "${icon}". Pass the Lucide component, or registerIcons({ "${icon}": Component }) in the root layout.`);
+    }
+    return null;
+  }
+  return typeof found === "string" ? { markup: found } : { component: found };
+}
+

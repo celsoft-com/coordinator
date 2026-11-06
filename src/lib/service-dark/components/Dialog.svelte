@@ -1,6 +1,6 @@
 <!-- Service Dark Dialog: a native modal <dialog> for one focused task or confirmation. With onsubmit it waits, closes on success and stays open on error. -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import type { Component, Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import { modal } from '../actions/modal.js';
@@ -15,8 +15,8 @@
     open?: boolean;
     title: string;
     description?: string;
-    /** Lucide icon name shown beside the title. */
-    icon?: string;
+    /** Shown beside the title: a Lucide name (built in or registered) or a Lucide Svelte component. */
+    icon?: string | Component<any>;
     /** sm is 400px wide, md is 480px. */
     size?: 'sm' | 'md';
     onclose?: () => void;

@@ -1,13 +1,14 @@
 <!-- Service Dark Sidebar: main navigation, resizable from an icon rail to any width. -->
 <script lang="ts">
+  import type { Component } from 'svelte';
   import Icon from './Icon.svelte';
   import { resizable as resize } from '../actions/resizable.js';
 
   interface NavItem {
     id: string;
     label: string;
-    /** Lucide icon name. */
-    icon?: string;
+    /** A Lucide name (built in or registered) or a Lucide Svelte component. */
+    icon?: string | Component<any>;
     /** A count shown at the end. Numbers only. */
     badge?: string | number;
     /** Renders the item as a link. Use it for SvelteKit routes. */

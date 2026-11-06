@@ -21,7 +21,7 @@ export { codeInput } from './actions/codeInput.js';
 export { modal } from './actions/modal.js';
 export { copy } from './actions/copy.js';
 export { busy } from './actions/busy.js';
-export { icons } from './lib/icons.js';
+export { icons, registerIcons, resolveIcon } from './lib/icons.js';
 export { describeSettings, settingSchema, isModified } from './lib/settings.js';
 export { Pending, Latest, usePending, providePending, pendingContext, announce, nextSeq, timing, messages } from './lib/pending.svelte.js';
 export { UserColor, fitColor, seedColor, randomColor, colorName, colorStyle } from './lib/colors.js';

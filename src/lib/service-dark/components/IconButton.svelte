@@ -1,5 +1,6 @@
 <!-- Service Dark IconButton: a square icon-only button with a required label. Waits on an onclick that returns a promise. -->
 <script lang="ts">
+  import type { Component } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
   import { Pending, pendingContext, clickWait, buttonState } from '../lib/pending.svelte.js';
@@ -7,8 +8,8 @@
   type Wait = { signal: AbortSignal; key: string };
 
   interface Props extends Omit<HTMLButtonAttributes, 'onclick'> {
-    /** Lucide icon name. */
-    icon: string;
+    /** A Lucide name (built in or registered) or a Lucide Svelte component. */
+    icon: string | Component<any>;
     /** Accessible name and tooltip. Required: the icon has no text. */
     label: string;
     /** Return the promise to have the button wait. Resolve to a sentence to report an error. */

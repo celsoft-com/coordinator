@@ -1,6 +1,6 @@
 <!-- Service Dark Button: primary, secondary, quiet or danger. Waits on an onclick that returns a promise. -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import type { Component, Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
   import { Pending, pendingContext, clickWait, buttonState } from '../lib/pending.svelte.js';
@@ -10,8 +10,8 @@
   interface Props extends Omit<HTMLButtonAttributes, 'onclick'> {
     variant?: 'primary' | 'secondary' | 'quiet' | 'danger';
     size?: 'sm' | 'md';
-    /** Lucide icon name shown before the label. */
-    icon?: string;
+    /** Shown before the label: a Lucide name (built in or registered) or a Lucide Svelte component. */
+    icon?: string | Component<any>;
     /** Full width of its container. */
     block?: boolean;
     /** Return the promise to have the button wait: () => save(), not () => { save(); }. Resolve to a sentence to report an error. */
