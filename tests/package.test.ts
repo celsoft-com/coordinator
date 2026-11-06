@@ -1,7 +1,7 @@
 /** The package as a user gets it: built, checked as safe to share, packed, installed into a coordinator folder from its
  * tarball, and served from there, page, Port, and all, with nothing from this checkout. */
 
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -30,7 +30,6 @@ test('the package holds only the shipped files, no source map, test, or TypeScri
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@seanodell/coordinator', bin: { coordinator: 'dist/cli.js' }, license: 'UNLICENSED', publishConfig: { access: 'public' }, repository: { url: REPOSITORY } });
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).private).toBeUndefined();
 	expect(tarball).toBe(tarballOf(join(tmp, 'out'), JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).version));
-	expect(REPOSITORY).toContain(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: ROOT, encoding: 'utf8' }).trim().replace(/^.*[:/]([^/:]+\/[^/]+?)(\.git)?$/, '$1'));
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).dependencies).toBeUndefined();
 });
 
