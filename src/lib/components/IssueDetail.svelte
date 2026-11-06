@@ -45,13 +45,13 @@
 			</div>
 		</div>
 		<div class="actions">
-			<Button variant="secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Comment</Button>
+			<Button variant="secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)} icon={MessageSquare}>Comment</Button>
 			{#if i.state !== 'closed'}
-				<Button variant="secondary" data-block-issue={i.address} onclick={() => page.open('block', i.address)}><Link class="sd-icon" size={16} strokeWidth={2} />Add dependency</Button>
-				<Button variant="secondary" data-add-issue-follower={i.address} onclick={() => page.open('issue-follower', i.address)}><GitFork class="sd-icon" size={16} strokeWidth={2} />Add follower repo</Button>
-				<Button variant="secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Close issue</Button>
-				{#if !i.blocked}<Button variant="secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass to slot</Button>
-				<Button variant="primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start track</Button>{/if}
+				<Button variant="secondary" data-block-issue={i.address} onclick={() => page.open('block', i.address)} icon={Link}>Add dependency</Button>
+				<Button variant="secondary" data-add-issue-follower={i.address} onclick={() => page.open('issue-follower', i.address)} icon={GitFork}>Add follower repo</Button>
+				<Button variant="secondary" data-close-issue={i.address} onclick={() => page.open('close', i.address)} icon={CircleCheck}>Close issue</Button>
+				{#if !i.blocked}<Button variant="secondary" data-pass-issue={i.address} onclick={() => page.open('pass', i.address)} icon={Forward}>Pass to slot</Button>
+				<Button variant="primary" data-track-issue={i.address} onclick={() => page.open('track', i.address)} icon={Bot}>Start track</Button>{/if}
 			{/if}
 		</div>
 	</div>

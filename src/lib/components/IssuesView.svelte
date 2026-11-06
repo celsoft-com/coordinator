@@ -81,9 +81,9 @@
 						{#if i.state === 'open'}
 							{#if !i.blocked}<div class="moves">
 								<Button variant="secondary" size="sm" data-pass-issue={i.address} title="Pass to slot"
-									onclick={() => page.open('pass', i.address)}><Forward class="sd-icon" size={16} strokeWidth={2} />Pass</Button>
+									onclick={() => page.open('pass', i.address)} icon={Forward}>Pass</Button>
 								<Button variant="secondary" size="sm" data-track-issue={i.address} title="Start track"
-									onclick={() => page.open('track', i.address)}><Bot class="sd-icon" size={16} strokeWidth={2} />Start</Button>
+									onclick={() => page.open('track', i.address)} icon={Bot}>Start</Button>
 							</div>{/if}
 							<div class="moves">
 								{#each moves as move (move.to)}

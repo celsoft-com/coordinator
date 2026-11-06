@@ -161,9 +161,9 @@
 				{/if}
 			</nav>
 			<div class="actions">
-				<Button variant="secondary" id="open-issue" aria-label="Open issue" onclick={() => page.open('issue', session?.repo ?? issue?.repo ?? (repo || ''))}><Plus {...icon} /><span class="btn-text">Open issue</span></Button>
-				<Button variant="secondary" id="open-send" aria-label="Message" onclick={() => page.open('send', session?.slot ?? '')}><MessageSquare {...icon} /><span class="btn-text">Message</span></Button>
-				<Button variant="primary" id="open-start" aria-label="Start agent" onclick={() => page.open('start')}><Bot {...icon} /><span class="btn-text">Start agent</span></Button>
+				<Button variant="secondary" id="open-issue" aria-label="Open issue" onclick={() => page.open('issue', session?.repo ?? issue?.repo ?? (repo || ''))} icon={Plus}>Open issue</Button>
+				<Button variant="secondary" id="open-send" aria-label="Message" onclick={() => page.open('send', session?.slot ?? '')} icon={MessageSquare}>Message</Button>
+				<Button variant="primary" id="open-start" aria-label="Start agent" onclick={() => page.open('start')} icon={Bot}>Start agent</Button>
 			</div>
 		</header>
 		{#if st}<ThrottleBanner notices={[...st.throttle.notices, ...checkoutNotices(st.repos)]} />{/if}

@@ -58,11 +58,11 @@
 	<button type="button" class="sd-iconbtn" aria-label={label} title={label} {onclick}><X {...icon} /></button>
 {/snippet}
 {#snippet addSkills()}
-	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')}><Plus {...icon} />Add skill group</Button>
-	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')}><Plus {...icon} />Add skill</Button>
+	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')} icon={Plus}>Add skill group</Button>
+	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')} icon={Plus}>Add skill</Button>
 {/snippet}
 {#snippet addGroupSkill()}
-	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')}><Plus {...icon} />Add skill</Button>
+	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')} icon={Plus}>Add skill</Button>
 {/snippet}
 
 <div class="content-stack" data-view="part" data-part="{kind}:{name}">
@@ -74,10 +74,10 @@
 		</div>
 		{#if kind !== 'skill' && kind !== 'event' && found}
 			<div class="actions">
-				<Button variant="secondary" id="edit-part" onclick={() => page.open('part-edit', `${kind}:${name}`)}><Pencil {...icon} />Edit</Button>
+				<Button variant="secondary" id="edit-part" onclick={() => page.open('part-edit', `${kind}:${name}`)} icon={Pencil}>Edit</Button>
 				<Button variant="secondary" id="delete-part" disabled={inUse}
 					title={inUse ? `In use by ${[...base.map((t) => `the ${t} Agent Type`), ...usedBy].join(', ')}; take it out of those first` : `Delete this ${PART_KINDS[kind].label.toLowerCase()}`}
-					onclick={remove}><Trash2 {...icon} />Delete</Button>
+					onclick={remove} icon={Trash2}>Delete</Button>
 			</div>
 		{/if}
 	</div>
@@ -132,7 +132,7 @@
 					{@const list = ofEvent(profile, event as Event)}
 					<div class="row-head" data-event={event}>
 						<div><a class="mono body-sm" href={partHash('event', event)}><strong>{event}</strong></a> <span class="body-sm sub">· {e.when} {e.how}</span></div>
-						<Button variant="quiet" size="sm" data-pick-handler={event} onclick={() => pick('handler', event)}><Plus {...icon} />Add handler</Button>
+						<Button variant="quiet" size="sm" data-pick-handler={event} onclick={() => pick('handler', event)} icon={Plus}>Add handler</Button>
 					</div>
 					{#each list as { h, at }, n (at)}
 						{@const shared = sharedName(h)}
@@ -196,7 +196,7 @@
 			</div>
 		</Panel>
 		{@const shared = v.handlers.filter((h) => h.event === name)}
-		{#snippet newHandler()}<Button variant="secondary" size="sm" onclick={() => page.open('part', `handler:${name}`)}><Plus {...icon} />New handler</Button>{/snippet}
+		{#snippet newHandler()}<Button variant="secondary" size="sm" onclick={() => page.open('part', `handler:${name}`)} icon={Plus}>New handler</Button>{/snippet}
 		<Panel title="Shared handlers" sub="Named handlers of this event, on the Events tab, included by any profile." actions={newHandler} data-test="shared">
 			<div class="rows">
 				{#each shared as h (h.name)}

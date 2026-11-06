@@ -14,5 +14,5 @@
 	<a href={p.link} target="_blank" rel="noopener" data-plan-link>{p.name}</a>
 	<span data-test="plan-state"><Badge tone={p.approved_at ? 'success' : 'warning'}>{p.approved_at ? `approved ${when(p.approved_at)}` : 'not approved yet'}</Badge></span>
 	{#if !p.approved_at && i.state !== 'closed'}<Button variant="primary" size="sm" data-approve-plan={p.link}
-		onclick={() => page.act({ type: 'issue_plan', body: { issue: i.address, link: p.link, approved: true } })}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Approve plan</Button>{/if}
+		onclick={() => page.act({ type: 'issue_plan', body: { issue: i.address, link: p.link, approved: true } })} icon={CircleCheck}>Approve plan</Button>{/if}
 </div>

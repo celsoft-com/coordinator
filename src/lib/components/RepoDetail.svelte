@@ -97,13 +97,13 @@
 			<p class="body-sm sub">Its open and held issues, then its branches and worktrees from git, with the slots and agents on them.</p>
 		</div>
 		<div class="actions">
-			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)}><SquareTerminal {...icon} />Open a terminal</Button>
-			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))}><Settings {...icon} />Settings</Button>
-			<Button variant="secondary" id="repo-secrets" title="Its main checkout's .env.secrets" onclick={() => page.go(repoSecretsHash(repo))}><KeyRound {...icon} />Secrets</Button>
-			<Button variant="secondary" id="refresh-repo" onclick={() => refresh()}><RefreshCw {...icon} />Refresh</Button>
+			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)} icon={SquareTerminal}>Open a terminal</Button>
+			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))} icon={Settings}>Settings</Button>
+			<Button variant="secondary" id="repo-secrets" title="Its main checkout's .env.secrets" onclick={() => page.go(repoSecretsHash(repo))} icon={KeyRound}>Secrets</Button>
+			<Button variant="secondary" id="refresh-repo" onclick={() => refresh()} icon={RefreshCw}>Refresh</Button>
 			<Button variant="secondary" id="forget-repo" disabled={busy}
 				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}
-				onclick={() => page.open('forget-repo', repo)}><FolderMinus {...icon} />Forget</Button>
+				onclick={() => page.open('forget-repo', repo)} icon={FolderMinus}>Forget</Button>
 		</div>
 	</div>
 	{#if error}<p class="empty" data-test="repo-error">{error}</p>{/if}

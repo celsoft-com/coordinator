@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
+	import IconButton from '#lib/service-dark/components/IconButton.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { repoHash, repoSettingsHash } from '#lib/view.ts';
 	import { GitBranch, KeyRound, Pencil, Plus, Settings, SquareTerminal } from '@lucide/svelte';
@@ -21,15 +22,13 @@
 			<h1 class="title">Repos</h1>
 			<p class="body-sm sub">Every repo the bus keeps, where it is checked out, and what is working in it.</p>
 		</div>
-		<Button variant="secondary" id="open-repo" onclick={() => page.open('repo')}><Plus class="sd-icon" size={16} strokeWidth={2} />Add repo</Button>
+		<Button variant="secondary" id="open-repo" onclick={() => page.open('repo')} icon={Plus}>Add repo</Button>
 	</div>
 	{#each orgs as org (org)}
 		{@const l = loginOf(org)}
 		<Panel title={org} data-org={org}>
 			{#snippet actions()}
-				<Button variant="secondary" size="sm" data-org-login={org} onclick={() => page.open('org-login', org)}>
-					{#if l}<Pencil {...icon} />Change login{:else}<Plus {...icon} />Set login{/if}
-				</Button>
+				<Button variant="secondary" size="sm" data-org-login={org} onclick={() => page.open('org-login', org)} icon={l ? Pencil : Plus}>{l ? 'Change login' : 'Set login'}</Button>
 			{/snippet}
 			<div class="rows">
 				<div class="row-item" data-org-account={org}>
@@ -53,8 +52,8 @@
 							<div class="row-line">
 								<a class="mono" href={repoHash(r.repo)}>{r.repo}</a>
 								<span data-test="default-branch"><Badge><GitBranch class="sd-icon" size={16} strokeWidth={2} />{r.default_branch}</Badge></span>
-								<Button variant="quiet" size="sm" data-repo-terminal={r.repo} title="Open a terminal on its checkout in Herdr" aria-label="Open a terminal on {r.repo}" onclick={() => page.terminal(r.repo)}><SquareTerminal class="sd-icon" size={16} strokeWidth={2} /></Button>
-								<Button variant="quiet" size="sm" data-repo-settings-link={r.repo} title="Open its settings" aria-label="Open the settings of {r.repo}" onclick={() => page.go(repoSettingsHash(r.repo))}><Settings class="sd-icon" size={16} strokeWidth={2} /></Button>
+								<IconButton icon={SquareTerminal} label="Open a terminal on {r.repo}" data-repo-terminal={r.repo} onclick={() => page.terminal(r.repo)} />
+								<IconButton icon={Settings} label="Open the settings of {r.repo}" data-repo-settings-link={r.repo} onclick={() => page.go(repoSettingsHash(r.repo))} />
 							</div>
 							<div class="body-sm sub mono-sm">{r.path}</div>
 						</div>

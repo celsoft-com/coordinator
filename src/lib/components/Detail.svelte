@@ -44,13 +44,13 @@
 		</div>
 		<div class="actions">
 			{#if s.slot}
-				<Button variant="secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)}><MessageSquare class="sd-icon" size={16} strokeWidth={2} />Message</Button>
-				<Button variant="secondary" data-secrets={s.slot} title="Its worktree's .env.secrets" onclick={() => page.go(slotSecretsHash(s.slot!))}><KeyRound class="sd-icon" size={16} strokeWidth={2} />Secrets</Button>
+				<Button variant="secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)} icon={MessageSquare}>Message</Button>
+				<Button variant="secondary" data-secrets={s.slot} title="Its worktree's .env.secrets" onclick={() => page.go(slotSecretsHash(s.slot!))} icon={KeyRound}>Secrets</Button>
 			{/if}
 			{#if !s.ended}
-				<Button variant="secondary" data-stop={s.slot} onclick={() => page.act({ type: 'stop', body: { to: s.slot } })}><Square class="sd-icon" size={16} strokeWidth={2} />Stop</Button>
+				<Button variant="secondary" data-stop={s.slot} onclick={() => page.act({ type: 'stop', body: { to: s.slot } })} icon={Square}>Stop</Button>
 			{/if}
-			<Button variant="danger" data-trash={s.id} aria-label="Clean up" title="Clean up" onclick={() => page.open('cleanup', s.id)}><Trash2 class="sd-icon" size={16} strokeWidth={2} />Clean up</Button>
+			<Button variant="danger" data-trash={s.id} aria-label="Clean up" title="Clean up" onclick={() => page.open('cleanup', s.id)} icon={Trash2}>Clean up</Button>
 		</div>
 	</div>
 
@@ -81,8 +81,8 @@
 		<div class="waiting" data-test="asks">
 			<Hand class="sd-icon" size={16} strokeWidth={2} />
 			<span><strong>Waiting on you: {ASK_LABEL[s.ask.kind]}.</strong> {s.ask.text}{#if asked}{" "}<a href={asked.plan.link} target="_blank" rel="noopener" data-plan-link>{asked.plan.name}</a>.{/if} {asked ? 'Respond here, or in its session.' : 'Answer it in its session, in its Herdr pane.'}</span>
-			{#if asked}<Button variant="primary" size="sm" data-respond={s.id} onclick={() => page.open('respond', s.id)}><MessageSquareReply class="sd-icon" size={16} strokeWidth={2} />Respond</Button>{/if}
-			{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)}><PanelTop class="sd-icon" size={16} strokeWidth={2} />Open its pane</Button>{/if}
+			{#if asked}<Button variant="primary" size="sm" data-respond={s.id} onclick={() => page.open('respond', s.id)} icon={MessageSquareReply}>Respond</Button>{/if}
+			{#if s.pane}<Button variant="secondary" size="sm" data-open-pane={s.id} onclick={() => page.focus(s.id)} icon={PanelTop}>Open its pane</Button>{/if}
 		</div>
 	{:else if s.quiet}
 		<div class="waiting" data-test="quiet">

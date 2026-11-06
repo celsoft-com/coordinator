@@ -366,6 +366,28 @@ test('nothing overflows at phone width', async ({ page, server }) => {
 	await expect.poll(() => page.evaluate(() => document.body.classList.contains('open'))).toBe(false);
 });
 
+test("a button's icon sits centered on its text with a gap, and alone in the middle at phone width", async ({ page, server }) => {
+	const measure = (sel: string) =>
+		page.evaluate((sel) => {
+			const b = document.querySelector(sel)!.getBoundingClientRect();
+			const i = document.querySelector(`${sel} .sd-icon`)!.getBoundingClientRect();
+			const t = document.querySelector(`${sel} .sd-btn-label`)!.getBoundingClientRect();
+			return { icon: i.top + i.height / 2, text: t.top + t.height / 2, gap: t.left - i.right, iconMid: i.left + i.width / 2, mid: b.left + b.width / 2 };
+		}, sel);
+	await signIn(page, server);
+	await select(page, 'r1');
+	for (const sel of ['#open-issue', '#open-send', '#open-start', '[data-to]']) {
+		const m = await measure(sel);
+		expect(Math.abs(m.icon - m.text), sel).toBeLessThanOrEqual(1);
+		expect(m.gap, sel).toBeGreaterThanOrEqual(6);
+	}
+	await page.setViewportSize({ width: 390, height: 900 });
+	for (const sel of ['#open-issue', '#open-send', '#open-start']) {
+		const m = await measure(sel);
+		expect(Math.abs(m.iconMid - m.mid), sel).toBeLessThanOrEqual(1);
+	}
+});
+
 test('the status is shown in the main area beside the state chip and never in the sidebar', async ({ signed }) => {
 	await expect(signed.locator('nav.sd-sidebar')).not.toContainText('reading routes');
 	await select(signed, 'r1');

@@ -11,7 +11,6 @@
 	/** Everything about the skills agents get: profiles, skill groups, skills, and event handlers, one kind per tab, each row linking to its own page. */
 	const page = usePage();
 	const v = $derived(page.st!.profiles);
-	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 	const tab = $derived((hashOf(page.hash, 'skills') || 'profile') as PartKind);
 	const SUBS: Record<PartKind, string> = {
 		profile: 'What a repo picks in its settings: the skill groups, skills, and event handlers its agents get, on top of their Agent Type.',
@@ -34,9 +33,9 @@
 
 {#snippet add()}
 	{#if tab === 'event'}
-		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', 'handler')}><Plus {...icon} />New event handler</Button>
+		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', 'handler')} icon={Plus}>New event handler</Button>
 	{:else if tab !== 'skill'}
-		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', tab)}><Plus {...icon} />New {PART_KINDS[tab].label.toLowerCase()}</Button>
+		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', tab)} icon={Plus}>New {PART_KINDS[tab].label.toLowerCase()}</Button>
 	{/if}
 {/snippet}
 

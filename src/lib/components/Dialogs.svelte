@@ -962,7 +962,7 @@
 		<textarea class="sd-input sd-textarea" id="response" rows="4" placeholder="What to change, or a note to go with your approval" bind:value={response}></textarea>
 	</div>
 	{#snippet extra()}
-		{#if respondPlan && !respondPlan.plan.approved_at}<Button variant="secondary" data-respond-approve onclick={approve}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Approve plan</Button>{/if}
+		{#if respondPlan && !respondPlan.plan.approved_at}<Button variant="secondary" data-respond-approve onclick={approve} icon={CircleCheck}>Approve plan</Button>{/if}
 	{/snippet}
 </Dialog>
 
