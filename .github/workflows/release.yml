@@ -29,6 +29,9 @@ jobs:
             echo "$spec is new"
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
+      # The mise tasks are zsh scripts; Ubuntu has no zsh.
+      - if: steps.npm.outputs.new == 'true'
+        run: sudo apt-get install --yes --no-install-recommends zsh
       - if: steps.npm.outputs.new == 'true'
         uses: jdx/mise-action@v3
       # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
