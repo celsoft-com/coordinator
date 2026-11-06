@@ -55,8 +55,8 @@
 			<p class="body-sm sub">Work in each repo, in order; the first free open issue is the next one taken.</p>
 			<p class="body-sm sub" data-test="grouped-at">{grouping ? 'Grouping each repo\'s free issues…' : groupedAt ? `Grouped ${ago(groupedAt)}.` : 'Not grouped yet.'}</p>
 		</div>
-		<Button variant="secondary" id="group-issues" disabled={grouping} title="Find the issues one agent should do together, for Start track to offer"
-			onclick={group}><Sparkles class="sd-icon" size={16} strokeWidth={2} />{grouping ? 'Grouping…' : 'Group issues'}</Button>
+		<Button variant="secondary" id="group-issues" title="Find the issues one agent should do together, for Start track to offer"
+			onclick={() => group()}><Sparkles class="sd-icon" size={16} strokeWidth={2} />Group issues</Button>
 	</div>
 	{#if groupNote}<p class="body-sm sub" data-test="group-note">{groupNote}</p>{/if}
 	<div id="issue-filter"><Tabs items={tabs.map((t) => ({ ...t, count: count(t.id) }))} bind:value={show} label="Which issues" /></div>
