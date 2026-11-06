@@ -318,7 +318,7 @@ export const LoginSchema = z.object({
 	email: z.string(),
 	orgs: z.array(z.string()).default([]),
 	added: z.string().default(() => now()),
-	/** Found by the one-time import from the global gh-org keys and ~/.ssh/config, rather than added. */
+	/** Found by the one-time import from the github skill's global gh-org keys, rather than added. */
 	imported: z.boolean().default(false)
 });
 export type Login = z.infer<typeof LoginSchema>;

@@ -291,4 +291,4 @@ When the user hands over a URL rather than an `<org>/<repo>` pair:
 
 ## Credential errors on push or clone
 
-Any time `git push` or `git clone` fails with an authentication or permission error, the SSH key in use is not one GitHub accepts for that org. Tell the user, and suggest an ed25519 key for the org, uploaded to their GitHub account, with an SSH host alias and a `url.<alias>:<org>/.insteadOf` rewrite so later commands use it automatically. Never generate or upload a key without their approval.
+Any time `git push` or `git clone` fails with an authentication or permission error, the SSH key in use is not one GitHub accepts for that org. In a repo a coordinator keeps, tell the user to fix the org's login in the coordinator's Settings, GitHub. Elsewhere, tell the user, and suggest an ed25519 key for the org, uploaded to their GitHub account, with an SSH host alias and a `url.<alias>:<org>/.insteadOf` rewrite so later commands use it automatically. Never generate or upload a key without their approval.

@@ -183,7 +183,7 @@ How agents' work reaches GitHub, settled with Sean on 2026-11-02 (plan: https://
 
 ## GitHub logins
 
-Which account, SSH key, and commit identity a repo uses, owned by the bus, settled with Sean on 2026-11-05 (plan: https://claude.ai/artifact/PH9Tc1RrySLu94RrWyBK1X), replacing global state edited by hand (gh-org's global map and identities, setup-org-key's `insteadOf` rewrites and `~/.ssh/config` aliases, and agents setting identity).
+Which account, SSH key, and commit identity a repo uses, owned by the bus, settled with Sean on 2026-11-05 (plan: https://claude.ai/artifact/PH9Tc1RrySLu94RrWyBK1X), replacing global state edited by hand and agents setting identity.
 
 - **The record:** a GitHub Login per login ([model.ts](src/lib/server/model.ts) `LoginSchema`, `logins` on the bus, by login): its private SSH key (stored anchored), the commit name and email, and its orgs; an org has at most one login, and setting it on another moves it ([bus.ts](src/lib/server/bus.ts) `putLogin`). The token stays in gh's keyring; the bus keeps no secret. Logins match orgs ignoring case.
 - **The service** ([system/logins.ts](src/lib/server/system/logins.ts)): `login_set`, `org_login`, `login_remove`, and `github_sign_in`, all the user's alone, from the page's Settings, GitHub (a list category, edited in the page's own dialog) and each org's panel on the Repos page, or the console.
@@ -192,7 +192,7 @@ Which account, SSH key, and commit identity a repo uses, owned by the bus, settl
 - **Checks:** at start, on every save, and with a login's view: the key file exists, gh's token signs in as the login, and `ssh -T` with that key alone is greeted as it. A failed check refuses its orgs' GitHub work, never the server.
 - **Each repo's config:** for every kept repo whose org has a login, the bus writes `user.name`, `user.email`, `core.sshCommand` (`ssh -i <key> -o IdentitiesOnly=yes`, the remote left plain), and `github.user` (which gh-org reads first) into the repo's own `.git/config`, which every worktree shares: at start, when a repo is added (its clone runs with that key), and when a login or an org's login is saved, only where a value differs. A forgotten repo is left as written. `coordinator git apply [DIR]` writes the same into a clone the bus does not keep.
 - **Your own sessions:** in a kept repo they get it all from the repo's config; the shipped `github` and `git-workflow` skills defer to it and keep `gh-org` for other repos.
-- **The import:** a bus with no logins (null) imports them once from the global `gh-org.*` map and identities and the `~/.ssh/config` alias each org's rewrite points to; upgrade step 9 adds nothing, since an older bus has none.
+- **The import:** a bus with no logins (null) imports them once from the github skill's global `gh-org.*` map and identities, each login's key the one at a new key's name for it or one of its orgs (`~/.ssh/id_ed25519_github_<name>`), a login with none left out; upgrade step 9 adds nothing, since an older bus has none.
 - **Only the live bus writes:** a Sandbox or test server checks and shows logins but signs in, makes, uploads, and writes nothing.
 
 ## Leads

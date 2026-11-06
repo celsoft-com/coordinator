@@ -38,8 +38,6 @@ interface Fakes {
 	global: Record<string, string>;
 	/** Logins gh is signed in as. */
 	gh: string[];
-	/** Host aliases ~/.ssh/config gives a key. */
-	aliases: Record<string, string>;
 	/** Who GitHub greets each key as. */
 	greets: Record<string, string>;
 }
@@ -48,7 +46,7 @@ function world(writes = true, fakes: Partial<Fakes> = {}) {
 	const tmp = tmpPath();
 	const home = join(tmp, 'home');
 	mkdirSync(join(home, '.ssh'), { recursive: true });
-	const f: Fakes = { global: {}, gh: ['ada', 'ada-work'], aliases: {}, greets: {}, ...fakes };
+	const f: Fakes = { global: {}, gh: ['ada', 'ada-work'], greets: {}, ...fakes };
 	const ran: string[][] = [];
 	const github = new FakeGitHub({ 'ada-work': ['acme'], ada: ['acme'] });
 	const run: Run = async (cmd, args, opts) => {
@@ -61,7 +59,6 @@ function world(writes = true, fakes: Partial<Fakes> = {}) {
 		if (cmd === 'gh' && args[1] === 'status')
 			return { code: 0, stdout: '', stderr: f.gh.map((a, i) => `Logged in to github.com account ${a} (keyring)\n  - Active account: ${i === 0}`).join('\n') };
 		if (cmd === 'gh' && args[1] === 'token') return f.gh.includes(args.at(-1)!) ? { code: 0, stdout: `tok-${args.at(-1)}\n`, stderr: '' } : { code: 1, stdout: '', stderr: 'no' };
-		if (cmd === 'ssh' && args[0] === '-G') return { code: 0, stdout: f.aliases[args[1]] ? `hostname github.com\nidentityfile ${f.aliases[args[1]]}\n` : '', stderr: '' };
 		if (cmd === 'ssh') {
 			const path = args[args.indexOf('-i') + 1];
 			const pub = existsSync(`${path}.pub`) ? readFileSync(`${path}.pub`, 'utf8') : null;
@@ -97,17 +94,16 @@ function world(writes = true, fakes: Partial<Fakes> = {}) {
 
 const send = (w: ReturnType<typeof world>, type: string, body: Record<string, unknown>) => w.system.messaging.send(USER, type, body);
 
-test("the first start imports today's global setup once, and writes each kept repo's config, which its worktrees share", async () => {
-	const w = world(true, { aliases: {} });
+test("the first start imports gh-org's global map once, each login with its key at a new key's name for it or an org, and writes each kept repo's config, which its worktrees share", async () => {
+	const w = world();
 	await w.system.repos.list();
 	const key = w.key('id_ed25519_github_acme', 'ada-work');
 	Object.assign(w.f.global, {
-		'gh-org.account.acme': 'ada-work', 'gh-org.name.ada-work': 'Ada Lovelace', 'gh-org.email.ada-work': 'ada@acme.example',
-		'url.git@github.com-acme:acme/.insteadof': 'git@github.com:acme/'
+		'gh-org.account.other': 'ada-work', 'gh-org.account.acme': 'ada-work', 'gh-org.name.ada-work': 'Ada Lovelace', 'gh-org.email.ada-work': 'ada@acme.example',
+		'gh-org.account.nokey': 'ada', 'gh-org.name.ada': 'Ada', 'gh-org.email.ada': 'ada@example.com'
 	});
-	w.f.aliases['github.com-acme'] = key;
 	await w.system.logins.start();
-	expect(w.system.logins.list()).toMatchObject([{ login: 'ada-work', ssh_key: key, name: 'Ada Lovelace', email: 'ada@acme.example', orgs: ['acme'], imported: true }]);
+	expect(w.system.logins.list()).toMatchObject([{ login: 'ada-work', ssh_key: key, name: 'Ada Lovelace', email: 'ada@acme.example', orgs: ['other', 'acme'], imported: true }]);
 	expect(w.config('user.email')).toBe('ada@acme.example');
 	expect(w.config('core.sshCommand')).toBe(`ssh -i '${key}' -o IdentitiesOnly=yes`);
 	expect(w.config('github.user')).toBe('ada-work');
@@ -116,7 +112,7 @@ test("the first start imports today's global setup once, and writes each kept re
 	expect(w.config('user.name', wt)).toBe('Ada Lovelace');
 	expect(w.system.logins.view().logins[0].check).toMatchObject({ ok: true, text: 'Key and token both sign in as ada-work' });
 
-	w.f.global['gh-org.account.other'] = 'ada';
+	w.f.global['gh-org.account.more'] = 'ada-work';
 	await w.system.logins.start();
 	expect(w.system.logins.list().map((l) => l.login)).toEqual(['ada-work']);
 });

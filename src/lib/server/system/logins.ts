@@ -104,43 +104,27 @@ export class Logins {
 		await this.checkAll();
 	}
 
-	/** The logins today's global setup describes: gh-org's org map and identities, and each org's key, from the ~/.ssh/config
-	 * alias its insteadOf rewrite points to. */
+	/** The logins the github skill's gh-org has in global git config: its org map and each account's identity, with the key
+	 * at the name a new one gets, for its login or one of its orgs. An account with no identity or no such key is left out. */
 	private async imported(): Promise<Login[]> {
-		const pairs = async (pattern: string) =>
-			(await this.run('git', ['config', '--global', '--get-regexp', pattern], { cwd: '/' })).stdout
-				.split('\n')
-				.filter(Boolean)
-				.map((l) => [l.slice(0, l.indexOf(' ')).toLowerCase(), l.slice(l.indexOf(' ') + 1).trim()] as const);
-		const ghOrg = await pairs('^gh-org\\.');
-		const rewrites = await pairs('^url\\..*\\.insteadof$');
+		const ghOrg = (await this.run('git', ['config', '--global', '--get-regexp', '^gh-org\\.'], { cwd: '/' })).stdout
+			.split('\n')
+			.filter(Boolean)
+			.map((l) => [l.slice(0, l.indexOf(' ')).toLowerCase(), l.slice(l.indexOf(' ') + 1).trim()] as const);
 		const value = (key: string) => ghOrg.find(([k]) => k === key)?.[1] ?? null;
 		const repoOrgs = (this.bus.repos() ?? []).map((r) => orgOf(r.repo));
 		const casing = (org: string) => repoOrgs.find((o) => same(o, org)) ?? org;
-		const byLogin = new Map<string, Login>();
-		for (const [entry, account] of ghOrg.filter(([k]) => k.startsWith('gh-org.account.'))) {
-			const org: string = entry.slice('gh-org.account.'.length);
+		const orgsOf = new Map<string, string[]>();
+		for (const [entry, account] of ghOrg.filter(([k]) => k.startsWith('gh-org.account.')))
+			orgsOf.set(account, [...(orgsOf.get(account) ?? []), casing(entry.slice('gh-org.account.'.length))]);
+		const logins: Login[] = [];
+		for (const [account, orgs] of orgsOf) {
 			const name = value(`gh-org.name.${account.toLowerCase()}`);
 			const email = value(`gh-org.email.${account.toLowerCase()}`);
-			if (!name || !email) continue;
-			const known = byLogin.get(account);
-			if (known) {
-				known.orgs.push(casing(org));
-				continue;
-			}
-			const alias: string | undefined = rewrites.find(([k]) => k.endsWith(`:${org}/.insteadof`))?.[0].match(/^url\.[^@]+@([^:]+):/)?.[1];
-			const file: string = (alias ? await this.identityFile(alias) : null) ?? this.keyFor(org);
-			if (!existsSync(file)) continue;
-			byLogin.set(account, { login: account, ssh_key: file, name, email, orgs: [casing(org)], added: now(), imported: true });
+			const key = [account, ...orgs].map((n) => this.keyFor(n)).find((k) => existsSync(k));
+			if (name && email && key) logins.push({ login: account, ssh_key: key, name, email, orgs, added: now(), imported: true });
 		}
-		return [...byLogin.values()];
-	}
-
-	/** The first key ~/.ssh/config gives a host alias. */
-	private async identityFile(alias: string): Promise<string | null> {
-		const line = (await this.run('ssh', ['-G', alias], { cwd: '/' })).stdout.split('\n').find((l) => l.startsWith('identityfile '));
-		const path = line?.slice('identityfile '.length).trim();
-		return path ? path.replace(/^~(?=\/)/, this.home) : null;
+		return logins;
 	}
 
 	/** Where a new key for a name goes. */
