@@ -46,13 +46,15 @@ const test = base.extend<Fixtures>({
 			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
 		// The track namer's stand-in: a distinctive name for whatever slug is already a track.
 		const namer = async (_text: string, avoid: string[] = []) => `${avoid[0]}-routes-cleanup`;
-		// The related call's stand-in: the others that mention a cookie, when the issue does too.
-		const relater = async (issue: { text: string }, others: { slug: string; text: string }[]) =>
-			issue.text.includes('cookie') ? others.filter((o) => o.text.includes('cookie')).map((o) => ({ slug: o.slug, why: 'Both change the session cookie.' })) : [];
+		// The grouping call's stand-in: the issues that mention a cookie are one group, when there are two or more.
+		const grouper = async (issues: { slug: string; text: string }[]) => {
+			const cookie = issues.filter((i) => i.text.includes('cookie')).map((i) => i.slug);
+			return cookie.length > 1 ? [{ issues: cookie, why: 'All change the session cookie.' }] : [];
+		};
 		const sample = async () => structuredClone(reading);
 		// Herdr faked, so nothing the throttle does reaches the user's real panes.
 		const s = new Server({
-			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, relater, sample, herdr: new FakeHerdr()
+			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, grouper, sample, herdr: new FakeHerdr()
 		});
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
@@ -736,18 +738,46 @@ test('Start track on an issue starts an agent on a new track in its repo, holdin
 	expect(server.bus.issue('acme/api#loops')!.holder).toBe('acme/api@fix/loops');
 });
 
-test('Start track offers only the issues to do together, switched on, folds the rest, and the agent holds every one left on', async ({ signed, server }) => {
+test('Group issues groups the free issues on demand, keeps the groups, and marks each grouped issue in its group\'s color', async ({ signed, server }) => {
+	await server.system.issues.open(USER, 'sso-loop', 'SSO loops on Safari', 'The SSO callback drops the session cookie.', 'acme/api');
+	await server.system.issues.open(USER, 'expiry', 'Sessions expire early', 'The session cookie expires an hour early.', 'acme/api');
+	await server.system.issues.open(USER, 'csv', 'Export CSV', 'A download button.', 'acme/api');
+	await signed.goto(url(server, '#issues'));
+	await expect(signed.locator('[data-test=grouped-at]')).toHaveText('Not grouped yet.');
+	await expect(signed.locator('[data-test=group]')).toHaveCount(0);
+	await signed.locator('#group-issues').click();
+	await expect(signed.locator('[data-test=grouped-at]')).toContainText('Grouped');
+	const grouping = server.bus.grouping('acme/api')!;
+	expect(grouping.groups).toEqual([{ issues: ['sso-loop', 'expiry'], why: 'All change the session cookie.' }]);
+	expect(grouping.weighed).toEqual(expect.arrayContaining(['sso-loop', 'expiry', 'csv']));
+	const row = (a: string) => signed.locator(`[data-issue="${a}"]`);
+	await expect(row('acme/api#sso-loop').locator('[data-test=group]')).toContainText('Do with expiry: All change the session cookie.');
+	await expect(row('acme/api#expiry').locator('[data-test=group]')).toContainText('Do with sso-loop');
+	await expect(row('acme/api#csv').locator('[data-test=group]')).toHaveCount(0);
+	const color = (a: string) => row(a).locator('[data-test=group-mark]').evaluate((e) => getComputedStyle(e).color);
+	expect(await color('acme/api#sso-loop')).toBe(await color('acme/api#expiry'));
+	expect(await color('acme/api#sso-loop')).not.toBe(await row('acme/api#csv').evaluate((e) => getComputedStyle(e).color));
+});
+
+test('Start track offers the issue\'s kept group, switched on, folds the rest, and the agent holds every one left on', async ({ signed, server }) => {
 	await server.system.issues.open(USER, 'sso-loop', 'SSO loops on Safari', 'The SSO callback drops the session cookie.', 'acme/api');
 	await server.system.issues.open(USER, 'expiry', 'Sessions expire early', 'The session cookie expires an hour early.', 'acme/api');
 	await server.system.issues.open(USER, 'remember', 'Remember me', 'Keep the session cookie for 30 days.', 'acme/api');
 	await server.system.issues.open(USER, 'csv', 'Export CSV', 'A download button.', 'acme/api');
-	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#sso-loop')));
-	await signed.locator('[data-track-issue="acme/api#sso-loop"]').click();
 	const batch = signed.locator('#track-dialog [data-test=track-batch]');
 	const on = (a: string) => batch.locator(`[data-batch="${a}"] [role=switch]`);
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#sso-loop')));
+	await signed.locator('[data-track-issue="acme/api#sso-loop"]').click();
+	await expect(batch).toContainText('not grouped yet');
+	await expect(batch.locator('[data-batch="acme/api#expiry"]')).toHaveCount(0);
+	await signed.keyboard.press('Escape');
+	server.bus.putGrouping('acme/api', { at: new Date().toISOString(), weighed: ['sso-loop', 'expiry', 'remember', 'csv'],
+		groups: [{ issues: ['sso-loop', 'expiry', 'remember'], why: 'All change the session cookie.' }] });
+	await signed.reload();
+	await signed.locator('[data-track-issue="acme/api#sso-loop"]').click();
 	await expect(on('acme/api#expiry')).toHaveAttribute('aria-checked', 'true');
 	await expect(on('acme/api#remember')).toHaveAttribute('aria-checked', 'true');
-	await expect(batch.locator('[data-batch="acme/api#expiry"]')).toContainText('Both change the session cookie.');
+	await expect(batch).toContainText('All change the session cookie.');
 	await expect(batch.locator('[data-batch="acme/api#csv"]')).toHaveCount(0);
 	await expect(batch.locator('[data-batch="acme/api#fix-login"]')).toHaveCount(0);
 	await batch.locator('[data-test=track-others]').click();
@@ -760,6 +790,15 @@ test('Start track offers only the issues to do together, switched on, folds the 
 	expect(server.bus.issue('acme/api#remember')!.holder).toBeNull();
 	expect(server.bus.issue('acme/api#csv')!.holder).toBe('acme/api@sso-loop');
 	expect(server.bus.liveAt('acme/api@sso-loop')!.task).toContain('and with it the related issues acme/api#expiry,');
+});
+
+test('Start track says when the issue is newer than the last grouping', async ({ signed, server }) => {
+	server.bus.putGrouping('acme/api', { at: new Date().toISOString(), weighed: [], groups: [] });
+	await server.system.issues.open(USER, 'sso-loop', 'SSO loops on Safari', '', 'acme/api');
+	await server.system.issues.open(USER, 'csv', 'Export CSV', '', 'acme/api');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#sso-loop')));
+	await signed.locator('[data-track-issue="acme/api#sso-loop"]').click();
+	await expect(signed.locator('#track-dialog [data-test=track-batch]')).toContainText('newer than the last grouping');
 });
 
 test('Start track while the throttle holds new work holds the issue for the slot at once, and says the start is held', async ({ signed, server, reading }) => {

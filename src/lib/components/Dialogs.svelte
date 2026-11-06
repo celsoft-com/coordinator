@@ -5,7 +5,7 @@
 	import { ISSUE_TYPES, IssueTitle, Slug, type IssueType } from '#lib/schemas/issue.ts';
 	import { isRepo, REPO_RULE, repoFrom } from '#lib/schemas/repo.ts';
 	import { caseClash, Track } from '#lib/schemas/track.ts';
-	import { askedPlan, issueHash, leadOfIn, repoHash, sessionHash } from '#lib/view.ts';
+	import { ago, askedPlan, groupOf, issueHash, leadOfIn, repoHash, sessionHash } from '#lib/view.ts';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { fateOk, fateText, followerFate, type Fate } from '#lib/followers.ts';
 	import { EVENTS, PART_KINDS, PartName, partHash, sharedName, type EditableKind, type Event, type ProfileHandler } from '#lib/schemas/profiles.ts';
@@ -101,14 +101,14 @@
 	const batchable = $derived(
 		(st?.issues ?? []).filter((i) => workedIssue && i.repo === workedIssue.repo && i.address !== workedIssue.address && i.state === 'open' && !i.blocked && !i.followers.length)
 	);
-	/** The few the model found belong with the worked issue, each with why one agent should do them together. */
-	let related = $state<Record<string, string>>({});
-	/** Those of the free issues it suggested, in its order: the only ones offered. */
-	const suggested = $derived(Object.keys(related).flatMap((a) => batchable.filter((i) => i.address === a)));
+	/** The repo's last grouping, and the worked issue's group in it: the others one agent should do with it, and why. */
+	const repoGrouping = $derived(workedIssue ? st?.groupings[workedIssue.repo] : undefined);
+	const group = $derived(workedIssue && st ? groupOf(st.groupings, workedIssue) : null);
+	/** Those of its group still free, in the group's order: the only ones offered. */
+	const suggested = $derived((group?.with ?? []).flatMap((a) => batchable.filter((i) => i.address === a)));
 	/** The rest of the free issues, folded away unless shown, for the user to add by hand. */
-	const unsuggested = $derived(batchable.filter((i) => !related[i.address]));
+	const unsuggested = $derived(batchable.filter((i) => !suggested.includes(i)));
 	let showOthers = $state(false);
-	let finding = $state(false);
 	let batched = $state<Record<string, boolean>>({});
 	/** The repos already on a track by that name, which a new agent on it would join. */
 	const trackRepos = $derived(
@@ -215,11 +215,10 @@
 			trackHint = '';
 			trackExisting = false;
 			starting = false;
-			related = {};
-			batched = {};
 			showOthers = false;
 			void nameTrack(arg);
-			void findRelated(arg);
+			const offered = i && st ? (groupOf(st.groupings, i)?.with ?? []) : [];
+			batched = Object.fromEntries(offered.map((a) => [a, true]));
 		} else if (kind === 'follower') {
 			followerLead = arg;
 			followerRepo = '';
@@ -312,16 +311,6 @@
 		if (out.track) trackName = out.track;
 		if (out.suggested) trackHint = `${out.slug} is already a track, so this name was suggested.`;
 		else if (!out.track) trackHint = `${out.slug} is already a track. Name this one something else.`;
-	}
-
-	/** The few of the repo's other free issues that share this one's context, as Sonnet reads them, switched on to work in the same branch. */
-	async function findRelated(issue: string): Promise<void> {
-		finding = true;
-		const out = await page.post('issue-related', { issue });
-		finding = false;
-		if (out.error || target !== issue) return;
-		related = Object.fromEntries((out.related ?? []).map((r: { issue: string; why: string }) => [r.issue, r.why]));
-		batched = Object.fromEntries(Object.keys(related).map((a) => [a, true]));
 	}
 
 	/** Start an agent on a new track in the issue's repo, holding the issue: the bus gives it to the slot in the same step. */
@@ -628,10 +617,9 @@
 	</div>
 {/snippet}
 
-{#snippet batchItem(i: { address: string; slug: string; title: string }, why: string)}
+{#snippet batchItem(i: { address: string; slug: string; title: string })}
 	<div class="content-stack" style="gap: var(--space-1)" data-batch={i.address}>
 		<Switch label="{i.slug}: {i.title}" bind:checked={() => !!batched[i.address], (v) => (batched[i.address] = v)} />
-		{#if why}<span class="sd-field-hint">{why}</span>{/if}
 	</div>
 {/snippet}
 
@@ -742,20 +730,22 @@
 	{#if batchable.length}
 		<div class="sd-field" data-test="track-batch">
 			<span class="sd-field-label">Do together</span>
-			{#if finding}
-				<span class="sd-field-hint">Looking for issues one agent should do with this one…</span>
-			{:else if suggested.length}
-				<span class="sd-field-hint">The agent holds each one left on, working it in the same branch.</span>
+			{#if suggested.length}
+				<span class="sd-field-hint">{group?.why} The agent holds each one left on, working it in the same branch.</span>
+			{:else if !repoGrouping}
+				<span class="sd-field-hint">This repo's issues are not grouped yet: Group issues on the Issues page to find the ones to do together.</span>
+			{:else if !repoGrouping.weighed.includes(target)}
+				<span class="sd-field-hint">This issue is newer than the last grouping, {ago(repoGrouping.at)}: Group issues again to weigh it.</span>
 			{:else}
-				<span class="sd-field-hint">No other issue shares this one's context.</span>
+				<span class="sd-field-hint">No other issue shares this one's context, as grouped {ago(repoGrouping.at)}.</span>
 			{/if}
 			<div class="content-stack" style="gap: var(--space-2)">
-				{#each suggested as i (i.address)}{@render batchItem(i, related[i.address])}{/each}
-				{#if unsuggested.length && !finding}
+				{#each suggested as i (i.address)}{@render batchItem(i)}{/each}
+				{#if unsuggested.length}
 					<div><Button variant="quiet" size="sm" icon={showOthers ? 'chevron-up' : 'chevron-down'} data-test="track-others" onclick={() => (showOthers = !showOthers)}>
 						{showOthers ? 'Hide' : 'Show'} {unsuggested.length} other {unsuggested.length === 1 ? 'issue' : 'issues'}
 					</Button></div>
-					{#if showOthers}{#each unsuggested as i (i.address)}{@render batchItem(i, '')}{/each}{/if}
+					{#if showOthers}{#each unsuggested as i (i.address)}{@render batchItem(i)}{/each}{/if}
 				{/if}
 			</div>
 		</div>

@@ -29,6 +29,20 @@ export async function mockState(): Promise<PageState> {
 	system.issues.take('acme/api@api/review', 'acme/api#session-expiry');
 	system.issues.plan('acme/api@api/review', 'acme/api#session-expiry', 'https://claude.ai/artifact/plan-session-expiry', 'Plan', true);
 	system.issues.close('acme/api@api/review', 'acme/api#session-expiry', 'Idle sessions expire after 30 minutes', true);
+	for (const [slug, title] of [
+		['header-spacing', 'Tighten the header spacing on phones'], ['empty-state-copy', 'Say what to do on an empty issue list'],
+		['button-focus', 'Show a focus ring on quiet buttons'], ['csv-export', 'Export issues as CSV'], ['csv-columns', 'Pick the CSV columns'],
+		['audit-log', 'Keep an audit log of settings changes']
+	])
+		await system.issues.open('acme/api@planning', slug, title, '', null);
+	bus.putGrouping('acme/api', {
+		at: new Date(Date.now() - 12 * 60_000).toISOString(),
+		weighed: ['header-spacing', 'empty-state-copy', 'button-focus', 'csv-export', 'csv-columns'],
+		groups: [
+			{ issues: ['header-spacing', 'button-focus', 'empty-state-copy'], why: 'All are small visual fixes on the page.' },
+			{ issues: ['csv-export', 'csv-columns'], why: 'Both are parts of the one CSV export feature.' }
+		]
+	});
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/api', head: 'api/review', base: 'main', title: 'Preview: the login redirect fix', about: 'acme/api#fix-login',
 		number: 41, link: 'https://github.com/acme/api/pull/41', account: 'acme-bot', state: 'closed' });
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/infra', head: 'bootstrap-api-deploy', base: 'main', title: 'Bootstrap the API deploy', about: 'acme/api#fix-login',
