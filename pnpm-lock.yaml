@@ -20,6 +20,9 @@ importers:
       fullname:
         specifier: ^5.0.0
         version: 5.0.0
+      is-in-ssh:
+        specifier: ^1.0.0
+        version: 1.0.0
       open:
         specifier: ^11.0.4
         version: 11.0.4

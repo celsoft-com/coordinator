@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import { Herdr, HerdrApi, Transport, type HerdrService } from '../lib/server/herdr';
 import { version } from '../lib/server/paths';
 import { Auth } from '../lib/server/web/auth';
+import isInSsh from 'is-in-ssh';
 import openUrl from 'open';
 import { Folder, Refusal, type Running } from './folder';
 import { repoFrom } from '../lib/schemas/repo';
@@ -74,11 +75,12 @@ export function revoke(folder: Folder): void {
 	new Auth(join(folder.home.state, 'web')).revoke();
 }
 
-/** Open the page in the browser, with a pairing code for a browser not yet paired. */
-export async function open(folder: Folder, opener: (url: string) => Promise<unknown> = openUrl): Promise<string> {
+/** Open the page in the browser, with a pairing code for a browser not yet paired. Over SSH it only says the link, since a
+ * browser would open on the remote machine's screen, where no one sees it. */
+export async function open(folder: Folder, opener: (url: string) => Promise<unknown> = openUrl, remote = isInSsh): Promise<string> {
 	const running = folder.running();
 	if (!running) throw new Refusal('the server is not running; start it with start');
-	const opened = await opener(running.web).then(() => 'opened', () => 'open in a browser:');
+	const opened = remote ? 'open in a browser:' : await opener(running.web).then(() => 'opened', () => 'open in a browser:');
 	return `${opened} ${running.web}; if it asks, pair with ${pair(folder)}`;
 }
 

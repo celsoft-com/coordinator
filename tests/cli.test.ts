@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { parse as parseToml } from 'smol-toml';
 import { expect, test } from 'vitest';
 import { check, report } from '../src/cli/check';
+import { open } from '../src/cli/control';
 import { Folder } from '../src/cli/folder';
 import { init, PACKAGE, SCRIPTS } from '../src/cli/init';
 import { ROOT, version } from '../src/lib/server/paths';
@@ -158,3 +159,14 @@ test('serve refuses a port something else holds, naming it and where to choose a
 		holder.close();
 	}
 }, 60_000);
+
+test('open opens the page here, but over SSH, or when no browser opens, only says the link, each with a pairing code', async () => {
+	const folder = await made();
+	writeFileSync(folder.runningFile, JSON.stringify({ pid: process.pid, web: 'http://127.0.0.1:9101/' }));
+	const opened: string[] = [];
+	const opener = async (url: string) => void opened.push(url);
+	expect(await open(folder, opener, false)).toMatch(/^opened http:\/\/127\.0\.0\.1:9101\/; if it asks, pair with [A-Z0-9]{8}$/);
+	expect(await open(folder, opener, true)).toMatch(/^open in a browser: http:\/\/127\.0\.0\.1:9101\/; if it asks, pair with [A-Z0-9]{8}$/);
+	expect(opened).toEqual(['http://127.0.0.1:9101/']);
+	expect(await open(folder, async () => Promise.reject(new Error('no xdg-open')), false)).toMatch(/^open in a browser: /);
+});

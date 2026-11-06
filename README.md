@@ -43,7 +43,7 @@ Run these inside the folder.
 | `npm stop` | Stop it. Agents keep running in Herdr, and the next start picks them up. |
 | `npm restart` | Stop, then start: after an upgrade. |
 | `npm run status` | Whether it runs, its version, its address, and its agents. |
-| `npm run open` | Open the page, with a pairing code. |
+| `npm run open` | Open the page, with a pairing code; over SSH it only prints the link, so no browser opens on the remote machine. |
 | `npm run pair` | A one-time code for pairing a browser. |
 | `npm run revoke` | Sign out every paired browser. |
 | `npm run logs` | The server's log; `npm run logs -- -f` follows it. |

@@ -268,7 +268,7 @@ How the coordinator runs from any folder, on anyone's Mac or Linux machine, sett
 
 macOS and Linux (WSL is Linux), settled with Sean on 2026-11-05 (plan: https://claude.ai/artifact/RZXcYZz2XjAkjYagJ4Gpsw); Windows is not attempted.
 
-- **Packages first:** a package that does an OS-specific job well is used directly, never wrapped: `systeminformation` (memory and swap), `fullname` (the default for Your name), `open` (the page), `which` (finding programs); Node gives load, cores, disk, and the shell for landing commands.
+- **Packages first:** a package that does an OS-specific job well is used directly, never wrapped: `systeminformation` (memory and swap), `fullname` (the default for Your name), `open` (the page, held back over SSH, as `is-in-ssh` says, where only the link is printed, since a browser there opens on a screen no one sees), `which` (finding programs); Node gives load, cores, disk, and the shell for landing commands.
 - **One compatibility layer, empty:** anything no package covers goes in one layer, done one way, in another language if TypeScript cannot do it without per-OS code. Nothing needs it yet; [conventions.test.ts](tests/conventions.test.ts) refuses a platform check or a one-OS program anywhere in `src`.
 - **ps stays:** each agent's memory is POSIX `ps -eo`, the same on both, since `systeminformation`'s process list drops the arguments of a command with a colon in it, claude's among them.
 - **Gates:** the check asks for tools (Node, Claude Code, git, Herdr), never an OS, and the package names no `os`.

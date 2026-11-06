@@ -20,6 +20,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@sveltejs/kit": "^3.1.1",
     "fullname": "^5.0.0",
+    "is-in-ssh": "^1.0.0",
     "open": "^11.0.4",
     "smol-toml": "^1.9.1",
     "svelte": "^5.57.3",
