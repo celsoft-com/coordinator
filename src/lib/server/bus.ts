@@ -18,6 +18,8 @@ import {
 	type Login,
 	type WorkPr,
 	FollowerRequestSchema,
+	GroupingSchema,
+	type Grouping,
 	type FollowerRequest,
 	type Landing,
 	issueOrder,
@@ -68,6 +70,8 @@ const StateSchema = z.object({
 	logins: z.record(z.string(), LoginSchema).nullable().default(null),
 	/** One-time notices the bus has sent, by name, so a restart never sends one again. */
 	notices: z.array(z.string()).default([]),
+	/** Each repo's issues as last grouped, by org/repo. */
+	groupings: z.record(z.string(), GroupingSchema).default({}),
 	/** Each slot's latest Landing, by slot. */
 	landings: z.record(z.string(), LandingSchema).default({}),
 	/** Every Work PR the bus opened, oldest first. */
@@ -415,6 +419,19 @@ export class Bus {
 	forgetRepo(name: string): void {
 		if (!this.state.repos?.[name]) throw new Unknown(`no repo ${name}`);
 		delete this.state.repos[name];
+		delete this.state.groupings[name];
+		this.changed();
+	}
+
+	// Issue groupings
+
+	grouping(repo: string): Grouping | null {
+		const found = this.state.groupings[repo];
+		return found ? copy(found) : null;
+	}
+
+	putGrouping(repo: string, grouping: Grouping): void {
+		this.state.groupings[repo] = GroupingSchema.parse(grouping);
 		this.changed();
 	}
 

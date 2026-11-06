@@ -292,6 +292,14 @@ export const IssueSchema = z
 	});
 export type Issue = z.infer<typeof IssueSchema>;
 
+/** A few of a repo's free issues one agent should do together, and why, as the model read them. */
+export const IssueGroupSchema = z.object({ issues: z.array(Slug).min(2), why: z.string() });
+export type IssueGroup = z.infer<typeof IssueGroupSchema>;
+
+/** A repo's issues as last grouped on the user's ask: when, every issue weighed, and the groups found among them. */
+export const GroupingSchema = z.object({ at: z.string(), weighed: z.array(Slug), groups: z.array(IssueGroupSchema) });
+export type Grouping = z.infer<typeof GroupingSchema>;
+
 /** A repo the bus keeps: where its main checkout is and its default branch. Its branches and worktrees are git's, read
  * when asked, never stored. */
 export const RepoSchema = z.object({

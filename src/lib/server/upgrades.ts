@@ -114,6 +114,13 @@ export const STEPS: Step[] = [
 		run() {
 			// Nothing to change: no logins recorded loads as null, which the first start's import fills.
 		}
+	},
+	{
+		to: 10,
+		what: "each repo's issues are grouped on the user's ask and the groups kept: an older bus has none until then",
+		run() {
+			// Nothing to change: no groupings recorded loads as none.
+		}
 	}
 ];
 

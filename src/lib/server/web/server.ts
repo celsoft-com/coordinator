@@ -14,7 +14,7 @@ import { Herdr, HerdrApi, Transport, type HerdrService } from '../herdr';
 import * as log from '../log';
 import { isRefusal, USER } from '../model';
 import { installedFolder, mainRoot, paths, ROOT } from '../paths';
-import { claudeDrafter, claudeRelater, claudeTrackNamer, type Drafter, type Relater, type TrackNamer } from '../drafting';
+import { claudeDrafter, claudeGrouper, claudeTrackNamer, type Drafter, type Grouper, type TrackNamer } from '../drafting';
 import { ResourceJob } from '../resources';
 import type { Resources } from '../../view';
 import { System } from '../system';
@@ -64,8 +64,8 @@ export interface ServerConfig {
 	drafter?: Drafter;
 	/** Who names a new track when an issue's slug is already one: Haiku through claude, unless a test stands in. */
 	namer?: TrackNamer;
-	/** Who finds the few issues that share the context of one a track starts from: Sonnet through claude, unless a test stands in. */
-	relater?: Relater;
+	/** Who groups a repo's free issues into the few one agent should do together: Sonnet through claude, unless a test stands in. */
+	grouper?: Grouper;
 	/** Whether the console runs on a new bus, until the user changes the setting: a Sandbox's starts off. */
 	console?: boolean;
 	/** The console's name, its Session's title and track. */
@@ -185,7 +185,7 @@ export class Server {
 			system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie,
 			drafter: this.config.drafter ?? claudeDrafter(),
 			namer: this.config.namer ?? claudeTrackNamer(),
-			relater: this.config.relater ?? claudeRelater(),
+			grouper: this.config.grouper ?? claudeGrouper(),
 			resources: this.resources
 		});
 		this.loops.push(this.resources.run(() => this.stopping, (r) => void this.system.throttle.step(r)));

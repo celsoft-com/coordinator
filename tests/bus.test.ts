@@ -75,6 +75,7 @@ test('a saved bus.json loads with every record intact', () => {
 			ada: { login: 'ada', ssh_key: '/keys/id_ed25519_github_ada', name: 'Ada Lovelace', email: 'ada@acme.example', orgs: ['acme'], added: '2026-01-01T00:00:00+00:00', imported: true }
 		},
 		notices: ['landing-through-the-bus'],
+		groupings: { 'acme/api': { at: '2026-11-06T16:00:00+00:00', weighed: ['fix', 'csv'], groups: [{ issues: ['fix', 'csv'], why: 'Both are quick fixes.' }] } },
 		landings: {
 			'acme/api@web/login': {
 				slot: 'acme/api@web/login', repo: 'acme/api', branch: 'web/login', end: false, method: 'pr', commit: 'c1', base: 'b1', commits: ['c1 fix it'],
@@ -265,4 +266,15 @@ test('where a bus is served from is recorded, and the last place returned', () =
 	expect(bus.servedFrom('/a', 'mac')).toBeNull();
 	expect(bus.servedFrom('/b', 'mac')).toEqual({ root: '/a', machine: 'mac' });
 	expect(bus.servedFrom('/b', 'mac')).toEqual({ root: '/b', machine: 'mac' });
+});
+
+test("a repo's issue grouping survives a restart, and goes when the repo is forgotten", () => {
+	const path = join(tmpPath(), 'bus.json');
+	const bus = new Bus(path);
+	bus.putRepo({ repo: 'acme/api', path: '/dev/repos/acme/api', default_branch: 'main', added_by: 'user' });
+	const grouping = { at: '2026-11-06T16:00:00+00:00', weighed: ['sso', 'expiry', 'csv'], groups: [{ issues: ['sso', 'expiry'], why: 'Both change the session cookie.' }] };
+	bus.putGrouping('acme/api', grouping);
+	expect(new Bus(path).grouping('acme/api')).toEqual(grouping);
+	bus.forgetRepo('acme/api');
+	expect(new Bus(path).grouping('acme/api')).toBeNull();
 });

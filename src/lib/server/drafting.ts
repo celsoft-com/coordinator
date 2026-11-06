@@ -1,5 +1,5 @@
-/** Drafting with Haiku from what the user typed: an issue's title, type, and slug, a distinctive name for a new track, or the
- * few other issues that share one issue's context (on Sonnet). Each is
+/** Drafting with Haiku from what the user typed: an issue's title, type, and slug, a distinctive name for a new track, or,
+ * on Sonnet, the groups of a repo's issues one agent should do together. Each is
  * one bare `claude -p` call, with no tools, MCP servers, settings, skills, session, or thinking, from an empty folder so no
  * CLAUDE.md is found; one round trip, about 860 input tokens and a second. Haiku only names: The user's own text is its input,
  * never its output, and is never changed. */
@@ -13,7 +13,7 @@ import { ISSUE_TYPES, IssueTitle, Slug, SLUG_RULE, TITLE_MAX, type IssueType } f
 import { get } from './log';
 
 const LOG = get('drafting');
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = 120_000;
 const TRIES = 3;
 
 // Plain JSON replies, not --json-schema: the schema's tool call costs a second round trip. A reply is checked here
@@ -44,7 +44,7 @@ const IssueReply = z.object({
 	slug: name(1)
 });
 const TrackReply = z.object({ track: name(3) });
-const RelatedReply = z.object({ related: z.array(z.object({ slug: Slug, why: z.string().trim().min(1).max(160) })) });
+const GroupsReply = z.object({ groups: z.array(z.object({ issues: z.array(Slug), why: z.string().trim().min(1).max(160) })) });
 
 // Slugs and tracks as short as they can be and still say what the work is.
 const SHORT =
@@ -59,32 +59,33 @@ const TRACK_PROMPT =
 	`Name a git branch for this work: ${SHORT}; 3 to ${MAX} lowercase letters, digits, or dashes, specific to this work so it is ` +
 	'not confused with existing branches. Reply with only JSON, no prose: {"track": the name}.';
 
-/** The most issues the related call suggests doing with one: past a few, a batch stops being one piece of work. */
-export const RELATED_MAX = 3;
-const RELATED_PROMPT =
-	'The first issue is about to be given to one agent working in a code repository. Of the other issues listed after it, name ' +
-	`the few, at most ${RELATED_MAX}, that the same agent should do with it because they share its context: the same kind of ` +
-	'work for the same purpose, so one mental model covers them all. Good batches: small visual fixes or polish, parts of one ' +
-	'feature, symptoms of one bug, or a handful of quick, low-risk bug fixes, even in different areas. Touching the same files, ' +
-	'module, or page alone never qualifies: a bug fix and an unrelated feature in the same file do not belong together. When in ' +
-	'doubt, leave it out; most issues have none. Reply with only JSON, no prose: {"related": [{"slug": the issue\'s slug, "why": ' +
-	'one short plain sentence saying why one agent should do it with the first, such as "Both are small visual fixes on the slot ' +
-	'page."}]}; an empty list when none are.';
+/** The most issues in one group: past a few, a batch stops being one piece of work. */
+export const GROUP_MAX = 4;
+const GROUPS_PROMPT =
+	'These are the free issues of one code repository, each to be given to an agent. Find the few groups of them that one agent ' +
+	`should do together, in one branch, because they share context: the same kind of work for the same purpose, so one mental ` +
+	'model covers them all. Good groups: small visual fixes or polish, parts of one feature, symptoms of one bug, or a handful ' +
+	'of quick, low-risk bug fixes, even in different areas. Touching the same files, module, or page alone never qualifies: a ' +
+	'bug fix and an unrelated feature in the same file do not belong together. Each group has 2 to ' + GROUP_MAX + ' issues, an ' +
+	'issue is in at most one group, and an issue that fits no group is left out; when in doubt, leave it out, since most issues ' +
+	'stand alone. Reply with only JSON, no prose: {"groups": [{"issues": the issues\' slugs, "why": one short plain sentence ' +
+	'saying why one agent should do them together, such as "All are small visual fixes on the slot page."}]}; an empty list ' +
+	'when there are none.';
 
-/** An issue for the related call: its slug and its words. */
+/** An issue for the grouping call: its slug and its words. */
 export interface IssueText {
 	slug: string;
 	text: string;
 }
 
-/** One issue the model finds shares another's context, and why one agent should do both. */
-export interface Related {
-	slug: string;
+/** A few issues the model finds share context, by slug, and why one agent should do them together. */
+export interface Group {
+	issues: string[];
 	why: string;
 }
 
-/** Names the few others that share the issue's context; null when it could not say. */
-export type Relater = (issue: IssueText, others: IssueText[]) => Promise<Related[] | null>;
+/** Groups a repo's issues; null when it could not say. */
+export type Grouper = (issues: IssueText[]) => Promise<Group[] | null>;
 
 export interface Draft {
 	title: string;
@@ -120,9 +121,9 @@ export function trackArgv(avoid: string[] = []): string[] {
 	return bare(avoid.length ? `${TRACK_PROMPT} These are taken: ${avoid.join(', ')}.` : TRACK_PROMPT);
 }
 
-/** The related call's input: the issue, then each other one, by slug. */
-export function relatedInput(issue: IssueText, others: IssueText[]): string {
-	return [`Issue ${issue.slug}:\n${issue.text}`, 'Other issues:', ...others.map((o) => `${o.slug}:\n${o.text}`)].join('\n\n');
+/** The grouping call's input: each issue, by slug. */
+export function groupsInput(issues: IssueText[]): string {
+	return issues.map((i) => `${i.slug}:\n${i.text}`).join('\n\n');
 }
 
 /** The JSON object in a reply, whatever prose or code fence surrounds it. */
@@ -233,15 +234,20 @@ export function claudeTrackNamer(runner: Runner = run): TrackNamer {
 	return async (text, avoid = []) => (await ask(runner, trackArgv(avoid), text, TrackReply, 'naming a track'))?.track ?? null;
 }
 
-/** A relater on Sonnet through the real claude, or on a runner a test stands in for it: only the other issues' own slugs, each
- * once, at most RELATED_MAX. Sonnet, since telling shared purpose from shared files is judgment Haiku gets wrong. */
-export function claudeRelater(runner: Runner = run): Relater {
-	return async (issue, others) => {
-		if (!others.length) return [];
-		const out = await ask(runner, bare(RELATED_PROMPT, 'sonnet'), relatedInput(issue, others), RelatedReply, 'finding related issues');
+/** A grouper on Sonnet through the real claude, or on a runner a test stands in for it: groups of 2 to GROUP_MAX of the
+ * issues' own slugs, none in two groups. Sonnet, since telling shared purpose from shared files is judgment Haiku gets wrong. */
+export function claudeGrouper(runner: Runner = run): Grouper {
+	return async (issues) => {
+		if (issues.length < 2) return [];
+		const out = await ask(runner, bare(GROUPS_PROMPT, 'sonnet'), groupsInput(issues), GroupsReply, 'grouping issues');
 		if (!out) return null;
-		const known = new Set(others.map((o) => o.slug));
-		const seen = new Set<string>();
-		return out.related.filter((r) => known.has(r.slug) && !seen.has(r.slug) && seen.add(r.slug)).slice(0, RELATED_MAX);
+		const known = new Set(issues.map((i) => i.slug));
+		const taken = new Set<string>();
+		return out.groups.flatMap((g) => {
+			const kept = [...new Set(g.issues)].filter((s) => known.has(s) && !taken.has(s)).slice(0, GROUP_MAX);
+			if (kept.length < 2) return [];
+			kept.forEach((s) => taken.add(s));
+			return [{ issues: kept, why: g.why }];
+		});
 	};
 }

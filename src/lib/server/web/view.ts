@@ -127,6 +127,10 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		inbox: msgs.filter((m) => m.to === USER),
 		bus: BUS,
 		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues)),
+		groupings: Object.fromEntries(Object.entries(state.groupings).map(([repo, g]) => {
+			const address = (slug: string) => `${repo}#${slug}`;
+			return [repo, { at: g.at, weighed: g.weighed.map(address), groups: g.groups.map((x) => ({ issues: x.issues.map(address), why: x.why })) }];
+		})),
 		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),
 		repos: await system.repos.summaries(),
 		...system.logins.view(),

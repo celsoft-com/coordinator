@@ -333,6 +333,19 @@ export interface LoginView {
 	check: { ok: boolean; text: string; at: string } | null;
 }
 
+/** A repo's issues as last grouped: when, every issue weighed, and the groups one agent should do together, by address. */
+export interface GroupingView {
+	at: string;
+	weighed: string[];
+	groups: { issues: string[]; why: string }[];
+}
+
+/** The group the issue was put in, with the others in it and why; null when it stands alone or was never weighed. */
+export function groupOf(groupings: Record<string, GroupingView>, i: IssueView): { with: string[]; why: string } | null {
+	const g = groupings[i.repo]?.groups.find((x) => x.issues.includes(i.address));
+	return g ? { with: g.issues.filter((a) => a !== i.address), why: g.why } : null;
+}
+
 export interface PageState {
 	tree: TrackNode[];
 	sessions: Record<string, SessionView>;
@@ -341,6 +354,8 @@ export interface PageState {
 	inbox: MessageView[];
 	bus: string;
 	issues: IssueView[];
+	/** Each repo's issues as last grouped on the user's ask, by repo. */
+	groupings: Record<string, GroupingView>;
 	types: { name: string; description: string }[];
 	repos: RepoSummary[];
 	logins: LoginView[];
