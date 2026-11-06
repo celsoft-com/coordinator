@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ASK_LABEL, askedPlan, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
+	import { ASK_LABEL, askedPlan, blockerBadge, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
 	import { GitFork, Hand, KeyRound, MessageSquare, MessageSquareReply, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
@@ -20,6 +20,7 @@
 	const thread = $derived(s.slot ? st.messages.filter((m) => m.from === s.slot || m.to === s.slot).reverse() : []);
 	const asked = $derived(askedPlan(st.issues, s.ask));
 	const held = $derived(st.issues.filter((i) => i.state === 'held' && i.holder === s.slot));
+	const finished = $derived(st.issues.filter((i) => i.state === 'closed' && i.closed_by === s.slot));
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },
@@ -134,6 +135,18 @@
 					<div class="rows">
 						{#each held as i (i.address)}
 							<div class="row-item"><div class="row-main"><div class="row-line"><a class="mono" href={issueHash(i.address)}>{i.address}</a><span>{i.title}</span></div>
+								{#each i.plans as p (p.link)}<PlanLine {i} {p} />{/each}</div></div>
+						{/each}
+					</div>
+				</Panel>
+			{/if}
+			{#if finished.length}
+				<Panel title="Issues it finished" sub="Closed by this slot on its track, newest first" data-test="finished">
+					<div class="rows">
+						{#each finished as i (i.address)}
+							{@const badge = blockerBadge(i)}
+							<div class="row-item" data-finished={i.address}><div class="row-main"><div class="row-line"><a class="mono" href={issueHash(i.address)}>{i.address}</a><span>{i.title}</span><Badge tone={badge.tone}>{badge.label}</Badge></div>
+								<div class="body-sm sub">{when(i.state_at)}{i.closing_note ? `: ${i.closing_note}` : ''}</div>
 								{#each i.plans as p (p.link)}<PlanLine {i} {p} />{/each}</div></div>
 						{/each}
 					</div>

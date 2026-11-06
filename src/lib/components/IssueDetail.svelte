@@ -56,7 +56,7 @@
 		</div>
 	</div>
 	{#if i.request}<div class="waiting" data-test="request">{i.request.by} asked for it: {i.request.reason}</div>{/if}
-	{#if i.state === 'closed'}<Panel title="Closed"><div class="panel-body" data-test="closed">Closed by {i.closed_by}: {i.closing_note}</div></Panel>{/if}
+	{#if i.state === 'closed'}<Panel title="Closed"><div class="panel-body" data-test="closed">Closed by <SlotLink slot={i.closed_by} />: {i.closing_note}</div></Panel>{/if}
 	<div class="grid-2">
 		<Panel title="Properties"><PropertyList {rows} /></Panel>
 		{#if i.description}<Panel title="Description"><div class="panel-body" data-test="description">{i.description}</div></Panel>{/if}
