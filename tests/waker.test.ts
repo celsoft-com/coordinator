@@ -27,3 +27,19 @@ test("the console is woken for the user's unread Messages, and reading them mark
 	await system.messaging.sendFrom(system.bus.session('con'), 'read', {});
 	expect(system.bus.pending(USER)).toEqual([]);
 });
+
+test("an agent blocked on its question is released once, when the user answers on the page, and then woken", async () => {
+	const { system, herdr } = makeSystem();
+	add(system, 'q', { repo: 'acme/api', track: 'q', pane: 'w1:p4', state: 'blocked' });
+	add(system, 'perm', { repo: 'acme/api', track: 'perm', pane: 'w1:p5', state: 'blocked' });
+	await system.messaging.send('acme/api@q', 'ask', { kind: 'question', text: 'Which way?' });
+	await system.waker.step();
+	expect(herdr.dismissed).toEqual([]);
+	await system.messaging.send(USER, 'message', { to: 'acme/api@q', text: 'the left one' });
+	await system.messaging.send(USER, 'message', { to: 'acme/api@perm', text: 'hi' });
+	await system.waker.step();
+	await system.waker.step();
+	expect(herdr.dismissed).toEqual(['w1:p4']);
+	system.bus.updateSession('q', { state: 'idle' });
+	expect(await system.waker.step()).toEqual(['acme/api@q']);
+});

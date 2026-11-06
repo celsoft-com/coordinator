@@ -41,6 +41,7 @@ export class FakeHerdr implements HerdrService {
 	relaunched: [string, string, string[]][] = [];
 	inFolder: [string, string, string[]][] = [];
 	woken: [string, string][] = [];
+	dismissed: string[] = [];
 	ended: string[] = [];
 	closed: string[] = [];
 	focused: string[] = [];
@@ -80,6 +81,10 @@ export class FakeHerdr implements HerdrService {
 		if (this.blocked.has(pane)) return false;
 		this.woken.push([pane, text]);
 		return true;
+	}
+
+	async dismiss(pane: string): Promise<void> {
+		this.dismissed.push(pane);
 	}
 
 	/** Whether a launched Claude comes up: a test lists the ids that fail to. */

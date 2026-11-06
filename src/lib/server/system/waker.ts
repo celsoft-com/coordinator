@@ -5,7 +5,7 @@
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { BUS, inboxOf, isLive, openAsk, slotOf, type Message, type Session } from '../model';
+import { BUS, inboxOf, isLive, openAsk, slotOf, USER, type Message, type Session } from '../model';
 import type { Settings } from '../settings';
 import type { Config } from './config';
 import { PR_OPEN } from '../stages';
@@ -33,6 +33,8 @@ export function quiet(s: Session, messages: Message[], settings: Settings, at = 
 
 export class Waker {
 	private woken = new Map<string, number>();
+	/** The asks whose Dialog was dismissed, so each is dismissed only once. */
+	private dismissed = new Set<number>();
 	/** Followers whose lead was told they are blocked, until they are not. */
 	private blocked = new Set<string>();
 
@@ -53,6 +55,7 @@ export class Waker {
 				if (await this.herdr.wake(s.pane, s.events[0])) this.bus.updateSession(s.id, { events: s.events.slice(1) });
 				continue;
 			}
+			if (isLive(s) && slot && s.pane && s.state === 'blocked') await this.dismissAnswered(slot, s.pane);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
 			// Words from the user go first, one at a time, each typed only once the agent is at rest again.
 			if (s.prompts.length) {
@@ -68,6 +71,15 @@ export class Waker {
 			}
 		}
 		return woken;
+	}
+
+	/** An agent blocked on the question it asked the user, who answered on the page or through their console instead, never
+	 * hears that answer while the Dialog refuses its Wake-Up: close the Dialog once, so the next pass wakes it. */
+	private async dismissAnswered(slot: string, pane: string): Promise<void> {
+		const ask = openAsk(this.bus.messages(), slot);
+		if (!ask || this.dismissed.has(ask.id) || !this.bus.pending(slot).some((m) => m.from === USER && m.id > ask.id)) return;
+		this.dismissed.add(ask.id);
+		await this.herdr.dismiss(pane);
 	}
 
 	/** End each landed agent, or one whose final PR waits on its merge, once it comes to rest with nothing to read, unless its slot is kept open. */

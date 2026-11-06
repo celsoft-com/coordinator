@@ -56,6 +56,7 @@ export interface HerdrService {
 	waitFor(pane: string, claudeSession: string, seconds?: number): Promise<boolean>;
 	running(claudeSession: string): Promise<Pane | null>;
 	wake(pane: string, text: string): Promise<boolean>;
+	dismiss(pane: string): Promise<void>;
 	end(pane: string, seconds?: number, close?: boolean): Promise<void>;
 	close(pane: string): Promise<void>;
 	focus(pane: string): Promise<string | null>;
@@ -252,6 +253,11 @@ export class Herdr implements HerdrService {
 			if (e instanceof HerdrError) return false;
 			throw e;
 		}
+	}
+
+	/** Close the Dialog the agent in a pane is on, as Escape does, leaving it at rest. */
+	async dismiss(pane: string): Promise<void> {
+		await this.api.sendKeys(pane, 'Escape');
 	}
 
 	/** End the Claude Session in a pane, then close the pane unless told not to; the Session stays on disk to resume. */
