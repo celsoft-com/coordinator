@@ -292,6 +292,18 @@ export interface ThrottleView {
 	marks: { memory: [number, number]; swap: [number, number]; disk: [number] };
 }
 
+/** A GitHub login the bus keeps: its SSH key, the commit name and email it signs with, the orgs that use it, and what the
+ * server found when it last checked it. */
+export interface LoginView {
+	login: string;
+	ssh_key: string;
+	name: string;
+	email: string;
+	orgs: string[];
+	/** ok, or what is wrong: the key file missing, no gh token for the login, or GitHub signing the key in as another. */
+	check: { ok: boolean; text: string; at: string };
+}
+
 export interface PageState {
 	tree: TrackNode[];
 	sessions: Record<string, SessionView>;
@@ -302,6 +314,11 @@ export interface PageState {
 	issues: IssueView[];
 	types: { name: string; description: string }[];
 	repos: RepoSummary[];
+	logins: LoginView[];
+	/** The private keys in ~/.ssh that have a .pub beside them, to pick a login's key from. */
+	ssh_keys: string[];
+	/** The GitHub logins gh is signed in as, to add one from. */
+	gh_accounts: string[];
 	/** The profiles, skill groups, and instructions on the bus, and the skills they may name. */
 	profiles: ProfilesView;
 	settings: SettingView[];

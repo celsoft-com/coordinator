@@ -6,10 +6,22 @@
   import IconButton from './IconButton.svelte';
   import TokenField from './TokenField.svelte';
   import SaveBar from './SaveBar.svelte';
+  import Button from './Button.svelte';
   import { copy } from '../actions/copy.js';
   import { describeSettings, settingSchema, isModified } from '../lib/settings.js';
 
-  type Values = Record<string, Record<string, unknown>>;
+  type Item = Record<string, unknown>;
+  /** Each category holds an object of settings, or a list of items for a list category. */
+  type Values = Record<string, any>;
+
+  interface ItemOpen {
+    /** The list category. */
+    category: string;
+    /** The item's position in the list. */
+    index: number;
+    /** The item as it is now. */
+    item: Item;
+  }
 
   interface Change {
     /** "category.key", the same id shown under each setting. */
@@ -42,13 +54,18 @@
     /** Called when Save is clicked in a category whose changes wait for it. Resolve to save them; return a sentence to show
      * as the error and keep them unsaved. */
     onsave?: (save: Save) => Promise<string | void> | string | void;
+    /** List categories: called by the Add button. Open your own Dialog, then put the new item in `value`. */
+    onadd?: (category: string) => void;
+    /** List categories: called when a row is clicked. Open your own Dialog, then update or remove the item in `value`. */
+    onedit?: (open: ItemOpen) => void;
   }
 
-  let { schema, value = $bindable(), category = $bindable(), label = 'Settings', onchange, onsave }: Props = $props();
+  let { schema, value = $bindable(), category = $bindable(), label = 'Settings', onchange, onsave, onadd, onedit }: Props = $props();
 
   const uid = $props.id();
   const categories = $derived(describeSettings(schema));
   const current = $derived(category ?? categories[0]?.id);
+  const openCat = $derived(categories.find((c) => c.id === current));
 
   let query = $state('');
   let errors = $state<Record<string, string>>({});
@@ -77,7 +94,8 @@
   const waitsForSave = (id: string) => categories.find((c) => c.id === id)?.saveButton === true;
   const isPending = (s: Setting) => pending[s.category] != null && s.key in pending[s.category];
   const get = (s: Setting) => (isPending(s) ? pending[s.category][s.key] : (value?.[s.category]?.[s.key] ?? s.default));
-  const unsaved = (id: string) => Object.keys(pending[id] ?? {}).length;
+  /** Changes waiting for Save, counting one still being fixed so the bar never says there are none while you type. */
+  const unsaved = (id: string) => new Set([...Object.keys(pending[id] ?? {}), ...Object.keys(errors).filter((e) => e.startsWith(`${id}.`)).map((e) => e.slice(id.length + 1))]).size;
   const invalid = (id: string) => Object.keys(errors).some((e) => e.startsWith(`${id}.`));
 
   function commit(s: Setting, raw: unknown) {
@@ -150,6 +168,10 @@
     category = id;
     query = '';
   }
+
+  // List categories: Settings lists the items; the app opens its own Dialog to add or edit one.
+  const itemsOf = (id: string): Item[] => (Array.isArray(value?.[id]) ? value[id] : []);
+  const asText = (v: unknown) => (Array.isArray(v) ? v.join('\n') : v == null ? '' : String(v));
 </script>
 
 <div class="sd-settings" role="region" aria-label={label}>
@@ -164,28 +186,51 @@
   </nav>
 
   <div class="sd-settings-main">
-    <div class="sd-settings-search">
-      <Icon name="search" />
-      <input class="sd-input" type="search" placeholder="Search settings" aria-label="Search settings" bind:value={query} />
+    <!-- Stays put while the settings scroll, so a category's Save is always in the same place. -->
+    <div class="sd-settings-top">
+      <div class="sd-settings-search">
+        <Icon name="search" />
+        <input class="sd-input" type="search" placeholder="Search settings" aria-label="Search settings" bind:value={query} />
+      </div>
+      {#if !q && openCat}
+        <header class="sd-settings-head">
+          <div class="sd-settings-titles">
+            <h2 class="sd-settings-title" id="sd-set-{uid}-{openCat.id}">{openCat.title}</h2>
+            {#if openCat.description}<p class="sd-settings-sub">{openCat.description}</p>{/if}
+          </div>
+          {#if openCat.collection}
+            <Button variant="primary" size="sm" icon="plus" class="sd-settings-add" onclick={() => onadd?.(openCat.id)}>Add {openCat.collection.itemName}</Button>
+          {:else if openCat.saveButton}
+            <SaveBar persistent changes={unsaved(openCat.id)} saving={saving === openCat.id} error={saveErrors[openCat.id]} valid={!invalid(openCat.id)} onsave={() => save(openCat.id)} ondiscard={() => discard(openCat.id)} />
+          {/if}
+        </header>
+      {/if}
     </div>
 
+    <div class="sd-settings-body">
     {#each sections as c (c.id)}
       <section class="sd-settings-section" aria-labelledby="sd-set-{uid}-{c.id}">
-        <header class="sd-settings-head">
-          <h2 class="sd-settings-title" id="sd-set-{uid}-{c.id}">{c.title}</h2>
-          {#if c.description && !q}<p class="sd-settings-sub">{c.description}</p>{/if}
-        </header>
+        {#if q}
+          <header class="sd-settings-head">
+            <h2 class="sd-settings-title" id="sd-set-{uid}-{c.id}">{c.title}</h2>
+          </header>
+        {/if}
 
         {#each c.settings as s (s.id)}
           {@const id = fieldId(s)}
           {@const modified = !s.readOnly && s.kind !== 'secret' && isModified(s, get(s))}
           <div class={['sd-setting', modified && 'sd-setting-modified', isPending(s) && 'sd-setting-unsaved']}>
             <div class="sd-setting-text">
-              {#if s.kind === 'boolean' || s.readOnly || (s.kind === 'secret' && !editing[s.id])}
-                <span class="sd-setting-label" id="{id}-label">{s.title}</span>
-              {:else}
-                <label class="sd-setting-label" for={id}>{s.title}</label>
-              {/if}
+              <div class="sd-setting-labelrow">
+                {#if s.kind === 'boolean' || s.readOnly || (s.kind === 'secret' && !editing[s.id])}
+                  <span class="sd-setting-label" id="{id}-label">{s.title}</span>
+                {:else}
+                  <label class="sd-setting-label" for={id}>{s.title}</label>
+                {/if}
+                {#if modified && !isPending(s)}
+                  <button type="button" class="sd-iconbtn" aria-label="Reset {s.title} to default" title="Reset to default" onclick={() => commit(s, s.default)}><Icon name="rotate-ccw" /></button>
+                {/if}
+              </div>
               {#if s.description}<p class="sd-setting-desc" id="{id}-desc">{s.description}</p>{/if}
               <code class="sd-setting-id">{s.id}</code>
             </div>
@@ -193,12 +238,12 @@
             <div class="sd-setting-control">
               {#if s.kind === 'secret' && !editing[s.id]}
                 <div class="sd-setting-secret" role="group" aria-labelledby="{id}-label">
+                  {#snippet edit()}<IconButton icon="pencil" label="Edit {s.title}" onclick={() => (editing[s.id] = true)} />{/snippet}
                   {#if value?.[s.category]?.[s.key]}
-                    <TokenField value={String(value[s.category][s.key])} masked />
+                    <TokenField value={String(value[s.category][s.key])} masked actions={edit} />
                   {:else}
-                    <code class="sd-setting-empty">{s.placeholder ?? 'Not set'}</code>
+                    <div class="sd-token"><code class="sd-setting-empty">{s.placeholder ?? 'Not set'}</code>{@render edit()}</div>
                   {/if}
-                  <IconButton icon="pencil" label="Edit {s.title}" onclick={() => (editing[s.id] = true)} />
                 </div>
               {:else if s.kind === 'secret'}
                 <div class="sd-setting-secret">
@@ -207,9 +252,9 @@
                     <input {id} class={['sd-input', 'sd-input-mono', !revealed[s.id] && 'sd-input-masked']} type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" autofocus placeholder="New value" value={drafts[s.id] ?? (isPending(s) ? String(get(s)) : '')} aria-invalid={errors[s.id] ? 'true' : undefined} aria-describedby={errors[s.id] ? `${id}-err` : `${id}-note`} oninput={(e) => typed(s, e.currentTarget.value)} onkeydown={(e) => e.key === 'Escape' && cancelSecret(s)} />
                     <div class="sd-input-actions">
                       <IconButton icon={revealed[s.id] ? 'eye-off' : 'eye'} label={revealed[s.id] ? 'Hide value' : 'Show value'} aria-pressed={revealed[s.id] ? 'true' : 'false'} onclick={() => (revealed[s.id] = !revealed[s.id])} />
+                      <IconButton icon="x" label="Keep the saved {s.title}" onclick={() => cancelSecret(s)} />
                     </div>
                   </div>
-                  <IconButton icon="x" label="Keep the saved {s.title}" onclick={() => cancelSecret(s)} />
                 </div>
                 {#if !errors[s.id]}<div class="sd-field-hint" id="{id}-note">{isPending(s) ? 'Replaces the saved value when you save.' : 'Type or paste the new value.'}</div>{/if}
               {:else if s.readOnly}
@@ -239,20 +284,38 @@
               {#if errors[s.id]}<div class="sd-field-error" id="{id}-err">{errors[s.id]}</div>{/if}
             </div>
 
-            <div class="sd-setting-reset">
-              {#if modified && !isPending(s)}
-                <button type="button" class="sd-iconbtn" aria-label="Reset {s.title} to default" title="Reset to default" onclick={() => commit(s, s.default)}><Icon name="rotate-ccw" /></button>
-              {/if}
-            </div>
           </div>
         {/each}
-        {#if c.saveButton}
+        {#if c.collection}
+          {@const col = c.collection}
+          {@const titleField = col.fields.find((f) => f.key === col.titleKey)}
+          {@const subField = col.fields.find((f) => f.key === col.subtitleKey)}
+          {#if itemsOf(c.id).length}
+            <ul class="sd-items">
+              {#each itemsOf(c.id) as item, i (i)}
+                <li>
+                  <button type="button" class="sd-item" aria-label="Edit {col.itemName} {asText(item[col.titleKey])}" onclick={() => onedit?.({ category: c.id, index: i, item })}>
+                    <span class="sd-item-text">
+                      <span class={['sd-item-title', titleField?.mono && 'sd-mono']}>{asText(item[col.titleKey])}</span>
+                      {#if subField}<span class={['sd-item-sub', subField.mono && 'sd-mono']}>{subField.kind === 'enum' ? (subField.options?.find((o) => o.value === item[subField.key])?.label ?? asText(item[subField.key])) : asText(item[subField.key]).replaceAll('\n', ', ')}</span>{/if}
+                    </span>
+                    <Icon name="pencil" />
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="sd-settings-empty">No {c.title.toLowerCase()} yet. Use Add {col.itemName} to create the first one.</p>
+          {/if}
+        {/if}
+        {#if q && c.saveButton}
           <SaveBar changes={unsaved(c.id)} saving={saving === c.id} error={saveErrors[c.id]} valid={!invalid(c.id)} onsave={() => save(c.id)} ondiscard={() => discard(c.id)} />
         {/if}
       </section>
     {:else}
       <p class="sd-settings-empty" role="status">No settings match “{query}”.</p>
     {/each}
+    </div>
   </div>
 </div>
 </div>

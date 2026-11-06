@@ -1,6 +1,5 @@
-/** GitHub for Landings: every call names its account, mapped from the repo's org (cached in git's global config as
- * gh-org.account.<org>, the cache the github skill's gh-org shares), and goes straight to GitHub's API with that account's
- * token from gh, never through gh's active account. */
+/** GitHub for Landings and logins: every call names its account, the org's login on the bus, and goes straight to
+ * GitHub's API with that account's token from gh, never through gh's active account. */
 
 import { exec } from './repos';
 
@@ -63,8 +62,10 @@ export interface OpenedPr {
 
 /** What Landings ask of GitHub; a test stands in a fake. */
 export interface GitHubApi {
-	/** The account that acts for an org, or a GitHubError when none is mapped. */
-	account(org: string): Promise<string>;
+	/** Whether the account is the org itself, or an active member of it. */
+	member(account: string, org: string): Promise<boolean>;
+	/** Put a public key on the account for SSH, unless it is there already; a GitHubError says what is missing. */
+	addKey(account: string, title: string, key: string): Promise<'added' | 'present'>;
 	/** Open a PR from head to base, or find the one already open from head to base, and turn on its auto-merge unless told not to. */
 	openPr(account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge?: boolean): Promise<OpenedPr>;
 	/** Close a PR, when it is still open; its state before, as GitHub names it. */
@@ -108,25 +109,28 @@ export class GitHub implements GitHubApi {
 
 	constructor(private readonly fetcher: typeof fetch = fetch, private readonly run: Run = exec) {}
 
-	/** The gh account that acts for org: the one cached for it, else the first signed-in account that is the org or an active
-	 * member of it, then cached. */
-	async account(org: string): Promise<string> {
-		const key = `gh-org.account.${org.toLowerCase()}`;
-		const cached = (await this.run('git', ['config', '--global', '--get', key], { cwd: '/' })).stdout.trim();
-		if (cached) return cached;
-		const status = await this.run('gh', ['auth', 'status', '--hostname', 'github.com'], { cwd: '/', timeout: 30_000 });
-		const accounts = [...`${status.stdout}\n${status.stderr}`.matchAll(/account ([A-Za-z0-9._-]+)/g)].map((m) => m[1]);
-		for (const account of [...new Set(accounts)]) {
-			const proc = await this.run('gh', ['auth', 'token', '--hostname', 'github.com', '--user', account], { cwd: '/', timeout: 30_000 });
-			const token = proc.stdout.trim();
-			if (proc.code || !token) continue;
-			const login = String((await this.rest(token, '/user'))?.login ?? '');
-			const member = login.toLowerCase() === org.toLowerCase() || (await this.rest(token, `/user/memberships/orgs/${org}`))?.state === 'active';
-			if (!member) continue;
-			await this.run('git', ['config', '--global', key, account], { cwd: '/' });
-			return account;
-		}
-		throw new GitHubError(`no GitHub account is mapped to ${org}: no signed-in gh account has access to it; run gh auth login`);
+	async member(account: string, org: string): Promise<boolean> {
+		if (account.toLowerCase() === org.toLowerCase()) return true;
+		const token = await this.token(account);
+		return (await this.rest(token, `/user/memberships/orgs/${org}`))?.state === 'active';
+	}
+
+	async addKey(account: string, title: string, key: string): Promise<'added' | 'present'> {
+		const token = await this.token(account);
+		const body = key.trim().split(/\s+/).slice(0, 2).join(' ');
+		const keys = (await this.rest(token, '/user/keys')) as Json[] | null;
+		if (keys?.some((k) => String(k.key).trim() === body)) return 'present';
+		const res = await this.fetcher(`${API}/user/keys`, {
+			method: 'POST',
+			headers: { Authorization: `bearer ${token}`, 'User-Agent': 'coordinator', Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+			body: JSON.stringify({ title, key: body })
+		});
+		if (res.ok) return 'added';
+		if (res.status === 404 || res.status === 403)
+			throw new GitHubError(`${account}'s gh token may not add SSH keys: run gh auth switch --user ${account}, then gh auth refresh -h github.com -s admin:public_key, then save again`);
+		const out = (await res.json().catch(() => ({}))) as Json;
+		if (res.status === 422 && /already in use/i.test(JSON.stringify(out))) throw new GitHubError(`this key is already on another GitHub account; pick or make another for ${account}`);
+		throw new GitHubError(`GitHub refused the key: ${out.message ?? `HTTP ${res.status}`}`);
 	}
 
 	/** A REST read as the token's account, or null when GitHub answers anything but success. */

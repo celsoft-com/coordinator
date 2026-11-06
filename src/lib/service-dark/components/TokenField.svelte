@@ -1,5 +1,6 @@
 <!-- Service Dark TokenField: shows a secret or ID with reveal and copy. -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
   import { copy } from '../actions/copy.js';
@@ -12,9 +13,11 @@
     /** Visible prefix when masked. Defaults to everything up to the second underscore. */
     prefix?: string;
     hint?: string;
+    /** More buttons inside the field, after copy, such as Edit. */
+    actions?: Snippet;
   }
 
-  let { label, value, masked = false, prefix, hint }: Props = $props();
+  let { label, value, masked = false, prefix, hint, actions }: Props = $props();
 
   let revealed = $state(false);
   let copied = $state(false);
@@ -39,6 +42,7 @@
     <button type="button" class="sd-iconbtn" aria-label="Copy" title="Copy" use:copy={{ text: value, oncopied: (v: boolean) => (copied = v) }}>
       <Icon name="copy" />
     </button>
+    {@render actions?.()}
   </div>
   {#if hint}<span class="sd-field-hint">{hint}</span>{/if}
 </div>

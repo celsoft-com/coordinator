@@ -1,40 +1,42 @@
-/** Which gh account acts for an org: cached in git's global config, else found among the signed-in accounts and cached. */
+/** GitHub for logins: whether an account may act for an org, and putting a login's public key on its account, each as
+ * that account's own token from gh. */
 
 import { expect, test } from 'vitest';
 import { GitHub, type Run } from '../src/lib/server/github';
 
-function fakes(cache: Record<string, string>, logins: Record<string, string>, members: Record<string, string[]>) {
-	const ran: string[][] = [];
-	const run: Run = async (cmd, args) => {
-		ran.push([cmd, ...args]);
-		if (cmd === 'git' && args.includes('--get')) return { code: cache[args.at(-1)!] ? 0 : 1, stdout: cache[args.at(-1)!] ?? '', stderr: '' };
-		if (cmd === 'git') {
-			cache[args.at(-2)!] = args.at(-1)!;
-			return { code: 0, stdout: '', stderr: '' };
-		}
-		if (args[1] === 'status') return { code: 0, stdout: '', stderr: Object.keys(logins).map((a) => `✓ Logged in to github.com account ${a} (keyring)`).join('\n') };
-		return { code: 0, stdout: `tok-${args.at(-1)}\n`, stderr: '' };
-	};
-	const fetcher = (async (url: string, init: { headers: Record<string, string> }) => {
+function fakes(members: Record<string, string[]>, keys: Record<string, string[]>, post: (account: string, body: { key: string }) => Response = () => new Response('{}', { status: 201 })) {
+	const posted: [string, string][] = [];
+	const run: Run = async (_cmd, args) => ({ code: 0, stdout: `tok-${args.at(-1)}\n`, stderr: '' });
+	const fetcher = (async (url: string, init: { method?: string; headers: Record<string, string>; body?: string }) => {
 		const account = init.headers.Authorization.replace('bearer tok-', '');
 		const path = new URL(url).pathname;
-		if (path === '/user') return new Response(JSON.stringify({ login: logins[account] }));
+		if (path === '/graphql') return new Response(JSON.stringify({ data: { viewer: { login: account } } }));
+		if (path === '/user/keys' && init.method === 'POST') {
+			const body = JSON.parse(init.body!);
+			posted.push([account, body.key]);
+			return post(account, body);
+		}
+		if (path === '/user/keys') return new Response(JSON.stringify((keys[account] ?? []).map((key) => ({ key }))));
 		const org = path.split('/').pop()!;
 		return members[account]?.includes(org) ? new Response(JSON.stringify({ state: 'active' })) : new Response('{}', { status: 404 });
 	}) as unknown as typeof fetch;
-	return { github: new GitHub(fetcher, run), ran, cache };
+	return { github: new GitHub(fetcher, run), posted };
 }
 
-test('an org cached in git config needs nothing from GitHub', async () => {
-	const { github, ran } = fakes({ 'gh-org.account.acme': 'acme-bot' }, {}, {});
-	expect(await github.account('Acme')).toBe('acme-bot');
-	expect(ran).toEqual([['git', 'config', '--global', '--get', 'gh-org.account.acme']]);
+test('an account acts for the org that it is, or that it is an active member of', async () => {
+	const { github } = fakes({ work: ['acme'] }, {});
+	expect(await github.member('work', 'acme')).toBe(true);
+	expect(await github.member('Ada', 'ada')).toBe(true);
+	expect(await github.member('work', 'globex')).toBe(false);
 });
 
-test("an org is mapped to the account that is it, or an active member of it, and cached", async () => {
-	const { github, cache } = fakes({}, { me: 'me', work: 'work-me' }, { work: ['acme'] });
-	expect(await github.account('acme')).toBe('work');
-	expect(await github.account('ME')).toBe('me');
-	expect(cache).toEqual({ 'gh-org.account.acme': 'work', 'gh-org.account.me': 'me' });
-	await expect(github.account('nobody')).rejects.toThrow(/no GitHub account is mapped to nobody/);
+test("a key already on the account is left as it is; a new one is added; a token without the scope says how to add it", async () => {
+	const { github, posted } = fakes({}, { ada: ['ssh-ed25519 AAAAold'] });
+	expect(await github.addKey('ada', 'coordinator mac', 'ssh-ed25519 AAAAold github-ada\n')).toBe('present');
+	expect(await github.addKey('ada', 'coordinator mac', 'ssh-ed25519 AAAAnew github-ada\n')).toBe('added');
+	expect(posted).toEqual([['ada', 'ssh-ed25519 AAAAnew']]);
+	const scoped = fakes({}, {}, () => new Response('{"message":"Not Found"}', { status: 404 }));
+	await expect(scoped.github.addKey('ada', 't', 'ssh-ed25519 AAAA x')).rejects.toThrow(/gh auth switch --user ada, then gh auth refresh -h github.com -s admin:public_key/);
+	const taken = fakes({}, {}, () => new Response('{"message":"Validation Failed","errors":[{"message":"key is already in use"}]}', { status: 422 }));
+	await expect(taken.github.addKey('ada', 't', 'ssh-ed25519 AAAA x')).rejects.toThrow(/already on another GitHub account/);
 });

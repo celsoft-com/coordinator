@@ -2,10 +2,13 @@
 //
 // The schema is a z.object of categories, each a z.object of settings:
 //   z.object({ runtime: z.object({ region: z.enum([...]).default("us-west-2").meta({ title: "Region" }) }).meta({ title: "Runtime", icon: "cpu" }) })
+// or a z.array of item objects, for a category people add items to and edit one at a time:
+//   webhooks: z.array(Webhook).default([]).meta({ title: "Webhooks", icon: "webhook", itemName: "webhook", itemTitle: "name", itemSubtitle: "url" })
 //
 // Metadata read from .meta():
 //   category: title, description, icon (Lucide name)
 //   category: save ("button": its changes wait for a Save; a category holding a secret always does)
+//   list category: itemName (singular noun for buttons, "webhook"), itemTitle and itemSubtitle (item keys shown in each row)
 //   setting:  title, description, unit, mono, placeholder, readOnly, labels (enum value -> label), secret (a string shown in a masked TokenField)
 // Everything else (type, enum options, min, max, defaults) comes from the schema itself,
 // read through z.toJSONSchema, so the page never depends on Zod internals.
@@ -39,6 +42,15 @@ import { z } from "zod";
  * @property {string} [icon]
  * @property {boolean} saveButton true when its changes wait for a Save
  * @property {SettingField[]} settings
+ * @property {SettingCollection} [collection] set when the category is a list of items
+ */
+
+/**
+ * @typedef {object} SettingCollection
+ * @property {string} itemName singular noun, such as "webhook"
+ * @property {string} titleKey item key shown as each row's title
+ * @property {string} [subtitleKey] item key shown under it
+ * @property {SettingField[]} fields one per item property, in schema order
  */
 
 /** @param {string} id */
@@ -70,6 +82,18 @@ function describeSetting(category, key, s) {
 export function describeSettings(schema) {
   const json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
   return Object.entries(/** @type {Record<string, any>} */ (json.properties ?? {})).map(([id, cat]) => {
+    if (cat.type === "array" && cat.items?.type === "object") {
+      const fields = Object.entries(cat.items.properties ?? {}).map(([key, s]) => describeSetting(id, key, s));
+      return {
+        id,
+        title: cat.title ?? humanize(id),
+        description: cat.description,
+        icon: cat.icon,
+        saveButton: false,
+        settings: [],
+        collection: { itemName: cat.itemName ?? "item", titleKey: cat.itemTitle ?? fields[0]?.key, subtitleKey: cat.itemSubtitle, fields }
+      };
+    }
     const settings = Object.entries(/** @type {any} */ (cat).properties ?? {}).map(([key, s]) => describeSetting(id, key, s));
     return {
       id,
@@ -86,6 +110,7 @@ export function describeSettings(schema) {
 export function settingSchema(schema, category, key) {
   return schema.shape[category].shape[key];
 }
+
 
 /** True when the value differs from the setting's default. @param {SettingField} setting @param {unknown} value */
 export function isModified(setting, value) {

@@ -71,6 +71,9 @@ test('a saved bus.json loads with every record intact', () => {
 		repos: {
 			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true, settings: { profile: 'web-app', landing: 'push', pre_land: 'mise run test', post_land: null } }
 		},
+		logins: {
+			ada: { login: 'ada', ssh_key: '/keys/id_ed25519_github_ada', name: 'Ada Lovelace', email: 'ada@acme.example', orgs: ['acme'], added: '2026-01-01T00:00:00+00:00', imported: true }
+		},
 		notices: ['landing-through-the-bus'],
 		landings: {
 			'acme/api@web/login': {

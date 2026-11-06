@@ -14,7 +14,8 @@ import { Console } from './console';
 import { Followers } from './followers';
 import { Issues } from './issues';
 import { Landings } from './landings';
-import type { GitHubApi } from '../github';
+import { GitHub, type GitHubApi } from '../github';
+import { Logins } from './logins';
 import { RepoRegistry } from './repos';
 import { Slots } from './slots';
 import { Launcher } from './launcher';
@@ -54,6 +55,9 @@ export interface SystemOptions {
 	skills?: () => SkillFolder[];
 	/** Agent Types the coordinator folder adds or replaces, in its Home. */
 	ownTypes?: string;
+	/** How logins run gh, git, ssh, and ssh-keygen, and the home folder its ~/.ssh is in, unless a test stands in. */
+	run?: import('../github').Run;
+	home?: string;
 	/** This Mac's name, to notice a bus carried to another: its host name, unless a test stands in. */
 	machine?: string;
 }
@@ -78,6 +82,7 @@ export class System {
 	readonly console: Console;
 	readonly skills: Skills;
 	readonly events: Events;
+	readonly logins: Logins;
 
 	/** A folder moved, or carried to another Mac: running agents are told their new root, and the user what stayed behind. */
 	private noticeMove(machine: string): void {
@@ -118,9 +123,13 @@ export class System {
 		this.followers = new Followers(bus, this.launcher);
 		this.waker = new Waker(bus, this.herdr, this.config, (slot) => this.launcher.stop(slot));
 		this.throttle = new Throttle(bus, this.herdr, this.config, this.launcher, this.slots, options.agentMemory);
-		this.landings = new Landings(bus, this.config, options.pushes ?? false, this.repos.git, options.github);
+		const github = options.github ?? new GitHub();
+		this.logins = new Logins(bus, github, options.pushes ?? false, options.run, options.home);
+		this.landings = new Landings(bus, this.config, options.pushes ?? false, this.repos.git, github);
+		this.landings.accountFor = (org) => this.logins.accountFor(org);
+		this.repos.logins = this.logins;
 		this.repos.stale = (repo) => this.landings.checkouts.get(repo);
-		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events);
+		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events, this.logins);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.layout = new Layout(bus, this.herdr, (repo) => this.launcher.checkout(repo));

@@ -31,8 +31,12 @@ class FakeGitHub implements GitHubApi {
 	/** What GitHub answers openPr and closePr with instead, as its error. */
 	error: string | null = null;
 
-	async account(org: string): Promise<string> {
-		return `${org}-bot`;
+	async member(): Promise<boolean> {
+		return true;
+	}
+
+	async addKey(): Promise<'added' | 'present'> {
+		return 'added';
 	}
 
 	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge = true): Promise<OpenedPr> {
@@ -62,6 +66,7 @@ async function world(method: LandingMethod | null = 'push', pushes = true) {
 	const tmp = tmpPath();
 	const github = new FakeGitHub();
 	const { system } = makeSystem(tmp, new FakeHerdr(), { pushes, github });
+	system.landings.accountFor = (org) => `${org}-bot`;
 	const checkout = join(tmp, 'Development', 'repos', REPO);
 	const origin = join(tmp, 'origin.git');
 	execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
@@ -535,4 +540,13 @@ test("a refused land fires land_refused and PR feedback fires pr_feedback, each 
 	await w.system.landings.watch();
 	expect(w.system.bus.liveAt(SLOT)!.events).toEqual(["From this repo's profile, on pr_feedback:\n\nFix checks first."]);
 	expect(w.system.bus.messages().filter((m) => m.type === 'event').map((m) => m.body.name)).toEqual(['land_refused', 'pr_feedback']);
+});
+
+test("an org with no GitHub login has push and land refused before anything is pushed, naming where to set one", async () => {
+	const w = await world('push');
+	w.system.landings.accountFor = (org) => w.system.logins.accountFor(org);
+	w.commit('a.txt');
+	await expect(w.send('push')).rejects.toThrow(/acme has no GitHub login: set one in Settings, GitHub/);
+	await expect(w.send('land', { title: 'Add a', about: ISSUE })).rejects.toThrow(/acme has no GitHub login/);
+	expect(git(w.origin, 'branch', '--list', TRACK)).toBe('');
 });

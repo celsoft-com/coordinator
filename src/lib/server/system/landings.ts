@@ -73,6 +73,10 @@ export class Landings {
 	/** Each repo's latest landing whose After landing command waits on its stuck checkout, run once it is current. */
 	private waiting = new Map<string, Landing>();
 	readonly checkouts: Checkouts;
+	/** The account the bus acts as on GitHub for an org: its login on the bus, wired by System. */
+	accountFor: (org: string) => string = (org) => {
+		throw new GitHubError(`${org} has no GitHub login`);
+	};
 
 	constructor(
 		readonly bus: Bus,
@@ -100,6 +104,7 @@ export class Landings {
 		if (!repo.settings.landing)
 			throw new Refused(`The user has not chosen how ${repo.repo} lands (push to its default branch, or a PR): ask them to set its Landing Method in the repo's settings, then send land again`);
 		if (last?.state === 'landing') throw new Refused('your last land is still landing; you are told by message when it is done');
+		this.loginOf(repo.repo);
 		const work = this.openWorkPr(slot, repo.repo, me.track, repo.default_branch);
 		if (work)
 			throw new Refused(`your Work PR ${work.link} is open from ${me.track} into ${repo.default_branch}: close it with pr_close (repo ${work.repo}, number ${work.number}), then send land, which opens its own landing`);
@@ -186,7 +191,7 @@ export class Landings {
 	}
 
 	private async openPr(landing: Landing, repo: Repo, wt: string, commit: string): Promise<Landing> {
-		const account = await this.github.account(repo.repo.split('/')[0]);
+		const account = this.accountFor(repo.repo.split('/')[0]);
 		const remote = await this.git.remoteBranch(wt, landing.branch);
 		const pushed = await this.git.push(wt, commit, landing.branch, remote ?? '');
 		if (pushed.code) return this.end(landing, 'failed', `the push of ${landing.branch} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
@@ -233,10 +238,23 @@ export class Landings {
 		const commit = await this.git.rev(wt, 'HEAD');
 		if (!commit) throw new Refused('your branch has no commits to push');
 		if (!this.pushes) return { pushed: null, reason: `this server pushes nothing (a Sandbox or test); it would push ${me.track} at ${commit.slice(0, 7)}` };
+		this.loginOf(repo.repo);
 		const remote = await this.git.remoteBranch(wt, me.track);
 		const pushed = await this.inTurn(repo.repo, () => this.git.push(wt, commit, me.track, remote ?? ''));
 		if (pushed.code) throw new Refused(`the push of ${me.track} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
 		return { pushed: me.track, commit, link: `https://github.com/${repo.repo}/tree/${me.track}` };
+	}
+
+	/** The org's login on a server that pushes, or a refusal saying where to set one: a push with no login would go out
+	 * with whatever key ssh picks. */
+	private loginOf(repo: string): string | null {
+		if (!this.pushes) return null;
+		try {
+			return this.accountFor(repo.split('/')[0]);
+		} catch (e) {
+			if (e instanceof GitHubError) throw new Refused(`${e.message}; ask the user to set it, then send again`);
+			throw e;
+		}
 	}
 
 	// Work PRs
@@ -267,7 +285,7 @@ export class Landings {
 				return this.workAnswer(w);
 			}
 			const refused = `GitHub refused the PR from ${body.head} into ${body.base}`;
-			const account = await this.fromGitHub(refused, () => this.github.account(repo.repo.split('/')[0]));
+			const account = await this.fromGitHub(refused, async () => this.accountFor(repo.repo.split('/')[0]));
 			const remote = await this.git.remoteBranch(cwd, body.head);
 			const pushed = await this.git.push(cwd, commit, body.head, remote ?? '');
 			if (pushed.code) throw new Refused(`the push of ${body.head} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
@@ -326,7 +344,7 @@ export class Landings {
 		const key = `${repo.repo}#${pr}`;
 		const kept = this.cache.get(key);
 		if (kept && Date.now() - kept.at < CACHE_MS) return { pr: kept.pr };
-		const account = await this.github.account(repo.repo.split('/')[0]);
+		const account = this.accountFor(repo.repo.split('/')[0]);
 		if ((this.waitUntil.get(account) ?? 0) > Date.now()) throw new Refused('GitHub asked this account to slow down; try again later');
 		const { prs } = await this.github.prs(account, [{ repo: repo.repo, number: pr }]);
 		if (!prs[0]) throw new Refused(`${key} is not a PR`);

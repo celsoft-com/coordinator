@@ -9,6 +9,7 @@ import { FollowerRepos } from '../schemas/issue';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, USER, FORMER_USER, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
 import { SecretName } from '../schemas/secrets';
+import { CommitEmail, CommitName, GitHubName, SshKey } from '../schemas/login';
 
 const text = (description: string) => z.string().min(1).describe(description);
 
@@ -213,6 +214,21 @@ export const ProfileSaveBody = z.strictObject({
 });
 export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });
 export const ProfilesBody = z.strictObject({});
+export const LoginSetBody = z.strictObject({
+	login: GitHubName.describe('the GitHub login, one gh is signed in as'),
+	ssh_key: SshKey.describe('its private SSH key, ~/.ssh/...; none or null to make a new one').optional(),
+	name: CommitName.describe('the name its commits carry'),
+	email: CommitEmail.describe('the email its commits carry'),
+	orgs: z.array(GitHubName).describe("the orgs whose kept repos commit and push as it; an org on another login moves here").optional()
+});
+export const LoginRemoveBody = z.strictObject({ login: GitHubName.describe('the login to stop keeping') });
+export const OrgLoginBody = z.strictObject({
+	org: GitHubName.describe('the org'),
+	login: GitHubName.describe('a login the bus keeps, for its repos')
+});
+export const GitHubSignInBody = z.strictObject({
+	action: z.enum(['start', 'cancel']).describe("start gh's web sign-in, or cancel it")
+});
 export const HISTORY_LIMIT = 100;
 export const HistoryBody = z.strictObject({
 	with: Recipient.describe('only Messages to or from this slot, or user').optional(),
@@ -358,6 +374,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
+		t('login_set', "The user's alone: add or change a GitHub login the bus keeps: its SSH key (made and uploaded when none is named), " +
+			"the name and email its commits carry, and its orgs; the bus writes it into every kept repo of those orgs.", LoginSetBody),
+		t('login_remove', "The user's alone: stop keeping a GitHub login; its key, gh's sign-in, and repos' config stay.", LoginRemoveBody),
+		t('org_login', "The user's alone: point an org's kept repos at a GitHub login the bus keeps.", OrgLoginBody),
+		t('github_sign_in', "The user's alone: start gh's web sign-in, which shows a one-time code on the page, or cancel it.", GitHubSignInBody),
 		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the User Skills the coordinator ships (Default and Extra), ' +
 			"and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
 		t('profile_save', "The user's alone: create or change a profile, skill group, or shared event handler; every name it links to " +

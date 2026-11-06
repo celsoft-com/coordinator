@@ -13,6 +13,7 @@ import type { Catalogs } from './catalog';
 import type { Followers, Outcome } from './followers';
 import type { Skills } from './skills';
 import type { Events } from './events';
+import type { Logins } from './logins';
 import type { Issues } from './issues';
 import type { Landings } from './landings';
 import type { Slots } from './slots';
@@ -58,7 +59,8 @@ export class Messaging {
 		readonly landings: Landings,
 		readonly followers: Followers,
 		readonly skills: Skills,
-		readonly events: Events
+		readonly events: Events,
+		readonly logins: Logins
 	) {
 		landings.hooks = {
 			landed: (slot, link, note, about, end, commit, also) => this.finish(slot, link, note, about, end, commit, false, also),
@@ -111,6 +113,10 @@ export class Messaging {
 			history: (_s, b) => this.history(b),
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
 			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
+			login_set: async (s, b) => ({ ...(await this.logins.set(s, b)) }),
+			login_remove: (s, b) => ({ removed: this.logins.remove(s, b.login).login }),
+			org_login: async (s, b) => ({ ...(await this.logins.orgLogin(s, b.org, b.login)) }),
+			github_sign_in: async (s, b) => ({ sign_in: await this.logins.signInTo(s, b.action) }),
 			repo_forget: async (s, b) => ({ forgot: (await this.catalogs.repos.forget(s, b.repo)).repo }),
 			issue_open: async (s, b) => issueAnswer(this.issues, await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
 			issue_assign: (s, b) => this.assign(s, b),

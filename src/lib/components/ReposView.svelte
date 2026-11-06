@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { repoHash, repoSettingsHash } from '#lib/view.ts';
-	import { GitBranch, Plus, Settings, SquareTerminal } from '@lucide/svelte';
+	import { GitBranch, KeyRound, Pencil, Plus, Settings, SquareTerminal } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 
@@ -10,6 +10,8 @@
 	const page = usePage();
 	const repos = $derived(page.st!.repos);
 	const orgs = $derived([...new Set(repos.map((r) => r.repo.split('/')[0]))]);
+	const loginOf = (org: string) => page.st!.logins.find((l) => l.orgs.some((o) => o.toLowerCase() === org.toLowerCase()));
+	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 	const plural = (n: number, one: string) => one + (n === 1 ? '' : 's');
 </script>
 
@@ -22,8 +24,29 @@
 		<Button variant="secondary" id="open-repo" onclick={() => page.open('repo')}><Plus class="sd-icon" size={16} strokeWidth={2} />Add repo</Button>
 	</div>
 	{#each orgs as org (org)}
+		{@const l = loginOf(org)}
 		<Panel title={org} data-org={org}>
+			{#snippet actions()}
+				<Button variant="secondary" size="sm" data-org-login={org} onclick={() => page.open('org-login', org)}>
+					{#if l}<Pencil {...icon} />Change login{:else}<Plus {...icon} />Set login{/if}
+				</Button>
+			{/snippet}
 			<div class="rows">
+				<div class="row-item" data-org-account={org}>
+					<div class="row-main">
+						{#if l}
+							<div class="row-line">
+								<KeyRound {...icon} /><a class="mono" href="#settings">{l.login}</a>
+								<span data-test="login-check"><Badge tone={l.check.ok ? 'success' : 'danger'} dot>{l.check.ok ? 'Checked' : 'Problem'}</Badge></span>
+								<span class="body-sm sub">{l.name} &lt;{l.email}&gt;</span>
+							</div>
+							{#if !l.check.ok}<div class="body-sm sub">{l.check.text}</div>{/if}
+						{:else}
+							<div class="row-line"><KeyRound {...icon} /><span data-test="login-check"><Badge tone="warning" dot>No login</Badge></span></div>
+							<div class="body-sm sub">Its repos get no commit identity or SSH key from the bus, and their work cannot land until one is set.</div>
+						{/if}
+					</div>
+				</div>
 				{#each repos.filter((r) => r.repo.split('/')[0] === org) as r (r.repo)}
 					<div class="row-item" data-repo-row={r.repo}>
 						<div class="row-main">

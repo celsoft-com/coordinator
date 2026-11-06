@@ -197,6 +197,8 @@ export class Server {
 				this.system.landings.run(() => this.stopping)
 			);
 		if (this.system.landings.pushes) this.loops.push(this.system.landings.checkouts.run(() => this.stopping));
+		// The logins: imported once, every kept repo's config written, and each login checked, without holding up the start.
+		if (this.config.track ?? true) this.system.logins.start().catch((e) => LOG.warning(`logins could not start: ${(e as Error).message}`));
 	}
 
 	private async pageHandler(): Promise<(req: IncomingMessage, res: ServerResponse) => void> {

@@ -75,13 +75,15 @@ export class Repos {
 		return existsSync(git) && statSync(git).isDirectory();
 	}
 
-	/** Clone org/repo from GitHub to its place under repos, over SSH so a user's per-org keys and URL rewrites apply. */
-	async clone(developmentRoot: string, repo: string): Promise<string> {
+	/** Clone org/repo from GitHub to its place under repos, over SSH, with the ssh command its org's login names when it
+	 * has one. */
+	async clone(developmentRoot: string, repo: string, sshCommand: string | null = null): Promise<string> {
 		const path = Repos.path(developmentRoot, repo);
 		if (Repos.isClone(path)) return path;
 		if (existsSync(path)) throw new Error(`could not clone ${repo}: ${path} exists but is not a git clone`);
 		mkdirSync(dirname(path), { recursive: true });
-		const proc = await exec('git', ['clone', '--quiet', `git@github.com:${repo}.git`, path], { cwd: '/', timeout: 600_000 });
+		const env = sshCommand ? { ...process.env, GIT_SSH_COMMAND: sshCommand } : undefined;
+		const proc = await exec('git', ['clone', '--quiet', `git@github.com:${repo}.git`, path], { cwd: '/', timeout: 600_000, env });
 		if (proc.code || !Repos.isClone(path)) throw new Error(`could not clone ${repo}: ${(proc.stderr || proc.stdout).trim().slice(-300)}`);
 		return path;
 	}

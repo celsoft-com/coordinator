@@ -14,6 +14,8 @@ import {
 	isLive,
 	LandingSchema,
 	WorkPrSchema,
+	LoginSchema,
+	type Login,
 	type WorkPr,
 	FollowerRequestSchema,
 	type FollowerRequest,
@@ -62,6 +64,8 @@ const StateSchema = z.object({
 	stages: z.array(StageSchema).default([]),
 	/** The repos the bus keeps, by org/repo; null until the one-time import from the development folder has run. */
 	repos: z.record(z.string(), RepoSchema).nullable().default(null),
+	/** The GitHub logins the bus keeps, by login; null until the one-time import from the global setup has run. */
+	logins: z.record(z.string(), LoginSchema).nullable().default(null),
 	/** One-time notices the bus has sent, by name, so a restart never sends one again. */
 	notices: z.array(z.string()).default([]),
 	/** Each slot's latest Landing, by slot. */
@@ -156,6 +160,7 @@ export class Bus {
 		const a = this.anchorsFor(this.state.settings);
 		for (const s of Object.values(this.state.sessions)) if (s.cwd) s.cwd = resolveAnchored(s.cwd, a);
 		for (const r of Object.values(this.state.repos ?? {})) r.path = resolveAnchored(r.path, a);
+		for (const l of Object.values(this.state.logins ?? {})) l.ssh_key = resolveAnchored(l.ssh_key, a);
 	}
 
 	/** The state as stored: paths anchored, and the settings left to config.toml. */
@@ -164,6 +169,7 @@ export class Bus {
 		const { settings: _settings, ...rest } = copy(this.state);
 		for (const s of Object.values(rest.sessions)) if (s.cwd) s.cwd = anchor(s.cwd, a);
 		for (const r of Object.values(rest.repos ?? {})) r.path = anchor(r.path, a);
+		for (const l of Object.values(rest.logins ?? {})) l.ssh_key = anchor(l.ssh_key, a);
 		return { ...rest, format: FORMAT };
 	}
 
@@ -368,6 +374,41 @@ export class Bus {
 	importRepos(repos: z.input<typeof RepoSchema>[]): void {
 		if (this.state.repos) return;
 		this.state.repos = Object.fromEntries(repos.map((r) => RepoSchema.parse(r)).map((r) => [r.repo, r]));
+		this.changed();
+	}
+
+	// GitHub logins
+
+	/** Every login the bus keeps, or null before the one-time import. */
+	logins(): Login[] | null {
+		return this.state.logins ? Object.values(this.state.logins).map(copy) : null;
+	}
+
+	/** Record a login, or replace its record, taking its orgs off any other login, since an org has one; the first record
+	 * also marks the import done. */
+	putLogin(login: z.input<typeof LoginSchema>): Login {
+		const parsed = LoginSchema.parse(login);
+		const mine = new Set(parsed.orgs.map((o) => o.toLowerCase()));
+		const others = Object.values(this.state.logins ?? {})
+			.filter((l) => l.login !== parsed.login)
+			.map((l) => ({ ...l, orgs: l.orgs.filter((o) => !mine.has(o.toLowerCase())) }));
+		this.state.logins = Object.fromEntries([...others, parsed].map((l) => [l.login, l]));
+		this.changed();
+		return copy(parsed);
+	}
+
+	/** The one-time import: these logins become the record, which also marks it done even when there are none. */
+	importLogins(logins: z.input<typeof LoginSchema>[]): void {
+		if (this.state.logins) return;
+		this.state.logins = {};
+		for (const l of logins) this.putLogin(l);
+		this.changed();
+	}
+
+	forgetLogin(login: string): void {
+		if (!this.state.logins?.[login]) throw new Unknown(`no login ${login}`);
+		const { [login]: _, ...rest } = this.state.logins;
+		this.state.logins = rest;
 		this.changed();
 	}
 

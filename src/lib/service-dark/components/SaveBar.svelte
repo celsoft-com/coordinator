@@ -11,19 +11,21 @@
     error?: string;
     /** Save is disabled while false, such as while a change is invalid. */
     valid?: boolean;
+    /** Keep the bar in place with no changes too, so Save never moves. Use it where the bar has a fixed spot. */
+    persistent?: boolean;
     onsave?: () => void;
     ondiscard?: () => void;
   }
 
-  let { changes, saving = false, error, valid = true, onsave, ondiscard }: Props = $props();
+  let { changes, saving = false, error, valid = true, persistent = false, onsave, ondiscard }: Props = $props();
 </script>
 
-{#if changes > 0}
-  <div class="sd-savebar" role="region" aria-label="Unsaved changes">
+{#if changes > 0 || persistent}
+  <div class={['sd-savebar', persistent && 'sd-savebar-persistent', changes > 0 && 'sd-savebar-dirty', changes > 0 && !valid && 'sd-savebar-invalid']} role="region" aria-label="Unsaved changes">
     <span class="sd-savebar-text" role="status">
-      {#if error}<span class="sd-field-error">{error}</span>{:else}{changes === 1 ? '1 unsaved change' : `${changes} unsaved changes`}{/if}
+      {#if error}<span class="sd-field-error">{error}</span>{:else if changes === 0}No changes{:else if !valid}Fix errors to save{:else}{changes === 1 ? '1 unsaved change' : `${changes} unsaved changes`}{/if}
     </span>
-    <Button variant="quiet" size="sm" disabled={saving} onclick={() => ondiscard?.()}>Discard</Button>
-    <Button variant="primary" size="sm" disabled={saving || !valid} onclick={() => onsave?.()}>{saving ? 'Saving' : 'Save'}</Button>
+    <Button variant="quiet" size="sm" disabled={saving || changes === 0} onclick={() => ondiscard?.()}>Discard</Button>
+    <Button variant="primary" size="sm" disabled={saving || !valid || changes === 0} onclick={() => onsave?.()}>{saving ? 'Saving' : 'Save'}</Button>
   </div>
 {/if}

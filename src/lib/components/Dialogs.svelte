@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { usePage, type DialogKind } from '#lib/page.svelte.ts';
 	import { fieldError } from '#lib/schemas/check.ts';
+	import { CommitEmail, CommitName } from '#lib/schemas/login.ts';
 	import { ISSUE_TYPES, IssueTitle, Slug, type IssueType } from '#lib/schemas/issue.ts';
 	import { isRepo, REPO_RULE, repoFrom } from '#lib/schemas/repo.ts';
 	import { caseClash, Track } from '#lib/schemas/track.ts';
@@ -19,7 +20,7 @@
 	const page = usePage();
 	const st = $derived(page.st);
 	const opened: Record<DialogKind, boolean> = $state({
-		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false, respond: false
+		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false, respond: false, login: false, 'org-login': false
 	});
 
 	let responding = $state('');
@@ -239,6 +240,20 @@
 		} else if (kind === 'repo') {
 			newRepo = correctedFrom = repoNote = '';
 			adding = false;
+		} else if (kind === 'login') {
+			target = arg;
+			const l = st?.logins.find((x) => x.login === arg);
+			lg = { login: l?.login ?? '', ssh_key: l?.ssh_key ?? '', name: l?.name ?? (st?.settings.find((s) => s.name === 'user_name')?.value as string ?? ''), email: l?.email ?? '', orgs: l?.orgs ?? (orgFor ? [orgFor] : []) };
+			newOrg = '';
+			addedOrgs = [];
+			signInNote = '';
+			lgErrors = {};
+			orgFor = '';
+			loginNote = '';
+		} else if (kind === 'org-login') {
+			target = arg;
+			orgPick = st?.logins.find((l) => l.orgs.some((o) => o.toLowerCase() === arg.toLowerCase()))?.login ?? '';
+			loginNote = '';
 		} else if (kind === 'forget-repo') {
 			target = arg;
 			forgetNote = '';
@@ -450,6 +465,64 @@
 	}
 
 	let forgetNote = $state('');
+
+	let lg = $state<{ login: string; ssh_key: string; name: string; email: string; orgs: string[] }>({ login: '', ssh_key: '', name: '', email: '', orgs: [] });
+	let newOrg = $state('');
+	/** Orgs typed in while the dialog is open, listed even once switched off. */
+	let addedOrgs = $state<string[]>([]);
+	let lgErrors = $state<{ name?: string; email?: string }>({});
+	const checkName = () => (lgErrors.name = fieldError(CommitName, lg.name) || undefined);
+	const checkEmail = () => (lgErrors.email = fieldError(CommitEmail, lg.email) || undefined);
+	let signInNote = $state('');
+	/** Every org the bus keeps a repo of, and any a login already names, to switch on for this login. */
+	const allOrgs = $derived([...new Set([...(st?.repos ?? []).map((r) => r.repo.split('/')[0]), ...(st?.logins ?? []).flatMap((l) => l.orgs), ...lg.orgs, ...addedOrgs])].sort((a, b) => a.localeCompare(b)));
+	const ownerOf = (org: string) => st?.logins.find((l) => l.login !== target && l.orgs.some((o) => o.toLowerCase() === org.toLowerCase()))?.login;
+	function setOrg(org: string, on: boolean) {
+		lg.orgs = on ? [...lg.orgs, org] : lg.orgs.filter((o) => o !== org);
+	}
+	function addOrg() {
+		const o = newOrg.trim();
+		const known = allOrgs.find((x) => x.toLowerCase() === o.toLowerCase());
+		if (o && !known) addedOrgs = [...addedOrgs, o];
+		if (o && !lg.orgs.some((x) => x.toLowerCase() === o.toLowerCase())) lg.orgs = [...lg.orgs, known ?? o];
+		newOrg = '';
+	}
+	let loginNote = $state('');
+	let orgFor = '';
+	let orgPick = $state('');
+	const SIGN_IN = '+sign-in';
+	const known = $derived(new Set(st?.logins.map((l) => l.login) ?? []));
+	const lgReady = $derived(!!lg.login || !!target);
+	const newKey = $derived(`~/.ssh/id_ed25519_github_${(lg.login === SIGN_IN ? '<login>' : lg.login || '<login>').toLowerCase()}`);
+	const keyHint = $derived(lg.ssh_key
+		? 'The bus uploads its public key to the login unless GitHub already has it; every push and fetch uses it.'
+		: `The bus makes ${newKey} and uploads its public key to the login.`);
+
+	async function saveLogin(e: SubmitEvent) {
+		e.preventDefault();
+		checkName();
+		checkEmail();
+		if (lgErrors.name || lgErrors.email) return;
+		const out = await page.post('act', { type: 'login_set', body: { ...lg } });
+		loginNote = out.error ?? '';
+		signInNote = out.info ?? '';
+		if (out.error || out.info) return;
+		close('login');
+		await page.poll();
+	}
+
+	async function saveOrgLogin(e: SubmitEvent) {
+		e.preventDefault();
+		if (orgPick === SIGN_IN) {
+			close('org-login');
+			orgFor = target;
+			return void page.open('login');
+		}
+		const out = await page.act({ type: 'org_login', body: { org: target, login: orgPick } });
+		if (out.error) return void (loginNote = out.error);
+		close('org-login');
+		await page.poll();
+	}
 
 	let partKind = $state<EditableKind>('profile');
 	let partName = $state('');
@@ -893,4 +966,63 @@
 	{#snippet extra()}
 		{#if respondPlan && !respondPlan.plan.approved_at}<Button variant="secondary" data-respond-approve onclick={approve}><CircleCheck class="sd-icon" size={16} strokeWidth={2} />Approve plan</Button>{/if}
 	{/snippet}
+</Dialog>
+
+<Dialog id="login-dialog" form="login-form" title={target ? `Edit ${target}` : 'Add login'} sub="The bus makes or uploads its key, checks it, then writes it into every repo of its orgs that it keeps, shared by all their worktrees."
+	action="Save login" disabled={!lgReady} note={loginNote} bind:open={opened.login} onsubmit={saveLogin}>
+	{#snippet extra()}{#if target}<Button variant="danger" icon="trash-2" data-delete-login={target} onclick={() => page.act({ type: 'login_remove', body: { login: target } }).then(() => close('login'))}>Delete</Button>{/if}{/snippet}
+	{#if !target}
+		<div class="sd-field">
+			<label class="sd-field-label" for="login-pick">GitHub login</label>
+			<div class="sd-select-wrap">
+			<select class="sd-input sd-select sd-input-mono" id="login-pick" required aria-describedby="login-pick-note" bind:value={lg.login}>
+				<option value="">Choose a login</option>
+				{#each (st?.gh_accounts ?? []).filter((g) => !known.has(g)) as g (g)}<option value={g}>{g}</option>{/each}
+				<option value={SIGN_IN}>Sign in to GitHub…</option>
+			</select><Icon name="chevron-down" />
+			</div>
+			<div class="sd-field-hint" id="login-pick-note">{lg.login === SIGN_IN ? 'Saving opens GitHub with a one-time code; once you approve, the bus shows the login it got and asks you to confirm it.' : 'One gh is already signed in as, or sign in to another.'}</div>
+		</div>
+	{/if}
+	<div class="sd-field">
+		<label class="sd-field-label" for="login-key">SSH key</label>
+		<div class="sd-select-wrap">
+		<select class="sd-input sd-select sd-input-mono" id="login-key" aria-describedby="login-key-note" bind:value={lg.ssh_key}>
+			<option value="">Make a new key</option>
+			{#each st?.ssh_keys ?? [] as k (k)}<option value={k}>{k}</option>{/each}
+		</select><Icon name="chevron-down" />
+		</div>
+		<div class="sd-field-hint" id="login-key-note">{keyHint}</div>
+	</div>
+	<Field label="Commit name" id="login-name" autocomplete="off" bind:value={lg.name} error={lgErrors.name} onblur={checkName} />
+	<Field label="Commit email" id="login-email" type="email" placeholder="you@example.com" autocapitalize="off" autocomplete="off" spellcheck="false"
+		bind:value={lg.email} error={lgErrors.email} onblur={checkEmail} />
+	<div class="sd-field" role="group" aria-labelledby="login-orgs-label">
+		<span class="sd-field-label" id="login-orgs-label">Orgs</span>
+		{#each allOrgs as o (o)}
+			{@const other = ownerOf(o)}
+			<Switch checked={lg.orgs.includes(o)} label={other ? `${o} (moves from ${other})` : o} onchange={(on) => setOrg(o, on)} />
+		{/each}
+		<div class="row-line">
+			<Field id="login-new-org" mono autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Another org" bind:value={newOrg}
+				onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addOrg())} />
+			<Button variant="secondary" size="sm" icon="plus" disabled={!newOrg.trim()} onclick={addOrg}>Add</Button>
+		</div>
+		<div class="sd-field-hint">Every repo of these orgs the bus keeps commits and pushes as this login.</div>
+	</div>
+	{#if signInNote}<p class="sd-field-hint" role="status" data-test="sign-in-note">{signInNote}</p>{/if}
+</Dialog>
+
+<Dialog id="org-login-dialog" form="org-login-form" title="Login for {target}" sub="Every repo of {target} the bus keeps commits and pushes as this login, with its key and identity."
+	action="Save" size="sm" disabled={!orgPick} note={loginNote} bind:open={opened['org-login']} onsubmit={saveOrgLogin}>
+	<div class="sd-field">
+		<label class="sd-field-label" for="org-login-pick">GitHub login</label>
+		<div class="sd-select-wrap">
+		<select class="sd-input sd-select sd-input-mono" id="org-login-pick" required bind:value={orgPick}>
+			<option value="">Choose a login</option>
+			{#each st?.logins ?? [] as l (l.login)}<option value={l.login}>{l.login} ({l.email})</option>{/each}
+			<option value={SIGN_IN}>Add a login…</option>
+		</select><Icon name="chevron-down" />
+		</div>
+	</div>
 </Dialog>

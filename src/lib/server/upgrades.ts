@@ -107,6 +107,13 @@ export const STEPS: Step[] = [
 			if (core && JSON.stringify(core.skills) === JSON.stringify(OLD_CORE) && core.description === OLD_CORE_DESCRIPTION)
 				Object.assign(core, { skills: CORE.skills, description: CORE.description });
 		}
+	},
+	{
+		to: 9,
+		what: 'GitHub logins are kept on the bus: an older bus has none, so its first start imports them from the global setup',
+		run() {
+			// Nothing to change: no logins recorded loads as null, which the first start's import fills.
+		}
 	}
 ];
 

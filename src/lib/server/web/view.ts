@@ -129,6 +129,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues)),
 		types: Object.values(system.types).filter(startable).map((t) => ({ name: t.name, description: t.description })),
 		repos: await system.repos.summaries(),
+		...system.logins.view(),
 		profiles: system.skills.view(),
 		settings: settings.describe(system.config.current()),
 		console: consoleView(system, all)

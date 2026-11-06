@@ -308,6 +308,21 @@ export const RepoSchema = z.object({
 export type Repo = z.infer<typeof RepoSchema>;
 
 
+/** A GitHub login the bus keeps: the SSH key it pushes with, the identity it commits as, and the orgs whose repos use it.
+ * An org has at most one login; the token stays in gh's keyring. */
+export const LoginSchema = z.object({
+	login: z.string(),
+	/** The private key's path, anchored when stored. */
+	ssh_key: z.string(),
+	name: z.string(),
+	email: z.string(),
+	orgs: z.array(z.string()).default([]),
+	added: z.string().default(() => now()),
+	/** Found by the one-time import from the global gh-org keys and ~/.ssh/config, rather than added. */
+	imported: z.boolean().default(false)
+});
+export type Login = z.infer<typeof LoginSchema>;
+
 /** Where a Landing is: landing (checking and pushing), pr_open (waiting for its merge), landed, refused (a check failed,
  * nothing pushed), failed (a push or GitHub refused it), closed (its PR closed unmerged), dry_run (a Sandbox's, nothing pushed). */
 export const LandingState = z.enum(['landing', 'pr_open', 'landed', 'refused', 'failed', 'closed', 'dry_run']);

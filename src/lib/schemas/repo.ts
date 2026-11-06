@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const REPO_RULE = 'Name a repo: org/repo, or a GitHub URL to one.';
 
 // GitHub's own rules: an org is letters, digits, and single dashes, at most 39; a repo is at most 100 of letters, digits, ., _, and -.
-const ORG = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+export const ORG = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
 export function isRepo(value: string): boolean {

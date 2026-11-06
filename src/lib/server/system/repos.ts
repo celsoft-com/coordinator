@@ -1,6 +1,7 @@
 /** The repos the bus keeps: imported once from the development folder, then added and forgotten only on request, and
  * each one's branches and worktrees from git, joined to the slots, agents, and issues the bus knows. */
 
+import type { Logins } from './logins';
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Bus } from '../bus';
@@ -54,6 +55,8 @@ export class RepoRegistry {
 	private ignores = new Map<string, { at: number; ignored: boolean }>();
 	/** What keeps a repo's checkout behind origin, from the Landings' Checkouts. */
 	stale: (repo: string) => StaleCheckout | null = () => null;
+	/** The GitHub logins, whose key a clone uses and whose identity a kept repo's config gets. */
+	logins: Logins | null = null;
 
 	constructor(
 		readonly bus: Bus,
@@ -89,9 +92,10 @@ export class RepoRegistry {
 	/** Clone the repo again when its checkout is gone, to its place under repos, and keep that as its checkout. */
 	async restore(name: string): Promise<void> {
 		if (Repos.isClone(this.checkout(name))) return;
-		const path = await this.git.clone(this.config.developmentPath(), name);
+		const path = await this.git.clone(this.config.developmentPath(), name, this.logins?.sshCommand(name) ?? null);
 		const kept = this.bus.repo(name);
 		if (kept && kept.path !== path) this.bus.putRepo({ ...kept, path });
+		if (kept) await this.logins?.apply({ ...kept, path });
 	}
 
 	/** Record a repo named by org/repo or a GitHub URL: the clone already at its place under repos, or one cloned there. */
@@ -105,12 +109,13 @@ export class RepoRegistry {
 		const cloned = !Repos.isClone(path);
 		if (cloned) {
 			try {
-				path = await this.git.clone(development, name);
+				path = await this.git.clone(development, name, this.logins?.sshCommand(name) ?? null);
 			} catch (e) {
 				throw new Refused((e as Error).message);
 			}
 		}
 		const repo = this.bus.putRepo({ repo: name, path, default_branch: await this.git.defaultBranch(path), added: now(), added_by: sender, imported: false });
+		await this.logins?.apply(repo);
 		return { repo, added: true, cloned };
 	}
 

@@ -128,7 +128,7 @@ body { margin: 0; background: var(--bg-100); color: var(--ink-100); font: 400 14
 .sd-dialog-title { margin: 0; font: 600 17px/24px var(--font-sans); }
 .sd-dialog-sub { margin: 4px 0 0; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
 .sd-dialog-body { padding: var(--space-6); }
-.sd-dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--line-100); background: var(--bg-200); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.sd-dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-3) var(--space-6); border-top: 1px solid var(--line-100); background: var(--bg-200); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 @media (max-width: 420px) { .sd-code-cell { width: 38px; height: 46px; font-size: 19px; } .sd-code { gap: 6px; } }
 
 /* Sidebar resize handle and icon rail */
@@ -159,17 +159,23 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-settings-cat:hover { background: var(--bg-300); color: var(--ink-100); }
 .sd-settings-cat[aria-current="true"] { background: var(--bg-300); color: var(--ink-100); font-weight: 500; }
 .sd-settings-cat[aria-current="true"]::before { content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--accent); }
-.sd-settings-main { container: sd-settings-main / inline-size; flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-8); }
+.sd-settings-main { container: sd-settings-main / inline-size; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.sd-settings-top { position: sticky; top: 0; z-index: 1; flex: none; background: var(--bg-100); padding: var(--space-4) var(--space-6) 0; }
+.sd-settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-6) var(--space-8); }
 .sd-settings-search { position: relative; max-width: 520px; margin-bottom: var(--space-4); }
 .sd-settings-search .sd-icon { position: absolute; left: 10px; top: 8px; color: var(--ink-300); pointer-events: none; }
 .sd-settings-search .sd-input { padding-left: 34px; }
 .sd-settings-section + .sd-settings-section { margin-top: var(--space-8); }
-.sd-settings-head { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line-100); }
+.sd-settings-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line-100); }
+.sd-settings-titles { min-width: 0; }
+.sd-settings-body .sd-settings-section:first-child { padding-top: var(--space-2); }
 .sd-settings-title { margin: 0; font: 600 20px/28px var(--font-sans); }
 .sd-settings-sub { margin: 2px 0 0; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
-.sd-setting { position: relative; display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 320px) 28px; gap: var(--space-2) var(--space-6); align-items: start; padding: var(--space-4) 0; border-bottom: 1px solid var(--line-100); }
+.sd-setting { position: relative; display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 320px); gap: var(--space-2) var(--space-6); align-items: start; padding: var(--space-4) 0; border-bottom: 1px solid var(--line-100); }
 .sd-setting-modified::before { content: ""; position: absolute; left: -12px; top: var(--space-4); bottom: var(--space-4); width: 2px; border-radius: 2px; background: var(--info); }
 .sd-setting-text { min-width: 0; }
+.sd-setting-labelrow { display: flex; align-items: center; gap: var(--space-1); min-height: 20px; }
+.sd-setting-labelrow .sd-iconbtn { width: 24px; height: 24px; margin: -2px 0; }
 .sd-setting-label { display: block; font: 500 14px/20px var(--font-sans); color: var(--ink-100); }
 .sd-setting-desc { margin: 2px 0 0; font: 400 13px/18px var(--font-sans); color: var(--ink-200); }
 .sd-setting-id { display: block; margin-top: var(--space-1); font: 400 12px/16px var(--font-mono); color: var(--ink-300); }
@@ -179,27 +185,38 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-setting-readonly code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/20px var(--font-mono); color: var(--ink-100); }
 .sd-setting-unsaved::before { content: ""; position: absolute; left: -12px; top: var(--space-4); bottom: var(--space-4); width: 2px; border-radius: 2px; background: var(--warning); }
 .sd-setting-secret { display: flex; align-items: flex-start; gap: var(--space-1); min-height: var(--control-height); }
-.sd-setting-secret > .sd-field, .sd-setting-secret > .sd-input { flex: 1; min-width: 0; }
-.sd-setting-secret:has(> .sd-field) > .sd-iconbtn { margin-top: 6px; }
+.sd-setting-secret > .sd-field, .sd-setting-secret > .sd-input, .sd-setting-secret > .sd-token { flex: 1; min-width: 0; }
 .sd-setting-secret > .sd-input-wrap { flex: 1; min-width: 0; }
 .sd-input-wrap:has(.sd-input-actions > :only-child) .sd-input { padding-right: 36px; }
-.sd-setting-secret:has(> .sd-input-wrap) > .sd-iconbtn { margin-top: 2px; }
 .sd-setting-empty { flex: 1; min-width: 0; align-self: center; font: 400 13px/20px var(--font-mono); color: var(--ink-300); }
 .sd-savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); padding: var(--space-2) var(--space-3); background: var(--bg-200); border: 1px solid var(--line-200); border-radius: var(--radius-md); }
 .sd-savebar-text { flex: 1; min-width: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-200); }
 .sd-savebar-text .sd-field-error { margin: 0; }
-.sd-setting-reset { min-height: var(--control-height); display: flex; align-items: center; }
+.sd-savebar-persistent { position: static; flex: none; margin: 0 0 0 auto; padding: 0; background: none; border: 0; border-radius: 0; }
+.sd-savebar-persistent .sd-savebar-text { flex: none; min-width: 10.5em; text-align: right; font-size: 12px; line-height: 16px; color: var(--ink-300); }
+.sd-savebar-persistent.sd-savebar-dirty .sd-savebar-text { color: var(--warning); }
+.sd-savebar-persistent.sd-savebar-invalid .sd-savebar-text { color: var(--danger); }
 .sd-settings-empty { margin: var(--space-6) 0; font: 400 14px/20px var(--font-sans); color: var(--ink-300); }
 @container sd-settings (max-width: 680px) {
   .sd-settings-layout { flex-direction: column; }
   .sd-settings-nav { width: auto; flex-direction: row; overflow-x: auto; overflow-y: visible; padding: var(--space-2); border-right: 0; border-bottom: 1px solid var(--line-100); }
   .sd-settings-cat { flex: none; }
   .sd-settings-cat[aria-current="true"]::before { left: 8px; right: 8px; top: auto; bottom: -8px; width: auto; height: 2px; }
-  .sd-settings-main { padding: var(--space-4); }
+  .sd-settings-top { padding: var(--space-4) var(--space-4) 0; }
+  .sd-settings-body { padding: 0 var(--space-4) var(--space-6); }
 }
 /* Rows stack once the settings column itself is narrow, whatever the page width. */
 @container sd-settings-main (max-width: 600px) {
-  .sd-setting { grid-template-columns: minmax(0, 1fr) 28px; }
-  .sd-setting-control { grid-column: 1; }
-  .sd-setting-reset { grid-row: 1; grid-column: 2; }
+  .sd-setting { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Settings list categories: rows of items, each opening a dialog */
+.sd-settings-add { margin-left: auto; }
+.sd-items { list-style: none; margin: 0; padding: 0; }
+.sd-item { box-sizing: border-box; display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: var(--space-3) var(--space-2); border: 0; border-bottom: 1px solid var(--line-100); background: transparent; color: var(--ink-300); font: inherit; text-align: left; cursor: pointer; }
+.sd-item:hover { background: var(--bg-200); color: var(--ink-100); }
+.sd-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.sd-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sd-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/20px var(--font-sans); color: var(--ink-100); }
+.sd-item-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
+.sd-item-title.sd-mono, .sd-item-sub.sd-mono { font-family: var(--font-mono); font-size: 13px; }

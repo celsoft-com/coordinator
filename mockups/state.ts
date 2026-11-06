@@ -33,7 +33,14 @@ export async function mockState(): Promise<PageState> {
 	const resources = { memory: { available: 4, total: 8, pressure: 'normal' }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
-	const state = { ...(await model(system)), resources, throttle: system.throttle.view() } as PageState;
+	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });
+	const at = new Date().toISOString();
+	const logins = [
+		{ login: 'ada', ssh_key: '~/.ssh/id_ed25519_github_ada', name: 'Ada Lovelace', email: 'ada@example.com', orgs: ['acme', 'ada'], check: { ok: true, text: 'Key and token both sign in as ada', at } },
+		{ login: 'ada-initech', ssh_key: '~/.ssh/id_ed25519_github_initech', name: 'Ada Lovelace', email: 'ada@initech.example', orgs: ['initech'], check: { ok: false, text: 'The token lacks admin:public_key, so the key is not uploaded yet', at } }
+	];
+	const ssh_keys = ['~/.ssh/id_ed25519_github_ada', '~/.ssh/id_ed25519_github_initech', '~/.ssh/id_rsa'];
+	const state = { ...(await model(system)), logins, ssh_keys, gh_accounts: ['ada', 'ada-initech'], resources, throttle: system.throttle.view() } as PageState;
 	const secrets: Record<string, PageState['repos'][number]['secrets']> = {
 		'acme/api': { ignored: true, keys: [
 			{ name: 'DATABASE_URL', state: 'filled', declared: true },
