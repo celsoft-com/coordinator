@@ -476,3 +476,23 @@ test("focus switches Herdr to the pane, and says why once Herdr refuses", async 
 	expect(await herdrFor(ok).focus('w1:p1')).toBeNull();
 	expect(ok.requests).toEqual([['pane.focus', { pane_id: 'w1:p1' }]]);
 });
+
+test('a Claude Session that shows in its pane has come up', async () => {
+	const f = await fake({ answers: { 'pane.list': { panes: PANES } } });
+	expect(await herdrFor(f).waitFor('w1:p1', 'sess-1', 0)).toBe(true);
+});
+
+test("Claude running with no session yet, as on its folder-trust screen, has come up once the wait ends", async () => {
+	const f = await fake({ answers: { 'pane.list': { panes: [{ pane_id: 'w1:p3', workspace_id: 'w1', agent: 'claude', agent_session: null }] } } });
+	const panes = await herdrFor(f).panes();
+	expect(panes[0]).toMatchObject({ claude: true, claudeSession: null });
+	expect(await herdrFor(f).waitFor('w1:p3', 'sess-9', 0)).toBe(true);
+});
+
+test('a pane with no Claude, another Session, or no pane at all has not come up', async () => {
+	const f = await fake({ answers: { 'pane.list': { panes: PANES } } });
+	const h = herdrFor(f);
+	expect(await h.waitFor('w1:p2', 'sess-9', 0)).toBe(false);
+	expect(await h.waitFor('w1:p1', 'sess-9', 0)).toBe(false);
+	expect(await h.waitFor('w1:p7', 'sess-9', 0)).toBe(false);
+});

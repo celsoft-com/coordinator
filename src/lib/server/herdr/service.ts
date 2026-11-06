@@ -154,16 +154,17 @@ export class Herdr implements HerdrService {
 		return null;
 	}
 
-	/** Whether the Claude Session shows in the pane within seconds; false once the pane is gone or the time is up. */
+	/** Whether the Claude Session came up in the pane: it shows there within seconds, or at the end Claude runs there with no
+	 * session yet, waiting on a screen before its prompt such as folder trust. False once the pane is gone. */
 	async waitFor(pane: string, claudeSession: string, seconds = START_SECONDS): Promise<boolean> {
 		const deadline = Date.now() + seconds * 1000;
-		while (Date.now() < deadline) {
+		for (;;) {
 			const found = (await this.panes()).find((p) => p.id === pane);
 			if (!found) return false;
 			if (found.claudeSession === claudeSession) return true;
+			if (Date.now() >= deadline) return found.claude && !found.claudeSession;
 			await sleep(1000);
 		}
-		return false;
 	}
 
 	/** Close a tab we caused to open, only while it is one pane running nothing but its shell. */
