@@ -4,7 +4,7 @@ name: release
 # pack checked, through npm's trusted publishing.
 on:
   push:
-    branches: [main]
+    branches: [main, publish-package]
 
 permissions:
   contents: read
