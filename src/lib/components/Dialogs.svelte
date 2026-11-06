@@ -58,7 +58,6 @@
 
 	// A new issue is written in one box first; Haiku drafts its title, type, and slug, and then every field is the user's to edit.
 	let issueStep = $state<'write' | 'edit'>('write');
-	let drafting = $state(false);
 	let issueRepo = $state('');
 	let slug = $state('');
 	let title = $state('');
@@ -163,7 +162,6 @@
 	// Adding a repo: whatever names it is corrected to org/repo as it is typed, and Add waits until it is exactly that.
 	let newRepo = $state('');
 	let correctedFrom = $state('');
-	let adding = $state(false);
 	let repoNote = $state('');
 	const keptAlready = $derived(st?.repos.find((r) => r.repo.toLowerCase() === newRepo.toLowerCase())?.repo ?? '');
 	const repoError = $derived(!newRepo.trim() ? '' : !isRepo(newRepo) ? REPO_RULE : keptAlready ? `${keptAlready} is already kept.` : '');
@@ -186,7 +184,7 @@
 	// Only a new ask opens a dialog: show reads the polled state, which must not reopen it on every poll.
 	$effect(() => {
 		const asked = page.dialog;
-		if (asked) untrack(() => void show(asked.kind, asked.arg));
+		if (asked) untrack(() => void show(asked.kind, asked.arg).finally(asked.shown));
 	});
 
 	async function show(kind: DialogKind, arg: string): Promise<void> {
@@ -245,7 +243,6 @@
 			passNote = '';
 		} else if (kind === 'repo') {
 			newRepo = correctedFrom = repoNote = '';
-			adding = false;
 		} else if (kind === 'login') {
 			target = arg;
 			const l = st?.logins.find((x) => x.login === arg);
@@ -328,8 +325,7 @@
 	}
 
 	/** Start an agent on a new track in the issue's repo, holding the issue: the bus gives it to the slot in the same step. */
-	async function startTrack(e: SubmitEvent) {
-		e.preventDefault();
+	async function startTrack(): Promise<false | void> {
 		const issue = workedIssue!;
 		const also = batchable.filter((i) => batched[i.address]).map((i) => i.address);
 		starting = true;
@@ -342,7 +338,7 @@
 		});
 		if (out.error) {
 			starting = false;
-			return void (trackNote = out.error);
+			return void (trackNote = out.error), false;
 		}
 		close('track');
 		if (out.held) page.note = `The start is held: ${out.reason}. ${issue.address} is already held by its slot.`;
@@ -351,48 +347,43 @@
 	}
 
 	/** Give the issue to a slot of its repo, then tell the slot over the bus, which brings it up if no agent is running. */
-	async function passIssue(e: SubmitEvent) {
-		e.preventDefault();
+	async function passIssue(): Promise<false | void> {
 		const issue = workedIssue!;
 		const held = await page.act({ type: 'issue_assign', body: { issue: issue.address, to: passTo, ...(passExisting ? { existing: true } : {}) } });
-		if (held.error) return void (passNote = held.error);
+		if (held.error) return void (passNote = held.error), false;
 		const text = `You hold the issue ${issue.address} now: ${issue.title}.` + (passText.trim() ? `\n\n${passText.trim()}` : '');
 		const sent = await page.act({ type: 'message', body: { to: passTo, text, about: issue.address } });
-		if (sent.error) return void (passNote = `${passTo} holds it, but the message failed: ${sent.error}`);
+		if (sent.error) return void (passNote = `${passTo} holds it, but the message failed: ${sent.error}`), false;
 		close('pass');
 		page.note = followerTrouble(held);
 	}
 
 	/** Bring the repo's slot on the lead's track up as its follower: started, or an existing slot led when asked. */
-	async function addFollower(e: SubmitEvent) {
-		e.preventDefault();
+	async function addFollower(): Promise<false | void> {
 		const out = await page.act({
 			type: 'follower', body: { lead: followerLead, repo: followerRepo, type: followerType, task: followerTask, ...(followerExisting ? { existing: true } : {}) }
 		});
-		if (out.error) return void (followerNote = out.error);
+		if (out.error) return void (followerNote = out.error), false;
 		close('follower');
 		page.note = followerTrouble(out);
 	}
 
-	async function addIssueFollower(e: SubmitEvent) {
-		e.preventDefault();
+	async function addIssueFollower(): Promise<false | void> {
 		const out = await page.act({ type: 'issue_followers', body: { issue: target, repos: [...(workedIssue?.followers ?? []), issueFollower] } });
-		if (out.error) return void (issueFollowerNote = out.error);
+		if (out.error) return void (issueFollowerNote = out.error), false;
 		close('issue-follower');
 	}
 
-	async function send(e: SubmitEvent) {
-		e.preventDefault();
+	async function send(): Promise<false | void> {
 		const out = await page.act({ type: 'message', body: { to, text } });
-		if (out.error) return void (sendNote = out.error);
+		if (out.error) return void (sendNote = out.error), false;
 		text = '';
 		close('send');
 	}
 
-	async function start(e: SubmitEvent) {
-		e.preventDefault();
+	async function start(): Promise<false | void> {
 		const out = await page.act({ type: 'start', body: { type, track: track.trim(), task, repo, leash, keep_open: keepOpen } });
-		if (out.error) return void (startNote = out.error);
+		if (out.error) return void (startNote = out.error), false;
 		task = '';
 		track = '';
 		close('start');
@@ -400,25 +391,22 @@
 	}
 
 	/** Write: Haiku drafts the title, type, and slug from the text, which stays the description as typed. Edit: open it. */
-	async function openIssue(e: SubmitEvent) {
-		e.preventDefault();
+	async function openIssue(): Promise<false | void> {
 		if (issueStep === 'write') {
-			drafting = true;
 			const out = await page.post('issue-draft', { text: description, repo: issueRepo });
-			drafting = false;
-			if (out.error) return void (issueNote = out.error);
+			if (out.error) return void (issueNote = out.error), false;
 			title = out.draft?.title ?? '';
 			issueType = out.draft?.type ?? 'task';
 			slug = out.draft?.slug ?? '';
 			issueNote = out.draft ? '' : "Couldn't draft it. Fill in the title and slug.";
 			issueStep = 'edit';
-			return;
+			return false;
 		}
 		const body = Object.fromEntries(
 			Object.entries({ slug: slug.trim(), title, type: issueType, description, repo: issueRepo }).filter(([, v]) => v)
 		);
 		const out = await page.act({ type: 'issue_open', body });
-		if (out.error) return void (issueNote = out.error);
+		if (out.error) return void (issueNote = out.error), false;
 		close('issue');
 		slug = title = description = issueRepo = '';
 		issueType = 'task';
@@ -426,45 +414,38 @@
 		page.go(issueHash(out.issue));
 	}
 
-	async function comment(e: SubmitEvent) {
-		e.preventDefault();
+	async function comment(): Promise<false | void> {
 		const out = await page.act({ type: 'issue_comment', body: { issue: target, text: commentText } });
-		if (out.error) return void (commentNote = out.error);
+		if (out.error) return void (commentNote = out.error), false;
 		commentText = '';
 		close('comment');
 	}
 
-	async function blockIssue(e: SubmitEvent) {
-		e.preventDefault();
+	async function blockIssue(): Promise<false | void> {
 		const out = await page.act({ type: 'issue_block', body: { issue: target, on: blockOn } });
-		if (out.error) return void (blockNote = out.error);
+		if (out.error) return void (blockNote = out.error), false;
 		close('block');
 	}
 
-	async function closeIssue(e: SubmitEvent) {
-		e.preventDefault();
+	async function closeIssue(): Promise<false | void> {
 		const out = await page.act({ type: 'issue_close', body: { issue: target, note: closeText } });
-		if (out.error) return void (closeNote = out.error);
+		if (out.error) return void (closeNote = out.error), false;
 		closeText = '';
 		close('close');
 	}
 
-	async function runCleanup(e: SubmitEvent) {
-		e.preventDefault();
+	async function runCleanup(): Promise<false | void> {
 		const steps = cleanup!.steps.filter((s) => s.ticked).map((s) => s.step);
 		const out = await page.post('cleanup', { session: cleanup!.session, steps });
-		if (out.error) return void (cleanupNote = out.error);
+		if (out.error) return void (cleanupNote = out.error), false;
 		close('cleanup');
 		page.go('');
 		await page.poll();
 	}
 
-	async function addRepo(e: SubmitEvent) {
-		e.preventDefault();
-		adding = true;
+	async function addRepo(): Promise<false | void> {
 		const out = await page.act({ type: 'repo_add', body: { repo: newRepo } });
-		adding = false;
-		if (out.error) return void (repoNote = out.error);
+		if (out.error) return void (repoNote = out.error), false;
 		close('repo');
 		page.go(repoHash(out.repo.repo));
 	}
@@ -514,32 +495,30 @@
 		? 'The bus uploads its public key to the login unless GitHub already has it; every push and fetch uses it.'
 		: `The bus makes ${newKey} and uploads its public key to the login.`);
 
-	async function saveLogin(e: SubmitEvent) {
-		e.preventDefault();
+	async function saveLogin(): Promise<false | void> {
 		checkName();
 		checkEmail();
-		if (lgErrors.name || lgErrors.email) return;
+		if (lgErrors.name || lgErrors.email) return false;
 		if (lg.login === SIGN_IN) {
 			const started = await page.post('act', { type: 'github_sign_in', body: { action: 'start' } });
 			loginNote = started.error ?? '';
-			return void (await page.poll());
+			return void (await page.poll()), false;
 		}
 		const out = await page.post('act', { type: 'login_set', body: { ...lg, ssh_key: lg.ssh_key || null } });
 		loginNote = out.error ?? '';
-		if (out.error) return;
+		if (out.error) return false;
 		close('login');
 		await page.poll();
 	}
 
-	async function saveOrgLogin(e: SubmitEvent) {
-		e.preventDefault();
+	async function saveOrgLogin(): Promise<false | void> {
 		if (orgPick === SIGN_IN) {
 			close('org-login');
 			orgFor = target;
 			return void page.open('login');
 		}
 		const out = await page.act({ type: 'org_login', body: { org: target, login: orgPick } });
-		if (out.error) return void (loginNote = out.error);
+		if (out.error) return void (loginNote = out.error), false;
 		close('org-login');
 		await page.poll();
 	}
@@ -558,20 +537,18 @@
 		return fieldError(PartName, partName) || (taken ? `A ${PART_KINDS[partKind].label.toLowerCase()} named ${partName} exists. Choose another name.` : '');
 	});
 
-	async function newPart(e: SubmitEvent) {
-		e.preventDefault();
+	async function newPart(): Promise<false | void> {
 		const out = await page.act({ type: 'profile_save', body: { kind: partKind, name: partName, change: partChange() } });
-		if (out.error) return void (partNote = out.error);
+		if (out.error) return void (partNote = out.error), false;
 		close('part');
 		page.go(partHash(partKind, partName));
 	}
 
 	const partChange = () => (partKind === 'handler' ? { description: partDescription, event: partEvent, text: partText } : { description: partDescription });
 
-	async function editPart(e: SubmitEvent) {
-		e.preventDefault();
+	async function editPart(): Promise<false | void> {
 		const out = await page.act({ type: 'profile_save', body: { kind: partKind, name: partName, change: partChange() } });
-		if (out.error) return void (partNote = out.error);
+		if (out.error) return void (partNote = out.error), false;
 		close('part-edit');
 	}
 
@@ -598,9 +575,8 @@
 	const pickedDesc = $derived(pickChoices.find((c) => c.name === picked)?.description ?? '');
 	const field = (what: string) => (what === 'skill_group' ? 'skill_groups' : what === 'skill' ? 'skills' : 'handlers');
 
-	async function addPicked(e: SubmitEvent) {
-		e.preventDefault();
-		if (!picking || !pickTarget) return;
+	async function addPicked(): Promise<false | void> {
+		if (!picking || !pickTarget) return false;
 		const key = field(picking.what);
 		const now = (pickTarget as unknown as Record<string, unknown[]>)[key];
 		let next: unknown[] = [...now, picking.what === 'handler' ? { handler: picked } : picked];
@@ -609,7 +585,7 @@
 			next = picking.index != null ? now.map((x, k) => (k === picking!.index ? own : x)) : [...now, own];
 		}
 		const out = await page.act({ type: 'profile_save', body: { kind: picking.kind, name: picking.name, change: { [key]: next } } });
-		if (out.error) return void (pickNote = out.error);
+		if (out.error) return void (pickNote = out.error), false;
 		close('pick');
 	}
 
@@ -622,23 +598,21 @@
 		return true;
 	}
 
-	async function respond(e: SubmitEvent) {
-		e.preventDefault();
-		if (await sendResponse()) close('respond');
+	async function respond(): Promise<false | void> {
+		if (!(await sendResponse())) return false;
 	}
 
 	/** Approve the plan, sending any comment written first. */
 	async function approve() {
 		if (!respondPlan || !(await sendResponse())) return;
 		const out = await page.act({ type: 'issue_plan', body: { issue: respondPlan.issue.address, link: respondPlan.plan.link, approved: true } });
-		if (out.error) return void (respondNote = out.error);
+		if (out.error) return void (respondNote = out.error), false;
 		close('respond');
 	}
 
-	async function forgetRepo(e: SubmitEvent) {
-		e.preventDefault();
+	async function forgetRepo(): Promise<false | void> {
 		const out = await page.act({ type: 'repo_forget', body: { repo: target } });
-		if (out.error) return void (forgetNote = out.error);
+		if (out.error) return void (forgetNote = out.error), false;
 		close('forget-repo');
 		page.go('#repos');
 	}
@@ -717,8 +691,8 @@
 
 <Dialog id="issue-dialog" form="issue" title="Open issue"
 	sub={issueStep === 'write' ? 'Say what it is. A title, type, and slug are drafted for you to edit.' : "Check the draft. It goes last in its repo's order."}
-	icon="plus" action={issueStep === 'write' ? (drafting ? 'Drafting…' : 'Draft issue') : 'Open issue'}
-	disabled={drafting || (issueStep === 'edit' && (!!slugError || !!titleError))} note={issueNote} bind:open={opened.issue} onsubmit={openIssue}>
+	icon="plus" action={issueStep === 'write' ? 'Draft issue' : 'Open issue'}
+	disabled={(issueStep === 'edit' && (!!slugError || !!titleError))} note={issueNote} bind:open={opened.issue} onsubmit={openIssue}>
 	<div class="sd-field">
 		<label class="sd-field-label" for="issue-repo">Repo</label>
 		<div class="sd-select-wrap">
@@ -749,7 +723,7 @@
 </Dialog>
 
 <Dialog id="track-dialog" form="issue-track" title="Start track" sub="A new agent on its own track in {workedIssue?.repo ?? 'the repo'}, holding {target}."
-	icon="terminal" action={naming ? 'Naming…' : starting ? 'Starting…' : 'Start track'} disabled={naming || starting || !!issueTrackError} note={trackNote} bind:open={opened.track} onsubmit={startTrack}>
+	icon="terminal" action={naming ? 'Naming…' : 'Start track'} disabled={naming || !!issueTrackError} note={trackNote} bind:open={opened.track} onsubmit={startTrack}>
 	<Field label="Track" id="track-name" mono required autocapitalize="off" autocomplete="off" spellcheck="false"
 		error={starting ? undefined : issueTrackError || (trackRepos.length ? `${trackName.trim()} is already a track in ${trackRepos.join(', ')}; starting here joins it.` : undefined)}
 		hint={trackHint || `${workedIssue?.repo ?? 'org/repo'}@${trackName || 'track'}`} bind:value={trackName} />
@@ -918,7 +892,7 @@
 </Dialog>
 
 <Dialog id="repo-dialog" form="add-repo" title="Add repo" sub="Keeps the clone at its place under repos, or clones it from GitHub there first."
-	action={adding ? 'Adding' : 'Add repo'} disabled={adding || !isRepo(newRepo) || !!keptAlready} note={repoNote} bind:open={opened.repo} onsubmit={addRepo}>
+	action="Add repo" disabled={!isRepo(newRepo) || !!keptAlready} note={repoNote} bind:open={opened.repo} onsubmit={addRepo}>
 	<Field label="Repo" id="new-repo" mono required placeholder="org/repo or a GitHub URL" autocapitalize="off" autocomplete="off" spellcheck="false"
 		error={repoError || undefined} hint={correctedFrom ? `Corrected from ${correctedFrom}.` : 'org/repo, or any GitHub URL to the repo or a page in it.'}
 		bind:value={() => newRepo, typeRepo} />

@@ -17,7 +17,6 @@
 	const page = usePage();
 	let d = $state<RepoDetail | null>(null);
 	let error = $state('');
-	let refreshing = $state(false);
 	const REREAD_MS = 5000;
 
 	async function load(fresh = false): Promise<void> {
@@ -30,7 +29,6 @@
 
 	let changes = $state<ChangeView[]>([]);
 	let more = $state(false);
-	let older = $state(false);
 
 	/** The newest page of its Change Summaries, or with before the page older than the last one shown; never polled. */
 	async function loadChanges(before?: number): Promise<void> {
@@ -51,17 +49,9 @@
 		document.querySelector(`[data-change="${id}"]`)?.scrollIntoView({ block: 'start' });
 	}
 
-	async function showOlder(): Promise<void> {
-		older = true;
-		await loadChanges(changes[changes.length - 1]?.id);
-		older = false;
-	}
+	const showOlder = () => loadChanges(changes[changes.length - 1]?.id);
 
-	async function refresh(): Promise<void> {
-		refreshing = true;
-		await Promise.all([load(true), loadChanges()]);
-		refreshing = false;
-	}
+	const refresh = () => Promise.all([load(true), loadChanges()]);
 
 	$effect(() => {
 		void repo;
@@ -110,7 +100,7 @@
 			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)}><SquareTerminal {...icon} />Open a terminal</Button>
 			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))}><Settings {...icon} />Settings</Button>
 			<Button variant="secondary" id="repo-secrets" title="Its main checkout's .env.secrets" onclick={() => page.go(repoSecretsHash(repo))}><KeyRound {...icon} />Secrets</Button>
-			<Button variant="secondary" id="refresh-repo" disabled={refreshing} onclick={refresh}><RefreshCw {...icon} />Refresh</Button>
+			<Button variant="secondary" id="refresh-repo" onclick={() => refresh()}><RefreshCw {...icon} />Refresh</Button>
 			<Button variant="secondary" id="forget-repo" disabled={busy}
 				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}
 				onclick={() => page.open('forget-repo', repo)}><FolderMinus {...icon} />Forget</Button>
@@ -172,7 +162,7 @@
 					</div>
 				{:else}<p class="empty">Nothing has landed since the bus began keeping summaries.</p>{/each}
 			</div>
-			{#if more}<div class="change-more"><Button variant="secondary" id="changes-older" disabled={older} onclick={showOlder}>Show older landings</Button></div>{/if}
+			{#if more}<div class="change-more"><Button variant="secondary" id="changes-older" onclick={() => showOlder()}>Show older landings</Button></div>{/if}
 		</Panel>
 		<Panel title="Branches" sub="Local branches, the default first, then by last commit." data-test="branches">
 			<div class="rows">

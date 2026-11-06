@@ -15,13 +15,15 @@ export class Page {
 	navOpen = $state(false);
 	/** Why Herdr did not switch to the pane the user asked for, shown in a warning dialog until they close it. */
 	switchWarning = $state('');
-	/** The dialog asked for, and what it is for: a slot, a Session, or an issue. n changes on every ask, so asking again reopens it. */
-	dialog = $state<{ kind: DialogKind; arg: string; n: number } | null>(null);
+	/** The dialog asked for, and what it is for: a slot, a Session, or an issue. n changes on every ask, so asking again reopens it;
+	 *  shown is called once it is open, or once it cannot be. */
+	dialog = $state<{ kind: DialogKind; arg: string; n: number; shown: () => void } | null>(null);
 	private last = '';
 	private asked = 0;
 
-	open(kind: DialogKind, arg = ''): void {
-		this.dialog = { kind, arg, n: ++this.asked };
+	/** Ask for a dialog; resolves once it is open, so a button that opens one that reads first, such as Clean up, waits on it. */
+	open(kind: DialogKind, arg = ''): Promise<void> {
+		return new Promise((shown) => (this.dialog = { kind, arg, n: ++this.asked, shown }));
 	}
 
 	constructor(readonly csrf: string) {}
