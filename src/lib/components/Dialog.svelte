@@ -50,7 +50,7 @@
 		{#snippet footer()}
 			<Button variant="quiet" cancel data-close={id} onclick={() => (open = false)}>Cancel</Button>
 			{@render extra?.()}
-			<Button variant={danger ? 'danger' : 'primary'} type="submit" {disabled}>{action}</Button>
+			<Button variant={danger ? 'danger' : 'primary'} type="submit" data-form={form} {disabled}>{action}</Button>
 		{/snippet}
 	</KitDialog>
 </div>
