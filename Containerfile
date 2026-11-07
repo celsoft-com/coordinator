@@ -3,6 +3,8 @@
 # CI can run it the same way.
 # Trixie for git 2.41 or newer; a user of its own, since the package test refuses a bundle naming the home it was built in.
 FROM docker.io/library/debian:trixie-slim
+# Every layer carries this label, so `test-linux` can remove its own old images, left untagged by each rebuild.
+LABEL coordinator.test-linux=true
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates curl git procps python3 zsh \
