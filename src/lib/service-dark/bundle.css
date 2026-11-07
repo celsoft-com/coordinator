@@ -211,15 +211,6 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 }
 
 /* Settings list categories: rows of items, each opening a dialog */
-.sd-settings-add { margin-left: auto; }
-.sd-items { list-style: none; margin: 0; padding: 0; }
-.sd-item { box-sizing: border-box; display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: var(--space-3) var(--space-2); border: 0; border-bottom: 1px solid var(--line-100); background: transparent; color: var(--ink-300); font: inherit; text-align: left; cursor: pointer; }
-.sd-item:hover { background: var(--bg-200); color: var(--ink-100); }
-.sd-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.sd-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sd-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/20px var(--font-sans); color: var(--ink-100); }
-.sd-item-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
-.sd-item-title.sd-mono, .sd-item-sub.sd-mono { font-family: var(--font-mono); font-size: 13px; }
 
 /* Waiting: one look for every wait in the kit. Timing lives in kit/lib/pending.svelte.js. */
 .sd-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -262,3 +253,52 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-swatch:disabled { cursor: not-allowed; opacity: .5; }
 .sd-swatch .sd-icon { width: 14px; height: 14px; stroke-width: 3; }
 .sd-swatch-custom:not(.sd-cat) { background: var(--bg-200); border: 1px dashed var(--line-200); color: var(--ink-200); }
+
+/* Checkbox and Checklist. Checked uses accent, like an on Switch. */
+.sd-checkbox { appearance: none; box-sizing: border-box; position: relative; flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 2px 0 0; border: 1px solid var(--line-200); border-radius: var(--radius-sm); background: var(--bg-200); cursor: pointer; }
+.sd-checkbox::before { content: ""; width: 12px; height: 12px; background: var(--on-accent); opacity: 0; -webkit-mask: var(--sd-check-mark) center / 12px no-repeat; mask: var(--sd-check-mark) center / 12px no-repeat; }
+.sd-checkbox:checked, .sd-checkbox:indeterminate { background: var(--accent); border-color: var(--accent); }
+.sd-checkbox:checked::before, .sd-checkbox:indeterminate::before { opacity: 1; }
+.sd-checkbox:indeterminate { --sd-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
+.sd-checkbox { --sd-check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+.sd-checkbox:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sd-checkbox:disabled { cursor: not-allowed; opacity: .5; }
+.sd-check-row { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; font: 400 14px/20px var(--font-sans); color: var(--ink-100); cursor: pointer; }
+.sd-check-row:has(.sd-checkbox:disabled) { cursor: not-allowed; color: var(--ink-300); }
+.sd-check-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sd-check-desc { font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
+.sd-checklist-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.sd-checklist-all { flex: none; font-size: 13px; line-height: 18px; color: var(--ink-200); }
+.sd-checklist-all .sd-checkbox { margin-top: 1px; }
+.sd-checklist-count { font: 400 12px/18px var(--font-mono); color: var(--ink-300); }
+.sd-checklist-items { position: relative; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line-100); border-radius: var(--radius-lg); background: var(--bg-200); }
+.sd-checklist-item { position: relative; display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px var(--space-3); border-top: 1px solid var(--line-100); background: var(--bg-200); }
+.sd-checklist-item:first-child { border-top: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.sd-checklist-item:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.sd-checklist-item:only-child { border-radius: var(--radius-lg); }
+.sd-checklist-handle { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-300); cursor: grab; touch-action: none; }
+.sd-checklist-handle:hover { color: var(--ink-100); background: var(--bg-300); }
+.sd-checklist-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.sd-sort-active .sd-checklist-handle { cursor: grabbing; }
+.sd-sort-active { user-select: none; }
+.sd-checklist-item.sd-sort-dragging { z-index: 2; background: var(--bg-300); box-shadow: var(--shadow-pop); }
+.sd-checklist-item.sd-sort-dragging .sd-checklist-handle { color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .sd-checklist-sortable .sd-checklist-item:not(.sd-sort-dragging) { transition: background .12s; } }
+/* While All or None is chosen, item boxes look disabled to show they follow it, but stay usable: checking one switches to plain ids. */
+.sd-checklist-follow .sd-checkbox:not(:disabled) { opacity: .45; }
+.sd-checklist-follow .sd-check-row:hover .sd-checkbox:not(:disabled), .sd-checklist-follow .sd-checkbox:focus-visible { opacity: 1; }
+
+/* Filter: the search box above any list; matching lives in kit/lib/filter.js. */
+.sd-filter { position: relative; max-width: 520px; }
+.sd-filter .sd-icon { position: absolute; left: 10px; top: 8px; color: var(--ink-300); pointer-events: none; }
+.sd-filter .sd-input { padding-left: 34px; }
+.sd-props-filter { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line-100); }
+.sd-list-empty { margin: 0; padding: var(--space-4); font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
+.sd-checklist .sd-list-empty { padding: var(--space-2) 0 0; }
+.sd-checklist-items:empty { display: none; }
+
+/* Settings custom pages: the app draws inside; Settings keeps the header, Save and spacing. */
+.sd-settings-page { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-2); }
+.sd-settings-open { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--row-height); padding: 0 var(--space-2); border: 0; border-bottom: 1px solid var(--line-100); background: transparent; color: var(--info); font: 400 14px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.sd-settings-open:hover { background: var(--bg-200); }
+.sd-settings-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

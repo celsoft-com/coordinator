@@ -1,28 +1,42 @@
-<!-- Service Dark Settings: a schema-driven settings page with categories on the left and settings on the right. -->
+<!-- Service Dark Settings: a schema-driven settings page with categories on the left and settings on the right. A category can be a custom page the app draws, still saved through Settings. -->
+<script lang="ts" module>
+  import type { SettingField } from '../lib/settings.js';
+
+  /** What a custom page gets: its settings, their values and errors, and set() to change one. */
+  export interface SettingsPage {
+    category: string;
+    /** Each setting described from the schema: key, title, description, kind, default and so on. */
+    settings: SettingField[];
+    /** Current values by key, including changes still waiting for Save. */
+    values: Record<string, any>;
+    /** Errors by key: a schema message, or the sentence a save resolved to. */
+    errors: Record<string, string>;
+    /**
+     * Change one setting the way a built-in control does: it is parsed with its schema, then saved on
+     * change or held for Save, by the category's .meta(). Resolves to the error, or to nothing once saved
+     * (or once held for Save), so a dialog can await it.
+     */
+    set: (key: string, value: unknown) => Promise<string | void>;
+    /** True while a change to this setting is being saved, past the spinner delay. */
+    saving: (key: string) => boolean;
+  }
+
+</script>
+
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { ZodObject } from 'zod';
   import Icon from './Icon.svelte';
   import Switch from './Switch.svelte';
   import IconButton from './IconButton.svelte';
   import TokenField from './TokenField.svelte';
   import SaveBar from './SaveBar.svelte';
-  import Button from './Button.svelte';
   import { copy } from '../actions/copy.js';
   import { describeSettings, settingSchema, isModified } from '../lib/settings.js';
   import { Latest, timing, nextSeq } from '../lib/pending.svelte.js';
 
-  type Item = Record<string, unknown>;
-  /** Each category holds an object of settings, or a list of items for a list category. */
+  /** Each category holds an object of settings. */
   type Values = Record<string, any>;
-
-  interface ItemOpen {
-    /** The list category. */
-    category: string;
-    /** The item's position in the list. */
-    index: number;
-    /** The item as it is now. */
-    item: Item;
-  }
 
   interface Change {
     /** "category.key", the same id shown under each setting. */
@@ -65,13 +79,14 @@
     /** Called when Save is clicked in a category whose changes wait for it. Resolve to save them; return a sentence to show
      * as the error and keep them unsaved. */
     onsave?: (save: Save) => Promise<string | void> | string | void;
-    /** List categories: called by the Add button. Open your own Dialog, then put the new item in `value`. */
-    onadd?: (category: string) => void;
-    /** List categories: called when a row is clicked. Open your own Dialog, then update or remove the item in `value`. */
-    onedit?: (open: ItemOpen) => void;
+    /**
+     * Custom pages, by category id: the app draws the category however it likes, and reads and writes its
+     * settings through the page it is given, so validation, saving, Save and errors work as on any other.
+     */
+    pages?: Record<string, Snippet<[SettingsPage]>>;
   }
 
-  let { schema, value = $bindable(), category = $bindable(), label = 'Settings', onchange, onsave, onadd, onedit }: Props = $props();
+  let { schema, value = $bindable(), category = $bindable(), label = 'Settings', onchange, onsave, pages = {} }: Props = $props();
 
   const uid = $props.id();
   const categories = $derived(describeSettings(schema));
@@ -95,13 +110,15 @@
   const accepted: Record<string, unknown> = {};
   const timers: Record<string, ReturnType<typeof setTimeout>> = {};
   const waiting: Record<string, () => void> = {};
+  /** Custom pages awaiting a save of a setting, resolved when it settles. */
+  const waiters: Record<string, ((error?: string) => void)[]> = {};
 
   const q = $derived(query.trim().toLowerCase());
   const sections = $derived(
     q
       ? categories
-          .map((c) => ({ ...c, settings: c.settings.filter((s) => `${c.title} ${s.title} ${s.description ?? ''} ${s.id}`.toLowerCase().includes(q)) }))
-          .filter((c) => c.settings.length)
+          .map((c) => (pages[c.id] ? c : { ...c, settings: c.settings.filter((s) => `${c.title} ${s.title} ${s.description ?? ''} ${s.id}`.toLowerCase().includes(q)) }))
+          .filter((c) => (pages[c.id] ? pageMatches(c) : c.settings.length))
       : categories.filter((c) => c.id === current)
   );
 
@@ -164,6 +181,7 @@
 
   function settle(s: Setting, r: { ok: boolean; error?: string }) {
     const now = value?.[s.category]?.[s.key];
+    for (const done of waiters[s.id]?.splice(0) ?? []) done(r.error);
     if (r.ok) {
       accepted[s.id] = now;
       return;
@@ -238,9 +256,35 @@
     query = '';
   }
 
-  // List categories: Settings lists the items; the app opens its own Dialog to add or edit one.
-  const itemsOf = (id: string): Item[] => (Array.isArray(value?.[id]) ? value[id] : []);
-  const asText = (v: unknown) => (Array.isArray(v) ? v.join('\n') : v == null ? '' : String(v));
+  // ---- Custom pages ----------------------------------------------------------------------
+
+  function setFromPage(c: Category, key: string, raw: unknown): Promise<string | void> {
+    const s = c.settings.find((x) => x.key === key);
+    if (!s) return Promise.resolve(`No setting named ${key} in ${c.id}.`);
+    commit(s, raw);
+    if (errors[s.id]) return Promise.resolve(errors[s.id]);
+    if (waitsForSave(c.id)) return Promise.resolve();
+    return new Promise((resolve) => (waiters[s.id] ??= []).push(resolve));
+  }
+
+  /** Built fresh for each render; its getters read live state, so the page updates as values change. */
+  function pageFor(c: Category): SettingsPage {
+    return {
+      category: c.id,
+      settings: c.settings,
+      get values() {
+        return Object.fromEntries(c.settings.map((s) => [s.key, get(s)]));
+      },
+      get errors() {
+        return Object.fromEntries(c.settings.filter((s) => errors[s.id]).map((s) => [s.key, errors[s.id]]));
+      },
+      set: (key, raw) => setFromPage(c, key, raw),
+      saving: (key) => queues[`${c.id}.${key}`]?.pending.spinning === true
+    };
+  }
+
+  type Category = (typeof categories)[number];
+  const pageMatches = (c: Category) => `${c.title} ${c.description ?? ''} ${c.settings.map((s) => `${s.title} ${s.description ?? ''}`).join(' ')}`.toLowerCase().includes(q);
 </script>
 
 <div class="sd-settings" role="region" aria-label={label}>
@@ -267,9 +311,7 @@
             <h2 class="sd-settings-title" id="sd-set-{uid}-{openCat.id}">{openCat.title}</h2>
             {#if openCat.description}<p class="sd-settings-sub">{openCat.description}</p>{/if}
           </div>
-          {#if openCat.collection}
-            <Button variant="primary" size="sm" icon="plus" class="sd-settings-add" onclick={() => onadd?.(openCat.id)}>Add {openCat.collection.itemName}</Button>
-          {:else if openCat.saveButton}
+          {#if openCat.saveButton}
             <SaveBar persistent changes={unsaved(openCat.id)} error={saveErrors[openCat.id]} valid={!invalid(openCat.id)} onsave={() => save(openCat.id)} ondiscard={() => discard(openCat.id)} />
           {/if}
         </header>
@@ -285,6 +327,11 @@
           </header>
         {/if}
 
+        {#if pages[c.id] && q}
+          <button type="button" class="sd-settings-open" onclick={() => open(c.id)}>Open {c.title}<Icon name="chevron-right" /></button>
+        {:else if pages[c.id]}
+          <div class="sd-settings-page">{@render pages[c.id](pageFor(c))}</div>
+        {:else}
         {#each c.settings as s (s.id)}
           {@const id = fieldId(s)}
           {@const modified = !s.readOnly && s.kind !== 'secret' && isModified(s, get(s))}
@@ -327,6 +374,8 @@
                   </div>
                 </div>
                 {#if !errors[s.id]}<div class="sd-field-hint" id="{id}-note">{isPending(s) ? 'Replaces the saved value when you save.' : 'Type or paste the new value.'}</div>{/if}
+              {:else if s.kind === 'complex'}
+                <p class="sd-field-hint">Needs a custom page: pass one in pages for {s.category}.</p>
               {:else if s.readOnly}
                 <div class="sd-setting-readonly" aria-labelledby="{id}-label">
                   <code>{shown(s)}</code>
@@ -360,27 +409,6 @@
 
           </div>
         {/each}
-        {#if c.collection}
-          {@const col = c.collection}
-          {@const titleField = col.fields.find((f) => f.key === col.titleKey)}
-          {@const subField = col.fields.find((f) => f.key === col.subtitleKey)}
-          {#if itemsOf(c.id).length}
-            <ul class="sd-items">
-              {#each itemsOf(c.id) as item, i (i)}
-                <li>
-                  <button type="button" class="sd-item" aria-label="Edit {col.itemName} {asText(item[col.titleKey])}" onclick={() => onedit?.({ category: c.id, index: i, item })}>
-                    <span class="sd-item-text">
-                      <span class={['sd-item-title', titleField?.mono && 'sd-mono']}>{asText(item[col.titleKey])}</span>
-                      {#if subField}<span class={['sd-item-sub', subField.mono && 'sd-mono']}>{subField.kind === 'enum' ? (subField.options?.find((o) => o.value === item[subField.key])?.label ?? asText(item[subField.key])) : asText(item[subField.key]).replaceAll('\n', ', ')}</span>{/if}
-                    </span>
-                    <Icon name="pencil" />
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="sd-settings-empty">No {c.title.toLowerCase()} yet. Use Add {col.itemName} to create the first one.</p>
-          {/if}
         {/if}
         {#if q && c.saveButton}
           <SaveBar changes={unsaved(c.id)} error={saveErrors[c.id]} valid={!invalid(c.id)} onsave={() => save(c.id)} ondiscard={() => discard(c.id)} />

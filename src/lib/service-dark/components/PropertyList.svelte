@@ -1,8 +1,10 @@
-<!-- Service Dark PropertyList: a key/value panel for an object's properties. -->
+<!-- Service Dark PropertyList: a key/value panel for an object's properties, with an optional filter. -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
+  import Filter from './Filter.svelte';
+  import { matches } from '../lib/filter.js';
   import { copy } from '../actions/copy.js';
 
   interface Row {
@@ -25,9 +27,15 @@
     /** Buttons for the panel header. */
     actions?: Snippet;
     onedit?: (key: string) => void;
+    /** Adds a filter box that matches keys, values and hints. */
+    filter?: boolean;
+    /** Bindable. What is typed in the filter. */
+    query?: string;
   }
 
-  let { title, description, rows, actions, onedit }: Props = $props();
+  let { title, description, rows, actions, onedit, filter = false, query = $bindable('') }: Props = $props();
+
+  const shown = $derived(filter ? rows.filter((r) => matches(query, r.key, r.value, r.hint)) : rows);
 </script>
 
 <section class="sd-panel">
@@ -40,8 +48,11 @@
       {@render actions?.()}
     </header>
   {/if}
+  {#if filter}
+    <div class="sd-props-filter"><Filter bind:value={query} label="Filter {title ?? 'properties'}" shown={shown.length} total={rows.length} /></div>
+  {/if}
   <dl class="sd-props">
-    {#each rows as row (row.key)}
+    {#each shown as row (row.key)}
       <div class="sd-prop">
         <dt>{row.key}{#if row.hint}<small>{row.hint}</small>{/if}</dt>
         <dd class={[row.mono && 'sd-mono']} title={row.value}>{row.value}</dd>
@@ -58,4 +69,5 @@
       </div>
     {/each}
   </dl>
+  {#if filter && query && !shown.length}<p class="sd-list-empty">No properties match “{query}”.</p>{/if}
 </section>
