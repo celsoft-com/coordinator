@@ -53,6 +53,8 @@ export interface SystemOptions {
 	github?: GitHubApi;
 	/** The User Skills the coordinator ships, unless a test names its own. */
 	skills?: () => SkillFolder[];
+	/** The skills Claude has in ~/.claude/skills, unless a test names its own. */
+	available?: () => SkillFolder[];
 	/** Agent Types the coordinator folder adds or replaces, in its Home. */
 	ownTypes?: string;
 	/** How logins run gh, git, ssh, and ssh-keygen, and the home folder its ~/.ssh is in, unless a test stands in. */
@@ -113,7 +115,7 @@ export class System {
 		this.types = agentTypes.load(options.typesFolder, options.ownTypes ?? null);
 		this.config = new Config(bus);
 		this.catalogs = new Catalogs(bus, this.types, (this.repos = new RepoRegistry(bus, this.config)), this.config);
-		this.skills = new Skills(bus, this.types, options.skills);
+		this.skills = new Skills(bus, this.types, options.skills, options.available);
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
 		this.events = new Events(bus, this.skills, this.types, () => this.config.info().user.name);
 		this.launcher.profile = (repo, kind, extra) => this.skills.resolve(repo, kind, extra);

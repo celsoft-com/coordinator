@@ -4,6 +4,7 @@
  * Skill Groups, Skills, and Event Handlers. A repo points at one Profile. */
 
 import { z } from 'zod';
+import { AnchoredPath } from './anchored';
 
 const NAME_RULE = 'Name it in lowercase words joined by hyphens.';
 /** A profile's, skill group's, or event handler's name. */
@@ -103,11 +104,12 @@ export const PART_KINDS = {
 	handler: { label: 'Event handler', plural: 'Event handlers' },
 	event: { label: 'Event', plural: 'Events' },
 	skill: { label: 'Skill', plural: 'Skills' },
-	action: { label: 'Action', plural: 'Actions' }
+	action: { label: 'Action', plural: 'Actions' },
+	attachment: { label: 'Attached folder', plural: 'Attached folders' }
 } as const;
 export type PartKind = keyof typeof PART_KINDS;
-/** The kinds the user creates, changes, and deletes; skills are the User Skills the coordinator ships, read from its skills/. */
-export const EditableKind = z.enum(['profile', 'skill_group', 'handler', 'action']);
+/** The kinds the user creates, changes, and deletes; skills are read where they are, never edited here. */
+export const EditableKind = z.enum(['profile', 'skill_group', 'handler', 'action', 'attachment']);
 export type EditableKind = z.infer<typeof EditableKind>;
 
 const Description = z.string().max(300, 'Keep it to 300 characters.');
@@ -161,8 +163,10 @@ export const CORE: SkillGroup = {
 	skills: ['git-workflow', 'github', 'plan-page', 'secrets', 'writing-style']
 };
 
-/** The User Skills the coordinator ships, by kind: Default Skills are configured for every agent at first, Extra Skills only when chosen. */
-export const UserSkillKind = z.enum(['default', 'extra']);
+/** The User Skills, by kind: Default Skills are shipped and configured for every agent at first, Extra Skills are shipped and
+ * used only when chosen, Attached Skills are in folders the user attached, and Available Skills are the ones Claude has in
+ * ~/.claude/skills; the last two are used only when chosen. When two share a name, the first in this order is used. */
+export const UserSkillKind = z.enum(['default', 'extra', 'attached', 'available']);
 export type UserSkillKind = z.infer<typeof UserSkillKind>;
 
 /** A built-in handler: the coordinator's own words at an event, given to every agent before any profile's, never edited or removed. */
@@ -176,11 +180,17 @@ export interface BuiltIn {
 	text: string;
 }
 
-/** One shipped User Skill, as profiles and the page see it. */
+/** One User Skill, as profiles and the page see it. */
 export interface UserSkill {
 	name: string;
 	kind: UserSkillKind;
 	description: string;
+	/** Its folder, as an Anchored Path where it lives under one. */
+	folder: string;
+	/** The attached folder it is in, for an Attached Skill. */
+	attachment?: string;
+	/** The kind of the skill of the same name that is used instead of this one. */
+	shadowed_by?: UserSkillKind;
 }
 
 /** Everything stored on the bus, by name; a bus from before them gets the core group. */
@@ -188,7 +198,8 @@ export const SkillsStateSchema = z.object({
 	profiles: z.record(z.string(), ProfileSchema).default({}),
 	skill_groups: z.record(z.string(), SkillGroupSchema).default(() => ({ core: CORE })),
 	handlers: z.record(z.string(), HandlerSchema).default({}),
-	actions: z.record(z.string(), z.lazy(() => ActionSchema)).default({})
+	actions: z.record(z.string(), z.lazy(() => ActionSchema)).default({}),
+	attachments: z.record(z.string(), z.lazy(() => AttachmentSchema)).default({})
 });
 export type SkillsState = z.infer<typeof SkillsStateSchema>;
 
@@ -208,12 +219,18 @@ export const ActionSchema = z.object({
 });
 export type Action = z.infer<typeof ActionSchema>;
 
+/** An attached folder: one skill, or a folder of them, used In Place; its path is anchored when saved. */
+const ATTACHMENT_FIELDS = { description: Description, path: z.string().trim().min(1, 'Name the folder.') };
+export const AttachmentSchema = z.object({ name: PartName, description: Description.default(''), path: AnchoredPath });
+export type Attachment = z.infer<typeof AttachmentSchema>;
+
 /** A change to one resource, each field checked by its own schema; its name never changes. */
 export const PART_CHANGES = {
 	profile: z.strictObject(PROFILE_FIELDS).partial(),
 	skill_group: z.strictObject(GROUP_FIELDS).partial(),
 	handler: z.strictObject(HANDLER_FIELDS).partial(),
-	action: z.strictObject(ACTION_FIELDS).partial()
+	action: z.strictObject(ACTION_FIELDS).partial(),
+	attachment: z.strictObject(ATTACHMENT_FIELDS).partial()
 } as const;
 
 /** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
@@ -223,8 +240,10 @@ export interface ProfilesView {
 	skill_groups: (SkillGroup & { used_by: string[] })[];
 	handlers: (Handler & { used_by: string[] })[];
 	actions: Action[];
-	/** The User Skills the coordinator ships, by name, each with its kind and description. */
+	/** Every User Skill, each with its kind, description, and folder; one shadowed by another of its name is listed too. */
 	skills: UserSkill[];
+	/** Each attached folder, with the skills found in it, and whether it is gone. */
+	attachments: (Attachment & { skills: string[]; missing: boolean })[];
 	/** The skill groups each Agent Type always loads, whatever the profile. */
 	base: Record<string, string[]>;
 	/** The coordinator's own handlers, given before any profile's at their event, shown with sample facts. */
@@ -246,7 +265,7 @@ export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], base
 }
 
 /** The Skills view's tab a kind is listed on; handlers are listed under their events. */
-export const tabOf = (kind: PartKind): PartKind => (kind === 'handler' ? 'event' : kind);
+export const tabOf = (kind: PartKind): PartKind => (kind === 'handler' ? 'event' : kind === 'attachment' ? 'skill' : kind);
 
 /** A resource's address in the page's hash: kind and name. */
 export const partHash = (kind: PartKind, name: string) => `#sk=${kind}:${encodeURIComponent(name)}`;

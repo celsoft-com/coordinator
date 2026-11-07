@@ -154,9 +154,16 @@ export class FakeHerdr implements HerdrService {
 /** A system on a fresh bus and a development folder like the user's, with Herdr faked and launches off. */
 export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: SystemOptions = {}): { system: System; herdr: FakeHerdr; tmp: string } {
 	const state = join(tmp, 'state');
-	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, ...options });
+	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, available: () => [], ...options });
 	system.config.change({ development_root: devRoot(tmp) });
 	return { system, herdr, tmp };
+}
+
+/** A skill folder: its SKILL.md with the description. */
+export function skillFolder(folder: string, description: string): string {
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(join(folder, 'SKILL.md'), `---\nname: ${folder.split('/').at(-1)}\ndescription: ${description}\n---\n\n# Skill\n`);
+	return folder;
 }
 
 /** Realistic profiles, skill groups, and shared handlers, saved as the user does, with acme/api picking api-service. */

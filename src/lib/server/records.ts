@@ -1,4 +1,4 @@
-/** Records: what the user makes in the Home (actions, profiles, skill groups, and event handlers), one file each, so a Home
+/** Records: what the user makes in the Home (actions, profiles, skill groups, event handlers, and attached folders), one file each, so a Home
  * can be put under git and a clone that starts its server has them. Actions and handlers are Markdown with TOML front
  * matter, the body their task or text; profiles and skill groups are TOML. A file is named for its record. The Home's own
  * .gitignore keeps what the bus records (state/, logs/) and this machine's config out of git. */
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { parse as parseToml, stringify as toToml } from 'smol-toml';
 import { z } from 'zod';
 import {
-	ActionSchema, actionVariablesError, CORE, type Event, variablesError, HandlerSchema, PartName, ProfileSchema, SkillGroupSchema, SkillsStateSchema, type EditableKind, type RecordProblem, type SkillsState
+	ActionSchema, actionVariablesError, AttachmentSchema, CORE, type Event, variablesError, HandlerSchema, PartName, ProfileSchema, SkillGroupSchema, SkillsStateSchema, type EditableKind, type RecordProblem, type SkillsState
 } from '../schemas/profiles';
 import { read as readFront, write as writeFront } from './frontMatter';
 
@@ -17,11 +17,12 @@ export const KINDS = {
 	action: { dir: 'actions', field: 'actions', ext: '.md', body: 'task', schema: ActionSchema },
 	profile: { dir: 'profiles', field: 'profiles', ext: '.toml', body: null, schema: ProfileSchema },
 	skill_group: { dir: 'skill_groups', field: 'skill_groups', ext: '.toml', body: null, schema: SkillGroupSchema },
-	handler: { dir: 'handlers', field: 'handlers', ext: '.md', body: 'text', schema: HandlerSchema }
+	handler: { dir: 'handlers', field: 'handlers', ext: '.md', body: 'text', schema: HandlerSchema },
+	attachment: { dir: 'attachments', field: 'attachments', ext: '.toml', body: null, schema: AttachmentSchema }
 } as const satisfies Record<EditableKind, { dir: string; field: keyof SkillsState; ext: string; body: string | null; schema: z.ZodType }>;
 
 /** What the Home's .gitignore keeps out of git: itself, what the bus records, and this machine's own config. */
-export const GITIGNORE = `# Written by the coordinator at every start. What you make here (actions/, profiles/, skill_groups/, handlers/, agents/)
+export const GITIGNORE = `# Written by the coordinator at every start. What you make here (actions/, profiles/, skill_groups/, handlers/, attachments/, agents/)
 # is yours to commit; the rest is what the bus records and this machine's own settings.
 .gitignore
 state/

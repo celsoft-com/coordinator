@@ -1,7 +1,9 @@
 /** A realistic page state for mockups, made by the server's own code from a bus like the page tests', so it always has the page's types. */
 
 import { join } from 'node:path';
-import { clone, makeSystem, seedSkills } from '../tests/helpers';
+import { clone, makeSystem, seedSkills, skillFolder } from '../tests/helpers';
+import { tmpPath } from '../tests/tmp';
+import { availableSkills } from '../src/lib/server/userSkills';
 import { USER } from '../src/lib/server/model';
 import { model } from '../src/lib/server/web/view';
 import type { PageState } from '../src/lib/view';
@@ -10,8 +12,26 @@ type MockSystem = ReturnType<typeof makeSystem>['system'];
 
 /** more adds to the bus before the state is read, for a plan whose mockup shows what an action brings. */
 export async function mockState(more?: (system: MockSystem) => Promise<void>): Promise<PageState> {
-	const { system } = makeSystem();
+	const tmp = tmpPath();
+	const claude = join(tmp, 'claude-skills');
+	for (const [name, description] of [
+		['code-review', 'Review a diff for bugs, then for simplifications, in that order.'],
+		['grilling', 'Grill the user about a plan until every branch of it is settled.'],
+		['teach', 'Teach a concept step by step, checking understanding as it goes.'],
+		['domain-modeling', 'Model a domain with its own words before writing code.']
+	])
+		skillFolder(join(claude, name), description);
+	const { system } = makeSystem(tmp, undefined, { available: () => availableSkills(claude) });
 	const bus = system.bus;
+	const ours = join(system.config.developmentPath(), 'repos', 'acme', 'skills');
+	for (const [name, description] of [
+		['api-style', 'How acme writes its HTTP APIs: names, errors, pagination.'],
+		['release-notes', 'Write release notes from the merged PRs since the last tag.'],
+		['code-review', "acme's own review checklist, on top of the general one."]
+	])
+		skillFolder(join(ours, 'skills', name), description);
+	await system.messaging.send(USER, 'profile_save', { kind: 'attachment', name: 'acme-skills', change: { description: "acme's own skills, from its skills repo.", path: ours } });
+	bus.changeSkills((s) => void (s.attachments['old-skills'] = { name: 'old-skills', description: 'Skills from before the move.', path: '$DEVELOPMENT/repos/acme/old-skills' }));
 	for (const r of ['web', 'infra']) clone(join(system.config.developmentPath(), 'repos', 'acme', r));
 	for (const s of [
 		{ id: 'u1', track: 'pages-backups', type: 'free', parent: USER, repo: 'acme/web', state: 'working', status: 'building the backup page', cwd: '/w' },
@@ -54,6 +74,7 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 	if (more) await more(system);
 	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
+	await system.messaging.send(USER, 'profile_save', { kind: 'skill_group', name: 'reviewing', change: { description: 'Review and design, from acme and upstream.', skills: ['code-review', 'api-style', 'grilling'] } });
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
 	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });
 	const at = new Date().toISOString();

@@ -16,11 +16,16 @@
 	const group = $derived(kind === 'skill_group' ? v.skill_groups.find((g) => g.name === name) : undefined);
 	const handler = $derived(kind === 'handler' ? v.handlers.find((i) => i.name === name) : undefined);
 	const action = $derived(kind === 'action' ? v.actions.find((a) => a.name === name) : undefined);
-	const skill = $derived(kind === 'skill' ? v.skills.find((s) => s.name === name) : undefined);
+	const skill = $derived(kind === 'skill' ? v.skills.find((s) => s.name === name && !s.shadowed_by) : undefined);
+	const attachment = $derived(kind === 'attachment' ? v.attachments.find((a) => a.name === name) : undefined);
+	const KIND_LABELS = { default: 'Default Skill', extra: 'Extra Skill', attached: 'Attached Skill', available: 'Available Skill' } as const;
+	/** Groups and profiles naming any of the attached folder's skills. */
+	const attachUsers = $derived(attachment ? [...v.skill_groups.filter((g) => g.skills.some((k) => attachment.skills.includes(k))).map((g) => `the ${g.name} skill group`),
+		...v.profiles.filter((p) => p.skills.some((k) => attachment.skills.includes(k))).map((p) => `the ${p.name} profile`)] : []);
 	const event = $derived(kind === 'event' && name in EVENTS ? { name, description: EVENTS[name as Event].label, ...EVENTS[name as Event] } : undefined);
-	const found = $derived(profile ?? group ?? handler ?? action ?? skill ?? event);
+	const found = $derived(profile ?? group ?? handler ?? action ?? skill ?? attachment ?? event);
 	const base = $derived(kind === 'skill_group' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => t) : []);
-	const usedBy = $derived(profile ? [...profile.used_by, ...profile.actions.map((a) => `the ${a} action`)] : (group?.used_by ?? handler?.used_by ?? []));
+	const usedBy = $derived(profile ? [...profile.used_by, ...profile.actions.map((a) => `the ${a} action`)] : attachment ? attachUsers : (group?.used_by ?? handler?.used_by ?? []));
 	const inUse = $derived(usedBy.length > 0 || base.length > 0);
 	const skillDesc = (s: string) => v.skills.find((x) => x.name === s)?.description ?? 'No longer shipped; skipped at launch.';
 	const groupOf = (g: string) => v.skill_groups.find((x) => x.name === g);
@@ -77,7 +82,7 @@
 <div class="content-stack" data-view="part" data-part="{kind}:{name}">
 	<div class="page-head">
 		<div class="titles">
-			<div class="row-line"><h1 class="title mono">{name}</h1><Badge>{PART_KINDS[kind].label}</Badge></div>
+			<div class="row-line"><h1 class="title mono">{name}</h1><Badge>{skill ? KIND_LABELS[skill.kind] : PART_KINDS[kind].label}</Badge></div>
 			<p class="body-sm sub">{found?.description || 'No description.'}</p>
 			{#if handler}<p class="body-sm" data-test="handles">Handles <a class="mono" href={partHash('event', handler.event)}>{handler.event}</a>: {EVENTS[handler.event].when} {EVENTS[handler.event].how}{#if everyText(handler.event, handler.every)} <strong data-test="every">{everyText(handler.event, handler.every)}.</strong>{/if}</p>{/if}
 		</div>
@@ -86,7 +91,7 @@
 				<Button variant="secondary" id="edit-part" onclick={() => page.open('part-edit', `${kind}:${name}`)} icon={Pencil}>Edit</Button>
 				<Button variant="secondary" id="delete-part" disabled={inUse}
 					title={inUse ? `In use by ${[...base.map((t) => `the ${t} Agent Type`), ...usedBy].join(', ')}; take it out of those first` : `Delete this ${PART_KINDS[kind].label.toLowerCase()}`}
-					onclick={remove} icon={Trash2}>Delete</Button>
+					onclick={remove} icon={Trash2}>{kind === 'attachment' ? 'Detach' : 'Delete'}</Button>
 			</div>
 		{/if}
 	</div>
@@ -286,7 +291,35 @@
 				{:else}<p class="empty">No profile has one.</p>{/each}
 			</div>
 		</Panel>
+	{:else if attachment}
+		<Panel title="Folder" sub="Read where it is: a change there reaches agents at their next start." data-test="folder">
+			<div class="rows">
+				<div class="row-item">
+					<div class="row-main">
+						<div class="row-line"><span class="mono">{attachment.path}</span>{#if attachment.missing}<Badge tone="danger">Missing</Badge>{/if}</div>
+						{#if attachment.missing}<div class="body-sm sub">The folder is gone, so its skills are skipped at launch. Edit its path, or detach it.</div>{/if}
+					</div>
+				</div>
+			</div>
+		</Panel>
+		<Panel title="Its skills" sub="Each named by its folder's name, like any other skill." data-test="attached-skills">
+			<div class="rows">
+				{#each v.skills.filter((s) => s.attachment === name) as s (s.folder)}
+					<div class="row-item" data-skill={s.name}>
+						<div class="row-main">
+							<div class="row-line">{#if s.shadowed_by}<span class="mono sub">{s.name}</span><Badge>Not used</Badge>{:else}<a class="mono" href={partHash('skill', s.name)}>{s.name}</a>{/if}</div>
+							<div class="body-sm sub clamp">{s.shadowed_by ? `The ${s.shadowed_by} skill of this name is used instead.` : s.description}</div>
+						</div>
+					</div>
+				{:else}<p class="empty">No skill found in it.</p>{/each}
+			</div>
+		</Panel>
 	{:else if skill}
+		<Panel title="Folder" data-test="folder">
+			<div class="rows">
+				<div class="row-item"><div class="row-main"><span class="mono-sm">{skill.folder}</span>{#if skill.attachment}<div class="body-sm sub">Attached with <a class="mono" href={partHash('attachment', skill.attachment)}>{skill.attachment}</a>.</div>{/if}</div></div>
+			</div>
+		</Panel>
 		<Panel title="In skill groups" data-test="groups">
 			<div class="rows">
 				{#each v.skill_groups.filter((g) => g.skills.includes(name)) as g (g.name)}<div class="row-item"><a class="mono" href={partHash('skill_group', g.name)}>{g.name}</a></div>

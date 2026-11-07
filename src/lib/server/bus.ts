@@ -164,6 +164,11 @@ export class Bus {
 		}
 	}
 
+	/** Where stored paths are anchored now. */
+	anchors(): Anchors {
+		return this.anchorsFor(this.state.settings);
+	}
+
 	/** Where stored paths are anchored: the coordinator folder, the development folder in these settings, and the home folder. */
 	private anchorsFor(settings: Record<string, unknown>): Anchors {
 		const home = homedir();

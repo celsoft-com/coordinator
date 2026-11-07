@@ -273,6 +273,7 @@
 			partEvery = String(EVERY_DEFAULT);
 			actLabel = actTask = actProfile = '';
 			actView = 'repo';
+			attachPath = '';
 		} else if (kind === 'part-edit') {
 			const [k, n] = arg.split(':');
 			partKind = k as EditableKind;
@@ -288,6 +289,7 @@
 			actView = act?.view ?? 'repo';
 			actTask = act?.task ?? '';
 			actProfile = act?.profile ?? '';
+			attachPath = st?.profiles.attachments.find((x) => x.name === n)?.path ?? '';
 			partNote = '';
 		} else if (kind === 'respond') {
 			responding = arg;
@@ -539,7 +541,7 @@
 	const everyError = (typed: string) => fieldError(Every, Number(typed));
 	let partNote = $state('');
 	const partsOf = (k: EditableKind): { name: string; description: string }[] =>
-		st ? ({ profile: st.profiles.profiles, skill_group: st.profiles.skill_groups, handler: st.profiles.handlers, action: st.profiles.actions })[k] : [];
+		st ? ({ profile: st.profiles.profiles, skill_group: st.profiles.skill_groups, handler: st.profiles.handlers, action: st.profiles.actions, attachment: st.profiles.attachments })[k] : [];
 	const partError = $derived.by(() => {
 		if (!partName) return '';
 		const taken = partsOf(partKind).some((p) => p.name === partName);
@@ -557,12 +559,16 @@
 	let actView = $state<'repo' | 'slot' | 'issue'>('repo');
 	let actTask = $state('');
 	let actProfile = $state('');
+	/** An attached folder's path, as typed: under ~, absolute, or anchored. */
+	let attachPath = $state('');
 	const partChange = () =>
 		partKind === 'handler'
 			? { description: partDescription, event: partEvent, text: partText, ...(partEvent === 'turn_ended' ? { every: Number(partEvery) } : {}) }
 			: partKind === 'action'
 				? { description: partDescription, label: actLabel, view: actView, task: actTask, profile: actProfile || null }
-				: { description: partDescription };
+				: partKind === 'attachment'
+					? { description: partDescription, path: attachPath }
+					: { description: partDescription };
 
 	async function editPart(): Promise<false | void> {
 		const out = await page.act({ type: 'profile_save', body: { kind: partKind, name: partName, change: partChange() } });
@@ -996,14 +1002,21 @@
 	<p class="body-sm sub">Add it again at any time.</p>
 </Dialog>
 
-<Dialog id="part-dialog" form="new-part" title="New {PART_KINDS[partKind].label.toLowerCase()}" sub="Saved on the bus; fill in the rest on its own page next."
-	icon="plus" action="Create" disabled={!partName || !!partError || (partKind === 'handler' && ((partEvent === 'turn_ended' && !!everyError(partEvery)) || !!variablesError(partEvent, partText)))} note={partNote} bind:open={opened.part} onsubmit={newPart}>
-	<Field label="Name" id="part-name" mono required placeholder="web-app" autocapitalize="off" autocomplete="off" spellcheck="false"
+<Dialog id="part-dialog" form="new-part" title={partKind === 'attachment' ? 'Attach a folder' : `New ${PART_KINDS[partKind].label.toLowerCase()}`}
+	sub={partKind === 'attachment' ? 'Its skills are used where they are, never copied; groups and profiles name them like any other.' : 'Saved on the bus; fill in the rest on its own page next.'}
+	icon="plus" action={partKind === 'attachment' ? 'Attach' : 'Create'} disabled={!partName || !!partError || (partKind === 'attachment' && !attachPath.trim()) || (partKind === 'handler' && ((partEvent === 'turn_ended' && !!everyError(partEvery)) || !!variablesError(partEvent, partText)))} note={partNote} bind:open={opened.part} onsubmit={newPart}>
+	<Field label="Name" id="part-name" mono required placeholder={partKind === 'attachment' ? 'my-skills' : 'web-app'} autocapitalize="off" autocomplete="off" spellcheck="false"
 		error={partError || undefined} hint="Lowercase words joined by hyphens; it cannot change later." bind:value={partName} />
 	<Field label="Description" id="part-description" placeholder="What it is for" bind:value={partDescription} />
 	{#if partKind === 'handler'}{@render handlerFields()}{/if}
 	{#if partKind === 'action'}{@render actionFields('action')}{/if}
+	{#if partKind === 'attachment'}{@render attachFields('attach-path')}{/if}
 </Dialog>
+
+{#snippet attachFields(id: string)}
+	<Field label="Folder" {id} mono required placeholder="~/Development/repos/acme/skills" autocapitalize="off" autocomplete="off" spellcheck="false"
+		hint="One skill, a folder of skills, or a repo with a skills/ folder. Under your home folder." bind:value={attachPath} />
+{/snippet}
 
 {#snippet everyField(id: string, value: string, set: (v: string) => void)}
 	<Field label="Every how many turns" {id} type="number" inputmode="numeric" min="1" max="100" error={everyError(value) || undefined}
@@ -1038,6 +1051,7 @@
 	<Field label="Description" id="edit-part-description" placeholder="What it is for" bind:value={partDescription} />
 	{#if partKind === 'handler'}{@render handlerFields()}{/if}
 	{#if partKind === 'action'}{@render actionFields('edit-action')}{/if}
+	{#if partKind === 'attachment'}{@render attachFields('edit-attach-path')}{/if}
 </Dialog>
 
 <Dialog id="pick-dialog" form="pick-part"
