@@ -13,6 +13,7 @@
 	import Field from '#lib/service-dark/components/Field.svelte';
 	import Icon from '#lib/service-dark/components/Icon.svelte';
 	import Switch from '#lib/service-dark/components/Switch.svelte';
+	import FileBrowser, { type FileEntry } from '#lib/service-dark/components/FileBrowser.svelte';
 	import { tick, untrack } from 'svelte';
 	import { CircleCheck, Play } from '@lucide/svelte';
 	import Dialog from './Dialog.svelte';
@@ -315,6 +316,11 @@
 		}
 		await tick();
 		opened[kind] = true;
+		// Attaching starts by choosing the folder, in the FileBrowser opened over the dialog.
+		if (kind === 'part' && partKind === 'attachment') {
+			await tick();
+			browsing = true;
+		}
 	}
 
 	function close(kind: DialogKind): void {
@@ -559,8 +565,20 @@
 	let actView = $state<'repo' | 'slot' | 'issue'>('repo');
 	let actTask = $state('');
 	let actProfile = $state('');
-	/** An attached folder's path, as typed: under ~, absolute, or anchored. */
+	/** An attached folder's path, as chosen in the FileBrowser: written from ~. */
 	let attachPath = $state('');
+	/** Whether the FileBrowser is open, choosing the folder to attach. */
+	let browsing = $state(false);
+	/** The FileBrowser's backend: the folders in a folder under ~, from the bus. */
+	async function listFolders(path: string): Promise<FileEntry[] | string> {
+		const out = await page.post('act', { type: 'folders', body: { path } });
+		return out.error ?? (out as { entries: FileEntry[] }).entries;
+	}
+	/** A chosen folder: its path, and for a new one a name from its folder's, which can still be changed before attaching. */
+	function chosen({ paths }: { paths: string[] }): void {
+		attachPath = paths[0];
+		if (opened.part && !partName) partName = (paths[0].split('/').at(-1) ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+	}
 	const partChange = () =>
 		partKind === 'handler'
 			? { description: partDescription, event: partEvent, text: partText, ...(partEvent === 'turn_ended' ? { every: Number(partEvery) } : {}) }
@@ -1010,7 +1028,7 @@
 </Dialog>
 
 <Dialog id="part-dialog" form="new-part" title={partKind === 'attachment' ? 'Attach a folder' : `New ${PART_KINDS[partKind].label.toLowerCase()}`}
-	sub={partKind === 'attachment' ? 'It becomes a built-in skill group of every skill in it, used where it is, never copied.' : 'Saved on the bus; fill in the rest on its own page next.'}
+	sub={partKind === 'attachment' ? 'Its skills show under Skills as one source, used where they are, never copied.' : 'Saved on the bus; fill in the rest on its own page next.'}
 	icon="plus" action={partKind === 'attachment' ? 'Attach' : 'Create'} disabled={!partName || !!partError || (partKind === 'attachment' && !attachPath.trim()) || (partKind === 'handler' && ((partEvent === 'turn_ended' && !!everyError(partEvery)) || !!variablesError(partEvent, partText)))} note={partNote} bind:open={opened.part} onsubmit={newPart}>
 	<Field label="Name" id="part-name" mono required placeholder={partKind === 'attachment' ? 'my-skills' : 'web-app'} autocapitalize="off" autocomplete="off" spellcheck="false"
 		error={partError || undefined} hint="Lowercase words joined by hyphens; it cannot change later." bind:value={partName} />
@@ -1021,9 +1039,16 @@
 </Dialog>
 
 {#snippet attachFields(id: string)}
-	<Field label="Folder" {id} mono required placeholder="~/Development/repos/acme/skills" autocapitalize="off" autocomplete="off" spellcheck="false"
-		hint="One skill, a folder of skills, or a repo with a skills/ folder. Under your home folder." bind:value={attachPath} />
+	<div class="sd-field">
+		<span class="sd-field-label" id="{id}-label">Folder</span>
+		<div class="row-line"><span class="mono" {id} aria-labelledby="{id}-label">{attachPath || 'None chosen yet'}</span>
+			<Button variant="secondary" size="sm" icon="folder" onclick={() => (browsing = true)}>{attachPath ? 'Choose another' : 'Choose a folder'}</Button></div>
+		<p class="sd-field-hint">One skill, a folder of skills, or a repo with a skills/ folder. Under your home folder.</p>
+	</div>
 {/snippet}
+
+<FileBrowser bind:open={browsing} mode="folder" root="~" rootLabel="Home" path={attachPath || '~'} filter
+	description="Open the folder of skills, then choose it, or select one inside it." list={listFolders} onselect={chosen} />
 
 {#snippet everyField(id: string, value: string, set: (v: string) => void)}
 	<Field label="Every how many turns" {id} type="number" inputmode="numeric" min="1" max="100" error={everyError(value) || undefined}

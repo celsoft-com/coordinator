@@ -4,8 +4,8 @@
 import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { invalid, Refused, USER } from '../model';
-import { existsSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { isAbsolute, join, sep } from 'node:path';
 import { anchor, resolve as resolveAnchored } from '../anchors';
 import { attachedSkills, installedGroups, userSkills, type InstalledGroup, type SkillFolder } from '../userSkills';
 import { builtInSamples } from '../brief';
@@ -182,6 +182,21 @@ export class Skills {
 		return { profile: names[0] ?? null, skills, handlers, reminders };
 	}
 
+	/** The folders inside a folder under ~, each written from ~, for choosing one to attach; dot folders are left out. */
+	folders(sender: string, given: string): { path: string; entries: { name: string; path: string; type: 'folder' }[] } {
+		if (sender !== USER) throw new Refused('only user browses folders');
+		const a = this.bus.anchors();
+		const path = resolveAnchored(given, a);
+		const home = resolveAnchored('~', a);
+		if (path !== home && !path.startsWith(home + sep)) throw new Refused(`${given} is outside your home folder`);
+		if (!existsSync(path)) throw new Refused(`no folder ${given}`);
+		const from = (p: string) => '~' + p.slice(home.length);
+		const entries = readdirSync(path, { withFileTypes: true })
+			.filter((d) => !d.name.startsWith('.') && (d.isDirectory() || (d.isSymbolicLink() && isDir(join(path, d.name)))))
+			.map((d) => ({ name: d.name, path: from(join(path, d.name)), type: 'folder' as const }));
+		return { path: from(path), entries };
+	}
+
 	/** An attached folder's path, anchored, naming a folder that holds at least one skill. */
 	private attachable(next: Record<string, unknown>): void {
 		const a = this.bus.anchors();
@@ -242,4 +257,12 @@ export class Skills {
 
 function byName(a: { name: string }, b: { name: string }): number {
 	return a.name.localeCompare(b.name);
+}
+
+function isDir(p: string): boolean {
+	try {
+		return statSync(p).isDirectory();
+	} catch {
+		return false;
+	}
 }

@@ -241,6 +241,7 @@ export const ProfileSaveBody = z.strictObject({
 });
 export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });
 export const ProfilesBody = z.strictObject({});
+export const FoldersBody = z.strictObject({ path: z.string().trim().min(1).describe('a folder under ~, written from ~, such as ~/Development') });
 export const LoginSetBody = z.strictObject({
 	login: GitHubName.describe('the GitHub login, one gh is signed in as'),
 	ssh_key: SshKey.describe('its private SSH key, ~/.ssh/...; none or null to make a new one').optional(),
@@ -405,7 +406,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			"from the repo's Settings. Your slot's worktree starts with a copy of the repo's file, made when your agent starts; with slot, " +
 			"the name goes in your slot's own file instead, for a secret only this track needs, gone when the track is cleaned up. " +
 			"The reply says added or already there, never anything about a value; you never read, set, or overwrite one.", SecretKeyBody),
-		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
+		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profiles (the profiles its agents get after base, in order).", RepoSettingsBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('login_set', "The user's alone: add or change a GitHub login the bus keeps: its SSH key (made and uploaded when none is named), " +
@@ -413,11 +414,12 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('login_remove', "The user's alone: stop keeping a GitHub login; its key, gh's sign-in, and repos' config stay.", LoginRemoveBody),
 		t('org_login', "The user's alone: point an org's kept repos at a GitHub login the bus keeps.", OrgLoginBody),
 		t('github_sign_in', "The user's alone: start gh's web sign-in, which shows a one-time code on the page, or cancel it.", GitHubSignInBody),
-		t('profiles', 'List the profiles, skill groups, shared event handlers, actions, and attached folders, with what uses each, every User Skill with its kind ' +
-			"(Default, Extra, Attached, or Available, the ones Claude has in ~/.claude/skills), and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
-		t('profile_save', "The user's alone: create or change a profile, skill group, shared event handler, action, or attached folder (a folder of " +
-			'skills under ~, used In Place, its path in change); every name it links to must exist.', ProfileSaveBody),
-		t('profile_delete', "The user's alone: delete a profile, skill group, shared event handler, or action, or detach a folder; refused while anything uses it.", ProfileDeleteBody),
+		t('profiles', 'List the profiles (base first, which every agent gets), the skills by source (shipped base and extra, each attached folder, ' +
+			'each npx skills source, and each marketplace plugin), shared event handlers, and actions, with what uses each. A profile chooses from each source all of it or some skills.', ProfilesBody),
+		t('profile_save', "The user's alone: create or change a profile, shared event handler, action, or attached folder (a folder of " +
+			'skills under ~, used In Place, its path in change); every name it links to must exist; base is never changed.', ProfileSaveBody),
+		t('profile_delete', "The user's alone: delete a profile, shared event handler, or action, or detach a folder; refused while anything uses it.", ProfileDeleteBody),
+		t('folders', "The user's alone: the folders inside a folder under ~, for choosing one to attach.", FoldersBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or user), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +

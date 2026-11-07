@@ -103,6 +103,7 @@ export class Messaging {
 			profiles: () => ({ ...this.skills.view() }),
 			profile_save: (s, b) => this.skills.save(s, b.kind, b.name, b.change),
 			profile_delete: (s, b) => this.skills.remove(s, b.kind, b.name),
+			folders: (s, b) => this.skills.folders(s, b.path),
 			leash: (s, b) => this.leash(s, b),
 			lead: (s, b) => this.lead(s, b),
 			follower: (s, b) => this.follower(s, b),
