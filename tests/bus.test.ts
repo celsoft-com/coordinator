@@ -52,7 +52,7 @@ test('a saved bus.json loads with every record intact', () => {
 	const saved = {
 		sessions: {
 			s1: {
-				id: 's1', track: 'web/login', type: 'free', parent: 'user', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
+				id: 's1', track: 'web/login', type: 'free', profile: 'release', parent: 'user', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
 				ended: null, adopted: false, idle_since: null, turns: 0, leash: 'gated', keep_open: false, landed_at: null, lead: null,
 				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null, also: [] }
@@ -95,7 +95,8 @@ test('a saved bus.json loads with every record intact', () => {
 		skills: {
 			profiles: { 'web-app': { name: 'web-app', description: 'Web work.', skill_groups: ['web'], skills: ['questions'], handlers: [{ handler: 'screenshots' }, { event: 'landed', text: 'Post the link.' }] } },
 			skill_groups: { web: { name: 'web', description: '', skills: ['netlify', 'serve'] } },
-			handlers: { screenshots: { name: 'screenshots', description: 'Screens.', event: 'plan_approved', text: 'Take screenshots.' } }
+			handlers: { screenshots: { name: 'screenshots', description: 'Screens.', event: 'plan_approved', text: 'Take screenshots.' } },
+			actions: { release: { name: 'release', description: '', label: 'Release', view: 'repo', task: 'Release {{repo}}.', profile: 'web-app', repos: ['acme/api'] } }
 		}
 	};
 	writeFileSync(path, JSON.stringify(saved));
@@ -285,7 +286,7 @@ test("upgrade step 11 drops each Session's typing queues and the Wake-Up retry s
 		config: { format: 10, settings: { wake_retry_seconds: 30, idle_warning_minutes: 20 } }
 	};
 	const { files: up, ran } = upgrade(files, 10, { root: null, development: null, home: null } as never);
-	expect(ran.map((s) => s.to)).toEqual([11, 12]);
+	expect(ran.map((s) => s.to)).toEqual([11, 12, 13]);
 	expect(up.bus.sessions).toEqual({ s1: { id: 's1', track: 't', lead: null } });
 	expect(up.config.settings).toEqual({ idle_warning_minutes: 20 });
 	expect(files.bus.sessions.s1.prompts).toEqual(['From the user: x']);

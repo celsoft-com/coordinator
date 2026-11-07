@@ -207,3 +207,53 @@ test('a Reminder comes due by turns as one quiet Message: never waking, never tw
 	await w.system.messaging.send(SLOT, 'landed', { note: 'done' });
 	expect(reminders()).toEqual([]);
 });
+
+/** A release profile and an action that gives it, on acme/api's repo view. */
+async function releaseAction(w: ReturnType<typeof world>) {
+	await w.save('profile', 'release', { skills: ['questions'], handlers: [{ event: 'landed', text: 'Tell {{user}} the version.' }] });
+	await w.system.repos.summaries();
+	await w.save('action', 'release', { label: 'Release', view: 'repo', task: 'Release {{repo}}.', profile: 'release', repos: [API] });
+}
+
+test('an action is saved with its label, view, task, profile, and repos, each checked; the view lists it', async () => {
+	const w = world();
+	await releaseAction(w);
+	expect(w.system.skills.view().actions).toEqual([{ name: 'release', description: '', label: 'Release', view: 'repo', task: 'Release {{repo}}.', profile: 'release', repos: [API] }]);
+	expect(w.system.skills.view().profiles.find((p) => p.name === 'release')!.actions).toEqual(['release']);
+	expect((await refusal(() => w.save('action', 'plain', { label: 'Plain', view: 'repo' }))).message).toMatch(/needs its task/);
+	expect((await refusal(() => w.save('action', 'r2', { label: 'R', view: 'repo', task: 't', profile: 'gone' }))).message).toMatch(/no profile gone/);
+	expect((await refusal(() => w.save('action', 'r2', { label: 'R', view: 'repo', task: 't', repos: ['acme/nope'] }))).message).toMatch(/no kept repo acme\/nope/);
+	expect((await refusal(() => w.save('action', 'r2', { label: 'R', view: 'repo', task: 'Review {{slot}}.' }))).message).toMatch(/repo view has no variable \{\{slot\}\}/);
+	await w.save('action', 'release', { repos: [] });
+	expect(w.system.skills.view().actions[0]).toMatchObject({ label: 'Release', repos: [] });
+	await expect(w.system.messaging.send(SLOT, 'profile_save', { kind: 'action', name: 'x', change: {} })).rejects.toThrow(/only user/);
+});
+
+test("a profile an action gives is not deleted, an action is, and forgetting a repo takes it off every action", async () => {
+	const w = world();
+	await releaseAction(w);
+	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'profile', name: 'release' }))).message).toMatch(/the release action/);
+	w.system.bus.forgetRepo(API);
+	expect(w.system.skills.view().actions[0].repos).toEqual([]);
+	await w.system.messaging.send(USER, 'profile_delete', { kind: 'action', name: 'release' });
+	expect(w.system.skills.view().actions).toEqual([]);
+	await w.system.messaging.send(USER, 'profile_delete', { kind: 'profile', name: 'release' });
+});
+
+test("an agent started with a profile gets its skills and handlers on top of its repo's, and keeps it", async () => {
+	const w = world();
+	await webProfile(w);
+	await w.save('profile', 'release', { skills: ['questions', 'netlify'], handlers: [{ event: 'agent_started', text: 'Then read the release skill.' }, { event: 'landed', text: 'Tell {{user}} the version.' }] });
+	expect((await refusal(() => w.system.messaging.send(USER, 'start', { type: 'free', track: 'r', task: 't', repo: API, profile: 'gone' }))).message).toMatch(/no profile gone/);
+	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API, 'gated', false, null, 'release');
+	expect(w.system.bus.session(s.id).profile).toBe('release');
+	const prompt = readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8');
+	expect(prompt).toMatch(/Run the dev server first\.\n\nThen read the release skill\./);
+	const resolved = w.system.skills.resolve(API, w.system.launcher.typeOf(s), 'release');
+	expect(resolved.profile).toBe('web-app');
+	expect(resolved.handlers.landed).toEqual(['Post the preview link.', 'Tell {{user}} the version.']);
+	expect(readdirSync(join(userPlugin(launched(w.system, s.id)), 'skills')).sort()).toEqual([...DEFAULT, ...EXTRA].sort());
+	const alone = w.system.skills.resolve(null, w.system.launcher.typeOf(s), 'release');
+	expect(alone.skills.map((k) => k.name).sort()).toEqual([...DEFAULT, 'netlify', 'questions'].sort());
+	expect(alone.profile).toBeNull();
+});
