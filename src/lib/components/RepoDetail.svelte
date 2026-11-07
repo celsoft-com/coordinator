@@ -5,7 +5,7 @@
 	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type ChangeView, type ChangesPage, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
 	import { partHash } from '#lib/schemas/profiles.ts';
-	import { ChevronDown, ChevronRight, ExternalLink, Folder, FolderMinus, FolderPen, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, RefreshCw, Settings, SquareTerminal, Play } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, ExternalLink, Folder, FolderMinus, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, RefreshCw, Settings, SquareTerminal, Play } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -106,9 +106,6 @@
 			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))} icon={Settings}>Settings</Button>
 			<Button variant="secondary" id="repo-secrets" title="Its main checkout's .env.secrets" onclick={() => page.go(repoSecretsHash(repo))} icon={KeyRound}>Secrets</Button>
 			<Button variant="secondary" id="refresh-repo" onclick={() => refresh()} icon={RefreshCw}>Refresh</Button>
-			<Button variant="secondary" id="rename-repo" disabled={!!d && d.live > 0}
-				title={d && d.live > 0 ? 'Stop its agents first' : 'Move it to its new name on GitHub'}
-				onclick={() => page.open('rename-repo', repo)} icon={FolderPen}>Rename</Button>
 			<Button variant="secondary" id="forget-repo" disabled={busy}
 				title={busy ? 'Stop its agents and close its open and held issues first' : 'Stop keeping this repo'}
 				onclick={() => page.open('forget-repo', repo)} icon={FolderMinus}>Forget</Button>
