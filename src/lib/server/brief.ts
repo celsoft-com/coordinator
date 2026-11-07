@@ -64,6 +64,11 @@ const LAND =
 	'a landing and never watched, so follow it with gh pr view and gh pr checks. Close it with pr_close when it has done its job, ' +
 	'and before you land work it was opened from, since land is refused while a Work PR from your branch into the default branch is open.';
 
+const DOCS =
+	"To show the user a page, such as a plan or a report, publish it as one of your issue's documents with doc_publish and give " +
+	'them the link it answers: the coordinator keeps it for good, after your slot lands and the issue closes, and serves it under a ' +
+	'live header of its issue and slot, the better home than a Claude artifact.';
+
 const LEAD_ASK =
 	'Ask your lead anything by bus message, never with AskUserQuestion, and act on its answers as the user\'s; for a decision only the user ' +
 	'can make, ask your lead, which asks them.';
@@ -86,7 +91,7 @@ export function working(leash: Leash = 'gated', keepOpen = false, lead: string |
 		? 'Your slot is kept open: after landing, stay up for more work.'
 		: 'Once your work has landed with end and you come to rest, the bus ends your Session; the slot stays, and a message brings it back.';
 	const asking = lead ? [LEAD_ASK] : [ASK, 'For any decision only the user can make, ask them (kind question).'];
-	return ['Working.', steps, ...asking, LAND, after].join(' ');
+	return ['Working.', steps, DOCS, ...asking, LAND, after].join(' ');
 }
 
 /** Who and where the agent is: its repo, track, and slot, which are how everything on the bus names it, and who the user is. */

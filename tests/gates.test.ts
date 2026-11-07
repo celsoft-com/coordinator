@@ -175,3 +175,7 @@ test('a landing names a commit that is in its repo', async () => {
 	);
 	expect(system.bus.issue(ISSUE)?.state).toBe('held');
 });
+
+test('the brief tells every agent to publish the pages it shows the user as documents', () => {
+	for (const leash of ['gated', 'free'] as const) expect(working(leash)).toMatch(/publish it as one of your issue's documents with doc_publish[\s\S]*better home than a Claude artifact/);
+});

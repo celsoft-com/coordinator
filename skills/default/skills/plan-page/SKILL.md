@@ -1,12 +1,13 @@
 ---
 name: plan-page
-description: "How to make a plan page, the artifact the plan skill requires: a plan written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer, where the user comments on any line. Read it with the plan skill whenever you publish a plan."
+description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact): a plan written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
 ---
 
 # Plan page
 
-The `plan` skill says every change gets a plan the user approves, published as an artifact. This
-skill is how that artifact is made: what a good plan says, and the page that shows it.
+The `plan` skill says every change gets a plan the user approves, published as a page: on the
+coordinator's bus, one of its issue's documents; elsewhere, a Claude artifact. This skill is how that
+page is made: what a good plan says, and the page that shows it.
 
 ## A plan is a lesson
 
@@ -79,7 +80,7 @@ Fix what fails, then publish.
 
 ## The page
 
-A plan is a Claude artifact made of two files:
+A plan is a page made of two files, published as a document (or an artifact):
 
 1. **`index.html`:** this skill's `assets/index.html`, the renderer. Change it only here.
 2. **`plan.json`:** the plan, which you write and rewrite.
@@ -216,7 +217,8 @@ screenshot is the fallback for a change where no live mockup is practical.
 
 ## Comments
 
-Comments are the artifact's own threads; the page builds no comment UI of its own. In comment mode a tap on any line comments on it. The page anchors threads itself
+A document has no comment threads yet; the user comments in chat or on the issue. In an artifact,
+comments are the artifact's own threads; the page builds no comment UI of its own. In comment mode a tap on any line comments on it. The page anchors threads itself
 (`customAnchors`): a labelled line to `line:<section>/<label>`, so it survives reordering; a
 journey step to `step:<id>`; a screenshot to `screen:<src>`; a mockup to `mockup:<src>`; any other line by its place on the
 page. Going to a thread on a folded line opens its fold. A thread whose line is gone is left
@@ -227,15 +229,23 @@ unplaced, in the shell's comment list.
 1. **Stage:** run this skill's `scripts/stage <out-dir>`, with `<out-dir>` a folder for this plan
    in the session's scratch directory. It prints the `PAGE` and `PLAN` paths.
 2. **Write** the plan into `plan.json`, then run Check before publishing.
-3. **Publish** with the Artifact tool: `file_path` the `PAGE` path, `files`
+3. **Publish as a document** on the bus: put each screenshot under `screens/` and each mockup under
+   `mockups/` in the stage folder, beside `index.html` and `plan.json`, and send `doc_publish` with
+   the issue, a name for this plan (`store-design`), its title, and `path` the stage folder. The
+   reply gives the link and the folder the version was kept in. The renderer reads `plan.json` beside
+   it, and the coordinator frames the page under a live header of the issue and its approval.
+   **Off the bus, publish an artifact** with the Artifact tool: `file_path` the `PAGE` path, `files`
    `{"plan.json": "<PLAN path>"}` plus each screenshot as `"screens/<name>.png": "<its path>"`
    and each mockup as `"mockups/<name>.html": "<its path>"`,
    and on the first publish only `capabilities` `{"comments": {"customAnchors": true}}` and
    `icon` `checklist`.
-4. **Link:** give the user the link, and say Done, tell Claude sends the comments to you.
+4. **Link:** give the user the link; for an artifact, also say Done, tell Claude sends the comments
+   to you.
 5. **Record and ask:** record the link and ask for approval as the `plan` skill says.
-6. **Another plan:** stage a fresh folder and publish without `url`, so a new plan gets its own
-   link.
-7. **Later sessions:** to revise a plan after `/clear` or a resume, read the artifact, fetch
+6. **Another plan:** stage a fresh folder and publish under a new name (a document) or without
+   `url` (an artifact), so a new plan gets its own link.
+7. **Later sessions:** to revise a document, copy the `folder` that `issues` lists for it into a
+   fresh stage folder, revise `plan.json`, and publish under the same name. To revise an artifact
+   after `/clear` or a resume, read the artifact, fetch
    `plan.json` with `path: "plan.json"`, stage into a fresh folder, put the fetched `plan.json`
    there, and publish with the artifact's `url`.
