@@ -2,13 +2,11 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
 import { TYPES } from './messages';
 import { CONSOLE } from './model';
 import { AGENTS } from './paths';
-
-const FENCE = '+++';
+import { BadFrontMatter, read } from './frontMatter';
 
 export class BadType extends Error {}
 
@@ -44,14 +42,17 @@ export function startable(t: AgentType): boolean {
 }
 
 export function parse(name: string, text: string): AgentType {
-	if (!text.startsWith(FENCE + '\n')) throw new BadType(`${name}: an Agent Type starts with ${FENCE} front matter`);
-	const rest = '\n' + text.slice(FENCE.length + 1);
-	const end = rest.indexOf('\n' + FENCE + '\n');
-	if (end < 0) throw new BadType(`${name}: front matter has no closing ${FENCE}`);
-	const data = parseToml(rest.slice(0, end)) as Record<string, unknown>;
+	let front: ReturnType<typeof read>;
+	try {
+		front = read(text);
+	} catch (e) {
+		if (e instanceof BadFrontMatter) throw new BadType(`${name}: ${e.message}`);
+		throw e;
+	}
+	const data = front.data;
 	for (const reserved of ['name', 'prompt'])
 		if (reserved in data) throw new BadType(`${name}: ${reserved} comes from the file, not the front matter`);
-	const parsed = AgentTypeSchema.safeParse({ name, prompt: rest.slice(end + FENCE.length + 2).trim(), ...data });
+	const parsed = AgentTypeSchema.safeParse({ name, prompt: front.body, ...data });
 	if (!parsed.success)
 		throw new BadType(`${name}: ` + parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
 	return parsed.data;

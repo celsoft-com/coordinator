@@ -292,9 +292,18 @@ export interface Resources {
 	load: { now: number; cores: number };
 }
 
+/** The banner's line for each record file in the Home that could not be read. */
+export function recordNotices(problems: { file: string; detail: string }[]): Notice[] {
+	return problems.map((p) => ({
+		kind: 'record', key: `record:${p.file}`, tone: 'warning', href: '#skills',
+		title: `.coord/${p.file} skipped`,
+		text: `It could not be read: ${p.detail}. Fix the file and the bus reads it again at once.`
+	}));
+}
+
 /** One line of the banner: a condition in force, what it means, and what the throttle is doing about it. */
 export interface Notice {
-	kind: 'soft' | 'hard' | 'recovering' | 'disk' | 'load' | 'stuck' | 'off' | 'checkout';
+	kind: 'soft' | 'hard' | 'recovering' | 'disk' | 'load' | 'stuck' | 'off' | 'checkout' | 'record';
 	/** Unique among the banner's lines when a kind shows more than once; the kind otherwise. */
 	key?: string;
 	tone: 'info' | 'warning' | 'danger';

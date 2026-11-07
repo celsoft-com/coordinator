@@ -229,6 +229,14 @@ export interface ProfilesView {
 	base: Record<string, string[]>;
 	/** The coordinator's own handlers, given before any profile's at their event, shown with sample facts. */
 	builtins: BuiltIn[];
+	/** The Home's record files that could not be read, each skipped until fixed. */
+	problems: RecordProblem[];
+}
+
+/** A record file in the Home that could not be read, by its path in the Home, and why. */
+export interface RecordProblem {
+	file: string;
+	detail: string;
 }
 
 /** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's groups and skills. */

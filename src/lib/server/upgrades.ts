@@ -9,10 +9,12 @@ import { CORE } from '../schemas/profiles';
 import { anchor, type Anchors } from './anchors';
 import { FORMER_USER, USER } from './model';
 
-/** The two stored files as plain data: bus.json and config.toml. */
+/** The stored files as plain data: bus.json and config.toml, and the records a step takes out of bus.json for the Home's
+ * record files. */
 export interface Files {
 	bus: Record<string, unknown>;
 	config: Record<string, unknown>;
+	records?: Record<string, unknown>;
 }
 
 export interface Step {
@@ -146,6 +148,14 @@ export const STEPS: Step[] = [
 		what: 'actions: buttons kept on the bus beside profiles, and a Session may carry a profile on top of its repo\'s',
 		run() {
 			// Nothing to change: an older bus has no actions, and a Session with no profile loads as having none.
+		}
+	},
+	{
+		to: 14,
+		what: "records: actions, profiles, skill groups, and handlers move out of bus.json into the Home's own files, to commit",
+		run(files) {
+			files.records = records(files.bus.skills);
+			delete files.bus.skills;
 		}
 	}
 ];

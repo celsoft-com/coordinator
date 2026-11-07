@@ -58,7 +58,8 @@ export class Skills {
 			actions: Object.values(s.actions).sort(byName),
 			skills: this.shipped().map(({ name, kind, description }) => ({ name, kind, description })),
 			base: this.base(),
-			builtins: builtInSamples()
+			builtins: builtInSamples(),
+			problems: this.bus.recordProblems()
 		};
 	}
 

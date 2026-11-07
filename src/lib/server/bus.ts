@@ -39,6 +39,7 @@ import {
 } from './model';
 import { StageSchema, type Stage } from './stages';
 import { SkillsStateSchema, type SkillsState } from '../schemas/profiles';
+import { RecordFiles, type Problem } from './records';
 import { SETTINGS } from '../schemas/settings';
 import { FORMAT, formatOf, Unconverted, upgrade, type Files } from './upgrades';
 
@@ -78,8 +79,6 @@ const StateSchema = z.object({
 	work_prs: z.array(WorkPrSchema).default([]),
 	/** Lead agents' asks for follower repos, oldest first. */
 	follower_requests: z.array(FollowerRequestSchema).default([]),
-	/** Profiles, skill groups, and shared event handlers, by name. */
-	skills: SkillsStateSchema.default(() => SkillsStateSchema.parse({})),
 	/** Where it was last served from: its folder and the Mac, so a move is noticed. The one absolute path it keeps. */
 	served: z.object({ root: z.string().nullable(), machine: z.string() }).nullable().default(null)
 });
@@ -109,6 +108,8 @@ export interface BusOptions {
 	config?: string | null;
 	/** The coordinator folder paths are anchored at, if there is one. */
 	root?: string | null;
+	/** The Home whose record files hold the actions, profiles, skill groups, and handlers; none keeps them in memory alone. */
+	records?: string | null;
 }
 
 const copy = <T>(value: T): T => structuredClone(value);
@@ -118,6 +119,11 @@ export class Bus {
 	readonly configPath: string | null;
 	readonly root: string | null;
 	private state: State;
+	/** Actions, profiles, skill groups, and shared event handlers, by name: the Home's record files as last read and saved. */
+	private records: SkillsState;
+	private recordFiles: RecordFiles | null;
+	/** Record files that could not be read, skipped until they are fixed. */
+	private problems: Problem[] = [];
 	/** config.toml as read, so writing the settings keeps every other table in it. */
 	private config: Record<string, unknown>;
 	private listeners = new Set<() => void>();
@@ -144,6 +150,11 @@ export class Bus {
 		this.config = upgraded.config;
 		const settings = (upgraded.config.settings as Record<string, unknown>) ?? {};
 		this.state = StateSchema.parse({ ...upgraded.bus, settings });
+		this.recordFiles = options.records ? new RecordFiles(options.records) : null;
+		const carried = SkillsStateSchema.parse(upgraded.records ?? {});
+		if (this.recordFiles && upgraded.records) this.recordFiles.write(SkillsStateSchema.parse({ skill_groups: {} }), carried);
+		this.records = carried;
+		if (this.recordFiles) this.reloadRecords();
 		this.resolvePaths();
 		if (exists && from < FORMAT) {
 			backup(path!, from);
@@ -179,6 +190,10 @@ export class Bus {
 
 	private changed(): void {
 		if (this.path) writeAtomic(this.path, JSON.stringify(this.stored(), null, 1));
+		this.notify();
+	}
+
+	private notify(): void {
 		for (const listener of this.listeners) listener();
 	}
 
@@ -344,16 +359,42 @@ export class Bus {
 	// Skills
 
 	skills(): SkillsState {
-		return copy(this.state.skills);
+		return copy(this.records);
 	}
 
-	/** Change the profiles, skill groups, and handlers in one step, already checked. */
+	/** Change the actions, profiles, skill groups, and handlers in one step, already checked, writing each changed file. */
 	changeSkills(change: (s: SkillsState) => void): SkillsState {
-		const next = copy(this.state.skills);
+		const next = copy(this.records);
 		change(next);
-		this.state.skills = SkillsStateSchema.parse(next);
-		this.changed();
-		return copy(this.state.skills);
+		const parsed = SkillsStateSchema.parse(next);
+		this.recordFiles?.write(this.records, parsed);
+		this.records = parsed;
+		this.notify();
+		return copy(this.records);
+	}
+
+	/** The record files that could not be read, each skipped. */
+	recordProblems(): Problem[] {
+		return copy(this.problems);
+	}
+
+	/** Read the record files again, as they are on disk; true when what they hold changed. */
+	reloadRecords(): boolean {
+		if (!this.recordFiles) return false;
+		const { skills, problems } = this.recordFiles.load();
+		const changed = JSON.stringify(skills) !== JSON.stringify(this.records) || JSON.stringify(problems) !== JSON.stringify(this.problems);
+		this.records = skills;
+		this.problems = problems;
+		return changed;
+	}
+
+	/** Reload the record files whenever one changes on disk, as a pull or a landing changes them, telling every listener;
+	 * returns how to stop. */
+	watchRecords(): () => void {
+		if (!this.recordFiles) return () => {};
+		return this.recordFiles.watch(() => {
+			if (this.reloadRecords()) this.notify();
+		});
 	}
 
 	/** Every repo kept, by name; null before the one-time import. */
@@ -420,8 +461,11 @@ export class Bus {
 		if (!this.state.repos?.[name]) throw new Unknown(`no repo ${name}`);
 		delete this.state.repos[name];
 		delete this.state.groupings[name];
-		for (const a of Object.values(this.state.skills.actions)) a.repos = a.repos.filter((r) => r !== name);
 		this.changed();
+		if (Object.values(this.records.actions).some((a) => a.repos.includes(name)))
+			this.changeSkills((s) => {
+				for (const a of Object.values(s.actions)) a.repos = a.repos.filter((r) => r !== name);
+			});
 	}
 
 	// Issue groupings

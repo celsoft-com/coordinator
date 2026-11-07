@@ -100,13 +100,15 @@ test('a saved bus.json loads with every record intact', () => {
 		}
 	};
 	writeFileSync(path, JSON.stringify(saved));
-	const bus = new Bus(path);
-	const { settings, ...rest } = saved;
+	const records = join(path, '..');
+	const bus = new Bus(path, { records });
+	const { settings, skills, ...rest } = saved;
 	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
 	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings });
 	expect(JSON.parse(readFileSync(`${path}.format-0.bak`, 'utf8'))).toEqual(saved);
 	expect(bus.storedSettings()).toEqual(settings);
-	new Bus(path).setSettings({});
+	expect(new Bus(path, { records }).skills()).toEqual({ ...skills, skill_groups: { core: CORE, ...skills.skill_groups } });
+	new Bus(path, { records }).setSettings({});
 	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
 });
 
@@ -286,7 +288,7 @@ test("upgrade step 11 drops each Session's typing queues and the Wake-Up retry s
 		config: { format: 10, settings: { wake_retry_seconds: 30, idle_warning_minutes: 20 } }
 	};
 	const { files: up, ran } = upgrade(files, 10, { root: null, development: null, home: null } as never);
-	expect(ran.map((s) => s.to)).toEqual([11, 12, 13]);
+	expect(ran.map((s) => s.to)).toEqual([11, 12, 13, 14]);
 	expect(up.bus.sessions).toEqual({ s1: { id: 's1', track: 't', lead: null } });
 	expect(up.config.settings).toEqual({ idle_warning_minutes: 20 });
 	expect(files.bus.sessions.s1.prompts).toEqual(['From the user: x']);

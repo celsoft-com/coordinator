@@ -1,9 +1,11 @@
 /** A coordinator's Home: the private .coord folder of one coordinator folder, keeping what you choose (config.toml), what
- * the bus records (state/), and what happened (logs/) apart, with the Agent Types the folder adds (agents/). Everything in
- * it is readable and writable by its owner alone, checked and set back at every start. */
+ * the bus records (state/), and what happened (logs/) apart, with what you make to commit: the Agent Types the folder adds
+ * (agents/) and the record files (actions/, profiles/, skill_groups/, handlers/), its own .gitignore keeping the rest out of
+ * git. Everything in it is readable and writable by its owner alone, checked and set back at every start. */
 
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { GITIGNORE } from './records';
 
 /** What an older state folder held, all now under state/, and its log, now under logs/. */
 const STATE_ENTRIES = ['bus.json', 'web', 'agents', 'console'];
@@ -48,7 +50,14 @@ export class Home {
 		mkdirSync(this.path, { recursive: true, mode: 0o700 });
 		for (const dir of [this.state, this.logs, this.agents]) mkdirSync(dir, { recursive: true, mode: 0o700 });
 		this.adopt(legacy);
+		this.writeGitignore();
 		return this.makePrivate(this.path);
+	}
+
+	/** The Home's own .gitignore, written whenever it differs, so a Home put under git shows only what the user made. */
+	private writeGitignore(): void {
+		const path = join(this.path, '.gitignore');
+		if (!existsSync(path) || readFileSync(path, 'utf8') !== GITIGNORE) writeFileSync(path, GITIGNORE, { mode: 0o600 });
 	}
 
 	/** Bring in a state folder from before Homes: one elsewhere (the clone's tmp/v1) is copied, leaving it whole for the code

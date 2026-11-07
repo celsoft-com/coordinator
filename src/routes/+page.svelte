@@ -19,7 +19,7 @@
 	import ThrottleBanner from '#lib/components/ThrottleBanner.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
-	import { checkoutNotices, issueHash, repoHash, stateOf } from '#lib/view.ts';
+	import { checkoutNotices, issueHash, recordNotices, repoHash, stateOf } from '#lib/view.ts';
 	import { Bot, ChevronRight, FolderGit2, House, Layers, ListTodo, Menu, MessageSquare, Plus, Settings } from '@lucide/svelte';
 	import { resizable } from '#lib/service-dark/actions/resizable.js';
 	import { onMount } from 'svelte';
@@ -166,7 +166,7 @@
 				<Button variant="primary" id="open-start" aria-label="Start agent" onclick={() => page.open('start')} icon={Bot}>Start agent</Button>
 			</div>
 		</header>
-		{#if st}<ThrottleBanner notices={[...st.throttle.notices, ...checkoutNotices(st.repos)]} />{/if}
+		{#if st}<ThrottleBanner notices={[...st.throttle.notices, ...checkoutNotices(st.repos), ...recordNotices(st.profiles.problems)]} />{/if}
 		<div id="note" role="status">{page.note}</div>
 		<div id="view" class="content">
 			{#if st}
