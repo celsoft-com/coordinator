@@ -297,7 +297,7 @@ export function recordNotices(problems: { file: string; detail: string }[]): Not
 	return problems.map((p) => ({
 		kind: 'record', key: `record:${p.file}`, tone: 'warning', href: '#skills',
 		title: `.coord/${p.file} skipped`,
-		text: `It could not be read: ${p.detail}. Fix the file and the bus reads it again at once.`
+		text: `It could not be read: ${p.detail}. Fix the file, then restart the server to read it.`
 	}));
 }
 

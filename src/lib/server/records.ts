@@ -3,7 +3,7 @@
  * matter, the body their task or text; profiles and skill groups are TOML. A file is named for its record. The Home's own
  * .gitignore keeps what the bus records (state/, logs/) and this machine's config out of git. */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml, stringify as toToml } from 'smol-toml';
 import { z } from 'zod';
@@ -123,31 +123,5 @@ export class RecordFiles {
 			}
 			for (const name of Object.keys(was)) if (!(name in now)) rmSync(this.file(kind, name), { force: true });
 		}
-	}
-
-	/** What the record files are now, by name, size, and change time: a cheap fingerprint to tell a change by. */
-	private fingerprint(): string {
-		return Object.values(KINDS).flatMap(({ dir }) => {
-			const folder = join(this.home, dir);
-			if (!existsSync(folder)) return [];
-			return readdirSync(folder).sort().map((f) => {
-				const st = statSync(join(folder, f), { throwIfNoEntry: false });
-				return `${dir}/${f}:${st?.size}:${st?.mtimeMs}`;
-			});
-		}).join('\n');
-	}
-
-	/** Be told whenever a record file is added, changed, or removed, checked every interval; returns how to stop. A plain
-	 * check of names and change times, the same on every OS, never misses a change the way file events can under load. */
-	watch(onChange: () => void, interval = 1000): () => void {
-		let last = this.fingerprint();
-		const timer = setInterval(() => {
-			const now = this.fingerprint();
-			if (now === last) return;
-			last = now;
-			onChange();
-		}, interval);
-		timer.unref();
-		return () => clearInterval(timer);
 	}
 }

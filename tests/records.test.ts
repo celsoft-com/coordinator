@@ -67,20 +67,13 @@ test('a bad file is skipped and named, the rest load', () => {
 	expect(bus.recordProblems()).toEqual([{ file: 'actions/broken.md', detail: 'it starts with +++ front matter' }]);
 });
 
-test('a file changed on disk, as by a pull, is read at once and every listener told', async () => {
+test('a file changed on disk is read at the next start, never live', () => {
 	const h = home();
 	const bus = busIn(h);
-	let told = 0;
-	bus.onChange(() => told++);
-	const stop = bus.watchRecords();
-	try {
-		mkdirSync(join(h.path, 'actions'));
-		writeFileSync(join(h.path, 'actions', 'release.md'), toFile('action', action));
-		await expect.poll(() => bus.skills().actions.release, { timeout: 5000 }).toEqual(action);
-		expect(told).toBeGreaterThan(0);
-	} finally {
-		stop();
-	}
+	mkdirSync(join(h.path, 'actions'));
+	writeFileSync(join(h.path, 'actions', 'release.md'), toFile('action', action));
+	expect(bus.skills().actions).toEqual({});
+	expect(busIn(h).skills().actions.release).toEqual(action);
 });
 
 test("forgetting a repo takes it off every action's file", () => {

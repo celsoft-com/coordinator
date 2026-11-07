@@ -15,7 +15,7 @@ import type { Resources } from '../src/lib/view';
 import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, tmpPath } from './helpers';
 import { launch } from './browser';
 
-type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources };
+type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources; homeFiles: Record<string, string> };
 
 const test = base.extend<Fixtures>({
 	// Installed Google Chrome quits once its last context closes, so each test gets its own browser rather than one shared.
@@ -40,7 +40,13 @@ const test = base.extend<Fixtures>({
 	reading: async ({}, use) => {
 		await use({ memory: { available: 4, total: 8 }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } });
 	},
-	server: async ({ tmp, reading }, use) => {
+	// Files in the server's Home before it starts, by path in the Home, such as a record file a clone came with.
+	homeFiles: [{}, { option: true }],
+	server: async ({ tmp, reading, homeFiles }, use) => {
+		for (const [path, text] of Object.entries(homeFiles)) {
+			mkdirSync(join(tmp, 'state', path, '..'), { recursive: true });
+			writeFileSync(join(tmp, 'state', path), text);
+		}
 		// Haiku's stand-in: its first slug is one the fixture already has, so a draft must try again; "cannot say" drafts nothing.
 		const drafter = async (text: string, avoid: string[] = []) =>
 			text.includes('cannot say') ? null : { title: 'Login loops', type: 'bug' as const, slug: avoid.length ? 'login-loops' : 'fix-login' };
@@ -1620,20 +1626,20 @@ test("an action's button shows on the views of the repos it is on, and starts an
 	await expect.poll(() => server.bus.issue('acme/api#csv')?.holder).toBe('acme/api@csv');
 });
 
-test("a record file pulled into the Home shows at once; a broken one is named in the banner, and fixing it clears it", async ({ signed, server }) => {
-	const actions = join(server.home.path, 'actions');
-	mkdirSync(actions, { recursive: true });
-	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
-	await expect(signed.locator('[data-action=release]')).toHaveCount(0);
-	writeFileSync(join(actions, 'release.md'), '+++\nlabel = "Release"\nview = "repo"\nrepos = [ "acme/api" ]\n+++\n\nRelease {{repo}}.\n');
-	await expect(signed.locator('[data-action=release]')).toBeVisible({ timeout: 5000 });
-	writeFileSync(join(actions, 'broken.md'), '+++\nlabel = "Broken"\n+++\n\nDo.\n');
-	const notice = signed.locator('[data-notice=record]');
-	await expect(notice).toContainText('.coord/actions/broken.md skipped', { timeout: 5000 });
-	await expect(notice).toContainText('view');
-	rmSync(join(actions, 'broken.md'));
-	await expect(notice).toHaveCount(0, { timeout: 5000 });
-	await expect(signed.locator('[data-action=release]')).toBeVisible();
+test.describe('a Home cloned with record files', () => {
+	test.use({ homeFiles: {
+		'actions/release.md': '+++\nlabel = "Release"\nview = "repo"\nrepos = [ "acme/api" ]\n+++\n\nRelease {{repo}}.\n',
+		'actions/broken.md': '+++\nlabel = "Broken"\n+++\n\nDo.\n'
+	} });
+
+	test('its actions show at start, and a broken file is named in the banner while the rest load', async ({ signed, server }) => {
+		await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+		await expect(signed.locator('[data-action=release]')).toBeVisible();
+		const notice = signed.locator('[data-notice=record]');
+		await expect(notice).toContainText('.coord/actions/broken.md skipped');
+		await expect(notice).toContainText('view');
+		await expect(notice).toContainText('restart the server');
+	});
 });
 
 test("a repo picks its profile on its Settings view, and its page links to it", async ({ signed, server }) => {

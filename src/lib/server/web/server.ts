@@ -138,7 +138,6 @@ export class Server {
 	readonly resources: ResourceJob;
 	private loops: Promise<void>[] = [];
 	private closePage: (() => Promise<void>) | null = null;
-	private stopWatching: (() => void) | null = null;
 
 	constructor(config: ServerConfig) {
 		checkHome(config);
@@ -173,7 +172,6 @@ export class Server {
 
 	async start(): Promise<void> {
 		await this.system.config.learnName();
-		this.stopWatching = this.bus.watchRecords();
 		const busPort = await listen(this.busHttp, this.config.busPort ?? BUS_PORT);
 		this.system.launcher.busUrl = `http://127.0.0.1:${busPort}`;
 		const page = await this.pageHandler();
@@ -225,7 +223,6 @@ export class Server {
 	async stop(): Promise<void> {
 		this.stopping = true;
 		unregister(this.id);
-		this.stopWatching?.();
 		await this.closePage?.();
 		for (const s of [this.busHttp, this.webHttp]) {
 			s.closeAllConnections();

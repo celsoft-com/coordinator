@@ -154,7 +154,7 @@ export class Bus {
 		const carried = SkillsStateSchema.parse(upgraded.records ?? {});
 		if (this.recordFiles && upgraded.records) this.recordFiles.write(SkillsStateSchema.parse({ skill_groups: {} }), carried);
 		this.records = carried;
-		if (this.recordFiles) this.reloadRecords();
+		if (this.recordFiles) ({ skills: this.records, problems: this.problems } = this.recordFiles.load());
 		this.resolvePaths();
 		if (exists && from < FORMAT) {
 			backup(path!, from);
@@ -376,25 +376,6 @@ export class Bus {
 	/** The record files that could not be read, each skipped. */
 	recordProblems(): Problem[] {
 		return copy(this.problems);
-	}
-
-	/** Read the record files again, as they are on disk; true when what they hold changed. */
-	reloadRecords(): boolean {
-		if (!this.recordFiles) return false;
-		const { skills, problems } = this.recordFiles.load();
-		const changed = JSON.stringify(skills) !== JSON.stringify(this.records) || JSON.stringify(problems) !== JSON.stringify(this.problems);
-		this.records = skills;
-		this.problems = problems;
-		return changed;
-	}
-
-	/** Reload the record files whenever one changes on disk, as a pull or a landing changes them, telling every listener;
-	 * returns how to stop. */
-	watchRecords(): () => void {
-		if (!this.recordFiles) return () => {};
-		return this.recordFiles.watch(() => {
-			if (this.reloadRecords()) this.notify();
-		});
 	}
 
 	/** Every repo kept, by name; null before the one-time import. */
