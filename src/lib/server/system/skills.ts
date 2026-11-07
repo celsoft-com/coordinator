@@ -18,10 +18,13 @@ const FIELD = { profile: 'profiles', handler: 'handlers', action: 'actions', att
 
 export type { SkillFolder };
 
-/** What one repo's agents get from its profile: the User Skills to load, each event's handler texts, and its Reminders. */
+/** A User Skill with the skill group of its source. */
+export type GroupedSkill = SkillFolder & { group: string };
+
+/** What one repo's agents get from their profiles: the User Skills to load, each event's handler texts, and its Reminders. */
 export interface Resolved {
 	profile: string | null;
-	skills: SkillFolder[];
+	skills: GroupedSkill[];
 	/** Every event's but turn_ended's, whose handlers are the Reminders. */
 	handlers: Partial<Record<Event, string[]>>;
 	reminders: Reminder[];
@@ -33,8 +36,6 @@ export interface Reminder {
 	every: number;
 }
 
-/** A User Skill with the skill group of its source. */
-export type GroupedSkill = SkillFolder & { group: string };
 
 export class Skills {
 	constructor(

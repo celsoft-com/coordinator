@@ -205,7 +205,6 @@ export interface UserSkill {
 /** Everything stored on the bus, by name; a bus from before them gets the core group. */
 export const SkillsStateSchema = z.object({
 	profiles: z.record(z.string(), ProfileSchema).default({}),
-	skill_groups: z.record(z.string(), SkillGroupSchema).default({}),
 	handlers: z.record(z.string(), HandlerSchema).default({}),
 	actions: z.record(z.string(), z.lazy(() => ActionSchema)).default({}),
 	attachments: z.record(z.string(), z.lazy(() => AttachmentSchema)).default({})

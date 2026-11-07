@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT_VAR } from '../schemas/anchored';
 import { CORE } from '../schemas/profiles';
-import { anchor, type Anchors } from './anchors';
+import { anchor, resolve, type Anchors } from './anchors';
+import { attachedSkills, installedGroups, userSkills } from './userSkills';
 import { FORMER_USER, USER } from './model';
 
 /** The stored files as plain data: bus.json and config.toml, and the records a step takes out of bus.json for the Home's
@@ -157,8 +158,54 @@ export const STEPS: Step[] = [
 			files.records = records(files.bus.skills);
 			delete files.bus.skills;
 		}
+	},
+	{
+		to: 15,
+		what: "skills by source: each profile chooses from each source all of it or some skills, the user's own skill groups folded into the " +
+			"profiles that took them, and a repo lists its profiles in order",
+		run(files, anchors) {
+			const recs = (files.records ??= {}) as Record<string, Records>;
+			const sourceOf = skillSources(records(recs.attachments), anchors);
+			const groups = records(recs.skill_groups);
+			for (const p of Object.values(records(recs.profiles))) {
+				const chosen: Record<string, 'all' | string[]> = {};
+				const take = (skill: string) => {
+					const source = sourceOf(skill);
+					if (!source || source === 'base') return;
+					const now = chosen[source];
+					if (now !== 'all') chosen[source] = [...new Set([...(now ?? []), skill])];
+				};
+				for (const g of Array.isArray(p.skill_groups) ? (p.skill_groups as string[]) : []) {
+					const group = groups[g];
+					if (group && g !== 'core') for (const s of Array.isArray(group.skills) ? (group.skills as string[]) : []) take(s);
+					else if (group && g === 'core' && JSON.stringify(group.skills) !== JSON.stringify(CORE.skills)) for (const s of group.skills as string[]) take(s);
+					else if (!group && g !== 'core' && g !== 'available' && g !== 'base') chosen[g] = 'all';
+				}
+				for (const s of Array.isArray(p.skills) ? (p.skills as string[]) : []) take(s);
+				delete p.skill_groups;
+				p.skills = chosen;
+			}
+			delete recs.skill_groups;
+			for (const r of Object.values(records(files.bus.repos))) {
+				const settings = records(r.settings) as unknown as Record<string, unknown>;
+				if (!('profile' in settings)) continue;
+				const { profile, ...rest } = settings;
+				r.settings = { ...rest, profiles: typeof profile === 'string' && profile ? [profile] : [] };
+			}
+		}
 	}
 ];
+
+/** For upgrade 15: the source a skill named by name alone came from, as the page had them: shipped base or extra first, then
+ * each attached folder, then each installed group; none for a skill no longer anywhere, which is dropped. */
+function skillSources(attachments: Records, anchors: Anchors): (skill: string) => string | null {
+	const order: [string, string[]][] = [
+		...(['default', 'extra'] as const).map((kind): [string, string[]] => [kind === 'default' ? 'base' : 'extra', userSkills().filter((k) => k.kind === kind).map((k) => k.name)]),
+		...Object.values(attachments).map((a): [string, string[]] => [String(a.name), attachedSkills(resolve(String(a.path), anchors)).map((k) => k.name)]),
+		...installedGroups(anchors.home).map((g): [string, string[]] => [g.name, g.skills.map((k) => k.name)])
+	];
+	return (skill) => order.find(([, names]) => names.includes(skill))?.[0] ?? null;
+}
 
 /** The core group a bus started with before User Skills were read by kind. */
 const OLD_CORE = ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design'];

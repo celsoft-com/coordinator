@@ -39,7 +39,7 @@ import {
 } from './model';
 import { StageSchema, type Stage } from './stages';
 import { SkillsStateSchema, type SkillsState } from '../schemas/profiles';
-import { RecordFiles, type Problem } from './records';
+import { readRaw, RecordFiles, retireRaw, type Problem } from './records';
 import { SETTINGS } from '../schemas/settings';
 import { FORMAT, formatOf, Unconverted, upgrade, type Files } from './upgrades';
 
@@ -138,6 +138,9 @@ export class Bus {
 			config: this.configPath && existsSync(this.configPath) ? (parseToml(readFileSync(this.configPath, 'utf8')) as Record<string, unknown>) : {}
 		};
 		const from = formatOf(files, exists);
+		/** A Home whose record files predate every source of skills being one: step 15 reshapes its profiles and skill groups. */
+		const reshape = exists && from >= 14 && from < 15 && !!options.records;
+		if (reshape) files.records = readRaw(options.records!);
 		if (from > FORMAT) throw new Unconverted(newer(path!, from));
 		let upgraded: Files;
 		try {
@@ -152,7 +155,8 @@ export class Bus {
 		this.state = StateSchema.parse({ ...upgraded.bus, settings });
 		this.recordFiles = options.records ? new RecordFiles(options.records) : null;
 		const carried = SkillsStateSchema.parse(upgraded.records ?? {});
-		if (this.recordFiles && upgraded.records) this.recordFiles.write(SkillsStateSchema.parse({ skill_groups: {} }), carried);
+		if (reshape) retireRaw(options.records!, from);
+		if (this.recordFiles && upgraded.records) this.recordFiles.write(SkillsStateSchema.parse({}), carried);
 		this.records = carried;
 		if (this.recordFiles) ({ skills: this.records, problems: this.problems } = this.recordFiles.load());
 		this.resolvePaths();

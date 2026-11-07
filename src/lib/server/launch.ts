@@ -35,20 +35,26 @@ export interface Request extends BriefFacts {
 	resume?: boolean;
 	/** Plugin folders beside its Agent Type's own: the Agent plugins setting's, for an agent on a slot. */
 	plugins?: string[];
-	/** The User Skills its repo's profile gives it, each by name and folder; loaded only by an agent on a slot. */
-	skills?: { name: string; path: string }[];
+	/** The User Skills its profiles give it, each by name, folder, and the source it is from; loaded only by an agent on a slot. */
+	skills?: { name: string; path: string; group: string }[];
 }
 
-/** The plugin an agent's User Skills are loaded as: a folder in the agent's own, with a manifest named coordinator and a link to
- * each skill's folder, so each keeps its coordinator: name and only the skills its profile gives it load. */
-export function userSkillsPlugin(folder: string, skills: { name: string; path: string }[]): string {
-	const plugin = join(folder, 'user-skills');
-	rmSync(plugin, { recursive: true, force: true });
-	mkdirSync(join(plugin, '.claude-plugin'), { recursive: true, mode: 0o700 });
-	mkdirSync(join(plugin, 'skills'), { mode: 0o700 });
-	writePrivate(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'coordinator', description: 'The User Skills its profile gives this agent.' }, null, 1));
-	for (const skill of skills) symlinkSync(skill.path, join(plugin, 'skills', skill.name));
-	return plugin;
+/** The plugins an agent's User Skills are loaded as, one per source, each a folder under its own user-skills folder with a
+ * manifest named for the source (coordinator for the shipped base and extra) and a link to each skill's folder, so a skill is
+ * named source:skill and the same name from two sources is two skills. */
+export function userSkillsPlugins(folder: string, skills: { name: string; path: string; group: string }[]): string[] {
+	const root = join(folder, 'user-skills');
+	rmSync(root, { recursive: true, force: true });
+	const scope = (group: string) => (group === 'base' || group === 'extra' ? 'coordinator' : group);
+	const scopes = [...new Set(skills.map((k) => scope(k.group)))].sort();
+	return scopes.map((name) => {
+		const plugin = join(root, name);
+		mkdirSync(join(plugin, '.claude-plugin'), { recursive: true, mode: 0o700 });
+		mkdirSync(join(plugin, 'skills'), { mode: 0o700 });
+		writePrivate(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, description: `The skills from ${name} its profiles give this agent.` }, null, 1));
+		for (const skill of skills.filter((k) => scope(k.group) === name)) symlinkSync(skill.path, join(plugin, 'skills', skill.name));
+		return plugin;
+	});
 }
 
 const shellQuote = (s: string) => (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(s) && s ? s : `'${s.replace(/'/g, `'"'"'`)}'`);
@@ -100,7 +106,7 @@ export function prepare(kind: AgentType, req: Request): Launch {
 		['--setting-sources', SETTING_SOURCES]
 	] as const)
 		if (value) argv.push(flag, value);
-	const user = req.repo && req.skills?.length ? [userSkillsPlugin(folder, req.skills)] : [];
+	const user = req.repo && req.skills?.length ? userSkillsPlugins(folder, req.skills) : [];
 	for (const plugin of [...kind.plugins.map((p) => join(ROOT, p)), ...user, ...(req.plugins ?? [])]) argv.push('--plugin-dir', plugin);
 	argv.push('--settings', settings, '--append-system-prompt-file', prompt, req.resume ? '--resume' : '--session-id', req.id, '--name', title);
 	if (req.task && !req.resume) argv.push(req.task);

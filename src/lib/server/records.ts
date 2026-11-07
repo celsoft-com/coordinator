@@ -3,7 +3,7 @@
  * matter, the body their task or text; profiles and skill groups are TOML. A file is named for its record. The Home's own
  * .gitignore keeps what the bus records (state/, logs/) and this machine's config out of git. */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml, stringify as toToml } from 'smol-toml';
 import { z } from 'zod';
@@ -117,5 +117,34 @@ export class RecordFiles {
 			}
 			for (const name of Object.keys(was)) if (!(name in now)) rmSync(this.file(kind, name), { force: true });
 		}
+	}
+}
+
+/** The kinds an upgrade reads as they were stored, before any schema: the profiles, and the skill groups a Home kept before
+ * every source of skills became one. */
+const RAW = { profiles: 'profiles', skill_groups: 'skill_groups', attachments: 'attachments' } as const;
+
+/** The Home's profile and skill group files as plain data, for an upgrade step to reshape; a file that is not TOML is left out. */
+export function readRaw(home: string): Record<string, Record<string, Record<string, unknown>>> {
+	const out: Record<string, Record<string, Record<string, unknown>>> = {};
+	for (const [field, dir] of Object.entries(RAW)) {
+		const folder = join(home, dir);
+		if (!existsSync(folder)) continue;
+		for (const f of readdirSync(folder).filter((n) => n.endsWith('.toml') && !n.startsWith('.'))) {
+			try {
+				(out[field] ??= {})[f.slice(0, -5)] = { ...(parseToml(readFileSync(join(folder, f), 'utf8')) as Record<string, unknown>), name: f.slice(0, -5) };
+			} catch { /* left for load to report */ }
+		}
+	}
+	return out;
+}
+
+/** Keep a copy of the Home's profile and skill group files as they were in the format before, then remove the skill groups. */
+export function retireRaw(home: string, from: number): void {
+	for (const dir of [RAW.profiles, RAW.skill_groups]) {
+		const folder = join(home, dir);
+		if (!existsSync(folder)) continue;
+		cpSync(folder, `${folder}.format-${from}.bak`, { recursive: true });
+		if (dir === 'skill_groups') rmSync(folder, { recursive: true, force: true });
 	}
 }
