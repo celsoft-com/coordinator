@@ -33,7 +33,9 @@ test.each([
 	['action', 'x', '+++\nlabel = "X"\nview = "repo"\ntask = "t"\n+++\n\nDo.\n', /task is the text after/],
 	['action', 'Bad_Name', '+++\nlabel = "X"\nview = "repo"\n+++\n\nDo.\n', /lowercase/],
 	['skill_group', 'x', 'skills = [', /not TOML/],
-	['profile', 'x', 'name = "y"\n', /name comes from the file/]
+	['profile', 'x', 'name = "y"\n', /name comes from the file/],
+	['action', 'x', '+++\nlabel = "X"\nview = "repo"\n+++\n\nFix {{issue}}.\n', /no variable \{\{issue\}\}/],
+	['handler', 'x', '+++\nevent = "landed"\n+++\n\nAt {{lead}}.\n', /no variable/]
 ] as const)('a bad %s file says why', (kind, name, text, why) => {
 	expect(() => fromFile(kind, name, text)).toThrow(why);
 });
@@ -98,4 +100,10 @@ test("the Home writes its own .gitignore, which ignores itself, the bus's state,
 	writeFileSync(join(h.path, '.gitignore'), 'old');
 	h.prepare();
 	expect(readFileSync(join(h.path, '.gitignore'), 'utf8')).toBe(GITIGNORE);
+});
+
+test("this repo's own Release action reads, for this repo alone", () => {
+	const release = fromFile('action', 'release', readFileSync(join(import.meta.dirname, '..', '.coord', 'actions', 'release.md'), 'utf8'));
+	expect(release).toMatchObject({ label: 'Release', view: 'repo', repos: ['seanodell/coordinator'], profile: null });
+	expect(release.task).toMatch(/chore\(release\)/);
 });

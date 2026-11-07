@@ -13,7 +13,7 @@ export const NAME = '@seanodell/coordinator';
 export const REPOSITORY = 'git+https://github.com/seanodell/coordinator.git';
 
 /** Everything the package holds, by its top-level name; anything else in the staging folder fails the checks. */
-export const SHIPPED = ['package.json', 'README.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills'];
+export const SHIPPED = ['package.json', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills'];
 
 /** Folders copied as they are, leaving out each one's tests. */
 const COPIED = ['agents', 'skills'];
@@ -60,13 +60,13 @@ export function packagesOf(files: string[]): string[] {
 	return [...dirs].sort();
 }
 
-/** The staging folder, made fresh: the bundles, the shipped folders, the README, the notices, and a package.json of its own. */
+/** The staging folder, made fresh: the bundles, the shipped folders, the README and changelog, the notices, and a package.json of its own. */
 export async function stage(out: string): Promise<string> {
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });
 	const carried = await bundle(out);
 	for (const dir of COPIED) cpSync(join(ROOT, dir), join(out, dir), { recursive: true, filter: (src) => !/(^|\/)tests?(\/|$)|\.test\.|tsconfig\.json$|\.DS_Store$/.test(relative(ROOT, src)) });
-	cpSync(join(ROOT, 'README.md'), join(out, 'README.md'));
+	for (const doc of ['README.md', 'CHANGELOG.md']) cpSync(join(ROOT, doc), join(out, doc));
 	writeFileSync(join(out, 'THIRD_PARTY_NOTICES.md'), notices(carried));
 	const { version, engines } = pkg();
 	const manifest = {

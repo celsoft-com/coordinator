@@ -2,7 +2,7 @@
 
 import { test as base, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokenHash } from '../src/lib/server/bus';
 import { addressOfIssue, USER, slotOf, type Session } from '../src/lib/server/model';
@@ -1618,6 +1618,22 @@ test("an action's button shows on the views of the repos it is on, and starts an
 	await signed.locator('#action-track').fill('csv');
 	await signed.locator('#action-dialog').getByRole('button', { name: 'Start' }).click();
 	await expect.poll(() => server.bus.issue('acme/api#csv')?.holder).toBe('acme/api@csv');
+});
+
+test("a record file pulled into the Home shows at once; a broken one is named in the banner, and fixing it clears it", async ({ signed, server }) => {
+	const actions = join(server.home.path, 'actions');
+	mkdirSync(actions, { recursive: true });
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await expect(signed.locator('[data-action=release]')).toHaveCount(0);
+	writeFileSync(join(actions, 'release.md'), '+++\nlabel = "Release"\nview = "repo"\nrepos = [ "acme/api" ]\n+++\n\nRelease {{repo}}.\n');
+	await expect(signed.locator('[data-action=release]')).toBeVisible({ timeout: 5000 });
+	writeFileSync(join(actions, 'broken.md'), '+++\nlabel = "Broken"\n+++\n\nDo.\n');
+	const notice = signed.locator('[data-notice=record]');
+	await expect(notice).toContainText('.coord/actions/broken.md skipped', { timeout: 5000 });
+	await expect(notice).toContainText('view');
+	rmSync(join(actions, 'broken.md'));
+	await expect(notice).toHaveCount(0, { timeout: 5000 });
+	await expect(signed.locator('[data-action=release]')).toBeVisible();
 });
 
 test("a repo picks its profile on its Settings view, and its page links to it", async ({ signed, server }) => {

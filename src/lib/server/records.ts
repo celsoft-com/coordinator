@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { parse as parseToml, stringify as toToml } from 'smol-toml';
 import { z } from 'zod';
 import {
-	ActionSchema, CORE, HandlerSchema, PartName, ProfileSchema, SkillGroupSchema, SkillsStateSchema, type EditableKind, type RecordProblem, type SkillsState
+	ActionSchema, actionVariablesError, CORE, type Event, variablesError, HandlerSchema, PartName, ProfileSchema, SkillGroupSchema, SkillsStateSchema, type EditableKind, type RecordProblem, type SkillsState
 } from '../schemas/profiles';
 import { read as readFront, write as writeFront } from './frontMatter';
 
@@ -65,7 +65,13 @@ export function fromFile(kind: EditableKind, name: string, text: string): AnyRec
 	if ('name' in data) throw new Error('its name comes from the file name');
 	const parsed = (schema as z.ZodObject).strict().safeParse({ ...data, name });
 	if (!parsed.success) throw new Error(parsed.error.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ` : '') + i.message).join('; '));
-	return parsed.data as AnyRecord;
+	const record = parsed.data as AnyRecord;
+	const bad = kind === 'action' ? actionVariablesError(record.view as 'repo', record.task as string)
+		: kind === 'handler' ? variablesError(record.event as Event, record.text as string)
+		: kind === 'profile' ? (record.handlers as { event?: Event; text?: string }[]).filter((h) => h.event).map((h) => variablesError(h.event!, h.text!)).find(Boolean) ?? ''
+		: '';
+	if (bad) throw new Error(bad);
+	return record;
 }
 
 /** The core group needs no file while it is as shipped. */
