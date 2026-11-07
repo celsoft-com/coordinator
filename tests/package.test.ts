@@ -27,7 +27,7 @@ beforeAll(async () => {
 test('the package holds only the shipped files, no source map, test, or TypeScript source of the server', () => {
 	expect([...new Set(files.map((f) => f.split('/')[0]))].sort()).toEqual([...SHIPPED].sort());
 	expect(files.filter((f) => f.endsWith('.map') || /(^|\/)tests?\//.test(f) || f.startsWith('src/'))).toEqual([]);
-	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@seanodell/coordinator', bin: { coordinator: 'dist/cli.js' }, license: 'UNLICENSED', publishConfig: { access: 'public' }, repository: { url: REPOSITORY } });
+	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@celsoft/coordinator', bin: { coordinator: 'dist/cli.js' }, license: 'UNLICENSED', publishConfig: { access: 'public' }, repository: { url: REPOSITORY } });
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).private).toBeUndefined();
 	expect(tarball).toBe(tarballOf(join(tmp, 'out'), JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).version));
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).dependencies).toBeUndefined();
@@ -48,7 +48,8 @@ test('the checks catch a stray file, a forbidden name, a source map, and a secre
 	writeFileSync(join(bad, 'dist', 'b.js'), `const key = "ghp_${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'}";`);
 	const problems = check(bad).map((p) => `${p.check} ${p.file}`);
 	expect(problems).toEqual(expect.arrayContaining(['files notes.txt', 'names dist/a.js', 'files dist/a.js.map', expect.stringMatching(/^secrets dist\/b\.js$/)]));
-	expect(FORBIDDEN.some((w) => w.test('@seanodell/coordinator'))).toBe(false);
+	expect(FORBIDDEN.some((w) => w.test('@celsoft/coordinator'))).toBe(false);
+	expect(FORBIDDEN.some((w) => w.test('celsoft-com/platform'))).toBe(true);
 });
 
 test('package folders are found from the files the bundles carry', () => {
@@ -65,10 +66,10 @@ test('a folder made from the tarball serves the page and runs the bundled Port, 
 	const env = { ...process.env, npm_config_cache: join(tmp, 'npm-cache'), npm_config_offline: 'true' };
 	await exec(process.execPath, [join(staged, 'dist', 'cli.js'), 'init', folder, '--from', tarball, '--development', join(tmp, 'Dev'), '--no-check'], { env, timeout: 120_000 });
 	throttleOff(join(folder, '.coord', 'config.toml'));
-	const installed = join(folder, 'node_modules', '@seanodell', 'coordinator');
+	const installed = join(folder, 'node_modules', '@celsoft', 'coordinator');
 	expect(existsSync(join(installed, 'dist', 'cli.js'))).toBe(true);
 	expect(existsSync(join(folder, 'node_modules', '.bin', 'coordinator'))).toBe(true);
-	expect(readdirSync(join(folder, 'node_modules')).sort()).toEqual(['.bin', '.package-lock.json', '@seanodell']);
+	expect(readdirSync(join(folder, 'node_modules')).sort()).toEqual(['.bin', '.package-lock.json', '@celsoft']);
 	const bin = join(folder, 'node_modules', '.bin', 'coordinator');
 	// The folder's own commands, never the coordinator a test runs under, as an agent's COORDINATOR_ROOT would name.
 	const own = { cwd: folder, env: { ...process.env, COORDINATOR_ROOT: '' } };

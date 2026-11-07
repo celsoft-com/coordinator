@@ -15,7 +15,7 @@ function packageRoot(from: string): string {
 	}
 }
 
-export const PACKAGE_NAMES = ['@seanodell/coordinator', 'coordinator'];
+export const PACKAGE_NAMES = ['@celsoft/coordinator', 'coordinator'];
 export const ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
 export const AGENTS = join(ROOT, 'agents');
 /** The shipped skills, one folder per Skill Kind, each a plugin. */

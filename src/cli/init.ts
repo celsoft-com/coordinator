@@ -15,7 +15,7 @@ export const SCRIPTS = Object.fromEntries(
 	['start', 'stop', 'restart', 'status', 'open', 'pair', 'revoke', 'logs', 'check', 'agent', 'serve'].map((c) => [c, `coordinator ${c}`])
 );
 
-export const PACKAGE = '@seanodell/coordinator';
+export const PACKAGE = '@celsoft/coordinator';
 
 export interface InitOptions {
 	/** A tarball to install in place of the published version, for trying a release before publishing it. */

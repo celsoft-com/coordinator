@@ -65,7 +65,7 @@ export async function check(folder: Folder | null, options: { runner?: Runner; h
 
 function folderFindings(folder: Folder): Finding[] {
 	const home = folder.home.path;
-	if (!existsSync(home)) return [{ name: 'Folder', ok: false, required: true, detail: `no .coord in ${folder.root}`, fix: 'Make one with npx @seanodell/coordinator init <folder>.' }];
+	if (!existsSync(home)) return [{ name: 'Folder', ok: false, required: true, detail: `no .coord in ${folder.root}`, fix: 'Make one with npx @celsoft/coordinator init <folder>.' }];
 	const loose = (statSync(home).mode & 0o077) !== 0;
 	return [{ name: 'Folder', ok: !loose, required: false, detail: loose ? `${home} is readable by others` : home, fix: loose ? 'Start the server: it makes .coord private.' : undefined }];
 }

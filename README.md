@@ -20,7 +20,7 @@ You start agents on tracks in your repos, message them, answer their questions, 
 Every coordinator lives in a folder of its own: one pinned version, and its private `.coord` folder.
 
 ```sh
-npx @seanodell/coordinator init ~/coordinator
+npx @celsoft/coordinator init ~/coordinator
 cd ~/coordinator
 npm start
 ```
@@ -51,7 +51,7 @@ Run these inside the folder.
 | `npm run check` | What this machine needs, and how to get it. |
 
 `npx coordinator <command>` does the same inside the folder.
-Outside a coordinator folder, `npx coordinator` would fetch another package of that name, so use the npm scripts, or `npx @seanodell/coordinator`.
+Outside a coordinator folder, `npx coordinator` would fetch another package of that name, so use the npm scripts, or `npx @celsoft/coordinator`.
 
 ## GitHub logins
 
@@ -78,7 +78,7 @@ Agents call you by the **Your name** setting, your account's full name until you
 ## Upgrading
 
 ```sh
-npm install @seanodell/coordinator@<version>
+npm install @celsoft/coordinator@<version>
 npm restart
 ```
 
