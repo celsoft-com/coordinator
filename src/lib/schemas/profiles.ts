@@ -101,7 +101,7 @@ export const fill = (text: string, values: Record<string, string>): string =>
 
 export const PART_KINDS = {
 	profile: { label: 'Profile', plural: 'Profiles' },
-	skill_group: { label: 'Skill group', plural: 'Skill groups' },
+	skill_group: { label: 'Skills', plural: 'Skills' },
 	handler: { label: 'Event handler', plural: 'Event handlers' },
 	event: { label: 'Event', plural: 'Events' },
 	skill: { label: 'Skill', plural: 'Skills' },

@@ -14,7 +14,7 @@
 	const tab = $derived((hashOf(page.hash, 'skills') || 'profile') as PartKind);
 	const SUBS: Record<PartKind, string> = {
 		profile: "Where you choose what agents get: from each skill group, all of it or some of its skills, and the event handlers to tell them. Every agent gets base first; a repo lists more in its settings, in order.",
-		skill_group: 'Where skills come from, one group per source, read as it is now: base and extra, which the coordinator ships; each folder you attach; and each source npx skills installed from, and each marketplace plugin. Profiles choose from them.',
+		skill_group: 'Where skills come from, read as each is now: base and extra, which the coordinator ships; each folder you attach; each source npx skills installed from; and each marketplace plugin. Profiles choose from them.',
 		handler: '',
 		event: "The bus's events: the moments in an agent's work it sees, fixed in its code. Under each, the coordinator's built-in handlers, which every agent is told first, then your shared handlers, told in every profile that includes one.",
 		action: 'Buttons on the repo, slot, or issue view, for the repos each is turned on for. Pressed, one starts an agent told its task, with its profile on top of the repo\'s.',
@@ -22,8 +22,7 @@
 		attachment: 'Folders of your own skills, used where they are.'
 	};
 	const tabs = $derived([
-		{ id: 'skill', label: 'Skills', count: v.skills.length },
-		{ id: 'skill_group', label: 'Skill groups', count: v.skill_groups.length },
+		{ id: 'skill_group', label: 'Skills', count: v.skill_groups.length },
 		{ id: 'event', label: 'Events', count: Object.keys(EVENTS).length },
 		{ id: 'profile', label: 'Profiles', count: v.profiles.length },
 		{ id: 'action', label: 'Actions', count: v.actions.length }
@@ -38,7 +37,7 @@
 		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', 'handler')} icon={Plus}>New event handler</Button>
 	{:else if tab === 'skill_group'}
 		<Button variant="secondary" size="sm" id="attach-folder" onclick={() => page.open('part', 'attachment')} icon={FolderPlus}>Attach a folder</Button>
-	{:else if tab !== 'skill'}
+	{:else}
 		<Button variant="secondary" size="sm" id="new-resource" onclick={() => page.open('part', tab)} icon={Plus}>New {PART_KINDS[tab].label.toLowerCase()}</Button>
 	{/if}
 {/snippet}
@@ -47,7 +46,7 @@
 	<div class="page-head">
 		<div class="titles">
 			<h1 class="title">Skills</h1>
-			<p class="body-sm sub">What agents load and are told in each repo: skills come in skill groups, one per source; profiles choose from them and add event handlers; every agent gets base, then its repo's profiles in order.</p>
+			<p class="body-sm sub">What agents load and are told in each repo: skills come from their sources, each read as it is now; profiles choose from them and add event handlers; every agent gets base, then its repo's profiles in order.</p>
 		</div>
 	</div>
 	<div id="profiles-tabs"><Tabs items={tabs} value={tab} label="Kind" onchange={(id) => page.go('#skills=' + id)} /></div>
@@ -112,15 +111,6 @@
 							<div class="counts body-sm">{usedBy(h.used_by)}</div>
 						</a>
 					{:else}{#if !v.builtins.some((b) => b.event === event)}<p class="empty body-sm row-nested">No handlers yet.</p>{/if}{/each}
-				{/each}
-			{:else}
-				{#each v.skills as s (`${s.group}:${s.name}`)}
-					<a class="row-item row-link" href={partHash('skill', `${s.group}:${s.name}`)} data-skill="{s.group}:{s.name}">
-						<div class="row-main">
-							<div class="row-line"><span class="mono">{s.name}</span><Badge tone="info">{s.group}</Badge></div>
-							<div class="body-sm sub clamp">{s.description}</div>
-						</div>
-					</a>
 				{/each}
 			{/if}
 		</div>

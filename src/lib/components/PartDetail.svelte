@@ -18,13 +18,12 @@
 	const group = $derived(kind === 'skill_group' || kind === 'attachment' ? v.skill_groups.find((g) => g.name === name) : undefined);
 	const handler = $derived(kind === 'handler' ? v.handlers.find((i) => i.name === name) : undefined);
 	const action = $derived(kind === 'action' ? v.actions.find((a) => a.name === name) : undefined);
-	const skill = $derived(kind === 'skill' ? v.skills.find((s) => `${s.group}:${s.name}` === name) : undefined);
 	const KIND_LABELS = { default: 'Shipped', extra: 'Shipped', attached: 'Attached folder', npx: 'npx skills', plugin: 'Marketplace plugin' } as const;
-	const SOURCE_LABELS = { default: 'Skill group: shipped', extra: 'Skill group: shipped', attached: 'Skill group: attached folder', npx: 'Skill group: npx skills', plugin: 'Skill group: marketplace plugin' } as const;
+	const SOURCE_LABELS = { default: 'Skills: shipped', extra: 'Skills: shipped', attached: 'Skills: attached folder', npx: 'Skills: npx skills', plugin: 'Skills: marketplace plugin' } as const;
 	/** What the page manages it as: an attached folder's group is edited and detached as the folder. */
 	const editKind = $derived(group?.source === 'attached' ? 'attachment' : kind);
 	const event = $derived(kind === 'event' && name in EVENTS ? { name, description: EVENTS[name as Event].label, ...EVENTS[name as Event] } : undefined);
-	const found = $derived(profile ?? group ?? handler ?? action ?? skill ?? event);
+	const found = $derived(profile ?? group ?? handler ?? action ?? event);
 	const usedBy = $derived(profile ? [...profile.used_by, ...profile.actions.map((a) => `the ${a} action`)] : [...(group?.used_by ?? handler?.used_by ?? [])]);
 	const inUse = $derived(usedBy.length > 0);
 	const skillDesc = (g: string, s: string) => v.skills.find((x) => x.group === g && x.name === s)?.description ?? '';
@@ -76,7 +75,7 @@
 	<button type="button" class="sd-iconbtn" aria-label={label} title={label} {onclick}><X {...icon} /></button>
 {/snippet}
 {#snippet addSkills()}
-	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')} icon={Plus}>Take from a skill group</Button>
+	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')} icon={Plus}>Take from skills</Button>
 {/snippet}
 {#snippet addRepo()}
 	<Button variant="secondary" size="sm" data-pick="repo" onclick={() => pick('repo')} icon={Plus}>Turn on for a repo</Button>
@@ -139,7 +138,7 @@
 				{/if}
 			</div>
 		</Panel>
-		<Panel title="Skills" sub={profile.base ? 'All of the base skill group, for every agent: the Default Skills the coordinator ships.' : 'From each skill group it takes from: all of it, which holds as the group changes, or the skills checked.'} actions={profile.base ? undefined : addSkills} data-test="skills">
+		<Panel title="Skills" sub={profile.base ? 'All of base, for every agent: the Default Skills the coordinator ships.' : 'From each source it takes from: all of it, which holds as the source changes, or the skills checked.'} actions={profile.base ? undefined : addSkills} data-test="skills">
 			<div class="rows">
 				{#each Object.entries(profile.skills) as [g, sel] (g)}
 					<div class="row-item" data-group={g}>
@@ -155,7 +154,7 @@
 						</div>
 						{#if !profile.base}{@render removeButton(`Stop taking from ${g}`, () => save({ skills: Object.fromEntries(Object.entries(profile.skills).filter(([k]) => k !== g)) }))}{/if}
 					</div>
-				{:else}<p class="empty">Takes from no skill group yet.</p>{/each}
+				{:else}<p class="empty">Takes from no skills yet.</p>{/each}
 				<div class="row-item body-sm sub" data-test="loaded">{profile.base ? 'Every agent on a slot loads these first.' : `With base, an agent here loads ${loaded.length} skills: ${loaded.join(', ')}.`}</div>
 			</div>
 		</Panel>
@@ -221,13 +220,13 @@
 		<Panel title="Skills" sub="Everything its source has now. A profile takes all of it, which holds as it changes, or some of its skills." data-test="skills">
 			<div class="rows">
 				{#each group.skills as s (s)}
-					<a class="row-item row-link" href={partHash('skill', `${group.name}:${s}`)} data-skill={s}>
+					<div class="row-item" data-skill={s}>
 						<div class="row-main">
 							<div class="row-line"><span class="mono">{s}</span></div>
 							<div class="body-sm sub clamp">{skillDesc(group.name, s)}</div>
 						</div>
 						<div class="counts body-sm">{choosers(group.name, s).length ? `Chosen by ${choosers(group.name, s).join(', ')}` : 'Not chosen'}</div>
-					</a>
+					</div>
 				{:else}<p class="empty">{group.missing ? 'Its folder is gone.' : 'No skills in it.'}</p>{/each}
 			</div>
 		</Panel>
@@ -296,19 +295,6 @@
 				{#each v.profiles.flatMap((p) => p.handlers.filter((h) => !sharedName(h) && (h as { event: string }).event === name).map((h) => ({ p: p.name, text: (h as { text: string }).text }))) as a, n (n)}
 					<div class="row-item"><div class="row-main"><a class="mono" href={partHash('profile', a.p)}>{a.p}</a><div class="body-sm sub clamp">{a.text}</div></div></div>
 				{:else}<p class="empty">No profile has one.</p>{/each}
-			</div>
-		</Panel>
-	{:else if skill}
-		<Panel title="Source" data-test="folder">
-			<div class="rows">
-				<div class="row-item"><div class="row-main"><div class="row-line"><a class="mono" href={partHash('skill_group', skill.group)}>{skill.group}</a><Badge tone="info">{KIND_LABELS[skill.kind]}</Badge></div><span class="body-sm sub mono-sm">{skill.folder}</span></div></div>
-				<div class="row-item body-sm sub">An agent sees it as <span class="mono">{skill.group}:{skill.name}</span>.</div>
-			</div>
-		</Panel>
-		<Panel title="Chosen by" sub="Profiles that take it, by name or with all of its group." data-test="groups">
-			<div class="rows">
-				{#each choosers(skill.group, skill.name) as p (p)}<div class="row-item"><a class="mono" href={partHash('profile', p)}>{p}</a></div>
-				{:else}<p class="empty">No profile takes it.</p>{/each}
 			</div>
 		</Panel>
 	{/if}
