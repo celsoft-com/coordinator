@@ -18,19 +18,35 @@ export const EVENTS = {
 		source: 'The launch, building the start prompt.'
 	},
 	plan_approved: {
-		label: 'Plan approved', when: 'The agent records that the user approved its plan, before it builds.', how: "Its handlers are typed into the agent's session as the user.",
+		label: 'Plan approved', when: 'The agent records that the user approved its plan, before it builds.', how: 'Its handlers reach the agent in a bus Message, which wakes it.',
 		source: 'issue_plan with approved: true, from the issue\'s holder.'
 	},
 	land_refused: {
-		label: 'Land refused', when: "The bus refuses the agent's land, or the landing fails.", how: "Its handlers are typed into the agent's session as the user.",
+		label: 'Land refused', when: "The bus refuses the agent's land, or the landing fails.", how: 'Its handlers reach the agent in a bus Message, which wakes it.',
 		source: 'A Landing ending refused or failed.'
 	},
 	pr_feedback: {
-		label: 'PR feedback', when: "The agent's PR gets a review, a comment, a failed check, or a conflict.", how: "Its handlers are typed into the agent's session as the user.",
+		label: 'PR feedback', when: "The agent's PR gets a review, a comment, a failed check, or a conflict.", how: 'Its handlers reach the agent in a bus Message, which wakes it.',
 		source: 'The PR watcher, telling the slot what changed.'
 	},
+	lead_given: {
+		label: 'Lead given', when: "The user gives the agent's slot a lead.", how: 'Its handlers follow the handover, in a bus Message to the agent.',
+		source: 'The lead Message Type, or a follower brought up under a lead.'
+	},
+	lead_cleared: {
+		label: 'Lead cleared', when: "The user clears the agent's lead.", how: 'Its handlers follow the release, in a bus Message to the agent.',
+		source: 'The lead Message Type with no lead.'
+	},
+	follower_added: {
+		label: 'Follower added', when: "The agent's slot becomes the lead of another.", how: 'Its handlers follow the briefing, in a bus Message to the agent.',
+		source: 'The lead Message Type, or a follower brought up under it.'
+	},
+	follower_removed: {
+		label: 'Follower removed', when: "The user clears the lead of one of the agent's followers.", how: 'Its handlers follow the notice, in a bus Message to the agent.',
+		source: 'The lead Message Type with no lead.'
+	},
 	landed: {
-		label: 'Landed', when: "The agent's work reaches the default branch, before the agent ends.", how: "Its handlers are typed into the agent's session as the user.",
+		label: 'Landed', when: "The agent's work reaches the default branch, before the agent ends.", how: 'Its handlers reach the agent in a bus Message, which wakes it.',
 		source: 'The bus recording the landing, from land or landed.'
 	}
 } as const;

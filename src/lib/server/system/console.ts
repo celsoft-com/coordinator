@@ -102,7 +102,7 @@ export class Console {
 		const session: Session = {
 			id: randomUUID(), track: this.name, type: CONSOLE, parent: null, task: INTRO, repo: null, cwd: this.folder,
 			pane: null, workspace: null, token: null, state: 'starting', stage: 'planning', status: null, status_at: null, started: now(), ended: null, idle_since: null,
-			adopted: false, leash: 'gated', keep_open: true, landed_at: null, lead: null, prompts: [], events: [], finishing: null
+			adopted: false, leash: 'gated', keep_open: true, landed_at: null, lead: null, finishing: null
 		};
 		const [launch, token] = await this.launcher.prepare(this.launcher.typeNamed(CONSOLE), session, false);
 		this.bus.addSession({ ...session, token });

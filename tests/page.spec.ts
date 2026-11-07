@@ -439,12 +439,12 @@ test('an agent stuck before Claude says where to answer', async ({ page, server 
 test('settings are a view of the kit\'s Settings, each valid change saved on the bus at once', async ({ signed, server, tmp }) => {
 	await signed.locator('#open-settings').click();
 	const view = signed.locator('[data-view=settings]');
-	const wake = view.getByRole('spinbutton', { name: 'Wake-Up retry' });
-	await expect(wake).toHaveValue('60');
-	await wake.fill('2');
-	await expect(view.locator('.sd-field-error')).toHaveText('At least 5.');
+	const wake = view.getByRole('spinbutton', { name: 'Wake budget' });
+	await expect(wake).toHaveValue('12');
+	await wake.fill('0');
+	await expect(view.locator('.sd-field-error')).toHaveText('At least 1.');
 	await wake.fill('30');
-	await expect.poll(() => server.bus.storedSettings().wake_retry_seconds).toBe(30);
+	await expect.poll(() => server.bus.storedSettings().wake_budget).toBe(30);
 	await view.getByRole('textbox', { name: 'Development folder' }).fill('/no/such');
 	await expect(view.locator('.sd-field-error')).toContainText('no repos folder');
 	await view.getByRole('textbox', { name: 'Development folder' }).fill(join(tmp, 'Development'));
@@ -453,11 +453,11 @@ test('settings are a view of the kit\'s Settings, each valid change saved on the
 	await view.getByRole('button', { name: 'Throttle' }).click();
 	await view.getByRole('spinbutton', { name: 'Soft limit: available memory' }).fill('20');
 	await expect.poll(() => server.bus.storedSettings()).toMatchObject({
-		development_root: join(tmp, 'Development'), wake_retry_seconds: 30, soft_available_percent: 20
+		development_root: join(tmp, 'Development'), wake_budget: 30, soft_available_percent: 20
 	});
 	await expect(view.getByRole('switch', { name: 'Throttle' })).toHaveAttribute('aria-checked', 'true');
 	await signed.reload();
-	await expect(signed.locator('[data-view=settings]').getByRole('spinbutton', { name: 'Wake-Up retry' })).toHaveValue('30');
+	await expect(signed.locator('[data-view=settings]').getByRole('spinbutton', { name: 'Wake budget' })).toHaveValue('30');
 });
 
 test('the Issues view lists held issues on their own tab, and an issue shows its holder and comments', async ({ signed, server }) => {
@@ -1022,7 +1022,7 @@ test("The user gives a slot its lead on its view, the lead lists it, and clearin
 	await signed.locator('[data-detail] [data-set-lead]').selectOption('acme/api@api/review');
 	await expect(signed.locator('[data-detail] [data-lead]')).toHaveAttribute('data-lead', 'acme/api@api/review');
 	expect(server.bus.session('r2').lead).toBe('acme/api@api/review');
-	expect(server.bus.session('r2').prompts.at(-1)).toMatch(/^From the user: acme\/api@api\/review is now your lead/);
+	expect((server.bus.pending('acme/web@api/review').at(-1)?.body.handlers as string[])[0]).toMatch(/^From the user: acme\/api@api\/review is now your lead/);
 	await select(signed, 'r1');
 	await expect(signed.locator('[data-detail] [data-test=followers]')).toContainText('acme/web@api/review');
 	await select(signed, 'r2');
@@ -1087,7 +1087,7 @@ test('Approve plan records the user\'s approval on the bus and tells the holder 
 	await expect(signed.locator('[data-issue-detail] [data-test=plan-state]')).toHaveText(/^approved/);
 	await expect(signed.locator('[data-issue-detail] [data-approve-plan]')).toHaveCount(0);
 	expect(server.bus.issue(issue)!.plans[0].approved_at).not.toBeNull();
-	expect(server.bus.pending('acme/api@api/review').at(-1)?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*The user approved it on their page/) });
+	expect(server.bus.pending('acme/api@api/review').find((m) => m.body.event === 'plan approved')?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*The user approved it on their page/) });
 });
 
 const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
@@ -1480,7 +1480,7 @@ test('the Skills view lists profiles, skill groups, skills, and events by name, 
 	await expect(signed.locator('[data-skill=plan]')).toHaveCount(0);
 	await signed.getByRole('tab', { name: /Events/ }).click();
 	const events = signed.locator('[data-test=list-event] [data-part^="event:"]');
-	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /landed/]);
+	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /lead_given/, /lead_cleared/, /follower_added/, /follower_removed/, /landed/]);
 	await signed.locator('[data-part="event:plan_approved"]').click();
 	await expect(signed).toHaveURL(/#sk=event:plan_approved$/);
 	await expect(signed.locator('[data-test=shared]')).toContainText('contract-tests');

@@ -62,14 +62,14 @@ export const SETTINGS: Record<string, SettingField> = {
 		default: true,
 		schema: z.boolean()
 	},
-	wake_retry_seconds: {
-		label: 'Wake-Up retry',
-		description: 'How long to wait before typing a Wake-Up again into a Session that has not read its Messages.',
+	wake_budget: {
+		label: 'Wake budget',
+		description: 'How many times in an hour the bus may wake one agent. Past it, the bus stops waking that agent until you message it, and tells you.',
 		category: 'agents',
-		unit: 'seconds',
+		unit: 'per hour',
 		type: 'integer',
-		default: 60,
-		schema: whole(5, 3600)
+		default: 12,
+		schema: whole(1, 120)
 	},
 	idle_warning_minutes: {
 		label: 'Idle warning',

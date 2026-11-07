@@ -79,7 +79,7 @@ test('a server on a live bus from before Homes upgrades a copy, keeps the origin
 	mkdirSync(legacy, { recursive: true });
 	const old = {
 		sessions: { a: { id: 'a', track: 't', repo: 'acme/api', cwd: join(dev, 'worktrees', 't', 'acme', 'api'), state: 'idle' } },
-		settings: { development_root: dev, wake_retry_seconds: 30 }
+		settings: { development_root: dev, idle_warning_minutes: 30 }
 	};
 	writeFileSync(join(legacy, 'bus.json'), JSON.stringify(old));
 	const server = new Server({ home: join(tmp, 'clone', '.coord'), legacy, webPort: 0, busPort: 0, track: false, launches: false, sample: plenty, page: 'none' });

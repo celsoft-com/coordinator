@@ -263,6 +263,7 @@ export const ThrottleBody = z.strictObject({});
 export const StartNowBody = z.strictObject({ held: z.number().int().min(1).describe("the held work's id, as throttle lists it") });
 export const PausedBody = z.strictObject({ note: text('where you stopped, if it helps you pick up again').optional() });
 export const ReadBody = z.strictObject({});
+export const WaitingBody = z.strictObject({});
 
 export interface MessageType {
 	name: string;
@@ -401,7 +402,9 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or user), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +
-			'waiting, and between steps of long work.', ReadBody)
+			'waiting.', ReadBody),
+		t('waiting', "Whether Messages wait for you: the newest unread one's id, or null. The agents' plugin asks it after each " +
+			'step to tell you; you need not send it yourself.', WaitingBody)
 	].map((kind) => [kind.name, kind])
 );
 

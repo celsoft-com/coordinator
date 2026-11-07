@@ -1,6 +1,8 @@
-/** Wake-Ups: one short line typed into each idle wired Session with unread Messages, through Herdr, which refuses while a
- * Dialog is open. And ending an agent whose work landed once it comes to rest, unless its slot is kept open. An agent that is
- * only idle is never typed into; the page flags it gone quiet ({@link quiet}). */
+/** Wake-Ups: one short line typed into an idle wired Session when a Message that needs it arrives, through Herdr, which
+ * refuses while a Dialog is open. A working agent hears of its Messages from its plugin's hook instead, so nothing is typed
+ * into it. Each arrival wakes once, quiet Messages never, and a slot woken past the wake budget in an hour is not woken
+ * again until the user messages it. And ending an agent whose work landed once it comes to rest, unless its slot is kept
+ * open. An agent that is only idle is never typed into; the page flags it gone quiet ({@link quiet}). */
 
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
@@ -13,14 +15,28 @@ import { PR_OPEN } from '../stages';
 const EVERY_MS = 3000;
 const LOG = get('waker');
 const AT_REST = new Set(['idle', 'done']);
-/** An event's handlers are typed as soon as Herdr takes them: Claude Code queues text typed while it works. */
-const TAKES_EVENTS = new Set(['idle', 'done', 'working']);
+const HOUR_MS = 3600_000;
+/** What is typed: never how many or from whom, since more may come before the agent reads. */
+export const WAKE_LINE = 'BUS: Messages are waiting. Read them with the bus send tool, type read.';
+
+/** Whether a Message wakes the slot's idle agent: one from the user or the bus (its events with something to say, PR news,
+ * its followers' landings), or from a slot it works with, its lead, a follower, the slot that started it or one it started.
+ * Catalog changes and other slots' Messages are quiet: the agent hears of them on its next turn. The console, the user's
+ * inbox, is woken for every Message to the user. */
+export function wakes(m: Message, slot: string, sessions: Session[]): boolean {
+	if (m.type === 'catalog') return false;
+	if (slot === USER || m.from === USER || m.from === BUS) return true;
+	const at = (x: string) => sessions.filter((s) => slotOf(s) === x).at(-1);
+	const mine = at(slot);
+	const theirs = at(m.from);
+	return mine?.lead === m.from || theirs?.lead === slot || mine?.parent === m.from || theirs?.parent === slot;
+}
 
 /** Minutes a live agent has been at rest, or null while it works, waits on the user, has Messages to read, or is kept open. */
 export function restMinutes(s: Session, messages: Message[], at = Date.now()): number | null {
 	const slot = slotOf(s);
 	// A follower at rest waits on its lead, which is the lead's to notice, not the user's.
-	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.stage === PR_OPEN || s.lead || s.finishing || s.prompts.length) return null;
+	if (!(isLive(s) && slot && AT_REST.has(s.state) && s.idle_since) || s.keep_open || s.landed_at || s.stage === PR_OPEN || s.lead || s.finishing) return null;
 	if (openAsk(messages, slot) || messages.some((m) => m.to === slot && !m.delivered)) return null;
 	return (at - Date.parse(s.idle_since)) / 60000;
 }
@@ -32,7 +48,12 @@ export function quiet(s: Session, messages: Message[], settings: Settings, at = 
 }
 
 export class Waker {
+	/** The newest Message each slot was woken for, so an arrival wakes it once. */
 	private woken = new Map<string, number>();
+	/** When each slot was woken in the last hour, for the wake budget. */
+	private times = new Map<string, number[]>();
+	/** Slots past the wake budget, with the newest Message then, until the user messages them. */
+	private held = new Map<string, number>();
 	/** The asks whose Dialog was dismissed, so each is dismissed only once. */
 	private dismissed = new Set<number>();
 	/** Followers whose lead was told they are blocked, until they are not. */
@@ -46,27 +67,35 @@ export class Waker {
 		readonly end: (slot: string) => Promise<void> = async () => {}
 	) {}
 
-	async step(): Promise<string[]> {
-		const retry = this.config.current().wake_retry_seconds * 1000;
+	async step(at = Date.now()): Promise<string[]> {
+		const budget = this.config.current().wake_budget;
+		const sessions = this.bus.sessions();
 		const woken: string[] = [];
-		for (const s of this.bus.sessions()) {
+		for (const s of sessions) {
 			const slot = inboxOf(s);
-			if (isLive(s) && slot && s.pane && s.events.length && TAKES_EVENTS.has(s.state)) {
-				if (await this.herdr.wake(s.pane, s.events[0])) this.bus.updateSession(s.id, { events: s.events.slice(1) });
-				continue;
-			}
 			if (isLive(s) && slot && s.pane && s.state === 'blocked') await this.dismissAnswered(slot, s.pane);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			// Words from the user go first, one at a time, each typed only once the agent is at rest again.
-			if (s.prompts.length) {
-				if (await this.herdr.wake(s.pane, s.prompts[0])) this.bus.updateSession(s.id, { prompts: s.prompts.slice(1) });
+			const pending = this.bus.pending(slot);
+			const held = this.held.get(slot);
+			if (held !== undefined && pending.some((m) => m.from === USER && m.id > held)) {
+				this.held.delete(slot);
+				this.times.delete(slot);
+			}
+			const newest = Math.max(0, ...pending.filter((m) => wakes(m, slot, sessions)).map((m) => m.id));
+			if (newest <= (this.woken.get(slot) ?? 0) || this.held.has(slot)) continue;
+			const recent = (this.times.get(slot) ?? []).filter((t) => at - t < HOUR_MS);
+			if (recent.length >= budget) {
+				this.held.set(slot, newest);
+				this.bus.record(BUS, USER, 'message', {
+					to: USER,
+					text: `${slot} was woken ${recent.length} times in the last hour, past the wake budget, so the bus stops waking it until you message it.`
+				});
 				continue;
 			}
-			const pending = this.bus.pending(slot);
-			if (!pending.length || Date.now() - (this.woken.get(slot) ?? 0) < retry) continue;
-			const senders = [...new Set(pending.map((m) => m.from))].sort().join(', ');
-			if (await this.herdr.wake(s.pane, `BUS: ${pending.length} new from ${senders}. Read them with the bus send tool, type read.`)) {
-				this.woken.set(slot, Date.now());
+			// A wake Herdr refused (a Dialog open, the user's draft in the box) is tried again on the next pass.
+			if (await this.herdr.wake(s.pane, WAKE_LINE)) {
+				this.woken.set(slot, newest);
+				this.times.set(slot, [...recent, at]);
 				woken.push(slot);
 			}
 		}
@@ -88,7 +117,7 @@ export class Waker {
 			const slot = slotOf(s);
 			this.tellLeadIfBlocked(s);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).length && !s.events.length) await this.end(slot);
+			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).some((m) => m.type !== 'catalog')) await this.end(slot);
 		}
 	}
 
@@ -103,11 +132,6 @@ export class Waker {
 		this.blocked.add(s.id);
 		const text = `${slot}, which you lead, is blocked on a prompt in its session; tell the user if it needs them there.`;
 		this.bus.record(BUS, s.lead, 'message', { to: s.lead, text });
-	}
-
-	/** The slot's agent read its Messages, so the next one wakes it at once. */
-	read(slot: string): void {
-		this.woken.delete(slot);
 	}
 
 	async run(stop: () => boolean): Promise<void> {

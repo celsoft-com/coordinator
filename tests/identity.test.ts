@@ -29,7 +29,7 @@ test("an agent's brief names the user and the folder, and its environment carrie
 	expect(prompt).toContain('The user is Ada, addressed user on the bus. This coordinator is version 1.2.3, in the folder $COORDINATOR_ROOT (/coord');
 	expect(prompt).toContain('The user started you; send your results to user with a message.');
 	expect(prompt).not.toMatch(/\bSean\b/);
-	expect(JSON.parse(readFileSync(join(launch.folder, 'settings.json'), 'utf8')).env).toEqual({ COORDINATOR_ROOT: '/coord', COORDINATOR_USER: 'Ada' });
+	expect(JSON.parse(readFileSync(join(launch.folder, 'settings.json'), 'utf8')).env).toEqual({ COORDINATOR_ROOT: '/coord', COORDINATOR_USER: 'Ada', COORD_BUS: 'http://x', COORD_TOKEN: 'tok' });
 });
 
 test('an agent started when the user was user still reaches them by that name', async () => {

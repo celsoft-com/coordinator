@@ -3,10 +3,11 @@
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { BUS, USER } from '../src/lib/server/model';
+import { BUS, isLive, USER } from '../src/lib/server/model';
 import { ROOT } from '../src/lib/server/paths';
 import type { System } from '../src/lib/server/system';
 import { add, FakeHerdr, makeSystem, refusal } from './helpers';
+import { WAKE_LINE } from '../src/lib/server/system/waker';
 
 const API = 'acme/api';
 const SLOT = `${API}@work`;
@@ -112,45 +113,45 @@ test('an agent in a repo with no profile loads the Default Skills, and its Agent
 	expect(readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8')).not.toMatch(/From this repo's profile/);
 });
 
-test('an approved plan fires plan_approved: its handlers, shared then ad hoc, are recorded and queued for the holder', async () => {
+test('an approved plan fires plan_approved: its handlers, shared then ad hoc, reach the holder in one unread bus event', async () => {
 	const w = world();
 	await webProfile(w);
 	add(w.system, 'a1', { track: 'work', repo: API, type: 'free', state: 'working', pane: 'w1:p1' });
 	await w.system.issues.open(SLOT, 'login', 'Fix login', '', null);
 	w.system.issues.take(SLOT, `${API}#login`);
 	await w.system.messaging.send(SLOT, 'issue_plan', { issue: `${API}#login`, link: 'https://claude.ai/artifact/x' });
-	expect(w.system.bus.session('a1').events).toEqual([]);
-	await w.system.messaging.send(SLOT, 'issue_plan', { issue: `${API}#login`, link: 'https://claude.ai/artifact/x', approved: true });
-	expect(w.system.bus.session('a1').events).toEqual(["From this repo's profile, on plan_approved:\n\nTake screenshots.\n\nThen write tests."]);
-	const fired = w.system.bus.messages().find((m) => m.type === 'event')!;
-	expect(fired).toMatchObject({ to: SLOT, body: { name: 'plan_approved', about: `${API}#login`, handlers: ['Take screenshots.', 'Then write tests.'] } });
-	expect(fired.delivered).not.toBeNull();
 	expect(w.system.bus.pending(SLOT)).toEqual([]);
+	await w.system.messaging.send(SLOT, 'issue_plan', { issue: `${API}#login`, link: 'https://claude.ai/artifact/x', approved: true });
+	const fired = w.system.bus.messages().find((m) => m.type === 'event')!;
+	expect(fired).toMatchObject({ from: 'bus', to: SLOT, body: { name: 'plan_approved', about: `${API}#login`, handlers: ['Take screenshots.', 'Then write tests.'] } });
+	expect(fired.delivered).toBeNull();
+	expect(w.system.bus.pending(SLOT).map((m) => m.id)).toEqual([fired.id]);
 });
 
-test('the waker types an event handler while the agent works, and a landed agent stays up until it is typed', async () => {
-	const herdr = new FakeHerdr([], ['w1:p1']);
+test('nothing is typed into a working agent, and a landed agent stays up until it reads its landed event', async () => {
+	const herdr = new FakeHerdr();
 	const w = world(herdr);
 	await webProfile(w);
 	add(w.system, 'a1', { track: 'work', repo: API, type: 'free', state: 'working', pane: 'w1:p1' });
 	await w.system.messaging.send(SLOT, 'landed', { note: 'nothing to push' });
-	expect(w.system.bus.session('a1').events).toEqual(["From this repo's profile, on landed:\n\nPost the preview link."]);
-	w.system.bus.updateSession('a1', { state: 'idle' });
+	expect(w.system.bus.pending(SLOT).filter((m) => m.type === 'event').map((m) => m.body.handlers)).toEqual([['Post the preview link.']]);
 	await w.system.waker.step();
+	expect(herdr.woken).toEqual([]);
+	w.system.bus.updateSession('a1', { state: 'idle', idle_since: new Date().toISOString() });
 	await w.system.waker.watch();
-	expect(herdr.ended).toEqual([]);
-	herdr.blocked.clear();
-	w.system.bus.updateSession('a1', { state: 'working' });
+	expect(isLive(w.system.bus.session('a1'))).toBe(true);
 	await w.system.waker.step();
-	expect(herdr.woken).toEqual([['w1:p1', "From this repo's profile, on landed:\n\nPost the preview link."]]);
-	expect(w.system.bus.session('a1').events).toEqual([]);
+	expect(herdr.woken).toEqual([['w1:p1', WAKE_LINE]]);
+	await w.system.messaging.send(SLOT, 'read', {});
+	await w.system.waker.watch();
+	expect(isLive(w.system.bus.session('a1'))).toBe(false);
 });
 
-test('an event with no handlers in the profile is recorded and queues nothing', async () => {
+test('an event with no handlers in the profile is recorded read, so it never wakes the agent', async () => {
 	const w = world();
 	await webProfile(w);
 	add(w.system, 'a1', { track: 'work', repo: API, type: 'free', state: 'working', pane: 'w1:p1' });
 	expect(w.system.events.fire(SLOT, 'pr_feedback')).toEqual([]);
-	expect(w.system.bus.session('a1').events).toEqual([]);
+	expect(w.system.bus.pending(SLOT)).toEqual([]);
 	expect(w.system.bus.messages().find((m) => m.type === 'event')).toMatchObject({ body: { name: 'pr_feedback', handlers: [] } });
 });

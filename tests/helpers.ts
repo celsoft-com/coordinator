@@ -206,3 +206,8 @@ export async function refusal(act: () => unknown): Promise<Error> {
 	}
 	throw new Error('expected a refusal, but it succeeded');
 }
+
+/** What the bus's event Messages tell a slot, unread or read, oldest first: each event's words, in order. */
+export function told(system: System, slot: string): string[] {
+	return system.bus.messages().filter((m) => m.to === slot && m.type === 'event').flatMap((m) => (m.body.handlers as string[]) ?? []);
+}

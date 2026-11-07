@@ -5,7 +5,7 @@ import { parse as parseToml } from 'smol-toml';
 import { expect, test } from 'vitest';
 import { Bus, tokenHash } from '../src/lib/server/bus';
 import { CORE } from '../src/lib/schemas/profiles';
-import { FORMAT } from '../src/lib/server/upgrades';
+import { FORMAT, upgrade } from '../src/lib/server/upgrades';
 import { tmpPath } from './helpers';
 
 test('Sessions the user started themselves in an older bus are dropped on load', () => {
@@ -54,7 +54,7 @@ test('a saved bus.json loads with every record intact', () => {
 			s1: {
 				id: 's1', track: 'web/login', type: 'free', parent: 'user', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
-				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null, prompts: [], events: ['From this repo\'s profile, on landed:\n\nPost the link.'],
+				ended: null, adopted: false, idle_since: null, leash: 'gated', keep_open: false, landed_at: null, lead: null,
 				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null, also: [] }
 			}
 		},
@@ -65,7 +65,7 @@ test('a saved bus.json loads with every record intact', () => {
 				rank: 0, holder: null, request: null, comments: [], plans: [], closed_by: null, closed_at: null, closing_note: null, landed: false, blocked_by: [], followers: ['acme/web'] }
 		},
 		catalog_fingerprint: 'abc',
-		settings: { wake_retry_seconds: 30 },
+		settings: { idle_warning_minutes: 30 },
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
 		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
 		repos: {
@@ -112,9 +112,9 @@ test('a saved bus.json loads with every record intact', () => {
 test('a setting removed before Homes is left out of config.toml', () => {
 	const path = join(tmpPath(), 'state', 'bus.json');
 	mkdirSync(join(path, '..'), { recursive: true });
-	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, settings: { wake_retry_seconds: 60, remote_control_for_sean: true } }));
+	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, settings: { idle_warning_minutes: 60, remote_control_for_sean: true } }));
 	new Bus(path);
-	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings: { wake_retry_seconds: 60 } });
+	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings: { idle_warning_minutes: 60 } });
 });
 
 test('settings are saved in config.toml, keeping its other tables, and never in bus.json', () => {
@@ -123,17 +123,17 @@ test('settings are saved in config.toml, keeping its other tables, and never in 
 	writeFileSync(config, `format = ${FORMAT}\n[server]\nweb_port = 9000\n`);
 	const bus = new Bus(join(tmp, 'bus.json'));
 	bus.addSession({ id: 'a' });
-	bus.setSettings({ wake_retry_seconds: 45 });
-	expect(parseToml(readFileSync(config, 'utf8'))).toEqual({ format: FORMAT, server: { web_port: 9000 }, settings: { wake_retry_seconds: 45 } });
-	expect(new Bus(join(tmp, 'bus.json')).storedSettings()).toEqual({ wake_retry_seconds: 45 });
-	expect(readFileSync(join(tmp, 'bus.json'), 'utf8')).not.toContain('wake_retry_seconds');
+	bus.setSettings({ idle_warning_minutes: 45 });
+	expect(parseToml(readFileSync(config, 'utf8'))).toEqual({ format: FORMAT, server: { web_port: 9000 }, settings: { idle_warning_minutes: 45 } });
+	expect(new Bus(join(tmp, 'bus.json')).storedSettings()).toEqual({ idle_warning_minutes: 45 });
+	expect(readFileSync(join(tmp, 'bus.json'), 'utf8')).not.toContain('idle_warning_minutes');
 });
 
 test('stored files are readable and writable by their owner alone', () => {
 	const tmp = tmpPath();
 	const bus = new Bus(join(tmp, 'state', 'bus.json'), { config: join(tmp, 'config.toml') });
 	bus.addSession({ id: 'a' });
-	bus.setSettings({ wake_retry_seconds: 45 });
+	bus.setSettings({ idle_warning_minutes: 45 });
 	expect(statSync(join(tmp, 'state', 'bus.json')).mode & 0o777).toBe(0o600);
 	expect(statSync(join(tmp, 'config.toml')).mode & 0o777).toBe(0o600);
 });
@@ -186,7 +186,7 @@ test('files from a newer coordinator are refused, naming the backups an older on
 test('an upgrade that fails leaves the files as they were and writes no backup', () => {
 	const tmp = tmpPath();
 	const path = join(tmp, 'bus.json');
-	const old = JSON.stringify({ sessions: { a: { id: 'a', key: 'web/login' } }, settings: { wake_retry_seconds: 30 } });
+	const old = JSON.stringify({ sessions: { a: { id: 'a', key: 'web/login' } }, settings: { idle_warning_minutes: 30 } });
 	writeFileSync(path, old);
 	expect(() => new Bus(path)).toThrow(/convert it before serving it/);
 	expect(readFileSync(path, 'utf8')).toBe(old);
@@ -277,4 +277,16 @@ test("a repo's issue grouping survives a restart, and goes when the repo is forg
 	expect(new Bus(path).grouping('acme/api')).toEqual(grouping);
 	bus.forgetRepo('acme/api');
 	expect(new Bus(path).grouping('acme/api')).toBeNull();
+});
+
+test("upgrade step 11 drops each Session's typing queues and the Wake-Up retry setting, keeping everything else", () => {
+	const files = {
+		bus: { format: 10, sessions: { s1: { id: 's1', track: 't', prompts: ['From the user: x'], events: ['y'], lead: null } }, messages: [] },
+		config: { format: 10, settings: { wake_retry_seconds: 30, idle_warning_minutes: 20 } }
+	};
+	const { files: up, ran } = upgrade(files, 10, { root: null, development: null, home: null } as never);
+	expect(ran.map((s) => s.to)).toEqual([11]);
+	expect(up.bus.sessions).toEqual({ s1: { id: 's1', track: 't', lead: null } });
+	expect(up.config.settings).toEqual({ idle_warning_minutes: 20 });
+	expect(files.bus.sessions.s1.prompts).toEqual(['From the user: x']);
 });

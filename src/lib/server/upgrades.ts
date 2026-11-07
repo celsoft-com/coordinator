@@ -121,6 +121,18 @@ export const STEPS: Step[] = [
 		run() {
 			// Nothing to change: no groupings recorded loads as none.
 		}
+	},
+	{
+		to: 11,
+		what: 'agents hear the bus through Messages and a hook, not typed queues: drop each Session\'s queues and the Wake-Up retry setting',
+		run({ bus, config }) {
+			for (const s of Object.values(records(bus.sessions))) {
+				delete s.prompts;
+				delete s.events;
+			}
+			const { wake_retry_seconds: _, ...kept } = records(config.settings) as Record<string, unknown>;
+			if (config.settings) config.settings = kept;
+		}
 	}
 ];
 

@@ -70,7 +70,7 @@ export class Messaging {
 		followers.hooks = {
 			start: (s, b) => this.launchOrHold(s, b),
 			lead: (follower, lead) => this.grantLead(follower, lead),
-			briefed: (lead, follower) => this.say(lead, briefing(follower))
+			briefed: (lead, follower) => void this.events.fire(lead, 'follower_added', null, undefined, [briefing(follower)])
 		};
 		this.handlers = {
 			message: (s, b) => this.message(s, b),
@@ -109,6 +109,7 @@ export class Messaging {
 			throttle: () => ({ ...this.throttle.view(), last: this.bus.throttle().last, pausing: this.bus.throttle().pausing }),
 			start_now: (s, b) => this.startHeld(s, b.held),
 			read: (s, _b, allowed) => this.read(s, allowed),
+			waiting: (s) => ({ newest: this.bus.pending(s).reduce<number | null>((n, m) => Math.max(n ?? 0, m.id), null) }),
 			slots: async (_s, b) => this.slotList(b.repo ? { ...b, repo: (await this.catalogs.repos.known(b.repo)).repo } : b),
 			history: (_s, b) => this.history(b),
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
@@ -150,7 +151,7 @@ export class Messaging {
 
 	/** The user answered a landing ask once the agent sends anything after it: its work is landing. */
 	private carriedOn(sender: string, type: string): void {
-		const me = sender !== USER ? this.bus.liveAt(sender) : null;
+		const me = sender !== USER && type !== 'waiting' ? this.bus.liveAt(sender) : null;
 		if (me?.stage === LAND_REVIEW && type !== 'ask' && openAsk(this.bus.messages(), sender)?.body.kind === 'done')
 			this.bus.updateSession(me.id, { stage: LANDING });
 	}
@@ -211,6 +212,7 @@ export class Messaging {
 
 	private async message(sender: string, body: Body): Promise<Answer> {
 		if (body.about) this.issues.exists(body.about);
+		if (body.to === sender) throw new Refused('a Message to your own slot would only wake you; keep the note in your own work');
 		if (body.to !== USER) this.slots.known(body.to);
 		const msg = this.bus.record(sender, body.to, 'message', body);
 		// New word to an agent whose work landed is new work, so the bus no longer ends it at rest.
@@ -535,13 +537,13 @@ export class Messaging {
 		this.bus.updateSession(follower.id, { lead });
 		this.bus.record(USER, BUS, 'lead', body);
 		if (was) {
-			this.say(body.to, released(was));
-			this.say(was, unled(body.to));
+			this.events.fire(body.to, 'lead_cleared', null, undefined, [released(was)]);
+			this.events.fire(was, 'follower_removed', null, undefined, [unled(body.to)]);
 		}
 		const held: Answer = {};
 		if (lead) {
-			this.say(body.to, handover(lead));
-			this.say(lead, briefing(body.to));
+			this.events.fire(body.to, 'lead_given', null, undefined, [handover(lead)]);
+			this.events.fire(lead, 'follower_added', null, undefined, [briefing(body.to)]);
 			for (const slot of [body.to, lead]) {
 				const why = await this.wakeSlot(sender, slot);
 				if (why) held[slot] = why;
@@ -549,12 +551,6 @@ export class Messaging {
 		}
 		this.settle(was);
 		return { to: body.to, lead, ...(Object.keys(held).length ? { held } : {}) };
-	}
-
-	/** Queue words to type into a slot's agent as the user, once it is at rest; the slot's latest Session carries them to its next agent. */
-	private say(slot: string, text: string): void {
-		const s = this.bus.liveAt(slot) ?? this.slots.known(slot);
-		this.bus.updateSession(s.id, { prompts: [...s.prompts, text] });
 	}
 
 	private liveOrRefuse(slot: string): Session {
@@ -587,7 +583,6 @@ export class Messaging {
 	private async read(sender: string, allowed: Allowed): Promise<Answer> {
 		const pending = this.bus.pending(sender);
 		this.bus.deliver(sender, pending.map((m) => m.id), now());
-		this.waker.read(sender);
 		const out: Answer = {
 			messages: pending.filter((m) => m.type !== CATALOG).map((m) => ({ id: m.id, from: m.from, type: m.type, body: m.body, at: m.at }))
 		};

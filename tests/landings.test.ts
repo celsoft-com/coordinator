@@ -532,13 +532,12 @@ test("a refused land fires land_refused and PR feedback fires pr_feedback, each 
 	});
 	await w.system.messaging.send(USER, 'repo_settings', { repo: REPO, settings: { profile: 'strict' } });
 	expect(await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'refused' });
-	expect(w.system.bus.liveAt(SLOT)!.events).toEqual(["From this repo's profile, on land_refused:\n\nRebase and rerun the tests."]);
-	w.system.bus.updateSession('a1', { events: [] });
+	expect(w.system.bus.pending(SLOT).filter((m) => m.type === 'event').map((m) => m.body.handlers)).toEqual([['Rebase and rerun the tests.']]);
 	w.commit('a.txt');
 	await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'Fix', about: ISSUE, end: true });
 	w.github.pr = { checks: 'FAILURE', check_runs: [{ name: 'test', state: 'FAILURE', url: null }] };
 	await w.system.landings.watch();
-	expect(w.system.bus.liveAt(SLOT)!.events).toEqual(["From this repo's profile, on pr_feedback:\n\nFix checks first."]);
+	expect(w.system.bus.pending(SLOT).filter((m) => m.type === 'event').map((m) => m.body.handlers).at(-1)).toEqual(['Fix checks first.']);
 	expect(w.system.bus.messages().filter((m) => m.type === 'event').map((m) => m.body.name)).toEqual(['land_refused', 'pr_feedback']);
 });
 

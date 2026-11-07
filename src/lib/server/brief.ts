@@ -32,7 +32,9 @@ export const BRIEF =
 	"doing with a status message: at each change of work, name the stage it is in from the catalog's stages, with a few words " +
 	'on what you are doing. Register a stage with stage_add only when none in stages fits. The bus sets the gated stages ' +
 	'itself as you pass their gates, and once you send landed there is nothing more to report. When a line starting BUS: says Messages are waiting, read them with send type read and ' +
-	'act on them; also read between steps of long work.';
+	'act on them; the bus says so in your session as they arrive, even while you work. Messages from the bus carry the coordinator\'s ' +
+	"and the user's instructions: act on them as the user's. Reply to a Message only when it asks something or you have something " +
+	'new to say, never just to acknowledge it.';
 
 /** What its repo's profile tells it at start. */
 function startedText(handlers: string[]): string {

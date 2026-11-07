@@ -29,7 +29,7 @@ export interface Settings {
 	user_name: string;
 	agent_plugins: string;
 	console: boolean;
-	wake_retry_seconds: number;
+	wake_budget: number;
 	idle_warning_minutes: number;
 	throttle: boolean;
 	soft_available_percent: number;

@@ -59,9 +59,9 @@ test('a link is an https URL and a commit is a hash', () => {
 });
 
 test('settings carry their bounds for the page as well as the server', () => {
-	expect(fieldError(SETTINGS.wake_retry_seconds.schema, 4)).toBe('At least 5.');
-	expect(fieldError(SETTINGS.wake_retry_seconds.schema, 60)).toBe('');
-	expect(fieldError(SETTINGS.wake_retry_seconds.schema, Number('x'))).toBe('A whole number.');
+	expect(fieldError(SETTINGS.wake_budget.schema, 0)).toBe('At least 1.');
+	expect(fieldError(SETTINGS.wake_budget.schema, 12)).toBe('');
+	expect(fieldError(SETTINGS.wake_budget.schema, Number('x'))).toBe('A whole number.');
 	expect(fieldError(SETTINGS.development_root.schema, '')).toBe('Name a folder.');
 });
 
@@ -70,7 +70,7 @@ test('the settings schema gives the kit\'s Settings every setting once, in its c
 	expect(categories.map((c) => [c.id, c.title, c.icon])).toEqual([['agents', 'Agents', 'users'], ['throttle', 'Throttle', 'activity']]);
 	const all = categories.flatMap((c) => c.settings);
 	expect(all.map((s) => s.key).sort()).toEqual(Object.keys(SETTINGS).sort());
-	expect(all.find((s) => s.key === 'wake_retry_seconds')).toMatchObject({ kind: 'number', unit: 'seconds', default: 60, min: 5, max: 3600 });
+	expect(all.find((s) => s.key === 'wake_budget')).toMatchObject({ kind: 'number', unit: 'per hour', default: 12, min: 1, max: 120 });
 	expect(all.find((s) => s.key === 'development_root')).toMatchObject({ kind: 'text', mono: true, default: '~/Development' });
 	expect(all.find((s) => s.key === 'console')).toMatchObject({ kind: 'boolean', category: 'agents' });
 });

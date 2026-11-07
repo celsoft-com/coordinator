@@ -5,7 +5,7 @@ import { fateOk, followerFate } from '../src/lib/followers';
 import { briefing } from '../src/lib/server/leads';
 import { USER } from '../src/lib/server/model';
 import { FOLLOWERS, LANDED } from '../src/lib/server/stages';
-import { add, clone, makeSystem, refusal } from './helpers';
+import { add, clone, makeSystem, refusal, told } from './helpers';
 
 const LEAD = 'acme/api@t';
 
@@ -36,7 +36,7 @@ test('user adds a follower repo: a new agent on the lead track, its lead set, to
 	const f = system.bus.liveAt('acme/web@t')!;
 	expect(f.lead).toBe(LEAD);
 	expect(f.task).toMatch(/You follow acme\/api@t\. First introduce yourself to your lead/);
-	expect(system.bus.session('lead').prompts).toEqual([briefing('acme/web@t')]);
+	expect(told(system, LEAD)).toEqual([briefing('acme/web@t')]);
 	const again = await system.messaging.send(USER, 'follower', { lead: LEAD, repo: 'acme/web' });
 	expect(again.followers).toMatchObject([{ outcome: 'follows' }]);
 });
@@ -48,7 +48,7 @@ test('an existing slot follows only with existing; a slot led elsewhere, its own
 	expect(system.bus.session('web').lead).toBeNull();
 	await system.messaging.send(USER, 'follower', { lead: LEAD, repo: 'acme/web', existing: true });
 	expect(system.bus.session('web').lead).toBe(LEAD);
-	expect(system.bus.session('web').prompts[0]).toMatch(/introduce yourself/);
+	expect(told(system, 'acme/web@t')[0]).toMatch(/introduce yourself/);
 	add(system, 'ops', { repo: 'acme/ops', track: 't', state: 'idle', lead: 'acme/web@t' });
 	expect((await refusal(() => system.messaging.send(USER, 'follower', { lead: LEAD, repo: 'acme/ops', existing: true }))).message).toMatch(/led by acme\/web@t/);
 	expect((await refusal(() => system.messaging.send(USER, 'follower', { lead: LEAD, repo: 'acme/api' }))).message).toMatch(/own repo/);

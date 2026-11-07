@@ -79,7 +79,9 @@ export function prepare(kind: AgentType, req: Request): Launch {
 	mkdirSync(folder, { recursive: true, mode: 0o700 });
 	const writeFileSync = (path: string, text: string) => writePrivate(path, text);
 	const settings = join(folder, 'settings.json');
-	const env = { ...(kind.settings.env as Record<string, string> | undefined), ...envOf(req.info) };
+	// An agent on a slot hears of its Messages from its plugin's hook, which asks the bus as the Port does.
+	const bus = req.repo ? { COORD_BUS: req.busUrl, COORD_TOKEN: req.token } : {};
+	const env = { ...(kind.settings.env as Record<string, string> | undefined), ...envOf(req.info), ...bus };
 	writeFileSync(settings, JSON.stringify(withHooks({ attribution: NO_ATTRIBUTION, ...kind.settings, ...(Object.keys(env).length ? { env } : {}) }, claudeHooks()), null, 1));
 	const mcp = join(folder, 'mcp.json');
 	writeFileSync(mcp, JSON.stringify({ mcpServers: { bus: portServer(req), ...kind.mcp } }, null, 1));
