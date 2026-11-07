@@ -1556,6 +1556,68 @@ test('a new profile is created from its dialog, and one in use cannot be deleted
 	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /acme\/api/);
 });
 
+test('an action is made, turned on for a repo, edited, and deleted on the Skills view; the tabs run from skills to actions', async ({ signed, server }) => {
+	await signed.goto(url(server, '#skills'));
+	await expect(signed.locator('#profiles-tabs [role=tab]')).toHaveText([/Skills/, /Skill groups/, /Events/, /Profiles/, /Actions/]);
+	await expect(signed.locator('[data-test=list-profile]')).toBeVisible();
+	await signed.getByRole('tab', { name: /Actions/ }).click();
+	await expect(signed).toHaveURL(/#skills=action$/);
+	await signed.locator('#new-resource').click();
+	const dialog = signed.locator('#part-dialog');
+	await dialog.locator('#part-name').fill('release');
+	await dialog.locator('#action-label').fill('Release');
+	await dialog.locator('#action-task-text').fill('Release {{repo}}.');
+	await dialog.locator('#action-profile').selectOption('web-app');
+	await dialog.getByRole('button', { name: 'Create' }).click();
+	await expect(signed).toHaveURL(/#sk=action:release$/);
+	await expect.poll(() => server.bus.skills().actions.release).toMatchObject({ label: 'Release', view: 'repo', task: 'Release {{repo}}.', profile: 'web-app', repos: [] });
+	await expect(signed.locator('[data-test=button-row]')).toContainText('The repo view');
+	await signed.locator('[data-pick=repo]').click();
+	await signed.locator('#pick-choice').selectOption('acme/api');
+	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => server.bus.skills().actions.release.repos).toEqual(['acme/api']);
+	await signed.locator('button#edit-part').click();
+	await signed.locator('#edit-action-label').fill('Ship it');
+	await signed.locator('#part-edit-dialog').getByRole('button', { name: 'Save' }).click();
+	await expect.poll(() => server.bus.skills().actions.release.label).toBe('Ship it');
+	await signed.goto(url(server, '#sk=profile:web-app'));
+	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /the release action/);
+	await signed.goto(url(server, '#sk=action:release'));
+	await signed.locator('[data-action-repo="acme/api"]').getByRole('button', { name: 'Turn off for acme/api' }).click();
+	await expect.poll(() => server.bus.skills().actions.release.repos).toEqual([]);
+	await signed.locator('#delete-part').click();
+	await expect(signed).toHaveURL(/#skills=action$/);
+	await expect.poll(() => server.bus.skills().actions.release).toBeUndefined();
+});
+
+test("an action's button shows on the views of the repos it is on, and starts an agent told its task with its profile", async ({ signed, server }) => {
+	const save = (name: string, change: Record<string, unknown>) => server.system.messaging.send(USER, 'profile_save', { kind: 'action', name, change });
+	await save('release', { label: 'Release', view: 'repo', task: 'Release {{repo}} for {{user}}.', profile: 'web-app', repos: ['acme/api'] });
+	await save('plan-it', { label: 'Plan it', view: 'issue', task: 'Plan {{issue}}.', profile: null, repos: ['acme/api'] });
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await signed.locator('[data-action=release]').click();
+	await expect(signed.locator('[data-action=plan-it]')).toHaveCount(0);
+	const dialog = signed.locator('#action-dialog');
+	await expect(dialog.locator('#action-task')).toHaveValue(/^Release acme\/api for .+\.$/);
+	await expect(dialog.locator('#action-track')).toHaveValue(/^release-\d{4}-\d{2}-\d{2}$/);
+	await dialog.locator('#action-track').fill('release-one');
+	await dialog.getByRole('button', { name: 'Start' }).click();
+	await expect(signed).toHaveURL(/#s=/);
+	const started = server.bus.sessions().find((x) => x.track === "release-one")!;
+	expect(started).toMatchObject({ repo: 'acme/api', type: 'free', profile: 'web-app' });
+	expect(started.task).toMatch(/^Release acme\/api for /);
+	expect(server.bus.issue('acme/api#release-one')).toMatchObject({ state: 'held', holder: 'acme/api@release-one' });
+	await expect(signed.locator('[data-test=profile]')).toContainText('web-app');
+
+	await server.system.issues.open(USER, 'csv', 'Export CSV', '', 'acme/api');
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#csv')));
+	await signed.locator('[data-action=plan-it]').click();
+	await expect(signed.locator('#action-task')).toHaveValue('Plan acme/api#csv.');
+	await signed.locator('#action-track').fill('csv');
+	await signed.locator('#action-dialog').getByRole('button', { name: 'Start' }).click();
+	await expect.poll(() => server.bus.issue('acme/api#csv')?.holder).toBe('acme/api@csv');
+});
+
 test("a repo picks its profile on its Settings view, and its page links to it", async ({ signed, server }) => {
 	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
 	const view = signed.locator('[data-repo-settings="acme/api"]');

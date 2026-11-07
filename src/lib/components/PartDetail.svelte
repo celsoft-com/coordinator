@@ -20,7 +20,7 @@
 	const event = $derived(kind === 'event' && name in EVENTS ? { name, description: EVENTS[name as Event].label, ...EVENTS[name as Event] } : undefined);
 	const found = $derived(profile ?? group ?? handler ?? action ?? skill ?? event);
 	const base = $derived(kind === 'skill_group' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => t) : []);
-	const usedBy = $derived(profile?.used_by ?? group?.used_by ?? handler?.used_by ?? []);
+	const usedBy = $derived(profile ? [...profile.used_by, ...profile.actions.map((a) => `the ${a} action`)] : (group?.used_by ?? handler?.used_by ?? []));
 	const inUse = $derived(usedBy.length > 0 || base.length > 0);
 	const skillDesc = (s: string) => v.skills.find((x) => x.name === s)?.description ?? 'No longer shipped; skipped at launch.';
 	const groupOf = (g: string) => v.skill_groups.find((x) => x.name === g);

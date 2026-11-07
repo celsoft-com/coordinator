@@ -963,26 +963,26 @@
 	</div>
 </Dialog>
 
-{#snippet actionFields()}
-	<Field label="Button label" id="action-label" placeholder="Release" bind:value={actLabel} />
+{#snippet actionFields(p: string)}
+	<Field label="Button label" id="{p}-label" placeholder="Release" bind:value={actLabel} />
 	<div class="sd-field">
-		<label class="sd-field-label" for="action-view">Shows on</label>
+		<label class="sd-field-label" for="{p}-view">Shows on</label>
 		<div class="sd-select-wrap">
-		<select class="sd-input sd-select" id="action-view" bind:value={actView}>
+		<select class="sd-input sd-select" id="{p}-view" bind:value={actView}>
 			{#each Object.entries(ACTION_VIEWS) as [k, v] (k)}<option value={k}>{v.label}</option>{/each}
 		</select><Icon name="chevron-down" />
 		</div>
 		<p class="sd-field-hint">Of the repos it is turned on for, on its own view.</p>
 	</div>
 	<div class="sd-field">
-		<label class="sd-field-label" for="action-task-text">Task</label>
-		<textarea class="sd-input sd-textarea" id="action-task-text" rows="5" bind:value={actTask}></textarea>
+		<label class="sd-field-label" for="{p}-task-text">Task</label>
+		<textarea class="sd-input sd-textarea" id="{p}-task-text" rows="5" bind:value={actTask}></textarea>
 		<p class="sd-field-hint">What its agent is told to do. Variables: {ACTION_VIEWS[actView].variables.map((v) => `{{${v}}}`).join(', ')}.</p>
 	</div>
 	<div class="sd-field">
-		<label class="sd-field-label" for="action-profile">Profile</label>
+		<label class="sd-field-label" for="{p}-profile">Profile</label>
 		<div class="sd-select-wrap">
-		<select class="sd-input sd-select sd-input-mono" id="action-profile" bind:value={actProfile}>
+		<select class="sd-input sd-select sd-input-mono" id="{p}-profile" bind:value={actProfile}>
 			<option value="">None: the repo's alone</option>
 			{#each st?.profiles.profiles ?? [] as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
 		</select><Icon name="chevron-down" />
@@ -1002,7 +1002,7 @@
 		error={partError || undefined} hint="Lowercase words joined by hyphens; it cannot change later." bind:value={partName} />
 	<Field label="Description" id="part-description" placeholder="What it is for" bind:value={partDescription} />
 	{#if partKind === 'handler'}{@render handlerFields()}{/if}
-	{#if partKind === 'action'}{@render actionFields()}{/if}
+	{#if partKind === 'action'}{@render actionFields('action')}{/if}
 </Dialog>
 
 {#snippet everyField(id: string, value: string, set: (v: string) => void)}
@@ -1037,7 +1037,7 @@
 	icon="pencil" action="Save" note={partNote} bind:open={opened['part-edit']} onsubmit={editPart}>
 	<Field label="Description" id="edit-part-description" placeholder="What it is for" bind:value={partDescription} />
 	{#if partKind === 'handler'}{@render handlerFields()}{/if}
-	{#if partKind === 'action'}{@render actionFields()}{/if}
+	{#if partKind === 'action'}{@render actionFields('edit-action')}{/if}
 </Dialog>
 
 <Dialog id="pick-dialog" form="pick-part"
