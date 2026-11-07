@@ -61,6 +61,8 @@ export class FakeHerdr implements HerdrService {
 	/** Why Herdr refuses to open a terminal, when a test makes it. */
 	terminalRefusal: string | null = null;
 	removed: [string, string, boolean][] = [];
+	/** Worktrees whose workspace was closed, by checkout and branch. */
+	closedWorktrees: [string, string][] = [];
 	aligned: Spot[][] = [];
 	integrated: string[] = [];
 	fails = new Set<string>();
@@ -131,6 +133,11 @@ export class FakeHerdr implements HerdrService {
 
 	async removeWorktree(_checkout: string, repo: string, branch: string, force = false): Promise<boolean> {
 		this.removed.push([repo, branch, force]);
+		return true;
+	}
+
+	async closeWorktree(checkout: string, branch: string): Promise<boolean> {
+		this.closedWorktrees.push([checkout, branch]);
 		return true;
 	}
 

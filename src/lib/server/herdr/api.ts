@@ -187,6 +187,10 @@ export class HerdrApi {
 		await this.transport.call('worktree.remove', { workspace_id: workspace, force });
 	}
 
+	async closeWorkspace(workspace: string): Promise<void> {
+		await this.transport.call('workspace.close', { workspace_id: workspace });
+	}
+
 	async closeTab(tab: string): Promise<void> {
 		await this.transport.call('tab.close', { tab_id: tab });
 	}

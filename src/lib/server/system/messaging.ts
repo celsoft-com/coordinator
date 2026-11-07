@@ -123,6 +123,7 @@ export class Messaging {
 			login_remove: (s, b) => ({ removed: this.logins.remove(s, b.login).login }),
 			org_login: async (s, b) => ({ ...(await this.logins.orgLogin(s, b.org, b.login)) }),
 			github_sign_in: async (s, b) => ({ sign_in: await this.logins.signInTo(s, b.action) }),
+			repo_rename: async (s, b) => ({ ...(await this.catalogs.repos.rename(s, b.repo, b.to, this.launcher.herdr, this.landings.changes)) }),
 			repo_forget: async (s, b) => ({ forgot: (await this.catalogs.repos.forget(s, b.repo)).repo }),
 			issue_open: async (s, b) => issueAnswer(this.issues, await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
 			issue_assign: (s, b) => this.assign(s, b),

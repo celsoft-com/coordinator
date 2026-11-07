@@ -1159,6 +1159,7 @@ test("a repo's page shows its open issues, then its branches joined to slots, th
 	await expect(page.locator('[data-branch=spike] [data-test=no-slot]')).toHaveText('No slot');
 	await expect(page.locator('[data-unknown-worktree]')).toContainText('Detached at');
 	await expect(page.locator('#forget-repo')).toBeDisabled();
+	await expect(page.locator('#rename-repo')).toBeDisabled();
 	git(checkout, 'branch', 'later');
 	await page.locator('#refresh-repo').click();
 	await expect(page.locator('[data-branch=later]')).toBeVisible();
@@ -1202,6 +1203,22 @@ test('a repo with nothing working in it can be forgotten from its page, leaving 
 	await expect(signed.locator('[data-repo-row="acme/docs"]')).toHaveCount(0);
 	expect(server.bus.repo('acme/docs')).toBeNull();
 	git(path, 'rev-parse', 'HEAD');
+});
+
+test('a repo with no agent running can be renamed from its page, landing on its new name', async ({ signed, server }) => {
+	clone(join(server.system.config.developmentPath(), 'repos', 'acme', 'docs'));
+	await server.system.repos.add(USER, 'acme/docs');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/docs')));
+	await signed.locator('#rename-repo').click();
+	const rename = signed.locator('#rename-repo-dialog button[type=submit]');
+	await signed.locator('#rename-to').fill('acme/api');
+	await expect(signed.locator('#rename-repo-dialog')).toContainText('acme/api is already kept.');
+	await expect(rename).toBeDisabled();
+	await signed.locator('#rename-to').fill('globex/docs');
+	await rename.click();
+	await expect(signed.locator('[data-repo-detail="globex/docs"]')).toBeVisible();
+	expect(server.bus.repo('acme/docs')).toBeNull();
+	expect(server.bus.repo('globex/docs')).toMatchObject({ repo: 'globex/docs' });
 });
 
 test("a slot's page shows its latest Landing: its state, link, reason, and commits", async ({ signed, server }) => {

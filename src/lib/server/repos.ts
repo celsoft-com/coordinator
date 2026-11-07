@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { StaleCheckout } from '../view';
 import { cmp } from './model';
+import { repoFrom } from '../schemas/repo';
 
 const run = promisify(execFile);
 
@@ -146,6 +147,23 @@ export class Repos {
 				return { ...w, date: log && !log.code ? log.stdout.trim() || null : null };
 			})
 		);
+	}
+
+	/** Move a linked worktree to another folder, its parent made first. */
+	async moveWorktree(checkout: string, from: string, to: string): Promise<void> {
+		mkdirSync(dirname(to), { recursive: true });
+		const proc = await exec('git', ['-C', checkout, 'worktree', 'move', from, to]);
+		if (proc.code) throw new Error(`could not move worktree ${from} to ${to}: ${proc.stderr.trim()}`);
+	}
+
+	/** Point origin at the repo's new name, in the form its URL already has; false when origin never named the old one. */
+	async renameOrigin(checkout: string, from: string, to: string): Promise<boolean> {
+		const url = await this.remote(checkout);
+		if (!url || repoFrom(url)?.toLowerCase() !== from.toLowerCase()) return false;
+		const at = url.toLowerCase().lastIndexOf(from.toLowerCase());
+		const proc = await exec('git', ['-C', checkout, 'remote', 'set-url', 'origin', url.slice(0, at) + to + url.slice(at + from.length)]);
+		if (proc.code) throw new Error(`could not point origin at ${to}: ${proc.stderr.trim()}`);
+		return true;
 	}
 
 	/** Delete the branch; one that does not exist is already deleted. */

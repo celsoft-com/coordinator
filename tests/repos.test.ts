@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { USER } from '../src/lib/server/model';
 import { isRepo, repoFrom } from '../src/lib/schemas/repo';
+import { transcriptsOf } from '../src/lib/server/transcripts';
 import { add, clone, devRoot, makeSystem, refusal, tmpPath } from './helpers';
 
 const API = 'acme/api';
@@ -198,4 +199,57 @@ test('a repo is cloned over SSH from GitHub to its place with git alone, once', 
 	} finally {
 		for (const k of Object.keys(env)) delete process.env[k];
 	}
+});
+
+test('renaming a repo moves its records, worktrees, conversations, history, and origin to the new name', async () => {
+	const { system, tmp, herdr } = makeSystem();
+	const claude = join(tmp, 'claude');
+	vi.stubEnv('CLAUDE_CONFIG_DIR', claude);
+	const checkout = join(tmp, 'Development', 'repos', 'acme', 'api');
+	git(checkout, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
+	const wt = join(tmp, 'Development', 'worktrees', 'login', 'acme', 'api');
+	git(checkout, 'worktree', 'add', '-q', '-b', 'login', wt);
+	const moved = join(tmp, 'Development', 'worktrees', 'login', 'globex', 'api');
+	mkdirSync(transcriptsOf(wt), { recursive: true });
+	await system.repos.list();
+	add(system, 'a', { repo: API, track: 'login', cwd: wt, lead: 'acme/web@login', ended: '2026-11-02T00:00:00+00:00', state: 'stopped' });
+	await system.issues.open(USER, 'login', 'Log in', '', API, 'acme/api@login');
+	await system.issues.open(USER, 'later', 'Later, after acme/api#login', '', API, null, undefined, ['acme/api#login']);
+	system.bus.record('acme/api@login', USER, 'message', { text: 'acme/api#login is done', about: 'acme/api#login' });
+	system.landings.changes.add({ repo: API, slot: 'acme/api@login', title: 'Log in', summary: 's', built: 'b', challenges: 'c', about: 'acme/api#login',
+		method: 'push', link: 'https://x', pr: null, commit: 'abc1234', commits: 1, revised: false, at: '2026-11-02T00:00:00+00:00' });
+
+	expect(await system.messaging.send(USER, 'repo_rename', { repo: API, to: 'globex/api' })).toEqual({ renamed: 'globex/api', worktrees: 1, conversations: 1, origin: true });
+
+	expect(await system.repos.names()).toEqual(['globex/api']);
+	expect(system.bus.repo('globex/api')).toMatchObject({ repo: 'globex/api', path: checkout });
+	expect(system.bus.issue('globex/api#login')).toMatchObject({ repo: 'globex/api', holder: 'globex/api@login' });
+	expect(system.bus.issue('globex/api#later')).toMatchObject({ title: 'Later, after acme/api#login', blocked_by: ['globex/api#login'] });
+	expect(system.bus.issue('acme/api#login')).toBeNull();
+	expect(system.bus.session('a')).toMatchObject({ repo: 'globex/api', cwd: moved, lead: 'acme/web@login' });
+	expect(system.bus.messages().at(-1)).toMatchObject({ from: 'globex/api@login', body: { text: 'acme/api#login is done', about: 'globex/api#login' } });
+	expect(system.landings.changes.page('globex/api').changes).toMatchObject([{ id: 1, repo: 'globex/api', slot: 'globex/api@login' }]);
+	expect(system.landings.changes.page(API).changes).toEqual([]);
+	expect(realpathSync(git(moved, 'rev-parse', '--show-toplevel'))).toBe(realpathSync(moved));
+	expect(existsSync(wt)).toBe(false);
+	expect(existsSync(transcriptsOf(moved))).toBe(true);
+	expect(git(checkout, 'remote', 'get-url', 'origin')).toBe('git@github.com:globex/api.git');
+	expect(herdr.closedWorktrees).toEqual([[checkout, 'login']]);
+	vi.unstubAllEnvs();
+});
+
+test('only user renames a repo, never while an agent runs in it, nor onto a kept name or a taken worktree', async () => {
+	const { system, tmp } = makeSystem();
+	clone(join(tmp, 'Development', 'repos', 'acme', 'web'));
+	await system.repos.list();
+	expect((await refusal(() => system.messaging.send('acme/api@x', 'repo_rename', { repo: API, to: 'globex/api' }))).message).toMatch(/only user/);
+	expect((await refusal(() => system.messaging.send(USER, 'repo_rename', { repo: API, to: 'acme/WEB' }))).message).toMatch(/acme\/web is already kept/);
+	add(system, 'a', { repo: API, track: 'x' });
+	expect((await refusal(() => system.messaging.send(USER, 'repo_rename', { repo: API, to: 'globex/api' }))).message).toMatch(/agents running at acme\/api@x/);
+	system.bus.updateSession('a', { ended: '2026-11-02T00:00:00+00:00', state: 'stopped' });
+	const checkout = join(tmp, 'Development', 'repos', 'acme', 'api');
+	git(checkout, 'worktree', 'add', '-q', '-b', 'login', join(tmp, 'Development', 'worktrees', 'login', 'acme', 'api'));
+	mkdirSync(join(tmp, 'Development', 'worktrees', 'login', 'globex', 'api'), { recursive: true });
+	expect((await refusal(() => system.messaging.send(USER, 'repo_rename', { repo: API, to: 'globex/api' }))).message).toMatch(/already at .*globex\/api/);
+	expect(await system.repos.names()).toEqual([API, 'acme/web']);
 });

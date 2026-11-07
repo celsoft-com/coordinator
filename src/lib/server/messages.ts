@@ -217,6 +217,10 @@ export const SecretKeyBody = z.strictObject({
 	slot: z.boolean().describe("true to add it to your own slot's .env.secrets instead, for this track's work only").optional(),
 	about: issueField('the issue it is for, org/repo#slug').optional()
 });
+export const RepoRenameBody = z.strictObject({
+	repo: repoField('the repo as the bus keeps it, org/repo'),
+	to: repoField('its new name on GitHub, org/repo')
+});
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
 const partKind = EditableKind.describe('profile, skill_group, handler (a shared event handler), or action (a button that starts an agent)');
 export const ProfileSaveBody = z.strictObject({
@@ -391,6 +395,9 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			"the name goes in your slot's own file instead, for a secret only this track needs, gone when the track is cleaned up. " +
 			"The reply says added or already there, never anything about a value; you never read, set, or overwrite one.", SecretKeyBody),
 		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profile (the profile its agents run with).", RepoSettingsBody),
+		t('repo_rename', "The user's alone: rename a repo moved to another org or renamed on GitHub: its issues, slots, Messages, " +
+			"landings, and history move to the new name, its worktrees to their new place with their agents' conversations, and origin " +
+			'points at it; its checkout stays where it is. Refused while it has agents running.', RepoRenameBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('login_set', "The user's alone: add or change a GitHub login the bus keeps: its SSH key (made and uploaded when none is named), " +

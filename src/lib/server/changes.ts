@@ -1,8 +1,8 @@
 /** Change Summaries: each repo's history of landings, one JSON line per landing appended to its own file under the Home's
- * state/changes/<org>/<repo>.jsonl, never in bus.json and never rewritten whole, so it grows without slowing the bus. A page
+ * state/changes/<org>/<repo>.jsonl, never in bus.json and rewritten whole only when its repo is renamed, so it grows without slowing the bus. A page
  * is read from the file's end, newest first. Without a folder (tests), the history is kept in memory. */
 
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ChangeSchema, type Change } from './model';
 
@@ -58,6 +58,26 @@ export class Changes {
 		const all = file ? [...this.backwards(file)].reverse() : (this.memory.get(repo) ?? []);
 		const hashes = [...commits];
 		return all.filter((c) => c.commit && (commits.has(c.commit) || hashes.some((h) => h.startsWith(c.commit!))));
+	}
+
+	/** Move a repo's history to its new name, each summary's repo and slot renamed: the one time a history is written whole. */
+	rename(from: string, to: string): void {
+		const moved = (c: Change): Change => ({ ...c, repo: to, slot: c.slot.startsWith(`${from}@`) ? to + c.slot.slice(from.length) : c.slot });
+		const [source, target] = [this.file(from), this.file(to)];
+		this.lastId.delete(from);
+		this.lastId.delete(to);
+		if (!source || !target) {
+			const kept = this.memory.get(from);
+			this.memory.delete(from);
+			if (kept) this.memory.set(to, kept.map(moved));
+			return;
+		}
+		if (!existsSync(source)) return;
+		if (existsSync(target)) throw new Error(`${to} already has a history at ${target}`);
+		const lines = [...this.backwards(source)].reverse().map((c) => JSON.stringify(moved(c)) + '\n');
+		mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+		writeFileSync(target, lines.join(''), { mode: 0o600 });
+		rmSync(source);
 	}
 
 	private last(repo: string): number {
