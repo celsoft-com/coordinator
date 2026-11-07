@@ -154,7 +154,7 @@ export class FakeHerdr implements HerdrService {
 /** A system on a fresh bus and a development folder like the user's, with Herdr faked and launches off. */
 export function makeSystem(tmp = tmpPath(), herdr = new FakeHerdr(), options: SystemOptions = {}): { system: System; herdr: FakeHerdr; tmp: string } {
 	const state = join(tmp, 'state');
-	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, available: () => [], ...options });
+	const system = new System(new Bus(join(state, 'bus.json')), state, 'http://127.0.0.1:1', { herdr, launches: false, installed: () => [], ...options });
 	system.config.change({ development_root: devRoot(tmp) });
 	return { system, herdr, tmp };
 }
@@ -166,13 +166,9 @@ export function skillFolder(folder: string, description: string): string {
 	return folder;
 }
 
-/** Realistic profiles, skill groups, and shared handlers, saved as the user does, with acme/api picking api-service. */
+/** Realistic profiles and shared handlers, saved as the user does, with acme/api listing api-service. */
 export async function seedSkills(system: System): Promise<void> {
 	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
-	await save('skill_group', 'testing', { description: 'Reviewing and testing code.', skills: ['markdown-review', 'skill-dependencies'] });
-	await save('skill_group', 'web', { description: 'Serving and deploying web pages.', skills: ['serve', 'artifacts'] });
-	await save('skill_group', 'ci', { description: 'GitHub Actions workflows.', skills: ['github-actions'] });
-	await save('skill_group', 'decisions', { description: 'Weighing a decision with the user.', skills: ['questions'] });
 	for (const [name, event, description, text] of [
 		['comment-endpoints', 'landed', 'Document new endpoints on the issue.', 'Comment the new endpoints on the issue, with an example request for each.'],
 		['contract-tests', 'plan_approved', 'Every API change gets a contract test.', 'Write a contract test for each endpoint the plan changes before you change the endpoint.'],
@@ -188,13 +184,13 @@ export async function seedSkills(system: System): Promise<void> {
 		text: 'Reminder: follow the writing-style skill in everything you write for the user: one idea per line, plain words, no dashes.'
 	});
 	await save('profile', 'api-service', {
-		description: 'API work: contract tests before landing, OpenAPI kept in step.', skill_groups: ['testing', 'ci'],
+		description: 'API work: contract tests before landing, OpenAPI kept in step.', skills: { extra: ['markdown-review', 'skill-dependencies', 'github-actions'] },
 		handlers: [{ handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { handler: 'comment-endpoints' }, { handler: 'style-reminder' },
 			{ event: 'turn_ended', every: 25, text: 'Reminder, {{turns}} turns in: every endpoint you change in {{repo}} needs its contract test before you ask to land.' },
 			{ event: 'lead_given', text: 'Tell {{lead}} which endpoints in {{repo}} your branch already changes.' }]
 	});
 	await save('profile', 'web-app', {
-		description: 'Svelte and Netlify work: web skills, screenshots before landing.', skill_groups: ['web', 'testing', 'decisions'],
+		description: 'Svelte and Netlify work: web skills, screenshots before landing.', skills: { extra: ['serve', 'artifacts', 'markdown-review', 'questions'] },
 		handlers: [
 			{ handler: 'dev-server-first' }, { event: 'agent_started', text: 'Pages live in src/routes; never edit the generated files under build/.' },
 			{ handler: 'screenshots' }, { handler: 'contract-tests' }, { handler: 'fix-failed-checks' },
@@ -202,7 +198,7 @@ export async function seedSkills(system: System): Promise<void> {
 		]
 	});
 	await system.repos.summaries();
-	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { profile: 'api-service' } });
+	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { profiles: ['api-service'] } });
 }
 
 /** The hash of the one commit in the development folder's acme/api, short as an agent might send it, and in full. */

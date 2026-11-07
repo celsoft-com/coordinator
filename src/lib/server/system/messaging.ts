@@ -245,7 +245,7 @@ export class Messaging {
 	/** Start an agent, or hold the start while resources are short. A start naming an issue gives it to the new slot first, so
 	 * the agent never runs, or waits to run, without the issue its task is about. */
 	private async start(sender: string, body: Body): Promise<Answer> {
-		this.skills.checkProfile(body.profile);
+		this.skills.checkProfiles(body.profile ? [body.profile] : []);
 		const also: string[] = [...new Set<string>(body.also ?? [])].filter((a) => a !== body.issue);
 		if (also.length && !body.issue) throw new Refused('also names issues related to issue; name the issue too');
 		if (!body.issue) return this.launchOrHold(sender, body);

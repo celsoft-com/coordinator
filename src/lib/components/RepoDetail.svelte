@@ -81,11 +81,8 @@
 </script>
 
 {#snippet profile()}
-	{#if d?.settings.profile}
-		<a class="mono" href={partHash('profile', d.settings.profile)} data-profile={d.settings.profile} title="Open the profile; change which one in this repo's settings">{d.settings.profile}</a>
-	{:else}
-		<a href={repoSettingsHash(repo)} data-profile="none" title="Pick one in this repo's settings">None: every skill, the Agent Type's brief alone</a>
-	{/if}
+	<a class="mono" href={partHash('profile', 'base')} data-profile="base">base</a>{#each d?.settings.profiles ?? [] as p (p)}, <a class="mono" href={partHash('profile', p)} data-profile={p}>{p}</a>{/each}
+	<a class="body-sm" href={repoSettingsHash(repo)} title="Choose and order them in this repo's settings">Change</a>
 {/snippet}
 
 {#snippet landing()}
@@ -117,7 +114,7 @@
 			<PropertyList rows={[
 				{ key: 'Checkout', value: d.path, mono: true, test: 'checkout' },
 				{ key: 'Default branch', value: d.default_branch, mono: true, test: 'repo-default' },
-				{ key: 'Profile', show: profile, test: 'repo-profile' },
+				{ key: 'Profiles', show: profile, test: 'repo-profile' },
 				{ key: 'Landing', show: landing, test: 'repo-landing' },
 				{ key: 'Before landing', value: d.settings.pre_land ?? 'None', mono: !!d.settings.pre_land, test: 'repo-pre-land' },
 				{ key: 'After landing', value: d.settings.post_land ?? 'None', mono: !!d.settings.post_land, test: 'repo-post-land' },

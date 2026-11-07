@@ -24,8 +24,6 @@ export interface RepoSettingField {
 	label: string;
 	description: string;
 	category: RepoCategory;
-	/** Shown on the repo's own Profiles panel, not in the kit's Settings. */
-	own?: true;
 	/** The choices, value to label; null stands for none chosen yet. A setting without choices is a line of text; one whose
 	 * choices the server lists, such as the profiles, has none here and gets them from the page's state. */
 	options?: Record<string, string>;
@@ -39,7 +37,6 @@ export const REPO_SETTINGS = {
 		label: 'Profiles',
 		description: "The profiles its agents get after the base profile, in this order: the skills of each are added, and their event handlers given in turn. With none, they get the base profile alone.",
 		category: 'agents',
-		own: true,
 		default: [] as string[],
 		schema: z.array(ProfileName)
 	},
@@ -73,7 +70,7 @@ export type RepoSettingName = keyof typeof REPO_SETTINGS;
 
 /** A repo's stored settings: every one present, defaults filled in, so an old record without them loads. */
 export const RepoSettingsSchema = z.object(
-	Object.fromEntries(Object.entries(REPO_SETTINGS).map(([name, f]) => [name, f.schema.default(f.default as never)])) as {
+	Object.fromEntries(Object.entries(REPO_SETTINGS).map(([name, f]) => [name, (f.schema as z.ZodType<unknown> & { default: (d: never) => z.ZodType }).default(f.default as never)])) as {
 		[K in RepoSettingName]: z.ZodDefault<(typeof REPO_SETTINGS)[K]['schema']>;
 	}
 );
@@ -98,14 +95,15 @@ export type ListedChoices = Partial<Record<RepoSettingName, Record<string, strin
  * chosen drawn as NONE. */
 export const repoSettingsSchema = (listed: ListedChoices = {}) => z.object(
 	Object.fromEntries(
-		Object.entries(REPO_CATEGORIES).filter(([id]) => Object.values(REPO_SETTINGS as Record<string, RepoSettingField>).some((f) => f.category === id && !f.own)).map(([id, c]) => [
+		Object.entries(REPO_CATEGORIES).map(([id, c]) => [
 			id,
 			z
 				.object(
 					Object.fromEntries(
 						Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)
-							.filter(([, f]) => f.category === id && !f.own)
+							.filter(([, f]) => f.category === id)
 							.map(([name, f]) => {
+								if (Array.isArray(f.default)) return [name, z.array(z.string()).default(f.default).meta({ title: f.label, description: f.description })];
 								if (!f.options) return [name, z.string().default((f.default as string | null) ?? NONE).meta({ title: f.label, description: f.description, mono: true, placeholder: f.placeholder })];
 								const options = { ...f.options, ...listed[name as RepoSettingName] };
 								const values = [...(f.default === null ? [NONE] : []), ...Object.keys(options)] as [string, ...string[]];
@@ -121,7 +119,7 @@ export const repoSettingsSchema = (listed: ListedChoices = {}) => z.object(
 /** A repo's settings as the kit's Settings shows them, by category. */
 export function shownSettings(settings: Record<string, unknown>): Record<string, Record<string, unknown>> {
 	const out: Record<string, Record<string, unknown>> = {};
-	for (const [name, f] of Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>).filter(([, f]) => !f.own)) (out[f.category] ??= {})[name] = settings[name] ?? NONE;
+	for (const [name, f] of Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)) (out[f.category] ??= {})[name] = settings[name] ?? NONE;
 	return out;
 }
 

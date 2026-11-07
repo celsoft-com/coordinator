@@ -24,7 +24,7 @@
 	const finished = $derived(st.issues.filter((i) => i.state === 'closed' && i.closed_by === s.slot));
 	/** The actions turned on for its repo that show on the slot view. */
 	const slotActions = $derived((st.profiles.actions ?? []).filter((a) => a.view === 'slot' && !!s.repo && a.repos.includes(s.repo)));
-	const repoProfile = $derived(st.repos.find((r) => r.repo === s.repo)?.settings.profile ?? null);
+	const repoProfiles = $derived(st.repos.find((r) => r.repo === s.repo)?.settings.profiles ?? []);
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },
@@ -38,7 +38,7 @@
 	]);
 </script>
 
-{#snippet profileLink()}<a class="mono" href={partHash('profile', s.profile!)}>{s.profile}</a>, on top of {#if repoProfile}<a class="mono" href={partHash('profile', repoProfile)}>{repoProfile}</a>, its repo's{:else}its repo's none{/if}{/snippet}
+{#snippet profileLink()}<a class="mono" href={partHash('profile', s.profile!)}>{s.profile}</a>, after its repo's {#if repoProfiles.length}{#each repoProfiles as rp, n (rp)}{n ? ', ' : ''}<a class="mono" href={partHash('profile', rp)}>{rp}</a>{/each}{:else}base alone{/if}{/snippet}
 {#snippet repoLink()}<a href={repoHash(s.repo!)} data-repo-link={s.repo}>{s.repo}</a>{/snippet}
 {#snippet startedBy()}{#if s.parent === 'user'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
 

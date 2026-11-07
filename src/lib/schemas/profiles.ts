@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { AnchoredPath } from './anchored';
+import { ChecklistSelection, selectedIds } from '../service-dark/lib/checklist.js';
 
 const NAME_RULE = 'Name it in lowercase words joined by hyphens.';
 /** A profile's, skill group's, or event handler's name. */
@@ -123,9 +124,10 @@ export const EVERY_DEFAULT = 10;
 export const everyText = (event: string, every: number | undefined): string | null =>
 	event !== 'turn_ended' ? null : (every ?? EVERY_DEFAULT) === 1 ? 'Every turn' : `Every ${every ?? EVERY_DEFAULT} turns`;
 const HANDLER_FIELDS = { description: Description, event: Event, text: z.string().max(4000), every: Every };
-/** What a profile takes from one skill group: all of it, read live, or the skills named. */
-export const Selection = z.union([z.literal('*'), z.array(z.string()).min(1, 'Name at least one skill, or take all of it.')]);
-export type Selection = z.infer<typeof Selection>;
+/** What a profile takes from one skill group, as the kit's Checklist gives it: all of it or none, holding as the group
+ * changes, or the skills named. */
+export const Selection = ChecklistSelection as z.ZodType<'all' | 'none' | string[]>;
+export type Selection = 'all' | 'none' | string[];
 const PROFILE_FIELDS = {
 	description: Description,
 	/** Per skill group, all of it or the skills named from it. */
@@ -165,10 +167,9 @@ export const CORE: SkillGroup = {
 	skills: ['git-workflow', 'github', 'plan-page', 'secrets', 'writing-style']
 };
 
-/** The User Skills, by kind: Default Skills are shipped and configured for every agent at first, Extra Skills are shipped and
- * used only when chosen, Attached Skills are in folders the user attached, and Available Skills are the ones Claude has in
- * ~/.claude/skills; the last two are used only when chosen. When two share a name, the first in this order is used. */
-export const UserSkillKind = z.enum(['default', 'extra', 'attached', 'available']);
+/** The User Skills, by where they come from: Default Skills and Extra Skills are shipped, Attached Skills are in folders the
+ * user attached, and the rest are installed for Claude, by npx skills or as marketplace plugins. Each source is a skill group. */
+export const UserSkillKind = z.enum(['default', 'extra', 'attached', 'npx', 'plugin']);
 export type UserSkillKind = z.infer<typeof UserSkillKind>;
 
 /** The built-in groups, one per source of skills, each holding every skill that source has now and never edited: the Default
@@ -176,8 +177,7 @@ export type UserSkillKind = z.infer<typeof UserSkillKind>;
  * named for it. A profile names them like any group the user makes. */
 export const SOURCE_GROUPS = {
 	base: { kind: 'default', description: 'The Default Skills the coordinator ships: plan pages, git, GitHub, writing, and secrets. The base profile takes all of it.' },
-	extra: { kind: 'extra', description: 'The Extra Skills the coordinator ships as a bonus.' },
-	available: { kind: 'available', description: 'The skills Claude has in ~/.claude/skills, where npx skills installs them.' }
+	extra: { kind: 'extra', description: 'The Extra Skills the coordinator ships as a bonus.' }
 } as const satisfies Record<string, { kind: UserSkillKind; description: string }>;
 
 /** A built-in handler: the coordinator's own words at an event, given to every agent before any profile's, never edited or removed. */
@@ -198,12 +198,8 @@ export interface UserSkill {
 	description: string;
 	/** Its folder, as an Anchored Path where it lives under one. */
 	folder: string;
-	/** The built-in group of its source: core, extra, available, or its attached folder's name. */
+	/** The skill group of its source: base, extra, an attached folder's name, or an installed group's. */
 	group: string;
-	/** The attached folder it is in, for an Attached Skill. */
-	attachment?: string;
-	/** The kind of the skill of the same name that is used instead of this one. */
-	shadowed_by?: UserSkillKind;
 }
 
 /** Everything stored on the bus, by name; a bus from before them gets the core group. */
@@ -252,10 +248,10 @@ export interface ProfilesView {
 	profiles: (Profile & { used_by: string[]; actions: string[]; base?: true })[];
 	/** One skill group per source of skills, each holding what its source has now: its kind, and an attached folder's path and
 	 * whether it is gone; used_by names the profiles that take from it. */
-	skill_groups: (SkillGroup & { used_by: string[]; source: UserSkillKind; folder?: string; missing?: boolean })[];
+	skill_groups: (SkillGroup & { used_by: string[]; source: UserSkillKind; folder?: string; origin?: string; missing?: boolean })[];
 	handlers: (Handler & { used_by: string[] })[];
 	actions: Action[];
-	/** Every User Skill, each with its kind, description, and folder; one shadowed by another of its name is listed too. */
+	/** Every User Skill, each with its kind, group, description, and folder; names repeat across groups. */
 	skills: UserSkill[];
 	/** The skill groups each Agent Type always loads, whatever the profile. */
 	base: Record<string, string[]>;
@@ -278,7 +274,7 @@ export const BASE_PROFILE = 'base';
 export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], profiles: Pick<Profile, 'skills'>[]): string[] {
 	return [...new Set(profiles.flatMap((p) => Object.entries(p.skills).flatMap(([g, sel]) => {
 		const has = groups.find((x) => x.name === g)?.skills ?? [];
-		return (sel === '*' ? has : sel.filter((k) => has.includes(k))).map((k) => `${g}:${k}`);
+		return selectedIds(sel, has.map((id) => ({ id }))).map((k) => `${g}:${k}`);
 	})))].sort();
 }
 

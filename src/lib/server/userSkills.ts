@@ -1,5 +1,6 @@
 /** Where User Skills are read from: the shipped ones under skills/default/skills (Default Skills) and skills/extra/skills
- * (Extra Skills), the skills in a folder the user attached, and the skills Claude has in ~/.claude/skills (Available Skills). */
+ * (Extra Skills), the skills in a folder the user attached, and the skill groups installed for Claude, by npx skills or as
+ * marketplace plugins. */
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -55,9 +56,46 @@ export function attachedSkills(folder: string): SkillFolder[] {
 	return (direct.length ? direct : skillsUnder(join(folder, 'skills'), 'attached')).sort(byName);
 }
 
-/** The skills Claude has from outside the system, in ~/.claude/skills (where npx skills links a global install), less any
- * of the coordinator's own. */
-export function availableSkills(folder: string = join(homedir(), '.claude', 'skills')): SkillFolder[] {
+/** A skill group installed outside the system: one npx skills source, or one marketplace plugin, with its skills. */
+export interface InstalledGroup {
+	name: string;
+	kind: 'npx' | 'plugin';
+	/** Where it came from: the npx source (org/repo), or the plugin as plugin@marketplace. */
+	origin: string;
+	skills: SkillFolder[];
+}
+
+/** A group name from where it came from: lowercase words joined by hyphens. */
+const groupName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const readJson = (file: string): unknown => {
+	try {
+		return JSON.parse(readFileSync(file, 'utf8'));
+	} catch {
+		return null;
+	}
+};
+
+/** The skill groups installed for Claude: each npx skills source in ~/.agents/.skill-lock.json, its skills where npx put them,
+ * and each marketplace plugin in ~/.claude/plugins/installed_plugins.json, its skills in its install folder; never any of the
+ * coordinator's own. */
+export function installedGroups(home: string = homedir()): InstalledGroup[] {
 	const own = realpathSync(ROOT) + sep;
-	return skillsUnder(folder, 'available').filter((s) => !(realpathSync(s.path) + sep).startsWith(own)).sort(byName);
+	const ours = (s: SkillFolder) => (realpathSync(s.path) + sep).startsWith(own);
+	const lock = readJson(join(home, '.agents', '.skill-lock.json')) as { skills?: Record<string, { source?: string }> } | null;
+	const bySource = new Map<string, SkillFolder[]>();
+	for (const [name, entry] of Object.entries(lock?.skills ?? {})) {
+		const path = [join(home, '.claude', 'skills', name), join(home, '.agents', 'skills', name)].find(isSkill);
+		if (!path || !entry.source) continue;
+		const skill = skillAt(path, name, 'npx');
+		if (!ours(skill)) bySource.set(entry.source, [...(bySource.get(entry.source) ?? []), skill]);
+	}
+	const npx = [...bySource].map(([origin, skills]): InstalledGroup => ({ name: groupName(origin), kind: 'npx', origin, skills: skills.sort(byName) }));
+	const installed = readJson(join(home, '.claude', 'plugins', 'installed_plugins.json')) as { plugins?: Record<string, { installPath?: string }[]> } | null;
+	const plugins = Object.entries(installed?.plugins ?? {}).flatMap(([origin, installs]): InstalledGroup[] => {
+		const at = installs.at(-1)?.installPath;
+		const skills = at ? skillsUnder(join(at, 'skills'), 'plugin').filter((k) => !ours(k)) : [];
+		return skills.length ? [{ name: groupName(origin.split('@')[0]), kind: 'plugin', origin, skills: skills.sort(byName) }] : [];
+	});
+	return [...npx, ...plugins].sort(byName);
 }

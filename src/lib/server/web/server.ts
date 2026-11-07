@@ -1,7 +1,7 @@
 /** The one process: the bus, its API for Ports on 127.0.0.1, the Web Page, and the loops that track Herdr, wake Sessions,
  * keep the console up, and sample the machine's resources. */
 
-import type { SkillFolder } from '../userSkills';
+import type { InstalledGroup } from '../userSkills';
 import type { GitHubApi } from '../github';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -75,7 +75,7 @@ export interface ServerConfig {
 	pushes?: boolean;
 	github?: GitHubApi;
 	/** The skills Claude has in ~/.claude/skills, unless a test names its own. */
-	available?: () => SkillFolder[];
+	installed?: () => InstalledGroup[];
 	/** How the resources job samples the machine: from macOS, unless a test stands in. */
 	sample?: () => Promise<Resources>;
 }
@@ -161,7 +161,7 @@ export class Server {
 		this.system = new System(this.bus, this.home.state, '', {
 			herdr, typesFolder: config.typesFolder, ownTypes: this.home.agents, launches: config.launches ?? true,
 			console: config.consoleName ?? consoleName(this.home.root),
-			pushes: config.pushes ?? !!config.live, github: config.github, available: config.available
+			pushes: config.pushes ?? !!config.live, github: config.github, installed: config.installed
 		});
 		if (config.developmentRoot && !('development_root' in this.bus.storedSettings()))
 			this.system.config.change({ development_root: config.developmentRoot });

@@ -4,11 +4,12 @@
 import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { invalid, Refused, USER } from '../model';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { anchor, resolve as resolveAnchored } from '../anchors';
-import { attachedSkills, availableSkills, userSkills, type SkillFolder } from '../userSkills';
+import { attachedSkills, installedGroups, userSkills, type InstalledGroup, type SkillFolder } from '../userSkills';
 import { builtInSamples } from '../brief';
+import { isSelected } from '../../service-dark/lib/checklist.js';
 import {
 	actionVariablesError, AttachmentSchema, BASE_PROFILE, SOURCE_GROUPS, type SkillGroup, PART_CHANGES, PART_KINDS, sharedName, type Action, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill, variablesError, EVERY_DEFAULT
 } from '../../schemas/profiles';
@@ -32,61 +33,49 @@ export interface Reminder {
 	every: number;
 }
 
+/** A User Skill with the skill group of its source. */
+export type GroupedSkill = SkillFolder & { group: string };
+
 export class Skills {
 	constructor(
 		readonly bus: Bus,
 		readonly types: Record<string, AgentType>,
 		/** The User Skills the coordinator ships; a test names its own. */
 		readonly shipped: () => SkillFolder[] = userSkills,
-		/** The skills Claude has in ~/.claude/skills; a test names its own. */
-		readonly available: () => SkillFolder[] = availableSkills
+		/** The skill groups installed for Claude, by npx skills and as marketplace plugins; a test names its own. */
+		readonly installed: () => InstalledGroup[] = installedGroups
 	) {}
 
-	/** Every User Skill, in the order a name is claimed: shipped, then each attached folder's, then Available; one whose
-	 * folder is already listed is left out, and one whose name is taken is listed shadowed, never used. */
-	known(): (SkillFolder & { shadowed_by?: UserSkill['kind'] })[] {
+	/** Every User Skill, each in the skill group of its source: base and extra (shipped), each attached folder's, and each
+	 * installed group's. A name may repeat across groups: each group reaches an agent as its own plugin. */
+	known(): GroupedSkill[] {
 		const a = this.bus.anchors();
 		const attached = Object.values(this.bus.skills().attachments).sort(byName)
-			.flatMap((at) => attachedSkills(resolveAnchored(at.path, a)).map((k) => ({ ...k, attachment: at.name })));
-		const seen = new Set<string>();
-		const named = new Map<string, UserSkill['kind']>();
-		const out: (SkillFolder & { shadowed_by?: UserSkill['kind'] })[] = [];
-		for (const k of [...this.shipped(), ...attached, ...this.available()]) {
-			const real = existsSync(k.path) ? realpathSync(k.path) : k.path;
-			if (seen.has(real)) continue;
-			seen.add(real);
-			const taken = named.get(k.name);
-			if (taken) out.push({ ...k, shadowed_by: taken });
-			else (named.set(k.name, k.kind), out.push(k));
-		}
-		return out;
-	}
-
-	/** The User Skills an agent may be given: every known one not shadowed. */
-	usable(): SkillFolder[] {
-		return this.known().filter((k) => !k.shadowed_by);
-	}
-
-	/** The skill group a skill's source makes: base, extra, available, or its attached folder's name. */
-	private static groupOf(k: { kind: UserSkill['kind']; attachment?: string }): string {
-		return k.kind === 'default' ? 'base' : k.kind === 'attached' ? k.attachment! : k.kind;
+			.flatMap((at) => attachedSkills(resolveAnchored(at.path, a)).map((k) => ({ ...k, group: at.name })));
+		const shipped = this.shipped().map((k) => ({ ...k, group: k.kind === 'default' ? 'base' : 'extra' }));
+		const installed = this.installed().flatMap((g) => g.skills.map((k) => ({ ...k, group: g.name })));
+		return [...shipped, ...attached, ...installed];
 	}
 
 	/** One skill group per source, each holding the skills that source has now. */
-	groups(known = this.known()): (SkillGroup & { source: UserSkill['kind']; folder?: string; missing?: boolean })[] {
+	groups(known = this.known()): (SkillGroup & { source: UserSkill['kind']; folder?: string; origin?: string; missing?: boolean })[] {
 		const a = this.bus.anchors();
 		const s = this.bus.skills();
-		const members = (group: string) => known.filter((k) => Skills.groupOf(k) === group).map((k) => k.name).sort();
+		const members = (group: string) => known.filter((k) => k.group === group).map((k) => k.name).sort();
 		const fixed = (name: keyof typeof SOURCE_GROUPS) => ({ name, description: SOURCE_GROUPS[name].description, skills: members(name), source: SOURCE_GROUPS[name].kind });
 		const attached = Object.values(s.attachments).sort(byName).map((at) => ({
 			name: at.name, description: at.description, skills: members(at.name), source: 'attached' as const, folder: at.path, missing: !existsSync(resolveAnchored(at.path, a))
 		}));
-		return [fixed('base'), fixed('extra'), ...attached, fixed('available')];
+		const installed = this.installed().map((g) => ({
+			name: g.name, description: g.kind === 'npx' ? `Installed with npx skills from ${g.origin}.` : `The ${g.origin} marketplace plugin.`,
+			skills: g.skills.map((k) => k.name).sort(), source: g.kind, origin: g.origin
+		}));
+		return [fixed('base'), fixed('extra'), ...attached, ...installed];
 	}
 
 	/** The base profile: all of the base skill group; its handlers are the built-in ones, given before any profile's. */
 	baseProfile(): Profile {
-		return { name: BASE_PROFILE, description: 'What every agent on a slot gets first: the Default Skills, and the coordinator\'s own handlers. Viewed here, never edited.', skills: { base: '*' }, handlers: [] };
+		return { name: BASE_PROFILE, description: 'What every agent on a slot gets first: the Default Skills, and the coordinator\'s own handlers. Viewed here, never edited.', skills: { base: 'all' }, handlers: [] };
 	}
 
 	/** The profiles a repo's agents get after the base one, in order, those gone left out. */
@@ -119,7 +108,7 @@ export class Skills {
 			skill_groups: this.groups(known).map((g) => ({ ...g, used_by: uses(g.name) })),
 			handlers: Object.values(s.handlers).sort(byName).map((h) => ({ ...h, used_by: profiles.filter((p) => p.handlers.some((x) => sharedName(x) === h.name)).map((p) => p.name) })),
 			actions: Object.values(s.actions).sort(byName),
-			skills: known.map(({ path, ...k }) => ({ ...k, folder: anchor(path, a), group: Skills.groupOf(k) })),
+			skills: known.map(({ path, ...k }) => ({ ...k, folder: anchor(path, a) })),
 			base: this.base(),
 			builtins: builtInSamples(),
 			problems: this.bus.recordProblems()
@@ -175,7 +164,7 @@ export class Skills {
 		const layers = [this.baseProfile(), ...names.map((n) => s.profiles[n])];
 		const known = this.known();
 		const picked = new Set(layers.flatMap((p) => Object.entries(p.skills).flatMap(([g, sel]) =>
-			known.filter((k) => Skills.groupOf(k) === g && (sel === '*' || sel.includes(k.name))))));
+			known.filter((k) => k.group === g && isSelected(sel, { id: k.name })))));
 		const skills = [...picked];
 		const handlers: Partial<Record<Event, string[]>> = {};
 		const reminders: Reminder[] = [];
@@ -234,14 +223,15 @@ export class Skills {
 			const bad = actionVariablesError(a.view!, a.task!);
 			if (bad) throw new Refused(bad);
 		}
-		if (kind === 'attachment' && next.name as string in SOURCE_GROUPS) throw new Refused(`${next.name} is a skill group of the coordinator's; choose another name`);
+		if (kind === 'attachment' && (next.name as string in SOURCE_GROUPS || this.installed().some((g) => g.name === next.name)))
+			throw new Refused(`a skill group named ${next.name} exists; choose another name`);
 		if (kind === 'profile') {
 			const p = next as Profile;
 			const groups = this.groups();
 			for (const [g, sel] of Object.entries(p.skills ?? {})) {
 				const group = groups.find((x) => x.name === g);
 				if (!group) throw new Refused(`no skill group ${g}`);
-				if (sel !== '*') (missing(sel, (n) => group.skills.includes(n), `skill in ${g}:`), dupes(sel, 'skill'));
+				if (Array.isArray(sel)) dupes(sel, 'skill');
 			}
 			const shared = (p.handlers ?? []).map(sharedName).filter((n): n is string => !!n);
 			missing(shared, (n) => !!s.handlers[n], 'event handler');

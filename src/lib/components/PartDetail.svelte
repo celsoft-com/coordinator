@@ -3,7 +3,9 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { repoHash } from '#lib/view.ts';
-	import { ACTION_VIEWS, EVENTS, everyText, variablesOf, loadedSkills, PART_KINDS, partHash, tabOf, type Event, type PartKind, type Profile, type ProfileHandler, sharedName } from '#lib/schemas/profiles.ts';
+	import { ACTION_VIEWS, EVENTS, everyText, variablesOf, loadedSkills, PART_KINDS, partHash, tabOf, type Event, type PartKind, type Profile, type ProfileHandler, type Selection, sharedName } from '#lib/schemas/profiles.ts';
+	import Checklist from '#lib/service-dark/components/Checklist.svelte';
+	import { isSelected } from '#lib/service-dark/lib/checklist.js';
 	import { ArrowDown, ArrowUp, Layers, Pencil, Play, Plus, Trash2, X } from '@lucide/svelte';
 	import Panel from './Panel.svelte';
 
@@ -16,19 +18,23 @@
 	const group = $derived(kind === 'skill_group' || kind === 'attachment' ? v.skill_groups.find((g) => g.name === name) : undefined);
 	const handler = $derived(kind === 'handler' ? v.handlers.find((i) => i.name === name) : undefined);
 	const action = $derived(kind === 'action' ? v.actions.find((a) => a.name === name) : undefined);
-	const skill = $derived(kind === 'skill' ? v.skills.find((s) => s.name === name && !s.shadowed_by) : undefined);
-	const SOURCE_LABELS = { default: 'Built-in group: shipped', extra: 'Built-in group: shipped', attached: 'Built-in group: attached folder', available: 'Built-in group: from Claude' } as const;
-	/** Your groups naming any of an attached folder's skills, which hold it attached. */
-	const attachUsers = $derived(group?.source === 'attached' ? v.skill_groups.filter((g) => !g.source && g.skills.some((k) => group.skills.includes(k))).map((g) => `the ${g.name} skill group`) : []);
+	const skill = $derived(kind === 'skill' ? v.skills.find((s) => `${s.group}:${s.name}` === name) : undefined);
+	const KIND_LABELS = { default: 'Shipped', extra: 'Shipped', attached: 'Attached folder', npx: 'npx skills', plugin: 'Marketplace plugin' } as const;
+	const SOURCE_LABELS = { default: 'Skill group: shipped', extra: 'Skill group: shipped', attached: 'Skill group: attached folder', npx: 'Skill group: npx skills', plugin: 'Skill group: marketplace plugin' } as const;
 	/** What the page manages it as: an attached folder's group is edited and detached as the folder. */
 	const editKind = $derived(group?.source === 'attached' ? 'attachment' : kind);
 	const event = $derived(kind === 'event' && name in EVENTS ? { name, description: EVENTS[name as Event].label, ...EVENTS[name as Event] } : undefined);
 	const found = $derived(profile ?? group ?? handler ?? action ?? skill ?? event);
-	const base = $derived(kind === 'skill_group' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => t) : []);
-	const usedBy = $derived(profile ? [...profile.used_by, ...profile.actions.map((a) => `the ${a} action`)] : [...attachUsers, ...(group?.used_by ?? handler?.used_by ?? [])]);
-	const inUse = $derived(usedBy.length > 0 || base.length > 0);
-	const skillOf = (s: string) => v.skills.find((x) => x.name === s && !x.shadowed_by);
-	const skillDesc = (s: string) => v.skills.find((x) => x.name === s)?.description ?? 'No longer shipped; skipped at launch.';
+	const usedBy = $derived(profile ? [...profile.used_by, ...profile.actions.map((a) => `the ${a} action`)] : [...(group?.used_by ?? handler?.used_by ?? [])]);
+	const inUse = $derived(usedBy.length > 0);
+	const skillDesc = (g: string, s: string) => v.skills.find((x) => x.group === g && x.name === s)?.description ?? '';
+	/** A group's skills as Checklist items, with any the selection names that the group no longer has, marked Missing. */
+	const itemsOf = (g: string, sel: Selection) => [
+		...(groupOf(g)?.skills ?? []).map((s) => ({ id: s, label: s, description: skillDesc(g, s) })),
+		...(Array.isArray(sel) ? sel.filter((s) => !groupOf(g)?.skills.includes(s)).map((s) => ({ id: s, label: s, description: 'Missing: no longer in this group, so skipped at launch. Uncheck it to drop it.' })) : [])
+	];
+	/** The profiles that choose a skill of a group. */
+	const choosers = (g: string, s: string) => v.profiles.filter((p) => p.skills[g] && isSelected(p.skills[g], { id: s })).map((p) => p.name);
 	const groupOf = (g: string) => v.skill_groups.find((x) => x.name === g);
 	const handlerOf = (i: string) => v.handlers.find((x) => x.name === i);
 
@@ -47,7 +53,7 @@
 		return shared ? handlerOf(shared)?.event : (h as { event: Event }).event;
 	};
 	/** The profile's entries for one event, each with its place in the profile's list. */
-	const loaded = $derived(profile ? loadedSkills(v.skill_groups, v.base.free ?? [], profile) : []);
+	const loaded = $derived(profile ? loadedSkills(v.skill_groups, [...v.profiles.filter((p) => p.base), profile]) : []);
 	const ofEvent = (p: Profile, e: Event) => p.handlers.map((h, at) => ({ h, at })).filter(({ h }) => eventOf(h) === e);
 	/** Move an entry one place among those of its own event. */
 	function move(p: Profile, at: number, by: -1 | 1): void {
@@ -70,27 +76,24 @@
 	<button type="button" class="sd-iconbtn" aria-label={label} title={label} {onclick}><X {...icon} /></button>
 {/snippet}
 {#snippet addSkills()}
-	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')} icon={Plus}>Add skill group</Button>
+	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')} icon={Plus}>Take from a skill group</Button>
 {/snippet}
 {#snippet addRepo()}
 	<Button variant="secondary" size="sm" data-pick="repo" onclick={() => pick('repo')} icon={Plus}>Turn on for a repo</Button>
-{/snippet}
-{#snippet addGroupSkill()}
-	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')} icon={Plus}>Add skill</Button>
 {/snippet}
 
 <div class="content-stack" data-view="part" data-part="{kind}:{name}">
 	<div class="page-head">
 		<div class="titles">
-			<div class="row-line"><h1 class="title mono">{name}</h1><Badge>{group?.source ? SOURCE_LABELS[group.source] : PART_KINDS[kind === 'attachment' ? 'skill_group' : kind].label}</Badge>{#if group?.missing}<Badge tone="danger">Missing</Badge>{/if}</div>
+			<div class="row-line"><h1 class="title mono">{name}</h1><Badge>{group ? SOURCE_LABELS[group.source] : profile?.base ? 'Profile: every agent' : PART_KINDS[kind === 'attachment' ? 'skill_group' : kind].label}</Badge>{#if group?.missing}<Badge tone="danger">Missing</Badge>{/if}</div>
 			<p class="body-sm sub">{found?.description || 'No description.'}</p>
 			{#if handler}<p class="body-sm" data-test="handles">Handles <a class="mono" href={partHash('event', handler.event)}>{handler.event}</a>: {EVENTS[handler.event].when} {EVENTS[handler.event].how}{#if everyText(handler.event, handler.every)} <strong data-test="every">{everyText(handler.event, handler.every)}.</strong>{/if}</p>{/if}
 		</div>
-		{#if kind !== 'skill' && kind !== 'event' && found && !(group?.source && group.source !== 'attached')}
+		{#if kind !== 'skill' && kind !== 'event' && found && !profile?.base && !(group && group.source !== 'attached')}
 			<div class="actions">
 				<Button variant="secondary" id="edit-part" onclick={() => page.open('part-edit', `${editKind}:${name}`)} icon={Pencil}>Edit</Button>
 				<Button variant="secondary" id="delete-part" disabled={inUse}
-					title={inUse ? `In use by ${[...base.map((t) => `the ${t} Agent Type`), ...usedBy].join(', ')}; take it out of those first` : `Delete this ${PART_KINDS[kind].label.toLowerCase()}`}
+					title={inUse ? `In use by ${usedBy.join(', ')}; take it out of those first` : `Delete this ${PART_KINDS[kind].label.toLowerCase()}`}
 					onclick={remove} icon={Trash2}>{editKind === 'attachment' ? 'Detach' : 'Delete'}</Button>
 			</div>
 		{/if}
@@ -127,36 +130,33 @@
 			</div>
 		</Panel>
 	{:else if profile}
-		<Panel title="Used by" sub="Repos whose agents run with this profile, picked in each repo's settings." data-test="used-by">
+		<Panel title="Used by" sub={profile.base ? 'Every repo, before its own profiles; nothing here is edited.' : "Repos whose agents get it, listed in each repo's settings."} data-test="used-by">
 			<div class="rows">
-				{#each profile.used_by as r (r)}<div class="row-item"><a class="mono" href={repoHash(r)}>{r}</a></div>
-				{:else}<p class="empty">No repo picks it yet.</p>{/each}
+				{#if profile.base}<div class="row-item body-sm">Every agent on a slot, in every repo</div>
+				{:else}
+					{#each profile.used_by as r (r)}<div class="row-item"><a class="mono" href={repoHash(r)}>{r}</a></div>
+					{:else}<p class="empty">No repo lists it yet.</p>{/each}
+				{/if}
 			</div>
 		</Panel>
-		<Panel title="Skills" sub="What its agents load: their Agent Type's base groups, then the groups it includes, built in or yours." actions={addSkills} data-test="skills">
+		<Panel title="Skills" sub={profile.base ? 'All of the base skill group, for every agent: the Default Skills the coordinator ships.' : 'From each skill group it takes from: all of it, which holds as the group changes, or the skills checked.'} actions={profile.base ? undefined : addSkills} data-test="skills">
 			<div class="rows">
-				{#each Object.entries(v.base) as [type, groups] (type)}
-					{#each groups as g (g)}
-						<div class="row-item" data-base={g}>
-							<Layers {...icon} />
-							<div class="row-main">
-								<div class="row-line"><a class="mono" href={partHash('skill_group', g)}>{g}</a><Badge>From the {type} Agent Type</Badge></div>
-								<div class="body-sm sub mono-sm">{groupOf(g)?.skills.join(', ')}</div>
-							</div>
-						</div>
-					{/each}
-				{/each}
-				{#each profile.skill_groups as g (g)}
+				{#each Object.entries(profile.skills) as [g, sel] (g)}
 					<div class="row-item" data-group={g}>
-						<Layers {...icon} />
 						<div class="row-main">
-							<div class="row-line"><a class="mono" href={partHash('skill_group', g)}>{g}</a><Badge>{groupOf(g)?.source ? 'Built in' : 'Yours'}</Badge></div>
-							<div class="body-sm sub mono-sm">{groupOf(g)?.skills.join(', ')}</div>
+							{#if profile.base}
+								<div class="row-line"><a class="mono" href={partHash('skill_group', g)}>{g}</a><Badge>All</Badge></div>
+								<div class="body-sm sub mono-sm">{groupOf(g)?.skills.join(', ')}</div>
+							{:else}
+								<div class="row-line"><a class="mono" href={partHash('skill_group', g)}>{g}</a>{#if groupOf(g)}<Badge tone="info">{KIND_LABELS[groupOf(g)!.source]}</Badge>{:else}<Badge tone="danger">Missing</Badge>{/if}</div>
+								<Checklist label="Skills from {g}" items={itemsOf(g, sel)} checked={sel} selectAll filter={(groupOf(g)?.skills.length ?? 0) > 8}
+									onchange={({ checked }) => save({ skills: { ...profile.skills, [g]: checked } })} />
+							{/if}
 						</div>
-						{@render removeButton(`Remove ${g}`, () => save({ skill_groups: without(profile.skill_groups, g) }))}
+						{#if !profile.base}{@render removeButton(`Stop taking from ${g}`, () => save({ skills: Object.fromEntries(Object.entries(profile.skills).filter(([k]) => k !== g)) }))}{/if}
 					</div>
-				{/each}
-				<div class="row-item body-sm sub" data-test="loaded">An agent of the free Agent Type here loads {loaded.length} skills: {loaded.join(', ')}.</div>
+				{:else}<p class="empty">Takes from no skill group yet.</p>{/each}
+				<div class="row-item body-sm sub" data-test="loaded">{profile.base ? 'Every agent on a slot loads these first.' : `With base, an agent here loads ${loaded.length} skills: ${loaded.join(', ')}.`}</div>
 			</div>
 		</Panel>
 		<Panel title="Events" sub="Under each event, the coordinator's built-in handlers come first, then this profile's: shared ones from the Events tab, or ad hoc ones written here for this profile alone, in this order." data-test="handlers">
@@ -168,12 +168,12 @@
 							<div class="row-line"><a class="event-name" href={partHash('event', event)}>{e.label}</a><span class="mono body-sm sub">{event}</span></div>
 							<div class="body-sm sub">{e.when} {e.how}</div>
 						</div>
-						<Button variant="quiet" size="sm" data-pick-handler={event} onclick={() => pick('handler', event)} icon={Plus}>Add handler</Button>
+						{#if !profile.base}<Button variant="quiet" size="sm" data-pick-handler={event} onclick={() => pick('handler', event)} icon={Plus}>Add handler</Button>{/if}
 					</div>
 					{#each v.builtins.filter((b) => b.event === event) as b (b.name)}
 						<div class="row-item row-nested" data-builtin={b.name}>
 							<div class="row-main">
-								<div class="row-line"><span class="mono">{b.name}</span><Badge>Built in</Badge></div>
+								<div class="row-line"><span class="mono">{b.name}</span><Badge>Base</Badge></div>
 								<div class="body-sm sub clamp">{b.description}</div>
 							</div>
 						</div>
@@ -213,34 +213,28 @@
 				</div>
 			</Panel>
 		{/if}
-		<Panel title="Skills" sub={group.source ? 'Everything its source has now; an agent whose profile includes it loads them all. Pick a few in a group of your own instead.' : 'Every agent whose profile includes this group loads these.'}
-			actions={group.source ? undefined : addGroupSkill} data-test="skills">
+		{#if group.origin}
+			<Panel title="Installed from" sub={group.source === 'npx' ? 'Read from npx skills\' lock file, ~/.agents/.skill-lock.json: install, update, or remove it there.' : "Read from Claude's installed plugins: install, update, or remove it with /plugin."} data-test="origin">
+				<div class="rows"><div class="row-item"><span class="mono">{group.origin}</span></div></div>
+			</Panel>
+		{/if}
+		<Panel title="Skills" sub="Everything its source has now. A profile takes all of it, which holds as it changes, or some of its skills." data-test="skills">
 			<div class="rows">
 				{#each group.skills as s (s)}
-					<div class="row-item" data-skill={s}>
+					<a class="row-item row-link" href={partHash('skill', `${group.name}:${s}`)} data-skill={s}>
 						<div class="row-main">
-							<div class="row-line"><a class="mono" href={partHash('skill', s)}>{s}</a>{#if !group.source}<Badge>{skillOf(s)?.group ?? 'gone'}</Badge>{/if}</div>
-							<div class="body-sm sub clamp">{skillDesc(s)}</div>
+							<div class="row-line"><span class="mono">{s}</span></div>
+							<div class="body-sm sub clamp">{skillDesc(group.name, s)}</div>
 						</div>
-						{#if !group.source}{@render removeButton(`Remove ${s}`, () => save({ skills: without(group.skills, s) }))}{/if}
-					</div>
-				{:else}<p class="empty">No skills yet.</p>{/each}
-				{#each v.skills.filter((k) => k.shadowed_by && k.group === name) as k (k.folder)}
-					<div class="row-item" data-skill={k.name} data-shadowed="true">
-						<div class="row-main">
-							<div class="row-line"><span class="mono sub">{k.name}</span><Badge>Not used</Badge></div>
-							<div class="body-sm sub">A skill of this name from an earlier source is used instead.</div>
-						</div>
-					</div>
-				{/each}
+						<div class="counts body-sm">{choosers(group.name, s).length ? `Chosen by ${choosers(group.name, s).join(', ')}` : 'Not chosen'}</div>
+					</a>
+				{:else}<p class="empty">{group.missing ? 'Its folder is gone.' : 'No skills in it.'}</p>{/each}
 			</div>
 		</Panel>
-		<Panel title="Used by" data-test="used-by">
+		<Panel title="Used by" sub="Profiles that take from it." data-test="used-by">
 			<div class="rows">
-				{#each base as t (t)}<div class="row-item body-sm">Always loaded by the <span class="mono">{t}</span> Agent Type</div>{/each}
-				{#each group.used_by as p (p)}<div class="row-item"><a class="mono" href={partHash('profile', p)}>{p}</a></div>{/each}
-				{#each attachUsers as u (u)}<div class="row-item body-sm">Holds one of its skills: {u}</div>{/each}
-				{#if !inUse}<p class="empty">No profile includes it yet.</p>{/if}
+				{#each group.used_by as p (p)}<div class="row-item"><a class="mono" href={partHash('profile', p)}>{p}</a><span class="body-sm sub">{v.profiles.find((x) => x.name === p)?.skills[group.name] === 'all' ? 'All of it' : 'Some of its skills'}</span></div>{/each}
+				{#if !group.used_by.length}<p class="empty">No profile takes from it yet.</p>{/if}
 			</div>
 		</Panel>
 	{:else if handler}
@@ -307,13 +301,14 @@
 	{:else if skill}
 		<Panel title="Source" data-test="folder">
 			<div class="rows">
-				<div class="row-item"><div class="row-main"><div class="row-line"><a class="mono" href={partHash('skill_group', skill.group)}>{skill.group}</a><Badge>Built in</Badge></div><span class="body-sm sub mono-sm">{skill.folder}</span></div></div>
+				<div class="row-item"><div class="row-main"><div class="row-line"><a class="mono" href={partHash('skill_group', skill.group)}>{skill.group}</a><Badge tone="info">{KIND_LABELS[skill.kind]}</Badge></div><span class="body-sm sub mono-sm">{skill.folder}</span></div></div>
+				<div class="row-item body-sm sub">An agent sees it as <span class="mono">{skill.group}:{skill.name}</span>.</div>
 			</div>
 		</Panel>
-		<Panel title="In your skill groups" data-test="groups">
+		<Panel title="Chosen by" sub="Profiles that take it, by name or with all of its group." data-test="groups">
 			<div class="rows">
-				{#each v.skill_groups.filter((g) => !g.source && g.skills.includes(name)) as g (g.name)}<div class="row-item"><a class="mono" href={partHash('skill_group', g.name)}>{g.name}</a></div>
-				{:else}<p class="empty">In no skill group.</p>{/each}
+				{#each choosers(skill.group, skill.name) as p (p)}<div class="row-item"><a class="mono" href={partHash('profile', p)}>{p}</a></div>
+				{:else}<p class="empty">No profile takes it.</p>{/each}
 			</div>
 		</Panel>
 	{/if}

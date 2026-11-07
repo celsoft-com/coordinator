@@ -541,7 +541,7 @@
 	const everyError = (typed: string) => fieldError(Every, Number(typed));
 	let partNote = $state('');
 	const partsOf = (k: EditableKind): { name: string; description: string }[] =>
-		st ? ({ profile: st.profiles.profiles, skill_group: st.profiles.skill_groups, handler: st.profiles.handlers, action: st.profiles.actions, attachment: st.profiles.skill_groups })[k] : [];
+		st ? ({ profile: st.profiles.profiles, handler: st.profiles.handlers, action: st.profiles.actions, attachment: st.profiles.skill_groups })[k] : [];
 	const partError = $derived.by(() => {
 		if (!partName) return '';
 		const taken = partsOf(partKind).some((p) => p.name === partName);
@@ -577,7 +577,7 @@
 	}
 
 	/** What is being added to which resource: a skill group, skill, or handler (of one event) into a profile or group. */
-	let picking = $state<{ kind: EditableKind; name: string; what: 'skill_group' | 'skill' | 'handler' | 'repo'; event: string; index: number | null } | null>(null);
+	let picking = $state<{ kind: EditableKind; name: string; what: 'skill_group' | 'handler' | 'repo'; event: string; index: number | null } | null>(null);
 	/** For a profile's handler: pick a shared one, or write one for this profile alone. */
 	let pickMode = $state<'shared' | 'adhoc'>('shared');
 	let adhocText = $state('');
@@ -587,25 +587,32 @@
 	const pickTarget = $derived.by(() => {
 		if (!picking || !st) return null;
 		return picking.kind === 'profile' ? st.profiles.profiles.find((p) => p.name === picking!.name)
-			: picking.kind === 'action' ? st.profiles.actions.find((a) => a.name === picking!.name) : st.profiles.skill_groups.find((g) => g.name === picking!.name);
+			: st.profiles.actions.find((a) => a.name === picking!.name);
 	});
 	/** The resources of that kind not yet in it; for handlers, only those of the event. */
 	const pickChoices = $derived.by((): { name: string; description: string }[] => {
 		if (!picking || !st || !pickTarget) return [];
-		const entries = (pickTarget as unknown as Record<string, unknown[]>)[field(picking.what)] ?? [];
+		const raw = (pickTarget as unknown as Record<string, unknown>)[field(picking.what)] ?? [];
+		const entries = Array.isArray(raw) ? raw : Object.keys(raw as object);
 		const has = entries.map((x) => (typeof x === 'string' ? x : sharedName(x as ProfileHandler)));
 		const all = picking.what === 'repo' ? st.repos.map((r) => ({ name: r.repo, description: r.path }))
-			: picking.what === 'skill_group' ? st.profiles.skill_groups : picking.what === 'skill' ? st.profiles.skills.filter((k) => !k.shadowed_by).map((k) => ({ ...k, description: `From ${k.group}. ${k.description}` }))
+			: picking.what === 'skill_group' ? st.profiles.skill_groups
 			: st.profiles.handlers.filter((i) => i.event === picking!.event);
 		return all.filter((x) => !has.includes(x.name));
 	});
 	const pickedDesc = $derived(pickChoices.find((c) => c.name === picked)?.description ?? '');
-	const field = (what: string) => (what === 'repo' ? 'repos' : what === 'skill_group' ? 'skill_groups' : what === 'skill' ? 'skills' : 'handlers');
+	const field = (what: string) => (what === 'repo' ? 'repos' : what === 'skill_group' ? 'skills' : 'handlers');
 	const whatLabel = (what: string) => (what === 'repo' ? 'Repo' : PART_KINDS[what as EditableKind | 'skill'].label);
 
 	async function addPicked(): Promise<false | void> {
 		if (!picking || !pickTarget) return false;
 		const key = field(picking.what);
+		if (picking.what === 'skill_group') {
+			const skills = (pickTarget as { skills: Record<string, unknown> }).skills;
+			const out = await page.act({ type: 'profile_save', body: { kind: picking.kind, name: picking.name, change: { skills: { ...skills, [picked]: 'all' } } } });
+			if (out.error) return void (pickNote = out.error), false;
+			return close('pick');
+		}
 		const now = (pickTarget as unknown as Record<string, unknown[]>)[key];
 		let next: unknown[] = [...now, picking.what === 'handler' ? { handler: picked } : picked];
 		if (picking.what === 'handler' && pickMode === 'adhoc') {
@@ -990,10 +997,10 @@
 		<div class="sd-select-wrap">
 		<select class="sd-input sd-select sd-input-mono" id="{p}-profile" bind:value={actProfile}>
 			<option value="">None: the repo's alone</option>
-			{#each st?.profiles.profiles ?? [] as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
+			{#each (st?.profiles.profiles ?? []).filter((p) => !p.base) as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
 		</select><Icon name="chevron-down" />
 		</div>
-		<p class="sd-field-hint">Its skills and handlers, on top of the repo's profile.</p>
+		<p class="sd-field-hint">Its skills and handlers, after the repo's profiles.</p>
 	</div>
 {/snippet}
 

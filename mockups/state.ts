@@ -1,9 +1,10 @@
 /** A realistic page state for mockups, made by the server's own code from a bus like the page tests', so it always has the page's types. */
 
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clone, makeSystem, seedSkills, skillFolder } from '../tests/helpers';
 import { tmpPath } from '../tests/tmp';
-import { availableSkills } from '../src/lib/server/userSkills';
+import { installedGroups } from '../src/lib/server/userSkills';
 import { USER } from '../src/lib/server/model';
 import { model } from '../src/lib/server/web/view';
 import type { PageState } from '../src/lib/view';
@@ -13,15 +14,27 @@ type MockSystem = ReturnType<typeof makeSystem>['system'];
 /** more adds to the bus before the state is read, for a plan whose mockup shows what an action brings. */
 export async function mockState(more?: (system: MockSystem) => Promise<void>): Promise<PageState> {
 	const tmp = tmpPath();
-	const claude = join(tmp, 'claude-skills');
-	for (const [name, description] of [
-		['code-review', 'Review a diff for bugs, then for simplifications, in that order.'],
-		['grilling', 'Grill the user about a plan until every branch of it is settled.'],
-		['teach', 'Teach a concept step by step, checking understanding as it goes.'],
-		['domain-modeling', 'Model a domain with its own words before writing code.']
-	])
-		skillFolder(join(claude, name), description);
-	const { system } = makeSystem(tmp, undefined, { available: () => availableSkills(claude) });
+	const home = join(tmp, 'home');
+	const npx: [string, string, string][] = [
+		['mattpocock/skills', 'code-review', 'Review a diff for bugs, then for simplifications, in that order.'],
+		['mattpocock/skills', 'codebase-design', 'Deep modules and small interfaces when designing code.'],
+		['mattpocock/skills', 'domain-modeling', 'Model a domain with its own words before writing code.'],
+		['mattpocock/skills', 'grilling', 'Grill the user about a plan until every branch of it is settled.'],
+		['mattpocock/skills', 'improve-codebase-architecture', 'Find the shallow modules and deepen them.'],
+		['mattpocock/skills', 'teach', 'Teach a concept step by step, checking understanding as it goes.'],
+		['github/gh-stack', 'gh-stack', 'Stacked pull requests with gh stack.'],
+		...['1password', 'chezmoi', 'code-quality', 'git-workflow', 'github', 'herdr', 'homebrew', 'mise', 'netlify', 'oh-my-zsh', 'secrets', 'shell-config', 'start-work', 'vscode', 'xcode-clt']
+			.map((n): [string, string, string] => ['acme/common-skills', `acme-${n}`, `acme's own ${n} skill.`])
+	];
+	for (const [, name, description] of npx) skillFolder(join(home, '.agents', 'skills', name), description);
+	mkdirSync(join(home, '.agents'), { recursive: true });
+	writeFileSync(join(home, '.agents', '.skill-lock.json'), JSON.stringify({ version: 3, skills: Object.fromEntries(npx.map(([source, name]) => [name, { source }])) }));
+	const plugin = join(home, '.claude', 'plugins', 'cache', 'acme-market', 'acme-onboarding', '1.0.0');
+	skillFolder(join(plugin, 'skills', 'onboarding-everyone'), 'Walk a new member through first-time setup.');
+	skillFolder(join(plugin, 'skills', 'onboarding-engineer'), 'Set up the developer toolchain for an engineer.');
+	mkdirSync(join(home, '.claude', 'plugins'), { recursive: true });
+	writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'acme-onboarding@acme-market': [{ scope: 'user', installPath: plugin }] } }));
+	const { system } = makeSystem(tmp, undefined, { installed: () => installedGroups(home) });
 	const bus = system.bus;
 	const ours = join(system.config.developmentPath(), 'repos', 'acme', 'skills');
 	for (const [name, description] of [
@@ -74,8 +87,11 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 	if (more) await more(system);
 	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
-	await system.messaging.send(USER, 'profile_save', { kind: 'skill_group', name: 'reviewing', change: { description: 'Review and design, from acme and upstream.', skills: ['code-review', 'api-style', 'grilling'] } });
-	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'api-service', change: { skill_groups: ['testing', 'ci', 'reviewing'] } });
+	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'reviewing', change: {
+		description: 'Review and design, from acme and upstream.', skills: { 'acme-skills': ['code-review', 'api-style'], 'mattpocock-skills': ['code-review', 'codebase-design', 'grilling'], 'old-skills': ['legacy-lint'] } } });
+	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'personal', change: {
+		description: 'Everything from my own common skills, for every repo.', skills: { 'acme-common-skills': 'all' } } });
+	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { profiles: ['personal', 'api-service', 'reviewing'] } });
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
 	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });
 	const at = new Date().toISOString();
