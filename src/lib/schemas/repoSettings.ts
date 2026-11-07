@@ -15,7 +15,7 @@ export const LandCommand = z.string().trim().max(2000).transform((v) => v || nul
 export const REPO_CATEGORIES = {
 	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' },
 	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' },
-	agents: { title: 'Agents', description: "How its agents run: the profile layered on their Agent Type, naming the skills they load and the event handlers they get. Each change applies from the next agent's start.", icon: 'users' }
+	agents: { title: 'Agents', description: "How its agents run: the profiles they get after the base profile, naming the skills they load and the event handlers they get. Each change applies from the next agent's start.", icon: 'users' }
 } as const;
 
 export type RepoCategory = keyof typeof REPO_CATEGORIES;
@@ -24,22 +24,24 @@ export interface RepoSettingField {
 	label: string;
 	description: string;
 	category: RepoCategory;
+	/** Shown on the repo's own Profiles panel, not in the kit's Settings. */
+	own?: true;
 	/** The choices, value to label; null stands for none chosen yet. A setting without choices is a line of text; one whose
 	 * choices the server lists, such as the profiles, has none here and gets them from the page's state. */
 	options?: Record<string, string>;
 	placeholder?: string;
-	default: string | null;
+	default: string | null | string[];
 	schema: z.ZodType;
 }
 
 export const REPO_SETTINGS = {
-	profile: {
-		label: 'Profile',
-		description: "The skill groups, skills, and event handlers its agents get, on top of their Agent Type. With none, they load every skill and get the Agent Type's brief alone.",
+	profiles: {
+		label: 'Profiles',
+		description: "The profiles its agents get after the base profile, in this order: the skills of each are added, and their event handlers given in turn. With none, they get the base profile alone.",
 		category: 'agents',
-		options: {},
-		default: null,
-		schema: ProfileName.nullable()
+		own: true,
+		default: [] as string[],
+		schema: z.array(ProfileName)
 	},
 	landing: {
 		label: 'Landing Method',
@@ -96,18 +98,18 @@ export type ListedChoices = Partial<Record<RepoSettingName, Record<string, strin
  * chosen drawn as NONE. */
 export const repoSettingsSchema = (listed: ListedChoices = {}) => z.object(
 	Object.fromEntries(
-		Object.entries(REPO_CATEGORIES).map(([id, c]) => [
+		Object.entries(REPO_CATEGORIES).filter(([id]) => Object.values(REPO_SETTINGS as Record<string, RepoSettingField>).some((f) => f.category === id && !f.own)).map(([id, c]) => [
 			id,
 			z
 				.object(
 					Object.fromEntries(
 						Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)
-							.filter(([, f]) => f.category === id)
+							.filter(([, f]) => f.category === id && !f.own)
 							.map(([name, f]) => {
-								if (!f.options) return [name, z.string().default(f.default ?? NONE).meta({ title: f.label, description: f.description, mono: true, placeholder: f.placeholder })];
+								if (!f.options) return [name, z.string().default((f.default as string | null) ?? NONE).meta({ title: f.label, description: f.description, mono: true, placeholder: f.placeholder })];
 								const options = { ...f.options, ...listed[name as RepoSettingName] };
 								const values = [...(f.default === null ? [NONE] : []), ...Object.keys(options)] as [string, ...string[]];
-								return [name, z.enum(values).default(f.default ?? NONE).meta({ title: f.label, description: f.description, labels: { [NONE]: NONE_LABEL, ...options } })];
+								return [name, z.enum(values).default((f.default as string | null) ?? NONE).meta({ title: f.label, description: f.description, labels: { [NONE]: NONE_LABEL, ...options } })];
 							})
 					)
 				)
@@ -119,7 +121,7 @@ export const repoSettingsSchema = (listed: ListedChoices = {}) => z.object(
 /** A repo's settings as the kit's Settings shows them, by category. */
 export function shownSettings(settings: Record<string, unknown>): Record<string, Record<string, unknown>> {
 	const out: Record<string, Record<string, unknown>> = {};
-	for (const [name, f] of Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>)) (out[f.category] ??= {})[name] = settings[name] ?? NONE;
+	for (const [name, f] of Object.entries(REPO_SETTINGS as Record<string, RepoSettingField>).filter(([, f]) => !f.own)) (out[f.category] ??= {})[name] = settings[name] ?? NONE;
 	return out;
 }
 

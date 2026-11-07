@@ -10,10 +10,10 @@ import { anchor, resolve as resolveAnchored } from '../anchors';
 import { attachedSkills, availableSkills, userSkills, type SkillFolder } from '../userSkills';
 import { builtInSamples } from '../brief';
 import {
-	actionVariablesError, AttachmentSchema, loadedSkills, SOURCE_GROUPS, type SkillGroup, PART_CHANGES, PART_KINDS, sharedName, type Action, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill, variablesError, EVERY_DEFAULT
+	actionVariablesError, AttachmentSchema, BASE_PROFILE, SOURCE_GROUPS, type SkillGroup, PART_CHANGES, PART_KINDS, sharedName, type Action, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill, variablesError, EVERY_DEFAULT
 } from '../../schemas/profiles';
 
-const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'handlers', action: 'actions', attachment: 'attachments' } as const;
+const FIELD = { profile: 'profiles', handler: 'handlers', action: 'actions', attachment: 'attachments' } as const;
 
 export type { SkillFolder };
 
@@ -67,26 +67,31 @@ export class Skills {
 		return this.known().filter((k) => !k.shadowed_by);
 	}
 
-	/** The built-in group a skill's source makes: core, extra, available, or its attached folder's name. */
+	/** The skill group a skill's source makes: base, extra, available, or its attached folder's name. */
 	private static groupOf(k: { kind: UserSkill['kind']; attachment?: string }): string {
-		return k.kind === 'default' ? 'core' : k.kind === 'attached' ? k.attachment! : k.kind;
+		return k.kind === 'default' ? 'base' : k.kind === 'attached' ? k.attachment! : k.kind;
 	}
 
-	/** One built-in group per source, each holding the skills of that source an agent may be given, then the user's own. */
-	groups(known = this.known()): (SkillGroup & { source?: UserSkill['kind']; folder?: string; missing?: boolean })[] {
+	/** One skill group per source, each holding the skills that source has now. */
+	groups(known = this.known()): (SkillGroup & { source: UserSkill['kind']; folder?: string; missing?: boolean })[] {
 		const a = this.bus.anchors();
 		const s = this.bus.skills();
-		const members = (group: string) => known.filter((k) => !k.shadowed_by && Skills.groupOf(k) === group).map((k) => k.name).sort();
+		const members = (group: string) => known.filter((k) => Skills.groupOf(k) === group).map((k) => k.name).sort();
 		const fixed = (name: keyof typeof SOURCE_GROUPS) => ({ name, description: SOURCE_GROUPS[name].description, skills: members(name), source: SOURCE_GROUPS[name].kind });
 		const attached = Object.values(s.attachments).sort(byName).map((at) => ({
 			name: at.name, description: at.description, skills: members(at.name), source: 'attached' as const, folder: at.path, missing: !existsSync(resolveAnchored(at.path, a))
 		}));
-		return [fixed('core'), fixed('extra'), ...attached, fixed('available'), ...Object.values(s.skill_groups).sort(byName)];
+		return [fixed('base'), fixed('extra'), ...attached, fixed('available')];
 	}
 
-	/** Whether a group name is a built-in one: a source's, or an attached folder's. */
-	private builtIn(name: string): boolean {
-		return name in SOURCE_GROUPS || name in this.bus.skills().attachments;
+	/** The base profile: all of the base skill group; its handlers are the built-in ones, given before any profile's. */
+	baseProfile(): Profile {
+		return { name: BASE_PROFILE, description: 'What every agent on a slot gets first: the Default Skills, and the coordinator\'s own handlers. Viewed here, never edited.', skills: { base: '*' }, handlers: [] };
+	}
+
+	/** The profiles a repo's agents get after the base one, in order, those gone left out. */
+	private repoProfiles(repo: string | null): string[] {
+		return repo ? (this.bus.repo(repo)?.settings.profiles ?? []).filter((n) => this.bus.skills().profiles[n]) : [];
 	}
 
 	/** The skill groups each Agent Type always loads, by type. */
@@ -101,12 +106,16 @@ export class Skills {
 		const profiles = Object.values(s.profiles).sort(byName);
 		const a = this.bus.anchors();
 		const known = this.known();
-		const uses = (g: string) => [...profiles.filter((p) => p.skill_groups.includes(g)).map((p) => p.name)];
+		const all = [this.baseProfile(), ...profiles];
+		const uses = (g: string) => all.filter((p) => g in p.skills).map((p) => p.name);
 		return {
-			profiles: profiles.map((p) => ({
-				...p, used_by: repos.filter((r) => r.settings.profile === p.name).map((r) => r.repo).sort(),
-				actions: Object.values(s.actions).filter((a) => a.profile === p.name).map((a) => a.name).sort()
-			})),
+			profiles: [
+				{ ...this.baseProfile(), used_by: repos.map((r) => r.repo).sort(), actions: [], base: true as const },
+				...profiles.map((p) => ({
+					...p, used_by: repos.filter((r) => r.settings.profiles.includes(p.name)).map((r) => r.repo).sort(),
+					actions: Object.values(s.actions).filter((a) => a.profile === p.name).map((a) => a.name).sort()
+				}))
+			],
 			skill_groups: this.groups(known).map((g) => ({ ...g, used_by: uses(g.name) })),
 			handlers: Object.values(s.handlers).sort(byName).map((h) => ({ ...h, used_by: profiles.filter((p) => p.handlers.some((x) => sharedName(x) === h.name)).map((p) => p.name) })),
 			actions: Object.values(s.actions).sort(byName),
@@ -119,7 +128,8 @@ export class Skills {
 
 	/** Create a resource or change some of its fields, each checked by its schema, then every name it links to. */
 	save(sender: string, kind: EditableKind, name: string, change: unknown): Record<string, unknown> {
-		if (sender !== USER) throw new Refused('only user changes profiles, skill groups, event handlers, and actions');
+		if (sender !== USER) throw new Refused('only user changes profiles, event handlers, actions, and attached folders');
+		if (kind === 'profile' && name === BASE_PROFILE) throw new Refused('the base profile is the coordinator\'s own; it is never edited');
 		const parsed = PART_CHANGES[kind].safeParse(change);
 		if (!parsed.success) throw invalid(`${PART_KINDS[kind].label}: `, parsed.error);
 		const s = this.bus.skills();
@@ -134,47 +144,53 @@ export class Skills {
 
 	/** Delete a resource nothing uses. */
 	remove(sender: string, kind: EditableKind, name: string): Record<string, unknown> {
-		if (sender !== USER) throw new Refused('only user deletes profiles, skill groups, event handlers, and actions');
+		if (sender !== USER) throw new Refused('only user deletes profiles, event handlers, and actions, or detaches a folder');
+		if (kind === 'profile' && name === BASE_PROFILE) throw new Refused('the base profile is the coordinator\'s own; it is never deleted');
 		const v = this.view();
-		const own = v.skill_groups.filter((g) => !g.source);
-		const found = ({ profile: v.profiles, skill_group: own, handler: v.handlers, action: v.actions, attachment: v.skill_groups.filter((g) => g.source === 'attached') } as Record<EditableKind, { name: string }[]>)[kind].find((x) => x.name === name);
-		if (!found) throw new Refused(kind === 'skill_group' && this.builtIn(name) ? `${name} is a built-in group, made from its source; it is never deleted` : `no ${PART_KINDS[kind].label.toLowerCase()} ${name}`);
+		const found = ({ profile: v.profiles, handler: v.handlers, action: v.actions, attachment: v.skill_groups.filter((g) => g.source === 'attached') } as Record<EditableKind, { name: string }[]>)[kind].find((x) => x.name === name);
+		if (!found) throw new Refused(`no ${PART_KINDS[kind].label.toLowerCase()} ${name}`);
 		const actions = kind === 'profile' ? Object.values(this.bus.skills().actions).filter((a) => a.profile === name).map((a) => `the ${a.name} action`) : [];
-		const attached = kind === 'attachment' ? (found as unknown as { skills: string[] }).skills : [];
-		const naming = attached.length ? own.filter((g) => g.skills.some((k) => attached.includes(k))).map((g) => `the ${g.name} skill group`) : [];
-		const types = kind === 'skill_group' || kind === 'attachment' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => `the ${t} Agent Type`) : [];
-		const users = [...naming, ...types, ...actions, ...('used_by' in found ? (found.used_by as string[]) : [])];
+		const users = [...actions, ...('used_by' in found ? (found.used_by as string[]) : [])];
 		if (users.length) throw new Refused(`${name} is used by ${users.join(', ')}; take it out of those first`);
 		this.bus.changeSkills((x) => void delete (x[FIELD[kind]] as Record<string, unknown>)[name]);
 		return { deleted: name, kind };
 	}
 
-	/** A profile name a repo may point at: one that exists, or none. */
-	checkProfile(name: string | null | undefined): void {
-		if (name && !this.bus.skills().profiles[name])
-			throw new Refused(`no profile ${name}; known: ${Object.keys(this.bus.skills().profiles).sort().join(', ') || 'none yet'}`);
+	/** The profiles a repo may list: ones that exist, each once; base is every repo's already. */
+	checkProfiles(names: string[] | undefined): void {
+		for (const name of names ?? []) {
+			if (name === BASE_PROFILE) throw new Refused('every repo gets the base profile first; list only your own');
+			if (!this.bus.skills().profiles[name])
+				throw new Refused(`no profile ${name}; known: ${Object.keys(this.bus.skills().profiles).sort().join(', ') || 'none yet'}`);
+		}
+		const twice = (names ?? []).filter((n, i, all) => all.indexOf(n) !== i);
+		if (twice.length) throw new Refused(`${twice[0]} is listed twice`);
 	}
 
-	/** What an agent of the type in the repo gets: with no profile (or one gone), the Default Skills and no handlers; skills no
-	 * longer shipped are skipped. */
-	resolve(repo: string | null, type: AgentType, extra: string | null = null): Resolved {
-		const name = repo ? (this.bus.repo(repo)?.settings.profile ?? null) : null;
+	/** What an agent in the repo gets: the base profile, then the repo's profiles in order, then the one an action or start adds;
+	 * skills are the union, each from its own group, and a skill gone from its group is skipped. */
+	resolve(repo: string | null, _type: AgentType, extra: string | null = null): Resolved {
 		const s = this.bus.skills();
-		const layers = [name, extra].map((n) => (n ? s.profiles[n] : undefined)).filter((p): p is Profile => !!p);
-		if (!layers.length) return { profile: null, skills: this.usable().filter((k) => k.kind === 'default'), handlers: {}, reminders: [] };
-		const named = new Set(layers.flatMap((p) => loadedSkills(this.groups(), type.skill_groups, p)));
-		const skills = this.usable().filter((k) => named.has(k.name));
+		const names = [...this.repoProfiles(repo), ...(extra && s.profiles[extra] ? [extra] : [])];
+		const layers = [this.baseProfile(), ...names.map((n) => s.profiles[n])];
+		const known = this.known();
+		const picked = new Set(layers.flatMap((p) => Object.entries(p.skills).flatMap(([g, sel]) =>
+			known.filter((k) => Skills.groupOf(k) === g && (sel === '*' || sel.includes(k.name))))));
+		const skills = [...picked];
 		const handlers: Partial<Record<Event, string[]>> = {};
 		const reminders: Reminder[] = [];
+		const given = new Set<string>();
 		for (const h of layers.flatMap((p) => p.handlers)) {
 			const shared = sharedName(h);
+			if (shared && given.has(shared)) continue;
+			if (shared) given.add(shared);
 			const found = shared ? s.handlers[shared] : (h as { event: Event; text: string; every?: number });
 			const text = found?.text.trim();
 			if (!text) continue;
 			if (found.event === 'turn_ended') reminders.push({ text, every: found.every ?? EVERY_DEFAULT });
 			else (handlers[found.event] ??= []).push(text);
 		}
-		return { profile: name && s.profiles[name] ? name : null, skills, handlers, reminders };
+		return { profile: names[0] ?? null, skills, handlers, reminders };
 	}
 
 	/** An attached folder's path, anchored, naming a folder that holds at least one skill. */
@@ -201,7 +217,6 @@ export class Skills {
 
 	/** Every group, skill, and shared handler the resource names exists; a handler of a profile is one of its event's. */
 	private linksExist(kind: EditableKind, next: Record<string, unknown>, s: SkillsState): void {
-		const skills = new Set(this.usable().map((k) => k.name));
 		const missing = (names: string[], known: (n: string) => boolean, what: string) => {
 			const bad = names.filter((n) => !known(n));
 			if (bad.length) throw new Refused(`no ${what} ${bad.join(', ')}`);
@@ -219,21 +234,17 @@ export class Skills {
 			const bad = actionVariablesError(a.view!, a.task!);
 			if (bad) throw new Refused(bad);
 		}
-		if ((kind === 'skill_group' || kind === 'attachment') && this.builtIn(next.name as string) && !(kind === 'attachment' && next.name as string in s.attachments))
-			throw new Refused(`${next.name} is a built-in group's name; choose another`);
-		if (kind === 'attachment' && s.skill_groups[next.name as string]) throw new Refused(`a skill group named ${next.name} exists; choose another name`);
-		if (kind === 'skill_group') {
-			const g = next as { skills: string[] };
-			missing(g.skills ?? [], (n) => skills.has(n), 'skill');
-			dupes(g.skills ?? [], 'skill');
-		}
+		if (kind === 'attachment' && next.name as string in SOURCE_GROUPS) throw new Refused(`${next.name} is a skill group of the coordinator's; choose another name`);
 		if (kind === 'profile') {
 			const p = next as Profile;
-			const groups = new Set(this.groups().map((g) => g.name));
-			missing(p.skill_groups ?? [], (n) => groups.has(n), 'skill group');
+			const groups = this.groups();
+			for (const [g, sel] of Object.entries(p.skills ?? {})) {
+				const group = groups.find((x) => x.name === g);
+				if (!group) throw new Refused(`no skill group ${g}`);
+				if (sel !== '*') (missing(sel, (n) => group.skills.includes(n), `skill in ${g}:`), dupes(sel, 'skill'));
+			}
 			const shared = (p.handlers ?? []).map(sharedName).filter((n): n is string => !!n);
 			missing(shared, (n) => !!s.handlers[n], 'event handler');
-			dupes(p.skill_groups ?? [], 'skill group');
 			dupes(shared, 'event handler');
 		}
 	}

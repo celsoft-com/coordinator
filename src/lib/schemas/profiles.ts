@@ -109,7 +109,7 @@ export const PART_KINDS = {
 } as const;
 export type PartKind = keyof typeof PART_KINDS;
 /** The kinds the user creates, changes, and deletes; skills are read where they are, never edited here. */
-export const EditableKind = z.enum(['profile', 'skill_group', 'handler', 'action', 'attachment']);
+export const EditableKind = z.enum(['profile', 'handler', 'action', 'attachment']);
 export type EditableKind = z.infer<typeof EditableKind>;
 
 const Description = z.string().max(300, 'Keep it to 300 characters.');
@@ -123,9 +123,13 @@ export const EVERY_DEFAULT = 10;
 export const everyText = (event: string, every: number | undefined): string | null =>
 	event !== 'turn_ended' ? null : (every ?? EVERY_DEFAULT) === 1 ? 'Every turn' : `Every ${every ?? EVERY_DEFAULT} turns`;
 const HANDLER_FIELDS = { description: Description, event: Event, text: z.string().max(4000), every: Every };
+/** What a profile takes from one skill group: all of it, read live, or the skills named. */
+export const Selection = z.union([z.literal('*'), z.array(z.string()).min(1, 'Name at least one skill, or take all of it.')]);
+export type Selection = z.infer<typeof Selection>;
 const PROFILE_FIELDS = {
 	description: Description,
-	skill_groups: z.array(PartName),
+	/** Per skill group, all of it or the skills named from it. */
+	skills: z.record(PartName, Selection),
 	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
 	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000), every: Every.optional() })]))
 };
@@ -146,7 +150,7 @@ export type Handler = z.infer<typeof HandlerSchema>;
 export const ProfileSchema = z.object({
 	name: PartName,
 	description: Description.default(''),
-	skill_groups: PROFILE_FIELDS.skill_groups.default([]),
+	skills: PROFILE_FIELDS.skills.default({}),
 	handlers: PROFILE_FIELDS.handlers.default([])
 });
 export type Profile = z.infer<typeof ProfileSchema>;
@@ -171,7 +175,7 @@ export type UserSkillKind = z.infer<typeof UserSkillKind>;
  * Skills (core, which the free Agent Type always loads), the Extra Skills, the Available Skills, and one per attached folder,
  * named for it. A profile names them like any group the user makes. */
 export const SOURCE_GROUPS = {
-	core: { kind: 'default', description: 'The Default Skills the coordinator ships: plan pages, git, GitHub, writing, and secrets.' },
+	base: { kind: 'default', description: 'The Default Skills the coordinator ships: plan pages, git, GitHub, writing, and secrets. The base profile takes all of it.' },
 	extra: { kind: 'extra', description: 'The Extra Skills the coordinator ships as a bonus.' },
 	available: { kind: 'available', description: 'The skills Claude has in ~/.claude/skills, where npx skills installs them.' }
 } as const satisfies Record<string, { kind: UserSkillKind; description: string }>;
@@ -236,7 +240,6 @@ export type Attachment = z.infer<typeof AttachmentSchema>;
 /** A change to one resource, each field checked by its own schema; its name never changes. */
 export const PART_CHANGES = {
 	profile: z.strictObject(PROFILE_FIELDS).partial(),
-	skill_group: z.strictObject(GROUP_FIELDS).partial(),
 	handler: z.strictObject(HANDLER_FIELDS).partial(),
 	action: z.strictObject(ACTION_FIELDS).partial(),
 	attachment: z.strictObject(ATTACHMENT_FIELDS).partial()
@@ -244,11 +247,12 @@ export const PART_CHANGES = {
 
 /** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
 export interface ProfilesView {
-	/** Each profile with the repos that pick it, and the actions that give it. */
-	profiles: (Profile & { used_by: string[]; actions: string[] })[];
-	/** The built-in groups, one per source, then the user's own; a built-in one names its source's kind, and an attached
-	 * folder's its path and whether it is gone. */
-	skill_groups: (SkillGroup & { used_by: string[]; source?: UserSkillKind; folder?: string; missing?: boolean })[];
+	/** The base profile first, which every agent on a slot gets and nothing edits, then each of the user's with the repos that
+	 * list it, and the actions that add it. */
+	profiles: (Profile & { used_by: string[]; actions: string[]; base?: true })[];
+	/** One skill group per source of skills, each holding what its source has now: its kind, and an attached folder's path and
+	 * whether it is gone; used_by names the profiles that take from it. */
+	skill_groups: (SkillGroup & { used_by: string[]; source: UserSkillKind; folder?: string; missing?: boolean })[];
 	handlers: (Handler & { used_by: string[] })[];
 	actions: Action[];
 	/** Every User Skill, each with its kind, description, and folder; one shadowed by another of its name is listed too. */
@@ -267,9 +271,15 @@ export interface RecordProblem {
 	detail: string;
 }
 
-/** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's. */
-export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], base: string[], p: Pick<Profile, 'skill_groups'>): string[] {
-	return [...new Set([...base, ...p.skill_groups].flatMap((g) => groups.find((x) => x.name === g)?.skills ?? []))].sort();
+/** The profile everyone gets: first, for every agent on a slot, viewed and never edited. */
+export const BASE_PROFILE = 'base';
+
+/** Every skill the profiles give, each as group:skill, the name the agent sees it by: each skill group is its own plugin. */
+export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], profiles: Pick<Profile, 'skills'>[]): string[] {
+	return [...new Set(profiles.flatMap((p) => Object.entries(p.skills).flatMap(([g, sel]) => {
+		const has = groups.find((x) => x.name === g)?.skills ?? [];
+		return (sel === '*' ? has : sel.filter((k) => has.includes(k))).map((k) => `${g}:${k}`);
+	})))].sort();
 }
 
 /** The Skills view's tab a kind is listed on; handlers are listed under their events. */

@@ -96,7 +96,7 @@ export class Messaging {
 			pr_close: (s, b) => this.prClose(s, b),
 			github: (s, b) => this.landings.read(s, b.what, b.number),
 			repo_settings: async (s, b) => {
-				this.skills.checkProfile(b.settings.profile);
+				this.skills.checkProfiles(b.settings.profiles);
 				return { ...(await this.catalogs.repos.setSettings(s, b.repo, b.settings)) };
 			},
 			secret_key: (s, b) => this.secretKey(s, b),
