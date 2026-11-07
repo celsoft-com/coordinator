@@ -226,6 +226,23 @@ test("align names an agent's workspace for its track and its tab for its repo, a
 	]);
 });
 
+test("align names each repo's own space with its label, leaving worktrees, others, and right names alone", async () => {
+	const f = await fake({
+		answers: {
+			'pane.list': { panes: [] },
+			'workspace.list': { workspaces: [
+				{ workspace_id: 'w1', label: 's/coordinator', worktree: { checkout_path: '/r', is_linked_worktree: false } },
+				{ workspace_id: 'w2', label: 'web/login', worktree: { checkout_path: '/wt', is_linked_worktree: true } },
+				{ workspace_id: 'w3', label: 'cc/pages', worktree: { checkout_path: '/p', is_linked_worktree: false } },
+				{ workspace_id: 'w4', label: 'mine', worktree: { checkout_path: '/other', is_linked_worktree: false } }
+			] },
+			'tab.list': { tabs: [] }
+		}
+	});
+	await herdrFor(f).align([], [{ checkout: '/r', label: 'cc/coordinator' }, { checkout: '/wt', label: 'no' }, { checkout: '/p', label: 'cc/pages' }, { checkout: '/none', label: 'x' }]);
+	expect(f.requests.filter(([m]) => !m.endsWith('.list'))).toEqual([['workspace.rename', { workspace_id: 'w1', label: 'cc/coordinator' }]]);
+});
+
 test('align leaves names that are already right alone', async () => {
 	const f = await fake({
 		answers: {

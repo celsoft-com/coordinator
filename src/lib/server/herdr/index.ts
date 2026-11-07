@@ -4,6 +4,6 @@
 export { eventOf, HerdrApi, Subscription, Worktrees, type HerdrEvent, type IntegrationState, type Space, type Tab, type Worktree } from './api';
 export { claudeHooks } from './integration';
 export { pane, paneOf, type Pane } from './pane';
-export { Herdr, WorktreeBusy, type HerdrService, type Spot } from './service';
+export { Herdr, WorktreeBusy, type HerdrService, type RepoSpace, type Spot } from './service';
 export { HerdrError, isHerdrError, Transport } from './transport';
 export type { AgentState, EventKind } from './types';

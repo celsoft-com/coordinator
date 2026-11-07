@@ -47,6 +47,12 @@ export interface Spot {
 	nest?: { checkout: string; path: string };
 }
 
+/** A repo's own space, on its main checkout, and the label it should have. */
+export interface RepoSpace {
+	checkout: string;
+	label: string;
+}
+
 /** What the system needs of Herdr; tests stand in a fake for it. */
 export interface HerdrService {
 	panes(): Promise<Pane[]>;
@@ -62,7 +68,7 @@ export interface HerdrService {
 	focus(pane: string): Promise<string | null>;
 	terminal(checkout: string, repo: string): Promise<string>;
 	removeWorktree(checkout: string, repo: string, branch: string, force?: boolean, ours?: Set<string>): Promise<boolean>;
-	align(spots: Spot[]): Promise<void>;
+	align(spots: Spot[], repos?: RepoSpace[]): Promise<void>;
 	integrate(target: string): Promise<boolean>;
 	watch(onChange: (panes: Pane[]) => void, stop: () => boolean): Promise<void>;
 }
@@ -194,9 +200,9 @@ export class Herdr implements HerdrService {
 	}
 
 	/** Put each pane where it belongs, with its names: an agent's workspace nested under its repo's, the pane moved there
-	 * running if it is elsewhere, then any workspace or tab label that differs set again. Panes Herdr no longer has are
-	 * skipped, and nothing else is touched. */
-	async align(spots: Spot[]): Promise<void> {
+	 * running if it is elsewhere, then any workspace or tab label that differs set again, and each repo's own space, where
+	 * one is open, given its label. Panes Herdr no longer has are skipped, and nothing else is touched. */
+	async align(spots: Spot[], repos: RepoSpace[] = []): Promise<void> {
 		const [panes, spaces] = await Promise.all([this.panes(), this.api.workspaces()]);
 		const byId = new Map(panes.map((p) => [p.id, p]));
 		const spaceOf = new Map(spaces.map((w) => [w.id, w]));
@@ -223,6 +229,10 @@ export class Herdr implements HerdrService {
 				label.set(p.workspace, spot.space);
 			}
 			if (p?.tab && tabLabel.get(p.tab) !== spot.tab) await this.api.renameTab(p.tab, spot.tab);
+		}
+		for (const r of repos) {
+			const space = labels.find((w) => !w.linked && w.checkout && real(w.checkout) === real(r.checkout));
+			if (space && label.get(space.id) !== r.label) await this.api.renameWorkspace(space.id, r.label);
 		}
 	}
 

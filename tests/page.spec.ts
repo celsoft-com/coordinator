@@ -164,12 +164,15 @@ test('tracks nest by slash, and a shared track lists one slot per repo', async (
 	await expect(signed.locator('[data-track="api/tests"] [data-test=repo]')).toHaveText('acme/api');
 });
 
-test('clicking a slot in the sidebar switches Herdr to its pane, and an ended one warns why it did not', async ({ signed, server }) => {
+test('clicking a slot in the sidebar names its spaces and tab in Herdr, switches Herdr to its pane, and an ended one warns why it did not', async ({ signed, server }) => {
 	const herdr = server.system.herdr as FakeHerdr;
 	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];
 	await signed.locator('nav [data-session="u1"] a').click();
 	await expect(signed).toHaveURL(/#s=u1/);
 	await expect.poll(() => herdr.focused).toEqual(['w1:p1']);
+	const tidied = herdr.aligned.findIndex((spots) => spots.length === 1 && spots[0].pane === 'w1:p1');
+	expect(herdr.aligned[tidied][0]).toMatchObject({ space: 'pages-backups', tab: 'pages-backups' });
+	expect(herdr.repoSpaces[tidied]).toEqual([{ checkout: server.system.repos.checkout('acme/web'), label: 'a/web' }]);
 	await expect(signed.locator('#switch-warning')).toBeHidden();
 	await signed.locator('nav [data-session="x1"] a').click();
 	await expect(signed).toHaveURL(/#s=x1/);

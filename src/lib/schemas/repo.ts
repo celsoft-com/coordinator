@@ -15,6 +15,14 @@ export function isRepo(value: string): boolean {
 
 export const Repo = z.string().refine(isRepo, REPO_RULE);
 
+/** A repo's short name, as its own Herdr space shows it: its org's initials, the first letter of each word lowercased, then
+ * its name, such as cc/coordinator for celsoft-com/coordinator. */
+export function shortRepo(repo: string): string {
+	const [org, name] = repo.split('/');
+	const initials = org.split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toLowerCase()).join('');
+	return initials ? `${initials}/${name}` : name;
+}
+
 /** The repo and the rest of an address such as org/repo@track or org/repo#slug; the repo is '' when there is none. */
 export function splitAt(value: string, mark: '@' | '#'): [string, string] {
 	const at = value.indexOf(mark);

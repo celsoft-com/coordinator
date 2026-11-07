@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { Bus } from '../src/lib/server/bus';
-import { HerdrError, type HerdrService, type Pane, type Spot } from '../src/lib/server/herdr';
+import { HerdrError, type HerdrService, type Pane, type RepoSpace, type Spot } from '../src/lib/server/herdr';
 import { USER, type Session, type SessionInput } from '../src/lib/server/model';
 import { System, type SystemOptions } from '../src/lib/server/system';
 import type { Resources } from '../src/lib/view';
@@ -62,6 +62,8 @@ export class FakeHerdr implements HerdrService {
 	terminalRefusal: string | null = null;
 	removed: [string, string, boolean][] = [];
 	aligned: Spot[][] = [];
+	/** The repo spaces named with each align, in step with aligned. */
+	repoSpaces: RepoSpace[][] = [];
 	integrated: string[] = [];
 	fails = new Set<string>();
 
@@ -134,8 +136,9 @@ export class FakeHerdr implements HerdrService {
 		return true;
 	}
 
-	async align(spots: Spot[]): Promise<void> {
+	async align(spots: Spot[], repos: RepoSpace[] = []): Promise<void> {
 		this.aligned.push(spots);
+		this.repoSpaces.push(repos);
 	}
 
 	async integrate(target: string): Promise<boolean> {

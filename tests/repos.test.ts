@@ -3,7 +3,7 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { USER } from '../src/lib/server/model';
-import { isRepo, repoFrom } from '../src/lib/schemas/repo';
+import { isRepo, repoFrom, shortRepo } from '../src/lib/schemas/repo';
 import { add, clone, devRoot, makeSystem, refusal, tmpPath } from './helpers';
 
 const API = 'acme/api';
@@ -29,6 +29,15 @@ test.each([
 	['', null]
 ])('%j names %j', (input, repo) => {
 	expect(repoFrom(input)).toBe(repo);
+});
+
+test.each([
+	['celsoft-com/coordinator', 'cc/coordinator'],
+	['Widgetco/infra', 'w/infra'],
+	['seanodell/trainer', 's/trainer'],
+	['my-big-org/x', 'mbo/x']
+])('%j is %j for short', (repo, short) => {
+	expect(shortRepo(repo)).toBe(short);
 });
 
 test('only org/repo itself is a repo name', () => {
