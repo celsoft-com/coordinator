@@ -48,7 +48,7 @@ export function slotName(repo: string, track: string): string {
 	return `${repo}@${track}`;
 }
 
-/** The repo and track of a slot such as seanodell/coordinator@web/login. */
+/** The repo and track of a slot such as celsoft-com/coordinator@web/login. */
 export function parseSlot(value: string): [string, string] {
 	if (!Slot.safeParse(value).success) throw new Error(`'${value}' is not a slot, org/repo@track`);
 	return splitAt(value, '@');
@@ -201,7 +201,7 @@ export function issueAddress(repo: string, slug: string): string {
 	return `${repo}#${slug}`;
 }
 
-/** The repo and slug of an issue address such as seanodell/coordinator#fix-login. */
+/** The repo and slug of an issue address such as celsoft-com/coordinator#fix-login. */
 export function parseIssue(value: string): [string, string] {
 	if (!IssueAddress.safeParse(value).success) throw new Error(`'${value}' is not an issue, org/repo#slug`);
 	return splitAt(value, '#');

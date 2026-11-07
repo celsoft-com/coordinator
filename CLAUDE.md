@@ -104,7 +104,7 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 
 ## Working in a worktree
 
-- **The live server is not this code.** It runs from the main checkout (`repos/seanodell/coordinator`) on the live bus, its Home that checkout's `.coord` (its `tmp/v1` before the first restart on this code). A change made in a worktree reaches it only once it is on `main` and the server restarts; agents' skills are the server checkout's `skills/` and the folders its Agent plugins setting names.
+- **The live server is not this code.** It runs from the main checkout (`repos/celsoft-com/coordinator`) on the live bus, its Home that checkout's `.coord` (its `tmp/v1` before the first restart on this code). A change made in a worktree reaches it only once it is on `main` and the server restarts; agents' skills are the server checkout's `skills/` and the folders its Agent plugins setting names.
 - **Never `mise run serve` here.** `--live` is refused outside the main checkout.
 - **To see a change run, `mise run sandbox`.** It serves this worktree's code on a bus of its own in dev mode and prints JSON: `web` (open it), `pair` (a one-time code to type on that page), `bus`, `development`, `start_agent` (the command that starts an agent on it), and `instructions` for the agent running it. A change to a Svelte file hot-reloads the open page; a change to the server's code restarts it on the same ports (`tsx watch`). C-c, or SIGTERM to the process on its web port, stops it.
   - **State:** its Home is this checkout's `tmp/sandbox` (git-ignored; an older Sandbox's files are moved into place); delete it for a fresh bus.

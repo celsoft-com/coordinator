@@ -50,6 +50,8 @@ test('the checks catch a stray file, a forbidden name, a source map, and a secre
 	expect(problems).toEqual(expect.arrayContaining(['files notes.txt', 'names dist/a.js', 'files dist/a.js.map', expect.stringMatching(/^secrets dist\/b\.js$/)]));
 	expect(FORBIDDEN.some((w) => w.test('@celsoft/coordinator'))).toBe(false);
 	expect(FORBIDDEN.some((w) => w.test('celsoft-com/platform'))).toBe(true);
+	expect(FORBIDDEN.some((w) => w.test(REPOSITORY))).toBe(false);
+	expect(FORBIDDEN.some((w) => w.test('seanodell/coordinator'))).toBe(true);
 });
 
 test('package folders are found from the files the bundles carry', () => {

@@ -10,7 +10,7 @@ import satisfies from 'spdx-satisfies';
 import { ROOT } from '../lib/server/paths';
 
 export const NAME = '@celsoft/coordinator';
-export const REPOSITORY = 'git+https://github.com/seanodell/coordinator.git';
+export const REPOSITORY = 'git+https://github.com/celsoft-com/coordinator.git';
 
 /** Everything the package holds, by its top-level name; anything else in the staging folder fails the checks. */
 export const SHIPPED = ['package.json', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills'];
@@ -22,7 +22,7 @@ const COPIED = ['agents', 'skills'];
 export const ALLOWED_LICENSES = ['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'BlueOak-1.0.0', 'CC0-1.0', 'Unlicense'];
 
 /** What must never appear in a shipped file: the names of the people and places this coordinator was built by and for. */
-export const FORBIDDEN = [/widgetco/i, /celsoft(?!\/coordinator)/i, /seanodell(?!\/coordinator)/i, /\/Users\/[A-Za-z]/, new RegExp(homedir().replace(/[/\\.]/g, '\\$&'))];
+export const FORBIDDEN = [/widgetco/i, /celsoft(?!(-com)?\/coordinator)/i, /seanodell/i, /\/Users\/[A-Za-z]/, new RegExp(homedir().replace(/[/\\.]/g, '\\$&'))];
 
 const pkg = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string; engines: Record<string, string> };
 
