@@ -125,6 +125,7 @@ test('base is never changed, a repo never lists it, and a profile names only sou
 	expect((await refusal(() => w.save('profile', 'base', { description: 'mine' }))).message).toMatch(/never edited/);
 	expect((await refusal(() => w.remove('profile', 'base'))).message).toMatch(/never deleted/);
 	expect((await refusal(() => w.save('profile', 'p', { skills: { nowhere: 'all' } }))).message).toMatch(/no skill group nowhere/);
+	expect((await refusal(() => w.save('profile', 'p', { skills: { base: ['git-workflow'] } }))).message).toMatch(/base already/);
 	await w.save('profile', 'p', { skills: { extra: 'all' } });
 	await w.system.repos.summaries();
 	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['base'] } }))).message).toMatch(/base profile first/);

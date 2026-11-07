@@ -614,7 +614,7 @@
 		const entries = Array.isArray(raw) ? raw : Object.keys(raw as object);
 		const has = entries.map((x) => (typeof x === 'string' ? x : sharedName(x as ProfileHandler)));
 		const all = picking.what === 'repo' ? st.repos.map((r) => ({ name: r.repo, description: r.path }))
-			: picking.what === 'skill_group' ? st.profiles.skill_groups
+			: picking.what === 'skill_group' ? st.profiles.skill_groups.filter((g) => g.name !== 'base')
 			: st.profiles.handlers.filter((i) => i.event === picking!.event);
 		return all.filter((x) => !has.includes(x.name));
 	});

@@ -241,6 +241,7 @@ export class Skills {
 			for (const [g, sel] of Object.entries(p.skills ?? {})) {
 				const group = groups.find((x) => x.name === g);
 				if (!group) throw new Refused(`no skill group ${g}`);
+				if (g === 'base' && p.name !== BASE_PROFILE) throw new Refused('every agent gets all of base already, from the base profile');
 				if (Array.isArray(sel)) dupes(sel, 'skill');
 			}
 			const shared = (p.handlers ?? []).map(sharedName).filter((n): n is string => !!n);

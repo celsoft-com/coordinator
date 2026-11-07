@@ -54,7 +54,7 @@ test('only user saves and deletes, and every name a resource links to must exist
 	expect((await refusal(() => w.save('skill_group', 'web', { skills: ['nope'] }))).message).toMatch(/kind/);
 	expect((await refusal(() => w.save('profile', 'p', { skills: { missing: 'all' } }))).message).toMatch(/no skill group missing/);
 	expect((await refusal(() => w.save('profile', 'p', { handlers: [{ handler: 'gone' }] }))).message).toMatch(/no event handler gone/);
-	expect((await refusal(() => w.save('profile', 'p', { skills: { base: ['github', 'github'] } }))).message).toMatch(/github named twice/);
+	expect((await refusal(() => w.save('profile', 'p', { skills: { extra: ['serve', 'serve'] } }))).message).toMatch(/serve named twice/);
 	expect((await refusal(() => w.save('handler', 'h', { event: 'deployed' }))).message).toMatch(/event/);
 	expect((await refusal(() => w.save('profile', 'Bad Name', {}))).message).toMatch(/lowercase words/);
 	expect((await refusal(() => w.save('profile', 'p', { colour: 'red' }))).message).toMatch(/colour/);
