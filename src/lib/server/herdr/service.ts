@@ -62,7 +62,6 @@ export interface HerdrService {
 	focus(pane: string): Promise<string | null>;
 	terminal(checkout: string, repo: string): Promise<string>;
 	removeWorktree(checkout: string, repo: string, branch: string, force?: boolean, ours?: Set<string>): Promise<boolean>;
-	closeWorktree(checkout: string, branch: string): Promise<boolean>;
 	align(spots: Spot[]): Promise<void>;
 	integrate(target: string): Promise<boolean>;
 	watch(onChange: (panes: Pane[]) => void, stop: () => boolean): Promise<void>;
@@ -310,17 +309,6 @@ export class Herdr implements HerdrService {
 		const busy = (await this.sessionsIn(existing.path)).filter((s) => !ours.has(s));
 		if (busy.length) throw new WorktreeBusy(branch, existing.path, busy);
 		await this.api.removeWorktree(existing.workspace ?? (await this.api.openWorktree(checkout, existing.path, branch)), force);
-		return true;
-	}
-
-	/** Close the workspace open on the repo's worktree for branch, leaving its folder; false when none is open. Refused while
-	 * a Claude Session runs in it. */
-	async closeWorktree(checkout: string, branch: string): Promise<boolean> {
-		const existing = (await this.api.worktrees(checkout)).branch(branch);
-		if (!existing?.workspace) return false;
-		const busy = await this.sessionsIn(existing.path);
-		if (busy.length) throw new WorktreeBusy(branch, existing.path, busy);
-		await this.api.closeWorkspace(existing.workspace);
 		return true;
 	}
 

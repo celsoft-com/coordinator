@@ -11,9 +11,6 @@ import { REPO_RULE, repoFrom } from '../../schemas/repo';
 import type { RepoSettingsChange } from '../../schemas/repoSettings';
 import type { StaleCheckout } from '../../view';
 import type { Config } from './config';
-import type { Changes } from '../changes';
-import type { HerdrService } from '../herdr';
-import { moveTranscripts } from '../transcripts';
 import * as secrets from '../secrets';
 import type { SecretsTarget, SecretsView } from '../../schemas/secrets';
 
@@ -41,15 +38,6 @@ export interface RepoDetail extends RepoSummary {
 	/** Worktrees outside the layout, listed only: the bus never adopts them. */
 	unknown_worktrees: Worktree[];
 	issues: { issue: string; title: string; state: IssueState; holder: string | null; blocked: boolean }[];
-}
-
-/** What a rename moved: the repo's new name, how many worktrees and agents' conversation folders moved, and whether origin
- * was pointed at the new name. */
-export interface RepoRenamed {
-	renamed: string;
-	worktrees: number;
-	conversations: number;
-	origin: boolean;
 }
 
 interface GitRead {
@@ -153,48 +141,6 @@ export class RepoRegistry {
 		this.reads.delete(name);
 		this.ignores.delete(repo.path);
 		return repo;
-	}
-
-	/** The user renames a repo moved to another org or renamed on GitHub. Disk first: each worktree at its layout place moves
-	 * to the new name's (its Herdr workspace closed, its agents' conversations moved with it), then origin, then every record
-	 * in one change. A worktree that fails to move undoes those moved before it, so a refusal changes nothing. */
-	async rename(sender: string, from: string, input: string, herdr: HerdrService, changes: Changes): Promise<RepoRenamed> {
-		if (sender !== USER) throw new Refused('only user renames a repo');
-		const repo = await this.known(from);
-		const to = repoFrom(input);
-		if (!to || to !== input.trim()) throw new Refused(`'${input}': ${REPO_RULE}`);
-		const other = (await this.list()).find((r) => r.repo !== from && r.repo.toLowerCase() === to.toLowerCase());
-		if (other || to === from) throw new Refused(other ? `${other.repo} is already kept` : `${from} already has that name`);
-		const live = this.bus.sessions().filter((s) => s.repo === from && isLive(s)).map(slotOf);
-		if (live.length) throw new Refused(`${from} has agents running at ${live.join(', ')}; stop them first`);
-		const org = (name: string) => name.split('/')[0];
-		if (this.logins?.loginFor(org(from)) && !this.logins.loginFor(org(to)))
-			throw new Refused(`the bus keeps no GitHub login for ${org(to)}; add one, or point ${org(to)} at one, first`);
-		const development = this.config.developmentPath();
-		const moves = (await this.git.worktrees(repo.path))
-			.filter((w) => w.branch && real(w.path) === real(Repos.worktree(development, w.branch, from)))
-			.map((w) => ({ branch: w.branch!, from: w.path, to: Repos.worktree(development, w.branch!, to), named: [w.path, real(w.path), Repos.worktree(development, w.branch!, from)] }));
-		const taken = moves.filter((m) => existsSync(m.to)).map((m) => m.to);
-		if (taken.length) throw new Refused(`worktrees are already at ${taken.join(', ')}`);
-		const done: typeof moves = [];
-		try {
-			for (const m of moves) {
-				await herdr.closeWorktree(repo.path, m.branch);
-				await this.git.moveWorktree(repo.path, m.from, m.to);
-				done.push(m);
-			}
-		} catch (e) {
-			for (const m of done.reverse()) await this.git.moveWorktree(repo.path, m.to, m.from).catch(() => undefined);
-			throw new Refused(`nothing renamed: ${(e as Error).message}`);
-		}
-		const conversations = done.filter((m) => [...new Set(m.named)].some((path) => moveTranscripts(path, m.to))).length;
-		const origin = await this.git.renameOrigin(repo.path, from, to);
-		const moved = new Map(done.flatMap((m) => m.named.map((path) => [path, m.to] as const)));
-		const renamed = this.bus.renameRepo(from, to, moved);
-		changes.rename(from, to);
-		this.reads.delete(from);
-		await this.logins?.apply(renamed);
-		return { renamed: to, worktrees: done.length, conversations, origin };
 	}
 
 	/** Every repo with what the bus knows of it: agents running, slots, and open or held issues. */

@@ -4,7 +4,7 @@ model = "opus"
 permission_mode = "dontAsk"
 tools = ["Skill"]
 plugins = ["skills/console"]
-messages = ["read", "slots", "issues", "history", "message", "start", "stop", "issue_open", "issue_assign", "issue_comment", "issue_close", "issue_move", "issue_block", "issue_unblock", "throttle", "start_now", "leash", "lead", "follower", "follower_answer", "issue_followers", "repos", "changes", "repo_add", "repo_settings", "repo_rename", "repo_forget", "login_set", "login_remove", "org_login", "github_sign_in", "profiles", "profile_save", "profile_delete", "server"]
+messages = ["read", "slots", "issues", "history", "message", "start", "stop", "issue_open", "issue_assign", "issue_comment", "issue_close", "issue_move", "issue_block", "issue_unblock", "throttle", "start_now", "leash", "lead", "follower", "follower_answer", "issue_followers", "repos", "changes", "repo_add", "repo_settings", "repo_forget", "login_set", "login_remove", "org_login", "github_sign_in", "profiles", "profile_save", "profile_delete", "server"]
 
 [settings.permissions]
 allow = ["mcp__bus__send", "Skill"]

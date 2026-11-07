@@ -23,9 +23,7 @@ import {
 	type FollowerRequest,
 	type Landing,
 	issueOrder,
-	IssueAddress,
 	MessageSchema,
-	Slot,
 	now,
 	RepoSchema,
 	type Repo,
@@ -85,19 +83,6 @@ const StateSchema = z.object({
 	served: z.object({ root: z.string().nullable(), machine: z.string() }).nullable().default(null)
 });
 export type State = z.infer<typeof StateSchema>;
-
-/** Every whole name of the repo, its slots, and its issues in value, values and keys alike, renamed to the new repo. */
-function renamed<T>(value: T, from: string, to: string): T {
-	const ours = (v: string) =>
-		v === from || (v.startsWith(`${from}@`) && Slot.safeParse(v).success) || (v.startsWith(`${from}#`) && IssueAddress.safeParse(v).success);
-	const name = (v: string) => (ours(v) ? to + v.slice(from.length) : v);
-	const walk = (v: unknown): unknown =>
-		typeof v === 'string' ? name(v)
-		: Array.isArray(v) ? v.map(walk)
-		: v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [name(k), walk(x)]))
-		: v;
-	return walk(value) as T;
-}
 
 /** Write a file whole or not at all, readable and writable by its owner alone. */
 function writeAtomic(path: string, text: string): void {
@@ -462,21 +447,6 @@ export class Bus {
 			this.changeSkills((s) => {
 				for (const a of Object.values(s.actions)) a.repos = a.repos.filter((r) => r !== name);
 			});
-	}
-
-	/** Rename a repo in every record that names it, as one change: the repo and its slots and issues wherever a field or a
-	 * key holds one whole, and each moved worktree's agents' folder. Text that merely mentions one stays as written. */
-	renameRepo(from: string, to: string, moved: Map<string, string>): Repo {
-		if (!this.state.repos?.[from]) throw new Unknown(`no repo ${from}`);
-		const { settings, logins, served, ...named } = this.state;
-		this.state = { ...renamed(named, from, to), settings, logins, served };
-		for (const s of Object.values(this.state.sessions)) if (s.cwd && moved.has(s.cwd)) s.cwd = moved.get(s.cwd)!;
-		this.changed();
-		if (Object.values(this.records.actions).some((a) => a.repos.includes(from)))
-			this.changeSkills((s) => {
-				for (const a of Object.values(s.actions)) a.repos = a.repos.map((r) => (r === from ? to : r));
-			});
-		return copy(this.state.repos![to]);
 	}
 
 	// Issue groupings
