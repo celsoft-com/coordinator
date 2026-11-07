@@ -20,6 +20,8 @@ export class Page {
 	dialog = $state<{ kind: DialogKind; arg: string; n: number; shown: () => void } | null>(null);
 	private last = '';
 	private asked = 0;
+	/** The held work the note is about, cleared with the note once the throttle no longer holds it. */
+	private heldNote: { id: number; text: string } | null = null;
 
 	/** Ask for a dialog; resolves once it is open, so a button that opens one that reads first, such as Clean up, waits on it. */
 	open(kind: DialogKind, arg = ''): Promise<void> {
@@ -81,8 +83,26 @@ export class Page {
 				this.last = text;
 				this.st = JSON.parse(text);
 			}
+			this.dropHeldNote();
 		} catch {
 			// The next poll tries again.
+		}
+	}
+
+	/** Say a start is held, until the throttle runs it or another note replaces this one. */
+	held(id: number, text: string): void {
+		this.note = text;
+		this.heldNote = { id, text };
+		this.dropHeldNote();
+	}
+
+	private dropHeldNote(): void {
+		const h = this.heldNote;
+		if (!h || !this.st) return;
+		if (this.note !== h.text) this.heldNote = null;
+		else if (!this.st.throttle.held.some((x) => x.id === h.id)) {
+			this.note = '';
+			this.heldNote = null;
 		}
 	}
 

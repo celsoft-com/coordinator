@@ -823,7 +823,7 @@ test('Start track says when the issue is newer than the last grouping', async ({
 	await expect(signed.locator('#track-dialog [data-test=track-batch]')).toContainText('newer than the last grouping');
 });
 
-test('Start track while the throttle holds new work holds the issue for the slot at once, and says the start is held', async ({ signed, server, reading }) => {
+test('Start track while the throttle holds new work holds the issue for the slot at once, and says the start is held until it runs', async ({ signed, server, reading }) => {
 	reading.memory = { available: 0.3, total: 8 };
 	await server.system.throttle.step(reading, Date.now() - 5);
 	await server.system.throttle.step(reading, Date.now());
@@ -840,6 +840,8 @@ test('Start track while the throttle holds new work holds the issue for the slot
 	await expect(signed.locator('[data-test=holder]')).toContainText('held by acme/api@fix/loops');
 	expect(server.bus.liveAt('acme/api@fix/loops')).toBeNull();
 	expect(server.bus.throttle().held.map((h) => h.body.issue)).toEqual(['acme/api#loops']);
+	server.system.throttle.take(server.bus.throttle().held[0].id);
+	await expect(signed.locator('#note')).toHaveText('');
 });
 
 test("Pass to slot offers only its repo's slots, gives it the issue, and tells it over the bus", async ({ signed, server }) => {

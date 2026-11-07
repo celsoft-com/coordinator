@@ -347,7 +347,7 @@
 			return void (trackNote = out.error), false;
 		}
 		close('track');
-		if (out.held) page.note = `The start is held: ${out.reason}. ${issue.address} is already held by its slot.`;
+		if (out.held) page.held(out.held, `The start is held: ${out.reason}. ${issue.address} is already held by its slot.`);
 		else page.go(sessionHash(out.session));
 		if (followerTrouble(out)) page.note = followerTrouble(out);
 	}
@@ -660,7 +660,7 @@
 		const out = await page.act({ type: 'start', body: { type: 'free', track: slug, task: actionTask, repo: actionRepo, issue, ...(a.profile ? { profile: a.profile } : {}) } });
 		if (out.error) return void (actionNote = out.error), false;
 		close('action');
-		if (out.held) page.note = `The start is held: ${out.reason}.`;
+		if (out.held) page.held(out.held, `The start is held: ${out.reason}.`);
 		else page.go(sessionHash(out.session));
 	}
 
