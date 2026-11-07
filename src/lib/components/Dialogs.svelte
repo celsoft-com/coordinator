@@ -20,7 +20,7 @@
 	const page = usePage();
 	const st = $derived(page.st);
 	const opened: Record<DialogKind, boolean> = $state({
-		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false, respond: false, login: false, 'org-login': false, action: false
+		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, 'rename-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false, respond: false, login: false, 'org-login': false, action: false
 	});
 
 	let responding = $state('');
@@ -265,6 +265,9 @@
 		} else if (kind === 'forget-repo') {
 			target = arg;
 			forgetNote = '';
+		} else if (kind === 'rename-repo') {
+			target = arg;
+			renameTo = renameNote = '';
 		} else if (kind === 'part') {
 			const [k, ev] = arg.split(':');
 			partKind = k as EditableKind;
@@ -457,6 +460,10 @@
 	}
 
 	let forgetNote = $state('');
+	let renameTo = $state('');
+	let renameNote = $state('');
+	const renameError = $derived(!renameTo.trim() ? '' : !isRepo(renameTo) ? REPO_RULE
+		: st?.repos.some((r) => r.repo.toLowerCase() === renameTo.toLowerCase()) ? `${renameTo} is already kept.` : '');
 
 	let lg = $state<{ login: string; ssh_key: string; name: string; email: string; orgs: string[] }>({ login: '', ssh_key: '', name: '', email: '', orgs: [] });
 	let newOrg = $state('');
@@ -662,6 +669,13 @@
 		close('action');
 		if (out.held) page.held(out.held, `The start is held: ${out.reason}.`);
 		else page.go(sessionHash(out.session));
+	}
+
+	async function renameRepo(): Promise<false | void> {
+		const out = await page.act({ type: 'repo_rename', body: { repo: target, to: renameTo } });
+		if (out.error) return void (renameNote = out.error), false;
+		close('rename-repo');
+		page.go(repoHash(out.renamed));
 	}
 
 	async function forgetRepo(): Promise<false | void> {
@@ -990,6 +1004,12 @@
 		<p class="sd-field-hint">Its skills and handlers, on top of the repo's profile.</p>
 	</div>
 {/snippet}
+
+<Dialog id="rename-repo-dialog" form="rename-repo-form" title="Rename {target}" sub="For a repo moved to another org or renamed on GitHub: the bus moves everything it keeps under the new name."
+	action="Rename repo" disabled={!isRepo(renameTo) || !!renameError} note={renameNote} bind:open={opened['rename-repo']} onsubmit={renameRepo}>
+	<Field label="New name" id="rename-to" mono required placeholder="org/repo" autocapitalize="off" autocomplete="off" spellcheck="false"
+		error={renameError || undefined} hint="Its issues, slots, Messages, and landings move to it, its worktrees move to their new place, and origin points at it. Its checkout stays where it is." bind:value={renameTo} />
+</Dialog>
 
 <Dialog id="forget-repo-dialog" form="forget-repo-form" title="Forget {target}" sub="The bus stops keeping it: agents can no longer start in it. Its clone, branches, and worktrees stay on disk."
 	action="Forget repo" danger size="sm" note={forgetNote} bind:open={opened['forget-repo']} onsubmit={forgetRepo}>
