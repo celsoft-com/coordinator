@@ -289,7 +289,7 @@
 			actView = act?.view ?? 'repo';
 			actTask = act?.task ?? '';
 			actProfile = act?.profile ?? '';
-			attachPath = st?.profiles.attachments.find((x) => x.name === n)?.path ?? '';
+			attachPath = st?.profiles.skill_groups.find((x) => x.name === n)?.folder ?? '';
 			partNote = '';
 		} else if (kind === 'respond') {
 			responding = arg;
@@ -541,7 +541,7 @@
 	const everyError = (typed: string) => fieldError(Every, Number(typed));
 	let partNote = $state('');
 	const partsOf = (k: EditableKind): { name: string; description: string }[] =>
-		st ? ({ profile: st.profiles.profiles, skill_group: st.profiles.skill_groups, handler: st.profiles.handlers, action: st.profiles.actions, attachment: st.profiles.attachments })[k] : [];
+		st ? ({ profile: st.profiles.profiles, skill_group: st.profiles.skill_groups, handler: st.profiles.handlers, action: st.profiles.actions, attachment: st.profiles.skill_groups })[k] : [];
 	const partError = $derived.by(() => {
 		if (!partName) return '';
 		const taken = partsOf(partKind).some((p) => p.name === partName);
@@ -552,7 +552,7 @@
 		const out = await page.act({ type: 'profile_save', body: { kind: partKind, name: partName, change: partChange() } });
 		if (out.error) return void (partNote = out.error), false;
 		close('part');
-		page.go(partHash(partKind, partName));
+		page.go(partHash(partKind === 'attachment' ? 'skill_group' : partKind, partName));
 	}
 
 	let actLabel = $state('');
@@ -595,7 +595,7 @@
 		const entries = (pickTarget as unknown as Record<string, unknown[]>)[field(picking.what)] ?? [];
 		const has = entries.map((x) => (typeof x === 'string' ? x : sharedName(x as ProfileHandler)));
 		const all = picking.what === 'repo' ? st.repos.map((r) => ({ name: r.repo, description: r.path }))
-			: picking.what === 'skill_group' ? st.profiles.skill_groups : picking.what === 'skill' ? st.profiles.skills
+			: picking.what === 'skill_group' ? st.profiles.skill_groups : picking.what === 'skill' ? st.profiles.skills.filter((k) => !k.shadowed_by).map((k) => ({ ...k, description: `From ${k.group}. ${k.description}` }))
 			: st.profiles.handlers.filter((i) => i.event === picking!.event);
 		return all.filter((x) => !has.includes(x.name));
 	});
@@ -1003,7 +1003,7 @@
 </Dialog>
 
 <Dialog id="part-dialog" form="new-part" title={partKind === 'attachment' ? 'Attach a folder' : `New ${PART_KINDS[partKind].label.toLowerCase()}`}
-	sub={partKind === 'attachment' ? 'Its skills are used where they are, never copied; groups and profiles name them like any other.' : 'Saved on the bus; fill in the rest on its own page next.'}
+	sub={partKind === 'attachment' ? 'It becomes a built-in skill group of every skill in it, used where it is, never copied.' : 'Saved on the bus; fill in the rest on its own page next.'}
 	icon="plus" action={partKind === 'attachment' ? 'Attach' : 'Create'} disabled={!partName || !!partError || (partKind === 'attachment' && !attachPath.trim()) || (partKind === 'handler' && ((partEvent === 'turn_ended' && !!everyError(partEvery)) || !!variablesError(partEvent, partText)))} note={partNote} bind:open={opened.part} onsubmit={newPart}>
 	<Field label="Name" id="part-name" mono required placeholder={partKind === 'attachment' ? 'my-skills' : 'web-app'} autocapitalize="off" autocomplete="off" spellcheck="false"
 		error={partError || undefined} hint="Lowercase words joined by hyphens; it cannot change later." bind:value={partName} />

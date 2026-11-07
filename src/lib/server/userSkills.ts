@@ -8,7 +8,7 @@ import type { UserSkill, UserSkillKind } from '../schemas/profiles';
 import { ROOT, SKILL_KINDS } from './paths';
 
 /** A User Skill and the folder it is read from. */
-export type SkillFolder = Omit<UserSkill, 'folder'> & { path: string };
+export type SkillFolder = Omit<UserSkill, 'folder' | 'group'> & { path: string };
 
 const SHIPPED: UserSkillKind[] = ['default', 'extra'];
 

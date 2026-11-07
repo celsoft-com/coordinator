@@ -75,6 +75,7 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
 	await system.messaging.send(USER, 'profile_save', { kind: 'skill_group', name: 'reviewing', change: { description: 'Review and design, from acme and upstream.', skills: ['code-review', 'api-style', 'grilling'] } });
+	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'api-service', change: { skill_groups: ['testing', 'ci', 'reviewing'] } });
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
 	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });
 	const at = new Date().toISOString();

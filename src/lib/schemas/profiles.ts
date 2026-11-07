@@ -126,7 +126,6 @@ const HANDLER_FIELDS = { description: Description, event: Event, text: z.string(
 const PROFILE_FIELDS = {
 	description: Description,
 	skill_groups: z.array(PartName),
-	skills: z.array(z.string()),
 	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
 	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000), every: Every.optional() })]))
 };
@@ -148,7 +147,6 @@ export const ProfileSchema = z.object({
 	name: PartName,
 	description: Description.default(''),
 	skill_groups: PROFILE_FIELDS.skill_groups.default([]),
-	skills: PROFILE_FIELDS.skills.default([]),
 	handlers: PROFILE_FIELDS.handlers.default([])
 });
 export type Profile = z.infer<typeof ProfileSchema>;
@@ -156,7 +154,7 @@ export type ProfileHandler = Profile['handlers'][number];
 /** The shared handler an entry names, or null for one written for the profile alone. */
 export const sharedName = (h: ProfileHandler): string | null => ('handler' in h ? h.handler : null);
 
-/** The core group a fresh bus starts with: the Default Skills, configured for every agent at first. */
+/** The core group as a bus stored it before every source of skills became a built-in group; only upgrades read it. */
 export const CORE: SkillGroup = {
 	name: 'core',
 	description: 'The Default Skills: plan pages, git, GitHub, writing, and secrets.',
@@ -168,6 +166,15 @@ export const CORE: SkillGroup = {
  * ~/.claude/skills; the last two are used only when chosen. When two share a name, the first in this order is used. */
 export const UserSkillKind = z.enum(['default', 'extra', 'attached', 'available']);
 export type UserSkillKind = z.infer<typeof UserSkillKind>;
+
+/** The built-in groups, one per source of skills, each holding every skill that source has now and never edited: the Default
+ * Skills (core, which the free Agent Type always loads), the Extra Skills, the Available Skills, and one per attached folder,
+ * named for it. A profile names them like any group the user makes. */
+export const SOURCE_GROUPS = {
+	core: { kind: 'default', description: 'The Default Skills the coordinator ships: plan pages, git, GitHub, writing, and secrets.' },
+	extra: { kind: 'extra', description: 'The Extra Skills the coordinator ships as a bonus.' },
+	available: { kind: 'available', description: 'The skills Claude has in ~/.claude/skills, where npx skills installs them.' }
+} as const satisfies Record<string, { kind: UserSkillKind; description: string }>;
 
 /** A built-in handler: the coordinator's own words at an event, given to every agent before any profile's, never edited or removed. */
 export interface BuiltIn {
@@ -187,6 +194,8 @@ export interface UserSkill {
 	description: string;
 	/** Its folder, as an Anchored Path where it lives under one. */
 	folder: string;
+	/** The built-in group of its source: core, extra, available, or its attached folder's name. */
+	group: string;
 	/** The attached folder it is in, for an Attached Skill. */
 	attachment?: string;
 	/** The kind of the skill of the same name that is used instead of this one. */
@@ -196,7 +205,7 @@ export interface UserSkill {
 /** Everything stored on the bus, by name; a bus from before them gets the core group. */
 export const SkillsStateSchema = z.object({
 	profiles: z.record(z.string(), ProfileSchema).default({}),
-	skill_groups: z.record(z.string(), SkillGroupSchema).default(() => ({ core: CORE })),
+	skill_groups: z.record(z.string(), SkillGroupSchema).default({}),
 	handlers: z.record(z.string(), HandlerSchema).default({}),
 	actions: z.record(z.string(), z.lazy(() => ActionSchema)).default({}),
 	attachments: z.record(z.string(), z.lazy(() => AttachmentSchema)).default({})
@@ -237,13 +246,13 @@ export const PART_CHANGES = {
 export interface ProfilesView {
 	/** Each profile with the repos that pick it, and the actions that give it. */
 	profiles: (Profile & { used_by: string[]; actions: string[] })[];
-	skill_groups: (SkillGroup & { used_by: string[] })[];
+	/** The built-in groups, one per source, then the user's own; a built-in one names its source's kind, and an attached
+	 * folder's its path and whether it is gone. */
+	skill_groups: (SkillGroup & { used_by: string[]; source?: UserSkillKind; folder?: string; missing?: boolean })[];
 	handlers: (Handler & { used_by: string[] })[];
 	actions: Action[];
 	/** Every User Skill, each with its kind, description, and folder; one shadowed by another of its name is listed too. */
 	skills: UserSkill[];
-	/** Each attached folder, with the skills found in it, and whether it is gone. */
-	attachments: (Attachment & { skills: string[]; missing: boolean })[];
 	/** The skill groups each Agent Type always loads, whatever the profile. */
 	base: Record<string, string[]>;
 	/** The coordinator's own handlers, given before any profile's at their event, shown with sample facts. */
@@ -258,14 +267,13 @@ export interface RecordProblem {
 	detail: string;
 }
 
-/** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's groups and skills. */
-export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], base: string[], p: Pick<Profile, 'skill_groups' | 'skills'>): string[] {
-	const fromGroups = [...base, ...p.skill_groups].flatMap((g) => groups.find((x) => x.name === g)?.skills ?? []);
-	return [...new Set([...fromGroups, ...p.skills])].sort();
+/** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's. */
+export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], base: string[], p: Pick<Profile, 'skill_groups'>): string[] {
+	return [...new Set([...base, ...p.skill_groups].flatMap((g) => groups.find((x) => x.name === g)?.skills ?? []))].sort();
 }
 
 /** The Skills view's tab a kind is listed on; handlers are listed under their events. */
-export const tabOf = (kind: PartKind): PartKind => (kind === 'handler' ? 'event' : kind === 'attachment' ? 'skill' : kind);
+export const tabOf = (kind: PartKind): PartKind => (kind === 'handler' ? 'event' : kind === 'attachment' ? 'skill_group' : kind);
 
 /** A resource's address in the page's hash: kind and name. */
 export const partHash = (kind: PartKind, name: string) => `#sk=${kind}:${encodeURIComponent(name)}`;
