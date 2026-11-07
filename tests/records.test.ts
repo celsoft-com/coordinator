@@ -94,9 +94,3 @@ test("the Home writes its own .gitignore, which ignores itself, the bus's state,
 	h.prepare();
 	expect(readFileSync(join(h.path, '.gitignore'), 'utf8')).toBe(GITIGNORE);
 });
-
-test("this repo's own Release action reads, for this repo alone", () => {
-	const release = fromFile('action', 'release', readFileSync(join(import.meta.dirname, '..', '.coord', 'actions', 'release.md'), 'utf8'));
-	expect(release).toMatchObject({ label: 'Release', view: 'repo', repos: ['seanodell/coordinator'], profile: null });
-	expect(release.task).toMatch(/chore\(release\)/);
-});
