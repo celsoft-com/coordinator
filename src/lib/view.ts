@@ -156,7 +156,9 @@ export interface IssueView {
 	holder: string | null;
 	request: { by: string; reason: string } | null;
 	comments: { by: string; at: string; text: string }[];
-	plans: { name: string; link: string; by: string; at: string; approved_at: string | null }[];
+	plans: { name: string; link: string; by: string; at: string; approved_at: string | null; approved_version: number | null }[];
+	/** The documents it holds, newest first. */
+	docs: DocView[];
 	closed_by: string | null;
 	closing_note: string | null;
 	/** Closed through a landing, so its dependents may go ahead. */
@@ -384,6 +386,30 @@ export interface PageState {
 	/** The user's console, while the setting keeps it running. */
 	console: SessionView | null;
 }
+
+/** A document the bus keeps and serves for its scope, an issue: its name, unique in the issue, and its newest version. */
+export interface DocView {
+	/** Its identity, scope and name: org/repo#slug/name. */
+	address: string;
+	name: string;
+	title: string;
+	/** The slot that published it, or user. */
+	by: string;
+	/** Its newest version. */
+	version: number;
+	/** Every version it has, oldest first. */
+	versions: number[];
+	created_at: string;
+	updated_at: string;
+	/** Its own page's path, which a plan linking to it keeps as its link. */
+	path: string;
+	/** Its own page, the link agents hand out: the same header and frame without the sidebar. */
+	link: string;
+	/** Where the frame loads its files from, behind the document's own file key. */
+	frame: string;
+}
+
+export const docHash = (id: string) => `#d=${encodeURIComponent(id)}`;
 
 export const stateOf = (s: SessionView) => s.state || 'unknown';
 export const when = (t: string | null) => (t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');

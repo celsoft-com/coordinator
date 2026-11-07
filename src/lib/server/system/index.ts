@@ -2,6 +2,8 @@
  * the repos, Landings, messaging, Wake-Ups, tracking Herdr, cleanup, the throttle, and the console. */
 
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { Docs } from '../docs';
 import { BUS, USER } from '../model';
 import { hostname } from 'node:os';
 import * as agentTypes from '../agentTypes';
@@ -85,6 +87,7 @@ export class System {
 	readonly skills: Skills;
 	readonly events: Events;
 	readonly logins: Logins;
+	readonly docs: Docs;
 
 	/** A folder moved, or carried to another Mac: running agents are told their new root, and the user what stayed behind. */
 	private noticeMove(machine: string): void {
@@ -131,7 +134,9 @@ export class System {
 		this.landings.accountFor = (org) => this.logins.accountFor(org);
 		this.repos.logins = this.logins;
 		this.repos.stale = (repo) => this.landings.checkouts.get(repo);
+		this.docs = new Docs(join(state, 'docs'));
 		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events, this.logins);
+		this.messaging.docs = this.docs;
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
 		this.tracker.turnEnded = (slot) => this.events.turnEnded(slot);

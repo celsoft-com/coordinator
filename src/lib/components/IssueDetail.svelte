@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { blockerBadge, issueHash, STATE_BADGE, TYPE_BADGE, waitersOf, when, type IssueView } from '#lib/view.ts';
+	import { ago, blockerBadge, docHash, issueHash, STATE_BADGE, TYPE_BADGE, waitersOf, when, type IssueView } from '#lib/view.ts';
 	import { Bot, CircleCheck, Forward, GitFork, Link, MessageSquare, Play } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import IconButton from '#lib/service-dark/components/IconButton.svelte';
@@ -68,6 +68,25 @@
 	</div>
 	{#if i.plans.length}
 		<Panel title="Plans"><div class="rows" data-test="plans">{#each i.plans as p (p.link)}<div class="row-item"><PlanLine {i} {p} /></div>{/each}</div></Panel>
+	{/if}
+	{#if i.docs.length}
+		<Panel title="Documents" data-test="docs">
+			<div class="rows">
+				{#each i.docs as d (d.address)}
+					{@const plan = i.plans.find((p) => p.link === d.path)}
+					<div class="row-item" data-doc-row={d.address}>
+						<div class="row-main">
+							<div class="row-line">
+								<a href={docHash(d.address)} data-doc-link={d.address}>{d.title}</a>
+								<span class="mono-sm sub">{d.name}</span>
+								{#if plan}<Badge tone="info">Plan</Badge>{/if}
+							</div>
+							<div class="body-sm sub">by <span class="mono-sm">{d.by}</span>{" "}· version {d.version} · updated {ago(d.updated_at)}</div>
+						</div>
+					</div>
+				{/each}
+			</div>
+		</Panel>
 	{/if}
 	<Panel title="Comments">
 		<div class="rows" id="comments">

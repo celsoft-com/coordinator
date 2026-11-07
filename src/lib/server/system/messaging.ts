@@ -15,6 +15,10 @@ import type { Skills } from './skills';
 import type { Events } from './events';
 import type { Logins } from './logins';
 import type { Issues } from './issues';
+import { latest, updatedAt, type DocRecord, type Docs } from '../docs';
+import { anchor } from '../anchors';
+import { docAddress, docOfPath, docPath } from '../../schemas/doc';
+import { homedir } from 'node:os';
 import type { Landings } from './landings';
 import type { Slots } from './slots';
 import type { Throttle } from './throttle';
@@ -41,12 +45,11 @@ function withIssue(task: string, address: string, also: string[] = []): string {
 		`When your work is done, send land with about: ${address} and also: the related issues you finished, which closes them once the work lands.`;
 }
 
-function issueAnswer(issues: Issues, issue: Issue): Answer {
-	return { ...issue, issue: addressOfIssue(issue), blocked: issues.waitingOn(issue).length > 0 };
-}
 
 export class Messaging {
 	private handlers: Record<string, (sender: string, body: Body, allowed: Allowed) => Promise<Answer> | Answer>;
+	/** The document store, set by the System. */
+	docs!: Docs;
 
 	constructor(
 		readonly bus: Bus,
@@ -104,7 +107,7 @@ export class Messaging {
 			lead: (s, b) => this.lead(s, b),
 			follower: (s, b) => this.follower(s, b),
 			follower_answer: async (s, b) => ({ ...(await this.followers.answer(s, b.request, b.approve, b.note)) }),
-			issue_followers: async (s, b) => issueAnswer(this.issues, await this.issues.setFollowers(s, b.issue, b.repos)),
+			issue_followers: async (s, b) => this.answer(await this.issues.setFollowers(s, b.issue, b.repos)),
 			paused: (s) => this.throttle.pausedBy(s),
 			throttle: () => ({ ...this.throttle.view(), last: this.bus.throttle().last, pausing: this.bus.throttle().pausing }),
 			start_now: (s, b) => this.startHeld(s, b.held),
@@ -124,22 +127,23 @@ export class Messaging {
 			org_login: async (s, b) => ({ ...(await this.logins.orgLogin(s, b.org, b.login)) }),
 			github_sign_in: async (s, b) => ({ sign_in: await this.logins.signInTo(s, b.action) }),
 			repo_forget: async (s, b) => ({ forgot: (await this.catalogs.repos.forget(s, b.repo)).repo }),
-			issue_open: async (s, b) => issueAnswer(this.issues, await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
+			issue_open: async (s, b) => this.answer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
 			issue_assign: (s, b) => this.assign(s, b),
-			issue_take: (s, b) => issueAnswer(this.issues, this.issues.take(s, b.issue)),
-			issue_move: (s, b) => issueAnswer(this.issues, this.issues.move(s, b.issue, b.to as IssueMove)),
-			issue_ask: (s, b) => issueAnswer(this.issues, this.issues.ask(s, b.issue, b.reason)),
-			issue_hand_over: (s, b) => issueAnswer(this.issues, this.issues.handOver(s, b.issue)),
-			issue_keep: (s, b) => issueAnswer(this.issues, this.issues.keep(s, b.issue, b.reason)),
-			issue_release: (s, b) => issueAnswer(this.issues, this.issues.release(s, b.issue)),
-			issue_block: (s, b) => issueAnswer(this.issues, this.issues.block(s, b.issue, b.on)),
-			issue_unblock: (s, b) => issueAnswer(this.issues, this.issues.unblock(s, b.issue, b.on)),
-			issue_comment: (s, b) => issueAnswer(this.issues, this.issues.comment(s, b.issue, b.text)),
+			issue_take: (s, b) => this.answer(this.issues.take(s, b.issue)),
+			issue_move: (s, b) => this.answer(this.issues.move(s, b.issue, b.to as IssueMove)),
+			issue_ask: (s, b) => this.answer(this.issues.ask(s, b.issue, b.reason)),
+			issue_hand_over: (s, b) => this.answer(this.issues.handOver(s, b.issue)),
+			issue_keep: (s, b) => this.answer(this.issues.keep(s, b.issue, b.reason)),
+			issue_release: (s, b) => this.answer(this.issues.release(s, b.issue)),
+			issue_block: (s, b) => this.answer(this.issues.block(s, b.issue, b.on)),
+			issue_unblock: (s, b) => this.answer(this.issues.unblock(s, b.issue, b.on)),
+			issue_comment: (s, b) => this.answer(this.issues.comment(s, b.issue, b.text)),
 			issue_plan: (s, b) => this.plan(s, b),
-			issue_close: (s, b) => issueAnswer(this.issues, this.issues.close(s, b.issue, b.note)),
+			doc_publish: (s, b) => this.docPublish(s, b),
+			issue_close: (s, b) => this.answer(this.issues.close(s, b.issue, b.note)),
 			issues: async (_s, b) => {
 				if (b.repo) await this.catalogs.repos.known(b.repo);
-				return { issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map((i) => issueAnswer(this.issues, i)) };
+				return { issues: this.issues.find(b.repo, b.state as IssueState, b.holder).map((i) => this.answer(i)) };
 			}
 		};
 	}
@@ -271,7 +275,7 @@ export class Messaging {
 	private async assign(sender: string, body: Body): Promise<Answer> {
 		const issue = this.bus.issue(body.issue);
 		const fates = issue?.followers.length && unclosed(issue) ? await this.followers.check(body.to, issue.followers, !!body.existing) : [];
-		const held = issueAnswer(this.issues, this.issues.assign(sender, body.issue, body.to));
+		const held = this.answer(this.issues.assign(sender, body.issue, body.to));
 		if (!fates.length) return held;
 		return { ...held, followers: await this.bringFor(sender, body.to, fates, issue!) };
 	}
@@ -395,12 +399,44 @@ export class Messaging {
 	}
 
 	/** Record a plan; once approved, the holder's work is building. */
+	/** An issue as an agent reads it: its plans, with its documents and the folder each one's newest version is in. */
+	private answer(issue: Issue): Answer {
+		const address = addressOfIssue(issue);
+		const docs = this.docs.of(address).map((d) => ({ ...this.docAnswer(d), folder: this.anchored(this.docs.versionFolder(d)) }));
+		return { ...issue, issue: address, blocked: this.issues.waitingOn(issue).length > 0, docs };
+	}
+
+	private docAnswer(d: DocRecord): Record<string, unknown> {
+		return { document: docAddress(d), name: d.name, title: d.title, version: latest(d), updated_at: updatedAt(d), link: this.docs.link(d) };
+	}
+
+	private anchored(path: string): string {
+		const config = this.launcher.config;
+		return anchor(path, { root: this.bus.root, development: config.developmentPath(), home: homedir() });
+	}
+
+	/** Copy a page into one of an issue's documents, as its next version: by a slot of the issue's repo, or user. */
+	private docPublish(sender: string, body: Body): Answer {
+		const issue = this.bus.issue(body.issue);
+		if (!issue) throw new Refused(`no issue ${body.issue}`);
+		if (sender !== USER && parseSlot(sender)[0] !== issue.repo)
+			throw new Refused(`${body.issue} is in ${issue.repo}; only its own slots publish its documents`);
+		const record = this.docs.publish(sender, { issue: body.issue, name: body.name }, body.title, body.path);
+		return { ...this.docAnswer(record), folder: this.anchored(this.docs.versionFolder(record)) };
+	}
+
 	private plan(sender: string, body: Body): Answer {
-		const issue = this.issues.plan(sender, body.issue, body.link, body.name, body.approved ?? false);
+		// A document's link is kept as its path, so the plan opens it on whatever address the page is reached at.
+		const doc = docOfPath(body.link);
+		const record = doc && this.docs.get(doc);
+		if (doc && !record) throw new Refused(`no document ${docAddress(doc)}; publish it with doc_publish first`);
+		if (doc && doc.issue !== body.issue) throw new Refused(`${docAddress(doc)} belongs to ${doc.issue}, not ${body.issue}`);
+		const link = doc ? docPath(doc) : body.link;
+		const issue = this.issues.plan(sender, body.issue, link, body.name, body.approved ?? false, record ? latest(record) : null);
 		const holder = body.approved && issue.holder ? this.bus.liveAt(issue.holder) : null;
 		if (holder && !holder.landed_at) this.bus.updateSession(holder.id, { stage: BUILDING });
 		if (holder) this.events.fire(issue.holder!, 'plan_approved', addressOfIssue(issue));
-		return issueAnswer(this.issues, issue);
+		return this.answer(issue);
 	}
 
 	/** An agent about to ask the user in its own session: recorded to them, so their console hears of it and their page shows it waiting. */

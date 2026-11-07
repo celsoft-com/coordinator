@@ -55,6 +55,7 @@ async function run(config: ServerConfig, tailnet: number | 'own' | null, folder:
 	const net = new Tailnet();
 	const onTailnet = https ? net.serve(https, webPort) : null;
 	const local = `http://127.0.0.1:${webPort}/`;
+	if (onTailnet) server.system.docs.base = onTailnet;
 	const out: Record<string, unknown> = { serving: true, home: server.home.path, web: onTailnet ?? local, local, bus: `http://127.0.0.1:${busPort}/` };
 	if (tailnet === 'own') {
 		out.development = config.developmentRoot;

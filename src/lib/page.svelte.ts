@@ -13,6 +13,8 @@ export class Page {
 	hash = $state('');
 	note = $state('');
 	navOpen = $state(false);
+	/** Whether the last poll reached the server. */
+	live = $state(false);
 	/** Why Herdr did not switch to the pane the user asked for, shown in a warning dialog until they close it. */
 	switchWarning = $state('');
 	/** The dialog asked for, and what it is for: a slot, a Session, or an issue. n changes on every ask, so asking again reopens it;
@@ -63,6 +65,11 @@ export class Page {
 	}
 
 	/** The profile, skill group, or instruction open in its editor, as kind:name. */
+	/** The document open in the Documents view. */
+	get selectedDoc(): string {
+		return hashOf(this.hash, 'd');
+	}
+
 	get selectedPart(): string {
 		return hashOf(this.hash, 'sk');
 	}
@@ -79,12 +86,14 @@ export class Page {
 				return;
 			}
 			const text = await r.text();
+			this.live = r.ok;
 			if (text !== this.last) {
 				this.last = text;
 				this.st = JSON.parse(text);
 			}
 			this.dropHeldNote();
 		} catch {
+			this.live = false;
 			// The next poll tries again.
 		}
 	}

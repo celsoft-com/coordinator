@@ -6,6 +6,7 @@ import { Branch, isSlot } from '../schemas/track';
 import { RepoSettingsChange } from '../schemas/repoSettings';
 import { EditableKind, PartName } from '../schemas/profiles';
 import { FollowerRepos } from '../schemas/issue';
+import { DocName, docOfPath } from '../schemas/doc';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, USER, FORMER_USER, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
 import { SecretName } from '../schemas/secrets';
@@ -178,11 +179,21 @@ export const IssueKeepBody = z.strictObject({ issue: issueField(), reason: text(
 export const IssueBlockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it waits on, in any repo, org/repo#slug') });
 export const IssueUnblockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it should stop waiting on, org/repo#slug') });
 export const IssueCommentBody = z.strictObject({ issue: issueField(), text: text('the comment') });
+// A plan's page is an https URL, or a document's link, which is http while the page is served on this Mac alone, or its path.
+const PLAN_LINK_RULE = 'A link is an https URL, or a document link from doc_publish.';
+const PlanLink = z.string().refine((v) => Link.safeParse(v).success || (/^(https?:\/\/[^/]+)?\//.test(v) && !!docOfPath(v)), { error: PLAN_LINK_RULE });
+
 export const IssuePlanBody = z.strictObject({
 	issue: issueField(),
-	link: Link.describe("the plan's page, an https URL, as the plan skill publishes it; a new link adds a plan, a known one updates it"),
+	link: PlanLink.describe("the plan's page: the link doc_publish answered, or an https URL; a new link adds a plan, a known one updates it"),
 	name: oneLine('A plan name', 60).describe('what this plan covers, any name that suits the work, such as Phase 2: the page; Plan when left out').optional(),
 	approved: z.boolean().describe('true once the user has approved this plan; the bus is the record of approval').optional()
+});
+export const DocPublishBody = z.strictObject({
+	issue: issueField('the issue it belongs to, org/repo#slug, of your own repo'),
+	name: DocName.describe("its name in the issue, a slug such as store-design; a new name makes a document, a known one publishes its next version"),
+	title: oneLine('A title', 120).describe('its title, as the issue and its page show it'),
+	path: text('the page to publish: an HTML file, or a folder with an index.html and the files it loads (plan.json, mockups, images), at most 64MB')
 });
 export const IssueCloseBody = z.strictObject({ issue: issueField(), note: text('what was done, or why it is closed') });
 export const IssuesBody = z.strictObject({
@@ -371,6 +382,10 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_plan', "Record one of an issue's plans on it as soon as it is published: its page's link, a name for its part of " +
 			'the work, and approved once the user approves it; by the issue\'s holder or user. A new link adds a plan, so an issue keeps ' +
 			'as many as the work needs; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),
+		t('doc_publish', "Publish an HTML page as one of an issue's documents, kept for good and served by the coordinator, the better home " +
+			"for a plan or any page you show the user than a Claude artifact: the bus copies the file or folder at path as the document's " +
+			'next version and answers with its link, the same view on the Web Page and in a tab of its own, under a live header of its ' +
+			'issue and slot. Give a plan\'s link to issue_plan. Pages may load /docs/doc.js for that context and to ask to act as the user.', DocPublishBody),
 		t('issue_followers', "The user's alone: set an issue's follower repos, kept repos other than its own; when it is started or " +
 			"passed to a slot, each one's slot on that track comes up as the holder's follower.", IssueFollowersBody),
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),

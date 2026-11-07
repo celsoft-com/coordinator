@@ -209,16 +209,20 @@ export class Issues {
 
 	/** Record one of the issue's plans: its holder or user, or once closed the slot that closed it, so finished work keeps its
 	 * plans. A new link adds a plan; a known one renames it when named, and marks it approved, which stays once set. */
-	plan(actor: string, address: string, link: string, name: string | undefined, approved: boolean): Issue {
+	/** version is the newest version of the document the plan links to, recorded with an approval; null for any other link. */
+	plan(actor: string, address: string, link: string, name: string | undefined, approved: boolean, version: number | null = null): Issue {
 		let plan: Plan | undefined;
 		const issue = this.change(address, (issue) => {
 			const owner = unclosed(issue) ? issue.holder : issue.closed_by;
 			if (actor !== USER && owner !== actor)
 				throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}${unclosed(issue) ? '' : ' and did not close it'}, so its plans are not yours to record`);
 			plan = issue.plans.find((p) => p.link === link);
-			if (!plan) issue.plans.push((plan = { name: name ?? 'Plan', link, by: actor, at: now(), approved_at: null }));
+			if (!plan) issue.plans.push((plan = { name: name ?? 'Plan', link, by: actor, at: now(), approved_at: null, approved_version: null }));
 			else if (name) plan.name = name;
-			if (approved) plan.approved_at ??= now();
+			if (approved && (!plan.approved_at || (version !== null && version !== plan.approved_version))) {
+				plan.approved_at = now();
+				plan.approved_version = version;
+			}
 		});
 		if (issue.holder && issue.holder !== actor)
 			this.tell(actor, issue.holder, issue, approved ? 'plan approved' : 'plan recorded', `${plan!.name}: ${link}${approved && actor === USER ? APPROVED_HINT : ''}`);

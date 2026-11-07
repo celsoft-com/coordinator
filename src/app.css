@@ -141,3 +141,8 @@ h1, h2, h3, p { margin: 0; }
 .change-body .label { margin: var(--space-2) 0 0; }
 .change-more { padding: var(--space-2) var(--space-4); }
 .group-mark { display: inline-flex; color: var(--cat); }
+
+.doc-view { flex: 1; min-height: 0; }
+.doc-frame { flex: 1; width: 100%; min-height: 70vh; border: 1px solid var(--line-100); border-radius: var(--radius-md); background: var(--bg-000); }
+.doc-ask-body { margin: 0; padding: var(--space-3); max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--bg-000); border: 1px solid var(--line-100); border-radius: var(--radius-md); }
+.doc-shell { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100vh; padding: var(--space-4); box-sizing: border-box; }

@@ -1,6 +1,8 @@
 /** What the Web Page shows, computed from the bus alone: every slot the bus still knows, grouped by their tracks, every
  * Message, and the settings. */
 
+import { latest, updatedAt, type DocRecord, type Docs } from '../docs';
+import { docAddress, docPath } from '../../schemas/doc';
 import { startable } from '../agentTypes';
 import type { State } from '../bus';
 import { addressOfIssue, BUS, cmp, followersOf, unfinishedFollowers, isLive, issueOrder, latestPerSlot, openAsk, USER, slotOf, type Issue, type Message, type Session, waitingOn } from '../model';
@@ -97,8 +99,17 @@ function sessionView(
 	return { ...shown, slot, started_ids: started.map((o) => o.id), followers, ask, quiet: quiet(s, messages, settings), landing, work_prs, follower_requests, waits_on };
 }
 
-function issueView(i: Issue, all: Record<string, Issue>): Record<string, unknown> {
-	return { ...i, address: addressOfIssue(i), blocked: waitingOn(i, (a) => all[a]).length > 0 };
+function issueView(i: Issue, all: Record<string, Issue>, docs: Docs): Record<string, unknown> {
+	const address = addressOfIssue(i);
+	return { ...i, address, blocked: waitingOn(i, (a) => all[a]).length > 0, docs: docs.of(address).map((d) => docView(d, docs)) };
+}
+
+/** One of an issue's documents as the page shows it: what it is, its newest version, and where its page and frame are. */
+function docView(d: DocRecord, docs: Docs): Record<string, unknown> {
+	return {
+		address: docAddress(d), name: d.name, title: d.title, by: d.by, version: latest(d), versions: d.versions.map((v) => v.n),
+		created_at: d.created_at, updated_at: updatedAt(d), path: docPath(d), link: docs.link(d), frame: docs.frame(d)
+	};
 }
 
 /** Every slot the bus still knows until it is forgotten: its live agent, else its latest. */
@@ -126,7 +137,7 @@ export async function model(system: System): Promise<Record<string, unknown>> {
 		messages: msgs,
 		inbox: msgs.filter((m) => m.to === USER),
 		bus: BUS,
-		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues)),
+		issues: Object.values(state.issues).sort(issueOrder).map((i) => issueView(i, state.issues, system.docs)),
 		groupings: Object.fromEntries(Object.entries(state.groupings).map(([repo, g]) => {
 			const address = (slug: string) => `${repo}#${slug}`;
 			return [repo, { at: g.at, weighed: g.weighed.map(address), groups: g.groups.map((x) => ({ issues: x.issues.map(address), why: x.why })) }];

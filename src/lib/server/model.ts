@@ -256,7 +256,9 @@ export const PlanSchema = z.object({
 	link: z.string(),
 	by: z.string(),
 	at: z.string().default(() => now()),
-	approved_at: z.string().nullable().default(null)
+	approved_at: z.string().nullable().default(null),
+	/** The version of the document it links to that the user approved, when it links to one. */
+	approved_version: z.number().int().nullable().default(null)
 });
 export type Plan = z.infer<typeof PlanSchema>;
 

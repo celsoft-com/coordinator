@@ -185,6 +185,7 @@ export class Server {
 		});
 		const webPort = await listen(this.webHttp, this.config.webPort ?? WEB_PORT);
 		this.ports = [busPort, webPort];
+		this.system.docs.base = `http://127.0.0.1:${webPort}/`;
 		register(this.id, {
 			system: this.system, auth: this.auth, title: this.config.title ?? 'Coordinator', cookie: this.cookie,
 			drafter: this.config.drafter ?? claudeDrafter(),

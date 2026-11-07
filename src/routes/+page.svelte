@@ -14,12 +14,13 @@
 	import ReposView from '#lib/components/ReposView.svelte';
 	import SkillsView from '#lib/components/SkillsView.svelte';
 	import PartDetail from '#lib/components/PartDetail.svelte';
+	import DocDetail from '#lib/components/DocDetail.svelte';
 	import { PART_KINDS, partHash, tabOf, type PartKind } from '#lib/schemas/profiles.ts';
 	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
 	import ThrottleBanner from '#lib/components/ThrottleBanner.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
-	import { checkoutNotices, issueHash, recordNotices, repoHash, stateOf } from '#lib/view.ts';
+	import { checkoutNotices, docHash, issueHash, recordNotices, repoHash, stateOf } from '#lib/view.ts';
 	import { Bot, ChevronRight, FolderGit2, House, Layers, ListTodo, Menu, MessageSquare, Plus, Settings } from '@lucide/svelte';
 	import { resizable } from '#lib/service-dark/actions/resizable.js';
 	import { onMount } from 'svelte';
@@ -33,7 +34,11 @@
 	const session = $derived(st ? st.sessions[page.selected] : undefined);
 	const issue = $derived(st ? st.issues.find((i) => i.address === page.selectedIssue) : undefined);
 	const slotSecrets = $derived(page.selectedSlotSecrets);
-	const listing = $derived(page.hash === '#issues');
+	const doc = $derived.by(() => {
+		for (const i of st?.issues ?? []) for (const d of i.docs) if (d.address === page.selectedDoc) return { i, d };
+		return undefined;
+	});
+	const listing = $derived(page.hash === '#issues' || (!!page.selectedDoc && !doc));
 	const repo = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepo)?.repo ?? '' : '');
 	const repoSettings = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSettings)?.repo ?? '' : '');
 	const repoSecrets = $derived(st ? st.repos.find((r) => r.repo === page.selectedRepoSecrets)?.repo ?? '' : '');
@@ -60,6 +65,7 @@
 		if (repoSettings) return `Settings · ${bare(repoSettings)}`;
 		if (repoSecrets) return `Secrets · ${bare(repoSecrets)}`;
 		if (repoListing) return 'Repos';
+		if (doc) return doc.d.title;
 		if (part) return part.name;
 		if (profiles) return 'Skills';
 		if (settings) return 'Settings';
@@ -101,8 +107,8 @@
 		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
-			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoSecrets || repoListing || settings || part || profiles) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
-			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing ? 'page' : undefined} href="#issues"
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoSecrets || repoListing || settings || part || profiles || doc) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
+			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing || doc ? 'page' : undefined} href="#issues"
 				><ListTodo {...icon} /><span class="sd-nav-label">Issues</span><span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
 			>
 			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoSettings || repoSecrets || repoListing ? 'page' : undefined} href="#repos"
@@ -135,7 +141,9 @@
 		<header class="topbar">
 			<button id="menu" class="sd-iconbtn" aria-label="Tracks" onclick={() => (page.navOpen = !page.navOpen)}><Menu {...icon} /></button>
 			<nav class="crumbs body-sm" aria-label="Breadcrumb">
-				{#if session}
+				{#if doc}
+					<a href="#issues">Issues</a><ChevronRight {...icon} /><a class="mono-sm" href={issueHash(doc.i.address)}>{doc.i.address}</a><ChevronRight {...icon} /><a class="here" href={docHash(doc.d.address)}>{doc.d.title}</a>
+				{:else if session}
 					<!-- svelte-ignore a11y_invalid_attribute -->
 					<a href="#">Tracks</a><ChevronRight {...icon} /><span>{session.track}</span><ChevronRight {...icon} /><span class="here mono-sm">{session.slot ?? session.track}</span>
 				{:else if issue}
@@ -170,7 +178,8 @@
 		<div id="note" role="status">{page.note}</div>
 		<div id="view" class="content">
 			{#if st}
-				{#if session}<Detail s={session} />
+				{#if doc}<DocDetail i={doc.i} d={doc.d} />
+				{:else if session}<Detail s={session} />
 				{:else if slotSecrets}<SecretsView target={{ slot: slotSecrets }} />
 				{:else if issue}<IssueDetail i={issue} />
 				{:else if listing}<IssuesView />
