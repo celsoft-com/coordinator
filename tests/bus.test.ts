@@ -107,7 +107,7 @@ test('a saved bus.json loads with every record intact', () => {
 	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings });
 	expect(JSON.parse(readFileSync(`${path}.format-0.bak`, 'utf8'))).toEqual(saved);
 	expect(bus.storedSettings()).toEqual(settings);
-	expect(new Bus(path, { records }).skills()).toEqual({ ...skills, skill_groups: { core: CORE, ...skills.skill_groups } });
+	expect(new Bus(path, { records }).skills()).toEqual({ ...skills, attachments: {}, skill_groups: { core: CORE, ...skills.skill_groups } });
 	new Bus(path, { records }).setSettings({});
 	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
 });

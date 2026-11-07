@@ -12,7 +12,8 @@ import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
 import { Repos } from '../src/lib/server/repos';
 import type { Resources } from '../src/lib/view';
-import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, tmpPath } from './helpers';
+import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, skillFolder, tmpPath } from './helpers';
+import { availableSkills } from '../src/lib/server/userSkills';
 import { launch } from './browser';
 
 type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources; homeFiles: Record<string, string> };
@@ -59,8 +60,13 @@ const test = base.extend<Fixtures>({
 		};
 		const sample = async () => structuredClone(reading);
 		// Herdr faked, so nothing the throttle does reaches the user's real panes.
+		// Claude's own skills, as ~/.claude/skills holds them after an npx skills install.
+		const claude = join(tmp, 'claude-skills');
+		skillFolder(join(claude, 'grilling'), 'Grill the user about a plan until every branch is settled.');
+		skillFolder(join(claude, 'teach'), 'Teach a concept step by step.');
 		const s = new Server({
-			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, grouper, sample, herdr: new FakeHerdr()
+			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, grouper, sample, herdr: new FakeHerdr(),
+			available: () => availableSkills(claude)
 		});
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
@@ -1599,6 +1605,40 @@ test('an action is made, turned on for a repo, edited, and deleted on the Skills
 	await signed.locator('#delete-part').click();
 	await expect(signed).toHaveURL(/#skills=action$/);
 	await expect.poll(() => server.bus.skills().actions.release).toBeUndefined();
+});
+
+test('a folder is attached, its skills listed with their kind and given to a group, then detached once nothing names them', async ({ signed, server, tmp }) => {
+	const folder = join(devRoot(tmp), 'repos', 'acme', 'skills');
+	skillFolder(join(folder, 'skills', 'api-style'), 'How acme writes its APIs.');
+	skillFolder(join(folder, 'skills', 'grilling'), "acme's own grilling.");
+	await signed.goto(url(server, '#skills=skill'));
+	await expect(signed.locator('[data-skill=teach]')).toContainText('Available');
+	await expect(signed.locator('[data-test=attachments]')).toContainText('No folder attached yet.');
+	await signed.locator('#new-resource').click();
+	const dialog = signed.locator('#part-dialog');
+	await expect(dialog).toContainText('Attach a folder');
+	await dialog.locator('#part-name').fill('acme-skills');
+	await dialog.locator('#attach-path').fill(join(devRoot(tmp), 'repos', 'acme', 'nope'));
+	await dialog.getByRole('button', { name: 'Attach' }).click();
+	await expect(dialog).toContainText('no folder');
+	await dialog.locator('#attach-path').fill(folder);
+	await dialog.getByRole('button', { name: 'Attach' }).click();
+	await expect(signed).toHaveURL(/#sk=attachment:acme-skills$/);
+	await expect.poll(() => server.bus.skills().attachments['acme-skills']?.path).toBe('$DEVELOPMENT/repos/acme/skills');
+	await expect(signed.locator('[data-test=folder]')).toContainText('$DEVELOPMENT/repos/acme/skills');
+	await expect(signed.locator('[data-test=attached-skills] [data-skill=api-style]')).toContainText('How acme writes its APIs.');
+	await signed.goto(url(server, '#skills=skill'));
+	await expect(signed.locator('a[data-skill=grilling]')).toContainText('Attached');
+	await expect(signed.locator('[data-skill=grilling][data-shadowed=true]')).toContainText('Not used: the attached skill of this name is.');
+	await server.system.messaging.send(USER, 'profile_save', { kind: 'skill_group', name: 'acme', change: { skills: ['api-style'] } });
+	await signed.goto(url(server, '#sk=attachment:acme-skills'));
+	await expect(signed.locator('#delete-part')).toBeDisabled();
+	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /the acme skill group/);
+	await server.system.messaging.send(USER, 'profile_delete', { kind: 'skill_group', name: 'acme' });
+	await signed.reload();
+	await signed.locator('#delete-part').click();
+	await expect(signed).toHaveURL(/#skills=skill$/);
+	await expect.poll(() => server.bus.skills().attachments['acme-skills']).toBeUndefined();
 });
 
 test("an action's button shows on the views of the repos it is on, and starts an agent told its task with its profile", async ({ signed, server }) => {

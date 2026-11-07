@@ -47,7 +47,8 @@ test('a fresh bus has the core group of Default Skills, which the free Agent Typ
 	expect(v.skill_groups.map((g) => g.name)).toEqual(['core']);
 	expect(v.skill_groups[0].skills).toEqual(DEFAULT);
 	expect(v.base).toEqual({ free: ['core'] });
-	expect(v.skills).toEqual(SHIPPED.map(({ name, kind, description }) => ({ name, kind, description })));
+	expect(v.skills).toEqual(SHIPPED.map(({ name, kind, description, path }) => ({ name, kind, description, folder: path })));
+	expect(v.attachments).toEqual([]);
 });
 
 test('only user saves and deletes, and every name a resource links to must exist', async () => {

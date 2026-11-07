@@ -165,9 +165,9 @@ export class Skills {
 		const path = resolveAnchored(given, a);
 		if (!isAbsolute(path)) throw new Refused(`${given} is not a full path; start it with / or ~`);
 		if (!existsSync(path)) throw new Refused(`no folder ${given}`);
-		if (!attachedSkills(path).length) throw new Refused(`no skill in ${given}: none of it, its folders, or its skills/ folders has a SKILL.md`);
 		const anchored = anchor(path, a);
 		if (!AttachmentSchema.shape.path.safeParse(anchored).success) throw new Refused(`${given} is outside your home folder; attach a folder under ~`);
+		if (!attachedSkills(path).length) throw new Refused(`no skill in ${given}: none of it, its folders, or its skills/ folder has a SKILL.md`);
 		next.path = anchored;
 	}
 

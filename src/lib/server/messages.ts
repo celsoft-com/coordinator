@@ -398,11 +398,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('login_remove', "The user's alone: stop keeping a GitHub login; its key, gh's sign-in, and repos' config stay.", LoginRemoveBody),
 		t('org_login', "The user's alone: point an org's kept repos at a GitHub login the bus keeps.", OrgLoginBody),
 		t('github_sign_in', "The user's alone: start gh's web sign-in, which shows a one-time code on the page, or cancel it.", GitHubSignInBody),
-		t('profiles', 'List the profiles, skill groups, shared event handlers, and actions, with what uses each, the User Skills the coordinator ships (Default and Extra), ' +
-			"and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
-		t('profile_save', "The user's alone: create or change a profile, skill group, shared event handler, or action; every name it links to " +
-			'must exist.', ProfileSaveBody),
-		t('profile_delete', "The user's alone: delete a profile, skill group, shared event handler, or action; refused while anything uses it.", ProfileDeleteBody),
+		t('profiles', 'List the profiles, skill groups, shared event handlers, actions, and attached folders, with what uses each, every User Skill with its kind ' +
+			"(Default, Extra, Attached, or Available, the ones Claude has in ~/.claude/skills), and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
+		t('profile_save', "The user's alone: create or change a profile, skill group, shared event handler, action, or attached folder (a folder of " +
+			'skills under ~, used In Place, its path in change); every name it links to must exist.', ProfileSaveBody),
+		t('profile_delete', "The user's alone: delete a profile, skill group, shared event handler, or action, or detach a folder; refused while anything uses it.", ProfileDeleteBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or user), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +
