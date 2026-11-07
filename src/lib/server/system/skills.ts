@@ -84,11 +84,6 @@ export class Skills {
 		return repo ? (this.bus.repo(repo)?.settings.profiles ?? []).filter((n) => this.bus.skills().profiles[n]) : [];
 	}
 
-	/** The skill groups each Agent Type always loads, by type. */
-	base(): Record<string, string[]> {
-		return Object.fromEntries(Object.values(this.types).filter((t) => t.skill_groups.length).map((t) => [t.name, t.skill_groups]));
-	}
-
 	/** Every resource with what uses it, and the skills they may include. */
 	view(): ProfilesView {
 		const s = this.bus.skills();
@@ -110,7 +105,6 @@ export class Skills {
 			handlers: Object.values(s.handlers).sort(byName).map((h) => ({ ...h, used_by: profiles.filter((p) => p.handlers.some((x) => sharedName(x) === h.name)).map((p) => p.name) })),
 			actions: Object.values(s.actions).sort(byName),
 			skills: known.map(({ path, ...k }) => ({ ...k, folder: anchor(path, a) })),
-			base: this.base(),
 			builtins: builtInSamples(),
 			problems: this.bus.recordProblems()
 		};
@@ -180,7 +174,7 @@ export class Skills {
 			if (found.event === 'turn_ended') reminders.push({ text, every: found.every ?? EVERY_DEFAULT });
 			else (handlers[found.event] ??= []).push(text);
 		}
-		return { profile: names[0] ?? null, skills, handlers, reminders };
+		return { profile: this.repoProfiles(repo)[0] ?? null, skills, handlers, reminders };
 	}
 
 	/** The folders inside a folder under ~, each written from ~, for choosing one to attach; dot folders are left out. */

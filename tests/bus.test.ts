@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { expect, test } from 'vitest';
 import { Bus, tokenHash } from '../src/lib/server/bus';
-import { CORE } from '../src/lib/schemas/profiles';
 import { FORMAT, upgrade } from '../src/lib/server/upgrades';
 import { tmpPath } from './helpers';
 
@@ -103,13 +102,17 @@ test('a saved bus.json loads with every record intact', () => {
 	const records = join(path, '..');
 	const bus = new Bus(path, { records });
 	const { settings, skills, ...rest } = saved;
-	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
+	const api = rest.repos['acme/api'];
+	const { profile: _, ...apiSettings } = api.settings;
+	const upgraded = { ...rest, repos: { 'acme/api': { ...api, settings: { ...apiSettings, profiles: ['web-app'] } } }, format: FORMAT, served: null };
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(upgraded);
 	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings });
 	expect(JSON.parse(readFileSync(`${path}.format-0.bak`, 'utf8'))).toEqual(saved);
 	expect(bus.storedSettings()).toEqual(settings);
-	expect(new Bus(path, { records }).skills()).toEqual({ ...skills, attachments: {}, skill_groups: { core: CORE, ...skills.skill_groups } });
+	const { skill_groups: __, ...kept } = skills;
+	expect(new Bus(path, { records }).skills()).toEqual({ ...kept, attachments: {}, profiles: { 'web-app': { ...skills.profiles['web-app'], skill_groups: undefined, skills: { extra: ['serve', 'questions'] } } } });
 	new Bus(path, { records }).setSettings({});
-	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...rest, format: FORMAT, served: null });
+	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(upgraded);
 });
 
 test('a setting removed before Homes is left out of config.toml', () => {
@@ -209,17 +212,15 @@ test("a repo saved before repo settings loads with its landing carried into its 
 	const repo = { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true };
 	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, repos: { 'acme/api': { ...repo, landing: 'pr' }, 'acme/web': { ...repo, repo: 'acme/web' } } }));
 	const bus = new Bus(path);
-	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { profile: null, landing: 'pr', pre_land: null, post_land: null } });
-	expect(bus.repo('acme/web')!.settings).toEqual({ profile: null, landing: null, pre_land: null, post_land: null });
+	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { profiles: [], landing: 'pr', pre_land: null, post_land: null } });
+	expect(bus.repo('acme/web')!.settings).toEqual({ profiles: [], landing: null, pre_land: null, post_land: null });
 });
 
-test('a bus saved before profiles loads with none, and the core skill group', () => {
+test('a bus saved before profiles loads with none', () => {
 	const path = join(tmpPath(), 'bus.json');
 	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0 }));
 	const skills = new Bus(path).skills();
-	expect(skills.profiles).toEqual({});
-	expect(skills.handlers).toEqual({});
-	expect(Object.keys(skills.skill_groups)).toEqual(['core']);
+	expect(skills).toEqual({ profiles: {}, handlers: {}, actions: {}, attachments: {} });
 });
 
 test('a bus from before User Skills by kind stops loading the harness, keeping the rest of Agent plugins', () => {
@@ -238,16 +239,43 @@ test('a bus from before User Skills by kind stops loading the harness, keeping t
 	expect(new Bus(join(mine, '.coord', 'state', 'bus.json'), { config: join(mine, '.coord', 'config.toml'), root: mine }).storedSettings().agent_plugins).toBe('~/skills');
 });
 
-test('a bus from before User Skills by kind gives an untouched core group the Default Skills, and leaves an edited one', () => {
-	const old = { name: 'core', description: 'What the brief leans on: planning, git, GitHub, and writing.', skills: ['plan', 'git-workflow', 'github', 'writing-style', 'code-quality', 'codebase-design'] };
-	const load = (core: object) => {
-		const path = join(tmpPath(), 'bus.json');
-		writeFileSync(path, JSON.stringify({ format: 7, sessions: {}, skills: { profiles: {}, skill_groups: { core }, handlers: {} } }));
-		return new Bus(path).skills().skill_groups.core;
+test('upgrade 15 folds skill groups into the profiles that took them, by source, and a repo lists its profile', () => {
+	const files = {
+		bus: { format: 14, repos: { 'acme/api': { repo: 'acme/api', settings: { profile: 'web', landing: 'push' } }, 'acme/web': { repo: 'acme/web', settings: { profile: null } } } },
+		config: { format: 14 },
+		records: {
+			profiles: {
+				web: { name: 'web', skill_groups: ['core', 'web', 'acme'], skills: ['questions', 'nowhere'], handlers: [] },
+				custom: { name: 'custom', skill_groups: ['core'], handlers: [] }
+			},
+			skill_groups: { core: { name: 'core', skills: ['github', 'serve'] }, web: { name: 'web', skills: ['serve', 'git-workflow'] } }
+		}
 	};
-	expect(load(old)).toEqual(CORE);
-	const edited = { ...old, skills: ['plan', 'github'] };
-	expect(load(edited)).toEqual(edited);
+	const { files: up } = upgrade(files, 14, { root: null, development: '/d', home: null } as never);
+	const profiles = (up.records as { profiles: Record<string, unknown> }).profiles;
+	expect(profiles.web).toEqual({ name: 'web', skills: { extra: ['serve', 'questions'], acme: 'all' }, handlers: [] });
+	expect(profiles.custom).toEqual({ name: 'custom', skills: { extra: ['serve'] }, handlers: [] });
+	expect(up.records).not.toHaveProperty('skill_groups');
+	expect(up.bus.repos).toEqual({ 'acme/api': { repo: 'acme/api', settings: { profiles: ['web'], landing: 'push' } }, 'acme/web': { repo: 'acme/web', settings: { profiles: [] } } });
+	expect(files.records.profiles.web.skill_groups).toEqual(['core', 'web', 'acme']);
+});
+
+test("a Home at format 14 has its profile files reshaped and its skill groups retired, each kept as it was", () => {
+	const home = tmpPath();
+	const path = join(home, 'state', 'bus.json');
+	mkdirSync(join(home, 'state'), { recursive: true });
+	mkdirSync(join(home, 'profiles'));
+	mkdirSync(join(home, 'skill_groups'));
+	writeFileSync(path, JSON.stringify({ format: 14, sessions: {} }));
+	writeFileSync(join(home, 'profiles', 'web.toml'), 'skill_groups = [ "web" ]\nhandlers = [ ]\n');
+	writeFileSync(join(home, 'skill_groups', 'web.toml'), 'skills = [ "serve" ]\n');
+	const bus = new Bus(path, { records: home });
+	expect(bus.skills().profiles.web).toEqual({ name: 'web', description: '', skills: { extra: ['serve'] }, handlers: [] });
+	expect(bus.recordProblems()).toEqual([]);
+	expect(existsSync(join(home, 'skill_groups'))).toBe(false);
+	expect(readFileSync(join(home, 'skill_groups.format-14.bak', 'web.toml'), 'utf8')).toBe('skills = [ "serve" ]\n');
+	expect(readFileSync(join(home, 'profiles.format-14.bak', 'web.toml'), 'utf8')).toContain('skill_groups');
+	expect(readFileSync(join(home, 'profiles', 'web.toml'), 'utf8')).toContain('[skills]');
 });
 
 test('a bus from when the user was sean names them user everywhere, and nothing else changes', () => {
@@ -288,7 +316,7 @@ test("upgrade step 11 drops each Session's typing queues and the Wake-Up retry s
 		config: { format: 10, settings: { wake_retry_seconds: 30, idle_warning_minutes: 20 } }
 	};
 	const { files: up, ran } = upgrade(files, 10, { root: null, development: null, home: null } as never);
-	expect(ran.map((s) => s.to)).toEqual([11, 12, 13, 14]);
+	expect(ran.map((s) => s.to)).toEqual([11, 12, 13, 14, 15]);
 	expect(up.bus.sessions).toEqual({ s1: { id: 's1', track: 't', lead: null } });
 	expect(up.config.settings).toEqual({ idle_warning_minutes: 20 });
 	expect(files.bus.sessions.s1.prompts).toEqual(['From the user: x']);

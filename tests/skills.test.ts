@@ -1,4 +1,4 @@
-/** Profiles, skill groups, and event handlers: stored on the bus, managed by user, loaded at launch, and given at events. */
+/** Profiles and event handlers: stored on the bus, managed by user, choosing from skills by source, loaded at launch, and given at events. */
 
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,58 +25,55 @@ function world(herdr = new FakeHerdr()) {
 	return { system, tmp, herdr, save };
 }
 
-/** A web profile: the web group, one single skill, a shared plan_approved handler, and ad hoc ones at start and landed. */
+/** A web profile: three Extra Skills, a shared plan_approved handler, and ad hoc ones at start and landed. */
 async function webProfile(w: ReturnType<typeof world>) {
-	await w.save('skill_group', 'web', { description: 'Web pages.', skills: ['netlify', 'serve'] });
 	await w.save('handler', 'screenshots', { event: 'plan_approved', text: 'Take screenshots.' });
 	await w.save('profile', 'web-app', {
-		skill_groups: ['web'], skills: ['questions'],
+		skills: { extra: ['netlify', 'serve', 'questions'] },
 		handlers: [{ event: 'agent_started', text: 'Run the dev server first.' }, { handler: 'screenshots' }, { event: 'plan_approved', text: 'Then write tests.' }, { event: 'landed', text: 'Post the preview link.' }]
 	});
 	await w.system.repos.summaries();
-	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: 'web-app' } });
+	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['web-app'] } });
 }
 
 const pluginDirs = (argv: string[]) => argv.flatMap((a, i) => (argv[i - 1] === '--plugin-dir' ? [a] : []));
-const userPlugin = (argv: string[]) => pluginDirs(argv).find((p) => p.endsWith('user-skills'))!;
+const userPlugin = (argv: string[]) => pluginDirs(argv).find((p) => p.endsWith(join('user-skills', 'coordinator')))!;
 const launched = (system: System, id: string) => JSON.parse(readFileSync(join(system.launcher.state, 'agents', id, 'launch.json'), 'utf8')) as string[];
 
-test('a fresh bus has the core group of Default Skills, which the free Agent Type always loads', () => {
+test('a fresh bus has the base and extra sources, and the base profile every agent gets first', () => {
 	const { system } = world();
 	const v = system.skills.view();
-	expect(v.skill_groups.map((g) => g.name)).toEqual(['core']);
-	expect(v.skill_groups[0].skills).toEqual(DEFAULT);
-	expect(v.base).toEqual({ free: ['core'] });
-	expect(v.skills).toEqual(SHIPPED.map(({ name, kind, description, path }) => ({ name, kind, description, folder: path })));
-	expect(v.attachments).toEqual([]);
+	expect(v.skill_groups.map((g) => [g.name, g.skills])).toEqual([['base', DEFAULT], ['extra', EXTRA]]);
+	expect(v.profiles).toEqual([expect.objectContaining({ name: 'base', base: true, skills: { base: 'all' }, handlers: [] })]);
+	expect(v.skills).toEqual(SHIPPED.map(({ name, kind, description, path }) => ({ name, kind, description, folder: path, group: kind === 'default' ? 'base' : 'extra' })));
 });
 
 test('only user saves and deletes, and every name a resource links to must exist', async () => {
 	const w = world();
 	await expect(w.system.messaging.send(SLOT, 'profile_save', { kind: 'profile', name: 'x', change: {} })).rejects.toThrow(/only user/);
-	expect((await refusal(() => w.save('skill_group', 'web', { skills: ['nope'] }))).message).toMatch(/no skill nope/);
-	expect((await refusal(() => w.save('profile', 'p', { skill_groups: ['missing'] }))).message).toMatch(/no skill group missing/);
+	expect((await refusal(() => w.save('skill_group', 'web', { skills: ['nope'] }))).message).toMatch(/kind/);
+	expect((await refusal(() => w.save('profile', 'p', { skills: { missing: 'all' } }))).message).toMatch(/no skill group missing/);
 	expect((await refusal(() => w.save('profile', 'p', { handlers: [{ handler: 'gone' }] }))).message).toMatch(/no event handler gone/);
-	expect((await refusal(() => w.save('profile', 'p', { skills: ['github', 'github'] }))).message).toMatch(/github named twice/);
+	expect((await refusal(() => w.save('profile', 'p', { skills: { base: ['github', 'github'] } }))).message).toMatch(/github named twice/);
 	expect((await refusal(() => w.save('handler', 'h', { event: 'deployed' }))).message).toMatch(/event/);
 	expect((await refusal(() => w.save('profile', 'Bad Name', {}))).message).toMatch(/lowercase words/);
 	expect((await refusal(() => w.save('profile', 'p', { colour: 'red' }))).message).toMatch(/colour/);
-	expect(await w.save('profile', 'p', { description: 'A profile.' })).toMatchObject({ kind: 'profile', name: 'p', description: 'A profile.', skills: [] });
-	expect((await refusal(() => w.save('profile', 'p', { skills: ['plan'] }))).message).toMatch(/no skill plan/);
-	expect(await w.save('profile', 'p', { skills: ['github'] })).toMatchObject({ description: 'A profile.', skills: ['github'] });
+	expect(await w.save('profile', 'p', { description: 'A profile.' })).toMatchObject({ kind: 'profile', name: 'p', description: 'A profile.', skills: {} });
+	expect((await refusal(() => w.save('profile', 'p', { skills: { extra: 'some' } }))).message).toMatch(/skills/);
+	expect(await w.save('profile', 'p', { skills: { extra: ['serve'] } })).toMatchObject({ description: 'A profile.', skills: { extra: ['serve'] } });
 });
 
 test('a resource in use is not deleted, and the view says what uses each', async () => {
 	const w = world();
 	await webProfile(w);
 	const v = w.system.skills.view();
-	expect(v.profiles[0].used_by).toEqual([API]);
-	expect(v.skill_groups.find((g) => g.name === 'web')!.used_by).toEqual(['web-app']);
+	expect(v.profiles.find((p) => p.name === 'web-app')!.used_by).toEqual([API]);
+	expect(v.skill_groups.find((g) => g.name === 'extra')!.used_by).toEqual(['web-app']);
+	expect(v.skill_groups.find((g) => g.name === 'base')!.used_by).toEqual(['base']);
 	expect(v.handlers[0].used_by).toEqual(['web-app']);
 	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'profile', name: 'web-app' }))).message).toMatch(/used by acme\/api/);
-	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'skill_group', name: 'core' }))).message).toMatch(/the free Agent Type/);
 	expect((await refusal(() => w.system.messaging.send(USER, 'profile_delete', { kind: 'handler', name: 'screenshots' }))).message).toMatch(/used by web-app/);
-	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: null } });
+	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: [] } });
 	expect(await w.system.messaging.send(USER, 'profile_delete', { kind: 'profile', name: 'web-app' })).toEqual({ deleted: 'web-app', kind: 'profile' });
 	expect(w.system.bus.skills().profiles).toEqual({});
 });
@@ -84,16 +81,16 @@ test('a resource in use is not deleted, and the view says what uses each', async
 test("a repo's profile must exist", async () => {
 	const w = world();
 	await w.system.repos.summaries();
-	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profile: 'nope' } }))).message).toMatch(/no profile nope/);
+	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['nope'] } }))).message).toMatch(/no profile nope/);
 });
 
-test("an agent loads its type's groups and its repo's profile's skills, and is told its start handlers", async () => {
+test("an agent loads base, then its repo's profiles' skills, and is told its start handlers", async () => {
 	const w = world();
 	await webProfile(w);
 	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
 	const argv = launched(w.system, s.id);
 	const plugin = userPlugin(argv);
-	expect(plugin).toBe(join(w.system.launcher.state, 'agents', s.id, 'user-skills'));
+	expect(plugin).toBe(join(w.system.launcher.state, 'agents', s.id, 'user-skills', 'coordinator'));
 	expect(readdirSync(join(plugin, 'skills')).sort()).toEqual([...DEFAULT, ...EXTRA].sort());
 	expect(readlinkSync(join(plugin, 'skills', 'serve'))).toBe(folder('extra', 'serve'));
 	expect(JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('coordinator');
@@ -211,7 +208,7 @@ test('a Reminder comes due by turns as one quiet Message: never waking, never tw
 
 /** A release profile and an action that gives it, on acme/api's repo view. */
 async function releaseAction(w: ReturnType<typeof world>) {
-	await w.save('profile', 'release', { skills: ['questions'], handlers: [{ event: 'landed', text: 'Tell {{user}} the version.' }] });
+	await w.save('profile', 'release', { skills: { extra: ['questions'] }, handlers: [{ event: 'landed', text: 'Tell {{user}} the version.' }] });
 	await w.system.repos.summaries();
 	await w.save('action', 'release', { label: 'Release', view: 'repo', task: 'Release {{repo}}.', profile: 'release', repos: [API] });
 }
@@ -244,7 +241,7 @@ test("a profile an action gives is not deleted, an action is, and forgetting a r
 test("an agent started with a profile gets its skills and handlers on top of its repo's, and keeps it", async () => {
 	const w = world();
 	await webProfile(w);
-	await w.save('profile', 'release', { skills: ['questions', 'netlify'], handlers: [{ event: 'agent_started', text: 'Then read the release skill.' }, { event: 'landed', text: 'Tell {{user}} the version.' }] });
+	await w.save('profile', 'release', { skills: { extra: ['questions', 'netlify'] }, handlers: [{ event: 'agent_started', text: 'Then read the release skill.' }, { event: 'landed', text: 'Tell {{user}} the version.' }] });
 	expect((await refusal(() => w.system.messaging.send(USER, 'start', { type: 'free', track: 'r', task: 't', repo: API, profile: 'gone' }))).message).toMatch(/no profile gone/);
 	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API, 'gated', false, null, 'release');
 	expect(w.system.bus.session(s.id).profile).toBe('release');

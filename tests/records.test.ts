@@ -4,7 +4,6 @@ import { expect, test } from 'vitest';
 import { Bus } from '../src/lib/server/bus';
 import { Home } from '../src/lib/server/home';
 import { GITIGNORE, fromFile, toFile } from '../src/lib/server/records';
-import { CORE } from '../src/lib/schemas/profiles';
 import { tmpPath } from './helpers';
 
 const home = () => {
@@ -19,12 +18,10 @@ const action = { name: 'release', description: 'Cut a release.', label: 'Release
 test('each kind of record is one file, written as it reads back', () => {
 	expect(toFile('action', action)).toBe('+++\ndescription = "Cut a release."\nlabel = "Release"\nview = "repo"\nrepos = [ "acme/api" ]\n\n+++\n\nRelease {{repo}}.\n\nSteps follow.\n');
 	expect(fromFile('action', 'release', toFile('action', action))).toEqual(action);
-	const profile = { name: 'web', description: '', skill_groups: ['core'], skills: ['serve'], handlers: [{ handler: 'shots' }, { event: 'landed' as const, text: 'Post it.', every: undefined }] };
+	const profile = { name: 'web', description: '', skills: { extra: ['serve'], acme: 'all' as const }, handlers: [{ handler: 'shots' }, { event: 'landed' as const, text: 'Post it.', every: undefined }] };
 	expect(fromFile('profile', 'web', toFile('profile', profile))).toEqual({ ...profile, handlers: [{ handler: 'shots' }, { event: 'landed', text: 'Post it.' }] });
 	const handler = { name: 'nudge', description: '', event: 'turn_ended' as const, text: 'Keep going.', every: 5 };
 	expect(fromFile('handler', 'nudge', toFile('handler', handler))).toEqual(handler);
-	const group = { name: 'web', description: 'Web.', skills: ['serve'] };
-	expect(fromFile('skill_group', 'web', toFile('skill_group', group))).toEqual(group);
 });
 
 test.each([
@@ -32,7 +29,8 @@ test.each([
 	['action', 'x', '+++\nlabel = "X"\nview = "repo"\nrole = "boss"\n+++\n\nDo.\n', /role/],
 	['action', 'x', '+++\nlabel = "X"\nview = "repo"\ntask = "t"\n+++\n\nDo.\n', /task is the text after/],
 	['action', 'Bad_Name', '+++\nlabel = "X"\nview = "repo"\n+++\n\nDo.\n', /lowercase/],
-	['skill_group', 'x', 'skills = [', /not TOML/],
+	['profile', 'x', 'skills = [', /not TOML/],
+	['profile', 'x', 'skill_groups = [ "web" ]\n', /skill_groups/],
 	['profile', 'x', 'name = "y"\n', /name comes from the file/],
 	['action', 'x', '+++\nlabel = "X"\nview = "repo"\n+++\n\nFix {{issue}}.\n', /no variable \{\{issue\}\}/],
 	['handler', 'x', '+++\nevent = "landed"\n+++\n\nAt {{lead}}.\n', /no variable/]
@@ -40,19 +38,14 @@ test.each([
 	expect(() => fromFile(kind, name, text)).toThrow(why);
 });
 
-test('saving writes and deletes the files, and a fresh bus reads them back; the core group needs no file until changed', () => {
+test('saving writes and deletes the files, and a fresh bus reads them back', () => {
 	const h = home();
 	const bus = busIn(h);
-	expect(existsSync(join(h.path, 'skill_groups', 'core.toml'))).toBe(false);
 	bus.changeSkills((s) => void (s.actions.release = action));
 	expect(readFileSync(join(h.path, 'actions', 'release.md'), 'utf8')).toBe(toFile('action', action));
 	expect(busIn(h).skills().actions.release).toEqual(action);
 	bus.addSession({ id: 's' });
 	expect(JSON.parse(readFileSync(h.bus, 'utf8'))).not.toHaveProperty('skills');
-	bus.changeSkills((s) => void (s.skill_groups.core.skills = ['github']));
-	expect(existsSync(join(h.path, 'skill_groups', 'core.toml'))).toBe(true);
-	bus.changeSkills((s) => void (s.skill_groups.core = CORE));
-	expect(existsSync(join(h.path, 'skill_groups', 'core.toml'))).toBe(false);
 	bus.changeSkills((s) => void delete s.actions.release);
 	expect(existsSync(join(h.path, 'actions', 'release.md'))).toBe(false);
 });

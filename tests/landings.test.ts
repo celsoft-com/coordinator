@@ -530,7 +530,7 @@ test("a refused land fires land_refused and PR feedback fires pr_feedback, each 
 	await w.system.messaging.send(USER, 'profile_save', {
 		kind: 'profile', name: 'strict', change: { handlers: [{ event: 'land_refused', text: 'Rebase and rerun the tests.' }, { event: 'pr_feedback', text: 'Fix checks first.' }] }
 	});
-	await w.system.messaging.send(USER, 'repo_settings', { repo: REPO, settings: { profile: 'strict' } });
+	await w.system.messaging.send(USER, 'repo_settings', { repo: REPO, settings: { profiles: ['strict'] } });
 	expect(await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'refused' });
 	expect(w.system.bus.pending(SLOT).filter((m) => m.type === 'event').map((m) => m.body.handlers)).toEqual([['Rebase and rerun the tests.']]);
 	w.commit('a.txt');

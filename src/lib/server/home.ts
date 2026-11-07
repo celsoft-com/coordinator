@@ -1,6 +1,6 @@
 /** A coordinator's Home: the private .coord folder of one coordinator folder, keeping what you choose (config.toml), what
  * the bus records (state/), and what happened (logs/) apart, with what you make to commit: the Agent Types the folder adds
- * (agents/) and the record files (actions/, profiles/, skill_groups/, handlers/), its own .gitignore keeping the rest out of
+ * (agents/) and the record files (actions/, profiles/, handlers/, attachments/), its own .gitignore keeping the rest out of
  * git. Everything in it is readable and writable by its owner alone, checked and set back at every start. */
 
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';

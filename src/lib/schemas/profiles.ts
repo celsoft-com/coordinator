@@ -252,8 +252,6 @@ export interface ProfilesView {
 	actions: Action[];
 	/** Every User Skill, each with its kind, group, description, and folder; names repeat across groups. */
 	skills: UserSkill[];
-	/** The skill groups each Agent Type always loads, whatever the profile. */
-	base: Record<string, string[]>;
 	/** The coordinator's own handlers, given before any profile's at their event, shown with sample facts. */
 	builtins: BuiltIn[];
 	/** The Home's record files that could not be read, each skipped until fixed. */

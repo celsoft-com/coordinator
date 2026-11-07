@@ -13,7 +13,7 @@ import { Server } from '../src/lib/server/web/server';
 import { Repos } from '../src/lib/server/repos';
 import type { Resources } from '../src/lib/view';
 import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, skillFolder, tmpPath } from './helpers';
-import { availableSkills } from '../src/lib/server/userSkills';
+import { installedGroups } from '../src/lib/server/userSkills';
 import { launch } from './browser';
 
 type Fixtures = { server: Server; tmp: string; signed: Page; reading: Resources; homeFiles: Record<string, string> };
@@ -60,13 +60,14 @@ const test = base.extend<Fixtures>({
 		};
 		const sample = async () => structuredClone(reading);
 		// Herdr faked, so nothing the throttle does reaches the user's real panes.
-		// Claude's own skills, as ~/.claude/skills holds them after an npx skills install.
-		const claude = join(tmp, 'claude-skills');
-		skillFolder(join(claude, 'grilling'), 'Grill the user about a plan until every branch is settled.');
-		skillFolder(join(claude, 'teach'), 'Teach a concept step by step.');
+		// Skills installed for Claude with npx skills, from one source, as its lock file records them.
+		const installed = join(tmp, 'installed');
+		skillFolder(join(installed, '.agents', 'skills', 'grilling'), 'Grill the user about a plan until every branch is settled.');
+		skillFolder(join(installed, '.agents', 'skills', 'teach'), 'Teach a concept step by step.');
+		writeFileSync(join(installed, '.agents', '.skill-lock.json'), JSON.stringify({ skills: { grilling: { source: 'mattpocock/skills' }, teach: { source: 'mattpocock/skills' } } }));
 		const s = new Server({
 			home: join(tmp, 'state'), webPort: 0, busPort: 0, track: false, launches: false, page: 'build', drafter, namer, grouper, sample, herdr: new FakeHerdr(),
-			available: () => availableSkills(claude)
+			installed: () => installedGroups(installed)
 		});
 		s.system.config.change({ development_root: devRoot(tmp) });
 		const cwd = join(devRoot(tmp), 'worktrees', 'pages-backups', 'acme', 'web');
@@ -1578,20 +1579,24 @@ test("a lead's follower request waits on the user on its page until they approve
 	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('followers');
 });
 
-test('the Skills view lists profiles, skill groups, skills, and events by name, each with what uses it', async ({ signed, server }) => {
+test('the Skills view lists profiles, skills by source, and events by name, each with what uses it', async ({ signed, server }) => {
 	await signed.goto(url(server));
 	await signed.locator('#skills-link').click();
 	await expect(signed).toHaveURL(/#skills$/);
 	const list = signed.locator('[data-test=list-profile]');
+	await expect(list.locator('[data-part]').first()).toHaveAttribute('data-part', 'profile:base');
+	await expect(list.locator('[data-part="profile:base"]')).toContainText('Every repo, first');
 	await expect(list.locator('[data-part="profile:api-service"]')).toContainText('Used by acme/api');
 	await expect(list.locator('[data-part="profile:web-app"]')).toContainText('Not used');
-	await signed.getByRole('tab', { name: /Skill groups/ }).click();
-	await expect(signed).toHaveURL(/#skills=skill_group$/);
-	await expect(signed.locator('[data-part="skill_group:core"]')).toContainText('Used by free Agent Type');
 	await signed.getByRole('tab', { name: /^Skills/ }).click();
-	await expect(signed.locator('[data-skill=plan-page]')).toContainText('core');
-	await expect(signed.locator('[data-skill=plan]')).toHaveCount(0);
-	await signed.getByRole('tab', { name: /Events/ }).click();
+	await expect(signed).toHaveURL(/#skills=skill_group$/);
+	await expect(signed.locator('[data-part^="skill_group:"]')).toHaveText([/^base/, /^extra/, /^mattpocock-skills/]);
+	await expect(signed.locator('[data-part="skill_group:base"]')).toContainText('Used by base');
+	await expect(signed.locator('[data-part="skill_group:mattpocock-skills"]')).toContainText('npx skills');
+	await signed.locator('[data-part="skill_group:mattpocock-skills"]').click();
+	await expect(signed.locator('[data-test=origin]')).toContainText('mattpocock/skills');
+	await expect(signed.locator('[data-test=skills] [data-skill=teach]')).toContainText('Not chosen');
+	await signed.goto(url(server, '#skills=event'));
 	const events = signed.locator('[data-test=list-event] [data-part^="event:"]');
 	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /lead_given/, /lead_cleared/, /follower_added/, /follower_removed/, /turn_ended/, /landed/]);
 	await signed.locator('[data-part="event:plan_approved"] .event-name').click();
@@ -1621,16 +1626,24 @@ test("an event's page shows its built-in handlers and variables, and a new handl
 	await expect.poll(() => server.bus.skills().handlers.nudge).toMatchObject({ event: 'turn_ended', every: 5, text: '{{turns}} turns in: keep the style.' });
 });
 
-test("a profile's page adds and removes skill groups, skills, and handlers by picking, each saved on the bus", async ({ signed, server }) => {
+test("a profile's page chooses skills from each source with a Checklist, takes from another, and adds handlers by picking", async ({ signed, server }) => {
 	await signed.goto(url(server, '#sk=profile:web-app'));
 	const page = signed.locator('[data-part="profile:web-app"]');
-	await expect(page.locator('[data-base=core]')).toContainText('From the free Agent Type');
-	await page.locator('[data-pick=skill]').click();
-	await signed.locator('#pick-choice').selectOption('serve');
+	const extra = page.locator('[data-group=extra]');
+	await extra.getByRole('checkbox', { name: /^questions/ }).uncheck();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills.extra).toEqual(['artifacts', 'markdown-review', 'serve']);
+	await page.locator('[data-pick=skill_group]').click();
+	await signed.locator('#pick-choice').selectOption('mattpocock-skills');
 	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['questions', 'serve']);
-	await page.locator('[data-skill=questions]').getByRole('button', { name: 'Remove questions' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).toEqual(['serve']);
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills['mattpocock-skills']).toBe('all');
+	await page.locator('[data-group=mattpocock-skills]').getByRole('checkbox', { name: /^teach/ }).uncheck();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills['mattpocock-skills']).toEqual(['grilling']);
+	await page.locator('[data-group=mattpocock-skills]').getByRole('button', { name: 'Stop taking from mattpocock-skills' }).click();
+	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).not.toHaveProperty('mattpocock-skills');
+	await signed.goto(url(server, '#sk=profile:base'));
+	await expect(signed.locator('button#edit-part')).toHaveCount(0);
+	await expect(signed.locator('[data-group=base]')).toContainText('All');
+	await signed.goto(url(server, '#sk=profile:web-app'));
 
 	await page.locator('[data-pick-handler=land_refused]').click();
 	await signed.locator('#pick-choice').selectOption('rebase-then-land');
@@ -1671,7 +1684,7 @@ test('a new profile is created from its dialog, and one in use cannot be deleted
 
 test('an action is made, turned on for a repo, edited, and deleted on the Skills view; the tabs run from skills to actions', async ({ signed, server }) => {
 	await signed.goto(url(server, '#skills'));
-	await expect(signed.locator('#profiles-tabs [role=tab]')).toHaveText([/Skills/, /Skill groups/, /Events/, /Profiles/, /Actions/]);
+	await expect(signed.locator('#profiles-tabs [role=tab]')).toHaveText([/Skills/, /Events/, /Profiles/, /Actions/]);
 	await expect(signed.locator('[data-test=list-profile]')).toBeVisible();
 	await signed.getByRole('tab', { name: /Actions/ }).click();
 	await expect(signed).toHaveURL(/#skills=action$/);
@@ -1703,38 +1716,39 @@ test('an action is made, turned on for a repo, edited, and deleted on the Skills
 	await expect.poll(() => server.bus.skills().actions.release).toBeUndefined();
 });
 
-test('a folder is attached, its skills listed with their kind and given to a group, then detached once nothing names them', async ({ signed, server, tmp }) => {
+test('a folder is chosen in the FileBrowser and attached as a source, then detached once no profile takes from it', async ({ signed, server, tmp }) => {
 	const folder = join(devRoot(tmp), 'repos', 'acme', 'skills');
 	skillFolder(join(folder, 'skills', 'api-style'), 'How acme writes its APIs.');
 	skillFolder(join(folder, 'skills', 'grilling'), "acme's own grilling.");
-	await signed.goto(url(server, '#skills=skill'));
-	await expect(signed.locator('[data-skill=teach]')).toContainText('Available');
-	await expect(signed.locator('[data-test=attachments]')).toContainText('No folder attached yet.');
-	await signed.locator('#new-resource').click();
-	const dialog = signed.locator('#part-dialog');
-	await expect(dialog).toContainText('Attach a folder');
-	await dialog.locator('#part-name').fill('acme-skills');
-	await dialog.locator('#attach-path').fill(join(devRoot(tmp), 'repos', 'acme', 'nope'));
-	await dialog.getByRole('button', { name: 'Attach' }).click();
-	await expect(dialog).toContainText('no folder');
-	await dialog.locator('#attach-path').fill(folder);
-	await dialog.getByRole('button', { name: 'Attach' }).click();
-	await expect(signed).toHaveURL(/#sk=attachment:acme-skills$/);
-	await expect.poll(() => server.bus.skills().attachments['acme-skills']?.path).toBe('$DEVELOPMENT/repos/acme/skills');
-	await expect(signed.locator('[data-test=folder]')).toContainText('$DEVELOPMENT/repos/acme/skills');
-	await expect(signed.locator('[data-test=attached-skills] [data-skill=api-style]')).toContainText('How acme writes its APIs.');
-	await signed.goto(url(server, '#skills=skill'));
-	await expect(signed.locator('a[data-skill=grilling]')).toContainText('Attached');
-	await expect(signed.locator('[data-skill=grilling][data-shadowed=true]')).toContainText('Not used: the attached skill of this name is.');
-	await server.system.messaging.send(USER, 'profile_save', { kind: 'skill_group', name: 'acme', change: { skills: ['api-style'] } });
-	await signed.goto(url(server, '#sk=attachment:acme-skills'));
-	await expect(signed.locator('#delete-part')).toBeDisabled();
-	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /the acme skill group/);
-	await server.system.messaging.send(USER, 'profile_delete', { kind: 'skill_group', name: 'acme' });
-	await signed.reload();
-	await signed.locator('#delete-part').click();
-	await expect(signed).toHaveURL(/#skills=skill$/);
-	await expect.poll(() => server.bus.skills().attachments['acme-skills']).toBeUndefined();
+	const was = process.env.HOME;
+	process.env.HOME = tmp;
+	try {
+		await signed.goto(url(server, '#skills=skill_group'));
+		await signed.locator('#attach-folder').click();
+		const browser = signed.getByRole('dialog', { name: 'Choose a folder' });
+		for (const name of ['Development', 'repos', 'acme', 'skills']) await browser.getByRole('option', { name }).dblclick();
+		await browser.getByRole('button', { name: 'Select this folder' }).click();
+		const dialog = signed.locator('#part-dialog');
+		await expect(dialog.locator('#part-name')).toHaveValue('skills');
+		await expect(dialog).toContainText('~/Development/repos/acme/skills');
+		await dialog.locator('#part-name').fill('acme-skills');
+		await dialog.getByRole('button', { name: 'Attach' }).click();
+		await expect(signed).toHaveURL(/#sk=skill_group:acme-skills$/);
+		await expect.poll(() => server.bus.skills().attachments['acme-skills']?.path).toBe('$DEVELOPMENT/repos/acme/skills');
+		await expect(signed.locator('[data-test=folder]')).toContainText('$DEVELOPMENT/repos/acme/skills');
+		await expect(signed.locator('[data-test=skills] [data-skill=api-style]')).toContainText('How acme writes its APIs.');
+		await server.system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'acme', change: { skills: { 'acme-skills': ['api-style'] } } });
+		await signed.reload();
+		await expect(signed.locator('#delete-part')).toBeDisabled();
+		await expect(signed.locator('#delete-part')).toHaveAttribute('title', /acme/);
+		await server.system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'acme', change: { skills: {} } });
+		await signed.reload();
+		await signed.locator('#delete-part').click();
+		await expect(signed).toHaveURL(/#skills=skill_group$/);
+		await expect.poll(() => server.bus.skills().attachments['acme-skills']).toBeUndefined();
+	} finally {
+		process.env.HOME = was;
+	}
 });
 
 test("an action's button shows on the views of the repos it is on, and starts an agent told its task with its profile", async ({ signed, server }) => {
@@ -1781,18 +1795,19 @@ test.describe('a Home cloned with record files', () => {
 	});
 });
 
-test("a repo picks its profile on its Settings view, and its page links to it", async ({ signed, server }) => {
+test("a repo checks and orders its profiles on its Settings view, and its page links to them", async ({ signed, server }) => {
 	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
 	const view = signed.locator('[data-repo-settings="acme/api"]');
 	await view.getByRole('button', { name: 'Agents' }).click();
-	const profile = view.getByLabel('Profile', { exact: true });
-	await expect(profile).toHaveValue('api-service');
-	await profile.selectOption('web-app');
-	await expect.poll(() => server.bus.repo('acme/api')!.settings.profile).toBe('web-app');
+	await expect(view.getByRole('checkbox', { name: /^api-service/ })).toBeChecked();
+	await view.getByRole('checkbox', { name: /^web-app/ }).check();
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.profiles).toEqual(['api-service', 'web-app']);
+	await view.getByRole('checkbox', { name: /^api-service/ }).uncheck();
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.profiles).toEqual(['web-app']);
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
-	const row = signed.locator('[data-repo-detail="acme/api"] [data-test=repo-profile] a');
-	await expect(row).toHaveText('web-app');
-	await row.click();
+	const row = signed.locator('[data-repo-detail="acme/api"] [data-test=repo-profile] a[data-profile]');
+	await expect(row).toHaveText(['base', 'web-app']);
+	await row.last().click();
 	await expect(signed).toHaveURL(/#sk=profile:web-app$/);
 	await expect(signed.locator('[data-test=used-by]')).toContainText('acme/api');
 });
@@ -1809,7 +1824,7 @@ test('Settings lists the GitHub logins; a row opens its login, whose email is ch
 	]);
 	await signed.locator('#open-settings').click();
 	await signed.locator('.sd-settings-cat', { hasText: 'GitHub' }).click();
-	const rows = signed.locator('.sd-item');
+	const rows = signed.locator('[data-login]');
 	await expect(rows).toHaveCount(2);
 	await expect(rows.first()).toContainText('ada');
 	await expect(rows.first()).toContainText('Not checked yet · Ada Lovelace <ada@acme.example> · acme');
@@ -1828,7 +1843,7 @@ test('Settings lists the GitHub logins; a row opens its login, whose email is ch
 test('Add login keeps an org typed in listed once switched off, and a server that writes nothing says so on save', async ({ signed }) => {
 	await signed.locator('#open-settings').click();
 	await signed.locator('.sd-settings-cat', { hasText: 'GitHub' }).click();
-	await signed.locator('.sd-settings-add').click();
+	await signed.locator('#add-login').click();
 	const dialog = signed.locator('#login-dialog');
 	await dialog.locator('#login-new-org').fill('hooli');
 	await dialog.locator('#login-new-org').press('Enter');

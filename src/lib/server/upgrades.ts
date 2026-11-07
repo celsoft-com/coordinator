@@ -202,7 +202,7 @@ function skillSources(attachments: Records, anchors: Anchors): (skill: string) =
 	const order: [string, string[]][] = [
 		...(['default', 'extra'] as const).map((kind): [string, string[]] => [kind === 'default' ? 'base' : 'extra', userSkills().filter((k) => k.kind === kind).map((k) => k.name)]),
 		...Object.values(attachments).map((a): [string, string[]] => [String(a.name), attachedSkills(resolve(String(a.path), anchors)).map((k) => k.name)]),
-		...installedGroups(anchors.home).map((g): [string, string[]] => [g.name, g.skills.map((k) => k.name)])
+		...(anchors.home ? installedGroups(anchors.home) : []).map((g): [string, string[]] => [g.name, g.skills.map((k) => k.name)])
 	];
 	return (skill) => order.find(([, names]) => names.includes(skill))?.[0] ?? null;
 }

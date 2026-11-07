@@ -229,14 +229,14 @@ export const SecretKeyBody = z.strictObject({
 	about: issueField('the issue it is for, org/repo#slug').optional()
 });
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
-const partKind = EditableKind.describe('profile, skill_group, handler (a shared event handler), or action (a button that starts an agent)');
+const partKind = EditableKind.describe('profile, handler (a shared event handler), action (a button that starts an agent), or attachment (a folder of skills)');
 export const ProfileSaveBody = z.strictObject({
 	kind: partKind,
 	name: PartName.describe('its name, lowercase words joined by hyphens; a new name creates it'),
 	change: z.record(z.string(), z.unknown()).describe(
-		'the fields to set: description; for a profile skill_groups, skills, and handlers (each {handler: name} for a shared one, ' +
-			'or {event, text} for one written for it alone); for a skill group skills; for a handler event and text; for an action label, ' +
-			'view (repo, slot, or issue), task, profile (or null), and repos it is turned on for'
+		'the fields to set: description; for a profile skills (per source, "all" or a list of its skill names) and handlers (each {handler: name} for a shared one, ' +
+			'or {event, text} for one written for it alone); for a handler event and text; for an action label, ' +
+			'view (repo, slot, or issue), task, profile (or null), and repos it is turned on for; for an attachment path'
 	)
 });
 export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });

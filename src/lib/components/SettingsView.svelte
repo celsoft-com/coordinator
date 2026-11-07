@@ -46,10 +46,10 @@
 </script>
 
 {#snippet githubPage(p: { values: Record<string, unknown> })}
-	<div><Button variant="secondary" size="sm" icon={Plus} onclick={() => page.open('login')}>Add a login</Button></div>
+	<div><Button variant="secondary" size="sm" id="add-login" icon={Plus} onclick={() => page.open('login')}>Add a login</Button></div>
 	<div class="rows">
 		{#each p.values.logins as { login: string; status: string }[] as l (l.login)}
-			<button type="button" class="row-item row-link" aria-label="Edit login {l.login}" onclick={() => page.open('login', l.login)}>
+			<button type="button" class="row-item row-link" data-login={l.login} aria-label="Edit login {l.login}" onclick={() => page.open('login', l.login)}>
 				<div class="row-main"><span class="mono">{l.login}</span><span class="body-sm sub">{l.status}</span></div>
 				<Pencil class="sd-icon" size={16} strokeWidth={2} />
 			</button>
