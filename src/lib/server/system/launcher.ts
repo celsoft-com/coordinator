@@ -9,6 +9,8 @@ import type { Resolved } from './skills';
 import { get } from '../log';
 import { followersOf, now, Refused, USER, slotName, slotOf, trackOk, session as makeSession, type Leash, type Session } from '../model';
 import { Repos } from '../repos';
+import { fill } from '../../schemas/profiles';
+import { variables } from './events';
 import { caseClash } from '../../schemas/track';
 import type { Catalogs } from './catalog';
 import type { Config } from './config';
@@ -28,7 +30,7 @@ export class Launcher {
 	) {}
 
 	/** What a repo's profile gives an agent of the type: set by the system once its skills service exists. */
-	profile: (repo: string | null, kind: AgentType) => Resolved = () => ({ profile: null, skills: [], handlers: {} });
+	profile: (repo: string | null, kind: AgentType) => Resolved = () => ({ profile: null, skills: [], handlers: {}, reminders: [] });
 	/** An agent of the type is launching in the slot: set by the system to fire agent_started. */
 	launching: (slot: string, kind: AgentType) => void = () => {};
 
@@ -111,7 +113,7 @@ export class Launcher {
 			catalog: (await this.catalogs.current(kind.messages)).render(false), resume, repo: session.repo, worktree: session.cwd,
 			leash: session.leash, keepOpen: session.keep_open, lead: session.lead, plugins: session.repo ? this.config.agentPlugins() : [], info: this.config.info(),
 			followers: session.repo ? followersOf(this.bus.sessions(), slotOf(session)!) : [],
-			skills: profile.skills, started: profile.handlers.agent_started ?? []
+			skills: profile.skills, started: (profile.handlers.agent_started ?? []).map((t) => (slot ? fill(t, variables(slot, session, this.config.info().user.name)) : t))
 		});
 		return [launch, tokenHash(token)];
 	}

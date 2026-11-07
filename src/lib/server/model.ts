@@ -86,6 +86,8 @@ export const SessionSchema = z.object({
 	status_at: z.string().nullable().default(null),
 	/** When Herdr last saw it come to rest (idle or done), or null while it works. */
 	idle_since: z.string().nullable().default(null),
+	/** How many turns Herdr has seen it finish since it started, for Reminders. */
+	turns: z.number().int().default(0),
 	started: z.string().default(() => now()),
 	ended: z.string().nullable().default(null),
 	adopted: z.boolean().default(false),
@@ -113,6 +115,17 @@ export function slotOf(s: Session): string | null {
 }
 
 /** Whose Messages a Session reads: its slot's, or the user's for the console. */
+/** A Message that never wakes an agent: a catalog change, or a Reminder (a turn_ended event), which its hook tells it of on its
+ * next turn and which never keeps a landed agent up. */
+export function isQuiet(m: Message): boolean {
+	return m.type === 'catalog' || isReminder(m);
+}
+
+/** A Reminder: the event Message carrying turn_ended's handlers. */
+export function isReminder(m: Message): boolean {
+	return m.type === 'event' && (m.body as { name?: string }).name === 'turn_ended';
+}
+
 export function inboxOf(s: Session): string | null {
 	return s.type === CONSOLE && !s.repo ? USER : slotOf(s);
 }

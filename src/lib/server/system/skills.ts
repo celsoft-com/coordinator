@@ -5,8 +5,9 @@ import type { AgentType } from '../agentTypes';
 import type { Bus } from '../bus';
 import { invalid, Refused, USER } from '../model';
 import { userSkills } from '../userSkills';
+import { builtInSamples } from '../brief';
 import {
-	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill
+	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill, variablesError, EVERY_DEFAULT
 } from '../../schemas/profiles';
 
 const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'handlers' } as const;
@@ -14,11 +15,19 @@ const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'hand
 /** A shipped User Skill and the folder it is read from. */
 export type SkillFolder = UserSkill & { path: string };
 
-/** What one repo's agents get from its profile: the User Skills to load and each event's handler texts. */
+/** What one repo's agents get from its profile: the User Skills to load, each event's handler texts, and its Reminders. */
 export interface Resolved {
 	profile: string | null;
 	skills: SkillFolder[];
+	/** Every event's but turn_ended's, whose handlers are the Reminders. */
 	handlers: Partial<Record<Event, string[]>>;
+	reminders: Reminder[];
+}
+
+/** A turn_ended handler: its text, given after every this many of the agent's turns. */
+export interface Reminder {
+	text: string;
+	every: number;
 }
 
 export class Skills {
@@ -44,7 +53,8 @@ export class Skills {
 			skill_groups: Object.values(s.skill_groups).sort(byName).map((g) => ({ ...g, used_by: profiles.filter((p) => p.skill_groups.includes(g.name)).map((p) => p.name) })),
 			handlers: Object.values(s.handlers).sort(byName).map((h) => ({ ...h, used_by: profiles.filter((p) => p.handlers.some((x) => sharedName(x) === h.name)).map((p) => p.name) })),
 			skills: this.shipped().map(({ name, kind, description }) => ({ name, kind, description })),
-			base: this.base()
+			base: this.base(),
+			builtins: builtInSamples()
 		};
 	}
 
@@ -57,6 +67,7 @@ export class Skills {
 		const table = s[FIELD[kind]] as Record<string, Record<string, unknown>>;
 		const next = { ...(table[name] ?? {}), ...parsed.data, name };
 		this.linksExist(kind, next, s);
+		this.variablesKnown(kind, next);
 		const saved = this.bus.changeSkills((x) => void ((x[FIELD[kind]] as Record<string, unknown>)[name] = next));
 		return { kind, ...(saved[FIELD[kind]] as Record<string, Record<string, unknown>>)[name] };
 	}
@@ -87,16 +98,28 @@ export class Skills {
 		const s = this.bus.skills();
 		const p = name ? s.profiles[name] : undefined;
 		const shipped = this.shipped();
-		if (!p) return { profile: null, skills: shipped.filter((k) => k.kind === 'default'), handlers: {} };
+		if (!p) return { profile: null, skills: shipped.filter((k) => k.kind === 'default'), handlers: {}, reminders: [] };
 		const named = new Set(loadedSkills(Object.values(s.skill_groups), type.skill_groups, p));
 		const skills = shipped.filter((k) => named.has(k.name));
 		const handlers: Partial<Record<Event, string[]>> = {};
+		const reminders: Reminder[] = [];
 		for (const h of p.handlers) {
 			const shared = sharedName(h);
-			const found = shared ? s.handlers[shared] : { event: (h as { event: Event }).event, text: (h as { text: string }).text };
-			if (found?.text.trim()) (handlers[found.event] ??= []).push(found.text.trim());
+			const found = shared ? s.handlers[shared] : (h as { event: Event; text: string; every?: number });
+			const text = found?.text.trim();
+			if (!text) continue;
+			if (found.event === 'turn_ended') reminders.push({ text, every: found.every ?? EVERY_DEFAULT });
+			else (handlers[found.event] ??= []).push(text);
 		}
-		return { profile: p.name, skills, handlers };
+		return { profile: p.name, skills, handlers, reminders };
+	}
+
+	/** Every variable a handler's text uses is one its event has, for a shared handler and each ad hoc one of a profile. */
+	private variablesKnown(kind: EditableKind, next: Record<string, unknown>): void {
+		const texts = kind === 'handler' ? [next as { event: Event; text: string }]
+			: kind === 'profile' ? ((next as Profile).handlers ?? []).filter((h) => !sharedName(h)) as { event: Event; text: string }[] : [];
+		const bad = texts.map((h) => variablesError(h.event ?? 'agent_started', h.text ?? '')).find(Boolean);
+		if (bad) throw new Refused(bad);
 	}
 
 	/** Every group, skill, and shared handler the resource names exists; a handler of a profile is one of its event's. */

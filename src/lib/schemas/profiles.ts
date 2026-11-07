@@ -14,7 +14,7 @@ export const ProfileName = PartName;
  * Event Handlers that answer it, the record of each firing, and the page; a new event is one entry here and one firing. */
 export const EVENTS = {
 	agent_started: {
-		label: 'Agent started', when: 'An agent starts or resumes in the repo.', how: "Its handlers are added to the agent's start prompt, after the brief.",
+		label: 'Agent started', when: 'An agent starts or resumes in the repo.', how: "Its handlers are added to the agent's start prompt, after who and where it is.",
 		source: 'The launch, building the start prompt.'
 	},
 	plan_approved: {
@@ -45,6 +45,11 @@ export const EVENTS = {
 		label: 'Follower removed', when: "The user clears the lead of one of the agent's followers.", how: 'Its handlers follow the notice, in a bus Message to the agent.',
 		source: 'The lead Message Type with no lead.'
 	},
+	turn_ended: {
+		label: 'Turn ended', when: 'The agent finishes a turn and comes to rest; each handler of it, a Reminder, is given every so many turns, as it says.',
+		how: 'Its handlers come in a quiet bus Message that never wakes the agent; it hears of it on its next turn, and no other is given while one waits.',
+		source: 'The tracker, seeing the agent come to rest in Herdr.'
+	},
 	landed: {
 		label: 'Landed', when: "The agent's work reaches the default branch, before the agent ends.", how: 'Its handlers reach the agent in a bus Message, which wakes it.',
 		source: 'The bus recording the landing, from land or landed.'
@@ -52,6 +57,39 @@ export const EVENTS = {
 } as const;
 export type Event = keyof typeof EVENTS;
 export const Event = z.enum(Object.keys(EVENTS) as [Event, ...Event[]]);
+
+/** The variables a handler's text may use, written {{name}}, each filled in for the agent it is given to: these at every event, */
+const COMMON_VARIABLES = {
+	repo: "The agent's repo, as org/repo.",
+	track: "The agent's track.",
+	slot: "The agent's slot, as org/repo@track.",
+	worktree: "The folder the agent works in.",
+	user: 'Your name.'
+};
+/** and these at their own events. */
+const EVENT_VARIABLES: Partial<Record<Event, Record<string, string>>> = {
+	plan_approved: { issue: 'The issue whose plan was approved.' },
+	land_refused: { issue: 'The issue the landing was for.' },
+	pr_feedback: { issue: 'The issue the PR is for.' },
+	landed: { issue: 'The issue the work landed for.' },
+	lead_given: { lead: "The agent's new lead, a slot." },
+	lead_cleared: { lead: 'The slot that led the agent.' },
+	follower_added: { follower: "The agent's new follower, a slot." },
+	follower_removed: { follower: 'The slot that followed the agent.' },
+	turn_ended: { turns: 'How many turns the agent has finished.' }
+};
+/** Every variable a handler of the event may use, by name, with what it holds. */
+export const variablesOf = (event: Event): Record<string, string> => ({ ...COMMON_VARIABLES, ...EVENT_VARIABLES[event] });
+const VARIABLE = /\{\{\s*([a-z_]+)\s*\}\}/g;
+/** Why a handler's text cannot be saved for the event: a variable it does not have; empty when every one is known. */
+export function variablesError(event: Event, text: string): string {
+	const known = variablesOf(event);
+	const bad = [...new Set([...text.matchAll(VARIABLE)].map((m) => m[1]).filter((n) => !(n in known)))];
+	return bad.length ? `${event} has no variable ${bad.map((n) => `{{${n}}}`).join(', ')}; it has ${Object.keys(known).map((n) => `{{${n}}}`).join(', ')}.` : '';
+}
+/** The text with each variable filled in; one with no value is left as written. */
+export const fill = (text: string, values: Record<string, string>): string =>
+	text.replace(VARIABLE, (whole, name: string) => values[name] ?? whole);
 
 export const PART_KINDS = {
 	profile: { label: 'Profile', plural: 'Profiles' },
@@ -69,19 +107,25 @@ const Description = z.string().max(300, 'Keep it to 300 characters.');
 
 /** Each resource's fields as they are changed: no defaults, so a change of some never resets the rest. */
 const GROUP_FIELDS = { description: Description, skills: z.array(z.string()) };
-const HANDLER_FIELDS = { description: Description, event: Event, text: z.string().max(4000) };
+/** How many turns between a Reminder's givings: a turn_ended handler is given after every this many of the agent's turns. */
+export const Every = z.number({ error: 'Say how many turns.' }).int('Say a whole number of turns.').min(1, 'At least every turn.').max(100, 'At most every 100 turns.');
+export const EVERY_DEFAULT = 10;
+/** A Reminder's cadence in words, or null for a handler of any other event. */
+export const everyText = (event: string, every: number | undefined): string | null =>
+	event !== 'turn_ended' ? null : (every ?? EVERY_DEFAULT) === 1 ? 'Every turn' : `Every ${every ?? EVERY_DEFAULT} turns`;
+const HANDLER_FIELDS = { description: Description, event: Event, text: z.string().max(4000), every: Every };
 const PROFILE_FIELDS = {
 	description: Description,
 	skill_groups: z.array(PartName),
 	skills: z.array(z.string()),
 	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
-	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000) })]))
+	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000), every: Every.optional() })]))
 };
 
 export const SkillGroupSchema = z.object({ name: PartName, description: Description.default(''), skills: GROUP_FIELDS.skills.default([]) });
 export type SkillGroup = z.infer<typeof SkillGroupSchema>;
 
-export const HandlerSchema = z.object({ name: PartName, description: Description.default(''), event: Event.default('agent_started'), text: HANDLER_FIELDS.text.default('') });
+export const HandlerSchema = z.object({ name: PartName, description: Description.default(''), event: Event.default('agent_started'), text: HANDLER_FIELDS.text.default(''), every: Every.optional() });
 export type Handler = z.infer<typeof HandlerSchema>;
 
 export const ProfileSchema = z.object({
@@ -106,6 +150,17 @@ export const CORE: SkillGroup = {
 /** The User Skills the coordinator ships, by kind: Default Skills are configured for every agent at first, Extra Skills only when chosen. */
 export const UserSkillKind = z.enum(['default', 'extra']);
 export type UserSkillKind = z.infer<typeof UserSkillKind>;
+
+/** A built-in handler: the coordinator's own words at an event, given to every agent before any profile's, never edited or removed. */
+export interface BuiltIn {
+	name: string;
+	event: Event;
+	description: string;
+	/** Given only to an agent on a slot, not the console. */
+	on_slot: boolean;
+	/** Its words, written for sample facts in angle brackets. */
+	text: string;
+}
 
 /** One shipped User Skill, as profiles and the page see it. */
 export interface UserSkill {
@@ -138,6 +193,8 @@ export interface ProfilesView {
 	skills: UserSkill[];
 	/** The skill groups each Agent Type always loads, whatever the profile. */
 	base: Record<string, string[]>;
+	/** The coordinator's own handlers, given before any profile's at their event, shown with sample facts. */
+	builtins: BuiltIn[];
 }
 
 /** Every skill an agent of the Agent Type loads under the profile: its type's groups, then the profile's groups and skills. */

@@ -3,12 +3,15 @@
 
 import type { Bus } from '../bus';
 import type { HerdrService, Pane } from '../herdr';
-import { ageSeconds, isLive, now } from '../model';
+import { ageSeconds, isLive, now, slotOf } from '../model';
 
 const START_GRACE_SECONDS = 120;
 const AT_REST = new Set(['idle', 'done']);
 
 export class Tracker {
+	/** Told when an agent on a slot finishes a turn: Herdr saw it working, and now at rest. */
+	turnEnded: (slot: string) => void = () => {};
+
 	constructor(
 		readonly bus: Bus,
 		readonly herdr: HerdrService
@@ -38,6 +41,8 @@ export class Tracker {
 		if (!AT_REST.has(p.state)) fields.idle_since = null;
 		else if (!AT_REST.has(was.state) || !was.idle_since) fields.idle_since = now();
 		this.bus.updateSession(id, fields);
+		const slot = slotOf(was);
+		if (slot && was.state === 'working' && AT_REST.has(p.state)) this.turnEnded(slot);
 		return id;
 	}
 

@@ -3,7 +3,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { repoHash } from '#lib/view.ts';
-	import { EVENTS, loadedSkills, PART_KINDS, partHash, tabOf, type Event, type PartKind, type Profile, type ProfileHandler, sharedName } from '#lib/schemas/profiles.ts';
+	import { EVENTS, everyText, variablesOf, loadedSkills, PART_KINDS, partHash, tabOf, type Event, type PartKind, type Profile, type ProfileHandler, sharedName } from '#lib/schemas/profiles.ts';
 	import { ArrowDown, ArrowUp, Layers, Pencil, Plus, Trash2, X } from '@lucide/svelte';
 	import Panel from './Panel.svelte';
 
@@ -29,6 +29,11 @@
 		await page.act({ type: 'profile_save', body: { kind, name, change } });
 	}
 	const without = (xs: string[], x: string) => xs.filter((y) => y !== x);
+	/** A Reminder entry's cadence in words: its shared handler's, or its own. */
+	const cadenceOf = (event: string, h: ProfileHandler) => {
+		const shared = sharedName(h);
+		return everyText(event, shared ? handlerOf(shared)?.every : (h as { every?: number }).every);
+	};
 	/** The event an entry of a profile handles: its shared handler's, or its own. */
 	const eventOf = (h: ProfileHandler): Event | undefined => {
 		const shared = sharedName(h);
@@ -68,9 +73,9 @@
 <div class="content-stack" data-view="part" data-part="{kind}:{name}">
 	<div class="page-head">
 		<div class="titles">
-			<div class="row-line"><h1 class="title mono">{name}</h1><Badge>{PART_KINDS[kind].label}</Badge>{#if event}<Badge>Built in</Badge>{/if}</div>
+			<div class="row-line"><h1 class="title mono">{name}</h1><Badge>{PART_KINDS[kind].label}</Badge></div>
 			<p class="body-sm sub">{found?.description || 'No description.'}</p>
-			{#if handler}<p class="body-sm" data-test="handles">Handles <a class="mono" href={partHash('event', handler.event)}>{handler.event}</a>: {EVENTS[handler.event].when} {EVENTS[handler.event].how}</p>{/if}
+			{#if handler}<p class="body-sm" data-test="handles">Handles <a class="mono" href={partHash('event', handler.event)}>{handler.event}</a>: {EVENTS[handler.event].when} {EVENTS[handler.event].how}{#if everyText(handler.event, handler.every)} <strong data-test="every">{everyText(handler.event, handler.every)}.</strong>{/if}</p>{/if}
 		</div>
 		{#if kind !== 'skill' && kind !== 'event' && found}
 			<div class="actions">
@@ -126,21 +131,33 @@
 				<div class="row-item body-sm sub" data-test="loaded">An agent of the free Agent Type here loads {loaded.length} skills: {loaded.join(', ')}.</div>
 			</div>
 		</Panel>
-		<Panel title="Events" sub="Its event handlers under the event each handles: shared ones from the Events tab, or ad hoc ones written here for this profile alone. At one event its agents are told them in this order." data-test="handlers">
+		<Panel title="Events" sub="Under each event, the coordinator's built-in handlers come first, then this profile's: shared ones from the Events tab, or ad hoc ones written here for this profile alone, in this order." data-test="handlers">
 			<div class="rows">
 				{#each Object.entries(EVENTS) as [event, e] (event)}
 					{@const list = ofEvent(profile, event as Event)}
-					<div class="row-head" data-event={event}>
-						<div><a class="mono body-sm" href={partHash('event', event)}><strong>{event}</strong></a> <span class="body-sm sub">· {e.when} {e.how}</span></div>
+					<div class="row-head row-event" data-event={event}>
+						<div class="row-main">
+							<div class="row-line"><a class="event-name" href={partHash('event', event)}>{e.label}</a><span class="mono body-sm sub">{event}</span></div>
+							<div class="body-sm sub">{e.when} {e.how}</div>
+						</div>
 						<Button variant="quiet" size="sm" data-pick-handler={event} onclick={() => pick('handler', event)} icon={Plus}>Add handler</Button>
 					</div>
+					{#each v.builtins.filter((b) => b.event === event) as b (b.name)}
+						<div class="row-item row-nested" data-builtin={b.name}>
+							<div class="row-main">
+								<div class="row-line"><span class="mono">{b.name}</span><Badge>Built in</Badge></div>
+								<div class="body-sm sub clamp">{b.description}</div>
+							</div>
+						</div>
+					{/each}
 					{#each list as { h, at }, n (at)}
 						{@const shared = sharedName(h)}
-						<div class="row-item" data-handler={shared ?? `own-${at}`}>
+						<div class="row-item row-nested" data-handler={shared ?? `own-${at}`}>
 							<div class="row-main">
 								<div class="row-line">
 									{#if shared}<a class="mono" href={partHash('handler', shared)}>{shared}</a><Badge>Shared</Badge>
 									{:else}<span class="body-sm">Written for this profile</span><Badge tone="accent">Ad hoc</Badge>{/if}
+									{#if cadenceOf(event, h)}<Badge>{cadenceOf(event, h)}</Badge>{/if}
 								</div>
 								<div class="body-sm sub clamp">{shared ? handlerOf(shared)?.text : (h as { text: string }).text}</div>
 							</div>
@@ -151,7 +168,7 @@
 							{/if}
 							{@render removeButton('Remove from this profile', () => save({ handlers: profile.handlers.filter((_, k) => k !== at) }))}
 						</div>
-					{/each}
+					{:else}{#if !v.builtins.some((b) => b.event === event)}<p class="empty body-sm row-nested">No handlers yet.</p>{/if}{/each}
 				{/each}
 			</div>
 		</Panel>
@@ -195,13 +212,36 @@
 				<div class="row-item body-sm"><div class="row-main"><strong>Its record</strong><span>Each firing is a bus message of type <span class="mono">event</span> to the slot, so its history shows when it fired and which handlers were given.</span></div></div>
 			</div>
 		</Panel>
+		{@const builtins = v.builtins.filter((b) => b.event === name)}
+		{#if builtins.length}
+			<Panel title="Built-in handlers" sub="The coordinator's own words at this event, given first, before any profile's. They cannot be edited or removed; yours are added after them." data-test="builtins">
+				<div class="rows">
+					{#each builtins as b (b.name)}
+						<div class="row-item" data-builtin={b.name}>
+							<div class="row-main">
+								<div class="row-line"><span class="mono">{b.name}</span><Badge>Built in</Badge>{#if b.on_slot}<Badge>Agents on a slot</Badge>{/if}</div>
+								<div class="body-sm sub">{b.description}</div>
+								<p class="body-sm prose-pre">{b.text}</p>
+							</div>
+						</div>
+					{/each}
+				</div>
+			</Panel>
+		{/if}
+		<Panel title="Variables" sub="Write any of these as {'{{'}name{'}}'} in a handler's text; each is filled in for the agent it is given to." data-test="variables">
+			<div class="rows">
+				{#each Object.entries(variablesOf(name as Event)) as [k, d] (k)}
+					<div class="row-item body-sm"><div class="row-main"><span class="mono">{'{{'}{k}{'}}'}</span><span class="sub">{d}</span></div></div>
+				{/each}
+			</div>
+		</Panel>
 		{@const shared = v.handlers.filter((h) => h.event === name)}
 		{#snippet newHandler()}<Button variant="secondary" size="sm" onclick={() => page.open('part', `handler:${name}`)} icon={Plus}>New handler</Button>{/snippet}
 		<Panel title="Shared handlers" sub="Named handlers of this event, on the Events tab, included by any profile." actions={newHandler} data-test="shared">
 			<div class="rows">
 				{#each shared as h (h.name)}
 					<a class="row-item row-link" href={partHash('handler', h.name)}>
-						<div class="row-main"><span class="mono">{h.name}</span><div class="body-sm sub">{h.description}</div></div>
+						<div class="row-main"><div class="row-line"><span class="mono">{h.name}</span>{#if everyText(h.event, h.every)}<Badge>{everyText(h.event, h.every)}</Badge>{/if}</div><div class="body-sm sub">{h.description}</div></div>
 						<div class="counts body-sm">{h.used_by.length ? `Used by ${h.used_by.join(', ')}` : 'Not used'}</div>
 					</a>
 				{:else}<p class="empty">No shared handlers yet.</p>{/each}

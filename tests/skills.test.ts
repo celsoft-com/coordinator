@@ -155,3 +155,55 @@ test('an event with no handlers in the profile is recorded read, so it never wak
 	expect(w.system.bus.pending(SLOT)).toEqual([]);
 	expect(w.system.bus.messages().find((m) => m.type === 'event')).toMatchObject({ body: { name: 'pr_feedback', handlers: [] } });
 });
+
+test("a lead event gives the coordinator's built-in handler first, then the profile's with its variables filled in", async () => {
+	const w = world();
+	await webProfile(w);
+	await w.save('profile', 'web-app', { handlers: [{ event: 'lead_given', text: 'Tell {{lead}} what {{slot}} has changed, {{user}}.' }] });
+	add(w.system, 'a1', { track: 'work', repo: API, type: 'free', state: 'working', pane: 'w1:p1' });
+	const handlers = w.system.events.fire(SLOT, 'lead_given', null, undefined, 'acme/web@work');
+	expect(handlers).toHaveLength(2);
+	expect(handlers[0]).toMatch(/acme\/web@work/);
+	expect(handlers[1]).toBe(`Tell acme/web@work what ${SLOT} has changed, ${w.system.config.info().user.name}.`);
+});
+
+test("a handler naming a variable its event lacks is refused, naming the ones it has; agent_started's are filled in the start prompt", async () => {
+	const w = world();
+	const bad = await refusal(() => w.save('handler', 'oops', { event: 'plan_approved', text: 'Ask {{lead}} first.' }));
+	expect(bad.message).toMatch(/plan_approved has no variable \{\{lead\}\}; it has .*\{\{issue\}\}/);
+	expect((await refusal(() => w.save('profile', 'p', { handlers: [{ event: 'landed', text: '{{turns}}' }] }))).message).toMatch(/landed has no variable \{\{turns\}\}/);
+	await webProfile(w);
+	await w.save('profile', 'web-app', { handlers: [{ event: 'agent_started', text: 'You work on {{slot}}.' }] });
+	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
+	expect(readFileSync(join(w.system.launcher.state, 'agents', s.id, 'prompt.md'), 'utf8')).toMatch(`You work on ${SLOT}.`);
+});
+
+test('the view lists the built-in handlers, written with variables', () => {
+	const view = world().system.skills.view();
+	expect(view.builtins.map((b) => [b.name, b.event])).toEqual([
+		['bus-rules', 'agent_started'], ['working', 'agent_started'], ['handover', 'lead_given'], ['released', 'lead_cleared'], ['briefing', 'follower_added'], ['unled', 'follower_removed']
+	]);
+	expect(view.builtins.find((b) => b.name === 'handover')!.text).toMatch(/\{\{lead\}\}/);
+});
+
+test('a Reminder comes due by turns as one quiet Message: never waking, never two waiting, dropped on landing', async () => {
+	const herdr = new FakeHerdr();
+	const w = world(herdr);
+	await webProfile(w);
+	await w.save('profile', 'web-app', { handlers: [{ event: 'turn_ended', every: 2, text: 'Turn {{turns}}: keep the style.' }] });
+	add(w.system, 'a1', { track: 'work', repo: API, type: 'free', state: 'working', pane: 'w1:p1' });
+	const pane = (state: string) => ({ id: 'w1:p1', workspace: 'w1', state, claudeSession: 'a1' }) as never;
+	const turn = () => { w.system.tracker.sync([pane('working')]); w.system.tracker.sync([pane('idle')]); };
+	const reminders = () => w.system.bus.pending(SLOT).filter((m) => m.type === 'event').map((m) => m.body.handlers);
+	turn();
+	expect(reminders()).toEqual([]);
+	turn();
+	expect(reminders()).toEqual([['Turn 2: keep the style.']]);
+	turn(); turn();
+	expect(reminders()).toHaveLength(1);
+	expect(w.system.bus.session('a1').turns).toBe(4);
+	await w.system.waker.step();
+	expect(herdr.woken).toEqual([]);
+	await w.system.messaging.send(SLOT, 'landed', { note: 'done' });
+	expect(reminders()).toEqual([]);
+});

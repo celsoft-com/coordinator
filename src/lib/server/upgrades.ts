@@ -133,6 +133,13 @@ export const STEPS: Step[] = [
 			const { wake_retry_seconds: _, ...kept } = records(config.settings) as Record<string, unknown>;
 			if (config.settings) config.settings = kept;
 		}
+	},
+	{
+		to: 12,
+		what: 'Reminders: each Session counts its turns, and a turn_ended handler says how often it is given',
+		run() {
+			// Nothing to change: a Session with no count loads as 0 turns, and a handler with none as every 10.
+		}
 	}
 ];
 

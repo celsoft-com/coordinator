@@ -4,7 +4,7 @@
 	import Tabs from '#lib/service-dark/components/Tabs.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { hashOf } from '#lib/view.ts';
-	import { EVENTS, PART_KINDS, partHash, type EditableKind, type PartKind } from '#lib/schemas/profiles.ts';
+	import { EVENTS, everyText, PART_KINDS, partHash, type EditableKind, type PartKind } from '#lib/schemas/profiles.ts';
 	import { Plus } from '@lucide/svelte';
 	import Panel from './Panel.svelte';
 
@@ -16,7 +16,7 @@
 		profile: 'What a repo picks in its settings: the skill groups, skills, and event handlers its agents get, on top of their Agent Type.',
 		skill_group: 'Named sets of skills that profiles include; an Agent Type always loads its own base groups.',
 		handler: '',
-		event: "The bus's events: the moments in an agent's work it sees, fixed in its code. Under each are its shared handlers, named text the agent is told when the event happens, in every profile that includes one.",
+		event: "The bus's events: the moments in an agent's work it sees, fixed in its code. Under each, the coordinator's built-in handlers, which every agent is told first, then your shared handlers, told in every profile that includes one.",
 		skill: 'The User Skills the coordinator ships, which skill groups and profiles include: Default Skills, which every agent gets at first, and Extra Skills, used only when chosen. They are read from the coordinator folder, not edited here.'
 	};
 	const tabs = $derived([
@@ -72,21 +72,31 @@
 				{:else}<p class="empty">No skill groups yet.</p>{/each}
 			{:else if tab === 'event'}
 				{#each Object.entries(EVENTS) as [event, e] (event)}
-					<a class="row-item row-link row-event" href={partHash('event', event)} data-part="event:{event}">
+					<div class="row-head row-event" data-part="event:{event}">
 						<div class="row-main">
-							<div class="row-line"><span class="mono"><strong>{event}</strong></span><Badge>Built in</Badge></div>
+							<div class="row-line"><a class="event-name" href={partHash('event', event)}>{e.label}</a><span class="mono body-sm sub">{event}</span></div>
 							<div class="body-sm sub">{e.when} {e.how}</div>
 						</div>
-					</a>
+						<Button variant="quiet" size="sm" data-new-handler={event} onclick={() => page.open('part', `handler:${event}`)} icon={Plus}>Add handler</Button>
+					</div>
+					{#each v.builtins.filter((b) => b.event === event) as b (b.name)}
+						<a class="row-item row-link row-nested" href={partHash('event', event)} data-builtin={b.name}>
+							<div class="row-main">
+								<div class="row-line"><span class="mono">{b.name}</span><Badge>Built in</Badge></div>
+								<div class="body-sm sub">{b.description}</div>
+							</div>
+							<div class="counts body-sm">Every agent{b.on_slot ? ' on a slot' : ''}</div>
+						</a>
+					{/each}
 					{#each v.handlers.filter((h) => h.event === event) as h (h.name)}
 						<a class="row-item row-link row-nested" href={partHash('handler', h.name)} data-part="handler:{h.name}">
 							<div class="row-main">
-								<div class="row-line"><span class="mono">{h.name}</span></div>
+								<div class="row-line"><span class="mono">{h.name}</span>{#if everyText(h.event, h.every)}<Badge>{everyText(h.event, h.every)}</Badge>{/if}</div>
 								<div class="body-sm sub">{h.description}</div>
 							</div>
 							<div class="counts body-sm">{usedBy(h.used_by)}</div>
 						</a>
-					{:else}<p class="empty body-sm row-nested">No shared handlers yet.</p>{/each}
+					{:else}{#if !v.builtins.some((b) => b.event === event)}<p class="empty body-sm row-nested">No handlers yet.</p>{/if}{/each}
 				{/each}
 			{:else}
 				{#each v.skills as s (s.name)}

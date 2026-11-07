@@ -171,9 +171,15 @@ export async function seedSkills(system: System): Promise<void> {
 		['screenshots', 'plan_approved', 'Phone and desktop screenshots of every changed page.', 'Before you ask to land, take phone and desktop screenshots of every page you changed and attach them to your done ask.\n\nName each file for its page and width.']
 	])
 		await save('handler', name, { event, description, text });
+	await save('handler', 'style-reminder', {
+		event: 'turn_ended', every: 10, description: 'Keep the writing style through a long session.',
+		text: 'Reminder: follow the writing-style skill in everything you write for the user: one idea per line, plain words, no dashes.'
+	});
 	await save('profile', 'api-service', {
 		description: 'API work: contract tests before landing, OpenAPI kept in step.', skill_groups: ['testing'], skills: ['github-actions'],
-		handlers: [{ handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { handler: 'comment-endpoints' }]
+		handlers: [{ handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { handler: 'comment-endpoints' }, { handler: 'style-reminder' },
+			{ event: 'turn_ended', every: 25, text: 'Reminder, {{turns}} turns in: every endpoint you change in {{repo}} needs its contract test before you ask to land.' },
+			{ event: 'lead_given', text: 'Tell {{lead}} which endpoints in {{repo}} your branch already changes.' }]
 	});
 	await save('profile', 'web-app', {
 		description: 'Svelte and Netlify work: web skills, screenshots before landing.', skill_groups: ['web', 'testing'], skills: ['questions'],

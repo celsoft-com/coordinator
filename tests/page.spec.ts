@@ -1480,12 +1480,32 @@ test('the Skills view lists profiles, skill groups, skills, and events by name, 
 	await expect(signed.locator('[data-skill=plan]')).toHaveCount(0);
 	await signed.getByRole('tab', { name: /Events/ }).click();
 	const events = signed.locator('[data-test=list-event] [data-part^="event:"]');
-	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /lead_given/, /lead_cleared/, /follower_added/, /follower_removed/, /landed/]);
-	await signed.locator('[data-part="event:plan_approved"]').click();
+	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /lead_given/, /lead_cleared/, /follower_added/, /follower_removed/, /turn_ended/, /landed/]);
+	await signed.locator('[data-part="event:plan_approved"] .event-name').click();
 	await expect(signed).toHaveURL(/#sk=event:plan_approved$/);
 	await expect(signed.locator('[data-test=shared]')).toContainText('contract-tests');
 	await expect(signed.locator('[data-test=shared]')).toContainText('screenshots');
 	await expect(signed.locator('.crumbs')).toContainText('Events');
+});
+
+test("an event's page shows its built-in handlers and variables, and a new handler is checked for them and for a Reminder's turns", async ({ signed, server }) => {
+	await signed.goto(url(server, '#sk=event:lead_given'));
+	await expect(signed.locator('[data-test=builtins] [data-builtin=handover]')).toContainText('{{lead}}');
+	await expect(signed.locator('[data-test=variables]')).toContainText('{{lead}}');
+	await signed.goto(url(server, '#skills=event'));
+	await expect(signed.locator('[data-part="event:lead_given"] ~ [data-builtin=handover]').first()).toBeVisible();
+	await signed.locator('[data-new-handler=turn_ended]').click();
+	const dialog = signed.locator('#part-dialog');
+	await dialog.locator('#part-name').fill('nudge');
+	await dialog.locator('#part-text').fill('Ask {{lead}} again.');
+	await expect(dialog).toContainText('turn_ended has no variable {{lead}}');
+	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
+	await dialog.locator('#part-text').fill('{{turns}} turns in: keep the style.');
+	await dialog.locator('#part-every').fill('0');
+	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
+	await dialog.locator('#part-every').fill('5');
+	await dialog.getByRole('button', { name: 'Create' }).click();
+	await expect.poll(() => server.bus.skills().handlers.nudge).toMatchObject({ event: 'turn_ended', every: 5, text: '{{turns}} turns in: keep the style.' });
 });
 
 test("a profile's page adds and removes skill groups, skills, and handlers by picking, each saved on the bus", async ({ signed, server }) => {

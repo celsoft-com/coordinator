@@ -1,12 +1,12 @@
 /** Acting on typed Messages, sent by a slot or user: each Message Type's body is handled by the one method registered for it. */
 
 import type { Bus } from '../bus';
-import { briefing, handover, leadsFollowers, released, unled } from '../leads';
+import { leadsFollowers } from '../leads';
 import { Repos } from '../repos';
 import * as messages from '../messages';
 import { allStages, BUILDING, FOLLOWERS, LAND_REVIEW, LANDED, LANDING, nameable, PLAN_REVIEW, PLANNING, registrable } from '../stages';
 import {
-	addressOfIssue, BUS, parseSlot, inboxOf, isLive, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, USER, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
+	addressOfIssue, BUS, parseSlot, inboxOf, isLive, isReminder, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, USER, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
 	type IssueState, type Message, type Session
 } from '../model';
 import type { Catalogs } from './catalog';
@@ -70,7 +70,7 @@ export class Messaging {
 		followers.hooks = {
 			start: (s, b) => this.launchOrHold(s, b),
 			lead: (follower, lead) => this.grantLead(follower, lead),
-			briefed: (lead, follower) => void this.events.fire(lead, 'follower_added', null, undefined, [briefing(follower)])
+			briefed: (lead, follower) => void this.events.fire(lead, 'follower_added', null, undefined, follower)
 		};
 		this.handlers = {
 			message: (s, b) => this.message(s, b),
@@ -454,6 +454,8 @@ export class Messaging {
 		if (end) for (const a of about ? [about, ...also] : also) this.issues.close(slot, a, said, true);
 		if (me && !end) this.bus.updateSession(me.id, { stage: BUILDING, status: said, status_at: now() });
 		else if (me) this.bus.updateSession(me.id, { landed_at: now(), stage: LANDED, status: said, status_at: now() });
+		// A Reminder still waiting is for work now done.
+		if (end) this.bus.deliver(slot, this.bus.pending(slot).filter(isReminder).map((m) => m.id), now());
 		this.bus.record(slot, USER, 'landed', {
 			...(commit ? { commit } : {}), ...(link ? { link } : {}), ...(note ? { note } : {}), ...(about ? { about } : {}), ...(also.length ? { also } : {}),
 			...(end ? {} : { more: true })
@@ -537,13 +539,13 @@ export class Messaging {
 		this.bus.updateSession(follower.id, { lead });
 		this.bus.record(USER, BUS, 'lead', body);
 		if (was) {
-			this.events.fire(body.to, 'lead_cleared', null, undefined, [released(was)]);
-			this.events.fire(was, 'follower_removed', null, undefined, [unled(body.to)]);
+			this.events.fire(body.to, 'lead_cleared', null, undefined, was);
+			this.events.fire(was, 'follower_removed', null, undefined, body.to);
 		}
 		const held: Answer = {};
 		if (lead) {
-			this.events.fire(body.to, 'lead_given', null, undefined, [handover(lead)]);
-			this.events.fire(lead, 'follower_added', null, undefined, [briefing(body.to)]);
+			this.events.fire(body.to, 'lead_given', null, undefined, lead);
+			this.events.fire(lead, 'follower_added', null, undefined, body.to);
 			for (const slot of [body.to, lead]) {
 				const why = await this.wakeSlot(sender, slot);
 				if (why) held[slot] = why;

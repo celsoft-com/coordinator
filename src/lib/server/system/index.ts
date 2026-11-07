@@ -115,7 +115,7 @@ export class System {
 		this.catalogs = new Catalogs(bus, this.types, (this.repos = new RepoRegistry(bus, this.config)), this.config);
 		this.skills = new Skills(bus, this.types, options.skills);
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
-		this.events = new Events(bus, this.skills, this.types);
+		this.events = new Events(bus, this.skills, this.types, () => this.config.info().user.name);
 		this.launcher.profile = (repo, kind) => this.skills.resolve(repo, kind);
 		this.launcher.launching = (slot, kind) => void this.events.fire(slot, 'agent_started', null, kind);
 		this.slots = new Slots(bus, this.herdr, this.launcher);
@@ -132,6 +132,7 @@ export class System {
 		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events, this.logins);
 		this.throttle.release = (item) => this.messaging.release(item);
 		this.tracker = new Tracker(bus, this.herdr);
+		this.tracker.turnEnded = (slot) => this.events.turnEnded(slot);
 		this.layout = new Layout(bus, this.herdr, (repo) => this.launcher.checkout(repo));
 		this.cleanup = new Cleanup(bus, this.herdr, this.launcher, this.issues);
 		this.console = new Console(bus, this.herdr, this.launcher, this.config, state, options.console);

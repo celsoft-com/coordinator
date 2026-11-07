@@ -7,7 +7,7 @@
 import type { Bus } from '../bus';
 import type { HerdrService } from '../herdr';
 import { get } from '../log';
-import { BUS, inboxOf, isLive, openAsk, slotOf, USER, type Message, type Session } from '../model';
+import { BUS, inboxOf, isLive, isQuiet, openAsk, slotOf, USER, type Message, type Session } from '../model';
 import type { Settings } from '../settings';
 import type { Config } from './config';
 import { PR_OPEN } from '../stages';
@@ -21,10 +21,10 @@ export const WAKE_LINE = 'BUS: Messages are waiting. Read them with the bus send
 
 /** Whether a Message wakes the slot's idle agent: one from the user or the bus (its events with something to say, PR news,
  * its followers' landings), or from a slot it works with, its lead, a follower, the slot that started it or one it started.
- * Catalog changes and other slots' Messages are quiet: the agent hears of them on its next turn. The console, the user's
+ * Catalog changes, Reminders, and other slots' Messages are quiet: the agent hears of them on its next turn. The console, the user's
  * inbox, is woken for every Message to the user. */
 export function wakes(m: Message, slot: string, sessions: Session[]): boolean {
-	if (m.type === 'catalog') return false;
+	if (isQuiet(m)) return false;
 	if (slot === USER || m.from === USER || m.from === BUS) return true;
 	const at = (x: string) => sessions.filter((s) => slotOf(s) === x).at(-1);
 	const mine = at(slot);
@@ -117,7 +117,7 @@ export class Waker {
 			const slot = slotOf(s);
 			this.tellLeadIfBlocked(s);
 			if (!(isLive(s) && slot && s.pane && AT_REST.has(s.state))) continue;
-			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).some((m) => m.type !== 'catalog')) await this.end(slot);
+			if ((s.landed_at || (s.stage === PR_OPEN && this.bus.landing(slot)?.end)) && !s.keep_open && !this.bus.pending(slot).some((m) => !isQuiet(m))) await this.end(slot);
 		}
 	}
 

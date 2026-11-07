@@ -1,10 +1,11 @@
 /** The Brief: what the bus tells every agent at start, written for its slot. Who and where it is, then, for an agent on a slot,
- * the bus's rules and the Working steps for its leash. The start prompt is built here from the Instruction Kinds in a fixed
+ * the built-in handlers of agent_started. The start prompt is built here from the Instruction Kinds in a fixed
  * order: the Agent Type's Type Prompt, the Brief, the Profile Instructions, then the catalog. */
 
 import type { AgentType } from './agentTypes';
-import { followerBrief, leaderBrief } from './leads';
+import { briefing, followerBrief, handover, leaderBrief, released, unled } from './leads';
 import { slotName, type Leash } from './model';
+import type { BuiltIn, Event } from '../schemas/profiles';
 import type { ServerInfo } from './system/config';
 
 /** What the Brief is written from: the Session, its slot, and the coordinator. */
@@ -118,9 +119,29 @@ export function identity(kind: AgentType, req: BriefFacts): string {
  * Instructions, and the catalog. The bus's rules and Working steps are for agents on slots; a Session outside one (the
  * console) has its own text. */
 export function startPrompt(kind: AgentType, typeFiles: string[], req: BriefFacts): string {
-	const parts = [
-		kind.prompt, ...typeFiles, identity(kind, req), req.repo ? BRIEF : '',
-		req.repo ? working(req.leash, req.keepOpen, req.lead ?? null) : '', startedText(req.started ?? []), req.catalog
-	];
+	const parts = [kind.prompt, ...typeFiles, identity(kind, req), ...builtIns('agent_started', req), startedText(req.started ?? []), req.catalog];
 	return parts.filter(Boolean).join('\n\n');
+}
+
+/** What a built-in handler is written from: the agent's slot and leash, and the other slot of a lead event. */
+export type BuiltInFacts = Pick<BriefFacts, 'repo' | 'leash' | 'keepOpen' | 'lead'> & { other?: string };
+
+/** The coordinator's own handlers: at each event, its words come first, then the profile's. */
+export const BUILT_INS: (Omit<BuiltIn, 'text'> & { text: (f: BuiltInFacts) => string })[] = [
+	{ name: 'bus-rules', event: 'agent_started', on_slot: true, description: 'How it uses the bus: whose Messages to trust, reporting its stage, and reading when woken.', text: () => BRIEF },
+	{ name: 'working', event: 'agent_started', on_slot: true, description: 'The Working steps for its leash: when it asks the user or its lead, how it lands, and what happens after.', text: (f) => working(f.leash, f.keepOpen, f.lead ?? null) },
+	{ name: 'handover', event: 'lead_given', on_slot: true, description: 'Tells the follower to stop other work, introduce itself, and take its lead\'s word as the user\'s.', text: (f) => handover(f.other ?? '') },
+	{ name: 'released', event: 'lead_cleared', on_slot: true, description: 'Tells the follower to take only the user\'s word again.', text: (f) => released(f.other ?? '') },
+	{ name: 'briefing', event: 'follower_added', on_slot: true, description: 'Tells the lead its follower waits on it, and how to direct it.', text: (f) => briefing(f.other ?? '') },
+	{ name: 'unled', event: 'follower_removed', on_slot: true, description: 'Tells the former lead its follower answers to the user again.', text: (f) => unled(f.other ?? '') }
+];
+
+/** The built-in handlers of an event for one agent, in order, each written for it. */
+export function builtIns(event: Event, f: BuiltInFacts): string[] {
+	return BUILT_INS.filter((b) => b.event === event && (f.repo || !b.on_slot)).map((b) => b.text(f)).filter(Boolean);
+}
+
+/** The built-in handlers as the page shows them: for a gated agent the user approves, written with the same variables as the user's. */
+export function builtInSamples(): BuiltIn[] {
+	return BUILT_INS.map(({ text, event, ...b }) => ({ ...b, event, text: text({ repo: '{{repo}}', other: event.startsWith('lead_') ? '{{lead}}' : '{{follower}}' }) }));
 }
