@@ -18,6 +18,7 @@ export { default as LoadingBar } from './components/LoadingBar.svelte';
 export { default as ColorPicker } from './components/ColorPicker.svelte';
 export { default as Checklist } from './components/Checklist.svelte';
 export { default as Filter } from './components/Filter.svelte';
+export { default as FileBrowser } from './components/FileBrowser.svelte';
 export { resizable } from './actions/resizable.js';
 export { codeInput } from './actions/codeInput.js';
 export { modal } from './actions/modal.js';

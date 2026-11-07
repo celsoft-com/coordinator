@@ -17,8 +17,8 @@
     description?: string;
     /** Shown beside the title: a Lucide name (built in or registered) or a Lucide Svelte component. */
     icon?: string | Component<any>;
-    /** sm is 400px wide, md is 480px. */
-    size?: 'sm' | 'md';
+    /** sm is 400px wide, md 480px, lg 640px for browsing, such as FileBrowser. */
+    size?: 'sm' | 'md' | 'lg';
     onclose?: () => void;
     /**
      * Makes the body and footer one form. On submit the dialog waits for this promise: fields lock, the
@@ -76,7 +76,7 @@
 {/snippet}
 
 <dialog
-  class={['sd-dialog', size === 'sm' && 'sd-dialog-sm']}
+  class={['sd-dialog', size === 'sm' && 'sd-dialog-sm', size === 'lg' && 'sd-dialog-lg']}
   aria-labelledby="sd-dialog-{uid}-title"
   aria-describedby={description ? `sd-dialog-${uid}-desc` : undefined}
   use:modal={{ open, onclose: close }}

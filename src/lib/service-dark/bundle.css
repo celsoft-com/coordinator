@@ -302,3 +302,35 @@ body.sd-resizing, body.sd-resizing * { cursor: col-resize !important; user-selec
 .sd-settings-open { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--row-height); padding: 0 var(--space-2); border: 0; border-bottom: 1px solid var(--line-100); background: transparent; color: var(--info); font: 400 14px/20px var(--font-sans); text-align: left; cursor: pointer; }
 .sd-settings-open:hover { background: var(--bg-200); }
 .sd-settings-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* FileBrowser: a wide Dialog with a breadcrumb, an Up button and one listbox of folders and files. */
+.sd-dialog-lg { max-width: 640px; }
+.sd-fb { display: flex; flex-direction: column; gap: var(--space-3); }
+.sd-fb-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.sd-fb-crumbs { min-width: 0; overflow-x: auto; }
+.sd-fb-crumbs ol { display: flex; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.sd-fb-crumbs li { display: flex; align-items: center; gap: 2px; color: var(--ink-300); }
+.sd-fb-crumbs li .sd-icon { width: 14px; height: 14px; }
+.sd-fb-crumbs button { padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-200); font: 400 13px/18px var(--font-sans); cursor: pointer; }
+.sd-fb-crumbs button:hover { background: var(--bg-300); color: var(--ink-100); }
+.sd-fb-crumbs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.sd-fb-crumbs [aria-current] { padding: 2px 6px; font: 500 13px/18px var(--font-sans); color: var(--ink-100); }
+.sd-fb-list { height: 320px; overflow-y: auto; border: 1px solid var(--line-100); border-radius: var(--radius-md); background: var(--bg-200); }
+.sd-fb-items { margin: 0; padding: 4px; list-style: none; outline: none; }
+.sd-fb-items:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); border-radius: var(--radius-md); }
+.sd-fb-item { display: grid; grid-template-columns: 16px 1fr auto 96px; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-sm); color: var(--ink-200); cursor: default; user-select: none; }
+.sd-fb-item .sd-icon { color: var(--ink-300); }
+.sd-fb-item:hover { background: var(--bg-300); }
+.sd-fb-items:focus-visible .sd-fb-active { box-shadow: inset 0 0 0 1px var(--line-200); }
+.sd-fb-item[aria-selected="true"] { background: var(--accent-soft); color: var(--ink-100); }
+.sd-fb-item[aria-selected="true"] .sd-icon { color: var(--accent); }
+.sd-fb-dim { opacity: .5; }
+.sd-fb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 14px/20px var(--font-sans); color: var(--ink-100); }
+.sd-fb-meta { font: 400 12px/16px var(--font-mono); color: var(--ink-300); text-align: right; white-space: nowrap; }
+.sd-fb-go { justify-self: end; }
+.sd-fb-note { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); height: 100%; margin: 0; padding: var(--space-4); text-align: center; font: 400 13px/18px var(--font-sans); color: var(--ink-300); }
+.sd-fb-note[role="status"] { flex-direction: row; }
+.sd-fb-picked { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px/16px var(--font-mono); color: var(--ink-300); }
+.sd-dialog-foot:has(.sd-fb-picked) { flex-wrap: nowrap; }
+@media (max-width: 520px) { .sd-fb-item { grid-template-columns: 16px 1fr auto; } .sd-fb-item > .sd-fb-meta:last-child { display: none; } }
+.sd-fb .sd-filter { max-width: none; }
