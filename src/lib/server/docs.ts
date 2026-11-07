@@ -113,9 +113,10 @@ export class Docs {
 		return this.base ? new URL(docPath(record).slice(1), this.base).href : docPath(record);
 	}
 
-	/** Where a version's frame loads it from: the page's own path, then its key and version. */
+	/** Where a version's frame loads it from: the page's own path, then its key and version. It names index.html, since a folder's
+	 * trailing slash is dropped by the router, and the page's relative paths must resolve inside its version. */
 	frame(record: DocRecord, version = latest(record)): string {
-		return `${docPath(record)}/f/${record.key}/${version}/`;
+		return `${docPath(record)}/f/${record.key}/${version}/${ENTRY}`;
 	}
 }
 

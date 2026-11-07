@@ -1107,6 +1107,102 @@ test('Approve plan records the user\'s approval on the bus and tells the holder 
 	expect(server.bus.pending('acme/api@api/review').find((m) => m.body.event === 'plan approved')?.body).toMatchObject({ event: 'plan approved', text: expect.stringMatching(/^Phase 2: .*The user approved it on their page/) });
 });
 
+/** A document published into fix-login by its holder, a page reading its context through doc.js and asking to comment, and a plan
+ * linking to it. */
+async function withDoc(server: Server, tmp: string): Promise<{ link: string; frame: string }> {
+	const dir = join(tmp, 'doc-page');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'index.html'), `<!doctype html><script src="/docs/doc.js"></script>
+<h1>Store design</h1><div id="ctx"></div><div id="cookie"></div><button id="c">comment</button><button id="x">elsewhere</button><div id="out"></div>
+<script>
+document.getElementById('cookie').textContent = (() => { try { return 'cookie:' + document.cookie; } catch (e) { return 'no cookie'; } })();
+fetch('plan.json').then((r) => r.json()).then((p) => document.querySelector('h1').dataset.gist = p.gist);
+coordinator.on('change', (c) => (document.getElementById('ctx').textContent = [c.issue.title, c.issue.state, c.document.version, c.live].join('|')));
+const out = (p) => p.then(() => (document.getElementById('out').textContent = 'sent'), (e) => (document.getElementById('out').textContent = 'no: ' + e.message));
+document.getElementById('c').onclick = () => out(coordinator.act('issue_comment', { issue: 'acme/api#fix-login', text: 'From the plan' }));
+document.getElementById('x').onclick = () => out(coordinator.act('issue_comment', { issue: 'acme/web#other', text: 'Elsewhere' }));
+</script>`);
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify({ gist: 'kept' }));
+	const issue = 'acme/api#fix-login';
+	const published = (await server.system.messaging.send('acme/api@api/review', 'doc_publish', { issue, name: 'store-design', title: 'Store design', path: dir })) as { link: string };
+	await server.system.messaging.send('acme/api@api/review', 'issue_plan', { issue, link: published.link, name: 'Phase 1: the store' });
+	const record = server.system.docs.get({ issue, name: 'store-design' })!;
+	return { link: published.link, frame: server.system.docs.frame(record) };
+}
+
+test("an issue lists its documents, and its plan opens its document framed under a live header, sandboxed", async ({ signed, server, tmp }) => {
+	await withDoc(server, tmp);
+	await signed.evaluate(() => (location.hash = '#i=' + encodeURIComponent('acme/api#fix-login')));
+	const row = signed.locator('[data-issue-detail] [data-doc-row="acme/api#fix-login/store-design"]');
+	await expect(row).toContainText('Store design');
+	await expect(row).toContainText('store-design');
+	await expect(row).toContainText('Plan');
+	await signed.locator('[data-issue-detail] [data-plan-link]').click();
+	await expect(signed).toHaveURL(/#d=acme%2Fapi%23fix-login%2Fstore-design$/);
+	const view = signed.locator('[data-view=doc]');
+	await expect(view.locator('h1.title')).toHaveText('Store design');
+	await expect(view.locator('[data-test=doc-live]')).toHaveText('Live');
+	await expect(view.locator('[data-test=doc-plan-state]')).toHaveText('Plan not approved yet');
+	await expect(signed.locator('.crumbs')).toContainText('acme/api#fix-login');
+	await expect(view.locator('iframe')).toHaveAttribute('sandbox', /allow-scripts/);
+	await expect(view.locator('iframe')).not.toHaveAttribute('sandbox', /allow-same-origin/);
+	const inside = signed.frameLocator('[data-view=doc] iframe');
+	await expect(inside.locator('h1')).toHaveAttribute('data-gist', 'kept');
+	await expect(inside.locator('#cookie')).toHaveText(/^(no cookie|cookie:)$/);
+	await expect(inside.locator('#ctx')).toHaveText('Fix the login redirect|held|1|true');
+	await view.locator('[data-approve-plan]').click();
+	await expect(view.locator('[data-test=doc-plan-state]')).toHaveText('Plan approved');
+	expect(server.bus.issue('acme/api#fix-login')!.plans[0]).toMatchObject({ approved_version: 1 });
+});
+
+test("a document's own link shows the same header and frame, paired; its files are read by its key alone, sandboxed", async ({ page, signed, server, tmp }) => {
+	const { link, frame } = await withDoc(server, tmp);
+	const path = new URL(link).pathname.slice(1);
+	await signed.goto(url(server, path));
+	await expect(signed.locator('[data-view=doc] h1.title')).toHaveText('Store design');
+	await expect(signed.locator('[data-doc-open]')).toHaveCount(0);
+	await expect(signed.frameLocator('[data-view=doc] iframe').locator('#ctx')).toHaveText('Fix the login redirect|held|1|true');
+	await signed.locator('[data-view=doc] a', { hasText: 'acme/api#fix-login' }).click();
+	await expect(signed.locator('[data-issue-detail]')).toBeVisible();
+
+	const other = await page.context().browser()!.newContext();
+	try {
+		const stranger = await other.newPage();
+		await stranger.goto(url(server, path));
+		await expect(stranger).toHaveURL(/\/pair$/);
+		const file = await stranger.request.get(url(server, frame.slice(1).replace('index.html', 'plan.json')));
+		expect(file.status()).toBe(200);
+		expect(file.headers()['content-security-policy']).toMatch(/^sandbox allow-scripts/);
+		expect(await file.json()).toEqual({ gist: 'kept' });
+		expect((await stranger.request.get(url(server, frame.slice(1).replace(/\/f\/[^/]+\//, '/f/wrong/') .replace('index.html', 'plan.json')))).status()).toBe(404);
+		expect((await stranger.request.get(url(server, 'docs/doc.js'))).headers()['content-type']).toMatch(/javascript/);
+	} finally {
+		await other.close();
+	}
+});
+
+test('a document asks to act through doc.js, and it is sent as the user only once they confirm, only on its own issue', async ({ signed, server, tmp }) => {
+	await withDoc(server, tmp);
+	await signed.evaluate(() => (location.hash = '#d=' + encodeURIComponent('acme/api#fix-login/store-design')));
+	const inside = signed.frameLocator('[data-view=doc] iframe');
+	await expect(inside.locator('#ctx')).toContainText('Fix the login redirect');
+
+	await inside.locator('#x').click();
+	await expect(inside.locator('#out')).toHaveText('no: a document acts only on its own issue, acme/api#fix-login');
+
+	await inside.locator('#c').click();
+	await expect(signed.locator('[data-test=doc-ask-type]')).toHaveText('issue_comment');
+	await expect(signed.locator('[data-test=doc-ask-body]')).toContainText('From the plan');
+	await signed.locator('[data-close="doc-ask"]').click();
+	await expect(inside.locator('#out')).toHaveText('no: the user declined');
+	expect(server.bus.issue('acme/api#fix-login')!.comments).toEqual([]);
+
+	await inside.locator('#c').click();
+	await signed.locator('[data-form="doc-ask-form"]').click();
+	await expect(inside.locator('#out')).toHaveText('sent');
+	expect(server.bus.issue('acme/api#fix-login')!.comments).toMatchObject([{ by: USER, text: 'From the plan' }]);
+});
+
 const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
 
 test('the Repos view lists every repo the bus keeps, with its default branch and what works in it', async ({ signed, server }) => {

@@ -129,5 +129,5 @@ test('issues lists each issue\'s documents with their newest folders, and the pa
 	const page = (await model(system)) as Answer;
 	const shown = page.issues.find((i: Answer) => i.address === ISSUE);
 	expect(shown.docs).toMatchObject([{ address: `${ISSUE}/store-design`, path: '/docs/acme/api/fix-login/store-design', versions: [1] }]);
-	expect(shown.docs[0].frame).toMatch(/^\/docs\/acme\/api\/fix-login\/store-design\/f\/[\w-]+\/1\/$/);
+	expect(shown.docs[0].frame).toMatch(/^\/docs\/acme\/api\/fix-login\/store-design\/f\/[\w-]+\/1\/index\.html$/);
 });

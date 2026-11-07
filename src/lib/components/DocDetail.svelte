@@ -22,7 +22,7 @@
 	const p = $derived(i.plans.find((p) => p.link === d.path));
 	let picked = $state<number | null>(null);
 	const shown = $derived(picked !== null && d.versions.includes(picked) ? picked : d.version);
-	const src = $derived(d.frame.replace(/\/\d+\/$/, `/${shown}/`));
+	const src = $derived(d.frame.replace(/\/\d+\/index\.html$/, `/${shown}/index.html`));
 	const approvedOther = $derived(!!p?.approved_at && p.approved_version !== null && p.approved_version !== d.version);
 
 	let frame = $state<HTMLIFrameElement>();

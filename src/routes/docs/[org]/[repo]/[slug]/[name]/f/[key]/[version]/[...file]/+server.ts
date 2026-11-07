@@ -14,6 +14,8 @@ export const GET: RequestHandler = ({ params, locals }) => {
 		headers: {
 			'Content-Type': lookup(file) ?? 'application/octet-stream',
 			'Content-Security-Policy': `sandbox ${DOC_SANDBOX}`,
+			// The sandboxed frame's origin is opaque, so its own fetches, such as the plan renderer's plan.json, are cross-origin.
+			'Access-Control-Allow-Origin': '*',
 			'X-Content-Type-Options': 'nosniff',
 			'Referrer-Policy': 'no-referrer',
 			'Cache-Control': 'private, max-age=31536000, immutable'
