@@ -7,7 +7,7 @@ import * as messages from '../messages';
 import { allStages, BUILDING, FOLLOWERS, LAND_REVIEW, LANDED, LANDING, nameable, PLAN_REVIEW, PLANNING, registrable } from '../stages';
 import {
 	addressOfIssue, BUS, parseSlot, inboxOf, isLive, isReminder, latestPerSlot, leadsAtAnyDepth, now, openAsk, Refused, USER, slotOf, unclosed, unfinishedFollowers, type Held, type Issue, type IssueMove,
-	type IssueState, type Message, type Session
+	type IssueState, type Message, type Repo, type Session
 } from '../model';
 import type { Catalogs } from './catalog';
 import type { Followers, Outcome } from './followers';
@@ -113,7 +113,11 @@ export class Messaging {
 			slots: async (_s, b) => this.slotList(b.repo ? { ...b, repo: (await this.catalogs.repos.known(b.repo)).repo } : b),
 			history: (_s, b) => this.history(b),
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
-			changes: async (_s, b) => ({ ...this.landings.changes.page((await this.catalogs.repos.known(b.repo)).repo, b.before ?? null) }),
+			changes: async (_s, b) => {
+				const repo = await this.catalogs.repos.known(b.repo);
+				if (b.from || b.to) return this.changesBetween(repo, b.from, b.to);
+				return { ...this.landings.changes.page(repo.repo, b.before ?? null) };
+			},
 			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
 			login_set: async (s, b) => ({ ...(await this.logins.set(s, b)) }),
 			login_remove: (s, b) => ({ removed: this.logins.remove(s, b.login).login }),
@@ -237,6 +241,7 @@ export class Messaging {
 	/** Start an agent, or hold the start while resources are short. A start naming an issue gives it to the new slot first, so
 	 * the agent never runs, or waits to run, without the issue its task is about. */
 	private async start(sender: string, body: Body): Promise<Answer> {
+		this.skills.checkProfile(body.profile);
 		const also: string[] = [...new Set<string>(body.also ?? [])].filter((a) => a !== body.issue);
 		if (also.length && !body.issue) throw new Refused('also names issues related to issue; name the issue too');
 		if (!body.issue) return this.launchOrHold(sender, body);
@@ -280,6 +285,21 @@ export class Messaging {
 		return { followers: await this.followers.add(body.lead, body.repo, body.task, body.type, !!body.existing) };
 	}
 
+	/** The landings whose commits are in from..to of the repo, read from its checkout after a fetch, oldest first. */
+	private async changesBetween(repo: Repo, from?: string, to?: string): Promise<Answer> {
+		if (!from) throw new Refused('name from, the commit or tag the range starts after');
+		const git = this.landings.git;
+		await git.fetch(repo.path);
+		to ??= `origin/${repo.default_branch}`;
+		const ref = async (r: string) => (await git.rev(repo.path, r)) ?? (await git.rev(repo.path, `origin/${r}`));
+		const [a, b] = [await ref(from), await ref(to)];
+		if (!a) throw new Refused(`${from} names no commit in ${repo.repo}`);
+		if (!b) throw new Refused(`${to} names no commit in ${repo.repo}`);
+		const commits = (await git.commitSet(repo.path, a, b))!;
+		const changes = this.landings.changes.within(repo.repo, commits);
+		return { from: a, to: b, changes, commits: commits.size, ...(changes.length ? {} : { note: 'no landing the bus recorded is in this range' }) };
+	}
+
 	/** Start an agent, or hold the start while resources are short. */
 	private async launchOrHold(sender: string, body: Body): Promise<Answer> {
 		const short = this.throttle.holding();
@@ -315,7 +335,7 @@ export class Messaging {
 	private async startNow(sender: string, body: Body): Promise<Answer> {
 		let session: Session;
 		try {
-			session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo, body.leash, body.keep_open, body.lead ?? null);
+			session = await this.launcher.start(body.type, body.track, body.task, sender, body.repo, body.leash, body.keep_open, body.lead ?? null, body.profile ?? null);
 		} catch (e) {
 			for (const a of body.issue ? [body.issue, ...(body.also ?? [])] : []) this.unhold(a);
 			throw e;

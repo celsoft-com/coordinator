@@ -13,8 +13,8 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 	const path = new URL(String(input), location.href).pathname.replace(/^.*\//, '');
 	const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-	if (path === 'state.json') return json(state);
-	return json((await answer(path, body)) ?? {});
+	const out = await answer(path, body, state);
+	return json(out ?? (path === 'state.json' ? state : {}));
 };
 
 mount(App, { target: document.body, props: { data: { csrf: 'mockup', title: 'Coordinator' } } as never });

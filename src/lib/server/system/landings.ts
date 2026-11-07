@@ -415,7 +415,7 @@ export class Landings {
 		const fresh = pr.notes.filter((n) => !l.seen.includes(n.id));
 		const next: Landing = { ...l, seen: [...l.seen, ...fresh.map((n) => n.id)], checks: pr.checks, mergeable: pr.mergeable, touched_at: pr.updated_at, polled_at: now() };
 		if (pr.state === 'MERGED') {
-			this.end(next, 'landed', null, { change: this.keep(next, pr.url, null) });
+			this.end(next, 'landed', null, { change: this.keep(next, pr.url, pr.merge_commit ?? null) });
 			this.hooks.landed(l.slot, pr.url, l.title, l.about, l.end, null, l.also);
 			this.afterLanding(next, null);
 			if (!l.end) await this.hooks.tell(l.slot, `Your PR ${pr.url} merged. Put your branch on the latest origin default branch (rebase onto it) before your next land.`, l.about);

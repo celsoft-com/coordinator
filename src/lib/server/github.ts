@@ -39,6 +39,8 @@ export interface PrState {
 	url: string;
 	state: 'OPEN' | 'MERGED' | 'CLOSED';
 	updated_at: string;
+	/** Once merged, the commit its merge made on the base branch. */
+	merge_commit?: string | null;
 	mergeable: string;
 	/** The head commit's checks rolled up (SUCCESS, FAILURE, PENDING, ...), and each one, or null with none. */
 	checks: string | null;
@@ -80,7 +82,7 @@ const MERGE_ORDER = [
 	['rebaseMergeAllowed', 'REBASE']
 ] as const;
 
-const PR_FIELDS = `number url state updatedAt mergeable
+const PR_FIELDS = `number url state updatedAt mergeable mergeCommit { oid }
 	commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
 		... on CheckRun { name conclusion status detailsUrl }
 		... on StatusContext { context state targetUrl } } } } } } }
@@ -98,7 +100,7 @@ function prOf(repo: string, pr: Json): PrState {
 		id: n.id, author: n.author?.login ?? 'ghost', kind, state: n.state ?? null, body: n.body ?? '', url: n.url
 	});
 	return {
-		repo, number: pr.number, url: pr.url, state: pr.state, updated_at: pr.updatedAt, mergeable: pr.mergeable,
+		repo, number: pr.number, url: pr.url, state: pr.state, updated_at: pr.updatedAt, merge_commit: pr.mergeCommit?.oid ?? null, mergeable: pr.mergeable,
 		checks: rollup?.state ?? null, check_runs,
 		notes: [...(pr.reviews?.nodes ?? []).map(note('review')), ...(pr.comments?.nodes ?? []).map(note('comment'))]
 	};

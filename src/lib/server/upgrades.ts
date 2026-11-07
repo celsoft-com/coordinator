@@ -140,6 +140,13 @@ export const STEPS: Step[] = [
 		run() {
 			// Nothing to change: a Session with no count loads as 0 turns, and a handler with none as every 10.
 		}
+	},
+	{
+		to: 13,
+		what: 'actions: buttons kept on the bus beside profiles, and a Session may carry a profile on top of its repo\'s',
+		run() {
+			// Nothing to change: an older bus has no actions, and a Session with no profile loads as having none.
+		}
 	}
 ];
 

@@ -41,6 +41,7 @@ export const StartBody = z.strictObject({
 	),
 	task: text('everything the agent needs to do its work'),
 	repo: repoField("the repo to start it in, as org/repo from the catalog's repos; default is your own").optional(),
+	profile: PartName.describe("a profile to give it on top of its repo's: its skills are added, and its handlers follow the repo's at each event").optional(),
 	leash: Leash.describe('gated (the default): it asks the user before building and before landing; free: it asks neither').optional(),
 	keep_open: z.boolean().describe('keep it running after its work lands; default false, so the bus ends it').optional(),
 	issue: issueField(
@@ -114,7 +115,9 @@ export const LandBody = z.strictObject({
 
 export const ChangesBody = z.strictObject({
 	repo: repoField('the repo, org/repo, one the bus keeps'),
-	before: z.number().int().min(1).describe('only those older than this id, for the page after one already read').optional()
+	before: z.number().int().min(1).describe('only those older than this id, for the page after one already read').optional(),
+	from: z.string().trim().min(1).max(200).describe('with to, a commit or tag: only the landings whose commits are in from..to, oldest first, all at once').optional(),
+	to: z.string().trim().min(1).max(200).describe('with from, a commit, tag, or branch; the default branch on origin when only from is given').optional()
 });
 
 export const PushBody = z.strictObject({});
@@ -215,13 +218,14 @@ export const SecretKeyBody = z.strictObject({
 	about: issueField('the issue it is for, org/repo#slug').optional()
 });
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
-const partKind = EditableKind.describe('profile, skill_group, or handler (a shared event handler)');
+const partKind = EditableKind.describe('profile, skill_group, handler (a shared event handler), or action (a button that starts an agent)');
 export const ProfileSaveBody = z.strictObject({
 	kind: partKind,
 	name: PartName.describe('its name, lowercase words joined by hyphens; a new name creates it'),
 	change: z.record(z.string(), z.unknown()).describe(
 		'the fields to set: description; for a profile skill_groups, skills, and handlers (each {handler: name} for a shared one, ' +
-			'or {event, text} for one written for it alone); for a skill group skills; for a handler event and text'
+			'or {event, text} for one written for it alone); for a skill group skills; for a handler event and text; for an action label, ' +
+			'view (repo, slot, or issue), task, profile (or null), and repos it is turned on for'
 	)
 });
 export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });
@@ -394,11 +398,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('login_remove', "The user's alone: stop keeping a GitHub login; its key, gh's sign-in, and repos' config stay.", LoginRemoveBody),
 		t('org_login', "The user's alone: point an org's kept repos at a GitHub login the bus keeps.", OrgLoginBody),
 		t('github_sign_in', "The user's alone: start gh's web sign-in, which shows a one-time code on the page, or cancel it.", GitHubSignInBody),
-		t('profiles', 'List the profiles, skill groups, and shared event handlers, with what uses each, the User Skills the coordinator ships (Default and Extra), ' +
+		t('profiles', 'List the profiles, skill groups, shared event handlers, and actions, with what uses each, the User Skills the coordinator ships (Default and Extra), ' +
 			"and each Agent Type's base groups. A repo's profile names the skills its agents load and what they are told at each event.", ProfilesBody),
-		t('profile_save', "The user's alone: create or change a profile, skill group, or shared event handler; every name it links to " +
+		t('profile_save', "The user's alone: create or change a profile, skill group, shared event handler, or action; every name it links to " +
 			'must exist.', ProfileSaveBody),
-		t('profile_delete', "The user's alone: delete a profile, skill group, or shared event handler; refused while anything uses it.", ProfileDeleteBody),
+		t('profile_delete', "The user's alone: delete a profile, skill group, shared event handler, or action; refused while anything uses it.", ProfileDeleteBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or user), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),
 		t('read', 'Read your unread Messages, and the catalog if it changed. Use it whenever the bus tells you Messages are ' +

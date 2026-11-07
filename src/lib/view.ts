@@ -26,6 +26,8 @@ export interface SessionView {
 	id: string;
 	track: string;
 	type: string | null;
+	/** The profile it was started with on top of its repo's, by a profile's button or a start naming one. */
+	profile?: string | null;
 	parent: string | null;
 	task: string | null;
 	repo: string | null;

@@ -30,19 +30,19 @@ export class Launcher {
 	) {}
 
 	/** What a repo's profile gives an agent of the type: set by the system once its skills service exists. */
-	profile: (repo: string | null, kind: AgentType) => Resolved = () => ({ profile: null, skills: [], handlers: {}, reminders: [] });
+	profile: (repo: string | null, kind: AgentType, extra: string | null) => Resolved = () => ({ profile: null, skills: [], handlers: {}, reminders: [] });
 	/** An agent of the type is launching in the slot: set by the system to fire agent_started. */
 	launching: (slot: string, kind: AgentType) => void = () => {};
 
 	/** Start an agent on a track, in its repo's slot: unique among live agents, since the track names the slot's branch. */
 	async start(
 		typeName: string, track: string, task: string, parent: string, repo?: string | null, leash: Leash = 'gated', keepOpen = false,
-		lead: string | null = null
+		lead: string | null = null, profile: string | null = null
 	): Promise<Session> {
 		const kind = this.startableType(typeName);
 		({ repo, track } = await this.startable(typeName, track, parent, repo));
 		const session = makeSession({
-			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen, lead
+			id: randomUUID(), track, type: kind.name, profile, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen, lead
 		});
 		const [launch, token] = await this.prepare(kind, session, false);
 		this.bus.addSession({ ...session, token });
@@ -105,7 +105,7 @@ export class Launcher {
 	async prepare(kind: AgentType, session: Session, resume: boolean, note?: string): Promise<[Launch, string]> {
 		const token = randomBytes(32).toString('base64url');
 		const task = note && session.task ? `${note}\n\nYour task was: ${session.task}` : (note ?? session.task);
-		const profile = this.profile(session.repo, kind);
+		const profile = this.profile(session.repo, kind, session.profile);
 		const slot = slotOf(session);
 		if (slot) this.launching(slot, kind);
 		const launch = prepare(kind, {

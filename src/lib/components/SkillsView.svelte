@@ -4,7 +4,7 @@
 	import Tabs from '#lib/service-dark/components/Tabs.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { hashOf } from '#lib/view.ts';
-	import { EVENTS, everyText, PART_KINDS, partHash, type EditableKind, type PartKind } from '#lib/schemas/profiles.ts';
+	import { ACTION_VIEWS, EVENTS, everyText, PART_KINDS, partHash, type EditableKind, type PartKind } from '#lib/schemas/profiles.ts';
 	import { Plus } from '@lucide/svelte';
 	import Panel from './Panel.svelte';
 
@@ -17,13 +17,15 @@
 		skill_group: 'Named sets of skills that profiles include; an Agent Type always loads its own base groups.',
 		handler: '',
 		event: "The bus's events: the moments in an agent's work it sees, fixed in its code. Under each, the coordinator's built-in handlers, which every agent is told first, then your shared handlers, told in every profile that includes one.",
+		action: 'Buttons on the repo, slot, or issue view, for the repos each is turned on for. Pressed, one starts an agent told its task, with its profile on top of the repo\'s.',
 		skill: 'The User Skills the coordinator ships, which skill groups and profiles include: Default Skills, which every agent gets at first, and Extra Skills, used only when chosen. They are read from the coordinator folder, not edited here.'
 	};
 	const tabs = $derived([
-		{ id: 'profile', label: 'Profiles', count: v.profiles.length },
-		{ id: 'skill_group', label: 'Skill groups', count: v.skill_groups.length },
 		{ id: 'skill', label: 'Skills', count: v.skills.length },
-		{ id: 'event', label: 'Events', count: Object.keys(EVENTS).length }
+		{ id: 'skill_group', label: 'Skill groups', count: v.skill_groups.length },
+		{ id: 'event', label: 'Events', count: Object.keys(EVENTS).length },
+		{ id: 'profile', label: 'Profiles', count: v.profiles.length },
+		{ id: 'action', label: 'Actions', count: v.actions.length }
 	]);
 	const baseOf = (group: string) => Object.entries(v.base).filter(([, gs]) => gs.includes(group)).map(([t]) => `${t} Agent Type`);
 	const groupsOf = (skill: string) => v.skill_groups.filter((g) => g.skills.includes(skill)).map((g) => g.name);
@@ -60,6 +62,16 @@
 						<div class="counts body-sm">{usedBy(p.used_by)}</div>
 					</a>
 				{:else}<p class="empty">No profiles yet. Every agent loads the Default Skills and gets its Agent Type's brief alone.</p>{/each}
+			{:else if tab === 'action'}
+				{#each v.actions as a (a.name)}
+					<a class="row-item row-link" href={partHash('action', a.name)} data-part="action:{a.name}">
+						<div class="row-main">
+							<div class="row-line"><span class="mono">{a.name}</span><Badge>{a.label}</Badge><span class="body-sm sub">{ACTION_VIEWS[a.view].label}</span></div>
+							<div class="body-sm sub">{a.description}</div>
+						</div>
+						<div class="counts body-sm">{a.repos.length ? `On ${a.repos.join(', ')}` : 'On no repo'}</div>
+					</a>
+				{:else}<p class="empty">No actions yet.</p>{/each}
 			{:else if tab === 'skill_group'}
 				{#each v.skill_groups as g (g.name)}
 					<a class="row-item row-link" href={partHash('skill_group', g.name)} data-part="skill_group:{g.name}">

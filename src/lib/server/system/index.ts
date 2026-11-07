@@ -116,7 +116,7 @@ export class System {
 		this.skills = new Skills(bus, this.types, options.skills);
 		this.launcher = new Launcher(bus, this.herdr, this.config, this.catalogs, this.types, state, busUrl, options.launches ?? true);
 		this.events = new Events(bus, this.skills, this.types, () => this.config.info().user.name);
-		this.launcher.profile = (repo, kind) => this.skills.resolve(repo, kind);
+		this.launcher.profile = (repo, kind, extra) => this.skills.resolve(repo, kind, extra);
 		this.launcher.launching = (slot, kind) => void this.events.fire(slot, 'agent_started', null, kind);
 		this.slots = new Slots(bus, this.herdr, this.launcher);
 		this.issues = new Issues(bus, this.catalogs);

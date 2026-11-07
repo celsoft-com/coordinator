@@ -420,6 +420,7 @@ export class Bus {
 		if (!this.state.repos?.[name]) throw new Unknown(`no repo ${name}`);
 		delete this.state.repos[name];
 		delete this.state.groupings[name];
+		for (const a of Object.values(this.state.skills.actions)) a.repos = a.repos.filter((r) => r !== name);
 		this.changed();
 	}
 

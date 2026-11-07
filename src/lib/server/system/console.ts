@@ -100,7 +100,7 @@ export class Console {
 	private async fresh(last: Session | null): Promise<boolean> {
 		if (last && isLive(this.bus.session(last.id))) this.bus.updateSession(last.id, { ended: now(), state: 'gone' });
 		const session: Session = {
-			id: randomUUID(), track: this.name, type: CONSOLE, parent: null, task: INTRO, repo: null, cwd: this.folder,
+			id: randomUUID(), track: this.name, type: CONSOLE, profile: null, parent: null, task: INTRO, repo: null, cwd: this.folder,
 			pane: null, workspace: null, token: null, state: 'starting', stage: 'planning', status: null, status_at: null, started: now(), ended: null, idle_since: null, turns: 0,
 			adopted: false, leash: 'gated', keep_open: true, landed_at: null, lead: null, finishing: null
 		};

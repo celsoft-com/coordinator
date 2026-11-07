@@ -36,7 +36,7 @@ export class Events {
 		const [repo] = parseSlot(slot);
 		const values = variables(slot, last, this.user(), { issue: about, [event.startsWith('lead_') ? 'lead' : 'follower']: other });
 		const own = event === 'agent_started' ? [] : builtIns(event, { repo, leash: last?.leash ?? 'gated', keepOpen: last?.keep_open ?? false, lead: last?.lead ?? null, other });
-		const handlers = [...own, ...(type ? (this.skills.resolve(repo, type).handlers[event] ?? []) : []).map((t) => fill(t, values))];
+		const handlers = [...own, ...(type ? (this.skills.resolve(repo, type, last?.profile ?? null).handlers[event] ?? []) : []).map((t) => fill(t, values))];
 		const told = handlers.length && event !== 'agent_started';
 		this.bus.record(BUS, slot, EVENT, { name: event, ...(about ? { about } : {}), handlers }, told ? {} : { delivered: now() });
 		return handlers;
@@ -52,7 +52,7 @@ export class Events {
 		const type = s.type ? this.types[s.type] : undefined;
 		if (!type || s.landed_at || this.bus.pending(slot).some(isReminder)) return;
 		const values = variables(slot, s, this.user(), { turns: String(turns) });
-		const due = this.skills.resolve(parseSlot(slot)[0], type).reminders.filter((r) => turns % r.every === 0).map((r) => fill(r.text, values));
+		const due = this.skills.resolve(parseSlot(slot)[0], type, s.profile).reminders.filter((r) => turns % r.every === 0).map((r) => fill(r.text, values));
 		if (due.length) this.bus.record(BUS, slot, EVENT, { name: 'turn_ended', handlers: due });
 	}
 }

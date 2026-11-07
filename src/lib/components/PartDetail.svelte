@@ -3,8 +3,8 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { repoHash } from '#lib/view.ts';
-	import { EVENTS, everyText, variablesOf, loadedSkills, PART_KINDS, partHash, tabOf, type Event, type PartKind, type Profile, type ProfileHandler, sharedName } from '#lib/schemas/profiles.ts';
-	import { ArrowDown, ArrowUp, Layers, Pencil, Plus, Trash2, X } from '@lucide/svelte';
+	import { ACTION_VIEWS, EVENTS, everyText, variablesOf, loadedSkills, PART_KINDS, partHash, tabOf, type Event, type PartKind, type Profile, type ProfileHandler, sharedName } from '#lib/schemas/profiles.ts';
+	import { ArrowDown, ArrowUp, Layers, Pencil, Play, Plus, Trash2, X } from '@lucide/svelte';
 	import Panel from './Panel.svelte';
 
 	/** One profile, skill group, event handler, or skill: what it includes, each linked and removable, and what uses it. */
@@ -15,9 +15,10 @@
 	const profile = $derived(kind === 'profile' ? v.profiles.find((p) => p.name === name) : undefined);
 	const group = $derived(kind === 'skill_group' ? v.skill_groups.find((g) => g.name === name) : undefined);
 	const handler = $derived(kind === 'handler' ? v.handlers.find((i) => i.name === name) : undefined);
+	const action = $derived(kind === 'action' ? v.actions.find((a) => a.name === name) : undefined);
 	const skill = $derived(kind === 'skill' ? v.skills.find((s) => s.name === name) : undefined);
 	const event = $derived(kind === 'event' && name in EVENTS ? { name, description: EVENTS[name as Event].label, ...EVENTS[name as Event] } : undefined);
-	const found = $derived(profile ?? group ?? handler ?? skill ?? event);
+	const found = $derived(profile ?? group ?? handler ?? action ?? skill ?? event);
 	const base = $derived(kind === 'skill_group' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => t) : []);
 	const usedBy = $derived(profile?.used_by ?? group?.used_by ?? handler?.used_by ?? []);
 	const inUse = $derived(usedBy.length > 0 || base.length > 0);
@@ -66,6 +67,9 @@
 	<Button variant="secondary" size="sm" data-pick="skill_group" onclick={() => pick('skill_group')} icon={Plus}>Add skill group</Button>
 	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')} icon={Plus}>Add skill</Button>
 {/snippet}
+{#snippet addRepo()}
+	<Button variant="secondary" size="sm" data-pick="repo" onclick={() => pick('repo')} icon={Plus}>Turn on for a repo</Button>
+{/snippet}
 {#snippet addGroupSkill()}
 	<Button variant="secondary" size="sm" data-pick="skill" onclick={() => pick('skill')} icon={Plus}>Add skill</Button>
 {/snippet}
@@ -89,6 +93,34 @@
 
 	{#if !found}
 		<p class="empty">No {PART_KINDS[kind].label.toLowerCase()} named {name}.</p>
+	{:else if action}
+		<Panel title="Button" sub="What shows, where, and what its agent is told to do when it is pressed." data-test="button">
+			<div class="rows">
+				<div class="row-item" data-test="button-row">
+					<Play {...icon} />
+					<div class="row-main">
+						<div class="row-line"><strong>{action.label}</strong><Badge>{ACTION_VIEWS[action.view].label}</Badge></div>
+						<div class="body-sm sub">{action.task}</div>
+					</div>
+				</div>
+				<div class="row-item">
+					<div class="row-main">
+						<div class="row-line"><span class="body-sm">Profile</span>{#if action.profile}<a class="mono" href={partHash('profile', action.profile)}>{action.profile}</a>{:else}<span class="body-sm sub">None: the repo's alone</span>{/if}</div>
+						<div class="body-sm sub">Its skills and handlers are added on top of the repo's profile, for this agent only.</div>
+					</div>
+				</div>
+			</div>
+		</Panel>
+		<Panel title="Turned on for" sub="Repos whose {action.view} views show its button." actions={addRepo} data-test="repos">
+			<div class="rows">
+				{#each action.repos as r (r)}
+					<div class="row-item" data-action-repo={r}>
+						<div class="row-main"><a class="mono" href={repoHash(r)}>{r}</a></div>
+						{@render removeButton(`Turn off for ${r}`, () => save({ repos: without(action.repos, r) }))}
+					</div>
+				{:else}<p class="empty">No repo yet: its button shows nowhere.</p>{/each}
+			</div>
+		</Panel>
 	{:else if profile}
 		<Panel title="Used by" sub="Repos whose agents run with this profile, picked in each repo's settings." data-test="used-by">
 			<div class="rows">

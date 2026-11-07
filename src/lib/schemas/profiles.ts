@@ -81,6 +81,12 @@ const EVENT_VARIABLES: Partial<Record<Event, Record<string, string>>> = {
 /** Every variable a handler of the event may use, by name, with what it holds. */
 export const variablesOf = (event: Event): Record<string, string> => ({ ...COMMON_VARIABLES, ...EVENT_VARIABLES[event] });
 const VARIABLE = /\{\{\s*([a-z_]+)\s*\}\}/g;
+/** Why an action's task cannot be saved for its view: a variable the view does not have; empty when every one is known. */
+export function actionVariablesError(view: keyof typeof ACTION_VIEWS, text: string): string {
+	const known: readonly string[] = ACTION_VIEWS[view].variables;
+	const bad = [...new Set([...text.matchAll(VARIABLE)].map((m) => m[1]).filter((n) => !known.includes(n)))];
+	return bad.length ? `the ${view} view has no variable ${bad.map((n) => `{{${n}}}`).join(', ')}; it has ${known.map((n) => `{{${n}}}`).join(', ')}.` : '';
+}
 /** Why a handler's text cannot be saved for the event: a variable it does not have; empty when every one is known. */
 export function variablesError(event: Event, text: string): string {
 	const known = variablesOf(event);
@@ -96,11 +102,12 @@ export const PART_KINDS = {
 	skill_group: { label: 'Skill group', plural: 'Skill groups' },
 	handler: { label: 'Event handler', plural: 'Event handlers' },
 	event: { label: 'Event', plural: 'Events' },
-	skill: { label: 'Skill', plural: 'Skills' }
+	skill: { label: 'Skill', plural: 'Skills' },
+	action: { label: 'Action', plural: 'Actions' }
 } as const;
 export type PartKind = keyof typeof PART_KINDS;
 /** The kinds the user creates, changes, and deletes; skills are the User Skills the coordinator ships, read from its skills/. */
-export const EditableKind = z.enum(['profile', 'skill_group', 'handler']);
+export const EditableKind = z.enum(['profile', 'skill_group', 'handler', 'action']);
 export type EditableKind = z.infer<typeof EditableKind>;
 
 const Description = z.string().max(300, 'Keep it to 300 characters.');
@@ -121,6 +128,13 @@ const PROFILE_FIELDS = {
 	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
 	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000), every: Every.optional() })]))
 };
+
+/** The views an action's button shows on, and the variables its task may use there. */
+export const ACTION_VIEWS = {
+	repo: { label: 'The repo view', variables: ['repo', 'user'] },
+	slot: { label: 'The slot view', variables: ['repo', 'slot', 'track', 'user'] },
+	issue: { label: 'The issue view', variables: ['repo', 'issue', 'user'] }
+} as const;
 
 export const SkillGroupSchema = z.object({ name: PartName, description: Description.default(''), skills: GROUP_FIELDS.skills.default([]) });
 export type SkillGroup = z.infer<typeof SkillGroupSchema>;
@@ -173,22 +187,42 @@ export interface UserSkill {
 export const SkillsStateSchema = z.object({
 	profiles: z.record(z.string(), ProfileSchema).default({}),
 	skill_groups: z.record(z.string(), SkillGroupSchema).default(() => ({ core: CORE })),
-	handlers: z.record(z.string(), HandlerSchema).default({})
+	handlers: z.record(z.string(), HandlerSchema).default({}),
+	actions: z.record(z.string(), z.lazy(() => ActionSchema)).default({})
 });
 export type SkillsState = z.infer<typeof SkillsStateSchema>;
+
+/** An action: a button on a view of the repos it is turned on for; pressed, it starts an agent told its task, with its
+ * profile on top of the repo's. */
+const ACTION_FIELDS = {
+	description: Description,
+	label: z.string().trim().min(1, 'Name the button.').max(24, 'Keep it to 24 characters.'),
+	view: z.enum(['repo', 'slot', 'issue']),
+	task: z.string().trim().min(1, 'Say what the agent is to do.').max(2000),
+	profile: PartName.nullable(),
+	repos: z.array(z.string())
+};
+export const ActionSchema = z.object({
+	name: PartName, description: Description.default(''), label: ACTION_FIELDS.label, view: ACTION_FIELDS.view, task: ACTION_FIELDS.task,
+	profile: ACTION_FIELDS.profile.default(null), repos: ACTION_FIELDS.repos.default([])
+});
+export type Action = z.infer<typeof ActionSchema>;
 
 /** A change to one resource, each field checked by its own schema; its name never changes. */
 export const PART_CHANGES = {
 	profile: z.strictObject(PROFILE_FIELDS).partial(),
 	skill_group: z.strictObject(GROUP_FIELDS).partial(),
-	handler: z.strictObject(HANDLER_FIELDS).partial()
+	handler: z.strictObject(HANDLER_FIELDS).partial(),
+	action: z.strictObject(ACTION_FIELDS).partial()
 } as const;
 
 /** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
 export interface ProfilesView {
-	profiles: (Profile & { used_by: string[] })[];
+	/** Each profile with the repos that pick it, and the actions that give it. */
+	profiles: (Profile & { used_by: string[]; actions: string[] })[];
 	skill_groups: (SkillGroup & { used_by: string[] })[];
 	handlers: (Handler & { used_by: string[] })[];
+	actions: Action[];
 	/** The User Skills the coordinator ships, by name, each with its kind and description. */
 	skills: UserSkill[];
 	/** The skill groups each Agent Type always loads, whatever the profile. */

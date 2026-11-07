@@ -71,6 +71,8 @@ export const SessionSchema = z.object({
 	id: z.string(),
 	track: Track.default('session'),
 	type: z.string().nullable().default(null),
+	/** A profile it was started with on top of its repo's, by an action or a start naming one; kept when it is brought back up. */
+	profile: z.string().nullable().default(null),
 	parent: z.string().nullable().default(null),
 	task: z.string().nullable().default(null),
 	repo: z.string().nullable().default(null),

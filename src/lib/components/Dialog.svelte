@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import KitDialog from '#lib/service-dark/components/Dialog.svelte';
 
@@ -26,7 +26,7 @@
 		title: string;
 		sub?: string;
 		/** A name from the kit's icon set. */
-		icon?: string;
+		icon?: string | Component<any>;
 		action: string;
 		danger?: boolean;
 		/** The action is not ready, as while a field is not yet valid. */

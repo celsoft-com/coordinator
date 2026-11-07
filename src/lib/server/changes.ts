@@ -51,6 +51,15 @@ export class Changes {
 		return { changes: found, more: false };
 	}
 
+	/** Every summary whose commit is one of commits, oldest first: the landings in a git range. Each named by a short hash
+	 * is matched by prefix. */
+	within(repo: string, commits: Set<string>): Change[] {
+		const file = this.file(repo);
+		const all = file ? [...this.backwards(file)].reverse() : (this.memory.get(repo) ?? []);
+		const hashes = [...commits];
+		return all.filter((c) => c.commit && (commits.has(c.commit) || hashes.some((h) => h.startsWith(c.commit!))));
+	}
+
 	private last(repo: string): number {
 		const known = this.lastId.get(repo);
 		if (known !== undefined) return known;

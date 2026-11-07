@@ -6,7 +6,10 @@ import { USER } from '../src/lib/server/model';
 import { model } from '../src/lib/server/web/view';
 import type { PageState } from '../src/lib/view';
 
-export async function mockState(): Promise<PageState> {
+type MockSystem = ReturnType<typeof makeSystem>['system'];
+
+/** more adds to the bus before the state is read, for a plan whose mockup shows what an action brings. */
+export async function mockState(more?: (system: MockSystem) => Promise<void>): Promise<PageState> {
 	const { system } = makeSystem();
 	const bus = system.bus;
 	for (const r of ['web', 'infra']) clone(join(system.config.developmentPath(), 'repos', 'acme', r));
@@ -48,6 +51,7 @@ export async function mockState(): Promise<PageState> {
 	bus.putWorkPr({ slot: 'acme/api@api/review', repo: 'acme/infra', head: 'bootstrap-api-deploy', base: 'main', title: 'Bootstrap the API deploy', about: 'acme/api#fix-login',
 		number: 12, link: 'https://github.com/acme/infra/pull/12', account: 'acme-bot' });
 	await system.messaging.send('acme/api@api/review', 'ask', { kind: 'pr', text: 'Open a preview PR from api/review into main?', about: 'acme/api#fix-login' });
+	if (more) await more(system);
 	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });

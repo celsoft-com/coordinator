@@ -2,12 +2,13 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ASK_LABEL, askedPlan, blockerBadge, changeHash, issueHash, slotSecretsHash, LANDING_BADGE, repoHash, repoOf, WORK_PR_BADGE, waiting, when, type SessionView } from '#lib/view.ts';
-	import { GitFork, Hand, KeyRound, MessageSquare, MessageSquareReply, Moon, PanelTop, Square, Trash2, TriangleAlert } from '@lucide/svelte';
+	import { GitFork, Hand, KeyRound, MessageSquare, MessageSquareReply, Moon, PanelTop, Play, Square, Trash2, TriangleAlert } from '@lucide/svelte';
 	import LeashControl from './LeashControl.svelte';
 	import LeadControl from './LeadControl.svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Chip from './Chip.svelte';
 	import SlotLink from './SlotLink.svelte';
+	import { partHash } from '#lib/schemas/profiles.ts';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -21,11 +22,15 @@
 	const asked = $derived(askedPlan(st.issues, s.ask));
 	const held = $derived(st.issues.filter((i) => i.state === 'held' && i.holder === s.slot));
 	const finished = $derived(st.issues.filter((i) => i.state === 'closed' && i.closed_by === s.slot));
+	/** The actions turned on for its repo that show on the slot view. */
+	const slotActions = $derived((st.profiles.actions ?? []).filter((a) => a.view === 'slot' && !!s.repo && a.repos.includes(s.repo)));
+	const repoProfile = $derived(st.repos.find((r) => r.repo === s.repo)?.settings.profile ?? null);
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },
 		{ key: 'Repo', value: repoOf(s), mono: true, test: 'repo', show: st.repos.some((r) => r.repo === s.repo) ? repoLink : undefined },
 		{ key: 'Agent type', value: s.type },
+		...(s.profile ? [{ key: 'Profile', show: profileLink, test: 'profile' }] : []),
 		{ key: 'Started by', show: startedBy },
 		{ key: 'Started', value: when(s.started) },
 		...(s.pane ? [{ key: 'Herdr pane', value: s.pane, mono: true }] : []),
@@ -33,6 +38,7 @@
 	]);
 </script>
 
+{#snippet profileLink()}<a class="mono" href={partHash('profile', s.profile!)}>{s.profile}</a>, on top of {#if repoProfile}<a class="mono" href={partHash('profile', repoProfile)}>{repoProfile}</a>, its repo's{:else}its repo's none{/if}{/snippet}
 {#snippet repoLink()}<a href={repoHash(s.repo!)} data-repo-link={s.repo}>{s.repo}</a>{/snippet}
 {#snippet startedBy()}{#if s.parent === 'user'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
 
@@ -44,6 +50,9 @@
 		</div>
 		<div class="actions">
 			{#if s.slot}
+				{#each slotActions as a (a.name)}
+					<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.name}|${s.slot}`)} icon={Play}>{a.label}</Button>
+				{/each}
 				<Button variant="secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)} icon={MessageSquare}>Message</Button>
 				<Button variant="secondary" data-secrets={s.slot} title="Its worktree's .env.secrets" onclick={() => page.go(slotSecretsHash(s.slot!))} icon={KeyRound}>Secrets</Button>
 			{/if}

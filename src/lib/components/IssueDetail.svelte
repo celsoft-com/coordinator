@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
 	import { blockerBadge, issueHash, STATE_BADGE, TYPE_BADGE, waitersOf, when, type IssueView } from '#lib/view.ts';
-	import { Bot, CircleCheck, Forward, GitFork, Link, MessageSquare } from '@lucide/svelte';
+	import { Bot, CircleCheck, Forward, GitFork, Link, MessageSquare, Play } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import IconButton from '#lib/service-dark/components/IconButton.svelte';
 	import SlotLink from './SlotLink.svelte';
@@ -14,6 +14,8 @@
 	/** One issue: its properties, description, comments, and the Messages about it. */
 	let { i }: { i: IssueView } = $props();
 	const page = usePage();
+	/** The actions turned on for its repo that show on the issue view. */
+	const issueActions = $derived(i.state === 'closed' ? [] : (page.st?.profiles.actions ?? []).filter((a) => a.view === 'issue' && a.repos.includes(i.repo)));
 	const thread = $derived(page.st!.messages.filter((m) => m.about === i.address).reverse());
 	const waiters = $derived(waitersOf(page.st!.issues, i.address));
 	const rows = $derived([
@@ -45,6 +47,9 @@
 			</div>
 		</div>
 		<div class="actions">
+			{#each issueActions as a (a.name)}
+				<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.name}|${i.address}`)} icon={Play}>{a.label}</Button>
+			{/each}
 			<Button variant="secondary" data-comment={i.address} onclick={() => page.open('comment', i.address)} icon={MessageSquare}>Comment</Button>
 			{#if i.state !== 'closed'}
 				<Button variant="secondary" data-block-issue={i.address} onclick={() => page.open('block', i.address)} icon={Link}>Add dependency</Button>

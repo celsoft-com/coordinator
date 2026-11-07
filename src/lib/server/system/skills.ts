@@ -7,10 +7,10 @@ import { invalid, Refused, USER } from '../model';
 import { userSkills } from '../userSkills';
 import { builtInSamples } from '../brief';
 import {
-	loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill, variablesError, EVERY_DEFAULT
+	actionVariablesError, loadedSkills, PART_CHANGES, PART_KINDS, sharedName, type Action, type EditableKind, type Event, type Profile, type ProfilesView, type SkillsState, type UserSkill, variablesError, EVERY_DEFAULT
 } from '../../schemas/profiles';
 
-const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'handlers' } as const;
+const FIELD = { profile: 'profiles', skill_group: 'skill_groups', handler: 'handlers', action: 'actions' } as const;
 
 /** A shipped User Skill and the folder it is read from. */
 export type SkillFolder = UserSkill & { path: string };
@@ -49,9 +49,13 @@ export class Skills {
 		const repos = this.bus.repos() ?? [];
 		const profiles = Object.values(s.profiles).sort(byName);
 		return {
-			profiles: profiles.map((p) => ({ ...p, used_by: repos.filter((r) => r.settings.profile === p.name).map((r) => r.repo).sort() })),
+			profiles: profiles.map((p) => ({
+				...p, used_by: repos.filter((r) => r.settings.profile === p.name).map((r) => r.repo).sort(),
+				actions: Object.values(s.actions).filter((a) => a.profile === p.name).map((a) => a.name).sort()
+			})),
 			skill_groups: Object.values(s.skill_groups).sort(byName).map((g) => ({ ...g, used_by: profiles.filter((p) => p.skill_groups.includes(g.name)).map((p) => p.name) })),
 			handlers: Object.values(s.handlers).sort(byName).map((h) => ({ ...h, used_by: profiles.filter((p) => p.handlers.some((x) => sharedName(x) === h.name)).map((p) => p.name) })),
+			actions: Object.values(s.actions).sort(byName),
 			skills: this.shipped().map(({ name, kind, description }) => ({ name, kind, description })),
 			base: this.base(),
 			builtins: builtInSamples()
@@ -60,7 +64,7 @@ export class Skills {
 
 	/** Create a resource or change some of its fields, each checked by its schema, then every name it links to. */
 	save(sender: string, kind: EditableKind, name: string, change: unknown): Record<string, unknown> {
-		if (sender !== USER) throw new Refused('only user changes profiles, skill groups, and event handlers');
+		if (sender !== USER) throw new Refused('only user changes profiles, skill groups, event handlers, and actions');
 		const parsed = PART_CHANGES[kind].safeParse(change);
 		if (!parsed.success) throw invalid(`${PART_KINDS[kind].label}: `, parsed.error);
 		const s = this.bus.skills();
@@ -74,12 +78,13 @@ export class Skills {
 
 	/** Delete a resource nothing uses. */
 	remove(sender: string, kind: EditableKind, name: string): Record<string, unknown> {
-		if (sender !== USER) throw new Refused('only user deletes profiles, skill groups, and event handlers');
+		if (sender !== USER) throw new Refused('only user deletes profiles, skill groups, event handlers, and actions');
 		const v = this.view();
-		const found = { profile: v.profiles, skill_group: v.skill_groups, handler: v.handlers }[kind].find((x) => x.name === name);
+		const found = ({ profile: v.profiles, skill_group: v.skill_groups, handler: v.handlers, action: v.actions } as Record<EditableKind, { name: string }[]>)[kind].find((x) => x.name === name);
 		if (!found) throw new Refused(`no ${PART_KINDS[kind].label.toLowerCase()} ${name}`);
+		const actions = kind === 'profile' ? Object.values(this.bus.skills().actions).filter((a) => a.profile === name).map((a) => `the ${a.name} action`) : [];
 		const types = kind === 'skill_group' ? Object.entries(v.base).filter(([, gs]) => gs.includes(name)).map(([t]) => `the ${t} Agent Type`) : [];
-		const users = [...types, ...found.used_by];
+		const users = [...types, ...actions, ...('used_by' in found ? (found.used_by as string[]) : [])];
 		if (users.length) throw new Refused(`${name} is used by ${users.join(', ')}; take it out of those first`);
 		this.bus.changeSkills((x) => void delete (x[FIELD[kind]] as Record<string, unknown>)[name]);
 		return { deleted: name, kind };
@@ -93,17 +98,17 @@ export class Skills {
 
 	/** What an agent of the type in the repo gets: with no profile (or one gone), the Default Skills and no handlers; skills no
 	 * longer shipped are skipped. */
-	resolve(repo: string | null, type: AgentType): Resolved {
+	resolve(repo: string | null, type: AgentType, extra: string | null = null): Resolved {
 		const name = repo ? (this.bus.repo(repo)?.settings.profile ?? null) : null;
 		const s = this.bus.skills();
-		const p = name ? s.profiles[name] : undefined;
+		const layers = [name, extra].map((n) => (n ? s.profiles[n] : undefined)).filter((p): p is Profile => !!p);
 		const shipped = this.shipped();
-		if (!p) return { profile: null, skills: shipped.filter((k) => k.kind === 'default'), handlers: {}, reminders: [] };
-		const named = new Set(loadedSkills(Object.values(s.skill_groups), type.skill_groups, p));
+		if (!layers.length) return { profile: null, skills: shipped.filter((k) => k.kind === 'default'), handlers: {}, reminders: [] };
+		const named = new Set(layers.flatMap((p) => loadedSkills(Object.values(s.skill_groups), type.skill_groups, p)));
 		const skills = shipped.filter((k) => named.has(k.name));
 		const handlers: Partial<Record<Event, string[]>> = {};
 		const reminders: Reminder[] = [];
-		for (const h of p.handlers) {
+		for (const h of layers.flatMap((p) => p.handlers)) {
 			const shared = sharedName(h);
 			const found = shared ? s.handlers[shared] : (h as { event: Event; text: string; every?: number });
 			const text = found?.text.trim();
@@ -111,7 +116,7 @@ export class Skills {
 			if (found.event === 'turn_ended') reminders.push({ text, every: found.every ?? EVERY_DEFAULT });
 			else (handlers[found.event] ??= []).push(text);
 		}
-		return { profile: p.name, skills, handlers, reminders };
+		return { profile: name && s.profiles[name] ? name : null, skills, handlers, reminders };
 	}
 
 	/** Every variable a handler's text uses is one its event has, for a shared handler and each ad hoc one of a profile. */
@@ -133,6 +138,15 @@ export class Skills {
 			const seen = names.filter((n, i) => names.indexOf(n) !== i);
 			if (seen.length) throw new Refused(`${what} ${[...new Set(seen)].join(', ')} named twice`);
 		};
+		if (kind === 'action') {
+			const a = next as Partial<Action>;
+			for (const field of ['label', 'view', 'task'] as const) if (!a[field]) throw new Refused(`an action needs its ${field}`);
+			if (a.profile) missing([a.profile], (n) => !!s.profiles[n], 'profile');
+			missing(a.repos ?? [], (r) => !!this.bus.repo(r), 'kept repo');
+			dupes(a.repos ?? [], 'repo');
+			const bad = actionVariablesError(a.view!, a.task!);
+			if (bad) throw new Refused(bad);
+		}
 		if (kind === 'skill_group') {
 			const g = next as { skills: string[] };
 			missing(g.skills ?? [], (n) => skills.has(n), 'skill');

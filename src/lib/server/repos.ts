@@ -195,6 +195,12 @@ export class Repos {
 		return (await exec('git', ['-C', cwd, 'merge-base', '--is-ancestor', ancestor, of])).code === 0;
 	}
 
+	/** Every commit reachable from to and not from from, full hashes; null when either names no commit. */
+	async commitSet(cwd: string, from: string, to: string): Promise<Set<string> | null> {
+		const proc = await exec('git', ['-C', cwd, 'rev-list', `${from}..${to}`, '--'], { timeout: 60_000 });
+		return proc.code ? null : new Set(proc.stdout.split('\n').filter(Boolean));
+	}
+
 	/** The commits in from that are not in base, oldest first, one line each. */
 	async commitsBetween(cwd: string, base: string, from: string): Promise<string[]> {
 		const proc = await exec('git', ['-C', cwd, 'log', '--reverse', '--format=%h %s', `${base}..${from}`]);
