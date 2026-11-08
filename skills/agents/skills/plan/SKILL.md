@@ -44,7 +44,8 @@ importance, which says what to get right first, never a gate to pass.
 3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
    they change.
 
-Approval is asked once, to build, when the plan holds what the work needs; never ask to pass a part.
+Approval is asked once, to build, when the plan holds what the work needs and every question in it
+is settled; never ask to pass a part, and never build with a question still open.
 
 ## Questions
 
