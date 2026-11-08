@@ -110,7 +110,7 @@ export interface BusOptions {
 	config?: string | null;
 	/** The coordinator folder paths are anchored at, if there is one. */
 	root?: string | null;
-	/** The Home whose record files hold the actions, profiles, skill groups, and handlers; none keeps them in memory alone. */
+	/** The Home whose record files hold the attached folders; none keeps them in memory alone. */
 	records?: string | null;
 }
 
@@ -121,7 +121,7 @@ export class Bus {
 	readonly configPath: string | null;
 	readonly root: string | null;
 	private state: State;
-	/** Actions, profiles, skill groups, and shared event handlers, by name: the Home's record files as last read and saved. */
+	/** The attached folders, by name: the Home's record files as last read and saved. */
 	private records: SkillsState;
 	private recordFiles: RecordFiles | null;
 	/** Record files that could not be read, skipped until they are fixed. */
@@ -375,7 +375,7 @@ export class Bus {
 		return copy(this.records);
 	}
 
-	/** Change the actions, profiles, skill groups, and handlers in one step, already checked, writing each changed file. */
+	/** Change the attached folders in one step, already checked, writing each changed file. */
 	changeSkills(change: (s: SkillsState) => void): SkillsState {
 		const next = copy(this.records);
 		change(next);
