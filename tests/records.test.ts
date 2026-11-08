@@ -13,69 +13,28 @@ const home = () => {
 };
 const busIn = (h: Home) => new Bus(h.bus, { config: h.config, records: h.path });
 
-const action = { name: 'release', description: 'Cut a release.', label: 'Release', view: 'repo' as const, task: 'Release {{repo}}.\n\nSteps follow.', profile: null, repos: ['acme/api'] };
+const attachment = { name: 'mine', description: 'My skills.', path: '~/skills' };
 
-test('each kind of record is one file, written as it reads back', () => {
-	expect(toFile('action', action)).toBe('+++\ndescription = "Cut a release."\nlabel = "Release"\nview = "repo"\nrepos = [ "acme/api" ]\n\n+++\n\nRelease {{repo}}.\n\nSteps follow.\n');
-	expect(fromFile('action', 'release', toFile('action', action))).toEqual(action);
-	const profile = { name: 'web', description: '', skills: { extra: ['serve'], acme: 'all' as const }, handlers: [{ handler: 'shots' }, { event: 'landed' as const, text: 'Post it.', every: undefined }] };
-	expect(fromFile('profile', 'web', toFile('profile', profile))).toEqual({ ...profile, handlers: [{ handler: 'shots' }, { event: 'landed', text: 'Post it.' }] });
-	const handler = { name: 'nudge', description: '', event: 'turn_ended' as const, text: 'Keep going.', every: 5 };
-	expect(fromFile('handler', 'nudge', toFile('handler', handler))).toEqual(handler);
+test('an attached folder is one TOML file, written as it reads back', () => {
+	expect(toFile('attachment', attachment)).toMatch(/^description = "My skills."\npath = "~\/skills"\n/);
+	expect(fromFile('attachment', 'mine', toFile('attachment', attachment))).toEqual(attachment);
+	expect(() => fromFile('attachment', 'x', 'path = [')).toThrow(/not TOML/);
+	expect(() => fromFile('attachment', 'x', 'name = "y"\npath = "~/s"\n')).toThrow(/name comes from the file/);
+	expect(() => fromFile('attachment', 'Bad_Name', 'path = "~/s"\n')).toThrow(/lowercase/);
 });
 
-test.each([
-	['action', 'x', '+++\nlabel = "X"\n+++\n\nDo.\n', /view/],
-	['action', 'x', '+++\nlabel = "X"\nview = "repo"\nrole = "boss"\n+++\n\nDo.\n', /role/],
-	['action', 'x', '+++\nlabel = "X"\nview = "repo"\ntask = "t"\n+++\n\nDo.\n', /task is the text after/],
-	['action', 'Bad_Name', '+++\nlabel = "X"\nview = "repo"\n+++\n\nDo.\n', /lowercase/],
-	['profile', 'x', 'skills = [', /not TOML/],
-	['profile', 'x', 'skill_groups = [ "web" ]\n', /skill_groups/],
-	['profile', 'x', 'name = "y"\n', /name comes from the file/],
-	['action', 'x', '+++\nlabel = "X"\nview = "repo"\n+++\n\nFix {{issue}}.\n', /no variable \{\{issue\}\}/],
-	['handler', 'x', '+++\nevent = "landed"\n+++\n\nAt {{lead}}.\n', /no variable/]
-] as const)('a bad %s file says why', (kind, name, text, why) => {
-	expect(() => fromFile(kind, name, text)).toThrow(why);
-});
-
-test('saving writes and deletes the files, and a fresh bus reads them back', () => {
+test('saving writes and deletes the files, and a fresh bus reads them back; a bad file is skipped and named', () => {
 	const h = home();
 	const bus = busIn(h);
-	bus.changeSkills((s) => void (s.actions.release = action));
-	expect(readFileSync(join(h.path, 'actions', 'release.md'), 'utf8')).toBe(toFile('action', action));
-	expect(busIn(h).skills().actions.release).toEqual(action);
-	bus.addSession({ id: 's' });
-	expect(JSON.parse(readFileSync(h.bus, 'utf8'))).not.toHaveProperty('skills');
-	bus.changeSkills((s) => void delete s.actions.release);
-	expect(existsSync(join(h.path, 'actions', 'release.md'))).toBe(false);
-});
-
-test('a bad file is skipped and named, the rest load', () => {
-	const h = home();
-	mkdirSync(join(h.path, 'actions'));
-	writeFileSync(join(h.path, 'actions', 'release.md'), toFile('action', action));
-	writeFileSync(join(h.path, 'actions', 'broken.md'), 'no front matter');
-	const bus = busIn(h);
-	expect(Object.keys(bus.skills().actions)).toEqual(['release']);
-	expect(bus.recordProblems()).toEqual([{ file: 'actions/broken.md', detail: 'it starts with +++ front matter' }]);
-});
-
-test('a file changed on disk is read at the next start, never live', () => {
-	const h = home();
-	const bus = busIn(h);
-	mkdirSync(join(h.path, 'actions'));
-	writeFileSync(join(h.path, 'actions', 'release.md'), toFile('action', action));
-	expect(bus.skills().actions).toEqual({});
-	expect(busIn(h).skills().actions.release).toEqual(action);
-});
-
-test("forgetting a repo takes it off every action's file", () => {
-	const h = home();
-	const bus = busIn(h);
-	bus.putRepo({ repo: 'acme/api', path: '/r', default_branch: 'main', added_by: 'user' });
-	bus.changeSkills((s) => void (s.actions.release = action));
-	bus.forgetRepo('acme/api');
-	expect(fromFile('action', 'release', readFileSync(join(h.path, 'actions', 'release.md'), 'utf8')).repos).toEqual([]);
+	bus.changeSkills((s) => void (s.attachments.mine = attachment));
+	expect(readFileSync(join(h.path, 'attachments', 'mine.toml'), 'utf8')).toBe(toFile('attachment', attachment));
+	expect(busIn(h).skills().attachments.mine).toEqual(attachment);
+	writeFileSync(join(h.path, 'attachments', 'broken.toml'), 'path = [');
+	const again = busIn(h);
+	expect(Object.keys(again.skills().attachments)).toEqual(['mine']);
+	expect(again.recordProblems()).toEqual([{ file: 'attachments/broken.toml', detail: expect.stringMatching(/not TOML/) }]);
+	bus.changeSkills((s) => void delete s.attachments.mine);
+	expect(existsSync(join(h.path, 'attachments', 'mine.toml'))).toBe(false);
 });
 
 test("the Home writes its own .gitignore, which ignores itself, the bus's state, and this machine's config", () => {

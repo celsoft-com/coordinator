@@ -221,7 +221,7 @@ export type Attachment = z.infer<typeof AttachmentSchema>;
 
 /** A change to one resource, each field checked by its own schema; its name never changes. */
 export const PART_CHANGES = {
-	profile: ProfileSchema.omit({ name: true }).extend({ skills: z.record(PartName, Selection) }).strict().partial(),
+	profile: z.strictObject({ description: Description, skills: z.record(PartName, Selection), on_for: z.array(OnFor), handlers: z.array(ProfileHandlerSchema), actions: z.array(ProfileActionSchema) }).partial(),
 	attachment: z.strictObject(ATTACHMENT_FIELDS).partial()
 } as const;
 

@@ -10,7 +10,7 @@ import { ROOT } from '../src/lib/server/paths';
 import type { System } from '../src/lib/server/system';
 import { fromFile, toFile } from '../src/lib/server/records';
 import { attachedSkills, installedGroups, type SkillFolder } from '../src/lib/server/userSkills';
-import { makeSystem, refusal, skillFolder } from './helpers';
+import { makeSystem, profilesHere, refusal, skillFolder } from './helpers';
 import { tmpPath } from './tmp';
 
 const API = 'acme/api';
@@ -29,7 +29,7 @@ function installedHome(home: string): void {
 	writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'onboard@m': [{ installPath: plugin }], 'empty@m': [{ installPath: join(home, 'none') }] } }));
 }
 
-function world() {
+async function world() {
 	const tmp = tmpPath();
 	const home = join(tmp, 'home');
 	mkdirSync(join(home, '.claude', 'plugins'), { recursive: true });
@@ -39,8 +39,9 @@ function world() {
 	const ours = join(dev, 'repos', 'acme', 'skills');
 	skillFolder(join(ours, 'skills', 'api-style'), 'How acme writes APIs.');
 	skillFolder(join(ours, 'skills', 'code-review'), "acme's own review.");
-	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
+	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change, ...(kind === 'profile' ? { repo: API } : {}) });
 	const remove = (kind: string, name: string) => system.messaging.send(USER, 'profile_delete', { kind, name });
+	await profilesHere(system);
 	return { system, tmp, home, dev, ours, save, remove };
 }
 
@@ -75,7 +76,7 @@ test("installed groups: one per npx skills source and per marketplace plugin wit
 });
 
 test('attaching anchors the path, and refuses a missing folder, one with no skill, one outside home, and a taken name', async () => {
-	const w = world();
+	const w = await world();
 	await w.save('attachment', 'acme', { description: "acme's skills", path: w.ours });
 	expect(w.system.bus.skills().attachments.acme.path).toBe('$DEVELOPMENT/repos/acme/skills');
 	expect((await refusal(() => w.save('attachment', 'gone', { path: join(w.dev, 'nope') }))).message).toMatch(/no folder/);
@@ -89,7 +90,7 @@ test('attaching anchors the path, and refuses a missing folder, one with no skil
 });
 
 test('the Skills tab lists every source with its skills; a name repeats across sources', async () => {
-	const w = world();
+	const w = await world();
 	await w.save('attachment', 'acme', { path: w.ours });
 	const v = w.system.skills.view();
 	expect(v.skill_groups.map((g) => [g.name, g.source, g.skills])).toEqual([
@@ -98,16 +99,14 @@ test('the Skills tab lists every source with its skills; a name repeats across s
 	]);
 	expect(v.skill_groups.find((g) => g.name === 'mattpocock-skills')).toMatchObject({ origin: 'mattpocock/skills' });
 	expect(v.skills.filter((s) => s.name === 'code-review').map((s) => s.group)).toEqual(['acme', 'mattpocock-skills']);
-	expect(v.profiles[0]).toMatchObject({ name: 'base', base: true, skills: { base: 'all' } });
+	expect(v.profiles.map((p) => [p.name, p.skills])).toEqual([['base', {}], ['defaults', { base: 'all' }]]);
 });
 
 test('a profile chooses all of a source or some of its skills; an agent gets base, then each, one plugin per source', async () => {
-	const w = world();
+	const w = await world();
 	await w.save('attachment', 'acme', { path: w.ours });
-	await w.save('profile', 'review', { skills: { acme: ['code-review'], 'mattpocock-skills': 'all', extra: 'none' } });
-	await w.save('profile', 'onboard', { skills: { onboard: ['onboarding'] } });
-	await w.system.repos.summaries();
-	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['review', 'onboard'] } });
+	await w.save('profile', 'review', { skills: { acme: ['code-review'], 'mattpocock-skills': 'all', extra: 'none' }, on_for: [API] });
+	await w.save('profile', 'onboard', { skills: { onboard: ['onboarding'] }, on_for: [API] });
 	const s = await w.system.launcher.start('free', 'work', 'do it', USER, API);
 	const plugins = pluginDirs(launched(w.system, s.id)).filter((p) => p.includes('user-skills'));
 	const root = join(w.system.launcher.state, 'agents', s.id, 'user-skills');
@@ -120,25 +119,22 @@ test('a profile chooses all of a source or some of its skills; an agent gets bas
 	expect(JSON.parse(readFileSync(join(root, 'onboard', '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('onboard');
 });
 
-test('base is never changed, a repo never lists it, and a profile names only sources that exist', async () => {
-	const w = world();
+test('base and defaults are never changed, a repo never orders them, and a profile names only sources that exist', async () => {
+	const w = await world();
 	expect((await refusal(() => w.save('profile', 'base', { description: 'mine' }))).message).toMatch(/never edited/);
 	expect((await refusal(() => w.remove('profile', 'base'))).message).toMatch(/never deleted/);
+	expect((await refusal(() => w.remove('profile', 'defaults'))).message).toMatch(/never deleted/);
 	expect((await refusal(() => w.save('profile', 'p', { skills: { nowhere: 'all' } }))).message).toMatch(/no skill group nowhere/);
-	expect((await refusal(() => w.save('profile', 'p', { skills: { base: ['git-workflow'] } }))).message).toMatch(/base already/);
 	await w.save('profile', 'p', { skills: { extra: 'all' } });
-	await w.system.repos.summaries();
-	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['base'] } }))).message).toMatch(/base profile first/);
-	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['p', 'p'] } }))).message).toMatch(/listed twice/);
+	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { order: ['base'] } }))).message).toMatch(/built in/);
+	expect((await refusal(() => w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { order: ['p', 'p'] } }))).message).toMatch(/listed twice/);
 	expect(w.system.skills.resolve(API, w.system.types.free, null).skills.map((k) => k.name)).toEqual(['git-workflow']);
 });
 
 test('a detached or missing folder: detach is refused while a profile takes from it; a gone folder is flagged and its skills skipped', async () => {
-	const w = world();
+	const w = await world();
 	await w.save('attachment', 'acme', { path: w.ours });
-	await w.save('profile', 'review', { skills: { acme: ['api-style'] } });
-	await w.system.repos.summaries();
-	await w.system.messaging.send(USER, 'repo_settings', { repo: API, settings: { profiles: ['review'] } });
+	await w.save('profile', 'review', { skills: { acme: ['api-style'] }, on_for: [API] });
 	expect((await refusal(() => w.remove('attachment', 'acme'))).message).toMatch(/used by review/);
 	rmSync(w.ours, { recursive: true });
 	expect(w.system.skills.view().skill_groups.find((g) => g.name === 'acme')).toMatchObject({ missing: true, skills: [] });
@@ -149,7 +145,7 @@ test('a detached or missing folder: detach is refused while a profile takes from
 });
 
 test('folders lists the folders inside one under ~, from ~, for the user alone', async () => {
-	const w = world();
+	const w = await world();
 	const was = process.env.HOME;
 	process.env.HOME = w.home;
 	const home = w.system.bus.anchors().home;

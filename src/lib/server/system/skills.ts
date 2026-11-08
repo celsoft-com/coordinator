@@ -15,8 +15,8 @@ import { changes, PROFILES_DIR, readRepo, toFiles } from '../profileFiles';
 import { attachedSkills, installedGroups, userSkills, type InstalledGroup, type SkillFolder } from '../userSkills';
 import { isSelected } from '../../service-dark/lib/checklist.js';
 import {
-	AttachmentSchema, BASE_PROFILE, BUILT_IN_PROFILES, DEFAULTS_PROFILE, EVERY_DEFAULT, onFor, PART_CHANGES, profilesFor, ProfileSchema, SOURCE_GROUPS, type Event, type KeptProfile,
-	type Profile, type ProfilesView, type RecordProblem, type SkillGroup, type UserSkill
+	actionVariablesError, AttachmentSchema, BASE_PROFILE, BUILT_IN_PROFILES, DEFAULTS_PROFILE, EVERY_DEFAULT, onFor, PART_CHANGES, profilesFor, ProfileSchema, SOURCE_GROUPS, type Event, type KeptProfile,
+	type Profile, type ProfilesView, type RecordProblem, type SkillGroup, type UserSkill, variablesError
 } from '../../schemas/profiles';
 import type { RepoWrites, Written } from './repoWrites';
 
@@ -252,7 +252,7 @@ export class Skills {
 	private async write(repo: string, files: Record<string, string | null>, title: string, name: string): Promise<Written> {
 		if (!this.writes) throw new Refused('this bus saves no Profiles');
 		const written = await this.writes.save(repo, files, title, `profile:${name}`);
-		if (written.state === 'pr_open') this.notify();
+		await this.reread(repo);
 		return written;
 	}
 
@@ -336,6 +336,8 @@ export class Skills {
 		dupes(p.on_for, 'Repo');
 		dupes(p.handlers.map((h) => h.name), 'Event Handler');
 		dupes(p.actions.map((x) => x.name), 'Action');
+		const bad = p.handlers.map((h) => variablesError(h.event, h.text)).find(Boolean) || p.actions.map((a) => actionVariablesError(a.view, a.task)).find(Boolean);
+		if (bad) throw new Refused(bad);
 	}
 }
 

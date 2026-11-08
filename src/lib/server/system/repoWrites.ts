@@ -28,7 +28,7 @@ export interface PendingWrite {
 }
 
 export class RepoWrites {
-	/** Told once a Repo's checkout holds a write: saved at once, or landed and fast-forwarded. */
+	/** Told once a write opened as a PR has merged and its Repo's checkout is fast-forwarded. */
 	changed: (repo: string) => void = () => {};
 	/** The account the bus acts as on GitHub for an org, wired by System. */
 	accountFor: (org: string) => string = (org) => {
@@ -78,7 +78,6 @@ export class RepoWrites {
 					writeFileSync(at, text);
 				}
 			}
-			this.changed(name);
 			return { state: 'saved' };
 		}
 		if (this.pending.has(key)) throw new Refused(`your last change is still in its PR ${this.pending.get(key)!.link}; save again once it merges`);
@@ -95,7 +94,6 @@ export class RepoWrites {
 			const pushed = await this.git.push(repo.path, commit, base);
 			if (pushed.code) throw new Refused(`the push to ${name} was refused, maybe because ${base} moved; save again:\n${(pushed.stderr || pushed.stdout).trim().slice(-300)}`);
 			await this.checkouts.sync(name, commit);
-			this.changed(name);
 			return { state: 'landed', link: `https://github.com/${name}/commit/${commit}` };
 		}
 		const account = this.accountFor(name.split('/')[0]);

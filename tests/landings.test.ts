@@ -1,7 +1,7 @@
 /** Landings against real git: a bare repo stands in for origin, and a fake for GitHub's API. */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { failure, runCommand } from '../src/lib/server/commands';
@@ -527,10 +527,12 @@ test('a landing command that runs too long is killed and counted as failed', asy
 
 test("a refused land fires land_refused and PR feedback fires pr_feedback, each giving the profile's handlers", async () => {
 	const w = await world('pr');
+	appendFileSync(join(w.system.repos.checkout(REPO), '.git', 'info', 'exclude'), '.coord_repo/\n');
+	await w.system.skills.rereadAll();
 	await w.system.messaging.send(USER, 'profile_save', {
-		kind: 'profile', name: 'strict', change: { handlers: [{ event: 'land_refused', text: 'Rebase and rerun the tests.' }, { event: 'pr_feedback', text: 'Fix checks first.' }] }
+		kind: 'profile', name: 'strict', repo: REPO,
+		change: { on_for: [REPO], handlers: [{ name: 'rebase', event: 'land_refused', text: 'Rebase and rerun the tests.' }, { name: 'checks', event: 'pr_feedback', text: 'Fix checks first.' }] }
 	});
-	await w.system.messaging.send(USER, 'repo_settings', { repo: REPO, settings: { profiles: ['strict'] } });
 	expect(await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'refused' });
 	expect(w.system.bus.pending(SLOT).filter((m) => m.type === 'event').map((m) => m.body.handlers)).toEqual([['Rebase and rerun the tests.']]);
 	w.commit('a.txt');

@@ -1,7 +1,7 @@
 /** What the tests share: temporary folders, a development folder like the user's, a fake Herdr, and a system built on them. */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { Bus } from '../src/lib/server/bus';
@@ -166,39 +166,47 @@ export function skillFolder(folder: string, description: string): string {
 	return folder;
 }
 
-/** Realistic profiles and shared handlers, saved as the user does, with acme/api listing api-service. */
+/** Keep the Repo's Profiles in its checkout's .coord_repo/, which its git ignores, so each save is written at once. */
+export async function profilesHere(system: System, repo = 'acme/api'): Promise<void> {
+	await system.repos.summaries();
+	appendFileSync(join(system.repos.checkout(repo), '.git', 'info', 'exclude'), '.coord_repo/\n');
+	await system.skills.rereadAll();
+}
+
+/** Save a Profile kept in a Repo, as the page does. */
+export function saveProfile(system: System, name: string, change: Record<string, unknown>, repo = 'acme/api'): Promise<Record<string, unknown>> {
+	return system.messaging.send(USER, 'profile_save', { kind: 'profile', name, repo, change });
+}
+
+/** Realistic Profiles kept in acme/api, saved as the user does, api-service on for acme/api. */
 export async function seedSkills(system: System): Promise<void> {
-	const save = (kind: string, name: string, change: Record<string, unknown>) => system.messaging.send(USER, 'profile_save', { kind, name, change });
-	for (const [name, event, description, text] of [
-		['comment-endpoints', 'landed', 'Document new endpoints on the issue.', 'Comment the new endpoints on the issue, with an example request for each.'],
-		['contract-tests', 'plan_approved', 'Every API change gets a contract test.', 'Write a contract test for each endpoint the plan changes before you change the endpoint.'],
-		['dev-server-first', 'agent_started', 'See the page running before changing it.', 'Run the dev server with mise run dev and open it in Chrome before you change any page.'],
-		['fix-failed-checks', 'pr_feedback', 'Fix a failed check from its log before anything else.', 'Read the failed check with gh run view --log-failed, fix it, and push again before answering any review.'],
-		['read-the-readme', 'agent_started', "Start from the repo's own docs.", 'Read README.md and CLAUDE.md before anything else, and follow their conventions over your defaults.'],
-		['rebase-then-land', 'land_refused', 'A behind branch rebases and tests before landing again.', 'Rebase onto the origin default branch, run the full test suite, and only then send land again.'],
-		['screenshots', 'plan_approved', 'Phone and desktop screenshots of every changed page.', 'Before you ask to land, take phone and desktop screenshots of every page you changed and attach them to your done ask.\n\nName each file for its page and width.']
-	])
-		await save('handler', name, { event, description, text });
-	await save('handler', 'style-reminder', {
-		event: 'turn_ended', every: 10, description: 'Keep the writing style through a long session.',
-		text: 'Reminder: follow the writing-style skill in everything you write for the user: one idea per line, plain words, no dashes.'
+	await profilesHere(system);
+	const h = (name: string, event: string, text: string, every?: number) => ({ name, event, text, ...(every ? { every } : {}) });
+	const contract = h('contract-tests', 'plan_approved', 'Write a contract test for each endpoint the plan changes before you change the endpoint.');
+	const checks = h('fix-failed-checks', 'pr_feedback', 'Read the failed check with gh run view --log-failed, fix it, and push again before answering any review.');
+	await saveProfile(system, 'api-service', {
+		description: 'API work: contract tests before landing, OpenAPI kept in step.', skills: { extra: ['markdown-review', 'skill-dependencies', 'github-actions'] }, on_for: ['acme/api'],
+		handlers: [contract, checks,
+			h('comment-endpoints', 'landed', 'Comment the new endpoints on the issue, with an example request for each.'),
+			h('style-reminder', 'turn_ended', 'Reminder: follow the writing-style skill in everything you write for the user: one idea per line, plain words, no dashes.', 10),
+			h('contract-reminder', 'turn_ended', 'Reminder, {{turns}} turns in: every endpoint you change in {{repo}} needs its contract test before you ask to land.', 25),
+			h('lead-endpoints', 'lead_given', 'Tell {{lead}} which endpoints in {{repo}} your branch already changes.')],
+		actions: [{ name: 'deploy-preview', label: 'Deploy preview', view: 'slot', task: 'Deploy {{slot}} to a preview environment and post its link on the issue.' }]
 	});
-	await save('profile', 'api-service', {
-		description: 'API work: contract tests before landing, OpenAPI kept in step.', skills: { extra: ['markdown-review', 'skill-dependencies', 'github-actions'] },
-		handlers: [{ handler: 'contract-tests' }, { handler: 'fix-failed-checks' }, { handler: 'comment-endpoints' }, { handler: 'style-reminder' },
-			{ event: 'turn_ended', every: 25, text: 'Reminder, {{turns}} turns in: every endpoint you change in {{repo}} needs its contract test before you ask to land.' },
-			{ event: 'lead_given', text: 'Tell {{lead}} which endpoints in {{repo}} your branch already changes.' }]
-	});
-	await save('profile', 'web-app', {
+	await saveProfile(system, 'web-app', {
 		description: 'Svelte and Netlify work: web skills, screenshots before landing.', skills: { extra: ['serve', 'artifacts', 'markdown-review', 'questions'] },
 		handlers: [
-			{ handler: 'dev-server-first' }, { event: 'agent_started', text: 'Pages live in src/routes; never edit the generated files under build/.' },
-			{ handler: 'screenshots' }, { handler: 'contract-tests' }, { handler: 'fix-failed-checks' },
-			{ event: 'landed', text: 'Post the Netlify preview link on the issue, with a line on what changed for users.' }
+			h('dev-server-first', 'agent_started', 'Run the dev server with mise run dev and open it in Chrome before you change any page.'),
+			h('routes', 'agent_started', 'Pages live in src/routes; never edit the generated files under build/.'),
+			h('screenshots', 'plan_approved', 'Before you ask to land, take phone and desktop screenshots of every page you changed and attach them to your done ask.\n\nName each file for its page and width.'),
+			contract, checks,
+			h('preview', 'landed', 'Post the Netlify preview link on the issue, with a line on what changed for users.')
 		]
 	});
-	await system.repos.summaries();
-	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { profiles: ['api-service'] } });
+	await saveProfile(system, 'release', {
+		description: 'Release: the Release button on acme/api.', on_for: ['acme/api'],
+		actions: [{ name: 'release', label: 'Release', view: 'repo', task: 'Release {{repo}}: read what landed since the last release, propose the version and notes as your plan, then land the release commit.' }]
+	});
 }
 
 /** The hash of the one commit in the development folder's acme/api, short as an agent might send it, and in full. */
