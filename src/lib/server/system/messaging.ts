@@ -444,7 +444,9 @@ export class Messaging {
 		if (doc && !record) throw new Refused(`no document ${docAddress(doc)}; publish it with doc_publish first`);
 		if (doc && doc.issue !== body.issue) throw new Refused(`${docAddress(doc)} belongs to ${doc.issue}, not ${body.issue}`);
 		const link = doc ? docPath(doc) : body.link;
-		const issue = this.issues.plan(sender, body.issue, link, body.name, body.approved ?? false, record ? latest(record) : null);
+		const was = body.replaces && docOfPath(body.replaces);
+		const replaces = body.replaces ? (was ? docPath(was) : body.replaces) : null;
+		const issue = this.issues.plan(sender, body.issue, link, body.name, body.approved ?? false, record ? latest(record) : null, replaces);
 		const holder = body.approved && issue.holder ? this.bus.liveAt(issue.holder) : null;
 		if (holder && !holder.landed_at) this.bus.updateSession(holder.id, { stage: BUILDING });
 		if (holder) this.events.fire(issue.holder!, 'plan_approved', addressOfIssue(issue));

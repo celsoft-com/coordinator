@@ -187,7 +187,8 @@ export const IssuePlanBody = z.strictObject({
 	issue: issueField(),
 	link: PlanLink.describe("the plan's page: the link doc_publish answered, or an https URL; a new link adds a plan, a known one updates it"),
 	name: oneLine('A plan name', 60).describe('what this plan covers, any name that suits the work, such as Phase 2: the page; Plan when left out').optional(),
-	approved: z.boolean().describe('true once the user has approved this plan; the bus is the record of approval').optional()
+	approved: z.boolean().describe('true once the user has approved this plan; the bus is the record of approval').optional(),
+	replaces: PlanLink.describe("the link of a plan already on the issue that this link takes the place of, keeping its name and approval, such as a plan moved to a document").optional()
 });
 export const DocPublishBody = z.strictObject({
 	issue: issueField('the issue it belongs to, org/repo#slug, of your own repo'),
@@ -384,7 +385,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
 		t('issue_plan', "Record one of an issue's plans on it as soon as it is published: its page's link, a name for its part of " +
 			'the work, and approved once the user approves it; by the issue\'s holder or user. A new link adds a plan, so an issue keeps ' +
-			'as many as the work needs; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),
+			'as many as the work needs, and replaces moves a plan to a new link in place; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),
 		t('doc_publish', "Publish an HTML page as one of an issue's documents, kept for good and served by the coordinator, the better home " +
 			"for a plan or any page you show the user than a Claude artifact: the bus copies the file or folder at path in place of the document's " +
 			'newest version, or as its next once the issue\'s work has landed since, and answers with its link, the same view on the Web Page and in a tab of its own, under a live header of its ' +

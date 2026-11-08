@@ -134,6 +134,26 @@ test("a plan linking to a document keeps its path, and an approval records the v
 	expect((await refusal(() => send(system, SLOT, 'issue_plan', { issue: ISSUE, link: 'http://example.com/plan' }))).message).toMatch(/https URL, or a document link/);
 });
 
+test('a plan moves to a document in place with replaces, keeping its name and approval, even on a closed issue', async () => {
+	const { system, tmp } = await withIssue();
+	const old = 'https://claude.ai/artifact/old';
+	await send(system, SLOT, 'issue_plan', { issue: ISSUE, link: old, name: 'Phase 1', approved: true });
+	await send(system, SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/other' });
+	const approvedAt = system.bus.issue(ISSUE)!.plans[0].approved_at;
+	await send(system, USER, 'issue_close', { issue: ISSUE, note: 'done' });
+
+	const { link } = await send(system, USER, 'doc_publish', { issue: ISSUE, name: 'phase-1', title: 'Phase 1', path: planFolder(tmp, 'one') });
+	await send(system, USER, 'issue_plan', { issue: ISSUE, link, replaces: old });
+	const plans = system.bus.issue(ISSUE)!.plans;
+	expect(plans).toHaveLength(2);
+	expect(plans[0]).toMatchObject({ name: 'Phase 1', link: '/docs/acme/api/fix-login/phase-1', by: SLOT, approved_at: approvedAt, approved_version: 1 });
+	expect(plans[1]).toMatchObject({ link: 'https://claude.ai/artifact/other', approved_at: null });
+
+	expect((await refusal(() => send(system, USER, 'issue_plan', { issue: ISSUE, link, replaces: old }))).message).toMatch(/has no plan https:\/\/claude\.ai\/artifact\/old to replace/);
+	expect((await refusal(() => send(system, USER, 'issue_plan', { issue: ISSUE, link, replaces: 'https://claude.ai/artifact/other' }))).message).toMatch(/already another plan/);
+	expect((await refusal(() => send(system, SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/x', replaces: link }))).message).toMatch(/did not close it/);
+});
+
 test('issues lists each issue\'s documents with their newest folders, and the page shows them, kept after the issue closes', async () => {
 	const { system, tmp } = await withIssue();
 	await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store', path: planFolder(tmp, 'one') });
