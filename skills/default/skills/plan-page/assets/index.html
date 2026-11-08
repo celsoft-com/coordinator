@@ -181,10 +181,8 @@ dialog.pop .body { display: grid; grid-template-columns: 200px minmax(0, 1fr); g
 dialog.pop .mset-nav { position: static; align-content: start; overflow: auto; }
 dialog.pop .pstage { display: flex; justify-content: center; min-height: 0; }
 dialog.pop .pstage iframe { height: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-dialog.pop .close, .mset-pop { font: 500 13px/1 var(--sans); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+dialog.pop .close { font: 500 13px/1 var(--sans); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
 dialog.pop .close { color: var(--accent-ink); background: var(--accent); border: 0; }
-.mset-pop { justify-self: start; margin-bottom: 6px; color: var(--info); background: none; border: 1px solid var(--info); display: inline-flex; align-items: center; gap: 6px; }
-.mset-pop svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 700px) { dialog.pop .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } dialog.pop .mset-nav { display: flex; flex-wrap: wrap; gap: 6px; } }
 dialog.full::backdrop { background: rgba(0, 0, 0, .8); }
 dialog.full .head { display: flex; align-items: center; gap: 12px; color: #e3e7ec; font-size: 14px; }
@@ -261,7 +259,6 @@ const ICONS = {
   phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
-  expand: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/>',
   down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
@@ -473,19 +470,13 @@ document.addEventListener("toggle", () => DIAGRAMS.forEach((f) => f()), true);
 function mockupSet(list) {
   const box = el("div", "mset");
   const nav = el("div", "mset-nav");
-  const pop = el("button", "mset-pop");
-  pop.type = "button";
-  pop.innerHTML = svg("expand");
-  pop.append("Pop out");
-  pop.addEventListener("click", (ev) => { ev.stopPropagation(); popSet(list, shown, width); });
-  nav.append(pop);
   const view = el("div");
   let width = null, shown = -1;
   const show = (i) => {
     if (i === shown) return;
     shown = i;
     nav.querySelectorAll("button.screen").forEach((b, j) => b.classList.toggle("on", j === i));
-    view.replaceChildren(mockup(width ? { ...list[i], width } : list[i], (w) => (width = w)));
+    view.replaceChildren(mockup(width ? { ...list[i], width } : list[i], (w) => (width = w), () => popSet(list, shown, width)));
     report();
   };
   list.forEach((m, i) => nav.append(screenButton(m, () => show(i))));
@@ -503,7 +494,7 @@ function screenButton(m, pick) {
   return b;
 }
 
-// A set popped out to fill the window: the same list of screens, and the chosen one at its real size, Desktop as wide as the
+// A set at full size, from a screen's Full size, filling the window: the same list of screens, and the chosen one at its real size, Desktop as wide as the
 // window allows and Phone 390px, opening on the screen and width shown inline.
 function popSet(list, start, width) {
   const d = el("dialog", "pop");
@@ -548,7 +539,7 @@ function popSet(list, start, width) {
   d.showModal();
 }
 
-function mockup(m, onWidth) {
+function mockup(m, onWidth, onFull) {
   const fig = el("figure", "shot live");
   fig.dataset.anchor = `mockup:${m.src}`;
   fig.dataset.label = [m.kind, m.caption || m.src].filter(Boolean).join(", ");
@@ -582,7 +573,7 @@ function mockup(m, onWidth) {
   }
   const open = el("button", "open", "Full size");
   open.type = "button";
-  open.addEventListener("click", (ev) => { ev.stopPropagation(); if (document.body.classList.contains("commenting")) return comment(fig); full(m); });
+  open.addEventListener("click", (ev) => { ev.stopPropagation(); if (document.body.classList.contains("commenting")) return comment(fig); onFull ? onFull() : full(m); });
   bar.append(cap, widths, open);
   fig.append(bar, stage, el("span", "pin"));
   fig.addEventListener("click", (ev) => { if (document.body.classList.contains("commenting")) { ev.stopPropagation(); comment(fig); } });

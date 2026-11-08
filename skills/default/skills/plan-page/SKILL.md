@@ -249,8 +249,8 @@ what they approve instead of reading about it.
    scaled to the column), and Full size, and is commentable on its own.
 7. **A set:** put every screen of one change on one line, each with a short `label` (the screen)
    and `text` (what to try there); the page shows them settings-style, a list of screens beside
-   the one chosen, so the user switches between them instead of scrolling a series. Pop out opens
-   the set in the full window, Desktop at the window's real width.
+   the one chosen, so the user switches between them instead of scrolling a series. Full size opens
+   the whole set in the window, its list beside the screen, Desktop at the window's real width.
 
 ## Screenshots
 
