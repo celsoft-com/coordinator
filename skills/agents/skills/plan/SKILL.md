@@ -29,18 +29,20 @@ anything is built. Never skip it, never pad it.
    the same name (a document) or at the same link (an artifact), and ask again. A document keeps every
    version, and the user sees which version they approved.
 
-## In layers
+## What comes first
 
-A plan reveals a design carefully, never all at once.
+A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
+importance, which says what to get right first, never a gate to pass.
 
-1. **The approach first:** publish the approach (and what is not working, when the approach does
-   not make it plain) and settle it with the user before writing more. Keep it current: when
-   something learned changes the theory, rewrite it and what rests on it.
-2. **Then the proof:** the data model, the mockups, or both, the data model first when the work
-   changes it. Write each next layer only once the user has settled the one above it, and
-   republish each time.
-3. **Then stop:** add only what the data model and mockups leave unclear, and ask for approval to
-   build once the plan holds what the work needs.
+1. **The approach:** the working theory of how to do the work, stated first and kept current as
+   you learn.
+2. **The data model and mockups:** the next things to get right, the data model first when the work
+   changes it. Details often show they are wrong; when they do, fix them first, then return to the
+   details.
+3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
+   they change.
+
+Approval is asked once, to build, when the plan holds what the work needs; never ask to pass a part.
 
 ## Questions
 
@@ -56,7 +58,7 @@ Ask only to resolve a specific issue that came up on a path the user already cho
 ## How the page is made
 
 Follow the skill the user gives you for making plan pages, `plan-page` unless they chose another.
-With none, make the page your own way, in the layers above: the approach, what is not working,
+With none, make the page your own way, in the order above: the approach, what is not working,
 the data model and mockups, and only what they leave unclear.
 
 ## Without documents or artifacts

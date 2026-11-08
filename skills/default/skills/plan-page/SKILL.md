@@ -1,6 +1,6 @@
 ---
 name: plan-page
-description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact): a plan that reveals a design a layer at a time, from its approach to its data model and mockups and only what they leave unclear, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
+description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact): a plan that reveals a design in order of importance, its approach, then its data model and mockups, then only what they leave unclear, revisited as planning goes back and forth, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
 ---
 
 # Plan page
@@ -11,18 +11,20 @@ page is made: what a good plan says, and the page that shows it.
 
 ## How a plan is built
 
-A plan reveals a design carefully. Whoever has a clear idea of the work lays it out one layer at a
-time, and the next layer is written only once the one above it is clear between you and the user.
-No template fixes the sections: the work decides them.
+A plan reveals a design carefully. Whoever has a clear idea of the work lays it out in order of
+importance, getting each part right before spending words on the parts after it. The order is a
+priority, not a gate: planning goes back and forth, and when details show an earlier part is wrong,
+fix that part first, then return to the details. No template fixes the sections: the work decides
+them.
 
 1. **The approach first:** the title and gist state the approach, the working theory of how to do
-   the work. Settle it before writing anything below it. It stays a theory: rewrite it whenever
-   something learned changes it, and revise what is below to match.
+   the work. It stays a theory: rewrite it whenever something learned changes it, and revise
+   what rests on it to match.
 2. **Then what is not working:** today's behavior, each line saying what it costs or breaks. Leave
    it out when the approach already makes it plain.
 3. **Then the proof:** the data model, the mockups, or both, whichever the work needs. When the work
-   changes the data model, it comes first, since everything else rests on it. Get these right before
-   writing anything after them.
+   changes the data model, it comes first, since everything else rests on it. Get these right before the
+   details, and revisit them whenever the details show they are wrong.
 4. **Then only what is still unclear:** a behavior the data model and mockups do not make plain.
    No section after the proof is required; stopping at the mockups is right when they say it all.
 5. **Never what the user will get:** a good design shows its own result, so a section describing
@@ -51,8 +53,8 @@ kind, then a last line, `Exceptions`, with the few cases that bend them nested u
 2. **Short sections:** a few lines each; cut any line that restates what the plan already shows.
 3. **Terms where used:** say what a term means in the line that first uses it, never in a glossary.
 4. **Fold** what the user can approve without.
-5. **Publish early:** publish as soon as a layer is ready, before the layers below it exist; a plan
-   is only as deep as what is settled.
+5. **Publish early:** publish as soon as the first parts are right, before the rest exists, and
+   republish as the plan changes.
 
 ## Questions
 

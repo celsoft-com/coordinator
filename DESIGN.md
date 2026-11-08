@@ -136,7 +136,7 @@ What goes where, from today's `harness/`, `plugins/agents/`, and `console/`:
 | --- | --- |
 | Agent Skills | `plan`, cut to the rule (publish the plan as an artifact, record it with `issue_plan`, ask for approval); `bus-work`, new, the bus rules cut from `github` and `git-workflow` |
 | Console Skills | `bus`, with the console's hooks module |
-| Default Skills | `plan-page`, new, the rest of today's `plan` (plan.json, renderer, the layered shape, mockups, publishing); `writing-style`; `git-workflow` with its mise tasks; `github` with `gh-org`; `secrets` with `secrets-check` |
+| Default Skills | `plan-page`, new, the rest of today's `plan` (plan.json, renderer, what comes first, mockups, publishing); `writing-style`; `git-workflow` with its mise tasks; `github` with `gh-org`; `secrets` with `secrets-check` |
 | Extra Skills | `questions`, `markdown-review`, `artifacts`, `serve`, `github-actions`, `mise-usage`, `skill-dependencies`, `project-conventions`, `ticketing`, `skill-maintenance` and `plugin-authoring` (their sections on this repo's harness and install taken out) |
 | Repo Skills | none for this repo |
 | Installed with npx skills | `code-review`, `codebase-design`, `domain-modeling`, `grilling`, `improve-codebase-architecture`, `teach`, from mattpocock/skills through `npx skills`; our copies go |
