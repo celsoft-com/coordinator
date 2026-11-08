@@ -147,6 +147,22 @@ dialog.zoom::backdrop { background: rgba(0, 0, 0, .8); }
 dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; cursor: zoom-out; }
 /* Mockups: a line's live mockups, the real UI in a frame at a phone's or a desktop's width, a desktop scaled to fit. */
 .live { margin-top: 10px; }
+/* A set of mockups: a settings-style list of its screens beside the one shown, a row of choices above it on a phone. */
+.mset { display: grid; grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); gap: 12px; margin-top: 10px; align-items: start; }
+.mset .live { margin-top: 0; }
+.mset-nav { display: grid; gap: 2px; position: sticky; top: 8px; }
+.mset-nav button { text-align: left; background: none; border: 0; border-left: 2px solid transparent; padding: 6px 10px; border-radius: 0 4px 4px 0; cursor: pointer; display: grid; gap: 2px; }
+.mset-nav button:hover { background: var(--hover); }
+.mset-nav button.on { border-left-color: var(--accent); background: var(--raised); }
+.mset-nav b { font-size: 13.5px; font-weight: 500; color: var(--fg); }
+.mset-nav span { font-size: 12px; line-height: 1.4; color: var(--muted); }
+@media (max-width: 700px) {
+  .mset { grid-template-columns: minmax(0, 1fr); }
+  .mset-nav { position: static; display: flex; flex-wrap: wrap; gap: 6px; }
+  .mset-nav button { border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; }
+  .mset-nav button.on { border-color: var(--accent); }
+  .mset-nav span { display: none; }
+}
 .live .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .live .bar figcaption { flex: 1; min-width: 0; }
 .live .widths { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -321,7 +337,8 @@ function lineRows(lines, scope) {
       if (l.not) { const n = el("p", "why"); n.append(el("span", null, "Not ")); inline(n, l.not); body.append(n); }
       if (l.screens?.length) body.append(screens(l.screens));
       if (l.diagram) body.append(diagram(l.diagram));
-      for (const m of l.mockups || []) body.append(mockup(m));
+      if (l.mockups?.length > 1) body.append(mockupSet(l.mockups));
+      else for (const m of l.mockups || []) body.append(mockup(m));
       if (l.lines?.length) body.append(lineRows(l.lines, `${scope}/${l.label ?? ""}`));
       if (l.label) r.append(lead(l), el("span", "label", l.label), body, el("span", "pin"));
       else r.append(lead(l), body, el("span", "pin"));
@@ -438,7 +455,34 @@ function diagram(d) {
 window.addEventListener("resize", () => DIAGRAMS.forEach((f) => f()));
 document.addEventListener("toggle", () => DIAGRAMS.forEach((f) => f()), true);
 
-function mockup(m) {
+// Several mockups of one change on one line: a list of its screens, each its label and text, and the one chosen shown beside
+// it, keeping the width last picked as the screens change.
+function mockupSet(list) {
+  const box = el("div", "mset");
+  const nav = el("div", "mset-nav");
+  const view = el("div");
+  let width = null, shown = -1;
+  const show = (i) => {
+    if (i === shown) return;
+    shown = i;
+    nav.querySelectorAll("button").forEach((b, j) => b.classList.toggle("on", j === i));
+    view.replaceChildren(mockup(width ? { ...list[i], width } : list[i], (w) => (width = w)));
+    report();
+  };
+  list.forEach((m, i) => {
+    const b = el("button");
+    b.type = "button";
+    b.append(inline(el("b"), m.label || m.caption || m.src));
+    if (m.text) b.append(inline(el("span"), m.text));
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); show(i); });
+    nav.append(b);
+  });
+  box.append(nav, view);
+  show(0);
+  return box;
+}
+
+function mockup(m, onWidth) {
   const fig = el("figure", "shot live");
   fig.dataset.anchor = `mockup:${m.src}`;
   fig.dataset.label = [m.kind, m.caption || m.src].filter(Boolean).join(", ");
@@ -467,7 +511,7 @@ function mockup(m) {
   for (const w of Object.keys(WIDTHS)) {
     const b = el("button", null, w === "phone" ? "Phone" : "Desktop");
     b.type = "button"; b.dataset.w = w;
-    b.addEventListener("click", (ev) => { ev.stopPropagation(); if (document.body.classList.contains("commenting")) return comment(fig); width = w; fit(); report(); });
+    b.addEventListener("click", (ev) => { ev.stopPropagation(); if (document.body.classList.contains("commenting")) return comment(fig); width = w; onWidth?.(w); fit(); report(); });
     widths.append(b);
   }
   const open = el("button", "open", "Full size");

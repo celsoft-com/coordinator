@@ -247,6 +247,9 @@ what they approve instead of reading about it.
    `src` may carry the page's own route (`mockups/page.html#i=...`) to open on the changed screen;
    `width` is where it starts. Each is drawn in a frame with Phone (390px), Desktop (1280px,
    scaled to the column), and Full size, and is commentable on its own.
+7. **A set:** put every screen of one change on one line, each with a short `label` (the screen)
+   and `text` (what to try there); the page shows them settings-style, a list of screens beside
+   the one chosen, so the user switches between them instead of scrolling a series.
 
 ## Screenshots
 

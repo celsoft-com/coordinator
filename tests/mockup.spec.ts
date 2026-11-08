@@ -114,3 +114,29 @@ test('the plan page draws a diagram with labelled arrows, bold terms, and italic
 		close();
 	}
 });
+
+test('several mockups on one line show settings-style, switching screens and keeping the width picked', async ({ page, dir }) => {
+	copyFileSync('skills/default/skills/plan-page/assets/index.html', join(dir, 'index.html'));
+	const mockups = [
+		{ src: 'mockups/page.html', label: 'Overview', text: 'The start.' },
+		{ src: 'mockups/page.html#i=' + encodeURIComponent('acme/api#fix-login'), label: 'An issue', text: 'Open one.' }
+	];
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify({ title: 'A plan', sections: [{ title: 'The mockup', summary: 'Two screens.', lines: [{ label: 'Screens', text: 'Pick one.', mockups }] }] }));
+	const { url, close } = await serve(dir);
+	try {
+		await page.setViewportSize({ width: 1000, height: 900 });
+		await page.goto(url + 'index.html');
+		const set = page.locator('.mset');
+		await expect(set.locator('.mset-nav button')).toHaveText(['OverviewThe start.', 'An issueOpen one.']);
+		await expect(set.locator('.live')).toHaveCount(1);
+		await expect(set.locator('.live')).toHaveAttribute('data-anchor', 'mockup:mockups/page.html');
+		await set.locator('.live').getByRole('button', { name: 'Desktop' }).click();
+		await set.locator('.mset-nav button', { hasText: 'An issue' }).click();
+		await expect(set.locator('.mset-nav button.on')).toContainText('An issue');
+		await expect(set.locator('.live')).toHaveAttribute('data-anchor', `mockup:${mockups[1].src}`);
+		await expect(set.locator('.live iframe')).toHaveCSS('width', '1280px');
+		await expect(page.frameLocator('.mset .live iframe').locator('[data-issue-detail="acme/api#fix-login"]')).toBeVisible();
+	} finally {
+		close();
+	}
+});
