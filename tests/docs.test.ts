@@ -43,7 +43,7 @@ test('a document is named by its issue and its name, and served at the path that
 	expect(docOfPath('/docs/acme/api/Fix_Login/store-design')).toBeNull();
 });
 
-test('doc_publish keeps each publish as the next version and answers with its link and folder', async () => {
+test('doc_publish replaces the newest version until the issue lands, then adds the next, and answers with its link and folder', async () => {
 	const { system, tmp } = await withIssue();
 	const dir = planFolder(tmp, 'one');
 	const first = await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store', path: dir });
@@ -52,13 +52,27 @@ test('doc_publish keeps each publish as the next version and answers with its li
 
 	writeFileSync(join(dir, 'plan.json'), JSON.stringify({ gist: 'two' }));
 	const second = await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store, revised', path: dir });
-	expect(second).toMatchObject({ version: 2, title: 'The store, revised' });
+	expect(second).toMatchObject({ version: 1, title: 'The store, revised' });
+	const read = (version: number, path: string) => {
+		const record = system.docs.get({ issue: ISSUE, name: 'store-design' })!;
+		return system.docs.file(record, record.key, version, path);
+	};
+	expect(JSON.parse(readFileSync(read(1, 'plan.json')!, 'utf8'))).toEqual({ gist: 'two' });
 
-	const record = system.docs.get({ issue: ISSUE, name: 'store-design' })!;
-	expect(record.versions.map((v) => v.n)).toEqual([1, 2]);
-	const read = (version: number, path: string) => system.docs.file(record, record.key, version, path);
-	expect(JSON.parse(readFileSync(read(1, 'plan.json')!, 'utf8'))).toEqual({ gist: 'one' });
-	expect(JSON.parse(readFileSync(read(2, 'plan.json')!, 'utf8'))).toEqual({ gist: 'two' });
+	// Times are kept to the second, and a publish in the second a landing was made never replaces what landed.
+	const tick = () => new Promise((ok) => setTimeout(ok, 1100));
+	await tick();
+	system.bus.record(SLOT, 'user', 'landed', { about: ISSUE, more: true });
+	await tick();
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify({ gist: 'three' }));
+	const third = await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store, after', path: dir });
+	expect(third).toMatchObject({ version: 2 });
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify({ gist: 'four' }));
+	await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store, after', path: dir });
+
+	expect(system.docs.get({ issue: ISSUE, name: 'store-design' })!.versions.map((v) => v.n)).toEqual([1, 2]);
+	expect(JSON.parse(readFileSync(read(1, 'plan.json')!, 'utf8'))).toEqual({ gist: 'two' });
+	expect(JSON.parse(readFileSync(read(2, 'plan.json')!, 'utf8'))).toEqual({ gist: 'four' });
 	expect(read(2, '')).toMatch(/index\.html$/);
 	expect(read(2, 'mockups/page.html')).toBeTruthy();
 });
@@ -114,7 +128,7 @@ test("a plan linking to a document keeps its path, and an approval records the v
 	await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store', path: dir });
 	await send(system, USER, 'issue_plan', { issue: ISSUE, link, approved: true });
 	expect(system.bus.issue(ISSUE)!.plans).toHaveLength(1);
-	expect(system.bus.issue(ISSUE)!.plans[0]).toMatchObject({ approved_version: 2 });
+	expect(system.bus.issue(ISSUE)!.plans[0]).toMatchObject({ approved_version: 1 });
 
 	expect((await refusal(() => send(system, SLOT, 'issue_plan', { issue: ISSUE, link: 'http://127.0.0.1:8787/docs/acme/api/fix-login/nope' }))).message).toMatch(/no document/);
 	expect((await refusal(() => send(system, SLOT, 'issue_plan', { issue: ISSUE, link: 'http://example.com/plan' }))).message).toMatch(/https URL, or a document link/);

@@ -26,8 +26,9 @@ anything is built. Never skip it, never pad it.
    The bus is the record of approval: the user may also approve on their page, which records it and
    messages you, so check `issues` to know a plan is approved.
 5. **Change means ask again:** when the user asks for changes, revise the plan, republish it under
-   the same name (a document) or at the same link (an artifact), and ask again. A document keeps every
-   version, and the user sees which version they approved.
+   the same name (a document) or at the same link (an artifact), and ask again. A document keeps one
+   version until the work lands: each publish replaces it, and only a publish after a landing adds
+   the next.
 
 ## What comes first
 

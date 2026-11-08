@@ -1,6 +1,7 @@
 /** The document store: every HTML document agents publish, kept for good in the Home and served by its identity, its scope (an
  * issue) and its name there. Each document is a folder, state/docs/<org>/<repo>/<slug>/<name>/, holding its record (doc.json)
- * and one folder per version (1/, 2/, ...); nothing ever removes one. Its files are served behind a random key of its own, since
+ * and one folder per version (1/, 2/, ...). A publish replaces the newest version until the issue's work lands, and adds the next
+ * one after, so each version is the document as one landing left it, and the newest the one being worked on. Its files are served behind a random key of its own, since
  * the sandboxed frame that shows them carries no cookie. */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -59,9 +60,10 @@ export class Docs {
 			.sort((a, b) => updatedAt(b).localeCompare(updatedAt(a)));
 	}
 
-	/** Copy a page, or a folder with an index.html, into a document as its next version, making the document when it is new. The
-	 * version is copied beside its place and renamed in, so a failure leaves the last version the newest. */
-	publish(actor: string, d: DocId, title: string, source: string): DocRecord {
+	/** Copy a page, or a folder with an index.html, into a document, making the document when it is new: as its next version when
+	 * its newest is older than landedAt (the issue's latest landing), else in place of its newest. The copy is made beside its
+	 * place and renamed in, so a failure leaves the newest version as it was. */
+	publish(actor: string, d: DocId, title: string, source: string, landedAt: string | null = null): DocRecord {
 		const from = resolve(source);
 		if (!existsSync(from)) throw new Refused(`nothing is at ${source}`);
 		const isDir = statSync(from).isDirectory();
@@ -70,7 +72,9 @@ export class Docs {
 		if (size > MAX_BYTES) throw new Refused(`${source} holds ${Math.ceil(size / 1024 / 1024)}MB; a document version holds at most ${MAX_BYTES / 1024 / 1024}MB`);
 		const folder = this.folder(d);
 		const known = this.get(d);
-		const n = (known?.versions.at(-1)?.n ?? 0) + 1;
+		const newest = known?.versions.at(-1);
+		const replace = !!newest && (!landedAt || newest.at > landedAt);
+		const n = replace ? newest!.n : (newest?.n ?? 0) + 1;
 		mkdirSync(folder, { recursive: true, mode: 0o700 });
 		const temp = join(folder, `.${n}.tmp`);
 		rmSync(temp, { recursive: true, force: true });
@@ -80,6 +84,7 @@ export class Docs {
 				mkdirSync(temp, { mode: 0o700 });
 				cpSync(from, join(temp, ENTRY));
 			}
+			if (replace) rmSync(join(folder, String(n)), { recursive: true, force: true });
 			renameSync(temp, join(folder, String(n)));
 		} catch (e) {
 			rmSync(temp, { recursive: true, force: true });
@@ -87,7 +92,7 @@ export class Docs {
 		}
 		const at = now();
 		const record: DocRecord = known
-			? { ...known, title, versions: [...known.versions, { n, by: actor, at }] }
+			? { ...known, title, versions: [...known.versions.filter((v) => v.n !== n), { n, by: actor, at }] }
 			: { format: DOC_FORMAT, issue: d.issue, name: d.name, title, by: actor, key: randomBytes(24).toString('base64url'), created_at: at, versions: [{ n, by: actor, at }] };
 		writeFileSync(join(folder, RECORD), JSON.stringify(record, null, 1), { mode: 0o600 });
 		return record;

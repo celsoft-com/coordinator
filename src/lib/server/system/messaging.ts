@@ -416,13 +416,15 @@ export class Messaging {
 		return anchor(path, { root: this.bus.root, development: config.developmentPath(), home: homedir() });
 	}
 
-	/** Copy a page into one of an issue's documents, as its next version: by a slot of the issue's repo, or user. */
+	/** Copy a page into one of an issue's documents, in place of its newest version until the issue's work lands, then as the
+	 * next: by a slot of the issue's repo, or user. */
 	private docPublish(sender: string, body: Body): Answer {
 		const issue = this.bus.issue(body.issue);
 		if (!issue) throw new Refused(`no issue ${body.issue}`);
 		if (sender !== USER && parseSlot(sender)[0] !== issue.repo)
 			throw new Refused(`${body.issue} is in ${issue.repo}; only its own slots publish its documents`);
-		const record = this.docs.publish(sender, { issue: body.issue, name: body.name }, body.title, body.path);
+		const landed = this.bus.messages().filter((m) => m.type === 'landed' && (m.body.about === body.issue || m.body.also?.includes(body.issue)));
+		const record = this.docs.publish(sender, { issue: body.issue, name: body.name }, body.title, body.path, landed.map((m) => m.at).sort().at(-1) ?? null);
 		return { ...this.docAnswer(record), folder: this.anchored(this.docs.versionFolder(record)) };
 	}
 

@@ -191,7 +191,7 @@ export const IssuePlanBody = z.strictObject({
 });
 export const DocPublishBody = z.strictObject({
 	issue: issueField('the issue it belongs to, org/repo#slug, of your own repo'),
-	name: DocName.describe("its name in the issue, a slug such as store-design; a new name makes a document, a known one publishes its next version"),
+	name: DocName.describe("its name in the issue, a slug such as store-design; a new name makes a document, a known one replaces its newest version until the issue lands, then adds the next"),
 	title: oneLine('A title', 120).describe('its title, as the issue and its page show it'),
 	path: text('the page to publish: an HTML file, or a folder with an index.html and the files it loads (plan.json, mockups, images), at most 64MB')
 });
@@ -384,8 +384,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'the work, and approved once the user approves it; by the issue\'s holder or user. A new link adds a plan, so an issue keeps ' +
 			'as many as the work needs; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),
 		t('doc_publish', "Publish an HTML page as one of an issue's documents, kept for good and served by the coordinator, the better home " +
-			"for a plan or any page you show the user than a Claude artifact: the bus copies the file or folder at path as the document's " +
-			'next version and answers with its link, the same view on the Web Page and in a tab of its own, under a live header of its ' +
+			"for a plan or any page you show the user than a Claude artifact: the bus copies the file or folder at path in place of the document's " +
+			'newest version, or as its next once the issue\'s work has landed since, and answers with its link, the same view on the Web Page and in a tab of its own, under a live header of its ' +
 			'issue and slot. Give a plan\'s link to issue_plan. Pages may load /docs/doc.js for that context and to ask to act as the user.', DocPublishBody),
 		t('issue_followers', "The user's alone: set an issue's follower repos, kept repos other than its own; when it is started or " +
 			"passed to a slot, each one's slot on that track comes up as the holder's follower.", IssueFollowersBody),
