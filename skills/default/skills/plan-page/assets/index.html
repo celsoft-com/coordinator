@@ -165,15 +165,26 @@ dialog.zoom img { display: block; max-width: 96vw; max-height: 92vh; cursor: zoo
 }
 .live .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .live .bar figcaption { flex: 1; min-width: 0; }
-.live .widths { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.live .widths button, .live .open { font: 500 12px/1 var(--sans); color: var(--soft); background: transparent; border: 0; padding: 6px 10px; cursor: pointer; }
-.live .widths button.on { background: var(--raised); color: var(--fg); }
+:is(.live, dialog.pop) .widths { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+:is(.live, dialog.pop) .widths button, .live .open { font: 500 12px/1 var(--sans); color: var(--soft); background: transparent; border: 0; padding: 6px 10px; cursor: pointer; }
+:is(.live, dialog.pop) .widths button.on { background: var(--raised); color: var(--fg); }
 .live .open { border: 1px solid var(--line); border-radius: 6px; }
 .live .stage { position: relative; overflow: hidden; border-radius: 4px; background: var(--raised); margin-inline: auto; }
 .live iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: var(--bg); }
 .live .shield { position: absolute; inset: 0; display: none; }
 .commenting .live .shield { display: block; cursor: pointer; }
 dialog.full { border: 0; padding: 0; margin: auto; width: 96vw; height: 94vh; max-width: 96vw; max-height: 94vh; display: flex; flex-direction: column; gap: 8px; background: transparent; }
+dialog.pop { border: 0; padding: 12px 16px 16px; margin: 0; width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; box-sizing: border-box; background: var(--bg); color: var(--fg); display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+dialog.pop .head { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+dialog.pop .head b { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog.pop .body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; min-height: 0; }
+dialog.pop .mset-nav { position: static; align-content: start; overflow: auto; }
+dialog.pop .pstage { display: flex; justify-content: center; min-height: 0; }
+dialog.pop .pstage iframe { height: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+dialog.pop .close, .mset-pop { font: 500 13px/1 var(--sans); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+dialog.pop .close { color: var(--accent-ink); background: var(--accent); border: 0; }
+.mset-pop { justify-self: start; margin-bottom: 6px; color: var(--info); background: none; border: 1px solid var(--line); }
+@media (max-width: 700px) { dialog.pop .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } dialog.pop .mset-nav { display: flex; flex-wrap: wrap; gap: 6px; } }
 dialog.full::backdrop { background: rgba(0, 0, 0, .8); }
 dialog.full .head { display: flex; align-items: center; gap: 12px; color: #e3e7ec; font-size: 14px; }
 dialog.full .head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -460,26 +471,77 @@ document.addEventListener("toggle", () => DIAGRAMS.forEach((f) => f()), true);
 function mockupSet(list) {
   const box = el("div", "mset");
   const nav = el("div", "mset-nav");
+  const pop = el("button", "mset-pop", "Pop out");
+  pop.type = "button";
+  pop.addEventListener("click", (ev) => { ev.stopPropagation(); popSet(list, shown, width); });
+  nav.append(pop);
   const view = el("div");
   let width = null, shown = -1;
   const show = (i) => {
     if (i === shown) return;
     shown = i;
-    nav.querySelectorAll("button").forEach((b, j) => b.classList.toggle("on", j === i));
+    nav.querySelectorAll("button.screen").forEach((b, j) => b.classList.toggle("on", j === i));
     view.replaceChildren(mockup(width ? { ...list[i], width } : list[i], (w) => (width = w)));
     report();
   };
-  list.forEach((m, i) => {
-    const b = el("button");
-    b.type = "button";
-    b.append(inline(el("b"), m.label || m.caption || m.src));
-    if (m.text) b.append(inline(el("span"), m.text));
-    b.addEventListener("click", (ev) => { ev.stopPropagation(); show(i); });
-    nav.append(b);
-  });
+  list.forEach((m, i) => nav.append(screenButton(m, () => show(i))));
   box.append(nav, view);
   show(0);
   return box;
+}
+
+function screenButton(m, pick) {
+  const b = el("button", "screen");
+  b.type = "button";
+  b.append(inline(el("b"), m.label || m.caption || m.src));
+  if (m.text) b.append(inline(el("span"), m.text));
+  b.addEventListener("click", (ev) => { ev.stopPropagation(); pick(); });
+  return b;
+}
+
+// A set popped out to fill the window: the same list of screens, and the chosen one at its real size, Desktop as wide as the
+// window allows and Phone 390px, opening on the screen and width shown inline.
+function popSet(list, start, width) {
+  const d = el("dialog", "pop");
+  const head = el("div", "head");
+  const title = el("b");
+  const widths = el("div", "widths");
+  const close = el("button", "close", "Close");
+  close.type = "button";
+  close.addEventListener("click", () => d.close());
+  const nav = el("div", "mset-nav");
+  const stage = el("div", "pstage");
+  const frame = el("iframe");
+  stage.append(frame);
+  let w = width || list[start]?.width || "desktop", at = -1;
+  const size = () => {
+    frame.style.width = w === "phone" ? "390px" : "100%";
+    for (const b of widths.children) b.classList.toggle("on", b.dataset.w === w);
+  };
+  const show = (i) => {
+    if (i === at) return;
+    at = i;
+    nav.querySelectorAll("button.screen").forEach((b, j) => b.classList.toggle("on", j === i));
+    title.replaceChildren(inline(el("span"), list[i].label || list[i].caption || list[i].src));
+    frame.src = list[i].src;
+    frame.title = list[i].caption || list[i].src;
+  };
+  for (const k of Object.keys(WIDTHS)) {
+    const b = el("button", null, k === "phone" ? "Phone" : "Desktop");
+    b.type = "button"; b.dataset.w = k;
+    b.addEventListener("click", () => { w = k; size(); });
+    widths.append(b);
+  }
+  list.forEach((m, i) => nav.append(screenButton(m, () => show(i))));
+  head.append(title, widths, close);
+  const body = el("div", "body");
+  body.append(nav, stage);
+  d.append(head, body);
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  size();
+  show(start < 0 ? 0 : start);
+  d.showModal();
 }
 
 function mockup(m, onWidth) {

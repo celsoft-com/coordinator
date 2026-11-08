@@ -127,7 +127,7 @@ test('several mockups on one line show settings-style, switching screens and kee
 		await page.setViewportSize({ width: 1000, height: 900 });
 		await page.goto(url + 'index.html');
 		const set = page.locator('.mset');
-		await expect(set.locator('.mset-nav button')).toHaveText(['OverviewThe start.', 'An issueOpen one.']);
+		await expect(set.locator('.mset-nav button')).toHaveText(['Pop out', 'OverviewThe start.', 'An issueOpen one.']);
 		await expect(set.locator('.live')).toHaveCount(1);
 		await expect(set.locator('.live')).toHaveAttribute('data-anchor', 'mockup:mockups/page.html');
 		await set.locator('.live').getByRole('button', { name: 'Desktop' }).click();
@@ -136,6 +136,19 @@ test('several mockups on one line show settings-style, switching screens and kee
 		await expect(set.locator('.live')).toHaveAttribute('data-anchor', `mockup:${mockups[1].src}`);
 		await expect(set.locator('.live iframe')).toHaveCSS('width', '1280px');
 		await expect(page.frameLocator('.mset .live iframe').locator('[data-issue-detail="acme/api#fix-login"]')).toBeVisible();
+
+		await set.getByRole('button', { name: 'Pop out' }).click();
+		const pop = page.locator('dialog.pop');
+		await expect(pop.locator('.head b')).toHaveText('An issue');
+		const box = await pop.locator('.pstage iframe').boundingBox();
+		expect(box!.width).toBeGreaterThan(700);
+		await pop.getByRole('button', { name: 'Phone' }).click();
+		await expect(pop.locator('.pstage iframe')).toHaveCSS('width', '390px');
+		await pop.locator('.mset-nav button', { hasText: 'Overview' }).click();
+		await expect(pop.locator('.head b')).toHaveText('Overview');
+		await expect(pop.locator('.pstage iframe')).toHaveAttribute('src', 'mockups/page.html');
+		await pop.getByRole('button', { name: 'Close' }).click();
+		await expect(pop).toHaveCount(0);
 	} finally {
 		close();
 	}
