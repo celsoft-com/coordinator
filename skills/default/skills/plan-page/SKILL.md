@@ -78,7 +78,10 @@ with the cases nested under it. Mark what is new or changed.
 5. **Capitalized:** a term for a defined thing has every word capitalized wherever it appears,
    prose included (`Event Handler`, `Skill Group`, `Repo`), even where the repo writes it otherwise;
    ad hoc wording stays lowercase. Ad hoc wording is fine; the case tells the reader which is which.
-6. **Check:** before publishing, every noun is a term the repo defines, a term the plan defines as
+6. **Everywhere the same:** the mockups, diagrams, and captions use the plan's terms exactly as the
+   plan writes them, capitals included; a mockup's own wording that differs is changed to match,
+   never left for the reader to reconcile.
+7. **Check:** before publishing, every noun is a term the repo defines, a term the plan defines as
    new, or plain English.
 
 ## Write less
