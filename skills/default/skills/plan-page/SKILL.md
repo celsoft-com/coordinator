@@ -75,7 +75,10 @@ with the cases nested under it. Mark what is new or changed.
 4. **Bold is for terms:** bold only an official term, the repo's or one the plan defines
    (`**Profile**`), and write a word that modifies it in italics (`**Profile** *kept in a Repo*`,
    `*shared* **Event Handler**`), so each term stands clear of its modifiers. Nothing else is bold.
-5. **Check:** before publishing, every noun is a term the repo defines, a term the plan defines as
+5. **Capitalized:** a term for a defined thing has every word capitalized wherever it appears,
+   prose included (`Event Handler`, `Skill Group`, `Repo`), even where the repo writes it otherwise;
+   ad hoc wording stays lowercase. Ad hoc wording is fine; the case tells the reader which is which.
+6. **Check:** before publishing, every noun is a term the repo defines, a term the plan defines as
    new, or plain English.
 
 ## Write less
@@ -163,7 +166,7 @@ A plan is a page made of two files, published as a document (or an artifact):
 7. **Labels:** a short `label` (one to three words, sentence case) where it helps a line scan,
    such as choices and questions; the text says the rest without restating it.
 8. **Terms:** a line with `term` shows as three columns, its mark, the term, and its meaning, in
-   title case (`Closing Issue`, `Message [Type]`). Mark terms `new`, `changed`, or `existing` when
+   every word capitalized (`Closing Issue`, `Message [Type]`). Mark terms `new`, `changed`, or `existing` when
    that helps: `sparkle`/`info`, `pencil`/`warn`, `book`/`muted`.
 9. **Files:** a plan says what the user gets, never which files change; a line with `files` (paths
    beside `text`) is for the rare plan where a file is the point. Once they approve, say in chat in
