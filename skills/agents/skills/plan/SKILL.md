@@ -36,8 +36,9 @@ importance, which says what to get right first, never a gate to pass.
 
 1. **The approach:** the working theory of how to do the work, stated first and kept current as
    you learn.
-2. **The data model and mockups:** the next things to get right, the data model first when the work
-   changes it. Details often show they are wrong; when they do, fix them first, then return to the
+2. **The data model and mockups:** authoritative for everything else, the boundaries every other
+   part stays inside; the data model first when the work changes it. They are guardrails, never
+   granite: when something does not work inside them, change them first, then return to the
    details.
 3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
    they change.

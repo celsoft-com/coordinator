@@ -22,7 +22,9 @@ them.
    what rests on it to match.
 2. **Then what is not working:** today's behavior, each line saying what it costs or breaks. Leave
    it out when the approach already makes it plain.
-3. **Then the proof:** the data model, the mockups, or both, whichever the work needs. When the work
+3. **Then the proof:** the data model, the mockups, or both, whichever the work needs. They are
+   authoritative: every other part stays inside the boundaries they set, and when something does not
+   work inside them, change them rather than writing an exception around them. When the work
    changes the data model, it comes first, since everything else rests on it. Get these right before the
    details, and revisit them whenever the details show they are wrong.
 4. **Then only what is still unclear:** a behavior the data model and mockups do not make plain.
