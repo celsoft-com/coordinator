@@ -167,7 +167,7 @@ A plan is a page made of two files, published as a document (or an artifact):
    such as choices and questions; the text says the rest without restating it.
 8. **Terms:** a line with `term` shows as three columns, its mark, the term, and its meaning, in
    every word capitalized (`Closing Issue`, `Message [Type]`). Mark terms `new`, `changed`, or `existing` when
-   that helps: `sparkle`/`info`, `pencil`/`warn`, `book`/`muted`.
+   that helps: `plus`/`ok`, `pencil`/`warn`, `book`/`muted`, and removed `x`/`bad`; never `sparkle` for new.
 9. **Files:** a plan says what the user gets, never which files change; a line with `files` (paths
    beside `text`) is for the rare plan where a file is the point. Once they approve, say in chat in
    a few lines which layers and files you expect to touch, then build.
