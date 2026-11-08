@@ -140,6 +140,7 @@ test('several mockups on one line show settings-style, switching screens, keepin
 		await set.getByRole('button', { name: 'Full size' }).click();
 		const pop = page.locator('dialog.pop');
 		await expect(pop.locator('.head b')).toHaveText('An issue');
+		expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('DIALOG');
 		const box = await pop.locator('.pstage iframe').boundingBox();
 		expect(box!.width).toBeGreaterThan(700);
 		await pop.getByRole('button', { name: 'Phone' }).click();
