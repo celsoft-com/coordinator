@@ -1252,6 +1252,22 @@ test("a repo's terminal button, on its row and its page, opens a shell on its ch
 	expect(herdr.terminals.length).toBe(2);
 });
 
+test("a repo's GitHub button, on its row and its page, draws GitHub's mark and opens the repo on GitHub in a new tab", async ({ signed }) => {
+	await signed.context().route('https://github.com/**', (r) => r.fulfill({ body: 'github' }));
+	const opened = async (button: string) => {
+		const [tab] = await Promise.all([signed.context().waitForEvent('page'), signed.locator(button).click()]);
+		const link = tab.url();
+		await tab.close();
+		return link;
+	};
+	await signed.locator('#repos-link').click();
+	await expect(signed.locator('[data-repo-github="acme/api"] svg path')).toHaveAttribute('fill', 'currentColor');
+	expect(await opened('[data-repo-github="acme/api"]')).toBe('https://github.com/acme/api');
+	await signed.locator('[data-repo-row="acme/api"] a').click();
+	await expect(signed.locator('#repo-github svg path')).toHaveAttribute('fill', 'currentColor');
+	expect(await opened('#repo-github')).toBe('https://github.com/acme/api');
+});
+
 test("a repo's settings button on its row opens its Settings view", async ({ signed }) => {
 	await signed.locator('#repos-link').click();
 	await signed.locator('[data-repo-settings-link="acme/api"]').click();

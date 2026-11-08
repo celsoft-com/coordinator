@@ -2,7 +2,7 @@
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import IconButton from '#lib/service-dark/components/IconButton.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { repoHash, repoSettingsHash } from '#lib/view.ts';
+	import { repoGithubUrl, repoHash, repoSettingsHash } from '#lib/view.ts';
 	import { GitBranch, KeyRound, Pencil, Plus, Settings, SquareTerminal } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
@@ -53,6 +53,7 @@
 								<a class="mono" href={repoHash(r.repo)}>{r.repo}</a>
 								<span data-test="default-branch"><Badge><GitBranch class="sd-icon" size={16} strokeWidth={2} />{r.default_branch}</Badge></span>
 								<IconButton icon={SquareTerminal} label="Open a terminal on {r.repo}" data-repo-terminal={r.repo} onclick={() => page.terminal(r.repo)} />
+								<IconButton icon="github" label="Open {r.repo} on GitHub" data-repo-github={r.repo} onclick={() => window.open(repoGithubUrl(r.repo), '_blank', 'noopener')} />
 								<IconButton icon={Settings} label="Open the settings of {r.repo}" data-repo-settings-link={r.repo} onclick={() => page.go(repoSettingsHash(r.repo))} />
 							</div>
 							<div class="body-sm sub mono-sm">{r.path}</div>

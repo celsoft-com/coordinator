@@ -420,6 +420,8 @@ export const issueHash = (i: string) => '#i=' + encodeURIComponent(i);
 export const repoHash = (r: string) => '#r=' + encodeURIComponent(r);
 /** A repo's page with one of its Change Summaries opened; a repo's name never holds a tilde. */
 export const changeHash = (r: string, id: number) => repoHash(r) + '~' + id;
+/** A kept repo's page on GitHub: every repo is named by its GitHub org/repo. */
+export const repoGithubUrl = (r: string) => `https://github.com/${r}`;
 export const repoSettingsHash = (r: string) => '#rs=' + encodeURIComponent(r);
 /** A slot's Secrets view: its worktree's .env.secrets. */
 /** A repo's Secrets view: its main checkout's .env.secrets. */

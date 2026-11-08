@@ -2,7 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type ChangeView, type ChangesPage, type RepoDetail } from '#lib/view.ts';
+	import { ago, issueHash, repoGithubUrl, repoSecretsHash, repoSettingsHash, STATE_BADGE, type ChangeView, type ChangesPage, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
 	import { actionsFor, profileHash, profilesFor } from '#lib/schemas/profiles.ts';
 	import { ChevronDown, ChevronRight, ExternalLink, Folder, FolderMinus, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, RefreshCw, Settings, SquareTerminal, Play } from '@lucide/svelte';
@@ -99,6 +99,7 @@
 			{#each offered as a (a.profile + a.name)}
 				<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.profile}/${a.name}|${repo}`)} icon={Play}>{a.label}</Button>
 			{/each}
+			<Button variant="secondary" id="repo-github" title="Open it on GitHub in a new tab" onclick={() => window.open(repoGithubUrl(repo), '_blank', 'noopener')} icon="github">GitHub</Button>
 			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)} icon={SquareTerminal}>Open a terminal</Button>
 			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))} icon={Settings}>Settings</Button>
 			<Button variant="secondary" id="repo-secrets" title="Its main checkout's .env.secrets" onclick={() => page.go(repoSecretsHash(repo))} icon={KeyRound}>Secrets</Button>
