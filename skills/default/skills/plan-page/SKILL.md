@@ -97,7 +97,9 @@ with the cases nested under it. Mark what is new or changed.
 ## Questions
 
 A Questions section holds only what the `plan` skill's Questions allow: specific issues that came up
-on a path the user already chose. Leave it out when there are none.
+on a path the user already chose. When the user settles one, fold the answer into the part of the
+plan it changes and remove the question; the section shrinks until it is gone. A plan is how the
+work will be, never a history: no record of what was decided, asked, or ruled out.
 
 ## Tools earn their place
 
@@ -180,13 +182,6 @@ A plan is a page made of two files, published as a document (or an artifact):
     an arrow between boxes in one row runs sideways. `exception: true` draws it dashed.
 11. **Header:** `status` is one line saying what the user is asked to do. Mark the
     section of questions they must answer with `"ask": true`; the header adds its count and a link.
-
-## Decisions
-
-Only the choices a reviewer would approve or push back on: how the work is done where it could
-reasonably be done another way, and the rules its parts rely on each other to keep. Never restate
-the change. Each line has a `label`, `text` the choice in one sentence, `why` its reason, and
-`not` the main alternative it rules out.
 
 ## Journey
 
