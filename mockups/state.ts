@@ -87,11 +87,11 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 	if (more) await more(system);
 	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
-	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'reviewing', change: {
+	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'reviewing', repo: 'acme/api', change: {
 		description: 'Review and design, from acme and upstream.', skills: { 'acme-skills': ['code-review', 'api-style'], 'mattpocock-skills': ['code-review', 'codebase-design', 'grilling'], 'old-skills': ['legacy-lint'] } } });
-	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'personal', change: {
+	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'personal', repo: 'acme/api', change: {
 		description: 'Everything from my own common skills, for every repo.', skills: { 'acme-common-skills': 'all' } } });
-	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { profiles: ['personal', 'api-service', 'reviewing'] } });
+	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { order: ['personal', 'reviewing'] } });
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
 	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });
 	const at = new Date().toISOString();

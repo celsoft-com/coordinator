@@ -4,6 +4,7 @@ import { mount } from 'svelte';
 import '#lib/service-dark/tokens.css';
 import '#lib/service-dark/bundle.css';
 import '../src/app.css';
+import '#lib/icons.ts';
 import App from '../src/routes/+page.svelte';
 import state from 'mock:state';
 import answer from 'mock:answers';
