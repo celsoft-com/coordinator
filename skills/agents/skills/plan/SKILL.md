@@ -10,8 +10,8 @@ anything is built. Never skip it, never pad it.
 
 ## The rule
 
-1. **Plan first:** before changing any file, write the plan: what changes, why, and what only the
-   user can decide.
+1. **Plan first:** before changing any file, write the plan, starting with its approach: your
+   working theory of how to do the work.
 2. **Publish it as a page:** a page the user reads, so the plan is something they can come back to,
    not a message that scrolls away. On the bus, publish it as one of your issue's documents with
    `doc_publish` (issue, a name such as `store-design`, a title, and the folder or file): the
@@ -29,11 +29,35 @@ anything is built. Never skip it, never pad it.
    the same name (a document) or at the same link (an artifact), and ask again. A document keeps every
    version, and the user sees which version they approved.
 
+## In layers
+
+A plan reveals a design carefully, never all at once.
+
+1. **The approach first:** publish the approach (and what is not working, when the approach does
+   not make it plain) and settle it with the user before writing more. Keep it current: when
+   something learned changes the theory, rewrite it and what rests on it.
+2. **Then the proof:** the data model, the mockups, or both, the data model first when the work
+   changes it. Write each next layer only once the user has settled the one above it, and
+   republish each time.
+3. **Then stop:** add only what the data model and mockups leave unclear, and ask for approval to
+   build once the plan holds what the work needs.
+
+## Questions
+
+Ask only to resolve a specific issue that came up on a path the user already chose.
+
+1. **No interview:** never open with questions, never use them to steer the user toward a choice,
+   and never quiz them step by step; a question with set answers boxes them in.
+2. **Listen:** when the user is giving direction, take it in and follow it; reflect it back in a
+   few lines, without asking anything.
+3. **Drive or listen:** when the user says they are unsure what to do, or gives a broad problem
+   with no direction, first ask whether they want you to drive or to listen and do as directed.
+
 ## How the page is made
 
 Follow the skill the user gives you for making plan pages, `plan-page` unless they chose another.
-With none, make the page your own way: the change at its shallowest first, then what happens
-today, what changes, and the questions only the user can answer.
+With none, make the page your own way, in the layers above: the approach, what is not working,
+the data model and mockups, and only what they leave unclear.
 
 ## Without documents or artifacts
 

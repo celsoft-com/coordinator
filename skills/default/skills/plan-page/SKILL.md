@@ -1,6 +1,6 @@
 ---
 name: plan-page
-description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact): a plan written as a lesson sized to the work's effort and risk, from a gist and a few lines to a full design, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
+description: "How to make a plan page, the page the plan skill requires (a document of its issue on the coordinator's bus, else a Claude artifact): a plan that reveals a design a layer at a time, from its approach to its data model and mockups and only what they leave unclear, with a live, clickable mockup of any UI it changes, built from the repo's real UI code. Plans are written as data, plan.json, and published with this skill's renderer. Read it with the plan skill whenever you publish a plan."
 ---
 
 # Plan page
@@ -9,72 +9,76 @@ The `plan` skill says every change gets a plan the user approves, published as a
 coordinator's bus, one of its issue's documents; elsewhere, a Claude artifact. This skill is how that
 page is made: what a good plan says, and the page that shows it.
 
-## A plan is a lesson
+## How a plan is built
 
-A plan raises the user's understanding one step at a time, and each step is a correct picture at its
-depth, so they can stop the moment they have enough to approve. It is not a form with sections to fill.
+A plan reveals a design carefully. Whoever has a clear idea of the work lays it out one layer at a
+time, and the next layer is written only once the one above it is clear between you and the user.
+No template fixes the sections: the work decides them.
 
-1. **Start from what they know:** the first step is the current behavior or the pain, in their words.
-2. **One new idea per step:** each step uses only ideas taught above it.
-3. **Teach a term where it is first needed:** say what it means in the line that first uses it,
-   never in a glossary up front.
-4. **True at every depth:** every stopping point (the gist, a summary, a section) is complete and
-   correct on its own, never a teaser for what follows.
-5. **Depth follows need:** stop when the user has enough to approve; anything deeper is folded.
-6. **Plain words:** one sentence per line, no dashes, nothing that is not the answer, and the
-   user's own style rules wherever they have some.
+1. **The approach first:** the title and gist state the approach, the working theory of how to do
+   the work. Settle it before writing anything below it. It stays a theory: rewrite it whenever
+   something learned changes it, and revise what is below to match.
+2. **Then what is not working:** today's behavior, each line saying what it costs or breaks. Leave
+   it out when the approach already makes it plain.
+3. **Then the proof:** the data model, the mockups, or both, whichever the work needs. When the work
+   changes the data model, it comes first, since everything else rests on it. Get these right before
+   writing anything after them.
+4. **Then only what is still unclear:** a behavior the data model and mockups do not make plain.
+   No section after the proof is required; stopping at the mockups is right when they say it all.
+5. **Never what the user will get:** a good design shows its own result, so a section describing
+   it only repeats the design.
 
-## Size is a budget
+The smallest plan is the approach and one mockup, such as for a rename or a layout change.
 
-Pick the size by effort and risk, whichever is higher, and say it in `status` so the user can ask for
-more or less. Risk raises the size even when the effort is small: a contract, a stored format, a
-shared schema, security, anything that deletes or publishes, or anything hard to undo.
+## Rules, then exceptions
 
-1. **Small:** a few files, nothing shared, easy to undo. A gist and one or two short sections; one
-   screen, usually no journey.
-2. **Medium:** a feature or fix across a few layers. Add the choices the user would push back on, and a
-   journey only when the work moves between places or branches.
-3. **Large:** new concepts, many layers, or work other parts depend on. Add the journey, then its
-   edge cases as a deeper step of their own. Work too big to settle in one plan splits into phases,
-   each its own plan.
+Every section, whatever it is for, states a few simple rules first, then the exceptions, each an edge
+case of the rule it bends, the way a journey shows its main line and folds its edges. Never write a
+table or grid that mixes rules and exceptions into one heuristic for the reader to work out. A design
+that needs many exceptions is a design to rethink, not to tabulate.
 
-A section is there because this reader needs that step; leave out any that would restate another
-or say nothing new.
+## The data model
 
-## The shape it usually takes
+When the work adds or changes stored records, the data model section shows the records, each one's
+fields, what each refers to, and where each is stored. Write it as labelled lines with each record's
+fields nested under it, never as prose about the records: rules that hold for every record of a
+kind, then a last line, `Exceptions`, with the few cases that bend them nested under it.
 
-These are steps a lesson often needs, not a required order. Name sections for what they teach,
-such as "What happens today" or "The idea", not by a fixed label.
+## Write less
 
-1. **Gist:** one to three sentences under the title, the whole plan at its shallowest. If the user
-   reads nothing else, they know what they are approving.
-2. **What happens today:** the current behavior or pain, each line saying what it costs, breaks,
-   or risks.
-3. **The change:** what the user will get, introducing each new idea where it is first needed.
-4. **The choices:** Decisions, for medium and large work.
-5. **What can go wrong:** for large work, the edge cases.
-6. **Questions:** what only the user can decide.
+1. **Plain words:** one sentence per line, no dashes, and the user's own style rules wherever they
+   have some.
+2. **Short sections:** a few lines each; cut any line that restates what the plan already shows.
+3. **Terms where used:** say what a term means in the line that first uses it, never in a glossary.
+4. **Fold** what the user can approve without.
+5. **Publish early:** publish as soon as a layer is ready, before the layers below it exist; a plan
+   is only as deep as what is settled.
+
+## Questions
+
+A Questions section holds only what the `plan` skill's Questions allow: specific issues that came up
+on a path the user already chose. Leave it out when there are none.
 
 ## Tools earn their place
 
-The journey, mockups, screenshots, nesting, and term rows are teaching aids: use one when it shows what
-prose cannot, never because the size allows it.
+The journey, mockups, screenshots, nesting, and term rows are aids: use one when it shows what prose
+cannot.
 
 1. **Journey:** when the work moves between places (Web Page, an agent's session, GitHub) or
-   branches; a change in one place, or a short sequence, reads better as labelled lines, one per
-   step.
+   branches; a short sequence in one place reads better as labelled lines, one per step.
 2. **Mockups and screenshots:** whenever the work changes something a person sees (see Mockups).
-3. **Nesting:** when a line has parts, options, or cases.
-4. **Term rows:** when several new ideas are best taught side by side; still teach each in the
-   step that first needs it.
+3. **Nesting:** when a line has parts, options, cases, or fields.
+4. **Term rows:** when several new ideas are best taught side by side.
 
 ## Check before publishing
 
-Read the plan top down, as the user will, and at each layer (the gist, each summary, each section) ask:
+Read the plan top down, as the user will, and ask:
 
-1. **Stop here:** would I understand the change correctly if I read no further?
-2. **Taught yet:** does anything lean on a term or idea not yet taught above it?
-3. **Earned:** does every section, tool, and line teach something the reader still needs?
+1. **Stop here:** read alone, is the approach a correct picture of the work?
+2. **Order:** does the data model come before anything that leans on it, and the proof before
+   anything written after it?
+3. **Rules first:** does every section give its rules before its exceptions, with no table of both?
+4. **Earned:** does every section and line say something the plan does not already show?
 
 Fix what fails, then publish.
 
@@ -89,14 +93,14 @@ A plan is a page made of two files, published as a document (or an artifact):
 {
   "title": "Agent approval gates",
   "eyebrow": "acme/api#agent-approval-gates",
-  "status": "Small. Waiting for your approval",
+  "status": "Waiting for your approval",
   "gist": "Gated agents stop and ask you before they build or land, on a prompt in their own session.",
   "marks": {
     "in": { "icon": "check", "color": "ok", "label": "In scope" }
   },
   "sections": [
     {
-      "title": "What happens today",
+      "title": "What is not working",
       "summary": "The lines below as one true sentence: what a reader knows if they stop here.",
       "lines": [
         { "label": "Plan", "text": "The agent builds as soon as it reads its task, so a wrong approach costs a whole build.", "lines": [] },
@@ -108,7 +112,7 @@ A plan is a page made of two files, published as a document (or an artifact):
 }
 ```
 
-1. **Gist:** `gist` is a string or a list of up to three strings, drawn large under the title.
+1. **Gist:** `gist` is the approach, a string or a list of up to three strings, drawn large under the title.
 2. **Fold:** `fold: true` on a section shows its heading and summary, with its lines and journey
    behind a toggle; `more` replaces the toggle's text. Fold what the user can approve without.
 3. **Summaries:** every section has a `summary`, one sentence saying what its lines add up to,
@@ -128,7 +132,7 @@ A plan is a page made of two files, published as a document (or an artifact):
 9. **Files:** a plan says what the user gets, never which files change; a line with `files` (paths
    beside `text`) is for the rare plan where a file is the point. Once they approve, say in chat in
    a few lines which layers and files you expect to touch, then build.
-10. **Header:** `status` is one line saying the size and what the user is asked to do. Mark the
+10. **Header:** `status` is one line saying what the user is asked to do. Mark the
     section of questions they must answer with `"ask": true`; the header adds its count and a link.
 
 ## Decisions
@@ -162,8 +166,8 @@ in order, each a card in its place's lane.
 4. **Hops:** `via` labels the move into a step, most of all when the place changes.
 5. **Branches:** an edge folds under the step it leaves from, with `rejoin` naming the step it
    returns to, or `null` when it ends there.
-6. **Edge cases for large work:** a deeper, folded section after the journey covers what can go
-   wrong: failure, retry, concurrency, permission, restart, and partial state, each with what the user
+6. **Edge cases:** when the journey's edges do not make them plain, a folded section after it
+   covers what can go wrong: failure, retry, concurrency, permission, restart, and partial state, each with what the user
    sees and how it recovers. There is no cap; leave out only what cannot happen.
 
 ## Mockups
