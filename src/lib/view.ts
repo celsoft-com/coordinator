@@ -298,8 +298,10 @@ export interface Resources {
 export function recordNotices(problems: { file: string; detail: string }[]): Notice[] {
 	return problems.map((p) => ({
 		kind: 'record', key: `record:${p.file}`, tone: 'warning', href: '#skills',
-		title: `.coord/${p.file} skipped`,
-		text: `It could not be read: ${p.detail}. Fix the file, then restart the server to read it.`
+		title: `${p.file} skipped`,
+		text: p.file.startsWith('.coord/')
+			? `It could not be read: ${p.detail}. Fix the file, then restart the server to read it.`
+			: `${p.detail}. Fix it in the Repo: its Profiles are read again each time its checkout moves.`
 	}));
 }
 

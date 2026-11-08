@@ -174,7 +174,7 @@ export class Skills {
 			skill_groups: this.groups(known).map((g) => ({ ...g, used_by: uses(g.name) })),
 			skills: known.map(({ path, ...k }) => ({ ...k, folder: anchor(path, a) })),
 			builtins: builtInSamples(),
-			problems: [...this.bus.recordProblems(), ...problems]
+			problems: [...this.bus.recordProblems().map((x) => ({ ...x, file: `.coord/${x.file}` })), ...problems]
 		};
 	}
 

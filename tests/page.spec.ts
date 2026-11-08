@@ -12,7 +12,7 @@ import { pane } from '../src/lib/server/herdr';
 import { Server } from '../src/lib/server/web/server';
 import { Repos } from '../src/lib/server/repos';
 import type { Resources } from '../src/lib/view';
-import { apiCommit, clone, devRoot, FakeHerdr, seedSkills, skillFolder, tmpPath } from './helpers';
+import { apiCommit, clone, devRoot, FakeHerdr, saveProfile, seedSkills, skillFolder, tmpPath } from './helpers';
 import { installedGroups } from '../src/lib/server/userSkills';
 import { launch } from './browser';
 
@@ -1590,144 +1590,94 @@ test("a lead's follower request waits on the user on its page until they approve
 	await expect(signed.locator('[data-detail] [data-test=stage]')).toHaveText('followers');
 });
 
-test('the Skills view lists profiles, skills by source, and events by name, each with what uses it', async ({ signed, server }) => {
+const profile = (server: Server, name: string) => server.system.skills.view().profiles.find((p) => p.name === name);
+
+test('the Skills view has two tabs: Profiles, base and defaults first, each with where it is kept and on, and Skills by source', async ({ signed, server }) => {
 	await signed.goto(url(server));
 	await signed.locator('#skills-link').click();
 	await expect(signed).toHaveURL(/#skills$/);
-	const list = signed.locator('[data-test=list-profile]');
-	await expect(list.locator('[data-part]').first()).toHaveAttribute('data-part', 'profile:base');
-	await expect(list.locator('[data-part="profile:base"]')).toContainText('Every repo, first');
-	await expect(list.locator('[data-part="profile:api-service"]')).toContainText('Used by acme/api');
-	await expect(list.locator('[data-part="profile:web-app"]')).toContainText('Not used');
+	await expect(signed.locator('#profiles-tabs [role=tab]')).toHaveText([/Skills/, /Profiles/]);
+	const list = signed.locator('[data-test=profiles] [data-profile]');
+	await expect(list).toHaveText([/^base/, /^defaults/, /^api-service/, /^release/, /^web-app/]);
+	await expect(signed.locator('[data-profile=base]')).toContainText('Every Repo, first');
+	await expect(signed.locator('[data-profile=defaults]')).toContainText('Built in');
+	await expect(signed.locator('[data-profile=api-service]')).toContainText('acme/api');
+	await expect(signed.locator('[data-profile=api-service]')).toContainText('On for acme/api');
+	await expect(signed.locator('[data-profile=web-app]')).toContainText('On for nothing yet');
 	await signed.getByRole('tab', { name: /^Skills/ }).click();
 	await expect(signed).toHaveURL(/#skills=skill_group$/);
 	await expect(signed.locator('[data-part^="skill_group:"]')).toHaveText([/^base/, /^extra/, /^mattpocock-skills/]);
-	await expect(signed.locator('[data-part="skill_group:base"]')).toContainText('Used by base');
-	await expect(signed.locator('[data-part="skill_group:mattpocock-skills"]')).toContainText('npx skills');
+	await expect(signed.locator('[data-part="skill_group:base"]')).toContainText('Used by defaults');
 	await signed.locator('[data-part="skill_group:mattpocock-skills"]').click();
 	await expect(signed.locator('[data-test=origin]')).toContainText('mattpocock/skills');
 	await expect(signed.locator('[data-test=skills] [data-skill=teach]')).toContainText('Not chosen');
-	await signed.goto(url(server, '#skills=event'));
-	const events = signed.locator('[data-test=list-event] [data-part^="event:"]');
-	await expect(events).toHaveText([/agent_started/, /plan_approved/, /land_refused/, /pr_feedback/, /lead_given/, /lead_cleared/, /follower_added/, /follower_removed/, /turn_ended/, /landed/]);
-	await signed.locator('[data-part="event:plan_approved"] .event-name').click();
-	await expect(signed).toHaveURL(/#sk=event:plan_approved$/);
-	await expect(signed.locator('[data-test=shared]')).toContainText('contract-tests');
-	await expect(signed.locator('[data-test=shared]')).toContainText('screenshots');
-	await expect(signed.locator('.crumbs')).toContainText('Events');
 });
 
-test("an event's page shows its built-in handlers and variables, and a new handler is checked for them and for a Reminder's turns", async ({ signed, server }) => {
+test("an event's page shows its built-in handlers, its variables, and the Profiles with a handler of it", async ({ signed, server }) => {
 	await signed.goto(url(server, '#sk=event:lead_given'));
 	await expect(signed.locator('[data-test=builtins] [data-builtin=handover]')).toContainText('{{lead}}');
 	await expect(signed.locator('[data-test=variables]')).toContainText('{{lead}}');
-	await signed.goto(url(server, '#skills=event'));
-	await expect(signed.locator('[data-part="event:lead_given"] ~ [data-builtin=handover]').first()).toBeVisible();
-	await signed.locator('[data-new-handler=turn_ended]').click();
-	const dialog = signed.locator('#part-dialog');
-	await dialog.locator('#part-name').fill('nudge');
-	await dialog.locator('#part-text').fill('Ask {{lead}} again.');
-	await expect(dialog).toContainText('turn_ended has no variable {{lead}}');
-	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
-	await dialog.locator('#part-text').fill('{{turns}} turns in: keep the style.');
-	await dialog.locator('#part-every').fill('0');
-	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
-	await dialog.locator('#part-every').fill('5');
-	await dialog.getByRole('button', { name: 'Create' }).click();
-	await expect.poll(() => server.bus.skills().handlers.nudge).toMatchObject({ event: 'turn_ended', every: 5, text: '{{turns}} turns in: keep the style.' });
+	await expect(signed.locator('[data-test=handled-by]')).toContainText('api-service');
 });
 
-test("a profile's page chooses skills from each source with a Checklist, takes from another, and adds handlers by picking", async ({ signed, server }) => {
-	await signed.goto(url(server, '#sk=profile:web-app'));
-	const page = signed.locator('[data-part="profile:web-app"]');
-	const extra = page.locator('[data-group=extra]');
-	await extra.getByRole('checkbox', { name: /^questions/ }).uncheck();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills.extra).toEqual(['artifacts', 'markdown-review', 'serve']);
-	await page.locator('[data-pick=skill_group]').click();
-	await signed.locator('#pick-choice').selectOption('mattpocock-skills');
-	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills['mattpocock-skills']).toBe('all');
-	await page.locator('[data-group=mattpocock-skills]').getByRole('checkbox', { name: /^teach/ }).uncheck();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills['mattpocock-skills']).toEqual(['grilling']);
-	await page.locator('[data-group=mattpocock-skills]').getByRole('button', { name: 'Stop taking from mattpocock-skills' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].skills).not.toHaveProperty('mattpocock-skills');
-	await signed.goto(url(server, '#sk=profile:base'));
-	await expect(signed.locator('button#edit-part')).toHaveCount(0);
-	await expect(signed.locator('[data-group=base]')).toContainText('All');
-	await signed.goto(url(server, '#sk=profile:web-app'));
-
-	await page.locator('[data-pick-handler=land_refused]').click();
-	await signed.locator('#pick-choice').selectOption('rebase-then-land');
-	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].handlers.at(-1)).toEqual({ handler: 'rebase-then-land' });
-
-	await page.locator('[data-pick-handler=pr_feedback]').click();
-	await signed.locator('#pick-mode').getByRole('tab', { name: /Ad hoc/ }).click();
-	await signed.locator('#adhoc-text').fill('Answer every review comment.');
-	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].handlers.at(-1)).toEqual({ event: 'pr_feedback', text: 'Answer every review comment.' });
-
-	const before = server.bus.skills().profiles['web-app'].handlers.map((h) => ('handler' in h ? h.handler : h.text));
-	await page.locator('[data-event=agent_started] ~ [data-handler]').first().getByRole('button', { name: 'Move down' }).click();
-	await expect.poll(() => server.bus.skills().profiles['web-app'].handlers.map((h) => ('handler' in h ? h.handler : h.text)).slice(0, 2)).toEqual([before[1], before[0]]);
+test("a Profile's page saves each change at once where its Repo's git ignores .coord_repo/: skills, Event Handlers, Actions, and where it is on", async ({ signed, server }) => {
+	await signed.goto(url(server, '#pf=web-app'));
+	const view = signed.locator('[data-view=kept-profile]');
+	await expect(view.locator('[data-test=kept]')).toContainText('Saved at once');
+	await view.locator('[data-from=extra]').getByRole('checkbox', { name: /^questions/ }).uncheck();
+	await expect.poll(() => profile(server, 'web-app')!.skills.extra).toEqual(['artifacts', 'markdown-review', 'serve']);
+	await view.getByRole('button', { name: 'Take from a Skill Group' }).click();
+	await signed.locator('#take-from').selectOption('mattpocock-skills');
+	await signed.locator('#take-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => profile(server, 'web-app')!.skills['mattpocock-skills']).toBe('all');
+	await view.locator('#add-handler').click();
+	await signed.locator('#h-event').selectOption('pr_feedback');
+	await signed.locator('#h-text').fill('Answer every review comment.');
+	await signed.locator('#handler-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => profile(server, 'web-app')!.handlers.find((h) => h.name === 'pr-feedback')).toEqual({ name: 'pr-feedback', event: 'pr_feedback', text: 'Answer every review comment.' });
+	await view.locator('#add-action').click();
+	await signed.locator('#a-label').fill('Ship it');
+	await signed.locator('#a-task').fill('Ship {{repo}}.');
+	await signed.locator('#action-dialog').getByRole('button', { name: 'Add' }).click();
+	await expect.poll(() => profile(server, 'web-app')!.actions).toEqual([{ name: 'ship-it', description: '', label: 'Ship it', view: 'repo', task: 'Ship {{repo}}.' }]);
+	await view.locator('#turn-on').click();
+	await signed.locator('#turn-to').selectOption('acme/api');
+	await signed.locator('#turn-dialog').getByRole('button', { name: 'Turn on' }).click();
+	await expect.poll(() => profile(server, 'web-app')!.on_for).toEqual(['acme/api']);
+	await signed.goto(url(server, '#pf=base'));
+	await expect(signed.locator('#add-handler')).toHaveCount(0);
+	await expect(signed.locator('[data-test=handlers] [data-builtin=handover]')).toBeVisible();
 });
 
-test('a new profile is created from its dialog, and one in use cannot be deleted', async ({ signed, server }) => {
+test('defaults is turned off for a Repo on its page, and back on', async ({ signed, server }) => {
+	await signed.goto(url(server, '#pf=defaults'));
+	await signed.locator('#turn-off').click();
+	await signed.locator('#off-to').selectOption('acme/api');
+	await signed.locator('#off-dialog').getByRole('button', { name: 'Turn off' }).click();
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.defaults).toBe('off');
+	await signed.locator('[data-off-for="acme/api"]').getByRole('button', { name: 'Turn back on for acme/api' }).click();
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.defaults).toBe('on');
+});
+
+test('a new Profile is made in the Repo chosen, and deleted from its page', async ({ signed, server }) => {
 	await signed.goto(url(server, '#skills'));
-	await signed.locator('#new-resource').click();
-	await signed.locator('#part-name').fill('api-service');
-	await expect(signed.locator('#part-dialog')).toContainText('A profile named api-service exists');
-	await signed.locator('#part-name').fill('Bad Name');
-	await expect(signed.locator('#part-dialog')).toContainText('lowercase words');
-	await signed.locator('#part-name').fill('docs');
-	await signed.locator('#part-description').fill('Writing docs.');
-	await signed.locator('#part-dialog').getByRole('button', { name: 'Create' }).click();
-	await expect(signed).toHaveURL(/#sk=profile:docs$/);
-	expect(server.bus.skills().profiles.docs).toMatchObject({ description: 'Writing docs.' });
-	await expect(signed.locator('#delete-part')).toBeEnabled();
-	await signed.locator('#delete-part').click();
+	await signed.locator('#new-profile').click();
+	const dialog = signed.locator('#new-profile-dialog');
+	await dialog.locator('#new-profile-name').fill('api-service');
+	await expect(dialog).toContainText('A Profile named api-service exists');
+	await dialog.locator('#new-profile-name').fill('docs');
+	await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled();
+	await dialog.locator('#new-profile-kept').selectOption('acme/api');
+	await dialog.getByRole('button', { name: 'Create' }).click();
+	await expect(signed).toHaveURL(/#pf=docs$/);
+	await expect.poll(() => profile(server, 'docs')?.kept.repo).toBe('acme/api');
+	await signed.locator('#delete-profile').click();
+	await signed.locator('#delete-profile-dialog').getByRole('button', { name: 'Delete' }).click();
 	await expect(signed).toHaveURL(/#skills=profile$/);
-	await expect.poll(() => server.bus.skills().profiles.docs).toBeUndefined();
-	await signed.goto(url(server, '#sk=profile:api-service'));
-	await expect(signed.locator('#delete-part')).toBeDisabled();
-	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /acme\/api/);
+	await expect.poll(() => profile(server, 'docs')).toBeUndefined();
 });
 
-test('an action is made, turned on for a repo, edited, and deleted on the Skills view; the tabs run from skills to actions', async ({ signed, server }) => {
-	await signed.goto(url(server, '#skills'));
-	await expect(signed.locator('#profiles-tabs [role=tab]')).toHaveText([/Skills/, /Events/, /Profiles/, /Actions/]);
-	await expect(signed.locator('[data-test=list-profile]')).toBeVisible();
-	await signed.getByRole('tab', { name: /Actions/ }).click();
-	await expect(signed).toHaveURL(/#skills=action$/);
-	await signed.locator('#new-resource').click();
-	const dialog = signed.locator('#part-dialog');
-	await dialog.locator('#part-name').fill('release');
-	await dialog.locator('#action-label').fill('Release');
-	await dialog.locator('#action-task-text').fill('Release {{repo}}.');
-	await dialog.locator('#action-profile').selectOption('web-app');
-	await dialog.getByRole('button', { name: 'Create' }).click();
-	await expect(signed).toHaveURL(/#sk=action:release$/);
-	await expect.poll(() => server.bus.skills().actions.release).toMatchObject({ label: 'Release', view: 'repo', task: 'Release {{repo}}.', profile: 'web-app', repos: [] });
-	await expect(signed.locator('[data-test=button-row]')).toContainText('The repo view');
-	await signed.locator('[data-pick=repo]').click();
-	await signed.locator('#pick-choice').selectOption('acme/api');
-	await signed.locator('#pick-dialog').getByRole('button', { name: 'Add' }).click();
-	await expect.poll(() => server.bus.skills().actions.release.repos).toEqual(['acme/api']);
-	await signed.locator('button#edit-part').click();
-	await signed.locator('#edit-action-label').fill('Ship it');
-	await signed.locator('#part-edit-dialog').getByRole('button', { name: 'Save' }).click();
-	await expect.poll(() => server.bus.skills().actions.release.label).toBe('Ship it');
-	await signed.goto(url(server, '#sk=profile:web-app'));
-	await expect(signed.locator('#delete-part')).toHaveAttribute('title', /the release action/);
-	await signed.goto(url(server, '#sk=action:release'));
-	await signed.locator('[data-action-repo="acme/api"]').getByRole('button', { name: 'Turn off for acme/api' }).click();
-	await expect.poll(() => server.bus.skills().actions.release.repos).toEqual([]);
-	await signed.locator('#delete-part').click();
-	await expect(signed).toHaveURL(/#skills=action$/);
-	await expect.poll(() => server.bus.skills().actions.release).toBeUndefined();
-});
-
-test('a folder is chosen in the FileBrowser and attached as a source, then detached once no profile takes from it', async ({ signed, server, tmp }) => {
+test('a folder is chosen in the FileBrowser and attached as a source, then detached once no Profile takes from it', async ({ signed, server, tmp }) => {
 	const folder = join(devRoot(tmp), 'repos', 'acme', 'skills');
 	skillFolder(join(folder, 'skills', 'api-style'), 'How acme writes its APIs.');
 	skillFolder(join(folder, 'skills', 'grilling'), "acme's own grilling.");
@@ -1748,11 +1698,11 @@ test('a folder is chosen in the FileBrowser and attached as a source, then detac
 		await expect.poll(() => server.bus.skills().attachments['acme-skills']?.path).toBe('$DEVELOPMENT/repos/acme/skills');
 		await expect(signed.locator('[data-test=folder]')).toContainText('$DEVELOPMENT/repos/acme/skills');
 		await expect(signed.locator('[data-test=skills] [data-skill=api-style]')).toContainText('How acme writes its APIs.');
-		await server.system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'acme', change: { skills: { 'acme-skills': ['api-style'] } } });
+		await saveProfile(server.system, 'acme', { skills: { 'acme-skills': ['api-style'] } });
 		await signed.reload();
 		await expect(signed.locator('#delete-part')).toBeDisabled();
 		await expect(signed.locator('#delete-part')).toHaveAttribute('title', /acme/);
-		await server.system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'acme', change: { skills: {} } });
+		await saveProfile(server.system, 'acme', { skills: {} });
 		await signed.reload();
 		await signed.locator('#delete-part').click();
 		await expect(signed).toHaveURL(/#skills=skill_group$/);
@@ -1762,65 +1712,70 @@ test('a folder is chosen in the FileBrowser and attached as a source, then detac
 	}
 });
 
-test("an action's button shows on the views of the repos it is on, and starts an agent told its task with its profile", async ({ signed, server }) => {
-	const save = (name: string, change: Record<string, unknown>) => server.system.messaging.send(USER, 'profile_save', { kind: 'action', name, change });
-	await save('release', { label: 'Release', view: 'repo', task: 'Release {{repo}} for {{user}}.', profile: 'web-app', repos: ['acme/api'] });
-	await save('plan-it', { label: 'Plan it', view: 'issue', task: 'Plan {{issue}}.', profile: null, repos: ['acme/api'] });
+test("an Action's button shows on the views of the Repos its Profile is on for, and starts an agent told its task with that Profile", async ({ signed, server }) => {
+	await saveProfile(server.system, 'planning', { on_for: ['acme/api'], actions: [{ name: 'plan-it', label: 'Plan it', view: 'issue', task: 'Plan {{issue}} for {{user}}.' }] });
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
-	await signed.locator('[data-action=release]').click();
 	await expect(signed.locator('[data-action=plan-it]')).toHaveCount(0);
+	await signed.locator('[data-action=release]').click();
 	const dialog = signed.locator('#action-dialog');
-	await expect(dialog.locator('#action-task')).toHaveValue(/^Release acme\/api for .+\.$/);
+	await expect(dialog.locator('#action-task')).toHaveValue(/^Release acme\/api: read what landed/);
 	await expect(dialog.locator('#action-track')).toHaveValue(/^release-\d{4}-\d{2}-\d{2}$/);
 	await dialog.locator('#action-track').fill('release-one');
 	await dialog.getByRole('button', { name: 'Start' }).click();
 	await expect(signed).toHaveURL(/#s=/);
-	const started = server.bus.sessions().find((x) => x.track === "release-one")!;
-	expect(started).toMatchObject({ repo: 'acme/api', type: 'free', profile: 'web-app' });
-	expect(started.task).toMatch(/^Release acme\/api for /);
+	const started = server.bus.sessions().find((x) => x.track === 'release-one')!;
+	expect(started).toMatchObject({ repo: 'acme/api', type: 'free', profile: 'release' });
 	expect(server.bus.issue('acme/api#release-one')).toMatchObject({ state: 'held', holder: 'acme/api@release-one' });
-	await expect(signed.locator('[data-test=profile]')).toContainText('web-app');
+	await expect(signed.locator('[data-test=profile]')).toContainText('release');
 
 	await server.system.issues.open(USER, 'csv', 'Export CSV', '', 'acme/api');
 	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#csv')));
 	await signed.locator('[data-action=plan-it]').click();
-	await expect(signed.locator('#action-task')).toHaveValue('Plan acme/api#csv.');
+	await expect(signed.locator('#action-task')).toHaveValue(/^Plan acme\/api#csv for .+\.$/);
 	await signed.locator('#action-track').fill('csv');
 	await signed.locator('#action-dialog').getByRole('button', { name: 'Start' }).click();
 	await expect.poll(() => server.bus.issue('acme/api#csv')?.holder).toBe('acme/api@csv');
 });
 
-test.describe('a Home cloned with record files', () => {
-	test.use({ homeFiles: {
-		'actions/release.md': '+++\nlabel = "Release"\nview = "repo"\nrepos = [ "acme/api" ]\n+++\n\nRelease {{repo}}.\n',
-		'actions/broken.md': '+++\nlabel = "Broken"\n+++\n\nDo.\n'
-	} });
-
-	test('its actions show at start, and a broken file is named in the banner while the rest load', async ({ signed, server }) => {
-		await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
-		await expect(signed.locator('[data-action=release]')).toBeVisible();
-		const notice = signed.locator('[data-notice=record]');
-		await expect(notice).toContainText('.coord/actions/broken.md skipped');
-		await expect(notice).toContainText('view');
-		await expect(notice).toContainText('restart the server');
-	});
+test('a Profile folder that does not read is named in the banner while the rest load', async ({ signed, server }) => {
+	const dir = join(server.system.repos.checkout('acme/api'), '.coord_repo', 'profiles', 'broken');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'profile.toml'), 'on_for = "acme/api"\n');
+	await server.system.skills.reread('acme/api');
+	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
+	await expect(signed.locator('[data-action=release]')).toBeVisible();
+	const notice = signed.locator('[data-notice=record]');
+	await expect(notice).toContainText('acme/api: .coord_repo/profiles/broken skipped');
+	await expect(notice).toContainText('on_for');
 });
 
-test("a repo checks and orders its profiles on its Settings view, and its page links to them", async ({ signed, server }) => {
+test("Profiles from before show on the Profiles tab and move into the Repo picked", async ({ signed, server }) => {
+	server.bus.setMovingProfiles([{ name: 'old', description: 'From the Home.', skills: {}, on_for: ['acme/api'], handlers: [], actions: [] }]);
+	await signed.goto(url(server, '#skills=profile'));
+	await expect(signed.locator('[data-test=moving] [data-moving=old]')).toContainText('From before');
+	await signed.locator('#move-profiles').click();
+	await signed.locator('#move-to').selectOption('acme/api');
+	await signed.locator('#move-profiles-dialog').getByRole('button', { name: 'Move' }).click();
+	await expect.poll(() => profile(server, 'old')?.kept.repo).toBe('acme/api');
+	await expect(signed.locator('[data-test=moving]')).toHaveCount(0);
+});
+
+test("a Repo turns its Profiles on and off, and orders them, on its Settings view; its page lists them in that order", async ({ signed, server }) => {
 	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
 	const view = signed.locator('[data-repo-settings="acme/api"]');
 	await view.getByRole('button', { name: 'Agents' }).click();
+	await expect(view.getByRole('checkbox', { name: /^defaults/ })).toBeChecked();
 	await expect(view.getByRole('checkbox', { name: /^api-service/ })).toBeChecked();
 	await view.getByRole('checkbox', { name: /^web-app/ }).check();
-	await expect.poll(() => server.bus.repo('acme/api')!.settings.profiles).toEqual(['api-service', 'web-app']);
-	await view.getByRole('checkbox', { name: /^api-service/ }).uncheck();
-	await expect.poll(() => server.bus.repo('acme/api')!.settings.profiles).toEqual(['web-app']);
+	await expect.poll(() => profile(server, 'web-app')!.on_for).toEqual(['acme/api']);
+	await view.getByRole('checkbox', { name: /^defaults/ }).uncheck();
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.defaults).toBe('off');
+	await server.system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { order: ['web-app', 'release', 'api-service'] } });
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
 	const row = signed.locator('[data-repo-detail="acme/api"] [data-test=repo-profile] a[data-profile]');
-	await expect(row).toHaveText(['base', 'web-app']);
-	await row.last().click();
-	await expect(signed).toHaveURL(/#sk=profile:web-app$/);
-	await expect(signed.locator('[data-test=used-by]')).toContainText('acme/api');
+	await expect(row).toHaveText(['base', 'web-app', 'release', 'api-service']);
+	await row.nth(1).click();
+	await expect(signed).toHaveURL(/#pf=web-app$/);
 });
 
 /** GitHub as the page's tests see it: every account an active member of every org, so no test reaches GitHub. */

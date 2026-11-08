@@ -1,6 +1,7 @@
 /** Profile folders: a Profile kept in a Repo is the folder .coord_repo/profiles/<name>/ in it, holding profile.toml (its
  * description, skills, and on_for), and one Markdown file with TOML front matter per Event Handler (handlers/<name>.md, the body
- * its text) and per Action (actions/<name>.md, the body its task). A folder that does not read is skipped and named, the rest load. */
+ * its text) and per Action (actions/<name>.md, the body its task), each read in file-name order, which is the order a Profile's
+ * handlers of one Event are told. A folder that does not read is skipped and named, the rest load. */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
