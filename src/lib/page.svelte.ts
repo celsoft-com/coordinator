@@ -136,10 +136,12 @@ export class Page {
 		return r.json();
 	}
 
-	/** Switch Herdr to the Session's pane; the page shows the Session either way, and a warning says why when Herdr did not switch. */
+	/** Switch Herdr to the Session's pane; the page shows the Session either way, and a warning says why when Herdr did not switch.
+	 *  An ended one opens Clean up instead, the first time only. */
 	async focus(session: string): Promise<void> {
 		const out = await this.post('focus', { session }).catch(() => ({ error: 'the server did not answer' }));
 		this.switchWarning = out.error || '';
+		if (out.cleanup) await this.open('cleanup', session);
 	}
 
 	/** Open a shell on the repo's checkout in Herdr and switch to it; the note under the header says why when Herdr refuses. */

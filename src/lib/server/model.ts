@@ -93,6 +93,8 @@ export const SessionSchema = z.object({
 	started: z.string().default(() => now()),
 	ended: z.string().nullable().default(null),
 	adopted: z.boolean().default(false),
+	/** The page has offered to clean it up once it ended, so it never offers again. */
+	cleanup_offered: z.boolean().default(false),
 	leash: Leash.default('gated'),
 	/** After its work lands the agent stays up, instead of the bus ending it. */
 	keep_open: z.boolean().default(false),

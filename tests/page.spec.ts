@@ -171,7 +171,7 @@ test('tracks nest by slash, and a shared track lists one slot per repo', async (
 	await expect(signed.locator('[data-track="api/tests"] [data-test=repo]')).toHaveText('acme/api');
 });
 
-test('clicking a slot in the sidebar names its spaces and tab in Herdr, switches Herdr to its pane, and an ended one warns why it did not', async ({ signed, server }) => {
+test('clicking a slot in the sidebar names its spaces and tab in Herdr, switches Herdr to its pane, and an ended one offers Clean up once', async ({ signed, server }) => {
 	const herdr = server.system.herdr as FakeHerdr;
 	herdr.panesNow = [pane('w1:p1', { workspace: 'w1', claudeSession: 'u1' })];
 	await signed.locator('nav [data-session="u1"] a').click();
@@ -183,10 +183,19 @@ test('clicking a slot in the sidebar names its spaces and tab in Herdr, switches
 	await expect(signed.locator('#switch-warning')).toBeHidden();
 	await signed.locator('nav [data-session="x1"] a').click();
 	await expect(signed).toHaveURL(/#s=x1/);
-	await expect(signed.locator('#switch-warning')).toHaveText('acme/api@old ended (stopped), so its pane is closed. Message it to bring it back.');
-	await signed.locator('[data-close="switch-warning"]').click();
+	const dialog = signed.locator('#cleanup-dialog');
+	await expect(dialog).toBeVisible();
+	await expect(dialog).toContainText('Clean up acme/api@old');
 	await expect(signed.locator('#switch-warning')).toBeHidden();
-	expect(herdr.focused).toEqual(['w1:p1']);
+	expect(server.bus.session('x1').cleanup_offered).toBe(true);
+	await signed.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await signed.locator('nav [data-session="u1"] a').click();
+	await signed.locator('nav [data-session="x1"] a').click();
+	await expect(signed).toHaveURL(/#s=x1/);
+	await expect(dialog).toBeHidden();
+	await expect(signed.locator('#switch-warning')).toBeHidden();
+	expect(herdr.focused).toEqual(['w1:p1', 'w1:p1']);
 });
 
 test('switching to a paused slot, or a pane Herdr refuses, warns why Herdr did not switch', async ({ signed, server }) => {
