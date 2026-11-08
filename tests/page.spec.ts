@@ -1175,6 +1175,17 @@ test("a document's own link shows the same header and frame, paired; its files a
 		expect(file.status()).toBe(200);
 		expect(file.headers()['content-security-policy']).toMatch(/^sandbox allow-scripts/);
 		expect(await file.json()).toEqual({ gist: 'kept' });
+		// A version is replaced in place until its work lands, so its files are asked for again each time, 304 while unchanged.
+		const planUrl = url(server, frame.slice(1).replace('index.html', 'plan.json'));
+		const etag = file.headers()['etag'];
+		expect(file.headers()['cache-control']).toBe('private, no-cache');
+		expect((await stranger.request.get(planUrl, { headers: { 'If-None-Match': etag } })).status()).toBe(304);
+		await new Promise((ok) => setTimeout(ok, 20));
+		writeFileSync(join(tmp, 'doc-page', 'plan.json'), JSON.stringify({ gist: 'revised' }));
+		await server.system.messaging.send('acme/api@api/review', 'doc_publish', { issue: 'acme/api#fix-login', name: 'store-design', title: 'Store design', path: join(tmp, 'doc-page') });
+		const again = await stranger.request.get(planUrl, { headers: { 'If-None-Match': etag } });
+		expect(again.status()).toBe(200);
+		expect(await again.json()).toEqual({ gist: 'revised' });
 		expect((await stranger.request.get(url(server, frame.slice(1).replace(/\/f\/[^/]+\//, '/f/wrong/') .replace('index.html', 'plan.json')))).status()).toBe(404);
 		expect((await stranger.request.get(url(server, 'docs/doc.js'))).headers()['content-type']).toMatch(/javascript/);
 	} finally {
