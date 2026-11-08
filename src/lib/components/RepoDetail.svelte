@@ -4,7 +4,7 @@
 	import { usePage } from '#lib/page.svelte.ts';
 	import { ago, issueHash, repoSecretsHash, repoSettingsHash, STATE_BADGE, type ChangeView, type ChangesPage, type RepoDetail } from '#lib/view.ts';
 	import { settingLabel } from '#lib/schemas/repoSettings.ts';
-	import { partHash } from '#lib/schemas/profiles.ts';
+	import { actionsFor, profileHash, profilesFor } from '#lib/schemas/profiles.ts';
 	import { ChevronDown, ChevronRight, ExternalLink, Folder, FolderMinus, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound, RefreshCw, Settings, SquareTerminal, Play } from '@lucide/svelte';
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Panel from './Panel.svelte';
@@ -76,13 +76,13 @@
 	const added = $derived(d ? `${new Date(d.added).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${d.imported ? 'imported from the development folder' : `by ${d.added_by}`}` : '');
 	let opened = $state<Record<number, boolean>>({});
 	/** The actions turned on for this repo that show on the repo view. */
-	const offered = $derived((page.st?.profiles.actions ?? []).filter((a) => a.view === 'repo' && a.repos.includes(repo)));
+	const offered = $derived(page.st ? actionsFor(page.st.profiles.profiles, repo, 'repo') : []);
 	const busy = $derived(!!d && (d.live > 0 || d.open_issues > 0));
 </script>
 
 {#snippet profile()}
-	<a class="mono" href={partHash('profile', 'base')} data-profile="base">base</a>{#each d?.settings.profiles ?? [] as p (p)}, <a class="mono" href={partHash('profile', p)} data-profile={p}>{p}</a>{/each}
-	<a class="body-sm" href={repoSettingsHash(repo)} title="Choose and order them in this repo's settings">Change</a>
+	{#each d && page.st ? profilesFor(page.st.profiles.profiles, repo, d.settings) : [] as p, n (p.name)}{n ? ', ' : ''}<a class="mono" href={profileHash(p.name)} data-profile={p.name}>{p.name}</a>{/each}
+	<a class="body-sm" href={repoSettingsHash(repo)} title="Turn them on and off, and order them, in this Repo's settings">Change</a>
 {/snippet}
 
 {#snippet landing()}
@@ -96,8 +96,8 @@
 			<p class="body-sm sub">Its open and held issues, then its branches and worktrees from git, with the slots and agents on them.</p>
 		</div>
 		<div class="actions">
-			{#each offered as a (a.name)}
-				<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.name}|${repo}`)} icon={Play}>{a.label}</Button>
+			{#each offered as a (a.profile + a.name)}
+				<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.profile}/${a.name}|${repo}`)} icon={Play}>{a.label}</Button>
 			{/each}
 			<Button variant="secondary" id="repo-terminal" title="Open a shell on its checkout in Herdr" onclick={() => page.terminal(repo)} icon={SquareTerminal}>Open a terminal</Button>
 			<Button variant="secondary" id="repo-settings" onclick={() => page.go(repoSettingsHash(repo))} icon={Settings}>Settings</Button>

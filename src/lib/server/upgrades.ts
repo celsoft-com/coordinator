@@ -193,6 +193,50 @@ export const STEPS: Step[] = [
 				r.settings = { ...rest, profiles: typeof profile === 'string' && profile ? [profile] : [] };
 			}
 		}
+	},
+	{
+		to: 16,
+		what: "Profiles kept in Repos: each of the Home's profiles takes in the shared handlers it used and the actions that named it, is on for " +
+			"the repos that listed it, and waits on the bus for the user to move it into a Repo; a repo's profiles become its order",
+		run(files) {
+			const recs = (files.records ??= {}) as Record<string, Records>;
+			const profiles = records(recs.profiles);
+			const handlers = records(recs.handlers);
+			const repos = records(files.bus.repos);
+			const moving: Record<string, Record<string, unknown>> = {};
+			const named = (taken: string[], want: string) => {
+				let n = want;
+				for (let i = 2; taken.includes(n); i++) n = `${want}-${i}`;
+				return n;
+			};
+			for (const [name, p] of Object.entries(profiles)) {
+				const own: Record<string, unknown>[] = [];
+				for (const h of Array.isArray(p.handlers) ? (p.handlers as Record<string, unknown>[]) : []) {
+					const shared = typeof h.handler === 'string' ? handlers[h.handler] : null;
+					const from = shared ?? h;
+					if (typeof from.event !== 'string' || typeof from.text !== 'string') continue;
+					own.push({ name: named(own.map((x) => x.name as string), String(shared ? h.handler : from.event).replace(/_/g, '-')), event: from.event, text: from.text,
+						...(typeof from.every === 'number' ? { every: from.every } : {}) });
+				}
+				const on = Object.entries(repos).filter(([, r]) => (records(r.settings) as unknown as { profiles?: string[] }).profiles?.includes(name)).map(([r]) => r);
+				moving[name] = { name, description: p.description ?? '', skills: p.skills ?? {}, on_for: on, handlers: own, actions: [] };
+			}
+			for (const [name, a] of Object.entries(records(recs.actions))) {
+				const action = { name, description: a.description ?? '', label: a.label, view: a.view, task: a.task };
+				const into = typeof a.profile === 'string' ? moving[a.profile] : undefined;
+				const target = into ?? (moving[named(Object.keys(moving), name)] = { name: named(Object.keys(moving), name), description: `The ${name} Action, from before.`, skills: {}, on_for: [], handlers: [], actions: [] });
+				(target.actions as unknown[]).push(action);
+				target.on_for = [...new Set([...(target.on_for as string[]), ...(Array.isArray(a.repos) ? (a.repos as string[]) : [])])];
+			}
+			files.bus.moving_profiles = Object.values(moving);
+			for (const r of Object.values(repos)) {
+				const { profiles: order, ...rest } = records(r.settings) as unknown as Record<string, unknown>;
+				r.settings = { ...rest, order: Array.isArray(order) ? order : [], defaults: 'on' } as never;
+			}
+			delete recs.profiles;
+			delete recs.handlers;
+			delete recs.actions;
+		}
 	}
 ];
 

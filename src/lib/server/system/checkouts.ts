@@ -19,6 +19,8 @@ export interface CheckoutHooks {
 
 export class Checkouts {
 	hooks: CheckoutHooks = { tell: async () => {}, current: () => {} };
+	/** Told each time a repo's checkout is found current, such as after a landing's fast-forward, so what is read from it is read again. */
+	onSynced: (repo: string) => void = () => {};
 	private stuck = new Map<string, StaleCheckout>();
 	private queues = new Map<string, Promise<unknown>>();
 
@@ -51,6 +53,7 @@ export class Checkouts {
 		if (!to) return null;
 		const was = this.stuck.get(name);
 		const now = await this.git.fastForward(repo.path, base, to);
+		if (!now) this.onSynced(name);
 		if (now) {
 			this.stuck.set(name, now);
 			if (was?.why !== now.why)

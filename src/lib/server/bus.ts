@@ -38,7 +38,7 @@ import {
 	type SessionInput
 } from './model';
 import { StageSchema, type Stage } from './stages';
-import { SkillsStateSchema, type SkillsState } from '../schemas/profiles';
+import { ProfileSchema, SkillsStateSchema, type Profile, type SkillsState } from '../schemas/profiles';
 import { readRaw, RecordFiles, retireRaw, type Problem } from './records';
 import { SETTINGS } from '../schemas/settings';
 import { FORMAT, formatOf, Unconverted, upgrade, type Files } from './upgrades';
@@ -77,6 +77,8 @@ const StateSchema = z.object({
 	landings: z.record(z.string(), LandingSchema).default({}),
 	/** Every Work PR the bus opened, oldest first. */
 	work_prs: z.array(WorkPrSchema).default([]),
+	/** Profiles from before they were kept in Repos, in effect until the user moves them into a Repo they pick. */
+	moving_profiles: z.array(ProfileSchema).default([]),
 	/** Lead agents' asks for follower repos, oldest first. */
 	follower_requests: z.array(FollowerRequestSchema).default([]),
 	/** Where it was last served from: its folder and the Mac, so a move is noticed. The one absolute path it keeps. */
@@ -138,8 +140,9 @@ export class Bus {
 			config: this.configPath && existsSync(this.configPath) ? (parseToml(readFileSync(this.configPath, 'utf8')) as Record<string, unknown>) : {}
 		};
 		const from = formatOf(files, exists);
-		/** A Home whose record files predate every source of skills being one: step 15 reshapes its profiles and skill groups. */
-		const reshape = exists && from >= 14 && from < 15 && !!options.records;
+		/** A Home whose record files predate Profiles kept in Repos: steps 15 and 16 reshape its profiles, skill groups, handlers,
+		 * and actions into Profiles waiting to move. */
+		const reshape = exists && from >= 14 && from < 16 && !!options.records;
 		if (reshape) files.records = readRaw(options.records!);
 		if (from > FORMAT) throw new Unconverted(newer(path!, from));
 		let upgraded: Files;
@@ -155,7 +158,7 @@ export class Bus {
 		this.state = StateSchema.parse({ ...upgraded.bus, settings });
 		this.recordFiles = options.records ? new RecordFiles(options.records) : null;
 		const carried = SkillsStateSchema.parse(upgraded.records ?? {});
-		if (reshape) retireRaw(options.records!, from);
+		if (reshape) retireRaw(options.records!, from, ['skill_groups', 'profiles', 'handlers', 'actions']);
 		if (this.recordFiles && upgraded.records) this.recordFiles.write(SkillsStateSchema.parse({}), carried);
 		this.records = carried;
 		if (this.recordFiles) ({ skills: this.records, problems: this.problems } = this.recordFiles.load());
@@ -202,7 +205,8 @@ export class Bus {
 		this.notify();
 	}
 
-	private notify(): void {
+	/** Tell every listener something it shows changed, such as Profiles read again from a Repo, with nothing stored. */
+	notify(): void {
 		for (const listener of this.listeners) listener();
 	}
 
@@ -382,6 +386,16 @@ export class Bus {
 		return copy(this.records);
 	}
 
+	/** The Profiles from before they were kept in Repos, waiting to be moved into one. */
+	movingProfiles(): Profile[] {
+		return copy(this.state.moving_profiles);
+	}
+
+	setMovingProfiles(profiles: Profile[]): void {
+		this.state.moving_profiles = profiles.map((p) => ProfileSchema.parse(p));
+		this.changed();
+	}
+
 	/** The record files that could not be read, each skipped. */
 	recordProblems(): Problem[] {
 		return copy(this.problems);
@@ -452,10 +466,6 @@ export class Bus {
 		delete this.state.repos[name];
 		delete this.state.groupings[name];
 		this.changed();
-		if (Object.values(this.records.actions).some((a) => a.repos.includes(name)))
-			this.changeSkills((s) => {
-				for (const a of Object.values(s.actions)) a.repos = a.repos.filter((r) => r !== name);
-			});
 	}
 
 	// Issue groupings

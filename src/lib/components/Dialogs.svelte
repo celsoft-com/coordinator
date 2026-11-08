@@ -8,7 +8,7 @@
 	import { ago, askedPlan, groupOf, issueHash, leadOfIn, repoHash, sessionHash } from '#lib/view.ts';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { fateOk, fateText, followerFate, type Fate } from '#lib/followers.ts';
-	import { ACTION_VIEWS, Every, EVERY_DEFAULT, EVENTS, variablesError, variablesOf, PART_KINDS, PartName, partHash, sharedName, type Action, type EditableKind, type Event, type ProfileHandler } from '#lib/schemas/profiles.ts';
+	import { PartName, partHash, actionsFor, type ProfileAction } from '#lib/schemas/profiles.ts';
 	import Tabs from '#lib/service-dark/components/Tabs.svelte';
 	import Field from '#lib/service-dark/components/Field.svelte';
 	import Icon from '#lib/service-dark/components/Icon.svelte';
@@ -21,7 +21,7 @@
 	const page = usePage();
 	const st = $derived(page.st);
 	const opened: Record<DialogKind, boolean> = $state({
-		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, pick: false, respond: false, login: false, 'org-login': false, action: false
+		send: false, start: false, issue: false, comment: false, close: false, cleanup: false, track: false, pass: false, repo: false, 'forget-repo': false, block: false, follower: false, 'issue-follower': false, part: false, 'part-edit': false, respond: false, login: false, 'org-login': false, action: false
 	});
 
 	let responding = $state('');
@@ -257,8 +257,9 @@
 			orgPick = st?.logins.find((l) => l.orgs.some((o) => o.toLowerCase() === arg.toLowerCase()))?.login ?? '';
 			loginNote = '';
 		} else if (kind === 'action') {
-			const [n, where] = arg.split('|');
-			acting = st?.profiles.actions.find((x) => x.name === n) ?? null;
+			const [key, where] = arg.split('|');
+			const [pf, n] = key.split('/');
+			acting = st ? actionsFor(st.profiles.profiles, where.split('@')[0].split('#')[0]).find((x) => x.profile === pf && x.name === n) ?? null : null;
 			actingAt = where;
 			actionNote = '';
 			actionTrack = `${n}-${new Date().toISOString().slice(0, 10)}`;
@@ -267,43 +268,17 @@
 			target = arg;
 			forgetNote = '';
 		} else if (kind === 'part') {
-			const [k, ev] = arg.split(':');
-			partKind = k as EditableKind;
-			partName = partDescription = partText = partNote = '';
-			partEvent = (ev as Event) || 'agent_started';
-			partEvery = String(EVERY_DEFAULT);
-			actLabel = actTask = actProfile = '';
-			actView = 'repo';
+			partName = partDescription = partNote = '';
 			attachPath = '';
 		} else if (kind === 'part-edit') {
-			const [k, n] = arg.split(':');
-			partKind = k as EditableKind;
+			const n = arg.split(':').at(-1) ?? '';
 			partName = n;
-			const found = partsOf(partKind).find((p) => p.name === n);
-			partDescription = found?.description ?? '';
-			const ins = st?.profiles.handlers.find((i) => i.name === n);
-			partEvent = ins?.event ?? 'agent_started';
-			partText = ins?.text ?? '';
-			partEvery = String(ins?.every ?? EVERY_DEFAULT);
-			const act = st?.profiles.actions.find((x) => x.name === n);
-			actLabel = act?.label ?? '';
-			actView = act?.view ?? 'repo';
-			actTask = act?.task ?? '';
-			actProfile = act?.profile ?? '';
+			partDescription = st?.profiles.skill_groups.find((x) => x.name === n)?.description ?? '';
 			attachPath = st?.profiles.skill_groups.find((x) => x.name === n)?.folder ?? '';
 			partNote = '';
 		} else if (kind === 'respond') {
 			responding = arg;
 			respondNote = '';
-		} else if (kind === 'pick') {
-			picking = JSON.parse(arg);
-			await tick();
-			picked = pickChoices[0]?.name ?? '';
-			pickNote = '';
-			const own = picking?.index != null ? (pickTarget as { handlers?: ProfileHandler[] })?.handlers?.[picking.index] : undefined;
-			adhocText = own && !sharedName(own) ? (own as { text: string }).text : '';
-			adhocEvery = String((own && !sharedName(own) ? (own as { every?: number }).every : undefined) ?? EVERY_DEFAULT);
-			pickMode = picking?.index != null || !pickChoices.length ? 'adhoc' : 'shared';
 		} else if (kind === 'cleanup') {
 			const r = await fetch('cleanup.json?s=' + encodeURIComponent(arg), { cache: 'no-store' });
 			const p = await r.json();
@@ -317,7 +292,7 @@
 		await tick();
 		opened[kind] = true;
 		// Attaching starts by choosing the folder, in the FileBrowser opened over the dialog.
-		if (kind === 'part' && partKind === 'attachment') {
+		if (kind === 'part') {
 			await tick();
 			browsing = true;
 		}
@@ -537,34 +512,22 @@
 		await page.poll();
 	}
 
-	let partKind = $state<EditableKind>('profile');
 	let partName = $state('');
 	let partDescription = $state('');
-	let partEvent = $state<Event>('agent_started');
-	let partText = $state('');
-	/** A Reminder's turns between givings, as typed; checked by the Every Field Schema. */
-	let partEvery = $state(String(EVERY_DEFAULT));
-	const everyError = (typed: string) => fieldError(Every, Number(typed));
 	let partNote = $state('');
-	const partsOf = (k: EditableKind): { name: string; description: string }[] =>
-		st ? ({ profile: st.profiles.profiles, handler: st.profiles.handlers, action: st.profiles.actions, attachment: st.profiles.skill_groups })[k] : [];
 	const partError = $derived.by(() => {
 		if (!partName) return '';
-		const taken = partsOf(partKind).some((p) => p.name === partName);
-		return fieldError(PartName, partName) || (taken ? `A ${PART_KINDS[partKind].label.toLowerCase()} named ${partName} exists. Choose another name.` : '');
+		const taken = !!st?.profiles.skill_groups.some((p) => p.name === partName);
+		return fieldError(PartName, partName) || (taken ? `A skill group named ${partName} exists. Choose another name.` : '');
 	});
 
 	async function newPart(): Promise<false | void> {
-		const out = await page.act({ type: 'profile_save', body: { kind: partKind, name: partName, change: partChange() } });
+		const out = await page.act({ type: 'profile_save', body: { kind: 'attachment', name: partName, change: partChange() } });
 		if (out.error) return void (partNote = out.error), false;
 		close('part');
-		page.go(partHash(partKind === 'attachment' ? 'skill_group' : partKind, partName));
+		page.go(partHash('skill_group', partName));
 	}
 
-	let actLabel = $state('');
-	let actView = $state<'repo' | 'slot' | 'issue'>('repo');
-	let actTask = $state('');
-	let actProfile = $state('');
 	/** An attached folder's path, as chosen in the FileBrowser: written from ~. */
 	let attachPath = $state('');
 	/** Whether the FileBrowser is open, choosing the folder to attach. */
@@ -579,67 +542,12 @@
 		attachPath = paths[0];
 		if (opened.part && !partName) partName = (paths[0].split('/').at(-1) ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 	}
-	const partChange = () =>
-		partKind === 'handler'
-			? { description: partDescription, event: partEvent, text: partText, ...(partEvent === 'turn_ended' ? { every: Number(partEvery) } : {}) }
-			: partKind === 'action'
-				? { description: partDescription, label: actLabel, view: actView, task: actTask, profile: actProfile || null }
-				: partKind === 'attachment'
-					? { description: partDescription, path: attachPath }
-					: { description: partDescription };
+	const partChange = () => ({ description: partDescription, path: attachPath });
 
 	async function editPart(): Promise<false | void> {
-		const out = await page.act({ type: 'profile_save', body: { kind: partKind, name: partName, change: partChange() } });
+		const out = await page.act({ type: 'profile_save', body: { kind: 'attachment', name: partName, change: partChange() } });
 		if (out.error) return void (partNote = out.error), false;
 		close('part-edit');
-	}
-
-	/** What is being added to which resource: a skill group, skill, or handler (of one event) into a profile or group. */
-	let picking = $state<{ kind: EditableKind; name: string; what: 'skill_group' | 'handler' | 'repo'; event: string; index: number | null } | null>(null);
-	/** For a profile's handler: pick a shared one, or write one for this profile alone. */
-	let pickMode = $state<'shared' | 'adhoc'>('shared');
-	let adhocText = $state('');
-	let adhocEvery = $state(String(EVERY_DEFAULT));
-	let picked = $state('');
-	let pickNote = $state('');
-	const pickTarget = $derived.by(() => {
-		if (!picking || !st) return null;
-		return picking.kind === 'profile' ? st.profiles.profiles.find((p) => p.name === picking!.name)
-			: st.profiles.actions.find((a) => a.name === picking!.name);
-	});
-	/** The resources of that kind not yet in it; for handlers, only those of the event. */
-	const pickChoices = $derived.by((): { name: string; description: string }[] => {
-		if (!picking || !st || !pickTarget) return [];
-		const raw = (pickTarget as unknown as Record<string, unknown>)[field(picking.what)] ?? [];
-		const entries = Array.isArray(raw) ? raw : Object.keys(raw as object);
-		const has = entries.map((x) => (typeof x === 'string' ? x : sharedName(x as ProfileHandler)));
-		const all = picking.what === 'repo' ? st.repos.map((r) => ({ name: r.repo, description: r.path }))
-			: picking.what === 'skill_group' ? st.profiles.skill_groups.filter((g) => g.name !== 'base')
-			: st.profiles.handlers.filter((i) => i.event === picking!.event);
-		return all.filter((x) => !has.includes(x.name));
-	});
-	const pickedDesc = $derived(pickChoices.find((c) => c.name === picked)?.description ?? '');
-	const field = (what: string) => (what === 'repo' ? 'repos' : what === 'skill_group' ? 'skills' : 'handlers');
-	const whatLabel = (what: string) => (what === 'repo' ? 'Repo' : PART_KINDS[what as EditableKind | 'skill'].label);
-
-	async function addPicked(): Promise<false | void> {
-		if (!picking || !pickTarget) return false;
-		const key = field(picking.what);
-		if (picking.what === 'skill_group') {
-			const skills = (pickTarget as { skills: Record<string, unknown> }).skills;
-			const out = await page.act({ type: 'profile_save', body: { kind: picking.kind, name: picking.name, change: { skills: { ...skills, [picked]: 'all' } } } });
-			if (out.error) return void (pickNote = out.error), false;
-			return close('pick');
-		}
-		const now = (pickTarget as unknown as Record<string, unknown[]>)[key];
-		let next: unknown[] = [...now, picking.what === 'handler' ? { handler: picked } : picked];
-		if (picking.what === 'handler' && pickMode === 'adhoc') {
-			const own = { event: picking.event, text: adhocText, ...(picking.event === 'turn_ended' ? { every: Number(adhocEvery) } : {}) };
-			next = picking.index != null ? now.map((x, k) => (k === picking!.index ? own : x)) : [...now, own];
-		}
-		const out = await page.act({ type: 'profile_save', body: { kind: picking.kind, name: picking.name, change: { [key]: next } } });
-		if (out.error) return void (pickNote = out.error), false;
-		close('pick');
 	}
 
 	/** Send the user's comment on the plan to the agent asking, about its issue. */
@@ -663,7 +571,7 @@
 		close('respond');
 	}
 
-	let acting = $state<Action | null>(null);
+	let acting = $state<(ProfileAction & { profile: string }) | null>(null);
 	let actingAt = $state('');
 	let actionTrack = $state('');
 	let actionTask = $state('');
@@ -688,7 +596,7 @@
 			if (opened.error) return void (actionNote = opened.error), false;
 			issue = opened.issue;
 		}
-		const out = await page.act({ type: 'start', body: { type: 'free', track: slug, task: actionTask, repo: actionRepo, issue, ...(a.profile ? { profile: a.profile } : {}) } });
+		const out = await page.act({ type: 'start', body: { type: 'free', track: slug, task: actionTask, repo: actionRepo, issue, profile: a.profile } });
 		if (out.error) return void (actionNote = out.error), false;
 		close('action');
 		if (out.held) page.held(out.held, `The start is held: ${out.reason}.`);
@@ -994,48 +902,19 @@
 	</div>
 </Dialog>
 
-{#snippet actionFields(p: string)}
-	<Field label="Button label" id="{p}-label" placeholder="Release" bind:value={actLabel} />
-	<div class="sd-field">
-		<label class="sd-field-label" for="{p}-view">Shows on</label>
-		<div class="sd-select-wrap">
-		<select class="sd-input sd-select" id="{p}-view" bind:value={actView}>
-			{#each Object.entries(ACTION_VIEWS) as [k, v] (k)}<option value={k}>{v.label}</option>{/each}
-		</select><Icon name="chevron-down" />
-		</div>
-		<p class="sd-field-hint">Of the repos it is turned on for, on its own view.</p>
-	</div>
-	<div class="sd-field">
-		<label class="sd-field-label" for="{p}-task-text">Task</label>
-		<textarea class="sd-input sd-textarea" id="{p}-task-text" rows="5" bind:value={actTask}></textarea>
-		<p class="sd-field-hint">What its agent is told to do. Variables: {ACTION_VIEWS[actView].variables.map((v) => `{{${v}}}`).join(', ')}.</p>
-	</div>
-	<div class="sd-field">
-		<label class="sd-field-label" for="{p}-profile">Profile</label>
-		<div class="sd-select-wrap">
-		<select class="sd-input sd-select sd-input-mono" id="{p}-profile" bind:value={actProfile}>
-			<option value="">None: the repo's alone</option>
-			{#each (st?.profiles.profiles ?? []).filter((p) => !p.base) as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
-		</select><Icon name="chevron-down" />
-		</div>
-		<p class="sd-field-hint">Its skills and handlers, after the repo's profiles.</p>
-	</div>
-{/snippet}
 
 <Dialog id="forget-repo-dialog" form="forget-repo-form" title="Forget {target}" sub="The bus stops keeping it: agents can no longer start in it. Its clone, branches, and worktrees stay on disk."
 	action="Forget repo" danger size="sm" note={forgetNote} bind:open={opened['forget-repo']} onsubmit={forgetRepo}>
 	<p class="body-sm sub">Add it again at any time.</p>
 </Dialog>
 
-<Dialog id="part-dialog" form="new-part" title={partKind === 'attachment' ? 'Attach a folder' : `New ${PART_KINDS[partKind].label.toLowerCase()}`}
-	sub={partKind === 'attachment' ? 'Its skills show under Skills as one source, used where they are, never copied.' : 'Saved on the bus; fill in the rest on its own page next.'}
-	icon="plus" action={partKind === 'attachment' ? 'Attach' : 'Create'} disabled={!partName || !!partError || (partKind === 'attachment' && !attachPath.trim()) || (partKind === 'handler' && ((partEvent === 'turn_ended' && !!everyError(partEvery)) || !!variablesError(partEvent, partText)))} note={partNote} bind:open={opened.part} onsubmit={newPart}>
-	<Field label="Name" id="part-name" mono required placeholder={partKind === 'attachment' ? 'my-skills' : 'web-app'} autocapitalize="off" autocomplete="off" spellcheck="false"
+<Dialog id="part-dialog" form="new-part" title="Attach a folder"
+	sub="Its skills show under Skills as one source, used where they are, never copied."
+	icon="plus" action="Attach" disabled={!partName || !!partError || !attachPath.trim()} note={partNote} bind:open={opened.part} onsubmit={newPart}>
+	<Field label="Name" id="part-name" mono required placeholder="my-skills" autocapitalize="off" autocomplete="off" spellcheck="false"
 		error={partError || undefined} hint="Lowercase words joined by hyphens; it cannot change later." bind:value={partName} />
 	<Field label="Description" id="part-description" placeholder="What it is for" bind:value={partDescription} />
-	{#if partKind === 'handler'}{@render handlerFields()}{/if}
-	{#if partKind === 'action'}{@render actionFields('action')}{/if}
-	{#if partKind === 'attachment'}{@render attachFields('attach-path')}{/if}
+	{@render attachFields('attach-path')}
 </Dialog>
 
 {#snippet attachFields(id: string)}
@@ -1050,71 +929,13 @@
 <FileBrowser bind:open={browsing} mode="folder" root="~" rootLabel="Home" path={attachPath || '~'} filter
 	description="Open the folder of skills, then choose it, or select one inside it." list={listFolders} onselect={chosen} />
 
-{#snippet everyField(id: string, value: string, set: (v: string) => void)}
-	<Field label="Every how many turns" {id} type="number" inputmode="numeric" min="1" max="100" error={everyError(value) || undefined}
-		hint="Given after every this many turns the agent finishes, in a quiet Message it hears of on its next turn." bind:value={() => value, set} />
-{/snippet}
 
-{#snippet variablesNote(event: Event, text: string)}
-	{#if variablesError(event, text)}<p class="sd-field-error">{variablesError(event, text)}</p>
-	{:else}<p class="sd-field-hint">Variables: {Object.keys(variablesOf(event)).map((k) => `{{${k}}}`).join(', ')}.</p>{/if}
-{/snippet}
-
-{#snippet handlerFields()}
-	<div class="sd-field">
-		<label class="sd-field-label" for="part-event">Handles the event</label>
-		<div class="sd-select-wrap">
-			<select class="sd-input sd-select sd-input-mono" id="part-event" bind:value={partEvent}>
-				{#each Object.keys(EVENTS) as k (k)}<option value={k}>{k}</option>{/each}
-			</select><Icon name="chevron-down" />
-		</div>
-		<p class="sd-field-hint">{EVENTS[partEvent].when} {EVENTS[partEvent].how}</p>
-	</div>
-	{#if partEvent === 'turn_ended'}{@render everyField('part-every', partEvery, (v) => (partEvery = v))}{/if}
-	<div class="sd-field">
-		<label class="sd-field-label" for="part-text">What the agent is told</label>
-		<textarea class="sd-input sd-textarea" id="part-text" rows="6" placeholder="What the agent is told" aria-invalid={variablesError(partEvent, partText) ? 'true' : undefined} bind:value={partText}></textarea>
-		{@render variablesNote(partEvent, partText)}
-	</div>
-{/snippet}
-
-<Dialog id="part-edit-dialog" form="edit-part" title="Edit {partName}" sub="{PART_KINDS[partKind].label}; its name stays. Agents get the change from their next start or event."
+<Dialog id="part-edit-dialog" form="edit-part" title="Edit {partName}" sub="Attached folder; its name stays. Agents get the change from their next start."
 	icon="pencil" action="Save" note={partNote} bind:open={opened['part-edit']} onsubmit={editPart}>
 	<Field label="Description" id="edit-part-description" placeholder="What it is for" bind:value={partDescription} />
-	{#if partKind === 'handler'}{@render handlerFields()}{/if}
-	{#if partKind === 'action'}{@render actionFields('edit-action')}{/if}
-	{#if partKind === 'attachment'}{@render attachFields('edit-attach-path')}{/if}
+	{@render attachFields('edit-attach-path')}
 </Dialog>
 
-<Dialog id="pick-dialog" form="pick-part"
-	title={picking?.what === 'handler' ? `${picking.index != null ? 'Edit' : 'Add'} a handler of ${picking.event}` : `Add ${picking ? whatLabel(picking.what).toLowerCase() : ''} to ${picking?.name ?? ''}`}
-	sub={picking?.what === 'handler' ? `${EVENTS[picking.event as Event].when} ${EVENTS[picking.event as Event].how}` : picking?.what === 'repo' ? 'Its button shows on this repo from now on.' : 'Pick one that exists; make new ones on the Skills view.'}
-	icon="plus" action={picking?.index != null ? 'Save' : 'Add'} disabled={pickMode === 'adhoc' && picking?.what === 'handler' ? !adhocText.trim() || (picking.event === 'turn_ended' && !!everyError(adhocEvery)) || !!variablesError(picking.event as Event, adhocText) : !picked} note={pickNote} bind:open={opened.pick} onsubmit={addPicked}>
-	{#if picking?.what === 'handler' && picking.index == null}
-		<div id="pick-mode"><Tabs items={[{ id: 'shared', label: 'Shared handler' }, { id: 'adhoc', label: 'Ad hoc, for this profile' }]} bind:value={pickMode} label="Which kind" /></div>
-	{/if}
-	{#if picking?.what === 'handler' && pickMode === 'adhoc'}
-		<div class="sd-field">
-			<label class="sd-field-label" for="adhoc-text">What the agent is told</label>
-			<textarea class="sd-input sd-textarea" id="adhoc-text" rows="6" placeholder="Written for {picking.name} alone; it has no name and no other profile sees it." bind:value={adhocText}></textarea>
-			{@render variablesNote(picking.event as Event, adhocText)}
-			<p class="sd-field-hint">To use the same words in another profile, make it a shared handler on the Events tab instead.</p>
-		</div>
-		{#if picking.event === 'turn_ended'}{@render everyField('adhoc-every', adhocEvery, (v) => (adhocEvery = v))}{/if}
-	{:else if pickChoices.length}
-		<div class="sd-field">
-			<label class="sd-field-label" for="pick-choice">{picking ? whatLabel(picking.what) : ''}</label>
-			<div class="sd-select-wrap">
-				<select class="sd-input sd-select sd-input-mono" id="pick-choice" bind:value={picked}>
-					{#each pickChoices as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
-				</select><Icon name="chevron-down" />
-			</div>
-			<p class="sd-field-hint clamp">{pickedDesc}</p>
-		</div>
-	{:else}
-		<p class="body-sm sub" data-test="nothing-to-pick">Every one is already in it, or none exist yet. Make one on the Skills view.</p>
-	{/if}
-</Dialog>
 
 <Dialog id="respond-dialog" form="respond" title="Respond to the plan" sub={respondTo?.slot ? `From ${respondTo.slot}` : undefined}
 	action="Send comment" disabled={!response.trim()} note={respondNote} bind:open={opened.respond} onsubmit={respond}>

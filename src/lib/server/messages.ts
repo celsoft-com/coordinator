@@ -229,17 +229,19 @@ export const SecretKeyBody = z.strictObject({
 	about: issueField('the issue it is for, org/repo#slug').optional()
 });
 export const RepoForgetBody = z.strictObject({ repo: repoField('the repo to stop keeping, org/repo') });
-const partKind = EditableKind.describe('profile, handler (a shared event handler), action (a button that starts an agent), or attachment (a folder of skills)');
+const partKind = EditableKind.describe('profile (what agents get, kept in a Repo) or attachment (a folder of skills)');
 export const ProfileSaveBody = z.strictObject({
 	kind: partKind,
 	name: PartName.describe('its name, lowercase words joined by hyphens; a new name creates it'),
+	repo: repoField('for a new profile, the kept repo to keep it in, org/repo').optional(),
+	seen: z.string().describe("the profile's hash as you read it, so a change over a newer version is refused").optional(),
 	change: z.record(z.string(), z.unknown()).describe(
-		'the fields to set: description; for a profile skills (per source, "all" or a list of its skill names) and handlers (each {handler: name} for a shared one, ' +
-			'or {event, text} for one written for it alone); for a handler event and text; for an action label, ' +
-			'view (repo, slot, or issue), task, profile (or null), and repos it is turned on for; for an attachment path'
+		'the fields to set: for a profile description, skills (per skill group, "all" or a list of its skill names), on_for (org/repo, org/*, or *), ' +
+			'handlers (each {name, event, text, every?}), and actions (each {name, label, view: repo, slot, or issue, task, description?}); for an attachment description and path'
 	)
 });
 export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });
+export const ProfilesMoveBody = z.strictObject({ repo: repoField('the kept repo to keep them in, org/repo') });
 export const ProfilesBody = z.strictObject({});
 export const FoldersBody = z.strictObject({ path: z.string().trim().min(1).describe('a folder under ~, written from ~, such as ~/Development') });
 export const LoginSetBody = z.strictObject({
@@ -406,7 +408,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			"from the repo's Settings. Your slot's worktree starts with a copy of the repo's file, made when your agent starts; with slot, " +
 			"the name goes in your slot's own file instead, for a secret only this track needs, gone when the track is cleaned up. " +
 			"The reply says added or already there, never anything about a value; you never read, set, or overwrite one.", SecretKeyBody),
-		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), and profiles (the profiles its agents get after base, in order).", RepoSettingsBody),
+		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), order (the order its agents get the Profiles on for it, after base), and defaults (on or off: whether its agents get the built-in defaults Profile).", RepoSettingsBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('login_set', "The user's alone: add or change a GitHub login the bus keeps: its SSH key (made and uploaded when none is named), " +
@@ -414,11 +416,13 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('login_remove', "The user's alone: stop keeping a GitHub login; its key, gh's sign-in, and repos' config stay.", LoginRemoveBody),
 		t('org_login', "The user's alone: point an org's kept repos at a GitHub login the bus keeps.", OrgLoginBody),
 		t('github_sign_in', "The user's alone: start gh's web sign-in, which shows a one-time code on the page, or cancel it.", GitHubSignInBody),
-		t('profiles', 'List the profiles (base first, which every agent gets), the skills by source (shipped base and extra, each attached folder, ' +
-			'each npx skills source, and each marketplace plugin), shared event handlers, and actions, with what uses each. A profile chooses from each source all of it or some skills.', ProfilesBody),
-		t('profile_save', "The user's alone: create or change a profile, shared event handler, action, or attached folder (a folder of " +
-			'skills under ~, used In Place, its path in change); every name it links to must exist; base is never changed.', ProfileSaveBody),
-		t('profile_delete', "The user's alone: delete a profile, shared event handler, or action, or detach a folder; refused while anything uses it.", ProfileDeleteBody),
+		t('profiles', 'List the Profiles (base first, which every agent gets, then defaults, the Default Skills, on unless a repo turns it off), each with the repo it is kept in, ' +
+			'the repos it is on for, and its own event handlers and actions; and the skills by source (shipped base and extra, each attached folder, each npx skills source, ' +
+			'and each marketplace plugin). A profile chooses from each source all of it or some skills.', ProfilesBody),
+		t('profile_save', "The user's alone: create or change a Profile, saved in the repo it is kept in (at once where that repo's git ignores .coord_repo/, " +
+			"else landed there the repo's way), or an attached folder (a folder of skills under ~, used In Place, its path in change); base and defaults are never changed.", ProfileSaveBody),
+		t('profile_delete', "The user's alone: delete a Profile from its repo, or detach a folder no profile takes from.", ProfileDeleteBody),
+		t('profiles_move', "The user's alone: move the Profiles from before they were kept in repos into the kept repo named, as one change landed there.", ProfilesMoveBody),
 		t('folders', "The user's alone: the folders inside a folder under ~, for choosing one to attach.", FoldersBody),
 		t('history', 'Look over recent Messages, oldest first: to or from a slot (or user), about an issue, or not yet read. ' +
 			'It marks nothing read.', HistoryBody),

@@ -2,7 +2,8 @@
  * git says of a checkout's branches and worktrees. Which repos there are is the bus's record (system/repos.ts). */
 
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { StaleCheckout } from '../view';
@@ -265,6 +266,35 @@ export class Repos {
 	/** Where the repo's worktree for a branch lives, branch first, as the git-workflow skill lays them out. */
 	static worktree(developmentRoot: string, branch: string, repo: string): string {
 		return join(developmentRoot, 'worktrees', branch, repo);
+	}
+
+	/** A commit on parent changing only the files named, each path from the repo's root to its text, or null to remove it,
+	 * made without a worktree, so no checkout is touched; signed by the repo's own user.name and user.email. Its hash. */
+	async commitFiles(checkout: string, parent: string, files: Record<string, string | null>, message: string): Promise<string> {
+		const scratch = mkdtempSync(join(tmpdir(), 'coord-commit-'));
+		const env = { ...process.env, GIT_INDEX_FILE: join(scratch, 'index') };
+		const git = async (...args: string[]) => {
+			const proc = await exec('git', ['-C', checkout, ...args], { env });
+			if (proc.code) throw new Error(`git ${args[0]} failed: ${(proc.stderr || proc.stdout).trim().slice(-300)}`);
+			return proc.stdout.trim();
+		};
+		try {
+			await git('read-tree', parent);
+			for (const [path, text] of Object.entries(files)) {
+				if (text === null) {
+					await git('update-index', '--force-remove', '--', path);
+					continue;
+				}
+				const blob = join(scratch, 'blob');
+				writeFileSync(blob, text);
+				const hash = await git('hash-object', '-w', '--', blob);
+				await git('update-index', '--add', '--cacheinfo', `100644,${hash},${path}`);
+			}
+			const tree = await git('write-tree');
+			return await git('commit-tree', tree, '-p', parent, '-m', message);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
 	}
 
 	/** The branch a worktree has checked out, or null when it is not a worktree. */

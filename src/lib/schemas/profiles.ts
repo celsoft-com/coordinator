@@ -1,7 +1,5 @@
-/** Profiles and the named resources they are made of, as Field Schemas shared by the bus, the Message Types that save them,
- * and the page that manages them. Each is a named record linking to others by name, never free text standing in for one:
- * a Skill Group contains Skills, an Event Handler tells the agent something when one Event happens, and a Profile includes
- * Skill Groups, Skills, and Event Handlers. A repo points at one Profile. */
+/** Profiles and what they are made of, as Field Schemas shared by the bus, the Message Types that save them, and the page that
+ * manages them: a Profile chooses from Skill Groups, holds its own Event Handlers and Actions, and says the Repos it is on for. */
 
 import { z } from 'zod';
 import { AnchoredPath } from './anchored';
@@ -110,7 +108,7 @@ export const PART_KINDS = {
 } as const;
 export type PartKind = keyof typeof PART_KINDS;
 /** The kinds the user creates, changes, and deletes; skills are read where they are, never edited here. */
-export const EditableKind = z.enum(['profile', 'handler', 'action', 'attachment']);
+export const EditableKind = z.enum(['profile', 'attachment']);
 export type EditableKind = z.infer<typeof EditableKind>;
 
 const Description = z.string().max(300, 'Keep it to 300 characters.');
@@ -123,19 +121,14 @@ export const EVERY_DEFAULT = 10;
 /** A Reminder's cadence in words, or null for a handler of any other event. */
 export const everyText = (event: string, every: number | undefined): string | null =>
 	event !== 'turn_ended' ? null : (every ?? EVERY_DEFAULT) === 1 ? 'Every turn' : `Every ${every ?? EVERY_DEFAULT} turns`;
-const HANDLER_FIELDS = { description: Description, event: Event, text: z.string().max(4000), every: Every };
 /** What a profile takes from one skill group, as the kit's Checklist gives it: all of it or none, holding as the group
  * changes, or the skills named. */
 export const Selection = ChecklistSelection as z.ZodType<'all' | 'none' | string[]>;
 export type Selection = 'all' | 'none' | string[];
-const PROFILE_FIELDS = {
-	description: Description,
-	/** Per skill group, all of it or the skills named from it. */
-	skills: z.record(PartName, Selection),
-	/** Its event handlers, shared by name or written for it alone; those of one event are given in this order. */
-	handlers: z.array(z.union([z.strictObject({ handler: PartName }), z.strictObject({ event: Event, text: z.string().max(4000), every: Every.optional() })]))
-};
-
+/** Where a Profile is on: a Repo as org/repo, every Repo of an org as org/*, or every Repo as *. */
+export const OnFor = z.string().regex(/^(\*|[A-Za-z0-9_.-]+\/(\*|[A-Za-z0-9_.-]+))$/, 'Name a Repo as org/repo, an org as org/*, or every Repo as *.');
+/** Whether a Profile's on_for names the repo. */
+export const onFor = (on: string[], repo: string) => on.some((r) => r === '*' || r === repo || r === repo.split('/')[0] + '/*');
 /** The views an action's button shows on, and the variables its task may use there. */
 export const ACTION_VIEWS = {
 	repo: { label: 'The repo view', variables: ['repo', 'user'] },
@@ -145,20 +138,6 @@ export const ACTION_VIEWS = {
 
 export const SkillGroupSchema = z.object({ name: PartName, description: Description.default(''), skills: GROUP_FIELDS.skills.default([]) });
 export type SkillGroup = z.infer<typeof SkillGroupSchema>;
-
-export const HandlerSchema = z.object({ name: PartName, description: Description.default(''), event: Event.default('agent_started'), text: HANDLER_FIELDS.text.default(''), every: Every.optional() });
-export type Handler = z.infer<typeof HandlerSchema>;
-
-export const ProfileSchema = z.object({
-	name: PartName,
-	description: Description.default(''),
-	skills: PROFILE_FIELDS.skills.default({}),
-	handlers: PROFILE_FIELDS.handlers.default([])
-});
-export type Profile = z.infer<typeof ProfileSchema>;
-export type ProfileHandler = Profile['handlers'][number];
-/** The shared handler an entry names, or null for one written for the profile alone. */
-export const sharedName = (h: ProfileHandler): string | null => ('handler' in h ? h.handler : null);
 
 /** The core group as a bus stored it before every source of skills became a built-in group; only upgrades read it. */
 export const CORE: SkillGroup = {
@@ -202,30 +181,38 @@ export interface UserSkill {
 	group: string;
 }
 
-/** Everything stored on the bus, by name; a bus from before them gets the core group. */
+/** The record files the Home keeps, by name: the attached folders. */
 export const SkillsStateSchema = z.object({
-	profiles: z.record(z.string(), ProfileSchema).default({}),
-	handlers: z.record(z.string(), HandlerSchema).default({}),
-	actions: z.record(z.string(), z.lazy(() => ActionSchema)).default({}),
 	attachments: z.record(z.string(), z.lazy(() => AttachmentSchema)).default({})
 });
 export type SkillsState = z.infer<typeof SkillsStateSchema>;
 
-/** An action: a button on a view of the repos it is turned on for; pressed, it starts an agent told its task, with its
- * profile on top of the repo's. */
-const ACTION_FIELDS = {
-	description: Description,
+/** An Event Handler of a Profile: what its agents are told at one Event, a file of its own in the Profile's handlers/. */
+export const ProfileHandlerSchema = z.object({ name: PartName, event: Event, text: z.string().max(4000), every: Every.optional() });
+export type ProfileHandler = z.infer<typeof ProfileHandlerSchema>;
+
+/** An Action of a Profile: a button on a view of the Repos its Profile is on for; pressed, it starts an agent told its task,
+ * with its Profile on top. A file of its own in the Profile's actions/. */
+export const ProfileActionSchema = z.object({
+	name: PartName,
+	description: Description.default(''),
 	label: z.string().trim().min(1, 'Name the button.').max(24, 'Keep it to 24 characters.'),
 	view: z.enum(['repo', 'slot', 'issue']),
-	task: z.string().trim().min(1, 'Say what the agent is to do.').max(2000),
-	profile: PartName.nullable(),
-	repos: z.array(z.string())
-};
-export const ActionSchema = z.object({
-	name: PartName, description: Description.default(''), label: ACTION_FIELDS.label, view: ACTION_FIELDS.view, task: ACTION_FIELDS.task,
-	profile: ACTION_FIELDS.profile.default(null), repos: ACTION_FIELDS.repos.default([])
+	task: z.string().trim().min(1, 'Say what the agent is to do.').max(2000)
 });
-export type Action = z.infer<typeof ActionSchema>;
+export type ProfileAction = z.infer<typeof ProfileActionSchema>;
+
+/** A Profile: from each skill group all of it or some skills, the Repos it is on for, and its own Event Handlers and Actions.
+ * Kept as a folder in a Repo's .coord_repo/profiles/, or built in. */
+export const ProfileSchema = z.object({
+	name: PartName,
+	description: Description.default(''),
+	skills: z.record(PartName, Selection).default({}),
+	on_for: z.array(OnFor).default([]),
+	handlers: z.array(ProfileHandlerSchema).default([]),
+	actions: z.array(ProfileActionSchema).default([])
+});
+export type Profile = z.infer<typeof ProfileSchema>;
 
 /** An attached folder: one skill, or a folder of them, used In Place; its path is anchored when saved. */
 const ATTACHMENT_FIELDS = { description: Description, path: z.string().trim().min(1, 'Name the folder.') };
@@ -234,38 +221,75 @@ export type Attachment = z.infer<typeof AttachmentSchema>;
 
 /** A change to one resource, each field checked by its own schema; its name never changes. */
 export const PART_CHANGES = {
-	profile: z.strictObject(PROFILE_FIELDS).partial(),
-	handler: z.strictObject(HANDLER_FIELDS).partial(),
-	action: z.strictObject(ACTION_FIELDS).partial(),
+	profile: ProfileSchema.omit({ name: true }).extend({ skills: z.record(PartName, Selection) }).strict().partial(),
 	attachment: z.strictObject(ATTACHMENT_FIELDS).partial()
 } as const;
 
-/** What the page lists: every resource, who uses each, and the skills groups and profiles may include. */
+/** How a change to a Profile is saved: never (built in), at once (its Repo's git ignores .coord_repo/), or by a landing in its Repo. */
+export type ProfileSave = 'never' | 'at_once' | 'lands';
+
+/** A Profile as the page and the bus see it: where it is kept, how a change to it is saved, and the Repos it is on for. */
+export interface KeptProfile extends Profile {
+	/** The Repo it is kept in and its folder there; none for a built-in or one waiting to be moved into a Repo. */
+	kept: { repo?: string; folder: string; save: ProfileSave };
+	/** base: what every agent needs to work with the coordinator, on for every Repo first, never turned off. */
+	base?: true;
+	/** defaults: built in and read-only like base, on for every Repo but those in off_for. */
+	defaults?: true;
+	off_for?: string[];
+	/** From before Profiles were kept in Repos: in effect until moved into a Repo the user picks. */
+	moving?: true;
+	/** A saved change on its way to its Repo's default branch. */
+	landing?: { text: string; link?: string };
+	/** The kept Repos it is on for. */
+	used_by: string[];
+	/** A hash of its files as read, sent back with a change so a save over a newer version is refused. */
+	hash?: string;
+}
+
+/** What the page lists: every Profile, the skill groups they choose from, and what could not be read. */
 export interface ProfilesView {
-	/** The base profile first, which every agent on a slot gets and nothing edits, then each of the user's with the repos that
-	 * list it, and the actions that add it. */
-	profiles: (Profile & { used_by: string[]; actions: string[]; base?: true })[];
+	/** base, then defaults, then every other Profile by name. */
+	profiles: KeptProfile[];
 	/** One skill group per source of skills, each holding what its source has now: its kind, and an attached folder's path and
 	 * whether it is gone; used_by names the profiles that take from it. */
 	skill_groups: (SkillGroup & { used_by: string[]; source: UserSkillKind; folder?: string; origin?: string; missing?: boolean })[];
-	handlers: (Handler & { used_by: string[] })[];
-	actions: Action[];
 	/** Every User Skill, each with its kind, group, description, and folder; names repeat across groups. */
 	skills: UserSkill[];
 	/** The coordinator's own handlers, given before any profile's at their event, shown with sample facts. */
 	builtins: BuiltIn[];
-	/** The Home's record files that could not be read, each skipped until fixed. */
+	/** Files that could not be read, and Profiles skipped, each until fixed. */
 	problems: RecordProblem[];
 }
 
-/** A record file in the Home that could not be read, by its path in the Home, and why. */
+/** The Actions a Repo's views show, from every Profile on for it, each with the Profile that holds it; optionally of one view. */
+export function actionsFor(profiles: KeptProfile[], repo: string, view?: ProfileAction['view']): (ProfileAction & { profile: string })[] {
+	return profiles.filter((p) => !p.base && (p.defaults ? !p.off_for?.includes(repo) : onFor(p.on_for, repo)))
+		.flatMap((p) => p.actions.filter((a) => !view || a.view === view).map((a) => ({ ...a, profile: p.name })));
+}
+
+/** The Profiles an agent in the Repo gets, in order: base, defaults unless the Repo turns it off, then each on for it, those the
+ * Repo orders first in its order, the rest by name. */
+export function profilesFor<P extends KeptProfile>(profiles: P[], repo: string, settings: { order: string[]; defaults: 'on' | 'off' }): P[] {
+	const rank = (p: P) => (settings.order.includes(p.name) ? settings.order.indexOf(p.name) : settings.order.length);
+	const on = profiles.filter((p) => !p.base && !p.defaults && onFor(p.on_for, repo)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+	return [...profiles.filter((p) => p.base), ...(settings.defaults === 'off' ? [] : profiles.filter((p) => p.defaults)), ...on];
+}
+
+/** A Profile's address in the page's hash. */
+export const profileHash = (name: string) => '#pf=' + encodeURIComponent(name);
+
+/** A file that could not be read, or a Profile skipped, by its path, and why. */
 export interface RecordProblem {
 	file: string;
 	detail: string;
 }
 
-/** The profile everyone gets: first, for every agent on a slot, viewed and never edited. */
+/** The Profile every agent gets first, never turned off, and the one of the Default Skills, on unless a Repo turns it off;
+ * both built in, never edited. */
 export const BASE_PROFILE = 'base';
+export const DEFAULTS_PROFILE = 'defaults';
+export const BUILT_IN_PROFILES: readonly string[] = [BASE_PROFILE, DEFAULTS_PROFILE];
 
 /** Every skill the profiles give, each as group:skill, the name the agent sees it by: each skill group is its own plugin. */
 export function loadedSkills(groups: Pick<SkillGroup, 'name' | 'skills'>[], profiles: Pick<Profile, 'skills'>[]): string[] {

@@ -15,7 +15,7 @@ export const LandCommand = z.string().trim().max(2000).transform((v) => v || nul
 export const REPO_CATEGORIES = {
 	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' },
 	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' },
-	agents: { title: 'Agents', description: "How its agents run: the profiles they get after the base profile, naming the skills they load and the event handlers they get. Each change applies from the next agent's start.", icon: 'users' }
+	agents: { title: 'Agents', description: "How its Agents run: the Profiles they get after base, naming the skills they load and the Event Handlers they are told. Each change applies from the next Agent's start.", icon: 'users' }
 } as const;
 
 export type RepoCategory = keyof typeof REPO_CATEGORIES;
@@ -33,12 +33,20 @@ export interface RepoSettingField {
 }
 
 export const REPO_SETTINGS = {
-	profiles: {
-		label: 'Profiles',
-		description: "The profiles its agents get after the base profile, in this order: the skills of each are added, and their event handlers given in turn. With none, they get the base profile alone.",
+	order: {
+		label: 'Profile order',
+		description: "The order its agents get the Profiles on for it, after base: the skills of each are added, and their Event Handlers told in turn. A Profile on for it but not named here comes last.",
 		category: 'agents',
 		default: [] as string[],
 		schema: z.array(ProfileName)
+	},
+	defaults: {
+		label: 'defaults',
+		description: 'Whether its agents get the built-in defaults Profile, the Default Skills. On unless you turn it off.',
+		category: 'agents',
+		options: { on: 'On', off: 'Off' },
+		default: 'on',
+		schema: z.enum(['on', 'off'])
 	},
 	landing: {
 		label: 'Landing Method',

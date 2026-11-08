@@ -14,13 +14,14 @@
 	import ReposView from '#lib/components/ReposView.svelte';
 	import SkillsView from '#lib/components/SkillsView.svelte';
 	import PartDetail from '#lib/components/PartDetail.svelte';
+	import ProfileView from '#lib/components/ProfileView.svelte';
 	import DocDetail from '#lib/components/DocDetail.svelte';
 	import { PART_KINDS, partHash, tabOf, type PartKind } from '#lib/schemas/profiles.ts';
 	import ResourceMeters from '#lib/components/ResourceMeters.svelte';
 	import ThrottleBanner from '#lib/components/ThrottleBanner.svelte';
 	import TrackNode from '#lib/components/TrackNode.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
-	import { checkoutNotices, docHash, issueHash, recordNotices, repoHash, stateOf } from '#lib/view.ts';
+	import { checkoutNotices, docHash, hashOf, issueHash, recordNotices, repoHash, stateOf } from '#lib/view.ts';
 	import { Bot, ChevronRight, FolderGit2, House, Layers, ListTodo, Menu, MessageSquare, Plus, Settings } from '@lucide/svelte';
 	import { resizable } from '#lib/service-dark/actions/resizable.js';
 	import { onMount } from 'svelte';
@@ -46,11 +47,14 @@
 		page.hash === '#repos' || (!!page.selectedRepo && !repo) || (!!page.selectedRepoSettings && !repoSettings) || (!!page.selectedRepoSecrets && !repoSecrets)
 	);
 	const settings = $derived(page.hash === '#settings');
-	const part = $derived.by(() => {
+	const selected = $derived.by(() => {
 		const [kind, ...rest] = page.selectedPart.split(':');
 		return kind in PART_KINDS && rest.length ? { kind: kind as PartKind, name: rest.join(':') } : null;
 	});
-	const profiles = $derived(page.hash.startsWith('#skills') || (!!page.selectedPart && !part));
+	/** A Profile's page: #pf=<name>, or a link from before to #sk=profile:<name>. */
+	const profileName = $derived(hashOf(page.hash, 'pf') || (selected?.kind === 'profile' ? selected.name : ''));
+	const part = $derived(selected && selected.kind !== 'profile' ? selected : null);
+	const profiles = $derived(page.hash.startsWith('#skills') || (!!page.selectedPart && !part && !profileName));
 	const openIssues = $derived(st ? st.issues.filter((i) => i.state !== 'closed').length : 0);
 	const icon = { class: 'sd-icon', size: 16, strokeWidth: 2 };
 	// Short enough for a narrow tab list: no org, and no coordinator name, since the tab's icon says it.
@@ -66,6 +70,7 @@
 		if (repoSecrets) return `Secrets · ${bare(repoSecrets)}`;
 		if (repoListing) return 'Repos';
 		if (doc) return doc.d.title;
+		if (profileName) return profileName;
 		if (part) return part.name;
 		if (profiles) return 'Skills';
 		if (settings) return 'Settings';
@@ -107,14 +112,14 @@
 		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
-			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoSecrets || repoListing || settings || part || profiles || doc) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
+			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoSecrets || repoListing || settings || part || profileName || profiles || doc) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
 			<a id="issues-link" class="sd-nav-item" aria-current={issue || listing || doc ? 'page' : undefined} href="#issues"
 				><ListTodo {...icon} /><span class="sd-nav-label">Issues</span><span class="sd-nav-badge" id="issue-count">{openIssues || ''}</span></a
 			>
 			<a id="repos-link" class="sd-nav-item" aria-current={repo || repoSettings || repoSecrets || repoListing ? 'page' : undefined} href="#repos"
 				><FolderGit2 {...icon} /><span class="sd-nav-label">Repos</span><span class="sd-nav-badge" id="repo-count">{st?.repos.length || ''}</span></a
 			>
-			<a id="skills-link" class="sd-nav-item" aria-current={part || profiles ? 'page' : undefined} href="#skills"
+			<a id="skills-link" class="sd-nav-item" aria-current={part || profileName || profiles ? 'page' : undefined} href="#skills"
 				><Layers {...icon} /><span class="sd-nav-label">Skills</span></a
 			>
 		</div>
@@ -158,6 +163,8 @@
 					<a href="#repos">Repos</a><ChevronRight {...icon} /><a class="mono-sm" href={repoHash(repoSecrets)}>{repoSecrets}</a><ChevronRight {...icon} /><span class="here">Secrets</span>
 				{:else if repoListing}
 					<span class="here">Repos</span>
+				{:else if profileName}
+					<a href="#skills">Skills</a><ChevronRight {...icon} /><a href="#skills=profile">Profiles</a><ChevronRight {...icon} /><span class="here mono-sm">{profileName}</span>
 				{:else if part}
 					<a href="#skills">Skills</a><ChevronRight {...icon} /><a href="#skills={tabOf(part.kind)}">{PART_KINDS[tabOf(part.kind)].plural}</a><ChevronRight {...icon} /><a class="here mono-sm" href={partHash(part.kind, part.name)}>{part.name}</a>
 				{:else if profiles}
@@ -187,6 +194,7 @@
 				{:else if repoSettings}<RepoSettingsView repo={repoSettings} />
 				{:else if repoSecrets}<SecretsView target={{ repo: repoSecrets }} />
 				{:else if repoListing}<ReposView />
+				{:else if profileName}<ProfileView name={profileName} />
 				{:else if part}<PartDetail kind={part.kind} name={part.name} />
 				{:else if profiles}<SkillsView />
 				{:else if settings}<SettingsView />

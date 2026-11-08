@@ -96,13 +96,14 @@ export class Messaging {
 			pr_close: (s, b) => this.prClose(s, b),
 			github: (s, b) => this.landings.read(s, b.what, b.number),
 			repo_settings: async (s, b) => {
-				this.skills.checkProfiles(b.settings.profiles);
+				this.skills.checkOrder(b.settings.order);
 				return { ...(await this.catalogs.repos.setSettings(s, b.repo, b.settings)) };
 			},
 			secret_key: (s, b) => this.secretKey(s, b),
 			profiles: () => ({ ...this.skills.view() }),
-			profile_save: (s, b) => this.skills.save(s, b.kind, b.name, b.change),
-			profile_delete: (s, b) => this.skills.remove(s, b.kind, b.name),
+			profile_save: (s, b) => (b.kind === 'attachment' ? this.skills.saveAttachment(s, b.name, b.change) : this.skills.saveProfile(s, b.name, { change: b.change, repo: b.repo, seen: b.seen })),
+			profile_delete: (s, b) => (b.kind === 'attachment' ? this.skills.removeAttachment(s, b.name) : this.skills.removeProfile(s, b.name)),
+			profiles_move: (s, b) => this.skills.moveProfiles(s, b.repo),
 			folders: (s, b) => this.skills.folders(s, b.path),
 			leash: (s, b) => this.leash(s, b),
 			lead: (s, b) => this.lead(s, b),
@@ -122,12 +123,20 @@ export class Messaging {
 				if (b.from || b.to) return this.changesBetween(repo, b.from, b.to);
 				return { ...this.landings.changes.page(repo.repo, b.before ?? null) };
 			},
-			repo_add: (s, b) => this.catalogs.repos.add(s, b.repo),
+			repo_add: async (s, b) => {
+				const out = await this.catalogs.repos.add(s, b.repo);
+				void this.skills.reread(out.repo.repo);
+				return out;
+			},
 			login_set: async (s, b) => ({ ...(await this.logins.set(s, b)) }),
 			login_remove: (s, b) => ({ removed: this.logins.remove(s, b.login).login }),
 			org_login: async (s, b) => ({ ...(await this.logins.orgLogin(s, b.org, b.login)) }),
 			github_sign_in: async (s, b) => ({ sign_in: await this.logins.signInTo(s, b.action) }),
-			repo_forget: async (s, b) => ({ forgot: (await this.catalogs.repos.forget(s, b.repo)).repo }),
+			repo_forget: async (s, b) => {
+				const forgot = (await this.catalogs.repos.forget(s, b.repo)).repo;
+				void this.skills.reread(forgot);
+				return { forgot };
+			},
 			issue_open: async (s, b) => this.answer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
 			issue_assign: (s, b) => this.assign(s, b),
 			issue_take: (s, b) => this.answer(this.issues.take(s, b.issue)),
@@ -246,7 +255,7 @@ export class Messaging {
 	/** Start an agent, or hold the start while resources are short. A start naming an issue gives it to the new slot first, so
 	 * the agent never runs, or waits to run, without the issue its task is about. */
 	private async start(sender: string, body: Body): Promise<Answer> {
-		this.skills.checkProfiles(body.profile ? [body.profile] : []);
+		this.skills.checkStartProfile(body.profile);
 		const also: string[] = [...new Set<string>(body.also ?? [])].filter((a) => a !== body.issue);
 		if (also.length && !body.issue) throw new Refused('also names issues related to issue; name the issue too');
 		if (!body.issue) return this.launchOrHold(sender, body);

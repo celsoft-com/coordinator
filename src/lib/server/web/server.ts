@@ -194,13 +194,15 @@ export class Server {
 			resources: this.resources
 		});
 		this.loops.push(this.resources.run(() => this.stopping, (r) => void this.system.throttle.step(r)));
+		this.system.skills.rereadAll().catch((e) => LOG.warning(`Profiles could not be read: ${(e as Error).message}`));
 		if (this.config.track ?? true)
 			this.loops.push(
 				this.system.tracker.run(() => this.stopping),
 				this.system.layout.run(() => this.stopping),
 				this.system.waker.run(() => this.stopping),
 				this.system.console.run(() => this.stopping),
-				this.system.landings.run(() => this.stopping)
+				this.system.landings.run(() => this.stopping),
+				this.system.writes.run(() => this.stopping)
 			);
 		if (this.system.landings.pushes) this.loops.push(this.system.landings.checkouts.run(() => this.stopping));
 		// The logins: imported once, every kept repo's config written, and each login checked, without holding up the start.

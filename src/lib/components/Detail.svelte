@@ -8,7 +8,7 @@
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Chip from './Chip.svelte';
 	import SlotLink from './SlotLink.svelte';
-	import { partHash } from '#lib/schemas/profiles.ts';
+	import { actionsFor, profileHash } from '#lib/schemas/profiles.ts';
 	import MessageLine from './MessageLine.svelte';
 	import Panel from './Panel.svelte';
 	import PropertyList from './PropertyList.svelte';
@@ -23,8 +23,8 @@
 	const held = $derived(st.issues.filter((i) => i.state === 'held' && i.holder === s.slot));
 	const finished = $derived(st.issues.filter((i) => i.state === 'closed' && i.closed_by === s.slot));
 	/** The actions turned on for its repo that show on the slot view. */
-	const slotActions = $derived((st.profiles.actions ?? []).filter((a) => a.view === 'slot' && !!s.repo && a.repos.includes(s.repo)));
-	const repoProfiles = $derived(st.repos.find((r) => r.repo === s.repo)?.settings.profiles ?? []);
+	const slotActions = $derived(s.repo ? actionsFor(st.profiles.profiles, s.repo, 'slot') : []);
+	
 	const rows = $derived([
 		{ key: 'Slot', value: s.slot, mono: true, test: 'slot' },
 		{ key: 'Track', value: s.track, mono: true },
@@ -38,7 +38,7 @@
 	]);
 </script>
 
-{#snippet profileLink()}<a class="mono" href={partHash('profile', s.profile!)}>{s.profile}</a>, after its repo's {#if repoProfiles.length}{#each repoProfiles as rp, n (rp)}{n ? ', ' : ''}<a class="mono" href={partHash('profile', rp)}>{rp}</a>{/each}{:else}base alone{/if}{/snippet}
+{#snippet profileLink()}<a class="mono" href={profileHash(s.profile!)}>{s.profile}</a>, on top of its Repo's{/snippet}
 {#snippet repoLink()}<a href={repoHash(s.repo!)} data-repo-link={s.repo}>{s.repo}</a>{/snippet}
 {#snippet startedBy()}{#if s.parent === 'user'}you{:else if s.parent}<SlotLink slot={s.parent} />{:else}not recorded{/if}{/snippet}
 
@@ -50,8 +50,8 @@
 		</div>
 		<div class="actions">
 			{#if s.slot}
-				{#each slotActions as a (a.name)}
-					<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.name}|${s.slot}`)} icon={Play}>{a.label}</Button>
+				{#each slotActions as a (a.profile + a.name)}
+					<Button variant="secondary" data-action={a.name} title={a.description} onclick={() => page.open('action', `${a.profile}/${a.name}|${s.slot}`)} icon={Play}>{a.label}</Button>
 				{/each}
 				<Button variant="secondary" data-to={s.slot} onclick={() => page.open('send', s.slot!)} icon={MessageSquare}>Message</Button>
 				<Button variant="secondary" data-secrets={s.slot} title="Its worktree's .env.secrets" onclick={() => page.go(slotSecretsHash(s.slot!))} icon={KeyRound}>Secrets</Button>

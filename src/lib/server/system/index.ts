@@ -27,6 +27,7 @@ import { Layout } from './layout';
 import { Tracker } from './tracker';
 import { Waker } from './waker';
 import { Skills, type SkillFolder } from './skills';
+import { RepoWrites } from './repoWrites';
 import type { InstalledGroup } from '../userSkills';
 import { Events } from './events';
 
@@ -86,6 +87,8 @@ export class System {
 	readonly throttle: Throttle;
 	readonly console: Console;
 	readonly skills: Skills;
+	/** Files the page saves into kept Repos, such as Profiles: at once, or landed. */
+	readonly writes: RepoWrites;
 	readonly events: Events;
 	readonly logins: Logins;
 	readonly docs: Docs;
@@ -135,6 +138,12 @@ export class System {
 		this.landings.accountFor = (org) => this.logins.accountFor(org);
 		this.repos.logins = this.logins;
 		this.repos.stale = (repo) => this.landings.checkouts.get(repo);
+		this.writes = new RepoWrites(bus, this.repos.git, github, this.landings.checkouts, options.pushes ?? false);
+		this.writes.accountFor = (org) => this.logins.accountFor(org);
+		this.writes.changed = (repo) => void this.skills.reread(repo);
+		this.skills.writes = this.writes;
+		this.skills.notify = () => bus.notify();
+		this.landings.checkouts.onSynced = (repo) => void this.skills.reread(repo);
 		this.docs = new Docs(join(state, 'docs'));
 		this.messaging = new Messaging(bus, this.launcher, this.slots, this.issues, this.catalogs, this.waker, this.throttle, this.landings, this.followers, this.skills, this.events, this.logins);
 		this.messaging.docs = this.docs;
