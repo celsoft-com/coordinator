@@ -55,7 +55,10 @@ Ask only to resolve a specific issue that came up on a path the user already cho
    and never quiz them step by step; a question with set answers boxes them in.
 2. **Listen:** when the user is giving direction, take it in and follow it; reflect it back in a
    few lines, without asking anything.
-3. **Drive or listen:** when the user says they are unsure what to do, or gives a broad problem
+3. **One at a time:** go through open questions one by one, each in its own message, waiting for
+   the answer before the next; ask several together only when they are related and must be weighed
+   together.
+4. **Drive or listen:** when the user says they are unsure what to do, or gives a broad problem
    with no direction, first ask whether they want you to drive or to listen and do as directed.
 
 ## How the page is made
