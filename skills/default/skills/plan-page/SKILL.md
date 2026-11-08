@@ -43,10 +43,40 @@ that needs many exceptions is a design to rethink, not to tabulate.
 
 ## The data model
 
-When the work adds or changes stored records, the data model section shows the records, each one's
-fields, what each refers to, and where each is stored. Write it as labelled lines with each record's
-fields nested under it, never as prose about the records: rules that hold for every record of a
-kind, then a last line, `Exceptions`, with the few cases that bend them nested under it.
+What "data model" means depends on the work. Show only the kinds the work changes, usually one or two,
+each in its one form, so the same kind always looks the same. Show only what is new or changed, in
+plain words, and leave out what a reader would assume; never a JSON or database schema.
+
+1. **Folder structure:** a tree, one nested line per folder or file the change adds or moves, its
+   name in code and a few words on what it holds.
+2. **Where data lives:** one labelled line per place (a machine, a repo, memory, a service), saying
+   what is kept there and how it changes.
+3. **How things relate,** stored or in memory: a `diagram`, boxes for the things and an arrow for
+   each relationship, labelled with what it is and how many (`holds many`, `refers to by name`,
+   `read from`).
+4. **Data types:** one labelled line per type, its fields nested under it in plain words (`a list
+   of orgs and repos`), only the fields the change is about.
+5. **States:** a `diagram` of the states and what moves a record between them.
+
+Each form gives its rules first, then its exceptions: a tree's layout, then a short line under the
+folder an exception bends; a diagram's boxes and arrows that always hold, then each exception a
+dashed box or arrow (`exception: true`) with its note; a list's lines, then a last `Exceptions` line
+with the cases nested under it. Mark what is new or changed.
+
+## Terms
+
+1. **One term per idea:** use exactly the same term for an idea every time; no synonyms, short
+   forms, or new wording for variety.
+2. **The repo's terms as written:** where the repo defines a term (its `CLAUDE.md` or design
+   docs), use it, and never define it again; restating what the reader knows hides what is new.
+3. **Define only what is new or changing:** a new term once, where first used, marked new; a
+   changed term marked changed, saying only what changes. A shipped new term goes into the repo's
+   terms with the work.
+4. **Bold is for terms:** bold only an official term, the repo's or one the plan defines
+   (`**Profile**`), and write a word that modifies it in italics (`**Profile** *kept in a Repo*`,
+   `*shared* **Event Handler**`), so each term stands clear of its modifiers. Nothing else is bold.
+5. **Check:** before publishing, every noun is a term the repo defines, a term the plan defines as
+   new, or plain English.
 
 ## Write less
 
@@ -71,7 +101,7 @@ cannot.
 1. **Journey:** when the work moves between places (Web Page, an agent's session, GitHub) or
    branches; a short sequence in one place reads better as labelled lines, one per step.
 2. **Mockups and screenshots:** whenever the work changes something a person sees (see Mockups).
-3. **Nesting:** when a line has parts, options, cases, or fields.
+3. **Nesting:** when a line has parts, options, cases, fields, or a folder's contents.
 4. **Term rows:** when several new ideas are best taught side by side.
 
 ## Check before publishing
@@ -83,6 +113,7 @@ Read the plan top down, as the user will, and ask:
    anything written after it?
 3. **Rules first:** does every section give its rules before its exceptions, with no table of both?
 4. **Earned:** does every section and line say something the plan does not already show?
+5. **Terms:** is every term the repo's own or defined here as new, used the same way throughout?
 
 Fix what fails, then publish.
 
@@ -121,14 +152,15 @@ A plan is a page made of two files, published as a document (or an artifact):
    behind a toggle; `more` replaces the toggle's text. Fold what the user can approve without.
 3. **Summaries:** every section has a `summary`, one sentence saying what its lines add up to,
    true on its own. Whenever a line changes, rewrite its summary to match.
-4. **Text:** plain text, plus `` `code` `` and `**bold**`.
+4. **Text:** plain text, plus `` `code` ``, `**bold**` for terms, and `*italics*` for their modifiers
+   (see Terms). Labels are set apart by color, not bold.
 5. **Nesting:** a line's own `lines` show one step further in with a rule down their left.
 6. **Marks:** a line may name a `mark`, drawn as a colored icon before its text, such as in scope,
    out of scope, or a constraint, instead of words like "In:". Define every mark in `marks`: an
    `icon` (`check`, `x`, `shield`, `alert`, `question`, `dot`, `arrow`, `link`, `file`, `layers`,
    `plus`, `sparkle`, `book`, `pencil`), a `color` (`ok`, `bad`, `warn`, `info`, `muted`), and a
    `label`; the section shows their legend. Mark every line of a section or none.
-7. **Labels:** a short bold `label` (one to three words, sentence case) where it helps a line scan,
+7. **Labels:** a short `label` (one to three words, sentence case) where it helps a line scan,
    such as choices and questions; the text says the rest without restating it.
 8. **Terms:** a line with `term` shows as three columns, its mark, the term, and its meaning, in
    title case (`Closing Issue`, `Message [Type]`). Mark terms `new`, `changed`, or `existing` when
@@ -136,7 +168,11 @@ A plan is a page made of two files, published as a document (or an artifact):
 9. **Files:** a plan says what the user gets, never which files change; a line with `files` (paths
    beside `text`) is for the rare plan where a file is the point. Once they approve, say in chat in
    a few lines which layers and files you expect to touch, then build.
-10. **Header:** `status` is one line saying what the user is asked to do. Mark the
+10. **Diagram:** a line's `diagram` draws boxes in rows, top to bottom, with labelled arrows:
+    `{ "nodes": [{ "id", "label", "note"?, "row"?, "new"?, "exception"? }], "edges": [{ "from", "to",
+    "label", "exception"? }] }`. A node's row is its `row`, else one below whatever points to it;
+    an arrow between boxes in one row runs sideways. `exception: true` draws it dashed.
+11. **Header:** `status` is one line saying what the user is asked to do. Mark the
     section of questions they must answer with `"ask": true`; the header adds its count and a link.
 
 ## Decisions

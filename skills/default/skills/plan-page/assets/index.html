@@ -60,7 +60,10 @@ section > .lines { margin-top: 16px; }
 .commenting .row:hover { background: var(--hover); cursor: pointer; }
 .text { margin: 0; overflow-wrap: anywhere; }
 .text strong { font-weight: 600; }
-.label, .term { font-weight: 600; overflow-wrap: anywhere; }
+/* Bold is for terms alone: a term row's term and **term** in text; a label is set apart by color, not weight. */
+.term { font-weight: 600; overflow-wrap: anywhere; }
+.label { font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
+.text em, .d-node em, .d-label em { font-style: italic; }
 .mark { width: 16px; height: 16px; margin-top: calc((var(--lh) - 16px) / 2); }
 .mark svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .c-ok { color: var(--ok); } .c-bad { color: var(--bad); } .c-warn { color: var(--warn); } .c-info { color: var(--info); } .c-muted { color: var(--muted); }
@@ -172,6 +175,19 @@ details.fold[open] > summary::before { content: "\2212"; }
 details.fold > .lines, details.fold > .journey { margin-top: 12px; }
 .why { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); max-width: 68ch; }
 .why > span:first-child { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; color: var(--muted); }
+/* Diagram: boxes in rows, top to bottom, with labelled arrows drawn over them; a dashed arrow or box is an exception. */
+.diagram { position: relative; display: grid; gap: 72px; margin-top: 12px; padding: 16px 8px; }
+.d-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 32px; }
+.d-node { position: relative; z-index: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; max-width: 220px; display: grid; gap: 2px; text-align: center; }
+.d-node b { font-size: 14px; font-weight: 600; }
+.d-node span { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.d-node.exception { border-style: dashed; border-color: var(--warn); }
+.d-node.new { border-color: var(--info); }
+.diagram svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.diagram path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.diagram path.exception { stroke: var(--warn); stroke-dasharray: 5 4; }
+.d-label { position: absolute; z-index: 2; transform: translate(-50%, -50%); background: var(--bg); color: var(--soft); font-size: 12px; line-height: 1.3; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.d-label.exception { color: var(--warn); }
 </style>
 
 <div class="wrap">
@@ -225,9 +241,10 @@ const ICONS = {
 const COLORS = new Set(["ok", "bad", "warn", "info", "muted"]);
 
 function inline(target, text) {
-  for (const part of String(text ?? "").split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+  for (const part of String(text ?? "").split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/)) {
     if (!part) continue;
     if (part.startsWith("**") && part.endsWith("**")) target.append(el("strong", null, part.slice(2, -2)));
+    else if (part.length > 2 && part.startsWith("*") && part.endsWith("*")) target.append(el("em", null, part.slice(1, -1)));
     else if (part.startsWith("`") && part.endsWith("`")) target.append(el("code", null, part.slice(1, -1)));
     else target.append(part);
   }
@@ -303,6 +320,7 @@ function lineRows(lines, scope) {
       if (l.why) { const w = el("p", "why"); w.append(el("span", null, "Why ")); inline(w, l.why); body.append(w); }
       if (l.not) { const n = el("p", "why"); n.append(el("span", null, "Not ")); inline(n, l.not); body.append(n); }
       if (l.screens?.length) body.append(screens(l.screens));
+      if (l.diagram) body.append(diagram(l.diagram));
       for (const m of l.mockups || []) body.append(mockup(m));
       if (l.lines?.length) body.append(lineRows(l.lines, `${scope}/${l.label ?? ""}`));
       if (l.label) r.append(lead(l), el("span", "label", l.label), body, el("span", "pin"));
@@ -342,6 +360,84 @@ function screens(list) {
 // A live mockup, a self-contained page published beside plan.json: the real UI, clickable, at a phone's width or a
 // desktop's scaled to the column; its threads anchor to its file, and in comment mode a tap on it comments.
 const WIDTHS = { phone: [390, 760], desktop: [1280, 800] };
+// A diagram of how things relate: nodes in rows (each node's row, else one below whatever points to it), and arrows
+// from one to another, each labelled; exception: true draws a node or arrow dashed, after the rules it bends.
+const DIAGRAMS = [];
+function diagram(d) {
+  const box = el("div", "diagram");
+  const rowOf = {};
+  const depth = (id, seen = new Set()) => {
+    const n = d.nodes.find((x) => x.id === id);
+    if (n?.row != null) return n.row;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const ins = d.edges.filter((e) => e.to === id && !e.exception);
+    return ins.length ? Math.max(...ins.map((e) => depth(e.from, seen) + 1)) : 0;
+  };
+  for (const n of d.nodes) rowOf[n.id] = depth(n.id);
+  const nodes = {};
+  for (const r of [...new Set(Object.values(rowOf))].sort((a, b) => a - b)) {
+    const row = el("div", "d-row");
+    for (const n of d.nodes.filter((x) => rowOf[x.id] === r)) {
+      const card = el("div", "d-node" + (n.exception ? " exception" : "") + (n.new ? " new" : ""));
+      card.append(inline(el("b"), n.label));
+      if (n.note) card.append(inline(el("span"), n.note));
+      nodes[n.id] = card;
+      row.append(card);
+    }
+    box.append(row);
+  }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.innerHTML = '<defs><marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--muted);stroke:none"/></marker></defs>';
+  box.prepend(svg);
+  const draw = () => {
+    for (const x of box.querySelectorAll(".d-label")) x.remove();
+    for (const x of svg.querySelectorAll("path.edge")) x.remove();
+    const o = box.getBoundingClientRect();
+    const rect = (id) => nodes[id]?.getBoundingClientRect();
+    // Arrows leaving or entering one side of a box spread along it, in the order of the boxes at their other ends.
+    const spread = (id, end, other, e) => {
+      const r = rect(id), below = (x) => rect(x[other]).top > r.top + 4, above = (x) => rect(x[other]).top < r.top - 4;
+      const same = below(e) ? below : above;
+      const side = d.edges.filter((x) => x[end] === id && rect(x[other]) && same(x)).sort((x, y) => rect(x[other]).left - rect(y[other]).left);
+      return r.left - o.left + (r.width * (side.indexOf(e) + 1)) / (side.length + 1);
+    };
+    for (const e of d.edges) {
+      const a = rect(e.from), b = rect(e.to);
+      if (!a || !b) continue;
+      const ax = spread(e.from, "from", "to", e), bx = spread(e.to, "to", "from", e);
+      let p, mid;
+      if (Math.abs(a.top - b.top) < 4) {
+        const right = bx > ax, y = a.top + a.height / 2 - o.top;
+        const x1 = right ? a.right - o.left : a.left - o.left, x2 = right ? b.left - o.left : b.right - o.left;
+        p = `M${x1} ${y} L${x2} ${y}`; mid = [(x1 + x2) / 2, y];
+      } else {
+        const down = b.top > a.top;
+        const y1 = (down ? a.bottom : a.top) - o.top, y2 = (down ? b.top : b.bottom) - o.top, ym = (y1 + y2) / 2;
+        p = `M${ax} ${y1} C${ax} ${ym} ${bx} ${ym} ${bx} ${y2}`;
+        const t = 0.7, u = 1 - t, at = (p0, p1, p2, p3) => u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
+        mid = [at(ax, ax, bx, bx), at(y1, ym, ym, y2)];
+      }
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", p);
+      path.setAttribute("class", "edge" + (e.exception ? " exception" : ""));
+      path.setAttribute("marker-end", "url(#d-arrow)");
+      svg.append(path);
+      if (e.label) {
+        const t = inline(el("span", "d-label" + (e.exception ? " exception" : "")), e.label);
+        t.style.left = mid[0] + "px";
+        t.style.top = mid[1] + "px";
+        box.append(t);
+      }
+    }
+  };
+  DIAGRAMS.push(draw);
+  requestAnimationFrame(draw);
+  return box;
+}
+window.addEventListener("resize", () => DIAGRAMS.forEach((f) => f()));
+document.addEventListener("toggle", () => DIAGRAMS.forEach((f) => f()), true);
+
 function mockup(m) {
   const fig = el("figure", "shot live");
   fig.dataset.anchor = `mockup:${m.src}`;

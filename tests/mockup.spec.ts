@@ -88,3 +88,29 @@ test('the plan page frames a mockup at phone and desktop widths, opens it full s
 		close();
 	}
 });
+
+test('the plan page draws a diagram with labelled arrows, bold terms, and italic modifiers', async ({ page, dir }) => {
+	copyFileSync('skills/default/skills/plan-page/assets/index.html', join(dir, 'index.html'));
+	const diagram = {
+		nodes: [{ id: 'p', label: 'Profile' }, { id: 'a', label: 'Action', note: '*inside its* **Profile**' }, { id: 'r', label: 'Repo' }],
+		edges: [{ from: 'p', to: 'a', label: 'holds many' }, { from: 'p', to: 'r', label: 'on for many', exception: true }]
+	};
+	const plan = { title: 'A plan', sections: [{ title: 'The data model', summary: 'One diagram.', lines: [{ label: 'Relations', text: 'A **Profile** *kept in a* **Repo**.', diagram }] }] };
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan));
+	const { url, close } = await serve(dir);
+	try {
+		await page.goto(url + 'index.html');
+		const d = page.locator('.diagram');
+		await expect(d.locator('.d-node')).toHaveCount(3);
+		await expect(d.locator('path.edge')).toHaveCount(2);
+		await expect(d.locator('path.edge.exception')).toHaveCount(1);
+		await expect(d.locator('.d-label')).toHaveText(['holds many', 'on for many']);
+		const top = async (name: string) => (await d.locator('.d-node b', { hasText: new RegExp(`^${name}$`) }).boundingBox())!.y;
+		expect(await top('Action')).toBeGreaterThan(await top('Profile'));
+		await expect(page.locator('.row .text strong')).toHaveText(['Profile', 'Repo']);
+		await expect(page.locator('.row .text em')).toHaveText('kept in a');
+		await expect(page.locator('.row .label')).toHaveCSS('font-weight', '500');
+	} finally {
+		close();
+	}
+});
