@@ -1923,3 +1923,52 @@ test('Clean up spins while it reads the worktree, and its dialog opens once the 
 	await expect(signed.locator('#cleanup-dialog dialog')).toHaveJSProperty('open', true);
 	await expect(trash).not.toHaveAttribute('aria-busy', 'true');
 });
+
+/** Each icon a page links in its head, with the type it is served as, fetched without the paired cookie. */
+async function iconLinks(page: Page): Promise<Record<string, { status: number; type: string }>> {
+	return page.evaluate(async () => {
+		const hrefs = [...document.querySelectorAll<HTMLLinkElement>('link[rel=icon], link[rel=apple-touch-icon], link[rel=manifest]')].map((l) => l.href);
+		const manifest = hrefs.find((h) => h.endsWith('.webmanifest'));
+		if (manifest) {
+			const icons = ((await (await fetch(manifest, { credentials: 'omit' })).json()) as { icons: { src: string }[] }).icons;
+			hrefs.push(...icons.map((i) => new URL(i.src, manifest).href));
+		}
+		const answers = await Promise.all(hrefs.map(async (h) => {
+			const r = await fetch(h, { credentials: 'omit' });
+			return [new URL(h).pathname, { status: r.status, type: r.headers.get('content-type') ?? '' }] as const;
+		}));
+		return Object.fromEntries(answers);
+	});
+}
+
+const ICONS = {
+	'/favicon.ico': { status: 200, type: expect.stringMatching(/icon/) },
+	'/favicon.svg': { status: 200, type: 'image/svg+xml' },
+	'/apple-touch-icon.png': { status: 200, type: 'image/png' },
+	'/manifest.webmanifest': { status: 200, type: expect.stringMatching(/manifest\+json/) },
+	'/icon-192.png': { status: 200, type: 'image/png' },
+	'/icon-512.png': { status: 200, type: 'image/png' },
+	'/icon-maskable-512.png': { status: 200, type: 'image/png' }
+};
+
+test('every page links the app icons, served before pairing, and the sidebar and a document show the Small Mark', async ({ signed, server, tmp }) => {
+	expect(await iconLinks(signed)).toEqual(ICONS);
+	const mark = signed.locator('nav .sd-side-brand img.brand-mark');
+	await expect(mark).toHaveAttribute('src', /^data:image\/svg\+xml/);
+	expect(await mark.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(0);
+
+	const { link } = await withDoc(server, tmp);
+	await signed.goto(url(server, new URL(link).pathname.slice(1)));
+	await expect(signed.locator('.sd-side-brand img.brand-mark')).toBeVisible();
+	expect(await iconLinks(signed)).toEqual(ICONS);
+
+	const other = await signed.context().browser()!.newContext();
+	try {
+		const stranger = await other.newPage();
+		await stranger.goto(url(server));
+		await expect(stranger).toHaveURL(/\/pair$/);
+		expect(await iconLinks(stranger)).toEqual(ICONS);
+	} finally {
+		await other.close();
+	}
+});

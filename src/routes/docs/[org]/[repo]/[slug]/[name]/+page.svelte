@@ -1,4 +1,5 @@
 <script lang="ts">
+	import mark from '/static/favicon.svg?inline';
 	import DocDetail from '#lib/components/DocDetail.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { onMount } from 'svelte';
@@ -23,7 +24,7 @@
 </svelte:head>
 
 <div class="doc-shell" data-sveltekit-reload>
-	<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><a class="sd-side-name" href="./">{data.title}</a></div>
+	<div class="sd-side-brand"><img class="brand-mark" src={mark} alt="" /><a class="sd-side-name" href="./">{data.title}</a></div>
 	{#if found}<DocDetail i={found.i} d={found.d} standalone />{:else if page.st}<p class="body-sm sub">No document {data.address}.</p>{/if}
 	{#if page.note}<div id="note" role="status">{page.note}</div>{/if}
 </div>

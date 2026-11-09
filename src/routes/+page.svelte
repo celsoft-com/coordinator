@@ -1,4 +1,5 @@
 <script lang="ts">
+	import mark from '/static/favicon.svg?inline';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import KitDialog from '#lib/service-dark/components/Dialog.svelte';
 	import Detail from '#lib/components/Detail.svelte';
@@ -109,7 +110,7 @@
 <div class="shell">
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 	<nav class="sd-sidebar" aria-label="Tracks" bind:this={nav} onclick={navClick}>
-		<div class="sd-side-brand"><span class="sd-side-mark" aria-hidden="true"></span><span class="sd-side-name" data-test="title">{data.title}</span></div>
+		<div class="sd-side-brand"><img class="brand-mark" src={mark} alt="" /><span class="sd-side-name" data-test="title">{data.title}</span></div>
 		<div class="sd-side-group">
 			<!-- svelte-ignore a11y_invalid_attribute -->
 			<a id="home" class="sd-nav-item" aria-current={!(session || issue || listing || repo || repoSettings || repoSecrets || repoListing || settings || part || profileName || profiles || doc) ? 'page' : undefined} href="#"><House {...icon} /><span class="sd-nav-label">Overview</span></a>
