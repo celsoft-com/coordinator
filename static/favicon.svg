@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-50 -50 1354 1354" role="img" aria-labelledby="title desc">
+<title id="title">Coordinator mark</title><desc id="desc">Cream C-shaped gear surrounding four robot agents, connected with orange arcs and spokes. Transparent background.</desc>
+<style>
+/* Change fill to any color for a solid background. No checkerboard is drawn. */
+.background {fill:none;}
+.gear {fill:#FFF6E9;stroke:#091216;stroke-width:64;paint-order:stroke;stroke-linejoin:round;stroke-linecap:round;}
+.disc {fill:#091216;}
+.connections {fill:none;stroke:#FF8A00;stroke-width:49;}
+.spokes {fill:none;stroke:#FF8A00;stroke-width:35;}
+.robot-shell {fill:#FFF6E9;stroke:#091216;stroke-width:24;}
+.robot-face {fill:#091216;}
+.eyes {fill:#FFFAF2;}
+.antenna-stem {stroke:#FFF6E9;stroke-width:25;}
+.antenna-tip {fill:#FFF6E9;stroke:#091216;stroke-width:20;}
+[id^=robot-] {display:none;}
+.connections {stroke-width:110;}
+.spokes {stroke-width:90;}
+.gear {stroke-width:100;}
+</style>
+<g id="background" data-name="Background, transparent; set its CSS fill for a solid one"><rect class="background" x="-16" y="-16" width="1286" height="1286"/></g>
+<g id="c-gear" data-name="C-shaped cream gear"><path class="gear" d="M971 424 L1104 323 Q1133 299 1113 267 L990 144 Q963 119 934 137 L867 169 L782 134 L751 51 Q742 27 714 27 H582 Q551 27 540 53 L506 134 L416 173 L351 138 Q325 123 302 143 L201 244 Q182 264 193 290 L220 340 L179 426 L96 446 Q73 452 66 483 L49 580 Q44 607 67 623 L119 659 L131 753 L85 801 Q65 823 80 850 L126 939 Q138 964 166 959 L239 947 L297 1008 L285 1085 Q280 1114 303 1131 L393 1182 Q415 1195 439 1177 L492 1127 L575 1147 L604 1207 Q614 1228 641 1228 H730 Q755 1228 766 1205 L797 1142 Q966 1130 1113 986 Q1139 958 1117 935 L991 856 L908 887 A378 378 0 1 1 942 418 Z"/></g>
+<g id="central-disc" data-name="Dark central disc"><circle class="disc" cx="630" cy="631" r="367"/></g>
+<g id="inside" data-name="Everything inside the C, scaled to its opening" transform="translate(630 631) scale(0.9) translate(-630 -631)">
+<g id="orange-orbit" data-name="Orange connecting arcs" class="connections"><circle cx="630" cy="621" r="329"/></g>
+<g id="orange-spokes" data-name="Orange connecting spokes" class="spokes"><path d="M632 391V845 M352 622H919"/></g>
+<g id="robot-top" data-name="Robot top" transform="translate(634 335)">
+<g id="antenna-top" data-name="Antenna"><circle class="antenna-tip" cx="0" cy="-144" r="39"/><path class="antenna-stem" d="M0 -144V-67"/></g>
+<rect class="robot-shell" x="-130" y="-97" width="260" height="196" rx="86"/>
+<rect class="robot-face" x="-89" y="-44" width="178" height="99" rx="40"/>
+<g class="eyes" data-name="Eyes"><circle cx="-42" cy="4" r="18.5"/><circle cx="42" cy="4" r="18.5"/></g>
+</g><g id="robot-left" data-name="Robot left" transform="translate(315 625)">
+<g id="antenna-left" data-name="Antenna"><circle class="antenna-tip" cx="0" cy="-144" r="39"/><path class="antenna-stem" d="M0 -144V-67"/></g>
+<rect class="robot-shell" x="-130" y="-97" width="260" height="196" rx="86"/>
+<rect class="robot-face" x="-89" y="-44" width="178" height="99" rx="40"/>
+<g class="eyes" data-name="Eyes"><circle cx="-42" cy="4" r="18.5"/><circle cx="42" cy="4" r="18.5"/></g>
+</g><g id="robot-right" data-name="Robot right" transform="translate(940 625)">
+<g id="antenna-right" data-name="Antenna"><circle class="antenna-tip" cx="0" cy="-144" r="39"/><path class="antenna-stem" d="M0 -144V-67"/></g>
+<rect class="robot-shell" x="-130" y="-97" width="260" height="196" rx="86"/>
+<rect class="robot-face" x="-89" y="-44" width="178" height="99" rx="40"/>
+<g class="eyes" data-name="Eyes"><circle cx="-42" cy="4" r="18.5"/><circle cx="42" cy="4" r="18.5"/></g>
+</g><g id="robot-bottom" data-name="Robot bottom" transform="translate(633 957)">
+<g id="antenna-bottom" data-name="Antenna"><circle class="antenna-tip" cx="0" cy="-144" r="39"/><path class="antenna-stem" d="M0 -144V-67"/></g>
+<rect class="robot-shell" x="-130" y="-97" width="260" height="196" rx="86"/>
+<rect class="robot-face" x="-89" y="-44" width="178" height="99" rx="40"/>
+<g class="eyes" data-name="Eyes"><circle cx="-42" cy="4" r="18.5"/><circle cx="42" cy="4" r="18.5"/></g>
+</g>
+</g>
+</svg>
