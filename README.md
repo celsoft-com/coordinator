@@ -1,3 +1,5 @@
+<img src="https://cdn.jsdelivr.net/npm/@celsoft/coordinator/build/client/icon-192.png" alt="" width="96" height="96">
+
 # Coordinator
 
 A bus and a web page for Claude Code agents running in [Herdr](https://herdr.dev).
