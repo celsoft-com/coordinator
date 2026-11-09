@@ -1,5 +1,5 @@
 <script lang="ts">
-	import mark from '/static/favicon.svg?inline';
+	import mark from '#static/favicon.svg?inline';
 	import DocDetail from '#lib/components/DocDetail.svelte';
 	import { Page, providePage } from '#lib/page.svelte.ts';
 	import { onMount } from 'svelte';

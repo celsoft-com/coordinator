@@ -1,5 +1,5 @@
 <script lang="ts">
-	import mark from '/static/favicon.svg?inline';
+	import mark from '#static/favicon.svg?inline';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import KitDialog from '#lib/service-dark/components/Dialog.svelte';
 	import Detail from '#lib/components/Detail.svelte';
