@@ -131,3 +131,4 @@ mise tasks are for Sean and the system only; agents act on the system only throu
 - **Commits:** commit each finished change as you go, without asking.
 - **Tools:** pin tool versions in `mise.toml`; write automation as mise file tasks under `mise-tasks/`. Never run `mise exec`.
 - **No auto memory:** lessons go in this file, DESIGN.md, or a skill.
+- **DESIGN.md states the design:** never cite the plan, Issue, or Document a decision came from, or who settled it and when; that history is on the bus, and a link in the file only goes stale.
