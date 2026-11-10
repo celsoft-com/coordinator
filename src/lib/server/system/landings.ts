@@ -215,9 +215,8 @@ export class Landings {
 		const pushed = await this.git.push(wt, commit, landing.branch, remote ?? '');
 		if (pushed.code) return this.end(landing, 'failed', `the push of ${landing.branch} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
 		const pr = await this.github.openPr(account, repo.repo, landing.branch, repo.default_branch, landing.title, landing.body || describe(landing));
-		const reason = pr.auto_merge === true ? null : `auto-merge is off (${pr.auto_merge}); the user merges it on GitHub`;
-		const open = this.end(landing, 'pr_open', reason, {
-			link: pr.url, pr: pr.number, account, auto_merge: pr.auto_merge === true, polled_at: null,
+		const open = this.end(landing, 'pr_open', null, {
+			link: pr.url, pr: pr.number, account, polled_at: null,
 			...(pr.created ? { seen: [], checks: null, mergeable: null } : {})
 		});
 		const s = this.bus.liveAt(landing.slot);
@@ -287,7 +286,7 @@ export class Landings {
 	// Work PRs
 
 	/** Open a PR that is part of the slot's work from a branch of a kept repo's clone, never a landing: push the head, open
-	 * it as the org's account with auto-merge off, and record it, so land and pr_close tell it from a landing PR. */
+	 * it as the org's account, and record it, so land and pr_close tell it from a landing PR. */
 	async pr(slot: string, body: PrBody): Promise<Answer> {
 		const { me } = this.slotOf(slot);
 		const repo = this.bus.repo(body.repo ?? me.repo!);
@@ -316,7 +315,7 @@ export class Landings {
 			const remote = await this.git.remoteBranch(cwd, body.head);
 			const pushed = await this.git.push(cwd, commit, body.head, remote ?? '');
 			if (pushed.code) throw new Refused(`the push of ${body.head} was refused:\n${tail(pushed.stderr || pushed.stdout)}`);
-			const opened = await this.fromGitHub(refused, () => this.github.openPr(account, repo.repo, body.head, body.base, body.title, body.body ?? '', false));
+			const opened = await this.fromGitHub(refused, () => this.github.openPr(account, repo.repo, body.head, body.base, body.title, body.body ?? ''));
 			const kept = this.bus.workPrs().find((w) => w.repo === repo.repo && w.number === opened.number);
 			const w = this.bus.putWorkPr({ ...record, ...(kept ? { title: kept.title, about: kept.about, at: kept.at } : {}), number: opened.number, link: opened.url, account, state: 'open', reason: null });
 			return { ...this.workAnswer(w), created: opened.created };

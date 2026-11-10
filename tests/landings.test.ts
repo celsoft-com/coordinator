@@ -21,13 +21,12 @@ const git = (path: string, ...args: string[]) =>
 	execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
 
 class FakeGitHub implements GitHubApi {
-	opened: { repo: string; head: string; base: string; title: string; body: string; autoMerge: boolean }[] = [];
+	opened: { repo: string; head: string; base: string; title: string; body: string }[] = [];
 	closed: { repo: string; number: number }[] = [];
 	stateOnClose: PrState['state'] = 'OPEN';
 	queries = 0;
 	pr: Partial<PrState> = {};
 	budget: Budget = { remaining: 5000, limit: 5000, reset_at: new Date(Date.now() + 3600_000).toISOString() };
-	autoMerge: true | string = true;
 	/** What GitHub answers openPr and closePr with instead, as its error. */
 	error: string | null = null;
 
@@ -39,10 +38,10 @@ class FakeGitHub implements GitHubApi {
 		return 'added';
 	}
 
-	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge = true): Promise<OpenedPr> {
+	async openPr(_account: string, repo: string, head: string, base: string, title: string, body: string): Promise<OpenedPr> {
 		if (this.error) throw new GitHubError(this.error);
-		this.opened.push({ repo, head, base, title, body, autoMerge });
-		return { number: 7, url: `https://github.com/${repo}/pull/7`, auto_merge: autoMerge ? this.autoMerge : 'not asked for', created: this.opened.length === 1 };
+		this.opened.push({ repo, head, base, title, body });
+		return { number: 7, url: `https://github.com/${repo}/pull/7`, created: this.opened.length === 1 };
 	}
 
 	async closePr(_account: string, repo: string, number: number): Promise<PrState['state']> {
@@ -228,7 +227,7 @@ test('a pr landing pushes the branch and opens a PR; the watcher passes on revie
 	const out = await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'Fix the redirect', body: 'Why.', about: ISSUE, end: true });
 	expect(out).toMatchObject({ state: 'pr_open', link: `https://github.com/${REPO}/pull/7` });
 	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
-	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Fix the redirect', body: 'Why.', autoMerge: true }]);
+	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Fix the redirect', body: 'Why.' }]);
 	expect(stage(w)).toBe('pr_open');
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
 
@@ -335,13 +334,13 @@ test('agents running when gh reads arrive are told once that gh may now read, an
 
 // Work PRs
 
-test('pr pushes the head and opens a Work PR with auto-merge off, from the agent\'s own branch into its default branch, never a landing', async () => {
+test('pr pushes the head and opens a Work PR, from the agent\'s own branch into its default branch, never a landing', async () => {
 	const w = await world('push');
 	const sha = w.commit('preview.txt');
 	const out = await w.send('pr', { head: TRACK, base: 'main', title: 'Preview the fix', body: 'for the preview env', about: ISSUE });
 	expect(out).toMatchObject({ work_pr: 7, repo: REPO, state: 'open', link: `https://github.com/${REPO}/pull/7`, created: true });
 	expect(git(w.origin, 'rev-parse', TRACK)).toBe(sha);
-	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Preview the fix', body: 'for the preview env', autoMerge: false }]);
+	expect(w.github.opened).toEqual([{ repo: REPO, head: TRACK, base: 'main', title: 'Preview the fix', body: 'for the preview env' }]);
 	expect(w.system.bus.workPrs()).toMatchObject([{ slot: SLOT, repo: REPO, head: TRACK, base: 'main', number: 7, account: 'acme-bot', state: 'open', about: ISSUE }]);
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held', comments: [{ by: SLOT, text: `Opened the Work PR https://github.com/${REPO}/pull/7: Preview the fix` }] });
 	expect(w.system.bus.landing(SLOT)).toBeNull();
@@ -605,4 +604,9 @@ test('a land resent unchanged after a rebase is not marked revised', async () =>
 	w.github.pr = { state: 'MERGED' };
 	await w.system.landings.watch(Date.now() + POLL_MS);
 	expect(((await w.send('changes', { repo: REPO })) as { changes: { revised: boolean }[] }).changes[0].revised).toBe(false);
+});
+
+test('the bus never asks GitHub to turn a PR\'s auto-merge on or off', () => {
+	const source = readFileSync(join(import.meta.dirname, '../src/lib/server/github.ts'), 'utf8');
+	expect(source).not.toMatch(/AutoMerge/);
 });

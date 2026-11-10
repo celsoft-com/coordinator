@@ -51,8 +51,8 @@ const LAND =
 	"check's log, gh pr checks, gh pr view; through the github skill's gh-org for another org's account). Commit as you go, and send push to put " +
 	'your branch on GitHub to back it up, run CI, or share it. To land finished work, send land (title, body, about: your ' +
 	'issue, and end: true when it is your last landing, as it is for most work): the bus checks your branch is committed ' +
-	"and on the latest origin default branch, lands it the repo's way (a push to the default branch, or a PR with auto-merge " +
-	'on), and reports landed itself; with end, it closes the issue once the work is on the default branch, and without it ' +
+	"and on the latest origin default branch, lands it the repo's way (a push to the default branch, or a PR opened), " +
+	'and reports landed itself; with end, it closes the issue once the work is on the default branch, and without it ' +
 	'you keep working. Send land more than once only when you really land in pieces. If land refuses, do what it says: when your ' +
 	'branch is behind, rebase it onto the origin default branch yourself, resolve any conflicts, test, and send land again; where the ' +
 	"repo has a Before landing command, land runs it before it pushes and its refusals name it, so leave that testing to land. " +
@@ -60,7 +60,7 @@ const LAND =
 	'github reads it. The git-workflow skill\'s push steps are for the user\'s own sessions; you land with land. For work with ' +
 	'nothing to push, send land with no_code: true (title saying what was done, about: your issue, end: true). Never close an issue your work is for with issue_close. ' +
 	'When your work itself needs a PR open, such as a preview environment for your branch or one that bootstraps a system you ' +
-	'deploy, send pr (repo, head, base, title, body, about): the bus pushes head and opens it as a Work PR, auto-merge off, never ' +
+	'deploy, send pr (repo, head, base, title, body, about): the bus pushes head and opens it as a Work PR, never ' +
 	'a landing and never watched, so follow it with gh pr view and gh pr checks. Close it with pr_close when it has done its job, ' +
 	'and before you land work it was opened from, since land is refused while a Work PR from your branch into the default branch is open.';
 

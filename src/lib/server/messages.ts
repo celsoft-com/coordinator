@@ -335,13 +335,13 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'carried on.', AskBody),
 		t('land', "Land your slot's branch, the only way your work reaches the default branch: the bus checks it is committed and " +
 			"on the latest origin default branch, then lands the commit it checked as the repo's Landing Method says (pushed to the " +
-			'default branch, or pushed as your branch with a PR opened or updated, auto-merge on). It closes the issue in about once ' +
+			'default branch, or pushed as your branch with a PR opened or updated). It closes the issue in about once ' +
 			'the work is on the default branch, and ends you once you rest, when end is set; without it you keep working; a refusal says why, and nothing is pushed. ' +
 			'With no_code, work with nothing to push finishes the same way. A lead whose followers have not all landed stays up, ' +
 			'its issue held, until they have.', LandBody),
 		t('push', "Push your slot's own branch to origin under its own name, to back up work, run CI, or share it; it lands nothing.", PushBody),
 		t('pr', 'Open a PR that is itself part of your work, such as a preview environment for your branch, or one that bootstraps ' +
-			"a system you are deploying: the bus pushes head and opens the PR as the org's account, auto-merge off, and records it as " +
+			"a system you are deploying: the bus pushes head and opens the PR as the org's account, and records it as " +
 			'your Work PR. It is never a landing: it never changes your stage, closes an issue, or ends you, and the bus does not ' +
 			'watch it; follow it yourself with gh pr view and gh pr checks. Never use it to land your work: that is land, which is ' +
 			'refused while a Work PR from your branch into the default branch is open, so close it first. Sending it again for the same head and base pushes and keeps that PR.', PrBody),

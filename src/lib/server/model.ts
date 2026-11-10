@@ -382,7 +382,6 @@ export const LandingSchema = z.object({
 	link: z.string().nullable().default(null),
 	pr: z.number().int().nullable().default(null),
 	account: z.string().nullable().default(null),
-	auto_merge: z.boolean().nullable().default(null),
 	/** What the PR watcher has already told the slot: review and comment ids, the checks' last state, and mergeability. */
 	seen: z.array(z.string()).default([]),
 	checks: z.string().nullable().default(null),

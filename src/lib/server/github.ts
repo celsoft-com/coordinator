@@ -57,8 +57,6 @@ export interface Budget {
 export interface OpenedPr {
 	number: number;
 	url: string;
-	/** Whether auto-merge is on, or why not. */
-	auto_merge: true | string;
 	created: boolean;
 }
 
@@ -68,19 +66,13 @@ export interface GitHubApi {
 	member(account: string, org: string): Promise<boolean>;
 	/** Put a public key on the account for SSH, unless it is there already; a GitHubError says what is missing. */
 	addKey(account: string, title: string, key: string): Promise<'added' | 'present'>;
-	/** Open a PR from head to base, or find the one already open from head to base, and turn on its auto-merge unless told not to. */
-	openPr(account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge?: boolean): Promise<OpenedPr>;
+	/** Open a PR from head to base, or find the one already open from head to base; it never touches the PR's auto-merge. */
+	openPr(account: string, repo: string, head: string, base: string, title: string, body: string): Promise<OpenedPr>;
 	/** Close a PR, when it is still open; its state before, as GitHub names it. */
 	closePr(account: string, repo: string, number: number): Promise<PrState['state']>;
 	/** Several PRs of one account's repos in one query, and what is left of its budget. */
 	prs(account: string, which: { repo: string; number: number }[]): Promise<{ prs: PrState[]; budget: Budget }>;
 }
-
-const MERGE_ORDER = [
-	['mergeCommitAllowed', 'MERGE'],
-	['squashMergeAllowed', 'SQUASH'],
-	['rebaseMergeAllowed', 'REBASE']
-] as const;
 
 const PR_FIELDS = `number url state updatedAt mergeable mergeCommit { oid }
 	commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
@@ -174,14 +166,13 @@ export class GitHub implements GitHubApi {
 		return out.data;
 	}
 
-	async openPr(account: string, repo: string, head: string, base: string, title: string, body: string, autoMerge = true): Promise<OpenedPr> {
+	async openPr(account: string, repo: string, head: string, base: string, title: string, body: string): Promise<OpenedPr> {
 		const token = await this.token(account);
 		const [owner, name] = repo.split('/');
 		const found = await this.graphql(
 			token,
 			`query($owner: String!, $name: String!, $head: String!, $base: String!) { repository(owner: $owner, name: $name) {
-				id autoMergeAllowed mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
-				pullRequests(headRefName: $head, baseRefName: $base, states: OPEN, first: 1) { nodes { id number url autoMergeRequest { enabledAt } } } } }`,
+				id pullRequests(headRefName: $head, baseRefName: $base, states: OPEN, first: 1) { nodes { id number url } } } }`,
 			{ owner, name, head, base }
 		);
 		const r = found.repository;
@@ -195,25 +186,7 @@ export class GitHub implements GitHubApi {
 					{ input: { repositoryId: r.id, baseRefName: base, headRefName: head, title, body } }
 				)
 			).createPullRequest.pullRequest as Json;
-		let auto_merge: true | string = true;
-		if (!autoMerge) auto_merge = 'not asked for';
-		else if (!pr.autoMergeRequest) {
-			const method = MERGE_ORDER.find(([allowed]) => r[allowed])?.[1];
-			if (!r.autoMergeAllowed) auto_merge = `${repo} does not allow auto-merge`;
-			else if (!method) auto_merge = `${repo} allows no merge method`;
-			else
-				try {
-					await this.graphql(
-						token,
-						`mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method }) { clientMutationId } }`,
-						{ id: pr.id, method }
-					);
-				} catch (e) {
-					if (e instanceof RateLimited) throw e;
-					auto_merge = (e as Error).message;
-				}
-		}
-		return { number: pr.number, url: pr.url, auto_merge, created };
+		return { number: pr.number, url: pr.url, created };
 	}
 
 	async closePr(account: string, repo: string, number: number): Promise<PrState['state']> {

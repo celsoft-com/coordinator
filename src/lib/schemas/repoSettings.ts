@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { ProfileName } from './profiles';
 
 /** How a repo takes work: push moves the default branch to the commit and pushes it; pr pushes the slot's branch and
- * opens a PR to the default branch with auto-merge on. */
+ * opens a PR to the default branch. */
 export const LandingMethod = z.enum(['push', 'pr']);
 export type LandingMethod = z.infer<typeof LandingMethod>;
 
@@ -50,7 +50,7 @@ export const REPO_SETTINGS = {
 	},
 	landing: {
 		label: 'Landing Method',
-		description: "Push: agents' work moves the default branch and is pushed. Pull request: it is pushed as the slot's branch and opened as a PR with auto-merge on. Until one is chosen, land is refused.",
+		description: "Push: agents' work moves the default branch and is pushed. Pull request: it is pushed as the slot's branch and opened as a PR. Until one is chosen, land is refused.",
 		category: 'work',
 		options: { push: 'Push to the default branch', pr: 'Pull request' },
 		default: null,

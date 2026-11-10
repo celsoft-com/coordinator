@@ -1,6 +1,6 @@
 /** Repo writes: files the page saves into a kept Repo, such as a Profile's folder. Where the Repo's git ignores them they are
  * written into its checkout at once; otherwise the server commits them onto origin's default branch, touching no checkout, and
- * lands that commit the Repo's way: pushed to the default branch, or opened as a PR with auto-merge on, watched until it merges. */
+ * lands that commit the Repo's way: pushed to the default branch, or opened as a PR, watched until it merges. */
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -100,7 +100,7 @@ export class RepoWrites {
 		const branch = `coord/${key.replace(/[^a-z0-9-]+/g, '-')}-${commit.slice(0, 7)}`;
 		const pushed = await this.git.push(repo.path, commit, branch, '');
 		if (pushed.code) throw new Refused(`the push of ${branch} to ${name} was refused:\n${(pushed.stderr || pushed.stdout).trim().slice(-300)}`);
-		const pr = await this.github.openPr(account, name, branch, base, title, `${title}, saved from the coordinator's page.`, true);
+		const pr = await this.github.openPr(account, name, branch, base, title, `${title}, saved from the coordinator's page.`);
 		this.pending.set(key, { repo: name, key, number: pr.number, link: pr.url, account });
 		return { state: 'pr_open', link: pr.url, number: pr.number };
 	}
