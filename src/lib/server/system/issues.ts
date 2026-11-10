@@ -34,7 +34,7 @@ export class Issues {
 
 	async open(
 		actor: string, slug: string, title: string, description: string, repo?: string | null, holder?: string | null, type?: IssueType | null,
-		blocked_by?: string[] | null
+		blocked_by?: string[] | null, links?: { label: string; url: string }[] | null
 	): Promise<Issue> {
 		repo = repo || (actor !== USER ? parseSlot(actor)[0] : null);
 		if (!repo) throw new Refused('name the repo the issue is for, as org/repo');
@@ -43,6 +43,7 @@ export class Issues {
 		for (const on of blocked_by) this.mayWaitOn(issueAddress(repo, slug), on);
 		const issue = makeIssue({
 			blocked_by,
+			links: (links ?? []).filter((l, n, all) => all.findIndex((x) => x.url === l.url) === n).map((l) => ({ ...l, by: actor, at: now() })),
 			repo,
 			slug,
 			title,
@@ -198,6 +199,17 @@ export class Issues {
 			if (issue.holder !== actor) throw new Refused(`${actor} does not hold ${addressOfIssue(issue)}`);
 			issue.holder = null;
 			issue.request = null;
+		});
+	}
+
+	/** Add a link to the issue's work outside the bus, once per URL; with remove, take the one with that URL away. */
+	link(actor: string, address: string, label: string, url: string, remove = false): Issue {
+		return this.change(address, (i) => {
+			const at = i.links.findIndex((l) => l.url === url);
+			if (remove) {
+				if (at < 0) throw new Refused(`${address} has no link ${url}`);
+				i.links.splice(at, 1);
+			} else if (at < 0) i.links.push({ label, url, by: actor, at: now() });
 		});
 	}
 

@@ -2019,3 +2019,16 @@ test('every page links the app icons, served before pairing, and the sidebar and
 		await other.close();
 	}
 });
+
+test("an issue's links show in its Properties by label, each opening in a new tab", async ({ signed, server }) => {
+	const JIRA = 'https://acme.atlassian.net/browse/API-311';
+	await server.system.issues.open(USER, 'links', 'Login loops', '', 'acme/api', null, 'bug', null, [{ label: 'Jira ticket API-311', url: JIRA }]);
+	await signed.goto(url(server, '#i=' + encodeURIComponent('acme/api#links')));
+	const link = signed.locator(`[data-issue-link="${JIRA}"] a`);
+	await expect(link).toHaveText('Jira ticket API-311');
+	await expect(link).toHaveAttribute('href', JIRA);
+	await expect(link).toHaveAttribute('target', '_blank');
+	await server.system.messaging.send(USER, 'issue_link', { issue: 'acme/api#links', label: 'x', url: JIRA, remove: true });
+	await signed.reload();
+	await expect(signed.locator('[data-test=issue-links]')).toContainText('none');
+});

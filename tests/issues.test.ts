@@ -250,3 +250,18 @@ test('taking with no issue named takes the first free one in order', async () =>
 	expect((await send(s, OTHER, 'issue_take')).issue).toBe('acme/web#elsewhere');
 	await refused(() => send(s, USER, 'issue_take'), 'name the issue');
 });
+
+test('an issue keeps links to its work outside the bus: given at opening, added once per url, and removed', async () => {
+	const s = slots();
+	const JIRA = 'https://acme.atlassian.net/browse/WEB-142';
+	await send(s, A, 'issue_open', { slug: 'web-142', title: 'WEB-142 Tests', links: [{ label: 'Jira ticket WEB-142', url: JIRA }, { label: 'again', url: JIRA }] });
+	const at = 'acme/api#web-142';
+	expect(s.bus.issue(at)!.links).toMatchObject([{ label: 'Jira ticket WEB-142', url: JIRA, by: A }]);
+	await send(s, B, 'issue_link', { issue: at, label: 'Confluence plan', url: 'https://acme.atlassian.net/wiki/x' });
+	await send(s, B, 'issue_link', { issue: at, label: 'Confluence plan, again', url: 'https://acme.atlassian.net/wiki/x' });
+	expect(s.bus.issue(at)!.links.map((l) => l.label)).toEqual(['Jira ticket WEB-142', 'Confluence plan']);
+	await send(s, USER, 'issue_link', { issue: at, label: 'x', url: 'https://acme.atlassian.net/wiki/x', remove: true });
+	expect(s.bus.issue(at)!.links.map((l) => l.label)).toEqual(['Jira ticket WEB-142']);
+	await refused(() => send(s, USER, 'issue_link', { issue: at, label: 'x', url: 'https://nowhere.example/a', remove: true }), 'has no link');
+	await expect(send(s, A, 'issue_link', { issue: at, label: 'plain', url: 'http://acme.example/a' })).rejects.toThrow(/https/);
+});

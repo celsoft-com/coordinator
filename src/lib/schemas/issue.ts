@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { isRepo, splitAt } from './repo';
-import { oneLine } from './text';
+import { Link, oneLine } from './text';
 
 export const ISSUE_TYPES = ['bug', 'feature', 'task', 'chore'] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
@@ -29,3 +29,10 @@ export const FollowerRepos = z
 	.array(z.string().refine(isRepo, 'Name each follower repo as org/repo.'))
 	.max(FOLLOWERS_MAX, `An issue names at most ${FOLLOWERS_MAX} follower repos.`)
 	.refine((r) => new Set(r.map((x) => x.toLowerCase())).size === r.length, 'Name each follower repo once.');
+
+/** A link from an issue to its work outside the bus: its ticket, a PR, a page. */
+export const IssueLink = z.strictObject({
+	label: oneLine('A label', 80).describe('what it links to, such as Jira ticket WEB-142 or Confluence plan'),
+	url: Link.describe('its https URL')
+});
+export type IssueLink = z.infer<typeof IssueLink>;

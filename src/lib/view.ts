@@ -169,6 +169,8 @@ export interface IssueView {
 	blocked: boolean;
 	/** Repos whose slots on its holder's track follow the holder. */
 	followers: string[];
+	/** Links to its work outside the bus, such as its ticket. */
+	links: { label: string; url: string; by: string; at: string }[];
 	address: string;
 }
 

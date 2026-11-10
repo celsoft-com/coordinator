@@ -296,7 +296,9 @@ export const IssueSchema = z
 		/** The issues it depends on, in any repo: it is blocked while any of them has not landed. */
 		blocked_by: z.array(IssueAddress).default([]),
 		/** Repos whose slots on its holder's track follow the holder, brought up when it is started or passed; the user's word alone. */
-		followers: z.array(Repo).default([])
+		followers: z.array(Repo).default([]),
+		/** Links to the issue's work outside the bus, oldest first, such as its ticket. */
+		links: z.array(z.object({ label: z.string(), url: z.string(), by: z.string(), at: z.string() })).default([])
 	})
 	.transform(({ plan, ...i }) => {
 		const state: IssueState = i.state === 'closed' ? 'closed' : i.holder ? 'held' : 'open';

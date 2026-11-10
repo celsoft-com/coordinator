@@ -62,7 +62,7 @@ test('the catalog lists types with their fields', () => {
 		'Repos an agent can start in: acme/api.',
 		'- issue_ask (issue, reason):',
 		'- issue_take (issue?):',
-		'- issue_open (slug, title, type?, description?, repo?, holder?, blocked_by?):'
+		'- issue_open (slug, title, type?, description?, repo?, holder?, blocked_by?, links?):'
 	])
 		expect(text).toContain(line);
 	expect(fieldsOf(TYPES.start)).toContainEqual(['repo', false]);

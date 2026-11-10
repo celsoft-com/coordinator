@@ -59,6 +59,10 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 	await system.issues.open('acme/api@planning', 'rate-limits', 'Rate limit the public API', 'Bursts from one client slow everyone.', null);
 	bus.changeIssue('acme/api#rate-limits', (i) => void (i.followers = ['acme/web', 'acme/infra']));
 	system.issues.take('acme/api@api/review', 'acme/api#fix-login');
+	bus.changeIssue('acme/api#fix-login', (i) => void (i.links = [
+		{ label: 'Jira ticket API-311', url: 'https://acme.atlassian.net/browse/API-311', by: USER, at: i.opened_at },
+		{ label: 'Confluence: login redirect design', url: 'https://acme.atlassian.net/wiki/spaces/API/pages/4211', by: 'acme/api@api/review', at: i.opened_at }
+	]));
 	system.issues.plan('acme/api@api/review', 'acme/api#fix-login', 'https://claude.ai/artifact/plan-fix-login', 'Phase 1: the redirect', true);
 	system.issues.plan('acme/api@api/review', 'acme/api#fix-login', 'https://claude.ai/artifact/plan-fix-login-tests', 'Phase 2: the session tests', false);
 	await system.issues.open('acme/api@planning', 'session-expiry', 'Expire idle sessions', 'Sessions never time out.', null);

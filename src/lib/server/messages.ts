@@ -5,7 +5,7 @@ import { Commit, Link, oneLine } from '../schemas/text';
 import { Branch, isSlot } from '../schemas/track';
 import { RepoSettingsChange } from '../schemas/repoSettings';
 import { EditableKind, PartName } from '../schemas/profiles';
-import { FollowerRepos } from '../schemas/issue';
+import { FollowerRepos, IssueLink } from '../schemas/issue';
 import { DocName, docOfPath } from '../schemas/doc';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, USER, FORMER_USER, Slot, Slug, Track } from './model';
 import { GATED, StageName } from './stages';
@@ -165,7 +165,8 @@ export const IssueOpenBody = z.strictObject({
 	description: z.string().default('').describe('the details'),
 	repo: repoField('the repo it is for, org/repo; default is your own').optional(),
 	holder: Slot.describe('a slot of that repo to hold it at once: your own, to come back to later, or one you work with').optional(),
-	blocked_by: z.array(IssueAddress).describe('issues in any repo it waits on: it is blocked until each has landed').optional()
+	blocked_by: z.array(IssueAddress).describe('issues in any repo it waits on: it is blocked until each has landed').optional(),
+	links: z.array(IssueLink).describe('links to its work outside the bus, such as its ticket').optional()
 });
 
 const IssueBody = z.strictObject({ issue: issueField() });
@@ -179,6 +180,11 @@ export const IssueKeepBody = z.strictObject({ issue: issueField(), reason: text(
 export const IssueBlockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it waits on, in any repo, org/repo#slug') });
 export const IssueUnblockBody = z.strictObject({ issue: issueField(), on: issueField('the issue it should stop waiting on, org/repo#slug') });
 export const IssueCommentBody = z.strictObject({ issue: issueField(), text: text('the comment') });
+export const IssueLinkBody = z.strictObject({
+	issue: issueField(),
+	...IssueLink.shape,
+	remove: z.boolean().describe('true to take the link with this url away').optional()
+});
 // A plan's page is an https URL, or a document's link, which is http while the page is served on this Mac alone, or its path.
 const PLAN_LINK_RULE = 'A link is an https URL, or a document link from doc_publish.';
 const PlanLink = z.string().refine((v) => Link.safeParse(v).success || (/^(https?:\/\/[^/]+)?\//.test(v) && !!docOfPath(v)), { error: PLAN_LINK_RULE });
@@ -387,6 +393,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_keep', 'Keep an issue you hold that a slot asked for, saying why.', IssueKeepBody),
 		t('issue_release', "Stop holding an issue, leaving it open, last in its repo's order, for any slot of its repo to take.", IssueReleaseBody),
 		t('issue_comment', 'Add a comment to an issue.', IssueCommentBody),
+		t('issue_link', "Add a link to an issue's work outside the bus, such as its ticket or a page, shown on its page; once per url. " +
+			'With remove, take the link with that url away.', IssueLinkBody),
 		t('issue_plan', "Record one of an issue's plans on it as soon as it is published: its page's link, a name for its part of " +
 			'the work, and approved once the user approves it; by the issue\'s holder or user. A new link adds a plan, so an issue keeps ' +
 			'as many as the work needs, a known link with a name renames that plan, and replaces moves a plan to a new link in place; the bus is the record of approval, and a cleared or new session finds the plans here.', IssuePlanBody),

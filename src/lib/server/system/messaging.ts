@@ -137,7 +137,7 @@ export class Messaging {
 				void this.skills.reread(forgot);
 				return { forgot };
 			},
-			issue_open: async (s, b) => this.answer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by)),
+			issue_open: async (s, b) => this.answer(await this.issues.open(s, b.slug, b.title, b.description, b.repo, b.holder, b.type, b.blocked_by, b.links)),
 			issue_assign: (s, b) => this.assign(s, b),
 			issue_take: (s, b) => this.answer(this.issues.take(s, b.issue)),
 			issue_move: (s, b) => this.answer(this.issues.move(s, b.issue, b.to as IssueMove)),
@@ -148,6 +148,7 @@ export class Messaging {
 			issue_block: (s, b) => this.answer(this.issues.block(s, b.issue, b.on)),
 			issue_unblock: (s, b) => this.answer(this.issues.unblock(s, b.issue, b.on)),
 			issue_comment: (s, b) => this.answer(this.issues.comment(s, b.issue, b.text)),
+			issue_link: (s, b) => this.answer(this.issues.link(s, b.issue, b.label, b.url, b.remove)),
 			issue_plan: (s, b) => this.plan(s, b),
 			issue_plan_delete: (s, b) => {
 				const doc = docOfPath(b.link);

@@ -22,6 +22,7 @@
 	const rows = $derived([
 		{ key: 'Issue', value: i.address, mono: true, test: 'issue-address' },
 		{ key: 'Held by', show: holder, test: 'holder' },
+		{ key: 'Links', show: links, test: 'issue-links' },
 		{ key: 'Waits on', show: waits, test: 'waits-on' },
 		{ key: 'Waited on by', show: waited, test: 'waited-on-by' },
 		{ key: 'Follower repos', show: followers, test: 'follower-repos' },
@@ -35,6 +36,7 @@
 {#snippet waited()}{#each waiters as w (w.address)}<div class="row-line" data-waiter={w.address}><a class="mono" href={issueHash(w.address)}>{w.address}</a></div>{:else}nothing{/each}{/snippet}
 {#snippet followers()}{#each i.followers as r (r)}<div class="row-line" data-follower-repo={r}><span class="mono">{r}</span>{#if i.state !== 'closed'}<IconButton icon="x" label="Drop {r}" data-drop-follower={r}
 	onclick={() => page.act({ type: 'issue_followers', body: { issue: i.address, repos: i.followers.filter((x) => x !== r) } })} />{/if}</div>{:else}none{/each}{/snippet}
+{#snippet links()}{#each i.links as l (l.url)}<div class="row-line" data-issue-link={l.url}><a href={l.url} title={l.url} target="_blank" rel="noreferrer">{l.label}</a></div>{:else}none{/each}{/snippet}
 {#snippet holder()}{#if i.holder}held by <SlotLink slot={i.holder} />{:else}not held{/if}{/snippet}
 
 <div class="content-stack" data-issue-detail={i.address}>
