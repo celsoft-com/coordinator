@@ -94,7 +94,7 @@ test('an agent is told its repo, track, slot, and worktree, and the catalog', as
 	expect(prompt).toContain(`You work in the worktree ${s.cwd} on branch web/login`);
 	expect(prompt).toContain('The user started you');
 	expect(prompt).toContain('The bus catalog.');
-	expect(prompt).toContain('- issue_open (slug, title, type?, description?, repo?, holder?, blocked_by?)');
+	expect(prompt).toContain('- issue_open (slug, title, type?, description?, repo?, holder?, blocked_by?, links?)');
 });
 
 test('no agent starts with Remote Control, since some Claude orgs disable it', async () => {
