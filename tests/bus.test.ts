@@ -53,11 +53,11 @@ test('a saved bus.json loads with every record intact', () => {
 			s1: {
 				id: 's1', track: 'web/login', type: 'free', profile: 'release', parent: 'user', task: 't', repo: 'acme/api', cwd: '/w', pane: 'w1:p1', workspace: 'w1',
 				token: 'h', state: 'idle', stage: 'building', status: 'busy', status_at: '2026-01-01T00:00:00+00:00', started: '2026-01-01T00:00:00+00:00',
-				ended: null, adopted: false, cleanup_offered: false, idle_since: null, turns: 0, leash: 'gated', keep_open: false, landed_at: null, lead: null,
+				ended: null, adopted: false, cleanup_offered: false, idle_since: null, turns: 0, leash: 'gated', properties: [], badges: [], keep_open: false, landed_at: null, lead: null,
 				finishing: { link: null, note: 'Nothing to push', about: 'acme/api#fix', commit: null, also: [] }
 			}
 		},
-		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'user', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null }],
+		messages: [{ id: 1, at: '2026-01-01T00:00:00+00:00', from: 'user', to: 'acme/api@web/login', type: 'message', body: { text: 'x' }, delivered: null, started: null, via: null }],
 		seq: 1,
 		issues: {
 			'acme/api#fix': { repo: 'acme/api', slug: 'fix', title: 'Fix', type: 'bug', description: '', state: 'open', state_at: '2026-01-01T00:00:00+00:00', opened_by: 'user', opened_at: '2026-01-01T00:00:00+00:00',
@@ -68,7 +68,7 @@ test('a saved bus.json loads with every record intact', () => {
 		throttle: { level: 'soft', held: [], next_held: 3, pausing: { slot: 'acme/api@web/login', session: 's1', asked: '2026-01-01T00:00:00+00:00' }, last: 'closed idle acme/api@x', told: ['disk'] },
 		stages: [{ name: 'rebasing', usage: 'Rebasing.', added_by: 'acme/api@web/login', added_at: '2026-01-01T00:00:00+00:00' }],
 		repos: {
-			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true, settings: { profile: 'web-app', landing: 'push', pre_land: 'mise run test', post_land: null } }
+			'acme/api': { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true, settings: { profile: 'web-app', landing: 'push', pre_land: 'node scripts/test.mjs', during_land: null, during_every: '2', post_land: null } }
 		},
 		logins: {
 			ada: { login: 'ada', ssh_key: '/keys/id_ed25519_github_ada', name: 'Ada Lovelace', email: 'ada@acme.example', orgs: ['acme'], added: '2026-01-01T00:00:00+00:00', imported: true }
@@ -80,7 +80,7 @@ test('a saved bus.json loads with every record intact', () => {
 				slot: 'acme/api@web/login', repo: 'acme/api', branch: 'web/login', end: false, method: 'pr', commit: 'c1', base: 'b1', commits: ['c1 fix it'],
 				title: 'Fix it', body: '', summary: 'Fixes it.', built: 'A fix.', challenges: '', rebase: false, revised: false, change: null, about: 'acme/api#fix', also: [], state: 'pr_open', reason: null, link: 'https://github.com/acme/api/pull/4', pr: 4,
 				account: 'acme-bot', seen: ['r1'], checks: 'PENDING', mergeable: 'MERGEABLE', touched_at: '2026-01-01T00:00:00+00:00',
-				polled_at: '2026-01-01T00:00:00+00:00', at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00'
+				polled_at: '2026-01-01T00:00:00+00:00', during: null, at: '2026-01-01T00:00:00+00:00', updated_at: '2026-01-01T00:00:00+00:00'
 			}
 		},
 		work_prs: [
@@ -109,7 +109,7 @@ test('a saved bus.json loads with every record intact', () => {
 		handlers: [{ name: 'screenshots', event: 'plan_approved', text: 'Take screenshots.' }, { name: 'landed', event: 'landed', text: 'Post the link.' }],
 		actions: [{ name: 'release', description: '', label: 'Release', view: 'repo', task: 'Release {{repo}}.' }]
 	}];
-	const upgraded = { ...rest, repos: { 'acme/api': { ...api, settings: { ...apiSettings, order: ['web-app'], defaults: 'on' } } }, moving_profiles, format: FORMAT, served: null };
+	const upgraded = { ...rest, repos: { 'acme/api': { ...api, settings: { ...apiSettings, pre_land: 'scripts/test.mjs', order: ['web-app'], defaults: 'on' } } }, moving_profiles, format: FORMAT, served: null };
 	expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(upgraded);
 	expect(parseToml(readFileSync(join(path, '..', 'config.toml'), 'utf8'))).toEqual({ format: FORMAT, settings });
 	expect(JSON.parse(readFileSync(`${path}.format-0.bak`, 'utf8'))).toEqual(saved);
@@ -217,8 +217,8 @@ test("a repo saved before repo settings loads with its landing carried into its 
 	const repo = { repo: 'acme/api', path: '/d/repos/acme/api', default_branch: 'main', added: '2026-01-01T00:00:00+00:00', added_by: 'user', imported: true };
 	writeFileSync(path, JSON.stringify({ sessions: {}, messages: [], seq: 0, repos: { 'acme/api': { ...repo, landing: 'pr' }, 'acme/web': { ...repo, repo: 'acme/web' } } }));
 	const bus = new Bus(path);
-	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { order: [], defaults: 'on', landing: 'pr', pre_land: null, post_land: null } });
-	expect(bus.repo('acme/web')!.settings).toEqual({ order: [], defaults: 'on', landing: null, pre_land: null, post_land: null });
+	expect(bus.repo('acme/api')).toEqual({ ...repo, settings: { order: [], defaults: 'on', landing: 'pr', pre_land: null, during_land: null, during_every: '2', post_land: null } });
+	expect(bus.repo('acme/web')!.settings).toEqual({ order: [], defaults: 'on', landing: null, pre_land: null, during_land: null, during_every: '2', post_land: null });
 });
 
 test('a bus saved before profiles loads with none', () => {
@@ -347,7 +347,7 @@ test("upgrade step 11 drops each Session's typing queues and the Wake-Up retry s
 		config: { format: 10, settings: { wake_retry_seconds: 30, idle_warning_minutes: 20 } }
 	};
 	const { files: up, ran } = upgrade(files, 10, { root: null, development: null, home: null } as never);
-	expect(ran.map((s) => s.to)).toEqual([11, 12, 13, 14, 15, 16]);
+	expect(ran.map((s) => s.to)).toEqual([11, 12, 13, 14, 15, 16, 17]);
 	expect(up.bus.sessions).toEqual({ s1: { id: 's1', track: 't', lead: null } });
 	expect(up.config.settings).toEqual({ idle_warning_minutes: 20 });
 	expect(files.bus.sessions.s1.prompts).toEqual(['From the user: x']);

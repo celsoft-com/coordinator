@@ -13,10 +13,10 @@ export const NAME = '@celsoft/coordinator';
 export const REPOSITORY = 'git+https://github.com/celsoft-com/coordinator.git';
 
 /** Everything the package holds, by its top-level name; anything else in the staging folder fails the checks. */
-export const SHIPPED = ['package.json', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills'];
+export const SHIPPED = ['package.json', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills', 'client'];
 
 /** Folders copied as they are, leaving out each one's tests. */
-const COPIED = ['agents', 'skills'];
+const COPIED = ['agents', 'skills', 'client'];
 
 /** Licenses that let the bundled code be passed on, with its notice. */
 export const ALLOWED_LICENSES = ['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'BlueOak-1.0.0', 'CC0-1.0', 'Unlicense'];

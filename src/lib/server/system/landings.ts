@@ -6,7 +6,8 @@
 import { dirname, join } from 'node:path';
 import type { Bus } from '../bus';
 import { Changes } from '../changes';
-import { COMMAND_TIMEOUT_MS, failure, runCommand } from '../commands';
+import { COMMAND_TIMEOUT_MS, failure, runScript, type CommandRun } from '../commands';
+import { RunTokens } from '../runTokens';
 import { GitHub, GitHubError, RateLimited, type GitHubApi, type PrState } from '../github';
 import { get } from '../log';
 import { now, Refused, USER, type Landing, type Repo, type Session, type WorkPr } from '../model';
@@ -81,7 +82,7 @@ export class Landings {
 	private reads = new Map<string, number[]>();
 	private cache = new Map<string, { at: number; pr: PrState }>();
 	private waitUntil = new Map<string, number>();
-	/** Each repo's latest landing whose After landing command waits on its stuck checkout, run once it is current. */
+	/** Each repo's latest landing whose After landing script waits on its stuck checkout, run once it is current. */
 	private waiting = new Map<string, Landing>();
 	readonly checkouts: Checkouts;
 	/** Each repo's history of Change Summaries, beside bus.json. */
@@ -90,6 +91,12 @@ export class Landings {
 	accountFor: (org: string) => string = (org) => {
 		throw new GitHubError(`${org} has no GitHub login`);
 	};
+	/** Where a Landing Script reaches the bus, set by the server once it listens. */
+	busUrl = '';
+	/** The tokens of the Landing Scripts running now, each acting as the user while it runs. */
+	readonly runTokens = new RunTokens();
+	/** Slots whose During landing script is running now, so a run never starts over another. */
+	private during = new Set<string>();
 
 	constructor(
 		readonly bus: Bus,
@@ -98,7 +105,7 @@ export class Landings {
 		readonly pushes: boolean,
 		readonly git = new Repos(),
 		readonly github: GitHubApi = new GitHub(),
-		/** How long a repo's landing command may run. */
+		/** How long a repo's Landing Script may run. */
 		readonly commandTimeoutMs = COMMAND_TIMEOUT_MS
 	) {
 		this.checkouts = new Checkouts(bus, git);
@@ -179,12 +186,12 @@ export class Landings {
 		landing = this.bus.putLanding({ ...landing, commit, base: onto, commits });
 		const pre = repo.settings.pre_land;
 		if (pre) {
-			const ran = await runCommand(pre, wt, this.env(landing, repo, commit), this.commandTimeoutMs);
-			if (!ran.ok) return this.end(landing, 'refused', `${failure("the repo's Before landing command", pre, ran)}\nFix the cause, commit, and send land again.`);
+			const ran = await this.script('Before landing', pre, landing, repo.path, wt);
+			if (!ran.ok) return this.end(landing, 'refused', `${failure("the repo's Before landing script", pre, ran, this.commandTimeoutMs)}\nFix the cause, commit, and send land again.`);
 		}
 		if (!this.pushes) {
 			const would = landing.method === 'push' ? `push ${commit.slice(0, 7)} to origin/${base}` : `push ${landing.branch} and open or update its PR to ${base}`;
-			const post = repo.settings.post_land ? `, then run its After landing command \`${repo.settings.post_land}\`` : '';
+			const post = repo.settings.post_land ? `, then run its After landing script \`${repo.settings.post_land}\`` : '';
 			return this.end(landing, 'dry_run', `this server lands nothing (a Sandbox or test); it would have checked out fine and would ${would}${post}`);
 		}
 		return landing.method === 'push' ? this.pushToDefault(landing, repo, wt, commit) : this.openPr(landing, repo, wt, commit);
@@ -245,7 +252,7 @@ export class Landings {
 		const out: Answer = { landing: l.slot, state: l.state, link: l.link, reason: l.reason, commits: l.commits };
 		if (l.state === 'pr_open') out.next = 'its PR is open; you can come to rest, and you are told by message of reviews, failed checks, conflicts, or its merge';
 		if (l.state === 'landed') out.next = l.end ? 'landed, and its issue closed' : 'landed; carry on, and send land with end: true on your last piece';
-		if (l.state === 'landed' && this.bus.repo(l.repo)?.settings.post_land) out.next += "; the repo's After landing command runs now, and you are told only if it fails";
+		if (l.state === 'landed' && this.bus.repo(l.repo)?.settings.post_land) out.next += "; the repo's After landing script runs now, and you are told only if it fails";
 		return out;
 	}
 
@@ -470,6 +477,7 @@ export class Landings {
 		while (!stop()) {
 			try {
 				await this.watch();
+				this.duringPass();
 			} catch (e) {
 				LOG.exception(e, 'a PR watch pass failed');
 			}
@@ -487,18 +495,45 @@ export class Landings {
 		return onto ? (await this.git.commitsBetween(wt, onto, 'HEAD')).length : 0;
 	}
 
-	/** What an agent does after rebasing: test and land, or only land where the repo's Before landing command tests. */
+	/** What an agent does after rebasing: test and land, or only land where the repo's Before landing script tests. */
 	private retest(repo: Repo | null): string {
 		const pre = repo?.settings.pre_land;
 		return (pre ? `resolve any conflicts, and send land again; land runs \`${pre}\` before it pushes` : 'resolve any conflicts, test, and send land again') + `. ${REVISE}`;
 	}
 
-	/** What a landing command is told of the landing, as LAND_ variables. */
-	private env(l: Landing, repo: Repo, commit: string): Record<string, string> {
-		return { LAND_REPO: repo.repo, LAND_SLOT: l.slot, LAND_BRANCH: l.branch, LAND_BASE: repo.default_branch, LAND_COMMIT: commit };
+	/** Run one of the repo's Landing Scripts as the checkout has it, in cwd, told only its slot and how to reach the bus, with a
+	 * Run Token that acts as the user until it exits. */
+	private async script(which: string, script: string, l: Landing, checkout: string, cwd: string): Promise<CommandRun> {
+		const token = this.runTokens.issue(`${l.repo} ${which} for ${l.slot}`);
+		try {
+			return await runScript(script, checkout, cwd, { COORDINATOR_SLOT: l.slot, COORDINATOR_BUS: this.busUrl, COORDINATOR_TOKEN: token }, this.commandTimeoutMs);
+		} finally {
+			this.runTokens.end(token);
+		}
 	}
 
-	/** Run the repo's After landing command, in the repo's turn, in the folder that has its default branch checked out, once
+	/** Start each open PR's During landing script that is due: never on a server that lands nothing, never over a run still
+	 * going. The bus waits on none of them and reads nothing back but how the run ended, kept on the Landing. */
+	duringPass(at = Date.now()): void {
+		if (!this.pushes) return;
+		for (const l of this.bus.landings()) {
+			const repo = l.state === 'pr_open' ? this.bus.repo(l.repo) : null;
+			const script = repo?.settings.during_land;
+			if (!repo || !script || this.during.has(l.slot)) continue;
+			if (l.during && at - Date.parse(l.during.at) < Number(repo.settings.during_every) * 60_000) continue;
+			this.during.add(l.slot);
+			void this.script('During landing', script, l, repo.path, repo.path)
+				.then((ran) => {
+					const now_ = this.bus.landing(l.slot);
+					if (now_?.state === 'pr_open') this.bus.putLanding({ ...now_, during: { at: now(), ok: ran.ok, note: ran.output.split('\n').at(-1)?.slice(0, 200) ?? '' } });
+					if (!ran.ok) LOG.warning(failure(`${l.repo}'s During landing script for ${l.slot}`, script, ran, this.commandTimeoutMs));
+				})
+				.catch((e) => LOG.exception(e, `the During landing script for ${l.slot} failed to run`))
+				.finally(() => this.during.delete(l.slot));
+		}
+	}
+
+	/** Run the repo's After landing script, in the repo's turn, in the folder that has its default branch checked out, once
 	 * that folder has the landed work; a merged PR's commit is read from origin. The user and the slot are told only when it
 	 * fails or cannot run; the work stays landed either way. */
 	private afterLanding(landing: Landing, landed: string | null): void {
@@ -521,16 +556,16 @@ export class Landings {
 			const head = at ? await this.git.rev(at, 'HEAD') : null;
 			if (commit && this.checkouts.get(repo.repo)) {
 				this.waiting.set(repo.repo, landing);
-				return tell(`The After landing command \`${post}\` waits: the ${base} checkout is stuck behind origin (${this.checkouts.get(repo.repo)!.why}). It runs once the checkout is current. The work is landed.`);
+				return tell(`The After landing script \`${post}\` waits: the ${base} checkout is stuck behind origin (${this.checkouts.get(repo.repo)!.why}). It runs once the checkout is current. The work is landed.`);
 			}
 			if (!commit || !at || !head || !(await this.git.isAncestor(at, commit, head)))
-				return tell(`The After landing command \`${post}\` did not run: ${at ? `the ${base} checkout at ${at} does not have the landed work (it has changes, or is elsewhere)` : `no folder has ${base} checked out`}. The work is landed.`);
-			const ran = await runCommand(post, at, this.env(landing, repo, commit), this.commandTimeoutMs);
-			if (!ran.ok) return tell(`${failure('The After landing command', post, ran)}\nThe work is landed.`);
-		}).catch((e) => LOG.exception(e, `the After landing command for ${landing.slot} failed to run`));
+				return tell(`The After landing script \`${post}\` did not run: ${at ? `the ${base} checkout at ${at} does not have the landed work (it has changes, or is elsewhere)` : `no folder has ${base} checked out`}. The work is landed.`);
+			const ran = await this.script('After landing', post, landing, at, at);
+			if (!ran.ok) return tell(`${failure('The After landing script', post, ran, this.commandTimeoutMs)}\nThe work is landed.`);
+		}).catch((e) => LOG.exception(e, `the After landing script for ${landing.slot} failed to run`));
 	}
 
-	/** A stuck checkout is current again: run the After landing command that waited on it, on the commit it is at now. */
+	/** A stuck checkout is current again: run the After landing script that waited on it, on the commit it is at now. */
 	private caughtUp(repo: string, commit: string): void {
 		const landing = this.waiting.get(repo);
 		if (!landing) return;

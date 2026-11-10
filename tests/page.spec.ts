@@ -1499,27 +1499,51 @@ test("a repo's Settings view sets how its agents' work lands, shown on its page"
 	await expect.poll(() => server.bus.repo('acme/api')!.settings.landing).toBeNull();
 });
 
-test("a repo's landing commands are typed on its Settings view, saved once typing pauses, and shown on its page", async ({ signed, server }) => {
+test("a repo's Landing Scripts are typed on its Settings view, saved once typing pauses, and shown on its page", async ({ signed, server }) => {
 	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
 	const view = signed.locator('[data-repo-settings="acme/api"]');
-	await view.getByRole('button', { name: 'Landing commands' }).click();
+	await view.getByRole('button', { name: 'Landing scripts' }).click();
 	const pre = view.getByLabel('Before landing', { exact: true });
 	let saves = 0;
 	signed.on('request', (r) => void (r.method() === 'POST' && r.postData()?.includes('pre_land') && saves++));
 	await expect(pre).toHaveValue('');
-	await expect(pre).toHaveAttribute('placeholder', 'mise run test');
-	await pre.pressSequentially('mise run test');
-	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBe('mise run test');
+	await expect(pre).toHaveAttribute('placeholder', 'scripts/before-landing.mjs');
+	await pre.pressSequentially('scripts/test.mjs');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBe('scripts/test.mjs');
 	expect(saves).toBe(1);
-	await view.getByLabel('After landing', { exact: true }).fill('mise run deploy');
-	await expect.poll(() => server.bus.repo('acme/api')!.settings.post_land).toBe('mise run deploy');
+	await view.getByLabel('During landing', { exact: true }).fill('scripts/during.mjs');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.during_land).toBe('scripts/during.mjs');
+	await view.getByLabel('After landing', { exact: true }).fill('scripts/deploy.mjs');
+	await expect.poll(() => server.bus.repo('acme/api')!.settings.post_land).toBe('scripts/deploy.mjs');
 	await signed.goto(url(server, '#r=' + encodeURIComponent('acme/api')));
-	await expect(signed.locator('[data-test=repo-pre-land]')).toContainText('mise run test');
-	await expect(signed.locator('[data-test=repo-post-land]')).toContainText('mise run deploy');
+	await expect(signed.locator('[data-test=repo-pre-land]')).toContainText('scripts/test.mjs');
+	await expect(signed.locator('[data-test=repo-during-land]')).toContainText('scripts/during.mjs, every 2 min');
+	await expect(signed.locator('[data-test=repo-post-land]')).toContainText('scripts/deploy.mjs');
 	await signed.goto(url(server, '#rs=' + encodeURIComponent('acme/api')));
-	await view.getByRole('button', { name: 'Landing commands' }).click();
+	await view.getByRole('button', { name: 'Landing scripts' }).click();
 	await pre.fill('');
 	await expect.poll(() => server.bus.repo('acme/api')!.settings.pre_land).toBeNull();
+});
+
+test("a slot shows its Badges after its Stage, its Properties after the fixed ones with a link where one is set, and During landing's last run", async ({ signed, server }) => {
+	const slot = 'acme/api@fix';
+	server.bus.addSession({ id: 'p1', repo: 'acme/api', track: 'fix', type: 'free', state: 'idle' });
+	const JIRA = 'https://acme.atlassian.net/browse/WEB-142';
+	await server.system.messaging.send(USER, 'slot_property', { slot, name: 'Jira ticket', value: 'WEB-142', link: JIRA });
+	await server.system.messaging.send(USER, 'slot_property', { slot, name: 'QA', value: 'Waiting on staging' });
+	await server.system.messaging.send(USER, 'slot_badge', { slot, name: 'ticket', label: 'Ticket in review', tone: 'warning' });
+	server.bus.putLanding({ slot, repo: 'acme/api', branch: 'fix', method: 'pr', title: 'Fix', state: 'pr_open', link: 'https://github.com/acme/api/pull/9', pr: 9,
+		during: { at: new Date().toISOString(), ok: true, note: 'WEB-142 is In Review' } });
+	await signed.goto(url(server, '#s=p1'));
+	await expect(signed.locator('[data-slot-badge=ticket]')).toHaveText('Ticket in review');
+	const ticket = signed.locator('[data-test="property-Jira ticket"] a');
+	await expect(ticket).toHaveText('WEB-142');
+	await expect(ticket).toHaveAttribute('href', JIRA);
+	await expect(ticket).toHaveAttribute('target', '_blank');
+	await expect(signed.locator('[data-test="property-QA"]')).toHaveText('Waiting on staging');
+	await expect(signed.locator('[data-test=landing-during]')).toContainText('finished, WEB-142 is In Review');
+	await server.system.messaging.send(USER, 'slot_badge', { slot, name: 'ticket', label: 'Ticket approved', tone: 'success' });
+	await expect(signed.locator('[data-slot-badge=ticket]')).toHaveText('Ticket approved');
 });
 
 test("a repo's Secrets button opens its own Secrets view, apart from its Settings, read only then, and written only on Save", async ({ signed, server }) => {

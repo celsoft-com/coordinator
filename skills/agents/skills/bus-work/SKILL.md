@@ -22,7 +22,7 @@ rules hold whatever other skills you have, and win where one of them says otherw
 - **Behind:** when `land` says the branch is behind, rebase it onto the origin default branch,
   resolve the conflicts, test, and send `land` again; that rebase needs no ask. If the rebase
   changed how something works, say so in `challenges` (and `built`) on that land.
-- **Before landing:** where the repo has a Before landing command, `land` runs it before it pushes
+- **Before landing:** where the repo has a Before landing script, `land` runs it before it pushes
   and says so, so leave that testing to `land`.
 
 ## GitHub

@@ -19,6 +19,7 @@ import { claudeDrafter, claudeGrouper, claudeTrackNamer, type Drafter, type Grou
 import { ResourceJob } from '../resources';
 import type { Resources } from '../../view';
 import { System } from '../system';
+import { CLI, throughVia } from '../via';
 import { Auth, COOKIE } from './auth';
 import { HEADER, register, unregister } from './registry';
 import { PROTOCOL, PROTOCOL_HEADER } from '../../../port/port';
@@ -177,6 +178,7 @@ export class Server {
 		await this.system.config.learnName();
 		const busPort = await listen(this.busHttp, this.config.busPort ?? BUS_PORT);
 		this.system.launcher.busUrl = `http://127.0.0.1:${busPort}`;
+		this.system.landings.busUrl = this.system.launcher.busUrl;
 		const page = await this.pageHandler();
 		this.webHttp.on('request', (req: IncomingMessage, res: ServerResponse) => {
 			delete req.headers[HEADER];
@@ -242,15 +244,16 @@ export class Server {
 		try {
 			const auth = req.headers.authorization ?? '';
 			const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+			// The user's own commands on this Mac act as user with the token in the Home; a Landing Script with its Run Token.
+			const via = this.auth.isUser(bearer) ? CLI : this.system.landings.runTokens.via(bearer);
 			if (path === '/api/state' || path === '/api/user') {
-				// The user's own commands on this Mac, which act as user, as the Web Page does, with the token in the Home.
-				if (!this.auth.isUser(bearer)) return reply(res, 401, { error: "not the user's token" });
+				if (!via) return reply(res, 401, { error: "not the user's token" });
 				if (req.method === 'GET' && path === '/api/state') return reply(res, 200, this.bus.snapshot());
 			}
 			if (req.method === 'GET') return reply(res, 404, { error: 'not found' });
 			if (path === '/api/user') {
 				const data = await readJson(req);
-				return reply(res, 200, await this.system.messaging.send(USER, data.type, data.body ?? {}));
+				return reply(res, 200, await throughVia(via!, () => this.system.messaging.send(USER, data.type, data.body ?? {})));
 			}
 			if (path !== '/api/send') return reply(res, 404, { error: 'not found' });
 			// A Port from before protocols sends none; one newer than this server knows is told to come back on a restart.

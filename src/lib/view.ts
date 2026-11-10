@@ -44,6 +44,8 @@ export interface SessionView {
 	started_ids: string[];
 	leash: 'gated' | 'free';
 	keep_open: boolean;
+	properties: { name: string; value: string; link: string | null; by: string; at: string }[];
+	badges: { name: string; label: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'; by: string; at: string }[];
 	/** The slot the user gave control of this one, and the slots this one leads. */
 	lead: string | null;
 	followers: string[];
@@ -99,6 +101,7 @@ export interface LandingView {
 	revised: boolean;
 	change: number | null;
 	repo: string;
+	during: { at: string; ok: boolean; note: string } | null;
 	updated_at: string;
 }
 

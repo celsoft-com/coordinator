@@ -10,11 +10,14 @@ export const LandingMethod = z.enum(['push', 'pr']);
 export type LandingMethod = z.infer<typeof LandingMethod>;
 
 /** A shell command the server runs around a landing: one line, or none. */
-export const LandCommand = z.string().trim().max(2000).transform((v) => v || null).nullable();
+/** A Landing Script: a .mjs file in the repo, named by its path from the repo's root. */
+export const LandScript = z.string().trim().max(300).transform((v) => v || null).nullable()
+	.refine((v) => v === null || (/^[\w.@+-]+(\/[\w.@+-]+)*\.mjs$/.test(v) && !v.split('/').includes('..')), "Name a .mjs file in the repo, by its path from the repo's root, such as scripts/before-landing.mjs.");
+export const DURING_EVERY = { '1': 'Every minute', '2': 'Every 2 minutes', '5': 'Every 5 minutes', '15': 'Every 15 minutes' } as const;
 
 export const REPO_CATEGORIES = {
 	work: { title: 'Work', description: "How its agents' work reaches the default branch through the bus. Each change is saved on the repo and applies at once.", icon: 'box' },
-	commands: { title: 'Landing commands', description: "Shell commands the server runs around each landing, in this repo's own folders. Each change is saved on the repo and applies to the next land.", icon: 'terminal' },
+	commands: { title: 'Landing scripts', description: "Scripts in this repo, each a .mjs file, the server runs with its own Node around each landing. Each is read from the repo's checkout, so only landed code runs. Each change is saved on the repo and applies to the next land.", icon: 'terminal' },
 	agents: { title: 'Agents', description: "How its Agents run: the Profiles they get after base, naming the skills they load and the Event Handlers they are told. Each change applies from the next Agent's start.", icon: 'users' }
 } as const;
 
@@ -58,19 +61,35 @@ export const REPO_SETTINGS = {
 	},
 	pre_land: {
 		label: 'Before landing',
-		description: "Runs in the slot's worktree once land's checks pass, before anything is pushed. If it fails, nothing lands and the agent is told why, with the end of its output.",
+		description: "Runs on the slot's worktree once land's checks pass, before anything is pushed, as the default branch has the script, never the slot's branch. If it fails, nothing lands and the agent is told why, with the end of its output.",
 		category: 'commands',
 		default: null,
-		placeholder: 'mise run test',
-		schema: LandCommand
+		placeholder: 'scripts/before-landing.mjs',
+		schema: LandScript
+	},
+	during_land: {
+		label: 'During landing',
+		description: "Runs in the repo's checkout while a landing's PR is open, on the schedule below, until it merges or closes. The bus expects nothing of it: it never waits on it or reads its result.",
+		category: 'commands',
+		default: null,
+		placeholder: 'scripts/during-landing.mjs',
+		schema: LandScript
+	},
+	during_every: {
+		label: 'During landing runs',
+		description: 'How often During landing runs. A run never starts while the last one is still going.',
+		category: 'commands',
+		options: DURING_EVERY,
+		default: '2',
+		schema: z.enum(Object.keys(DURING_EVERY) as ['1', '2', '5', '15'])
 	},
 	post_land: {
 		label: 'After landing',
 		description: "Runs in the repo's checkout once the work is on the default branch: after the push, or when its PR merges. If it fails, the work stays landed and you and the agent are told why.",
 		category: 'commands',
 		default: null,
-		placeholder: 'mise run deploy',
-		schema: LandCommand
+		placeholder: 'scripts/after-landing.mjs',
+		schema: LandScript
 	}
 } satisfies Record<string, RepoSettingField>;
 

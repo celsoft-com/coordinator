@@ -41,8 +41,11 @@ export class Launcher {
 	): Promise<Session> {
 		const kind = this.startableType(typeName);
 		({ repo, track } = await this.startable(typeName, track, parent, repo));
+		// A slot's Properties and Badges are the slot's, kept for the next agent that drives it.
+		const before = this.bus.latestAt(slotName(repo, track));
 		const session = makeSession({
-			id: randomUUID(), track, type: kind.name, profile, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen, lead
+			id: randomUUID(), track, type: kind.name, profile, parent, task, repo, cwd: this.worktree(repo, track), leash, keep_open: keepOpen, lead,
+			properties: before?.properties ?? [], badges: before?.badges ?? []
 		});
 		const [launch, token] = await this.prepare(kind, session, false);
 		this.bus.addSession({ ...session, token });

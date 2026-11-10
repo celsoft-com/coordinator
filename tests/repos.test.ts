@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { STEPS, type Files } from '../src/lib/server/upgrades';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -159,7 +160,7 @@ test('the repo Message Types answer as the registry does', async () => {
 test("only user changes a repo's settings, each value checked by its own rule", async () => {
 	const { system } = makeSystem();
 	await system.repos.summaries();
-	expect(system.bus.repo(API)!.settings).toEqual({ order: [], defaults: 'on', landing: null, pre_land: null, post_land: null });
+	expect(system.bus.repo(API)!.settings).toEqual({ order: [], defaults: 'on', landing: null, pre_land: null, during_land: null, during_every: '2', post_land: null });
 	expect(await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { landing: 'pr' } })).toMatchObject({ repo: API, settings: { landing: 'pr' } });
 	expect(system.bus.repo(API)!.settings.landing).toBe('pr');
 	expect(await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { landing: null } })).toMatchObject({ settings: { landing: null } });
@@ -171,15 +172,32 @@ test("only user changes a repo's settings, each value checked by its own rule", 
 	expect(system.bus.repo(API)!.settings.landing).toBeNull();
 });
 
-test('a landing command is one trimmed line of shell, and blank clears it', async () => {
+test('a Landing Script is a .mjs file in the repo by its path, blank clears it, and During landing has a schedule', async () => {
 	const { system } = makeSystem();
 	await system.repos.summaries();
-	await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { pre_land: '  mise run test ', post_land: 'mise run deploy' } });
-	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: 'mise run test', post_land: 'mise run deploy' });
+	await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { pre_land: '  scripts/test.mjs ', post_land: 'scripts/deploy.mjs', during_land: 'scripts/during.mjs', during_every: '5' } });
+	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: 'scripts/test.mjs', post_land: 'scripts/deploy.mjs', during_land: 'scripts/during.mjs', during_every: '5' });
 	await system.messaging.send(USER, 'repo_settings', { repo: API, settings: { pre_land: '   ' } });
-	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: null, post_land: 'mise run deploy' });
-	await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: { post_land: 'x'.repeat(2001) } })).rejects.toThrow(/post_land/);
-	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { pre_land: 'rm -rf /' } })).rejects.toThrow(/only user/);
+	expect(system.bus.repo(API)!.settings).toMatchObject({ pre_land: null, post_land: 'scripts/deploy.mjs' });
+	for (const bad of ['mise run test', 'node scripts/test.mjs', '/abs/test.mjs', '../out.mjs', 'scripts/test.js'])
+		await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: { post_land: bad } })).rejects.toThrow(/\.mjs file in the repo/);
+	await expect(system.messaging.send(USER, 'repo_settings', { repo: API, settings: { during_every: '3' } })).rejects.toThrow(/during_every/);
+	await expect(system.messaging.send('acme/api@x', 'repo_settings', { repo: API, settings: { pre_land: 'scripts/x.mjs' } })).rejects.toThrow(/only user/);
+});
+
+test('upgrade step 17 turns node <path>.mjs into its path, clears any other shell line, and tells the user which', () => {
+	const files = { bus: { seq: 3, messages: [], repos: {
+		'acme/api': { settings: { landing: 'push', pre_land: 'node scripts/check.mjs', post_land: 'mise run deploy' } },
+		'acme/web': { settings: { landing: 'pr', pre_land: null, post_land: 'node ../x.mjs' } }
+	} }, config: {} } as unknown as Files;
+	STEPS.find((s) => s.to === 17)!.run(files, {} as never);
+	const repos = files.bus.repos as Record<string, { settings: Record<string, unknown> }>;
+	expect(repos['acme/api'].settings).toMatchObject({ pre_land: 'scripts/check.mjs', post_land: null });
+	expect(repos['acme/web'].settings).toMatchObject({ pre_land: null, post_land: null });
+	expect(files.bus.messages).toMatchObject([{ id: 4, from: 'bus', to: 'user', type: 'message', body: { text: expect.stringMatching(/acme\/api's After landing \(`mise run deploy`\); acme\/web's After landing \(`node \.\.\/x\.mjs`\)/) } }]);
+	const quiet = { bus: { repos: { 'acme/api': { settings: { pre_land: 'node scripts/a.mjs' } } } }, config: {} } as unknown as Files;
+	STEPS.find((s) => s.to === 17)!.run(quiet, {} as never);
+	expect(quiet.bus.messages).toBeUndefined();
 });
 
 test('the import finds clones under repos/<org>/<repo> without any script, never plain folders or worktrees', async () => {

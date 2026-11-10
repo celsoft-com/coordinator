@@ -97,6 +97,23 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 		description: 'Everything from my own common skills, for every repo.', skills: { 'acme-common-skills': 'all' } } });
 	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { order: ['personal', 'reviewing'] } });
 	bus.putRepo({ ...bus.repo('acme/api')!, settings: { ...bus.repo('acme/api')!.settings, landing: 'push' } });
+	bus.putRepo({ ...bus.repo('acme/web')!, settings: { ...bus.repo('acme/web')!.settings, landing: 'pr', pre_land: 'scripts/before-landing.mjs',
+		during_land: 'scripts/during-landing.mjs', during_every: '2', post_land: 'scripts/after-landing.mjs' } });
+	const when = new Date().toISOString();
+	bus.updateSession('r2', {
+		properties: [
+			{ name: 'Jira ticket', value: 'WEB-142', link: 'https://acme.atlassian.net/browse/WEB-142', by: 'acme/web@api/review', at: when },
+			{ name: 'Ticket status', value: 'In Review', by: 'acme/web During landing for acme/web@api/review', at: when },
+			{ name: 'QA', value: 'Waiting on staging deploy', by: 'acme/web During landing for acme/web@api/review', at: when }
+		],
+		badges: [
+			{ name: 'ticket', label: 'Ticket in review', tone: 'warning', by: 'acme/web During landing for acme/web@api/review', at: when },
+			{ name: 'reviews', label: 'Reviews 2/2', tone: 'success', by: 'acme/web During landing for acme/web@api/review', at: when }
+		]
+	});
+	bus.putLanding({ slot: 'acme/web@api/review', repo: 'acme/web', branch: 'api/review', method: 'pr', title: 'Tests for /users', summary: 'Covers /users list, create, and errors.',
+		state: 'pr_open', link: 'https://github.com/acme/web/pull/88', pr: 88, account: 'ada', about: null,
+		during: { at: when, ok: true, note: 'WEB-142 is In Review; 2 of 2 reviews approved' } });
 	bus.putRepo({ repo: 'globex/site', path: '/dev/repos/globex/site', default_branch: 'main', added_by: 'user' });
 	const at = new Date().toISOString();
 	const logins = [

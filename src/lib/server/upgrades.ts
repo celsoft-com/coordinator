@@ -6,9 +6,10 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT_VAR } from '../schemas/anchored';
 import { CORE } from '../schemas/profiles';
+import { LandScript } from '../schemas/repoSettings';
 import { anchor, resolve, type Anchors } from './anchors';
 import { attachedSkills, installedGroups, userSkills } from './userSkills';
-import { FORMER_USER, USER } from './model';
+import { BUS, FORMER_USER, USER } from './model';
 
 /** The stored files as plain data: bus.json and config.toml, and the records a step takes out of bus.json for the Home's
  * record files. */
@@ -236,6 +237,31 @@ export const STEPS: Step[] = [
 			delete recs.profiles;
 			delete recs.handlers;
 			delete recs.actions;
+		}
+	},
+	{
+		to: 17,
+		what: 'Landing Commands become Landing Scripts: `node <path>.mjs` becomes `<path>.mjs`, any other shell line is cleared, and the user is told',
+		run(files) {
+			const lost: string[] = [];
+			for (const [name, r] of Object.entries(records(files.bus.repos))) {
+				const settings = records(r.settings) as unknown as Record<string, unknown>;
+				for (const key of ['pre_land', 'post_land']) {
+					const line = settings[key];
+					if (typeof line !== 'string' || !line.trim()) continue;
+					const script = /^node\s+(\S+\.mjs)$/.exec(line.trim())?.[1];
+					settings[key] = script && LandScript.safeParse(script).success ? script : null;
+					if (!settings[key]) lost.push(`${name}'s ${key === 'pre_land' ? 'Before' : 'After'} landing (\`${line.trim()}\`)`);
+				}
+				r.settings = settings as never;
+			}
+			if (!lost.length) return;
+			const bus = files.bus as { seq?: number; messages?: unknown[] };
+			bus.seq = (bus.seq ?? 0) + 1;
+			bus.messages = [...(bus.messages ?? []), {
+				id: bus.seq, at: new Date().toISOString(), from: BUS, to: USER, type: 'message', delivered: null, started: null,
+				body: { text: `Landing Commands are now Landing Scripts, each a .mjs file in the repo, and these shell lines were cleared: ${lost.join('; ')}. Set each again on its repo's Settings, under Landing scripts.` }
+			}];
 		}
 	}
 ];

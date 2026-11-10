@@ -96,6 +96,10 @@ export const SessionSchema = z.object({
 	/** The page has offered to clean it up once it ended, so it never offers again. */
 	cleanup_offered: z.boolean().default(false),
 	leash: Leash.default('gated'),
+	/** The slot's own Properties, set by anyone with slot_property, shown under its fixed ones. */
+	properties: z.array(z.object({ name: z.string(), value: z.string(), link: z.string().nullable().default(null), by: z.string(), at: z.string() })).default([]),
+	/** The slot's Badges, set by anyone with slot_badge, shown beside its state and stage. */
+	badges: z.array(z.object({ name: z.string(), label: z.string(), tone: z.enum(['neutral', 'info', 'success', 'warning', 'danger']).catch('neutral'), by: z.string(), at: z.string() })).default([]),
 	/** After its work lands the agent stays up, instead of the bus ending it. */
 	keep_open: z.boolean().default(false),
 	/** When it last reported its work landed; the bus ends it once it comes to rest, unless keep_open. */
@@ -195,7 +199,9 @@ export const MessageSchema = z.object({
 	type: z.string(),
 	body: z.record(z.string(), z.any()),
 	delivered: z.string().nullable().default(null),
-	started: z.string().nullable().default(null)
+	started: z.string().nullable().default(null),
+	/** For a Message from the user: the door it came through, the page, the CLI, or a Landing Script run. */
+	via: z.string().nullable().default(null)
 });
 export type Message = z.infer<typeof MessageSchema>;
 
@@ -391,6 +397,8 @@ export const LandingSchema = z.object({
 	/** When the PR last changed on GitHub, and when the watcher last asked. */
 	touched_at: z.string().nullable().default(null),
 	polled_at: z.string().nullable().default(null),
+	/** During landing's last run: when, how it ended, and its output's last line. */
+	during: z.object({ at: z.string(), ok: z.boolean(), note: z.string() }).nullable().default(null),
 	at: z.string().default(() => now()),
 	updated_at: z.string().default(() => now())
 });

@@ -10,6 +10,7 @@ plugins = ["skills/agents"]
 # PRs, issues), bare or through the github skill's gh-org for another org's account; every gh write is denied, bare or
 # after gh-org, since a deny beats any allow. A gh command on neither list is left to auto mode. A deny stops honest
 # mistakes, not a determined agent: Claude checks each part of a compound command, but not the text inside sh -c.
+# The user's token, in the Home's state/web/, is never an agent's: holding it would let an agent act as the user on the bus.
 # Every send is allowed outright, so auto mode's classifier never blocks a message for its wording (a lead's steps for
 # another slot read like the action itself); the bus checks each body, and the receiver's own actions are still judged.
 [settings.permissions]
@@ -47,6 +48,10 @@ deny = [
 	"Edit(**/.env)",
 	"Edit(**/.env.*)",
 	"Edit(**/*.secrets)",
+	"Read(**/.coord/state/web/**)",
+	"Edit(**/.coord/state/web/**)",
+	"Bash(*.coord/state/web*)",
+	"Bash(*user-token*)",
 	"Bash(git push *)",
 	"Bash(git * push *)",
 	"Bash(*gh api *)",

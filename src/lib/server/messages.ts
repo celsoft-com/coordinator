@@ -221,6 +221,20 @@ export const IssueMoveBody = z.strictObject({
 });
 export const IssueHandOverBody = IssueBody;
 export const IssueReleaseBody = IssueBody;
+export const BADGE_TONES = ['neutral', 'info', 'success', 'warning', 'danger'] as const;
+export const SlotBody = z.strictObject({ slot: Slot.describe('the slot, org/repo@track') });
+export const SlotPropertyBody = z.strictObject({
+	slot: Slot.describe('the slot, org/repo@track'),
+	name: oneLine('A name', 40).describe('its name, shown as its key; setting it again replaces it'),
+	value: oneLine('A value', 200).describe('its value; leave it out to clear the property').optional(),
+	link: Link.describe('an https URL its value opens').optional()
+});
+export const SlotBadgeBody = z.strictObject({
+	slot: Slot.describe('the slot, org/repo@track'),
+	name: oneLine('A name', 40).describe('its key, never shown; setting it again replaces the badge in place'),
+	label: oneLine('A label', 40).describe('the words it shows; leave it out to clear the badge').optional(),
+	tone: z.enum(BADGE_TONES).default('neutral').describe('its color: neutral, info, success, warning, or danger')
+});
 export const SlotsBody = z.strictObject({
 	track: Track.describe('only slots on this track').optional(),
 	repo: repoField('only slots of this repo, org/repo').optional(),
@@ -409,6 +423,12 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('issue_close', 'Close an issue, saying what was done; only an explicit close ends an issue.', IssueCloseBody),
 		t('issues', "List issues, by repo, state (open, held, or closed), or holding slot: open ones in each repo's order, " +
 			'then held and closed ones, newest first.', IssuesBody),
+		t('slot', "One slot's whole picture: its agent and stage, its Landing (state, method, commit, PR number and link), the " +
+			'issues it holds, and its properties and badges.', SlotBody),
+		t('slot_property', "Set one of a slot's properties, a name and value shown on its page, with an optional link its value " +
+			'opens; the same name again replaces it, and no value clears it. Kept for the next agent on the slot.', SlotPropertyBody),
+		t('slot_badge', "Set one of a slot's badges, a short label in a tone shown beside its stage, by a name that keys it, so " +
+			'changing state keeps one badge; no label clears it. Kept for the next agent on the slot.', SlotBadgeBody),
 		t('slots', "List the slots the bus knows, each with its agent's Agent Type, state, task, and latest status; by track, " +
 			'repo, or only those with an agent running.', SlotsBody),
 		t('repos', "List the repos the bus keeps, each with its checkout, default branch, agents running, slots, and open or held issues; " +
@@ -423,7 +443,7 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			"from the repo's Settings. Your slot's worktree starts with a copy of the repo's file, made when your agent starts; with slot, " +
 			"the name goes in your slot's own file instead, for a secret only this track needs, gone when the track is cleaned up. " +
 			"The reply says added or already there, never anything about a value; you never read, set, or overwrite one.", SecretKeyBody),
-		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land and post_land (shell commands the server runs before and after each landing), order (the order its agents get the Profiles on for it, after base), and defaults (on or off: whether its agents get the built-in defaults Profile).", RepoSettingsBody),
+		t('repo_settings', "The user's alone: change some of a repo's settings, such as landing (how its agents' work lands: push or pr), pre_land, during_land, and post_land (its Landing Scripts, .mjs files in the repo the server runs before each landing, while its PR is open, and after), during_every (how often During landing runs), order (the order its agents get the Profiles on for it, after base), and defaults (on or off: whether its agents get the built-in defaults Profile).", RepoSettingsBody),
 		t('repo_forget', "The user's alone: stop keeping a repo, leaving its files; refused while it has agents running or open or held issues.",
 			RepoForgetBody),
 		t('login_set', "The user's alone: add or change a GitHub login the bus keeps: its SSH key (made and uploaded when none is named), " +

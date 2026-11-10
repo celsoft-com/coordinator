@@ -8,6 +8,8 @@
 		mono?: boolean;
 		test?: string;
 		show?: Snippet;
+		/** Its value opens this https link in a new tab. */
+		href?: string | null;
 	}
 </script>
 
@@ -20,7 +22,7 @@
 	{#each rows as row (row.key)}
 		<div class="sd-prop">
 			<dt>{row.key}</dt>
-			<dd class:sd-mono={row.mono} title={row.value ?? undefined} data-test={row.test}>{#if row.show}{@render row.show()}{:else}{row.value}{/if}</dd>
+			<dd class:sd-mono={row.mono} title={row.value ?? undefined} data-test={row.test}>{#if row.show}{@render row.show()}{:else if row.href}<a href={row.href} target="_blank" rel="noreferrer">{row.value}</a>{:else}{row.value}{/if}</dd>
 			<span></span>
 		</div>
 	{/each}

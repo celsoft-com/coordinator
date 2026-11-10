@@ -35,8 +35,10 @@ import {
 	type Issue,
 	type Message,
 	type Session,
-	type SessionInput
+	type SessionInput,
+	USER
 } from './model';
+import { currentVia } from './via';
 import { StageSchema, type Stage } from './stages';
 import { ProfileSchema, SkillsStateSchema, type Profile, type SkillsState } from '../schemas/profiles';
 import { readRaw, RecordFiles, retireRaw, type Problem } from './records';
@@ -283,7 +285,7 @@ export class Bus {
 
 	record(from: string, to: string, type: string, body: Record<string, unknown>, extra: Partial<Message> = {}): Message {
 		this.state.seq += 1;
-		const msg = MessageSchema.parse({ id: this.state.seq, from, to, type, body, ...extra });
+		const msg = MessageSchema.parse({ id: this.state.seq, from, to, type, body, via: from === USER ? currentVia() : null, ...extra });
 		this.state.messages.push(msg);
 		if (this.state.messages.length > KEEP_MESSAGES) this.state.messages.splice(0, this.state.messages.length - KEEP_MESSAGES);
 		this.changed();

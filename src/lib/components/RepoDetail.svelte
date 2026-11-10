@@ -118,6 +118,7 @@
 				{ key: 'Profiles', show: profile, test: 'repo-profile' },
 				{ key: 'Landing', show: landing, test: 'repo-landing' },
 				{ key: 'Before landing', value: d.settings.pre_land ?? 'None', mono: !!d.settings.pre_land, test: 'repo-pre-land' },
+				{ key: 'During landing', value: d.settings.during_land ? `${d.settings.during_land}, every ${d.settings.during_every} min` : 'None', mono: !!d.settings.during_land, test: 'repo-during-land' },
 				{ key: 'After landing', value: d.settings.post_land ?? 'None', mono: !!d.settings.post_land, test: 'repo-post-land' },
 				{ key: 'Remote', value: d.remote ?? 'none', mono: true, test: 'remote' },
 				{ key: 'Added', value: added }

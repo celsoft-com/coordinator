@@ -18,6 +18,8 @@ function packageRoot(from: string): string {
 export const PACKAGE_NAMES = ['@celsoft/coordinator', 'coordinator'];
 export const ROOT = packageRoot(dirname(fileURLToPath(import.meta.url)));
 export const AGENTS = join(ROOT, 'agents');
+/** The Bus Client a Landing Script imports, and the hook that lets it. */
+export const CLIENT = join(ROOT, 'client');
 /** The shipped skills, one folder per Skill Kind, each a plugin. */
 export const SKILL_KINDS = join(ROOT, 'skills');
 

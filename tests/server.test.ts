@@ -1,9 +1,10 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { tokenHash } from '../src/lib/server/bus';
+import { runScript } from '../src/lib/server/commands';
 import { paths } from '../src/lib/server/paths';
 import { LiveRefused, Server, type ServerConfig } from '../src/lib/server/web/server';
 import { build } from '../src/port/port';
@@ -205,4 +206,34 @@ test("a folder's own Agent Types, in its Home, add to the shipped ones and repla
 	expect(again.system.types.reviewer.description).toBe('Reviews.');
 	expect(again.system.types.free.description).toBe('Mine.');
 	expect(again.system.types.console).toBeDefined();
+});
+
+test('a Landing Script acts as the user through the Bus Client with its Run Token, each Message marked with its via, and the token dies with the run', async () => {
+	agent(server, 'a', 'ta');
+	const dir = tmpPath();
+	writeFileSync(join(dir, 'script.mjs'), [
+		"import { bus, slot } from '@celsoft/coordinator/client';",
+		"const me = await bus.send('slot', { slot });",
+		"await bus.send('slot_badge', { slot, name: 'ticket', label: `Stage ${me.stage}`, tone: 'warning' });",
+		"await bus.send('slot_property', { slot, name: 'Jira ticket', value: 'WEB-142', link: 'https://acme.atlassian.net/browse/WEB-142' });",
+		"await bus.send('message', { to: slot, text: 'from the script' });",
+		"console.log(JSON.stringify((await bus.state()).sessions['id-a'].badges));"
+	].join('\n'));
+	const landings = server.system.landings;
+	const token = landings.runTokens.issue('acme/api During landing for acme/api@a');
+	const ran = await runScript('script.mjs', dir, dir, { COORDINATOR_SLOT: 'acme/api@a', COORDINATOR_BUS: landings.busUrl, COORDINATOR_TOKEN: token });
+	landings.runTokens.end(token);
+	expect(ran).toMatchObject({ ok: true });
+	expect(JSON.parse(ran.output)).toMatchObject([{ name: 'ticket', label: 'Stage planning', tone: 'warning' }]);
+	expect(server.system.bus.latestAt('acme/api@a')!.properties).toMatchObject([{ name: 'Jira ticket', value: 'WEB-142', link: 'https://acme.atlassian.net/browse/WEB-142', by: 'user' }]);
+	expect(server.system.bus.messages().find((m) => m.body.text === 'from the script')).toMatchObject({ from: 'user', via: 'acme/api During landing for acme/api@a' });
+	expect((await api(server, '/api/user', { type: 'slot', body: { slot: 'acme/api@a' } }, token))[0]).toBe(401);
+	expect((await api(server, '/api/state', undefined, token))[0]).toBe(401);
+});
+
+test("the user's own token is marked cli on what it sends", async () => {
+	agent(server, 'a', 'ta');
+	const user = JSON.parse(readFileSync(join(tmp, 'state', 'state', 'web', 'user-token'), 'utf8')) as string;
+	await api(server, '/api/user', { type: 'message', body: { to: 'acme/api@a', text: 'from the cli' } }, user);
+	expect(server.system.bus.messages().find((m) => m.body.text === 'from the cli')).toMatchObject({ from: 'user', via: 'cli' });
 });

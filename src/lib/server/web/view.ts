@@ -90,7 +90,7 @@ function sessionView(
 	const ask = asked ? { id: asked.id, at: asked.at, kind: asked.body.kind, text: asked.body.text, about: asked.body.about ?? null } : null;
 	const followers = slot ? followersOf(sessions, slot) : [];
 	const l = slot ? landings[slot] : undefined;
-	const landing = l ? { state: l.state, method: l.method, title: l.title, reason: l.reason, link: l.link, pr: l.pr, commits: l.commits, summary: l.summary, revised: l.revised, change: l.change, repo: l.repo, updated_at: l.updated_at } : null;
+	const landing = l ? { state: l.state, method: l.method, title: l.title, reason: l.reason, link: l.link, pr: l.pr, commits: l.commits, summary: l.summary, revised: l.revised, change: l.change, repo: l.repo, during: l.during, updated_at: l.updated_at } : null;
 	const work_prs = workPrs.filter((w) => w.slot === slot).reverse()
 		.map((w) => ({ repo: w.repo, head: w.head, base: w.base, title: w.title, about: w.about, number: w.number, link: w.link, state: w.state, reason: w.reason, at: w.at }));
 	const follower_requests = requests.filter((r) => r.lead === slot && r.state === 'pending')

@@ -115,6 +115,9 @@ export class Messaging {
 			start_now: (s, b) => this.startHeld(s, b.held),
 			read: (s, _b, allowed) => this.read(s, allowed),
 			waiting: (s) => ({ newest: this.bus.pending(s).reduce<number | null>((n, m) => Math.max(n ?? 0, m.id), null) }),
+			slot: (_s, b) => this.slotView(b.slot),
+			slot_property: (s, b) => this.slotProperty(s, b),
+			slot_badge: (s, b) => this.slotBadge(s, b),
 			slots: async (_s, b) => this.slotList(b.repo ? { ...b, repo: (await this.catalogs.repos.known(b.repo)).repo } : b),
 			history: (_s, b) => this.history(b),
 			repos: async (_s, b) => (b.repo ? { ...(await this.catalogs.repos.detail(b.repo, !!b.fresh)) } : { repos: await this.catalogs.repos.summaries() }),
@@ -634,6 +637,47 @@ export class Messaging {
 		const me = this.bus.liveAt(slot);
 		if (!me) throw new Refused(`${slot} has no agent running`);
 		return me;
+	}
+
+	/** The latest record of a slot the bus knows, or a refusal. */
+	private knownSlot(slot: string): Session {
+		const s = this.bus.latestAt(slot);
+		if (!s) throw new Refused(`the bus knows no slot ${slot}`);
+		return s;
+	}
+
+	private slotView(slot: string): Answer {
+		const s = this.knownSlot(slot);
+		const l = this.bus.landing(slot);
+		return {
+			slot, type: s.type, live: isLive(s), state: s.state, stage: s.stage, status: s.status, task: s.task, leash: s.leash, lead: s.lead,
+			landing: l && { state: l.state, method: l.method, title: l.title, commit: l.commit, branch: l.branch, pr: l.pr, link: l.link, reason: l.reason, about: l.about },
+			issues: this.bus.issues().filter((i) => i.holder === slot && i.state !== 'closed').map((i) => ({ issue: addressOfIssue(i), title: i.title })),
+			properties: s.properties.map(({ name, value, link }) => ({ name, value, link })),
+			badges: s.badges.map(({ name, label, tone }) => ({ name, label, tone }))
+		};
+	}
+
+	private slotProperty(sender: string, b: Body): Answer {
+		const s = this.knownSlot(b.slot);
+		const properties = s.properties.filter((p) => p.name !== b.name);
+		if (b.value !== undefined) {
+			const at = s.properties.findIndex((p) => p.name === b.name);
+			properties.splice(at < 0 ? properties.length : at, 0, { name: b.name, value: b.value, link: b.link ?? null, by: sender, at: now() });
+		}
+		this.bus.updateSession(s.id, { properties });
+		return { slot: b.slot, properties: properties.map(({ name, value, link }) => ({ name, value, link })) };
+	}
+
+	private slotBadge(sender: string, b: Body): Answer {
+		const s = this.knownSlot(b.slot);
+		const badges = s.badges.filter((x) => x.name !== b.name);
+		if (b.label !== undefined) {
+			const at = s.badges.findIndex((x) => x.name === b.name);
+			badges.splice(at < 0 ? badges.length : at, 0, { name: b.name, label: b.label, tone: b.tone, by: sender, at: now() });
+		}
+		this.bus.updateSession(s.id, { badges });
+		return { slot: b.slot, badges: badges.map(({ name, label, tone }) => ({ name, label, tone })) };
 	}
 
 	private slotList(body: Body): Answer {

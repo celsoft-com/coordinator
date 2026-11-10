@@ -34,7 +34,8 @@
 		{ key: 'Started by', show: startedBy },
 		{ key: 'Started', value: when(s.started) },
 		...(s.pane ? [{ key: 'Herdr pane', value: s.pane, mono: true }] : []),
-		{ key: 'Session ID', value: s.id, mono: true, test: 'uuid' }
+		{ key: 'Session ID', value: s.id, mono: true, test: 'uuid' },
+		...s.properties.map((p) => ({ key: p.name, value: p.value, test: `property-${p.name}`, href: p.link }))
 	]);
 </script>
 
@@ -45,7 +46,7 @@
 <div class="content-stack" data-detail={s.id}>
 	<div class="page-head">
 		<div class="titles">
-			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} />{#if s.slot}<span data-test="stage"><Badge tone="info">{s.stage}</Badge></span>{/if}</div>
+			<div class="title-row"><h1 class="title" data-test="track">{s.track}</h1><Chip session={s} />{#if s.slot}<span data-test="stage"><Badge tone="info">{s.stage}</Badge></span>{/if}{#each s.badges as b (b.name)}<span data-slot-badge={b.name} title="Set by {b.by}, {when(b.at)}"><Badge tone={b.tone}>{b.label}</Badge></span>{/each}</div>
 			<p class="body-sm sub">Agent · {s.type}</p>
 		</div>
 		<div class="actions">
@@ -111,6 +112,7 @@
 						{#if s.landing.change}<a href={changeHash(s.landing.repo, s.landing.change)} data-test="landing-change">Its summary in {s.landing.repo}'s landings</a>{/if}
 						{#if s.landing.link}<a class="mono-sm" href={s.landing.link} target="_blank" rel="noreferrer" data-test="landing-link">{s.landing.link}</a>{/if}
 						{#if s.landing.reason}<p class="body-sm reason" data-test="landing-reason">{s.landing.reason}</p>{/if}
+						{#if s.landing.during}<p class="body-sm reason" data-test="landing-during">During landing ran {when(s.landing.during.at)}: {s.landing.during.ok ? 'finished' : 'failed'}{s.landing.during.note ? `, ${s.landing.during.note}` : ''}</p>{/if}
 						{#if s.landing.commits.length}<ul class="commits mono-sm">{#each s.landing.commits as c (c)}<li>{c}</li>{/each}</ul>{/if}
 					</div>
 				</Panel>

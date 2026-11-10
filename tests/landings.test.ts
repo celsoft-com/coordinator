@@ -1,10 +1,10 @@
 /** Landings against real git: a bare repo stands in for origin, and a fake for GitHub's API. */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { failure, runCommand } from '../src/lib/server/commands';
+import { failure, runScript } from '../src/lib/server/commands';
 import { GitHubError, type Budget, type GitHubApi, type OpenedPr, type PrState } from '../src/lib/server/github';
 import { BUS, isRefusal, USER, type LandingMethod } from '../src/lib/server/model';
 import { POLL_MS, READS_PER_MINUTE } from '../src/lib/server/system/landings';
@@ -428,100 +428,169 @@ test('a server that may not push records a dry-run Work PR and opens nothing', a
 	expect(w.system.bus.issue(ISSUE)!.comments).toEqual([]);
 });
 
-const withCommands = (w: Awaited<ReturnType<typeof world>>, commands: { pre_land?: string; post_land?: string }) => {
+/** Each script written into the repo's main checkout as scripts/<setting>.mjs, and named in the repo's settings. */
+const withScripts = (w: Awaited<ReturnType<typeof world>>, scripts: { pre_land?: string; during_land?: string; post_land?: string }) => {
 	const repo = w.system.bus.repo(REPO)!;
-	w.system.bus.putRepo({ ...repo, settings: { ...repo.settings, ...commands } });
+	const settings: Record<string, string> = {};
+	mkdirSync(join(w.checkout, 'scripts'), { recursive: true });
+	for (const [key, body] of Object.entries(scripts)) {
+		writeFileSync(join(w.checkout, 'scripts', `${key}.mjs`), body);
+		settings[key] = `scripts/${key}.mjs`;
+	}
+	w.system.bus.putRepo({ ...repo, settings: { ...repo.settings, ...settings } });
 };
 const real = (path: string) => realpathSync(path);
+/** A script that writes its slot, its folder, and whether it has a Run Token into a file, then exits with code. */
+const reports = (file: string, code = 0) =>
+	`import { writeFileSync } from 'node:fs';\nimport { slot } from '@celsoft/coordinator/client';\n` +
+	`writeFileSync(${JSON.stringify(file)}, [slot, process.cwd(), !!process.env.COORDINATOR_TOKEN, Object.keys(process.env).some((k) => k.startsWith('LAND_'))].join(' '));\n` +
+	`console.log('testing'); process.exit(${code});\n`;
 
-test('a failing Before landing command refuses the land with its output, and nothing is pushed', async () => {
+test('a failing Before landing script refuses the land with its output, and nothing is pushed', async () => {
 	const w = await world('push');
 	const before = git(w.origin, 'rev-parse', 'main');
-	withCommands(w, { pre_land: 'echo "testing $LAND_REPO $LAND_BRANCH $LAND_BASE $LAND_COMMIT in $(pwd -P)"; exit 3' });
-	const sha = w.commit('a.txt');
-	const out = await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x', about: ISSUE, end: true });
-	expect(out).toMatchObject({ state: 'refused' });
-	expect(String(out.reason)).toContain(`Before landing command \`echo`);
-	expect(String(out.reason)).toContain('failed (exit 3)');
-	expect(String(out.reason)).toContain(`testing ${REPO} ${TRACK} main ${sha} in ${real(w.wt)}`);
+	const out = join(w.tmp, 'pre.out');
+	withScripts(w, { pre_land: reports(out, 3) });
+	w.commit('a.txt');
+	const landed = await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x', about: ISSUE, end: true });
+	expect(landed).toMatchObject({ state: 'refused' });
+	expect(String(landed.reason)).toContain('Before landing script `scripts/pre_land.mjs` failed (exit 3)');
+	expect(String(landed.reason)).toContain('testing');
+	expect(readFileSync(out, 'utf8')).toBe(`${SLOT} ${real(w.wt)} true false`);
 	expect(git(w.origin, 'rev-parse', 'main')).toBe(before);
 	expect(stage(w)).toBe('building');
 	expect(w.system.bus.issue(ISSUE)).toMatchObject({ state: 'held' });
 });
 
-test('a passing Before landing command lets the land go ahead, and a Sandbox runs it too', async () => {
+test("Before landing runs the main checkout's script, never the one on the slot's branch", async () => {
 	const w = await world('push');
-	withCommands(w, { pre_land: 'true' });
+	withScripts(w, { pre_land: 'process.exit(0);\n' });
+	mkdirSync(join(w.wt, 'scripts'), { recursive: true });
+	writeFileSync(join(w.wt, 'scripts', 'pre_land.mjs'), 'process.exit(9);\n');
+	git(w.wt, 'add', 'scripts/pre_land.mjs');
+	const sha = w.commit('a.txt');
+	expect(await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'landed' });
+	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
+});
+
+test('a passing Before landing script lets the land go ahead, a Sandbox runs it too, and a missing one refuses', async () => {
+	const w = await world('push');
+	withScripts(w, { pre_land: '' });
 	const sha = w.commit('a.txt');
 	expect(await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'landed' });
 	expect(git(w.origin, 'rev-parse', 'main')).toBe(sha);
 
 	const dry = await world('push', false);
-	withCommands(dry, { pre_land: 'exit 1', post_land: 'mise run deploy' });
+	withScripts(dry, { pre_land: 'process.exit(1);\n', post_land: '' });
 	dry.commit('a.txt');
-	expect(await dry.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/Before landing command `exit 1` failed/) });
-	withCommands(dry, { pre_land: 'true' });
-	expect(await dry.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'dry_run', reason: expect.stringMatching(/then run its After landing command `mise run deploy`/) });
+	expect(await dry.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/Before landing script `scripts\/pre_land.mjs` failed/) });
+	withScripts(dry, { pre_land: '' });
+	expect(await dry.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'dry_run', reason: expect.stringMatching(/then run its After landing script `scripts\/post_land.mjs`/) });
+	const repo = dry.system.bus.repo(REPO)!;
+	dry.system.bus.putRepo({ ...repo, settings: { ...repo.settings, pre_land: 'scripts/gone.mjs' } });
+	expect(await dry.send('land', { summary: 'The change.', built: 'What was built.', title: 'x' })).toMatchObject({ state: 'refused', reason: expect.stringMatching(/does not exist: land the script on the default branch first/) });
 });
 
-test('a branch behind is told to leave testing to land when the repo has a Before landing command', async () => {
+test('a branch behind is told to leave testing to land when the repo has a Before landing script', async () => {
 	const w = await world('push');
-	withCommands(w, { pre_land: 'mise run test' });
+	withScripts(w, { pre_land: '' });
 	const other = join(w.tmp, 'other');
 	execFileSync('git', ['clone', '-q', w.origin, other]);
 	w.commit('theirs.txt', other);
 	git(other, 'push', '-q', 'origin', 'main');
 	w.commit('mine.txt');
 	const out = await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'Mine' });
-	expect(String(out.reason)).toMatch(/rebase onto it, resolve any conflicts, and send land again; land runs `mise run test` before it pushes/);
+	expect(String(out.reason)).toMatch(/rebase onto it, resolve any conflicts, and send land again; land runs `scripts\/pre_land.mjs` before it pushes/);
 });
 
-test('the After landing command runs in the default branch checkout once a push lands, and its failure is told without undoing it', async () => {
+test('the After landing script runs in the default branch checkout once a push lands, and its failure is told without undoing it', async () => {
 	const w = await world('push');
 	const out = join(w.tmp, 'post.out');
-	withCommands(w, { post_land: `echo "$LAND_COMMIT $(pwd -P)" > '${out}'` });
-	const sha = w.commit('a.txt');
+	withScripts(w, { post_land: reports(out) });
+	w.commit('a.txt');
 	const landed = await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x', about: ISSUE, end: true });
-	expect(landed).toMatchObject({ state: 'landed', next: expect.stringMatching(/After landing command runs now/) });
-	await vi.waitFor(() => expect(readFileSync(out, 'utf8').trim()).toBe(`${sha} ${real(w.checkout)}`));
+	expect(landed).toMatchObject({ state: 'landed', next: expect.stringMatching(/After landing script runs now/) });
+	await vi.waitFor(() => expect(readFileSync(out, 'utf8')).toBe(`${SLOT} ${real(w.checkout)} true false`));
 
-	withCommands(w, { post_land: 'echo deploy broke; exit 2' });
+	withScripts(w, { post_land: "console.log('deploy broke'); process.exit(2);\n" });
 	w.commit('b.txt');
 	await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'y', about: ISSUE });
-	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing command `echo deploy broke; exit 2` failed \(exit 2\)[\s\S]*deploy broke[\s\S]*The work is landed/));
-	expect(w.system.bus.messages().some((m) => m.from === BUS && m.to === USER && /After landing command/.test(String(m.body.text)))).toBe(true);
+	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing script `scripts\/post_land.mjs` failed \(exit 2\)[\s\S]*deploy broke[\s\S]*The work is landed/));
+	expect(w.system.bus.messages().some((m) => m.from === BUS && m.to === USER && /After landing script/.test(String(m.body.text)))).toBe(true);
 	expect(w.system.bus.landing(SLOT)).toMatchObject({ state: 'landed' });
 });
 
-test('the After landing command waits on a stuck checkout, and runs once it is current', async () => {
+test('the After landing script waits on a stuck checkout, and runs once it is current', async () => {
 	const w = await world('push');
-	withCommands(w, { post_land: 'echo "$LAND_COMMIT" > ran' });
+	withScripts(w, { post_land: "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran', 'yes');\n" });
 	writeFileSync(join(w.checkout, 'a.txt'), 'The user wrote this');
-	const sha = w.commit('a.txt');
+	w.commit('a.txt');
 	await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'x', about: ISSUE });
-	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing command .* waits: the main checkout is stuck behind origin/));
+	await vi.waitFor(() => expect(w.told().join('\n')).toMatch(/After landing script .* waits: the main checkout is stuck behind origin/));
 	expect(existsSync(join(w.checkout, 'ran'))).toBe(false);
 	execFileSync('rm', [join(w.checkout, 'a.txt')]);
 	await w.system.landings.checkouts.sync(REPO);
-	await vi.waitFor(() => expect(readFileSync(join(w.checkout, 'ran'), 'utf8').trim()).toBe(sha));
+	await vi.waitFor(() => expect(readFileSync(join(w.checkout, 'ran'), 'utf8')).toBe('yes'));
 });
 
-test("a merged PR fast-forwards the checkout and runs the After landing command on origin's commit", async () => {
+test("a merged PR fast-forwards the checkout and runs the After landing script on origin's commit", async () => {
 	const w = await world('pr');
-	withCommands(w, { post_land: 'echo "$LAND_COMMIT" > merged.out' });
+	withScripts(w, { post_land: "import { writeFileSync } from 'node:fs';\nwriteFileSync('merged.out', 'yes');\n" });
 	const sha = w.commit('a.txt');
 	await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'Fix', about: ISSUE, end: true });
 	git(w.wt, 'push', '-q', 'origin', `${sha}:refs/heads/main`);
 	w.github.pr = { state: 'MERGED' };
 	await w.system.landings.watch();
-	await vi.waitFor(() => expect(readFileSync(join(w.checkout, 'merged.out'), 'utf8').trim()).toBe(sha));
+	await vi.waitFor(() => expect(readFileSync(join(w.checkout, 'merged.out'), 'utf8')).toBe('yes'));
 	expect(git(w.checkout, 'rev-parse', 'main')).toBe(sha);
 });
 
-test('a landing command that runs too long is killed and counted as failed', async () => {
-	const ran = await runCommand('echo started; sleep 5', tmpPath(), {}, 200);
+test('During landing runs while the PR is open, on its schedule, one at a time, records its last run, and stops once it merges', async () => {
+	const w = await world('pr');
+	const out = join(w.tmp, 'during.out');
+	withScripts(w, { during_land: `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(out)}, 'x');\nawait new Promise((r) => setTimeout(r, 300));\nconsole.log('WEB-142 In Review');\n` });
+	const sha = w.commit('a.txt');
+	await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'Fix', about: ISSUE });
+	const t = Date.now();
+	w.system.landings.duringPass(t);
+	w.system.landings.duringPass(t);
+	await vi.waitFor(() => expect(w.system.bus.landing(SLOT)!.during).toMatchObject({ ok: true, note: 'WEB-142 In Review' }));
+	expect(readFileSync(out, 'utf8')).toBe('x');
+	w.system.landings.duringPass(Date.now() + 60_000);
+	expect(readFileSync(out, 'utf8')).toBe('x');
+	w.system.landings.duringPass(Date.now() + 3 * 60_000);
+	await vi.waitFor(() => expect(readFileSync(out, 'utf8')).toBe('xx'));
+	await vi.waitFor(() => expect(w.system.landings['during'].size).toBe(0));
+	git(w.wt, 'push', '-q', 'origin', `${sha}:refs/heads/main`);
+	w.github.pr = { state: 'MERGED' };
+	await w.system.landings.watch();
+	w.system.landings.duringPass(Date.now() + 10 * 60_000);
+	await new Promise((r) => setTimeout(r, 500));
+	expect(readFileSync(out, 'utf8')).toBe('xx');
+});
+
+test('During landing never runs on a server that lands nothing, nor for a push repo', async () => {
+	const dry = await world('pr', false);
+	const out = join(dry.tmp, 'during.out');
+	withScripts(dry, { during_land: `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(out)}, 'x');\n` });
+	dry.commit('a.txt');
+	await dry.send('land', { summary: 'The change.', built: 'What was built.', title: 'Fix' });
+	dry.system.landings.duringPass();
+	const w = await world('push');
+	withScripts(w, { during_land: `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(out)}, 'x');\n` });
+	w.commit('a.txt');
+	await w.send('land', { summary: 'The change.', built: 'What was built.', title: 'Fix' });
+	w.system.landings.duringPass();
+	await new Promise((r) => setTimeout(r, 500));
+	expect(existsSync(out)).toBe(false);
+});
+
+test('a Landing Script that runs too long is killed and counted as failed', async () => {
+	const dir = tmpPath();
+	writeFileSync(join(dir, 'slow.mjs'), "console.log('started');\nawait new Promise((r) => setTimeout(r, 5000));\n");
+	const ran = await runScript('slow.mjs', dir, dir, {}, 200);
 	expect(ran).toMatchObject({ ok: false, timedOut: true, output: 'started' });
-	expect(failure('The command', 'sleep 5', ran)).toMatch(/ran past .* minutes and was killed/);
+	expect(failure('The script', 'slow.mjs', ran, 200)).toMatch(/ran past .* minutes and was killed/);
 });
 
 test("a refused land fires land_refused and PR feedback fires pr_feedback, each giving the profile's handlers", async () => {
