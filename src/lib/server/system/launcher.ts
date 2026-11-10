@@ -109,8 +109,9 @@ export class Launcher {
 		if (at && real(at) !== real(path))
 			throw new Refused(
 				`branch ${track} of ${repo} is checked out at ${at}, not at its slot's place; move it there with ` +
-					`mkdir -p ${dirname(path)} && git -C ${at} worktree move ${at} ${path} (a Claude conversation started there is kept under its old folder's ` +
-					'name in Claude\'s projects folder, so move its file to the new folder\'s name too), then try again'
+					`mkdir -p ${dirname(path)} && git -C ${at} worktree move ${at} ${path} (a Claude conversation started there is kept in ` +
+					'Claude\'s projects folder under the old folder\'s name, so once that Claude has ended, move its file to the new ' +
+					'folder\'s name before resuming it), then try again'
 			);
 		return path;
 	}

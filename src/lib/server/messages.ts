@@ -352,8 +352,8 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 		t('adopt', "Make a worktree that already exists at its slot's place a slot the bus knows, with no agent running, or record " +
 			'again a known slot with none running, replacing its latest record. A message or resume later brings it up: with session, ' +
 			'resuming that conversation with the bus wired in (a Claude Session still running there is the slot\'s agent at once, ' +
-			'without the bus, until you stop it), else a fresh agent. It only records; move a worktree elsewhere into place with git, ' +
-			'and a moved conversation\'s file with it, first.', AdoptBody),
+			'without the bus, until you stop it), else a fresh agent. It only records: move a worktree elsewhere into place with git first, and ' +
+			'after stop, move a moved conversation\'s file to its new folder\'s name in Claude\'s projects folder before resume.', AdoptBody),
 		t('throttle', 'See what the throttle sees and is doing: its level, what it says, the agent it asked to pause, and the work ' +
 			'it holds until resources recover, oldest first.', ThrottleBody),
 		t('start_now', "The user's alone, as their page's Start now: run one piece of work the throttle holds at once, whatever resources say.",
