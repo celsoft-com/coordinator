@@ -373,7 +373,7 @@ export class Messaging {
 	}
 
 	private async adopt(sender: string, body: Body): Promise<Answer> {
-		const session = await this.launcher.adopt(body.type, body.track, body.task, sender, body.repo);
+		const session = await this.launcher.adopt(body.type, body.track, body.task, sender, body.repo, body.session);
 		this.bus.record(sender, BUS, 'adopt', body);
 		return { adopted: slotOf(session) };
 	}

@@ -22,7 +22,7 @@ Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Se
   - **Every change to a stored shape is an upgrade step** ([upgrades.ts](src/lib/server/upgrades.ts)): numbered, run once on copies after a backup, tested on the shape before it; a file of a newer format is refused, never loaded leniently.
 - **macOS and Linux, through packages.** OS-specific work goes to a package that does it well, used as-is; anything none covers goes in one compatibility layer, done one way (in another language if TypeScript cannot do it without per-OS code), never spread through the code. Nothing needs the layer yet, and a test refuses a platform check or a one-OS program in `src` (DESIGN.md Platforms).
 - **SSH means no screen.** A command run over SSH is the user working remotely, with no one at that machine's desktop, so it never opens a browser or anything else on its screen; it prints what the user needs, such as a link (`is-in-ssh` tells). A local terminal means they sit at that desktop, so opening there is fine.
-- **Only what it started.** The bus records only Sessions the server started, found in Herdr by their Claude session id; a Claude it did not start is never recorded, even in a worktree, so two servers sharing one Herdr never show each other's agents.
+- **Only what it started.** The bus records only Sessions the server started, found in Herdr by their Claude session id; a Claude it did not start is never recorded, even in a worktree, so two servers sharing one Herdr never show each other's agents. The one exception is a Claude Session named in `adopt`'s `session`, which the bus is told to take over (DESIGN.md Adopting Herdr work).
 
 ## Terms
 

@@ -155,7 +155,14 @@ export const AdoptBody = z.strictObject({
 	type: text('the Agent Type that drives the slot once it is brought up'),
 	track: Track.describe('the track: the branch the worktree has checked out'),
 	repo: repoField("the repo, as org/repo from the catalog's repos"),
-	task: text('what the slot is for, given to its agent when it is brought up')
+	task: text('what the slot is for, given to its agent when it is brought up'),
+	session: z
+		.uuid()
+		.describe(
+			'the Claude session id of a conversation already working in the worktree, to record the slot under it so bringing the ' +
+				'slot up resumes that conversation; left out, it comes up as a fresh agent'
+		)
+		.optional()
 });
 
 export const IssueOpenBody = z.strictObject({
@@ -342,8 +349,11 @@ export const TYPES: Record<string, MessageType> = Object.fromEntries(
 			'says held, and you are told by message once it starts.', StartBody),
 		t('stop', "End an agent's Session when its work is done or it is no longer needed.", StopBody),
 		t('resume', 'Bring a slot whose agent ended back up, in its own worktree, resuming its conversation where it can.', ResumeBody),
-		t('adopt', "Make a worktree that already exists at its slot's place a slot the bus knows, with no agent running; " +
-			'a message to it later brings it up with a fresh agent there.', AdoptBody),
+		t('adopt', "Make a worktree that already exists at its slot's place a slot the bus knows, with no agent running, or record " +
+			'again a known slot with none running, replacing its latest record. A message or resume later brings it up: with session, ' +
+			'resuming that conversation with the bus wired in (a Claude Session still running there is the slot\'s agent at once, ' +
+			'without the bus, until you stop it), else a fresh agent. It only records; move a worktree elsewhere into place with git, ' +
+			'and a moved conversation\'s file with it, first.', AdoptBody),
 		t('throttle', 'See what the throttle sees and is doing: its level, what it says, the agent it asked to pause, and the work ' +
 			'it holds until resources recover, oldest first.', ThrottleBody),
 		t('start_now', "The user's alone, as their page's Start now: run one piece of work the throttle holds at once, whatever resources say.",

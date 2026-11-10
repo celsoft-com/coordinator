@@ -112,9 +112,6 @@ test('an existing worktree is adopted as a slot and comes up fresh when messaged
 	expect(rec.adopted).toBe(true);
 	expect(isLive(rec)).toBe(false);
 	expect(rec.cwd).toBe(path);
-	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'x' })).rejects.toThrow(
-		/already knows/
-	);
 	system.launcher.launches = true;
 	await system.slots.bringUp('acme/api@old/work', true);
 	const s = system.bus.liveAt('acme/api@old/work')!;
@@ -130,4 +127,83 @@ test('adopting needs the worktree at its slot place', async () => {
 	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'nowhere', repo: API, task: 'x' })).rejects.toThrow(
 		/no worktree of acme\/api on branch nowhere/
 	);
+});
+
+const CLAUDE = '0b6f2a4e-6c1d-4c0e-9a51-3d2f9e7a1c55';
+
+/** A worktree of acme/api on track, made with git at path (its slot's place unless named). */
+function worktree(system: System, track: string, path = system.launcher.worktree(API, track)): string {
+	execFileSync('git', ['-C', system.launcher.checkout(API), 'worktree', 'add', '-q', '-b', track, path]);
+	return path;
+}
+
+test('adopting with session records the slot under that Claude Session, so bringing it up resumes its conversation', async () => {
+	const { system, herdr } = makeSystem();
+	worktree(system, 'old/work');
+	await system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'finish it', session: CLAUDE });
+	const rec = system.bus.latestAt('acme/api@old/work')!;
+	expect([rec.id, rec.adopted, isLive(rec)]).toEqual([CLAUDE, false, false]);
+	system.launcher.launches = true;
+	await system.slots.bringUp('acme/api@old/work', true);
+	const argv = typed(herdr.relaunched[0][2]);
+	expect(argv[argv.indexOf('--resume') + 1]).toBe(CLAUDE);
+	expect(system.bus.liveAt('acme/api@old/work')!.id).toBe(CLAUDE);
+});
+
+test("an adopted Session whose Claude still runs is the slot's agent until stopped, then resumes", async () => {
+	const { system, herdr } = makeSystem();
+	worktree(system, 'old/work');
+	await system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'finish it', session: CLAUDE });
+	system.launcher.launches = true;
+	herdr.panesNow = [pane('w1:p30', { claudeSession: CLAUDE })];
+	await system.slots.bringUp('acme/api@old/work', true);
+	expect(system.bus.liveAt('acme/api@old/work')!.pane).toBe('w1:p30');
+	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'x' })).rejects.toThrow(
+		/has an agent running.*stop it first/
+	);
+	herdr.panesNow = [];
+	await system.launcher.stop('acme/api@old/work');
+	await system.messaging.send(USER, 'resume', { to: 'acme/api@old/work' });
+	await untilLive(system, 'acme/api@old/work');
+	const argv = typed(herdr.relaunched[0][2]);
+	expect(argv[argv.indexOf('--resume') + 1]).toBe(CLAUDE);
+});
+
+test('adopting again replaces the latest record of a slot with no agent running, keeping its properties', async () => {
+	const { system } = makeSystem();
+	worktree(system, 'old/work');
+	await system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'first' });
+	const first = system.bus.latestAt('acme/api@old/work')!;
+	await system.messaging.send(USER, 'slot_property', { slot: 'acme/api@old/work', name: 'Version', value: '1' });
+	await system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'second', session: CLAUDE });
+	expect(system.bus.find({ id: first.id })).toBeNull();
+	const now = system.bus.latestAt('acme/api@old/work')!;
+	expect([now.id, now.task, now.properties.map((p) => p.value)]).toEqual([CLAUDE, 'second', ['1']]);
+	await system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'third', session: CLAUDE });
+	expect(system.bus.latestAt('acme/api@old/work')!.task).toBe('third');
+});
+
+test("a session already another slot's is refused", async () => {
+	const { system } = makeSystem();
+	worktree(system, 'a');
+	worktree(system, 'b');
+	await system.messaging.send(USER, 'adopt', { type: 'free', track: 'a', repo: API, task: 'x', session: CLAUDE });
+	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'b', repo: API, task: 'x', session: CLAUDE })).rejects.toThrow(
+		/already acme\/api@a's on the bus/
+	);
+});
+
+test('a branch checked out outside its slot place is refused for adopt and start, naming the move that fixes it', async () => {
+	const { system } = makeSystem();
+	const elsewhere = join(dirname(system.launcher.checkout(API)), 'herdr-wt');
+	worktree(system, 'old/work', elsewhere);
+	const move = new RegExp(`checked out at .*herdr-wt.*mkdir -p .*worktrees/old/work/acme && git .*worktree move .*herdr-wt .*worktrees/old/work/acme/api`);
+	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'x' })).rejects.toThrow(move);
+	await expect(system.launcher.start('free', 'old/work', 'x', USER, API)).rejects.toThrow(move);
+	const place = system.launcher.worktree(API, 'old/work');
+	mkdirSync(dirname(place), { recursive: true });
+	execFileSync('git', ['-C', elsewhere, 'worktree', 'move', elsewhere, place]);
+	await expect(system.messaging.send(USER, 'adopt', { type: 'free', track: 'old/work', repo: API, task: 'x' })).resolves.toEqual({
+		adopted: 'acme/api@old/work'
+	});
 });

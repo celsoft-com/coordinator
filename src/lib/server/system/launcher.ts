@@ -1,9 +1,11 @@
 /** Starting agents in their slots on a track, adopting existing worktrees as slots, and stopping agents. */
 
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { startable, type AgentType } from '../agentTypes';
 import { tokenHash, type Bus } from '../bus';
-import { HerdrError, type HerdrService } from '../herdr';
+import { HerdrError, WorktreeBusy, type HerdrService } from '../herdr';
 import { prepare, type Launch } from '../launch';
 import type { Resolved } from './skills';
 import { get } from '../log';
@@ -16,6 +18,7 @@ import type { Catalogs } from './catalog';
 import type { Config } from './config';
 
 const LOG = get('launcher');
+const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
 
 export class Launcher {
 	constructor(
@@ -71,22 +74,45 @@ export class Launcher {
 		const slot = slotName(repo, track);
 		this.free(slot);
 		await this.trackFits(repo, track);
+		await this.inPlace(repo, track);
 		return { repo, track, slot };
 	}
 
-	/** Record a worktree already at its slot's place, on its track's branch, as a slot with no agent running. */
-	async adopt(typeName: string, track: string, task: string, parent: string, repo: string): Promise<Session> {
+	/** Record a worktree already at its slot's place, on its track's branch, as a slot with no agent running: a slot new to the
+	 * bus, or a known one whose agent is not running, its latest record replaced. With session, the slot is recorded under that
+	 * Claude Session, so bringing it up resumes its conversation; else it comes up fresh. It only records. */
+	async adopt(typeName: string, track: string, task: string, parent: string, repo: string, claudeSession?: string): Promise<Session> {
 		const kind = this.startableType(typeName);
 		track = checkedTrack(track);
 		repo = (await this.catalogs.repos.known(repo)).repo;
 		const slot = slotName(repo, track);
-		if (this.bus.latestAt(slot)) throw new Refused(`the bus already knows ${slot}`);
+		const live = this.bus.liveAt(slot);
+		if (live && live.id !== claudeSession) throw new Refused(`${slot} has an agent running (Session ${live.id}); stop it first, then adopt again`);
+		const other = claudeSession ? this.bus.find({ id: claudeSession }) : null;
+		if (other && slotOf(other) !== slot) throw new Refused(`Claude Session ${claudeSession} is already ${slotOf(other) ?? 'the console'}'s on the bus`);
 		await this.trackFits(repo, track);
-		const path = this.worktree(repo, track);
-		if ((await Repos.branchAt(path)) !== track) throw new Refused(`no worktree of ${repo} on branch ${track} at ${path}`);
+		const path = await this.inPlace(repo, track);
+		if ((await Repos.branchAt(path)) !== track)
+			throw new Refused(`no worktree of ${repo} on branch ${track} at ${path}; make one there with git worktree add, or start the slot instead`);
+		const before = this.bus.latestAt(slot);
+		if (before?.adopted) this.bus.forget(new Set([before.id]), null);
 		return this.bus.addSession({
-			id: randomUUID(), track, type: kind.name, parent, task, repo, cwd: path, state: 'stopped', ended: now(), adopted: true
+			id: claudeSession ?? randomUUID(), track, type: kind.name, parent, task, repo, cwd: path, state: 'stopped', ended: now(),
+			adopted: !claudeSession, properties: before?.properties ?? [], badges: before?.badges ?? []
 		});
+	}
+
+	/** The slot's place, refused while the track's branch is checked out somewhere else, which the bus would never find. */
+	private async inPlace(repo: string, track: string): Promise<string> {
+		const path = this.worktree(repo, track);
+		const at = await this.catalogs.repos.git.checkedOut(this.checkout(repo), track);
+		if (at && real(at) !== real(path))
+			throw new Refused(
+				`branch ${track} of ${repo} is checked out at ${at}, not at its slot's place; move it there with ` +
+					`mkdir -p ${dirname(path)} && git -C ${at} worktree move ${at} ${path} (a Claude conversation started there is kept under its old folder's ` +
+					'name in Claude\'s projects folder, so move its file to the new folder\'s name too), then try again'
+			);
+		return path;
 	}
 
 	/** End the slot's agent: stopped, or paused when the throttle ends it to bring it back later. Done waits for it to end. */
@@ -124,7 +150,10 @@ export class Launcher {
 	failed(session: Session, error: Error): never {
 		LOG.warning('start of %s failed: %s', slotOf(session), error.message);
 		this.bus.updateSession(session.id, { ended: now(), state: 'failed', status: `start failed: ${error.message}` });
-		throw new Refused(`could not start ${slotOf(session)}: ${error.message}`);
+		const way = error instanceof WorktreeBusy
+			? `; to take one over that the bus did not start, adopt ${slotOf(session)} with session: its id, then stop and resume the slot`
+			: '';
+		throw new Refused(`could not start ${slotOf(session)}: ${error.message}${way}`);
 	}
 
 	typeOf(session: Session): AgentType {

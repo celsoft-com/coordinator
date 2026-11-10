@@ -122,7 +122,7 @@ test('a worktree another Session works in refuses the start and says why', async
 		throw new WorktreeBusy('web/login', '/w', ['someone-else']);
 	};
 	await expect(system.launcher.start('free', 'web/login', 'x', USER, API)).rejects.toThrow(
-		/could not start acme\/api@web\/login: a Claude Session is already working on branch web\/login/
+		/could not start acme\/api@web\/login: a Claude Session is already working on branch web\/login.*adopt acme\/api@web\/login with session/
 	);
 	const failed = system.bus.latestAt('acme/api@web/login')!;
 	expect(failed.state).toBe('failed');
