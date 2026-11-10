@@ -187,8 +187,14 @@ export const SkillsStateSchema = z.object({
 });
 export type SkillsState = z.infer<typeof SkillsStateSchema>;
 
+/** How to write what an agent is told, an Action's task or an Event Handler's text: no length is enforced, so this is the rule. */
+export const WRITING_RULE =
+	"A task is the agent's first prompt, read beside its brief: the goal, numbered steps with the commands that matter, then what done looks like; " +
+	'a page at most, with know-how used again in a skill the profile chooses. A handler is said at every firing of its event, and a reminder every few ' +
+	'turns, so keep each to a few lines. No length is enforced; long text dilutes what matters.';
+
 /** An Event Handler of a Profile: what its agents are told at one Event, a file of its own in the Profile's handlers/. */
-export const ProfileHandlerSchema = z.object({ name: PartName, event: Event, text: z.string().max(4000), every: Every.optional() });
+export const ProfileHandlerSchema = z.object({ name: PartName, event: Event, text: z.string(), every: Every.optional() });
 export type ProfileHandler = z.infer<typeof ProfileHandlerSchema>;
 
 /** An Action of a Profile: a button on a view of the Repos its Profile is on for; pressed, it starts an agent told its task,
@@ -198,7 +204,7 @@ export const ProfileActionSchema = z.object({
 	description: Description.default(''),
 	label: z.string().trim().min(1, 'Name the button.').max(24, 'Keep it to 24 characters.'),
 	view: z.enum(['repo', 'slot', 'issue']),
-	task: z.string().trim().min(1, 'Say what the agent is to do.').max(2000)
+	task: z.string().trim().min(1, 'Say what the agent is to do.')
 });
 export type ProfileAction = z.infer<typeof ProfileActionSchema>;
 

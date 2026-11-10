@@ -74,3 +74,10 @@ test('the settings schema gives the kit\'s Settings every setting once, in its c
 	expect(all.find((s) => s.key === 'development_root')).toMatchObject({ kind: 'text', mono: true, default: '~/Development' });
 	expect(all.find((s) => s.key === 'console')).toMatchObject({ kind: 'boolean', category: 'agents' });
 });
+
+test("an Action's task and an Event Handler's text take any length", async () => {
+	const { ProfileActionSchema, ProfileHandlerSchema } = await import('../src/lib/schemas/profiles');
+	const long = 'x'.repeat(20_000);
+	expect(ProfileActionSchema.safeParse({ name: 'a', label: 'A', view: 'repo', task: long }).success).toBe(true);
+	expect(ProfileHandlerSchema.safeParse({ name: 'h', event: 'landed', text: long }).success).toBe(true);
+});

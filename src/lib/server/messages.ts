@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Commit, Link, oneLine } from '../schemas/text';
 import { Branch, isSlot } from '../schemas/track';
 import { RepoSettingsChange } from '../schemas/repoSettings';
-import { EditableKind, PartName } from '../schemas/profiles';
+import { EditableKind, PartName, WRITING_RULE } from '../schemas/profiles';
 import { FollowerRepos, IssueLink } from '../schemas/issue';
 import { DocName, docOfPath } from '../schemas/doc';
 import { AskKind, IssueAddress, IssueMove, IssueState, IssueTitle, IssueType, invalid, Leash, Refused, Repo, USER, FORMER_USER, Slot, Slug, Track } from './model';
@@ -262,7 +262,7 @@ export const ProfileSaveBody = z.strictObject({
 	seen: z.string().describe("the profile's hash as you read it, so a change over a newer version is refused").optional(),
 	change: z.record(z.string(), z.unknown()).describe(
 		'the fields to set: for a profile description, skills (per skill group, "all" or a list of its skill names), on_for (org/repo, org/*, or *), ' +
-			'handlers (each {name, event, text, every?}), and actions (each {name, label, view: repo, slot, or issue, task, description?}); for an attachment description and path'
+			'handlers (each {name, event, text, every?}), and actions (each {name, label, view: repo, slot, or issue, task, description?}); for an attachment description and path. ' + WRITING_RULE
 	)
 });
 export const ProfileDeleteBody = z.strictObject({ kind: partKind, name: PartName.describe('its name') });

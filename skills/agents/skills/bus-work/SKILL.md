@@ -1,6 +1,6 @@
 ---
 name: bus-work
-description: "MUST READ before any git push or gh command, or before adding a secret, as an agent the coordinator bus started: your work reaches GitHub only through the bus, so which gh reads you may run, why git push is denied, and what you send the bus instead (push, land, github, pr); and where a secret goes, your repo's .env.secrets or your slot's."
+description: "MUST READ before any git push or gh command, before adding a secret, or before writing a Profile's Action or Event Handler, as an agent the coordinator bus started: your work reaches GitHub only through the bus, so which gh reads you may run, why git push is denied, and what you send the bus instead (push, land, github, pr); where a secret goes, your repo's .env.secrets or your slot's; and how to write a Profile's Actions and Event Handlers."
 ---
 
 # Working through the bus
@@ -53,3 +53,14 @@ rules hold whatever other skills you have, and win where one of them says otherw
   slot's file only, and the user fills it in from your slot's Secrets.
 - **You decide which:** a secret that will outlast this track goes in the repo; one your work needs
   only for now goes in the slot.
+
+## Profiles
+
+- **Writing an Action or Event Handler:** a Profile's files in `.coord_repo/profiles/<name>/`
+  (`actions/<name>.md`, `handlers/<name>.md`) are what agents are told, so write them as prompts.
+- **An Action's task** is the agent's first prompt, read beside its brief: the goal, numbered
+  steps with the commands that matter, then what done looks like. A page at most; know-how used
+  again belongs in a skill the Profile chooses, which loads only when needed.
+- **A Handler** is said at every firing of its Event, and a Reminder every few turns, so keep
+  each to a few lines.
+- **No length is enforced:** Claude has room for far more, but long text dilutes what matters.
