@@ -306,3 +306,10 @@ test("a Profile kept in a Repo git tracks is committed onto origin's default bra
 	expect(execFileSync('git', ['-C', origin, 'show', 'main:.coord_repo/profiles/tracked/profile.toml'], { encoding: 'utf8' })).toMatch(/description = "In git\."/);
 	expect(w.system.skills.view().profiles.find((p) => p.name === 'tracked')).toMatchObject({ kept: { repo: API, save: 'lands' } });
 });
+
+test("this repo's own Profiles all read, so none is skipped on the page", async () => {
+	const { readRepo } = await import('../src/lib/server/profileFiles');
+	const { profiles, problems } = readRepo(ROOT);
+	expect(problems).toEqual([]);
+	expect(profiles.find((p) => p.name === 'release')?.actions.map((a) => a.label)).toEqual(['Release']);
+});
