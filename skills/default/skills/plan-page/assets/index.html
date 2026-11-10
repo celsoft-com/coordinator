@@ -812,6 +812,14 @@ async function wireComments() {
   offerDone();
 }
 
+// The coordinator reloads the frame when the plan is republished; window.name outlives the reload, so the reader keeps their place.
+const PLACE = "plan-scroll:";
+function keepPlace() {
+  const y = window.name.startsWith(PLACE) ? Number(window.name.slice(PLACE.length)) : 0;
+  if (y > 0) scrollTo(0, y);
+  addEventListener("scroll", () => { window.name = PLACE + Math.round(scrollY); }, { passive: true });
+}
+
 (async () => {
   try {
     PLAN = await (await fetch("plan.json", { cache: "no-cache" })).json();
@@ -839,6 +847,7 @@ async function wireComments() {
   const bad = problems();
   if (bad) notice(bad);
   render();
+  keepPlace();
   document.fonts?.ready.then(() => { fitTerms(); report(); });
   wireComments();
 })();

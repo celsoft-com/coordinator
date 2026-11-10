@@ -1224,6 +1224,53 @@ test('a document asks to act through doc.js, and it is sent as the user only onc
 	expect(server.bus.issue('acme/api#fix-login')!.comments).toMatchObject([{ by: USER, text: 'From the plan' }]);
 });
 
+/** Republish a document's folder, a second on, since a version's time is kept to the second. */
+async function republish(server: Server, dir: string, name = 'store-design'): Promise<void> {
+	await new Promise((ok) => setTimeout(ok, 1100));
+	await server.system.messaging.send('acme/api@api/review', 'doc_publish', { issue: 'acme/api#fix-login', name, title: 'Store design', path: dir });
+}
+
+test('a republished document reloads in its open frame, on the issue view and in its own tab, under the same link', async ({ signed, server, tmp }) => {
+	const { link } = await withDoc(server, tmp);
+	await signed.evaluate(() => (location.hash = '#d=' + encodeURIComponent('acme/api#fix-login/store-design')));
+	const inside = signed.frameLocator('[data-view=doc] iframe');
+	await expect(inside.locator('h1')).toHaveAttribute('data-gist', 'kept');
+	const src = await signed.locator('[data-view=doc] iframe').getAttribute('src');
+	writeFileSync(join(tmp, 'doc-page', 'plan.json'), JSON.stringify({ gist: 'revised' }));
+	await republish(server, join(tmp, 'doc-page'));
+	await expect(inside.locator('h1')).toHaveAttribute('data-gist', 'revised');
+	expect(await signed.locator('[data-view=doc] iframe').getAttribute('src')).toBe(src);
+
+	await signed.goto(url(server, new URL(link).pathname.slice(1)));
+	const tab = signed.frameLocator('[data-view=doc] iframe');
+	await expect(tab.locator('h1')).toHaveAttribute('data-gist', 'revised');
+	writeFileSync(join(tmp, 'doc-page', 'plan.json'), JSON.stringify({ gist: 'again' }));
+	await republish(server, join(tmp, 'doc-page'));
+	await expect(tab.locator('h1')).toHaveAttribute('data-gist', 'again');
+});
+
+test('a republished plan reloads where its reader left it', async ({ signed, server, tmp }) => {
+	const dir = join(tmp, 'plan-page');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'index.html'), readFileSync('skills/default/skills/plan-page/assets/index.html'));
+	const plan = (title: string) => ({
+		title,
+		gist: 'A long plan.',
+		sections: Array.from({ length: 30 }, (_, n) => ({ title: `Part ${n}`, summary: 'One part.', lines: Array.from({ length: 5 }, (_, k) => ({ label: `Line ${k}`, text: 'Words that fill the page.' })) }))
+	});
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan('First')));
+	await server.system.messaging.send('acme/api@api/review', 'doc_publish', { issue: 'acme/api#fix-login', name: 'long-plan', title: 'Long plan', path: dir });
+	await signed.evaluate(() => (location.hash = '#d=' + encodeURIComponent('acme/api#fix-login/long-plan')));
+	const inside = signed.frameLocator('[data-view=doc] iframe');
+	await expect(inside.locator('#title')).toHaveText('First');
+	await inside.locator('body').evaluate(() => scrollTo(0, 1500));
+	await expect.poll(() => inside.locator('body').evaluate(() => scrollY)).toBe(1500);
+	writeFileSync(join(dir, 'plan.json'), JSON.stringify(plan('Second')));
+	await republish(server, dir, 'long-plan');
+	await expect(inside.locator('#title')).toHaveText('Second');
+	await expect.poll(() => inside.locator('body').evaluate(() => Math.abs(scrollY - 1500) <= 1)).toBe(true);
+});
+
 const git = (path: string, ...args: string[]) => execFileSync('git', ['-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
 
 test('the Repos view lists every repo the bus keeps, with its default branch and what works in it', async ({ signed, server }) => {

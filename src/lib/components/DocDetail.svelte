@@ -45,6 +45,17 @@
 
 	const reply = (m: Record<string, unknown>) => frame?.contentWindow?.postMessage({ protocol: PROTOCOL, ...m }, '*');
 
+	// A publish replaces the newest version in place, under the same link: setting that link again reloads the frame with the new files.
+	let loaded = { src: '', at: '' };
+	$effect(() => {
+		const now = { src, at: d.updated_at };
+		if (frame && now.src === loaded.src && now.at !== loaded.at && shown === d.version) {
+			askOpen = false;
+			frame.src = src;
+		}
+		loaded = now;
+	});
+
 	$effect(() => {
 		const c = $state.snapshot(context);
 		if (watching) reply({ op: 'change', context: c });
