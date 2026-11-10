@@ -27,7 +27,7 @@ beforeAll(async () => {
 test('the package holds only the shipped files, no source map, test, or TypeScript source of the server', () => {
 	expect([...new Set(files.map((f) => f.split('/')[0]))].sort()).toEqual([...SHIPPED].sort());
 	expect(files.filter((f) => f.endsWith('.map') || /(^|\/)tests?\//.test(f) || f.startsWith('src/'))).toEqual([]);
-	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@celsoft/coordinator', bin: { coordinator: 'dist/cli.js' }, license: 'UNLICENSED', publishConfig: { access: 'public' }, repository: { url: REPOSITORY } });
+	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8'))).toMatchObject({ name: '@celsoft/coordinator', bin: { coordinator: 'dist/cli.js' }, license: 'MIT', publishConfig: { access: 'public' }, repository: { url: REPOSITORY } });
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).private).toBeUndefined();
 	expect(tarball).toBe(tarballOf(join(tmp, 'out'), JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).version));
 	expect(JSON.parse(readFileSync(join(staged, 'package.json'), 'utf8')).dependencies).toBeUndefined();

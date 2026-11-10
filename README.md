@@ -105,3 +105,7 @@ Drafting issue titles and track names asks Claude Haiku, on your own Claude acco
 
 Stop the server and delete the folder.
 Its agents' worktrees stay in your development folder, its Herdr tabs stay open, and, if Tailscale served the page, `tailscale serve status` shows the port to turn off.
+
+## License
+
+MIT; see LICENSE.

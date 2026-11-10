@@ -13,7 +13,7 @@ export const NAME = '@celsoft/coordinator';
 export const REPOSITORY = 'git+https://github.com/celsoft-com/coordinator.git';
 
 /** Everything the package holds, by its top-level name; anything else in the staging folder fails the checks. */
-export const SHIPPED = ['package.json', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills', 'client'];
+export const SHIPPED = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'dist', 'build', 'agents', 'skills', 'client'];
 
 /** Folders copied as they are, leaving out each one's tests. */
 const COPIED = ['agents', 'skills', 'client'];
@@ -66,7 +66,7 @@ export async function stage(out: string): Promise<string> {
 	mkdirSync(out, { recursive: true });
 	const carried = await bundle(out);
 	for (const dir of COPIED) cpSync(join(ROOT, dir), join(out, dir), { recursive: true, filter: (src) => !/(^|\/)tests?(\/|$)|\.test\.|tsconfig\.json$|\.DS_Store$/.test(relative(ROOT, src)) });
-	for (const doc of ['README.md', 'CHANGELOG.md']) cpSync(join(ROOT, doc), join(out, doc));
+	for (const doc of ['README.md', 'CHANGELOG.md', 'LICENSE']) cpSync(join(ROOT, doc), join(out, doc));
 	writeFileSync(join(out, 'THIRD_PARTY_NOTICES.md'), notices(carried));
 	const { version, engines } = pkg();
 	const manifest = {
@@ -76,8 +76,7 @@ export async function stage(out: string): Promise<string> {
 		type: 'module',
 		bin: { coordinator: 'dist/cli.js' },
 		engines,
-		// All rights reserved: anyone may install and run it, not copy it.
-		license: 'UNLICENSED',
+		license: 'MIT',
 		// npm trusts a publish from CI only when this names the repo it ran in.
 		repository: { type: 'git', url: REPOSITORY },
 		publishConfig: { access: 'public' }
