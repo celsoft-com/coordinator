@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (2026-11-10)
+
+- The coordinator is MIT licensed, and the package ships its LICENSE.
+- `adopt` brings work already running in Herdr under the bus: name its Claude Session, and resume continues that conversation wired to the bus. Adopting a slot again replaces its record, and a refusal for a branch checked out elsewhere names the commands that fix it.
+
 ## 0.1.0 (2026-11-10)
 
 First public release.
