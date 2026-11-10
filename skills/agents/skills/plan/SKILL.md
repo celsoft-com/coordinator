@@ -29,6 +29,8 @@ anything is built. Never skip it, never pad it.
    the same name (a document) or at the same link (an artifact), and ask again. A document keeps one
    version until the work lands: each publish replaces it, and only a publish after a landing adds
    the next.
+6. **Delete what no longer fits:** a plan recorded by mistake, or for work dropped, is deleted with
+   `issue_plan_delete` (issue, link), any time; its document stays.
 
 ## What comes first
 

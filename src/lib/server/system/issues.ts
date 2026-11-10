@@ -239,6 +239,19 @@ export class Issues {
 		return issue;
 	}
 
+	/** Delete one of the issue's plans, by anyone at any time: only its link goes, never a document it links to. */
+	unplan(actor: string, address: string, link: string): Issue {
+		let name = '';
+		const issue = this.change(address, (issue) => {
+			const plan = issue.plans.find((p) => p.link === link);
+			if (!plan) throw new Refused(`${addressOfIssue(issue)} has no plan ${link}`);
+			name = plan.name;
+			issue.plans = issue.plans.filter((p) => p !== plan);
+		});
+		if (issue.holder && issue.holder !== actor) this.tell(actor, issue.holder, issue, 'plan deleted', `${name}: ${link}`);
+		return issue;
+	}
+
 	/** Close an issue. A gated agent's own issue closes only through its landing report (landing), so closed means landed. */
 	close(actor: string, address: string, note: string, landing = false): Issue {
 		let held: string | null = null;

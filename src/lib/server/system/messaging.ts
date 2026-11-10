@@ -149,6 +149,10 @@ export class Messaging {
 			issue_unblock: (s, b) => this.answer(this.issues.unblock(s, b.issue, b.on)),
 			issue_comment: (s, b) => this.answer(this.issues.comment(s, b.issue, b.text)),
 			issue_plan: (s, b) => this.plan(s, b),
+			issue_plan_delete: (s, b) => {
+				const doc = docOfPath(b.link);
+				return this.answer(this.issues.unplan(s, b.issue, doc ? docPath(doc) : b.link));
+			},
 			doc_publish: (s, b) => this.docPublish(s, b),
 			issue_close: (s, b) => this.answer(this.issues.close(s, b.issue, b.note)),
 			issues: async (_s, b) => {

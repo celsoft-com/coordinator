@@ -165,3 +165,21 @@ test('issues lists each issue\'s documents with their newest folders, and the pa
 	expect(shown.docs).toMatchObject([{ address: `${ISSUE}/store-design`, path: '/docs/acme/api/fix-login/store-design', versions: [1] }]);
 	expect(shown.docs[0].frame).toMatch(/^\/docs\/acme\/api\/fix-login\/store-design\/f\/[\w-]+\/1\/index\.html$/);
 });
+
+test('anyone deletes any plan at any time, closed issues included, and its document stays', async () => {
+	const { system, tmp } = await withIssue();
+	const { link } = await send(system, SLOT, 'doc_publish', { issue: ISSUE, name: 'store-design', title: 'The store', path: planFolder(tmp, 'one') });
+	await send(system, SLOT, 'issue_plan', { issue: ISSUE, link, name: 'Phase 1', approved: true });
+	await send(system, SLOT, 'issue_plan', { issue: ISSUE, link: 'https://claude.ai/artifact/two', name: 'Phase 2' });
+	add(system, 'w', { repo: 'acme/web', track: 'w' });
+
+	await send(system, 'acme/web@w', 'issue_plan_delete', { issue: ISSUE, link });
+	expect(system.bus.issue(ISSUE)!.plans.map((p) => p.name)).toEqual(['Phase 2']);
+	expect(system.docs.of(ISSUE)).toHaveLength(1);
+	expect(system.bus.messages().some((m) => m.to === SLOT && m.body.event === 'plan deleted')).toBe(true);
+
+	await send(system, USER, 'issue_close', { issue: ISSUE, note: 'done' });
+	await send(system, SLOT, 'issue_plan_delete', { issue: ISSUE, link: 'https://claude.ai/artifact/two' });
+	expect(system.bus.issue(ISSUE)!.plans).toEqual([]);
+	expect((await refusal(() => send(system, SLOT, 'issue_plan_delete', { issue: ISSUE, link }))).message).toMatch(/has no plan \/docs\/acme\/api\/fix-login\/store-design/);
+});
