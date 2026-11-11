@@ -25,22 +25,43 @@ const issuesShown = () => {
   const panel = findNode(layout(), "panel");
   return Boolean(panel && !panel.hidden && findNode(layout(), "panel-body")?.active === "issues");
 };
-// The Issues block, added to the shown layout's side panel when it lacks one (a layout saved before it existed).
-function ensureIssues() {
+const ISSUES_BLOCK = { id: "issues", type: "block", content: { mod: "coordinator", props: { view: "issues" } } };
+const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: 92 }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
+
+// The shown coordinator layout given what a saved copy may lack: the Issues block in the side panel, and its
+// button after Herdr's tab bar. Issues also joins the panels Herdr's tab bar remembers per space.
+function ensureLayout() {
+  if (shared("layout") !== "coordinator") return;
+  const panels = shared("workspace.panels") ?? ["files", "changes"];
+  if (!panels.includes("issues")) setShared("workspace.panels", [...panels, "issues"]);
   const tree = JSON.parse(JSON.stringify(layout()));
+  let changed = false;
   const stack = findNode(tree, "panel-body");
-  if (!stack) throw new Error("This layout has no side panel for Issues; switch to the coordinator layout.");
-  if (stack.children?.some((c) => c.id === "issues")) return;
-  stack.children = [...(stack.children ?? []), { id: "issues", type: "block", content: { mod: "coordinator", props: { view: "issues" } } }];
-  run("layout.set", { layout: tree });
+  if (stack && !stack.children?.some((c) => c.id === "issues")) {
+    stack.children = [...(stack.children ?? []), ISSUES_BLOCK];
+    changed = true;
+  }
+  if (!findNode(tree, "issues-button")) {
+    const parent = (function up(n) {
+      if (n?.children?.some((c) => c.id === "tabs")) return n;
+      for (const c of n?.children ?? []) {
+        const f = up(c);
+        if (f) return f;
+      }
+      return null;
+    })(tree);
+    if (parent) {
+      const i = parent.children.findIndex((c) => c.id === "tabs");
+      const tabs = parent.children[i];
+      parent.children[i] = { id: "tabs-row", type: "row", size: tabs.size ?? { px: 42 }, children: [{ ...tabs, size: { weight: 1 } }, BUTTON_BLOCK] };
+      changed = true;
+    }
+  }
+  if (changed) run("layout.set", { layout: tree });
 }
 
 function showIssues(slug) {
-  try {
-    ensureIssues();
-  } catch (e) {
-    return notify({ title: "Couldn't show Issues", body: String(e?.message ?? e), level: "error" });
-  }
+  ensureLayout();
   if (slug) setShared(SHOW, { slug, at: Date.now() });
   else if (issuesShown()) return run("layout.hide", { id: "panel" });
   run("layout.select", { stack: "panel-body", child: "issues" });
@@ -86,7 +107,9 @@ export default class Coordinator extends View {
     if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
     else if (dialog === "issue") this.dialog = new IssueDialog(this, cx);
     else if (props()?.view === "issues") this.view = new IssuesView(this, cx);
+    else if (props()?.view === "issues-button") this.button = true;
     else {
+      ensureLayout();
       this.issues = [];
       cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
       this.readIssues(cx);
@@ -148,6 +171,16 @@ export default class Coordinator extends View {
   render(_cx) {
     const t = theme();
     if (this.dialog) return this.dialog.render(t);
+    // Issues, opened and closed like Herdr's Files and Changes beside it.
+    if (this.button) {
+      const on = issuesShown();
+      return h_flex().size_full().pr(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+        .child(h_flex().id("panel-issues").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+          .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+          .hover((s) => s.bg(t.hover))
+          .on_click(() => showIssues())
+          .child(svg("mods/coordinator/issues.svg").size(14)).child("Issues"));
+    }
     if (this.view) {
       const asked = shared(SHOW);
       if (asked && asked.at !== this.asked) {
@@ -234,7 +267,6 @@ export default class Coordinator extends View {
           )
           .child(
             h_flex().gap(10)
-              .child(link(t, "co-issues", "Issues", () => showIssues()))
               .child(link(t, "co-settings", "Settings", () => openSettings())),
           ),
       )

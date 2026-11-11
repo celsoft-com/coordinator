@@ -111,15 +111,38 @@
       "resizable": false,
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
+          "id": "tabs-row",
+          "type": "row",
           "size": {
             "px": 42
           },
-          "window_drag": true,
-          "content": {
-            "mod": "tabs"
-          }
+          "children": [
+            {
+              "id": "tabs",
+              "type": "block",
+              "window_drag": true,
+              "content": {
+                "mod": "tabs"
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "issues-button",
+              "type": "block",
+              "size": {
+                "px": 92
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "coordinator",
+                "props": {
+                  "view": "issues-button"
+                }
+              }
+            }
+          ]
         },
         {
           "id": "work-body",
