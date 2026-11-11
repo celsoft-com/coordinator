@@ -5,6 +5,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, run, theme, props, openOverlay } from "herdr";
 import { NewAgent } from "./new-agent.js";
+import { slotOf } from "./shared.js";
 import { SettingsDialog, applyPanels, adoptSync } from "./settings.js";
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
@@ -43,8 +44,8 @@ export default class Coordinator extends View {
     const several = new Set(spaces().map((s) => s.machine)).size > 1;
     const list = spaces()
       .map((s) => {
-        const slot = s.folder.match(/\/worktrees\/([^/]+)\/([^/]+\/[^/]+)\/?$/);
-        return { s, a: all.find((a) => a.space === s.id), track: slot?.[1] ?? "Other", repo: slot?.[2] ?? s.name };
+        const slot = slotOf(s.folder);
+        return { s, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
       })
       .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || x.repo.localeCompare(y.repo));
     const rows = [];

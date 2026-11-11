@@ -1,0 +1,25 @@
+// Shared by the mod and by coord on each machine: what a slot is, where coord
+// lives, and what an agent is told at start. No imports, so both can load it.
+
+// Where coord is installed on each machine, under its home.
+export const COORD_HOME = ".local/share/coordinator";
+
+export const slotName = (repo, track) => `${repo}@${track}`;
+
+// "org/repo@track", or null.
+export function parseSlot(text) {
+  const m = (text ?? "").match(/^([^/@\s]+\/[^/@\s]+)@([^@\s]+)$/);
+  return m ? { repo: m[1], track: m[2] } : null;
+}
+
+// The slot whose worktree a folder is: <development>/worktrees/<track>/<org>/<repo>; or null.
+export function slotOf(path) {
+  const m = (path ?? "").match(/\/worktrees\/([^/]+)\/([^/]+\/[^/]+)\/?$/);
+  return m ? { track: m[1], repo: m[2] } : null;
+}
+
+export const brief = (repo, track) => `You are the agent for ${repo} on track ${track}, in its worktree on branch ${track}. Your slot is ${slotName(repo, track)}.
+Other agents each drive a slot, <org>/<repo>@<track>: one repo's worktree on one track.
+\`coord ls\` lists the agents on this machine by slot, with their status.
+\`coord send <slot> "<message>"\` delivers a message to that slot's agent, signed with your slot.
+Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot.`;
