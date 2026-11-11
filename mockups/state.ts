@@ -96,7 +96,8 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 		handlers: [
 			{ name: 'plan-approved', event: 'plan_approved', text: 'Plan approved for {{issue}}: build it test first, committing as you go.' },
 			{ name: 'turn-ended', event: 'turn_ended', every: 10, text: 'After {{turns}} turns, say in one line where {{slot}} stands.' }
-		] } });
+		],
+		actions: [{ name: 'triage', label: 'Triage', view: 'issue', task: 'Triage {{issue}} in {{repo}}: reproduce it and say what it needs.' }] } });
 	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'personal', repo: 'acme/api', change: {
 		description: 'Everything from my own common skills, for every repo.', skills: { 'acme-common-skills': 'all' } } });
 	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { order: ['personal', 'reviewing'] } });

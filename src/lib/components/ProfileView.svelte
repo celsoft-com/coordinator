@@ -6,7 +6,7 @@
 	import Icon from '#lib/service-dark/components/Icon.svelte';
 	import SaveBar from '#lib/service-dark/components/SaveBar.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ACTION_VIEWS, EVENTS, everyText, onFor, partHash, type Event, type KeptProfile, type Profile, type ProfileAction, type ProfileHandler, type Selection, variablesOf, VARIABLES_HINT } from '#lib/schemas/profiles.ts';
+	import { ACTION_VIEWS, EVENTS, everyText, onFor, partHash, type Event, type KeptProfile, type Profile, type ProfileAction, type ProfileHandler, type Selection, variablesOf, VARIABLES_HINT, actionVariablesOf, ACTION_VARIABLES_HINT } from '#lib/schemas/profiles.ts';
 	import { FileText, Pencil, Play, Plus, Power, PowerOff, Trash2, X } from '@lucide/svelte';
 	import Dialog from './Dialog.svelte';
 	import Panel from './Panel.svelte';
@@ -225,6 +225,7 @@
 						<div class="row-main">
 							<div class="row-line"><strong>{a.label}</strong><Badge>{ACTION_VIEWS[a.view].label}</Badge></div>
 							<div class="body-sm sub clamp">{a.task}</div>
+							<div class="body-sm sub" data-test="action-variables">Variables <span class="mono">{Object.keys(actionVariablesOf(a.view)).map((k) => `{{${k}}}`).join(' ')}</span></div>
 						</div>
 						{#if editable}
 							<button type="button" class="sd-iconbtn" aria-label="Edit this Action" title="Edit" onclick={() => openAction(at)}><Pencil {...icon} /></button>
@@ -272,6 +273,8 @@
 	<div class="sd-field">
 		<label class="sd-field-label" for="a-task">Its Agent's task</label>
 		<textarea class="sd-input sd-textarea" id="a-task" rows="5" bind:value={aTask}></textarea>
+		<span class="sd-field-hint" data-test="dialog-variables">{ACTION_VARIABLES_HINT}</span>
+		{#each Object.entries(actionVariablesOf(aView)) as [k, d] (k)}<span class="sd-field-hint"><span class="mono">{'{{'}{k}{'}}'}</span> {d}</span>{/each}
 	</div>
 </Dialog>
 

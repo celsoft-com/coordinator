@@ -85,7 +85,7 @@ export const VARIABLES_HINT = "Write any of these as {{name}} in a handler's tex
 const VARIABLE = /\{\{\s*([a-z_]+)\s*\}\}/g;
 /** Why an action's task cannot be saved for its view: a variable the view does not have; empty when every one is known. */
 export function actionVariablesError(view: keyof typeof ACTION_VIEWS, text: string): string {
-	const known: readonly string[] = ACTION_VIEWS[view].variables;
+	const known = Object.keys(actionVariablesOf(view));
 	const bad = [...new Set([...text.matchAll(VARIABLE)].map((m) => m[1]).filter((n) => !known.includes(n)))];
 	return bad.length ? `the ${view} view has no variable ${bad.map((n) => `{{${n}}}`).join(', ')}; it has ${known.map((n) => `{{${n}}}`).join(', ')}.` : '';
 }
@@ -131,6 +131,19 @@ export type Selection = 'all' | 'none' | string[];
 export const OnFor = z.string().regex(/^(\*|[A-Za-z0-9_.-]+\/(\*|[A-Za-z0-9_.-]+))$/, 'Name a Repo as org/repo, an org as org/*, or every Repo as *.');
 /** Whether a Profile's on_for names the repo. */
 export const onFor = (on: string[], repo: string) => on.some((r) => r === '*' || r === repo || r === repo.split('/')[0] + '/*');
+/** What each variable an action's task may use holds, filled in from the view its button was pressed on. */
+const ACTION_VARIABLES = {
+	repo: "The view's repo, as org/repo.",
+	slot: "The view's slot, as org/repo@track.",
+	track: "The view's track.",
+	issue: "The view's issue.",
+	user: 'Your name.'
+};
+/** Every variable an action's task may use on the view, by name, with what it holds. */
+export const actionVariablesOf = (view: keyof typeof ACTION_VIEWS): Record<string, string> =>
+	Object.fromEntries(ACTION_VIEWS[view].variables.map((n) => [n, ACTION_VARIABLES[n]]));
+/** How the page tells the user to use them. */
+export const ACTION_VARIABLES_HINT = "Write any of these as {{name}} in an action's task; each is filled in from the view its button was pressed on.";
 /** The views an action's button shows on, and the variables its task may use there. */
 export const ACTION_VIEWS = {
 	repo: { label: 'The repo view', variables: ['repo', 'user'] },
