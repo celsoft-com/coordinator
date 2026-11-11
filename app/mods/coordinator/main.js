@@ -91,13 +91,22 @@ export default class Coordinator extends View {
       const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
       if (a) this.announce(a, `${repo}@${track}`, stage);
       const hovered = this.hovered === s.id;
-      if (track !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track));
+      // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color.
+      if (track !== last)
+        rows.push(
+          slot
+            ? h_flex().px(8).mt(6).h(30).flex_none().items_center().gap(9)
+                .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
+                .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(track))
+            : div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track),
+        );
       last = track;
       const pic = a ? icon(a.program, t.foreground) : null;
       rows.push(
         h_flex()
           .id(`s-${s.id}`)
-          .px(8)
+          .pl(slot ? 31 : 8)
+          .pr(8)
           .h(30)
           .flex_none()
           .rounded(8)
