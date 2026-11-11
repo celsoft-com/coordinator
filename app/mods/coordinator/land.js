@@ -67,7 +67,7 @@ export class Landings {
 
   land({ cwd, address }) {
     const slot = slotOf(cwd);
-    if (!slot) throw new Refusal("Run coord land in a slot's worktree, <development>/worktrees/<track>/<org>/<repo>.");
+    if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.");
     const name = slotName(slot.repo, slot.track);
     const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
     const branch = git(cwd, "branch", "--show-current");
