@@ -2,6 +2,16 @@
 
 Coordinator: a bus and a Web Page for Claude Sessions running in Herdr. Every Session starts from here, as an agent the server launches; the bus tracks every one, lets them start and message agents, and the Web Page shows the complete state of everything. [DESIGN.md](DESIGN.md) is the design; this file is the short index.
 
+## The Herdr app rebuild (`app/`)
+
+On the herdr-mod branch, Coordinator is being rebuilt clean-room in [app/](app) as Herdr app mods, one small useful step at a time; everything below this section describes the old system in `src/`, which the rebuild never uses or imitates. [app/README.md](app/README.md) says where things live and how to develop.
+
+- **The Herdr way, not the old way.** Use what Herdr and herdr-core already do (terminals that stay alive, `hc send` delivery, agent status, spaces, notifications, settings files) instead of rebuilding what the old coordinator had; question every old feature before bringing it back, and drop it if Herdr covers it or nobody misses it.
+- **Great UX, Herdr's look.** Mods match Herdr's own shipped mods (the sidebar sections, rows, toggles, dialogs), drawn with gpui-kit and the theme's colors.
+- **Local control, a small server per machine.** The mod on the user's machine is the control; each machine agents run on gets `coord` and its server (`coord serve`, a hidden herdr-core terminal started on demand), installed and kept current by the mod. No central server. Everything is JavaScript; machines need Node.
+- **Nothing for the user to do.** The mod installs, updates, and configures what it needs on each machine itself; a change reaches the user's app through Mod sync without them touching anything.
+- **Check before committing.** `mise run app-check` parses every mod file and layout; a broken file synced to the app is a broken mod.
+
 ## Principles
 
 - **Free agents, rigid core.** No built-in roles, hierarchy, or rules about who talks to whom. Agents learn what agent types and message types exist and use them as they see fit. Only the core is fixed: identity, starting and stopping Sessions, message delivery, and the record of what happened.
