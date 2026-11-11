@@ -25,7 +25,22 @@ const issuesShown = () => {
   const panel = findNode(layout(), "panel");
   return Boolean(panel && !panel.hidden && findNode(layout(), "panel-body")?.active === "issues");
 };
+// The Issues block, added to the shown layout's side panel when it lacks one (a layout saved before it existed).
+function ensureIssues() {
+  const tree = JSON.parse(JSON.stringify(layout()));
+  const stack = findNode(tree, "panel-body");
+  if (!stack) throw new Error("This layout has no side panel for Issues; switch to the coordinator layout.");
+  if (stack.children?.some((c) => c.id === "issues")) return;
+  stack.children = [...(stack.children ?? []), { id: "issues", type: "block", content: { mod: "coordinator", props: { view: "issues" } } }];
+  run("layout.set", { layout: tree });
+}
+
 function showIssues(slug) {
+  try {
+    ensureIssues();
+  } catch (e) {
+    return notify({ title: "Couldn't show Issues", body: String(e?.message ?? e), level: "error" });
+  }
   if (slug) setShared(SHOW, { slug, at: Date.now() });
   else if (issuesShown()) return run("layout.hide", { id: "panel" });
   run("layout.select", { stack: "panel-body", child: "issues" });
