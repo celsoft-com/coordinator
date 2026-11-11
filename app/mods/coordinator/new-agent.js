@@ -1,6 +1,7 @@
 // New agent: pick a repo on a machine and name a track; its worktree is made
 // (or reused) at <development>/worktrees/<track>/<org>/<repo> on branch
-// <track>, and Claude starts there in a space of its own.
+// <track>, and Claude starts there in a space of its own, told how to reach
+// the other agents on its track.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
@@ -27,6 +28,14 @@ else git -C "$repo" worktree add -q --no-track -b "$3" "$wt" "$base"; fi
 echo "$wt"`;
 
 const devFolder = () => settings().development;
+
+// What every agent is told at start: its slot, and how to reach the others,
+// all through herdr-core (hc), which delivers, tags, and lists terminals.
+const brief = (repo, track) => `You are the agent for ${repo} on track ${track}, in its worktree on branch ${track}.
+Agents for other repos on the same track work in worktrees/${track}/<org>/<repo> beside yours, under the same development folder.
+To find another agent: \`hc ls --json\` lists every terminal with its cwd; the one whose cwd is that repo's worktree is its agent.
+To message it: \`hc send <address> "<message>"\`, starting the message with who you are: "From ${repo}@${track} ($HC_TERMINAL_ID):". Messages from other agents arrive the same way; reply with hc send to the address they give.
+\`hc --skill\` has the rest.`;
 
 export class NewAgent {
   constructor(view, cx) {
@@ -71,7 +80,7 @@ export class NewAgent {
         this.error = r.stderr.trim() || "Couldn't make the worktree.";
         return cx.notify();
       }
-      run("space.new", { name: track, folder: r.stdout.trim(), machine: this.machine, argv: ["claude"] });
+      run("space.new", { name: track, folder: r.stdout.trim(), machine: this.machine, argv: ["claude", "--append-system-prompt", brief(this.repo, track)] });
       closeOverlay(props().overlay);
     });
   }
