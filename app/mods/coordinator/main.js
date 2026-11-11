@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, run, theme, props, openOverlay } from "herdr";
 import { NewAgent } from "./new-agent.js";
 import { slotOf } from "./shared.js";
-import { SettingsDialog, applyPanels, adoptSync } from "./settings.js";
+import { SettingsDialog, followSettings } from "./settings.js";
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
 
@@ -31,10 +31,7 @@ export default class Coordinator extends View {
     const dialog = props()?.dialog;
     if (dialog === "new") this.dialog = new NewAgent(this, cx);
     else if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
-    else {
-      applyPanels();
-      cx.spawn(async () => adoptSync().catch(() => {}));
-    }
+    else followSettings(cx);
   }
 
   render(_cx) {

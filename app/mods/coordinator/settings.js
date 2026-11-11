@@ -1,9 +1,10 @@
-// Coordinator settings: kept in shared state ("coordinator.settings"), so every
-// mod reads them, mod-sync included. The dialog edits them; saving applies them.
+// Coordinator settings: the user's own file, beside Herdr's settings.json in
+// the app home (coordinator/settings.json), edited by hand or in the dialog.
+// Shared state mirrors it, so every mod (mod-sync included) sees a change at once.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props } from "herdr";
+import { exec, readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 
 const KEY = "coordinator.settings";
@@ -46,34 +47,36 @@ async function installSync(sync) {
   }
 }
 
-// The first mod-sync kept its folder in its own storage and skipped its own
-// files: find that folder under the app's data and take mod-sync over, once.
-export async function adoptSync() {
-  if (settings().sync.folder) return;
-  const others = machines().filter((m) => m.name);
-  if (others.length !== 1) return;
-  const found = await findFolder(`${appHome()}/data`, 4);
-  if (!found) return;
-  const sync = { machine: others[0].name, folder: found };
-  await installSync(sync);
-  setShared(KEY, { ...settings(), sync });
+const folder = () => `${appHome()}/coordinator`;
+const file = () => `${folder()}/settings.json`;
+
+async function write(next) {
+  await fs.mkdir(folder(), { recursive: true });
+  await fs.writeFile(file(), `${JSON.stringify(next, null, 2)}\n`);
+  setShared(KEY, next);
 }
 
-async function findFolder(path, depth) {
-  const entries = await fs.readdir(path, { withFileTypes: true }).catch(() => []);
-  for (const e of entries) {
-    const p = `${path}/${e.name}`;
-    if (e.isDirectory() && depth > 0) {
-      const found = await findFolder(p, depth - 1);
-      if (found) return found;
-    } else if (e.isFile()) {
-      const text = await readTextFile(p).catch(() => null);
-      if (!text?.includes("folder") || !text.includes("sums")) continue;
-      const m = text.match(/(~?\/[^"\\]*\/mods)(?=\\?")/);
-      if (m) return m[1];
+// Mirrors the file into shared state; with no file yet, writes one from what shared state held.
+async function load() {
+  const text = await readTextFile(file()).catch(() => null);
+  if (text === null) return write(settings());
+  try {
+    const s = JSON.parse(text);
+    if (JSON.stringify(s) !== JSON.stringify(shared(KEY))) setShared(KEY, s);
+  } catch {}
+}
+
+// Keeps shared state and Herdr's lists in step with the file, hand edits included, while the copy lives.
+export function followSettings(cx) {
+  cx.spawn(async () => {
+    await load();
+    applyPanels();
+    for (;;) {
+      if (!(await watchFolder(folder()).then(() => true, () => false))) return;
+      await load();
+      applyPanels();
     }
-  }
-  return null;
+  });
 }
 
 export class SettingsDialog {
@@ -98,7 +101,7 @@ export class SettingsDialog {
     cx.spawn(async (cx) => {
       try {
         if (next.sync.machine && next.sync.folder) await installSync(next.sync);
-        setShared(KEY, next);
+        await write(next);
         applyPanels(next);
         closeOverlay(props().overlay);
       } catch (e) {
