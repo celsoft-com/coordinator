@@ -1,21 +1,16 @@
 // Coordinator: every space, by track (the worktree it is on), with its most
-// urgent agent status; a click shows its agent, or the space. New opens the New agent dialog.
+// urgent agent status; a click shows its agent, or the space. New agent and Settings open their dialogs.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, run, theme, props, openOverlay, layout } from "herdr";
+import { agents, spaces, run, theme, props, openOverlay } from "herdr";
 import { NewAgent } from "./new-agent.js";
+import { SettingsDialog, applyPanels } from "./settings.js";
 
-// The shipped sidebar lists this panel takes the place of: hidden when it starts.
-const REPLACES = ["spaces", "agents"];
+export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
+function link(t, id, label, onClick) {
+  return div().id(id).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(onClick).child(label);
 }
 
 function icon(p, color) {
@@ -32,8 +27,10 @@ function status(t, s) {
 
 export default class Coordinator extends View {
   init(_props, cx) {
-    if (props()?.dialog === "new") this.dialog = new NewAgent(this, cx);
-    else for (const id of REPLACES) if (find(layout(), id) && !find(layout(), id).hidden) run("layout.hide", { id });
+    const dialog = props()?.dialog;
+    if (dialog === "new") this.dialog = new NewAgent(this, cx);
+    else if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
+    else applyPanels();
   }
 
   render(_cx) {
@@ -83,9 +80,9 @@ export default class Coordinator extends View {
         h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
           .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
           .child(
-            div().id("co-new").text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-              .on_click(() => openOverlay({ mod: "coordinator", kind: "dialog", width: 440, height: 520, props: { dialog: "new" } }))
-              .child("New agent"),
+            h_flex().gap(10)
+              .child(link(t, "co-new", "New agent", () => openOverlay({ mod: "coordinator", kind: "dialog", width: 440, height: 520, props: { dialog: "new" } })))
+              .child(link(t, "co-settings", "Settings", () => openSettings())),
           ),
       )
       .when(rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No spaces yet.")))

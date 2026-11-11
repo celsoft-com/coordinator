@@ -4,7 +4,8 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, machines, run, shared, setShared, closeOverlay, props } from "herdr";
+import { exec, machines, run, closeOverlay, props } from "herdr";
+import { settings } from "./settings.js";
 
 const EXPAND = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac`;
 
@@ -25,7 +26,7 @@ if git -C "$repo" show-ref -q --verify "refs/heads/$3"; then git -C "$repo" work
 else git -C "$repo" worktree add -q --no-track -b "$3" "$wt" "$base"; fi
 echo "$wt"`;
 
-export const devFolder = () => shared("coordinator.development") ?? "~/Development";
+const devFolder = () => settings().development;
 
 export class NewAgent {
   constructor(view, cx) {
@@ -36,9 +37,6 @@ export class NewAgent {
     this.repo = null;
     this.error = null;
     this.starting = false;
-    this.dev = InputState.new({ placeholder: "~/Development" });
-    this.dev.set_value(devFolder());
-    this.dev.on("submit", (_e, cx) => this.load(cx));
     this.filter = InputState.new({ placeholder: "Filter repos" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.track = InputState.new({ placeholder: "track-name" });
@@ -49,15 +47,12 @@ export class NewAgent {
 
   load(cx) {
     if (!this.machine) return;
-    const dev = this.dev.value().trim() || "~/Development";
     this.repos = null;
     this.error = null;
     cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", REPOS, "sh", dev], { on: this.machine }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code === 0) {
-        this.repos = r.stdout.split("\n").filter(Boolean);
-        setShared("coordinator.development", dev);
-      } else this.error = r.stderr.trim();
+      const r = await exec("sh", ["-c", REPOS, "sh", devFolder()], { on: this.machine }).catch((e) => ({ code: 1, stderr: String(e) }));
+      if (r.code === 0) this.repos = r.stdout.split("\n").filter(Boolean);
+      else this.error = `${r.stderr.trim()} (the development folder is in Settings)`;
       cx.notify();
     });
   }
@@ -108,8 +103,6 @@ export class NewAgent {
               .on_click((_e, cx) => { this.machine = m.name; this.load(cx); cx.notify(); })
               .child(m.name))),
         ))
-      .child(this.label(t, "Development folder"))
-      .child(this.field(t, this.dev))
       .child(this.label(t, "Repo"))
       .child(this.field(t, this.filter))
       .child(
