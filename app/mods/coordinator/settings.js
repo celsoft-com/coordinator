@@ -46,6 +46,36 @@ async function installSync(sync) {
   }
 }
 
+// The first mod-sync kept its folder in its own storage and skipped its own
+// files: find that folder under the app's data and take mod-sync over, once.
+export async function adoptSync() {
+  if (settings().sync.folder) return;
+  const others = machines().filter((m) => m.name);
+  if (others.length !== 1) return;
+  const found = await findFolder(`${appHome()}/data`, 4);
+  if (!found) return;
+  const sync = { machine: others[0].name, folder: found };
+  await installSync(sync);
+  setShared(KEY, { ...settings(), sync });
+}
+
+async function findFolder(path, depth) {
+  const entries = await fs.readdir(path, { withFileTypes: true }).catch(() => []);
+  for (const e of entries) {
+    const p = `${path}/${e.name}`;
+    if (e.isDirectory() && depth > 0) {
+      const found = await findFolder(p, depth - 1);
+      if (found) return found;
+    } else if (e.isFile()) {
+      const text = await readTextFile(p).catch(() => null);
+      if (!text?.includes("folder") || !text.includes("sums")) continue;
+      const m = text.match(/(~?\/[^"\\]*\/mods)(?=\\?")/);
+      if (m) return m[1];
+    }
+  }
+  return null;
+}
+
 export class SettingsDialog {
   constructor(_view, _cx) {
     this.s = settings();
