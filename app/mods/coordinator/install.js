@@ -26,5 +26,21 @@ export async function installCoord(machine) {
   }
 }
 
-// The argv that starts Claude with coord on its PATH and the brief added to its system prompt.
-export const agentArgv = (brief) => ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec claude --append-system-prompt "$1"`, "sh", brief];
+// Runs coord on a machine with its arguments.
+export const coord = (machine, ...args) =>
+  exec("sh", ["-c", `exec "$HOME/${COORD_HOME}/bin/coord" "$@"`, "sh", ...args], { on: machine, timeout: 60000 });
+
+// coord current on the machine and its server running, so it watches its landings even after a restart.
+export async function keepCurrent(machine) {
+  await installCoord(machine);
+  const r = await coord(machine, "status");
+  if (r.code !== 0) throw new Error(`coord on ${machine ?? "this computer"}: ${r.stderr.trim()}`);
+}
+
+// The argv that starts Claude with coord on its PATH and the brief added to its system prompt;
+// resuming continues the worktree's latest conversation, or starts a new one when it has none.
+export function agentArgv(brief, resume = false) {
+  const start = 'claude --append-system-prompt "$1"';
+  const line = resume ? `claude --continue --append-system-prompt "$1" || exec ${start}` : `exec ${start}`;
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; ${line}`, "sh", brief];
+}

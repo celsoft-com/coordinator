@@ -3,15 +3,31 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, run, theme, props, openOverlay } from "herdr";
+import { agents, spaces, terminals, run, theme, props, openOverlay, notify } from "herdr";
 import { NewAgent } from "./new-agent.js";
 import { slotOf } from "./shared.js";
+import { keepCurrent } from "./install.js";
+import { resume, remove } from "./slots.js";
 import { SettingsDialog, followSettings } from "./settings.js";
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
 
 function link(t, id, label, onClick) {
   return div().id(id).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(onClick).child(label);
+}
+
+const KEEP_MS = 10 * 60_000;
+const STAGES = { landing: ["Landing", "working"], pr: ["PR open", "working"], landed: ["Landed", "done"] };
+
+function badge(t, stage) {
+  const [label, tone] = STAGES[stage] ?? [];
+  if (!label) return null;
+  return div().flex_none().px(6).h(18).rounded(5).bg(t[tone] + "26").text_size(10.5).font_semibold().text_color(t[tone]).flex().items_center().child(label);
+}
+
+// Runs a slot action, telling the user when it fails.
+function act(title, work) {
+  work().catch((e) => notify({ title, body: String(e?.message ?? e), level: "error" }));
 }
 
 function icon(p, color) {
@@ -31,7 +47,20 @@ export default class Coordinator extends View {
     const dialog = props()?.dialog;
     if (dialog === "new") this.dialog = new NewAgent(this, cx);
     else if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
-    else followSettings(cx);
+    else {
+      followSettings(cx);
+      this.hovered = null;
+      cx.timer.every(KEEP_MS, (cx) => this.keep(cx));
+      this.keep(cx);
+    }
+  }
+
+  // Every machine with a slot space gets coord brought current and its server started.
+  keep(cx) {
+    const machines = new Set(spaces().filter((s) => slotOf(s.folder)).map((s) => s.machine));
+    cx.spawn(async () => {
+      for (const m of machines) await keepCurrent(m).catch((e) => console.log(String(e?.message ?? e)));
+    });
   }
 
   render(_cx) {
@@ -42,12 +71,15 @@ export default class Coordinator extends View {
     const list = spaces()
       .map((s) => {
         const slot = slotOf(s.folder);
-        return { s, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
+        return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
       })
       .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || x.repo.localeCompare(y.repo));
     const rows = [];
     let last = null;
-    for (const { s, a, track, repo } of list) {
+    const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
+    for (const { s, slot, a, track, repo } of list) {
+      const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
+      const hovered = this.hovered === s.id;
       if (track !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track));
       last = track;
       const pic = a ? icon(a.program, t.foreground) : null;
@@ -66,7 +98,21 @@ export default class Coordinator extends View {
           .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
           .when(Boolean(pic), (el) => el.child(pic))
           .child(div().flex_1().min_w(0).truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
-          .when(several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(s.machine ?? "local")))
+          .on_hover((on, cx) => {
+            if (on) this.hovered = s.id;
+            else if (this.hovered === s.id) this.hovered = null;
+            cx.notify();
+          })
+          .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
+            cx.stop_propagation();
+            act(`Couldn't resume ${repo}`, () => resume(s, slot));
+          })))
+          .when(hovered && Boolean(slot) && (!a || stage === "landed"), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
+            cx.stop_propagation();
+            act(`Couldn't remove ${repo}@${track}`, () => remove(s, slot, stage === "landed"));
+          })))
+          .when(!hovered && several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(s.machine ?? "local")))
+          .when(Boolean(badge(t, stage)), (el) => el.child(badge(t, stage)))
           .when(Boolean(s.status), (el) => el.child(status(t, s.status))),
       );
     }
