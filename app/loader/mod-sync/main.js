@@ -31,6 +31,7 @@ const dir = (path) => path.slice(0, path.lastIndexOf("/"));
 const modOf = (path) => path.split("/")[0];
 // main.js last, so a reload sees every file it imports.
 const order = (a, b) => (a.endsWith("/main.js") ? 1 : 0) - (b.endsWith("/main.js") ? 1 : 0) || a.localeCompare(b);
+const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
 function load(key, fallback) {
   try {
@@ -47,6 +48,7 @@ export default class ModSync extends View {
     this.sums = new Map(load("sums", []));
     this.mods = {};
     this.error = null;
+    this.note = null;
     this.busy = false;
     this.synced = null;
     this.paused = !this.machine || !this.folder;
@@ -57,15 +59,24 @@ export default class ModSync extends View {
     this.tick(cx);
   }
 
+  others() {
+    return machines().filter((m) => m.name);
+  }
+
   start(cx) {
+    const others = this.others();
+    if (!this.machine && others.length === 1) this.machine = others[0].name;
     this.folder = this.input.value().trim();
-    if (!this.machine || !this.folder) return;
-    localStorage.setItem("machine", JSON.stringify(this.machine));
-    localStorage.setItem("folder", JSON.stringify(this.folder));
-    this.sums = new Map();
-    this.paused = false;
-    this.error = null;
-    this.tick(cx);
+    this.note = !this.machine ? "Pick a machine first." : !this.folder ? "Type the folder of mods on it." : null;
+    if (!this.note) {
+      localStorage.setItem("machine", JSON.stringify(this.machine));
+      localStorage.setItem("folder", JSON.stringify(this.folder));
+      this.sums = new Map();
+      this.mods = {};
+      this.paused = false;
+      this.error = null;
+      this.tick(cx);
+    }
     cx.notify();
   }
 
@@ -93,12 +104,10 @@ export default class ModSync extends View {
     const gone = [...this.sums.keys()].filter((p) => !files.has(p));
     const local = `${appHome()}/mods`;
     for (const path of changed) {
-      
       const text = await readTextFile(`${base}/${path}`, { on: this.machine });
       if (text === null) continue;
       const target = `${local}/${path}`;
-      const now = await readTextFile(target).catch(() => null);
-      if (now !== text) {
+      if ((await readTextFile(target).catch(() => null)) !== text) {
         await fs.mkdir(dir(target), { recursive: true });
         await fs.writeFile(target, text);
         this.mods[modOf(path)] = Date.now();
@@ -110,98 +119,123 @@ export default class ModSync extends View {
       this.sums.delete(path);
       this.mods[modOf(path)] = Date.now();
     }
-    for (const path of files.keys()) this.mods[modOf(path)] ??= null;
-    for (const mod of Object.keys(this.mods)) if (![...files.keys()].some((p) => modOf(p) === mod)) delete this.mods[mod];
+    const present = new Set([...files.keys()].map(modOf));
+    for (const mod of present) this.mods[mod] ??= null;
+    for (const mod of Object.keys(this.mods)) if (!present.has(mod)) delete this.mods[mod];
     if (changed.length || gone.length) localStorage.setItem("sums", JSON.stringify([...this.sums]));
     this.synced = Date.now();
   }
 
-  button(id, label, onClick, t, primary = false) {
-    return div()
+  row(t, id, onClick, ...children) {
+    return h_flex()
       .id(id)
-      .h(26)
-      .px(10)
-      .flex()
+      .px(8)
+      .h(30)
+      .flex_none()
+      .rounded(8)
       .items_center()
-      .rounded(6)
-      .text_size(12)
+      .gap(9)
       .cursor_pointer()
-      .bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground)
-      .hover((s) => s.opacity(0.88))
+      .hover((s) => s.bg(t.hover))
       .on_click(onClick)
-      .child(label);
+      .children(children);
+  }
+
+  link(t, id, label, onClick) {
+    return div().id(id).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(onClick).child(label);
+  }
+
+  dot(t, color) {
+    return div().size(7).mx(3).flex_none().rounded(4).bg(color);
   }
 
   setup(t) {
-    const others = machines().filter((m) => m.name);
-    return v_flex()
-      .gap(8)
-      .child(div().text_size(12).text_color(t.muted).child("Machine"))
-      .children(
-        others.length
-          ? others.map((m) =>
-              div()
-                .id(`m-${m.name}`)
-                .px(8)
-                .py(4)
-                .rounded(6)
-                .text_size(13)
-                .cursor_pointer()
-                .bg(this.machine === m.name ? t.selected : t.surface)
-                .text_color(m.layout === "unavailable" ? t.dim : t.foreground)
-                .hover((s) => s.bg(t.hover))
-                .on_click((_e, cx) => {
-                  this.machine = m.name;
-                  cx.notify();
-                })
-                .child(m.name))
-          : [div().text_size(12).text_color(t.dim).child("No other machines. Add one in Settings, Machines.")],
-      )
-      .child(div().text_size(12).text_color(t.muted).child("Folder of mods there"))
-      .child(div().rounded(6).border_1().border_color(t.input).child(Input.new(this.input)))
-      .child(h_flex().gap(6).child(this.button("start", "Start syncing", (_e, cx) => this.start(cx), t, true)));
+    const others = this.others();
+    const picked = this.machine ?? (others.length === 1 ? others[0].name : null);
+    return [
+      ...(others.length
+        ? others.map((m) =>
+            this.row(t, `m-${m.name}`, (_e, cx) => {
+              this.machine = m.name;
+              this.note = null;
+              cx.notify();
+            },
+            this.dot(t, m.layout === "ready" ? t.idle : t.dim),
+            div().flex_1().truncate().text_color(picked === m.name ? t.foreground : t.muted).child(m.name))
+              .when(picked === m.name, (el) => el.bg(t.selected)))
+        : [div().px(8).text_size(12).text_color(t.dim).child("No other machines. Add one in Settings, Machines.")]),
+      div().px(8).pt(6).child(
+        div().px(8).h(30).flex().items_center().rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(this.input)),
+      ),
+      h_flex()
+        .px(8)
+        .pt(6)
+        .gap(8)
+        .items_center()
+        .child(
+          div()
+            .id("start")
+            .h(26)
+            .px(10)
+            .flex()
+            .items_center()
+            .rounded(7)
+            .bg(t.solid)
+            .text_color(t.solid_foreground)
+            .text_size(12)
+            .font_medium()
+            .cursor_pointer()
+            .hover((s) => s.opacity(0.88))
+            .on_click((_e, cx) => this.start(cx))
+            .child("Start syncing"),
+        )
+        .when(Boolean(this.note), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.note))),
+    ];
   }
 
   status(t) {
-    const when = (ms) => (ms ? new Date(ms).toLocaleTimeString() : "unchanged");
-    return v_flex()
-      .gap(6)
-      .child(div().text_size(12).text_color(t.muted).truncate().child(`${this.machine}:${this.folder}`))
-      .child(
-        div()
-          .text_size(12)
-          .text_color(this.error ? t.blocked : t.dim)
-          .child(this.error ?? (this.synced ? `Checked ${new Date(this.synced).toLocaleTimeString()}` : "Checking…")),
-      )
-      .children(
-        Object.entries(this.mods).sort(([a], [b]) => a.localeCompare(b)).map(([mod, at]) =>
-          h_flex()
-            .justify_between()
-            .text_size(13)
-            .child(div().text_color(t.foreground).child(mod))
-            .child(div().text_color(t.dim).text_size(12).child(when(at)))),
-      )
-      .child(
-        h_flex()
-          .gap(6)
-          .child(this.button("now", "Sync now", (_e, cx) => this.tick(cx), t))
-          .child(this.button("change", "Change", (_e, cx) => {
-            this.paused = true;
-            cx.notify();
-          }, t)),
-      );
+    const mods = Object.entries(this.mods).sort(([a], [b]) => a.localeCompare(b));
+    return [
+      div().px(8).pb(4).text_size(11.5).text_color(this.error ? t.blocked : t.dim).truncate()
+        .child(this.error ?? `${this.machine}:${this.folder}`),
+      ...mods.map(([mod, at]) =>
+        this.row(t, `mod-${mod}`, () => {},
+          this.dot(t, at && Date.now() - at < 5000 ? t.working : t.idle),
+          div().flex_1().truncate().text_color(t.foreground).child(mod),
+          div().flex_none().text_size(11).text_color(t.dim).child(at ? time(at) : ""))),
+    ];
   }
 
   render(_cx) {
     const t = theme();
+    const live = !this.paused && !this.error && this.synced;
     return v_flex()
       .size_full()
+      .min_h(0)
       .bg(t.chrome)
-      .p(12)
-      .gap(10)
-      .overflow_y_scrollbar()
-      .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Mod sync"))
-      .child(this.paused ? this.setup(t) : this.status(t));
+      .border_t(1)
+      .border_color(t.border)
+      .text_size(13)
+      .child(
+        h_flex()
+          .px(16)
+          .h(41)
+          .pt(14)
+          .pb(5)
+          .flex_none()
+          .items_center()
+          .gap(6)
+          .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Mod sync"))
+          .when(Boolean(live), (el) => el.child(this.dot(t, t.idle)))
+          .child(div().flex_1())
+          .when(!this.paused, (el) =>
+            el
+              .child(this.link(t, "now", "Sync", (_e, cx) => this.tick(cx)))
+              .child(this.link(t, "change", "Change", (_e, cx) => {
+                this.paused = true;
+                cx.notify();
+              }))),
+      )
+      .child(v_flex().id("ms-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(this.paused ? this.setup(t) : this.status(t)));
   }
 }

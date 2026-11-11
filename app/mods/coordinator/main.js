@@ -1,46 +1,63 @@
-// Coordinator: the agents working on other machines, by space, with their
+// Coordinator: the agents working on other machines, by machine, with their
 // status; a click shows one.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, run, theme } from "herdr";
+
+function icon(p, color) {
+  if (!p?.icon) return null;
+  return p.tint ? svg(p.icon).size(16).flex_none().text_color(color) : image(p.icon).w(16).h(16).flex_none();
+}
+
+function status(t, s) {
+  if (s === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+  if (s === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+  if (s === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+  return div().size(7).mx(3).flex_none().rounded(4).bg(t.done);
+}
 
 export default class Coordinator extends View {
   init(_props, _cx) {}
 
   render(_cx) {
     const t = theme();
-    const remote = new Set(spaces().filter((s) => s.machine).map((s) => s.id));
-    const list = agents().filter((a) => remote.has(a.space));
+    const machineOf = new Map(spaces().filter((s) => s.machine).map((s) => [s.id, s.machine]));
+    const list = agents().filter((a) => machineOf.has(a.space));
+    const rows = [];
+    let last = null;
+    for (const a of list) {
+      const m = machineOf.get(a.space);
+      if (m !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(m));
+      last = m;
+      const pic = icon(a.program, t.foreground);
+      rows.push(
+        h_flex()
+          .id(`a-${a.address}`)
+          .px(8)
+          .h(30)
+          .flex_none()
+          .rounded(8)
+          .items_center()
+          .gap(9)
+          .cursor_pointer()
+          .when(a.focused, (el) => el.bg(t.selected))
+          .hover((s) => s.bg(t.hover))
+          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .when(Boolean(pic), (el) => el.child(pic))
+          .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(a.space_name))
+          .child(status(t, a.status)),
+      );
+    }
     return v_flex()
       .size_full()
+      .min_h(0)
       .bg(t.chrome)
-      .p(12)
-      .gap(6)
-      .overflow_y_scrollbar()
-      .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Coordinator"))
-      .children(
-        list.length
-          ? list.map((a) =>
-              h_flex()
-                .id(`a-${a.address}`)
-                .gap(8)
-                .px(8)
-                .py(4)
-                .rounded(6)
-                .items_center()
-                .cursor_pointer()
-                .bg(a.focused ? t.selected : t.chrome)
-                .hover((s) => s.bg(t.hover))
-                .on_click(() => run("agent.focus", { terminal: a.address }))
-                .child(div().w(8).h(8).rounded(4).bg(t[a.status] ?? t.unknown))
-                .child(
-                  v_flex()
-                    .flex_1()
-                    .child(div().text_size(13).text_color(t.foreground).truncate().child(a.space_name))
-                    .child(div().text_size(12).text_color(t.dim).truncate().child(a.title || a.program.name)),
-                ))
-          : [div().text_size(12).text_color(t.dim).child("No agents on other machines.")],
-      );
+      .border_t(1)
+      .border_color(t.border)
+      .text_size(13)
+      .child(h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator")))
+      .when(rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No agents on other machines.")))
+      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
 }
