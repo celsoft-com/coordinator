@@ -1,4 +1,4 @@
-// Coordinator: the agents working on other machines, by machine, with their
+// Coordinator: the agents working on other machines, by track, with their
 // status; a click shows one. New opens the New agent dialog.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -26,14 +26,21 @@ export default class Coordinator extends View {
   render(_cx) {
     const t = theme();
     if (this.dialog) return this.dialog.render(t);
-    const machineOf = new Map(spaces().filter((s) => s.machine).map((s) => [s.id, s.machine]));
-    const list = agents().filter((a) => machineOf.has(a.space));
+    const spaceOf = new Map(spaces().filter((s) => s.machine).map((s) => [s.id, s]));
+    const several = new Set([...spaceOf.values()].map((s) => s.machine)).size > 1;
+    const list = agents()
+      .filter((a) => spaceOf.has(a.space))
+      .map((a) => {
+        const s = spaceOf.get(a.space);
+        const slot = s.folder.match(/\/worktrees\/([^/]+)\/([^/]+\/[^/]+)\/?$/);
+        return { a, machine: s.machine, track: slot?.[1] ?? s.branch ?? "Other", repo: slot?.[2] ?? a.space_name };
+      })
+      .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || x.repo.localeCompare(y.repo));
     const rows = [];
     let last = null;
-    for (const a of list) {
-      const m = machineOf.get(a.space);
-      if (m !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(m));
-      last = m;
+    for (const { a, machine, track, repo } of list) {
+      if (track !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track));
+      last = track;
       const pic = icon(a.program, t.foreground);
       rows.push(
         h_flex()
@@ -49,7 +56,8 @@ export default class Coordinator extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .when(Boolean(pic), (el) => el.child(pic))
-          .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(a.space_name))
+          .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(repo))
+          .when(several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
           .child(status(t, a.status)),
       );
     }
