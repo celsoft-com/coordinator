@@ -107,9 +107,9 @@ export default class Coordinator extends View {
             cx.stop_propagation();
             act(`Couldn't resume ${repo}`, () => resume(s, slot));
           })))
-          .when(hovered && Boolean(slot) && (!a || stage === "landed"), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
+          .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
             cx.stop_propagation();
-            act(`Couldn't remove ${repo}@${track}`, () => remove(s, slot, stage === "landed"));
+            remove(s);
           })))
           .when(!hovered && several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(s.machine ?? "local")))
           .when(Boolean(badge(t, stage)), (el) => el.child(badge(t, stage)))

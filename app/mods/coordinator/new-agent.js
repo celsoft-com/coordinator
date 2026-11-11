@@ -1,33 +1,24 @@
-// New agent: pick a repo on a machine and name a track; its worktree is made
-// (or reused) at <development>/worktrees/<track>/<org>/<repo> on branch
-// <track>, and Claude starts there in a space of its own, with coord installed there
-// to reach the other agents by slot.
+// New agent: pick a repo on a machine and name a track. Herdr's own worktree
+// dialog makes the worktree (~/.herdr/worktrees/<repo>/<track>, branch
+// <track>) and its space, nested under the repo's, with Claude in its first tab;
+// one already there just gets a space. coord is installed on the machine first.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, machines, run, closeOverlay, props } from "herdr";
+import { exec, machines, run, closeOverlay, openOverlay, props } from "herdr";
 import { settings } from "./settings.js";
-import { brief } from "./shared.js";
+import { brief, TRACK } from "./shared.js";
 import { installCoord, agentArgv } from "./install.js";
 
 const EXPAND = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac`;
 
 const REPOS = `${EXPAND}
 cd "$d/repos" 2>/dev/null || { echo "no repos folder in $d" >&2; exit 3; }
+pwd
 for r in */*/; do [ -e "$r.git" ] && echo "\${r%/}"; done`;
 
-// Prints the worktree's path, made from the default branch when it isn't there yet.
-const WORKTREE = `set -e
-${EXPAND}
-repo="$d/repos/$2"; wt="$d/worktrees/$3/$2"
-if [ -e "$wt/.git" ]; then echo "$wt"; exit 0; fi
-git check-ref-format --branch "$3" >/dev/null 2>&1 || { echo "$3 isn't a valid branch name" >&2; exit 4; }
-git -C "$repo" fetch -q origin 2>/dev/null || true
-base=$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || git -C "$repo" branch --show-current)
-mkdir -p "$(dirname "$wt")"
-if git -C "$repo" show-ref -q --verify "refs/heads/$3"; then git -C "$repo" worktree add -q "$wt" "$3"
-else git -C "$repo" worktree add -q --no-track -b "$3" "$wt" "$base"; fi
-echo "$wt"`;
+// The worktree folder for $1@$2 when it is there already.
+const EXISTING = `cd "$HOME/.herdr/worktrees/$1/$2" 2>/dev/null && pwd`;
 
 const devFolder = () => settings().development;
 
@@ -54,7 +45,7 @@ export class NewAgent {
     this.error = null;
     cx.spawn(async (cx) => {
       const r = await exec("sh", ["-c", REPOS, "sh", devFolder()], { on: this.machine }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code === 0) this.repos = r.stdout.split("\n").filter(Boolean);
+      if (r.code === 0) [this.base, ...this.repos] = r.stdout.split("\n").filter(Boolean);
       else this.error = `${r.stderr.trim()} (the development folder is in Settings)`;
       cx.notify();
     });
@@ -62,21 +53,24 @@ export class NewAgent {
 
   start(cx) {
     const track = this.track.value().trim();
-    this.error = !this.repo ? "Pick a repo." : !track ? "Name the track." : null;
+    this.error = !this.repo ? "Pick a repo." : !track ? "Name the track." : !TRACK.test(track) ? "A track takes letters, digits, dot, dash and underscore." : null;
     if (this.error || this.starting) return cx.notify();
     this.starting = true;
     cx.notify();
+    const name = this.repo.split("/").pop();
+    const argv = agentArgv(brief(name, track));
     cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", WORKTREE, "sh", devFolder(), this.repo, track], { on: this.machine, timeout: 60000 })
-        .catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code === 0) await installCoord(this.machine).catch((e) => (r.stderr = String(e?.message ?? e), r.code = 1));
-      this.starting = false;
-      if (r.code !== 0) {
-        this.error = r.stderr.trim() || "Couldn't make the worktree.";
-        return cx.notify();
+      try {
+        await installCoord(this.machine);
+        const there = (await exec("sh", ["-c", EXISTING, "sh", name, track], { on: this.machine })).stdout.trim();
+        closeOverlay(props().overlay);
+        if (there) run("space.new", { folder: there, machine: this.machine, argv });
+        else openOverlay({ mod: "worktree", kind: "dialog", width: 520, props: { folder: `${this.base}/${this.repo}`, machine: this.machine, branch: track, argv } });
+      } catch (e) {
+        this.starting = false;
+        this.error = String(e?.message ?? e);
+        cx.notify();
       }
-      run("space.new", { name: track, folder: r.stdout.trim(), machine: this.machine, argv: agentArgv(brief(this.repo, track)) });
-      closeOverlay(props().overlay);
     });
   }
 

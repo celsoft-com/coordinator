@@ -172,7 +172,7 @@ export class SettingsDialog {
           .child(this.row(t, "Herdr's Spaces list", "Coordinator lists every space; show Herdr's own list too.", this.toggle(t, "st-spaces", "spaces")))
           .child(this.row(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", this.toggle(t, "st-agents", "agents")))
           .child(this.heading(t, "Agents"))
-          .child(this.row(t, "Development folder", "On the agents' machine: repos/<org>/<repo>, and worktrees/<track>/<org>/<repo> made beside them.", this.field(t, this.dev)))
+          .child(this.row(t, "Development folder", "On the agents' machine, where New agent finds repos: repos/<org>/<repo>. Worktrees go where Herdr puts them, ~/.herdr/worktrees/<repo>/<track>.", this.field(t, this.dev)))
           .child(this.heading(t, "Mod sync"))
           .child(div().pt(4).text_size(12).line_height("17px").text_color(t.dim).child("For developing these mods on another machine: every mod in that folder is copied here and reloads within seconds of a save there."))
           .child(this.row(t, "Machine", null,

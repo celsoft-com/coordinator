@@ -15,7 +15,8 @@ Like Herdr: control and the user's preferences on their own machine; the work an
 | Shipped code (`coord`, its server, the mods) | This repo. The mod installs it on each machine at `~/.local/share/coordinator`; never edited there. | By us |
 | Repo config (landing, and later profiles and the like) | `.coordinator/settings.json` in each repo | By the repo's owners |
 | User config (preferences across repos: default profiles and skills, agent types, each machine's development folder) | The user's machine, beside Herdr's own `settings.json`: `~/.config/herdr-app/coordinator/settings.json` | By the user, if they choose (dotfiles) |
-| State (messages, slots, issues, landings) | Each machine's server: `~/.local/state/coordinator/` | Never |
+| Worktrees (one per slot, `<repo>@<track>`) | Where Herdr makes them: `~/.herdr/worktrees/<repo>/<track>` on the agents' machine, through Herdr's own worktree dialog | Git |
+| State (messages, landings) | Each machine's server: `~/.local/state/coordinator/` | Never |
 | Secrets (GitHub logins, SSH keys) | Each machine's own tools (`gh`, ssh); referenced, never copied | Never |
 
 The mod gives each server a copy of the user config it needs, so work continues with the user's machine off; the copy is a cache, edited only at the source.

@@ -6,20 +6,23 @@ export const COORD_HOME = ".local/share/coordinator";
 
 export const slotName = (repo, track) => `${repo}@${track}`;
 
-// "org/repo@track", or null.
+// A track is a branch name Herdr's worktree folder keeps as it is.
+export const TRACK = /^[A-Za-z0-9._-]+$/;
+
+// "repo@track", or null.
 export function parseSlot(text) {
-  const m = (text ?? "").match(/^([^/@\s]+\/[^/@\s]+)@([^@\s]+)$/);
+  const m = (text ?? "").match(/^([^/@\s]+)@([A-Za-z0-9._-]+)$/);
   return m ? { repo: m[1], track: m[2] } : null;
 }
 
-// The slot whose worktree a folder is: <development>/worktrees/<track>/<org>/<repo>; or null.
+// The slot whose worktree a folder is, where Herdr makes worktrees: ~/.herdr/worktrees/<repo>/<track>; or null.
 export function slotOf(path) {
-  const m = (path ?? "").match(/\/worktrees\/([^/]+)\/([^/]+\/[^/]+)\/?$/);
-  return m ? { track: m[1], repo: m[2] } : null;
+  const m = (path ?? "").match(/\/\.herdr\/worktrees\/([^/]+)\/([^/]+)\/?$/);
+  return m ? { repo: m[1], track: m[2] } : null;
 }
 
 export const brief = (repo, track) => `You are the agent for ${repo} on track ${track}, in its worktree on branch ${track}. Your slot is ${slotName(repo, track)}.
-Other agents each drive a slot, <org>/<repo>@<track>: one repo's worktree on one track.
+Other agents each drive a slot, <repo>@<track>: one repo's worktree on one track, ~/.herdr/worktrees/<repo>/<track>.
 \`coord ls\` lists the agents on this machine by slot, with their status.
 \`coord send <slot> "<message>"\` delivers a message to that slot's agent, signed with your slot.
 Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot. \`coord log\` shows the messages sent on this machine.
