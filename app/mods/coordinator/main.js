@@ -89,6 +89,7 @@ export default class Coordinator extends View {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     for (const { s, slot, a, track, repo } of list) {
       const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
+      const said = a ? labels.get(a.address)?.["coord.msg"] : null;
       if (a) this.announce(a, `${repo}@${track}`, stage);
       const hovered = this.hovered === s.id;
       // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color.
@@ -107,7 +108,7 @@ export default class Coordinator extends View {
           .id(`s-${s.id}`)
           .pl(slot ? 31 : 8)
           .pr(8)
-          .h(30)
+          .h(said ? 44 : 30)
           .flex_none()
           .rounded(8)
           .items_center()
@@ -117,7 +118,11 @@ export default class Coordinator extends View {
           .hover((el) => el.bg(t.hover))
           .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
           .when(Boolean(pic), (el) => el.child(pic))
-          .child(div().flex_1().min_w(0).truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+          .child(
+            v_flex().flex_1().min_w(0)
+              .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+              .when(Boolean(said), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(said))),
+          )
           .on_hover((on, cx) => {
             if (on) this.hovered = s.id;
             else if (this.hovered === s.id) this.hovered = null;

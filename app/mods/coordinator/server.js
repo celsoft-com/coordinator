@@ -20,6 +20,7 @@ export const SOCKET = join(STATE, "coord.sock");
 const LOG = join(STATE, "messages.jsonl");
 const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
+const HEARD = "coord.msg";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
@@ -57,6 +58,10 @@ function send({ from, to, message }) {
   if (found.length > 1) throw new Refusal(`${to} has ${found.length} agents (${found.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
   const sent = { at: new Date().toISOString(), from, to, address: found[0].address, message };
   hc("send", sent.address, `From ${from.slot ?? "the user"} (${from.address ?? "no terminal"}): ${message}`);
+  // The latest message each way, a label on both agents' terminals, so every Herdr client shows it live.
+  const line = message.split("\n")[0].slice(0, 200);
+  hc("label", sent.address, `${HEARD}=\u2190 ${from.slot ?? "the user"}: ${line}`);
+  if (from.address) hc("label", from.address, `${HEARD}=\u2192 ${to}: ${line}`);
   appendFileSync(LOG, `${JSON.stringify(sent)}\n`);
   return sent;
 }
