@@ -1,5 +1,5 @@
 // Mod sync: mirrors mod folders from a folder on another machine into this
-// app's mods/, so a save there hot-reloads the mod here. Each folder directly
+// app's mods/ (and layouts beside it into layouts/), so a save there hot-reloads the mod here. Each folder directly
 // under the watched folder is one mod. Polls, since watchFolder is local only.
 
 import { View, div } from "gpui-kit";
@@ -10,12 +10,16 @@ import * as fs from "fs/promises";
 const SELF = "mod-sync";
 const EVERY_MS = 2000;
 const KINDS = ["js", "json", "svg", "md"];
+// Layouts beside the mods folder (../layouts/*.json) go to the app's layouts/.
+const LAYOUTS = "=layouts";
 
 // Prints the folder's real path, then "crc size ./mod/file" for every mod file.
 const LIST = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac
 cd "$d" 2>/dev/null || { echo "no folder $d" >&2; exit 3; }
 pwd
-find . -mindepth 2 -type f \\( ${KINDS.map((k) => `-name '*.${k}'`).join(" -o ")} \\) -exec cksum {} +`;
+find . -mindepth 2 -type f \\( ${KINDS.map((k) => `-name '*.${k}'`).join(" -o ")} \\) -exec cksum {} +
+[ -d ../layouts ] && cd ../layouts && find . -maxdepth 1 -type f -name '*.json' -exec cksum {} + | sed 's|\\./|./${LAYOUTS}/|'
+exit 0`;
 
 function parse(stdout) {
   const [base, ...rows] = stdout.split("\n").filter(Boolean);
@@ -102,11 +106,10 @@ export default class ModSync extends View {
     const { base, files } = parse(r.stdout);
     const changed = [...files.keys()].filter((p) => this.sums.get(p) !== files.get(p)).sort(order);
     const gone = [...this.sums.keys()].filter((p) => !files.has(p));
-    const local = `${appHome()}/mods`;
     for (const path of changed) {
-      const text = await readTextFile(`${base}/${path}`, { on: this.machine });
+      const text = await readTextFile(this.remote(base, path), { on: this.machine });
       if (text === null) continue;
-      const target = `${local}/${path}`;
+      const target = this.local(path);
       if ((await readTextFile(target).catch(() => null)) !== text) {
         await fs.mkdir(dir(target), { recursive: true });
         await fs.writeFile(target, text);
@@ -115,7 +118,7 @@ export default class ModSync extends View {
       this.sums.set(path, files.get(path));
     }
     for (const path of gone) {
-      await fs.rm(`${local}/${path}`, { force: true });
+      await fs.rm(this.local(path), { force: true });
       this.sums.delete(path);
       this.mods[modOf(path)] = Date.now();
     }
@@ -124,6 +127,14 @@ export default class ModSync extends View {
     for (const mod of Object.keys(this.mods)) if (!present.has(mod)) delete this.mods[mod];
     if (changed.length || gone.length) localStorage.setItem("sums", JSON.stringify([...this.sums]));
     this.synced = Date.now();
+  }
+
+  remote(base, path) {
+    return path.startsWith(`${LAYOUTS}/`) ? `${base}/../layouts/${path.slice(LAYOUTS.length + 1)}` : `${base}/${path}`;
+  }
+
+  local(path) {
+    return path.startsWith(`${LAYOUTS}/`) ? `${appHome()}/layouts/${path.slice(LAYOUTS.length + 1)}` : `${appHome()}/mods/${path}`;
   }
 
   row(t, id, onClick, ...children) {
@@ -201,7 +212,7 @@ export default class ModSync extends View {
       ...mods.map(([mod, at]) =>
         this.row(t, `mod-${mod}`, () => {},
           this.dot(t, at && Date.now() - at < 5000 ? t.working : t.idle),
-          div().flex_1().truncate().text_color(t.foreground).child(mod),
+          div().flex_1().truncate().text_color(t.foreground).child(mod === LAYOUTS ? "layouts" : mod),
           div().flex_none().text_size(11).text_color(t.dim).child(at ? time(at) : ""))),
     ];
   }

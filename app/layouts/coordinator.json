@@ -51,7 +51,8 @@
               "min": 90,
               "content": {
                 "mod": "spaces"
-              }
+              },
+              "hidden": true
             },
             {
               "id": "agents",
@@ -62,13 +63,14 @@
               "min": 90,
               "content": {
                 "mod": "agents"
-              }
+              },
+              "hidden": true
             },
             {
               "id": "coordinator",
               "type": "block",
               "size": {
-                "weight": 1
+                "weight": 3
               },
               "min": 90,
               "content": {

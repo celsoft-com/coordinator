@@ -1,5 +1,5 @@
-// Coordinator: the agents working on other machines, by track, with their
-// status; a click shows one. New opens the New agent dialog.
+// Coordinator: every space, by track (the worktree it is on), with its most
+// urgent agent status; a click shows its agent, or the space. New opens the New agent dialog.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -26,25 +26,23 @@ export default class Coordinator extends View {
   render(_cx) {
     const t = theme();
     if (this.dialog) return this.dialog.render(t);
-    const spaceOf = new Map(spaces().filter((s) => s.machine).map((s) => [s.id, s]));
-    const several = new Set([...spaceOf.values()].map((s) => s.machine)).size > 1;
-    const list = agents()
-      .filter((a) => spaceOf.has(a.space))
-      .map((a) => {
-        const s = spaceOf.get(a.space);
+    const all = agents();
+    const several = new Set(spaces().map((s) => s.machine)).size > 1;
+    const list = spaces()
+      .map((s) => {
         const slot = s.folder.match(/\/worktrees\/([^/]+)\/([^/]+\/[^/]+)\/?$/);
-        return { a, machine: s.machine, track: slot?.[1] ?? s.branch ?? "Other", repo: slot?.[2] ?? a.space_name };
+        return { s, a: all.find((a) => a.space === s.id), track: slot?.[1] ?? "Other", repo: slot?.[2] ?? s.name };
       })
       .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || x.repo.localeCompare(y.repo));
     const rows = [];
     let last = null;
-    for (const { a, machine, track, repo } of list) {
+    for (const { s, a, track, repo } of list) {
       if (track !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track));
       last = track;
-      const pic = icon(a.program, t.foreground);
+      const pic = a ? icon(a.program, t.foreground) : null;
       rows.push(
         h_flex()
-          .id(`a-${a.address}`)
+          .id(`s-${s.id}`)
           .px(8)
           .h(30)
           .flex_none()
@@ -52,13 +50,13 @@ export default class Coordinator extends View {
           .items_center()
           .gap(9)
           .cursor_pointer()
-          .when(a.focused, (el) => el.bg(t.selected))
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .when(s.active, (el) => el.bg(t.selected))
+          .hover((el) => el.bg(t.hover))
+          .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
           .when(Boolean(pic), (el) => el.child(pic))
-          .child(div().flex_1().min_w(0).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(repo))
-          .when(several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(machine)))
-          .child(status(t, a.status)),
+          .child(div().flex_1().min_w(0).truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+          .when(several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(s.machine ?? "local")))
+          .when(Boolean(s.status), (el) => el.child(status(t, s.status))),
       );
     }
     return v_flex()
@@ -77,7 +75,7 @@ export default class Coordinator extends View {
               .child("New agent"),
           ),
       )
-      .when(rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No agents on other machines.")))
+      .when(rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No spaces yet.")))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
 }
