@@ -1,26 +1,12 @@
-// New agent: pick a repo on the hub and name a track. Herdr's own worktree
-// dialog makes the worktree (~/.herdr/worktrees/<repo>/<track>, branch
-// <track>) and its space, nested under the repo's, with Claude in its first tab;
-// one already there just gets a space. coord is installed on the machine first.
+// New agent: pick a repo on the hub and name a track; the slot's worktree and
+// space are made as Herdr makes them (slots.js), with Claude in its first tab.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, run, closeOverlay, openOverlay, props } from "herdr";
+import { closeOverlay, props } from "herdr";
 import { settings } from "./settings.js";
-import { brief, TRACK } from "./shared.js";
-import { installCoord, agentArgv } from "./install.js";
-
-const EXPAND = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac`;
-
-const REPOS = `${EXPAND}
-cd "$d/repos" 2>/dev/null || { echo "no repos folder in $d" >&2; exit 3; }
-pwd
-for r in */*/; do [ -e "$r.git" ] && echo "\${r%/}"; done`;
-
-// The worktree folder for $1@$2 when it is there already.
-const EXISTING = `cd "$HOME/.herdr/worktrees/$1/$2" 2>/dev/null && pwd`;
-
-const devFolder = () => settings().development;
+import { TRACK } from "./shared.js";
+import { listRepos, startSlot } from "./slots.js";
 
 export class NewAgent {
   constructor(view, cx) {
@@ -45,9 +31,11 @@ export class NewAgent {
     this.repos = null;
     this.error = null;
     cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", REPOS, "sh", devFolder()], { on: this.machine }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code === 0) [this.base, ...this.repos] = r.stdout.split("\n").filter(Boolean);
-      else this.error = `${r.stderr.trim()} (the development folder is in Settings)`;
+      try {
+        ({ base: this.base, repos: this.repos } = await listRepos(this.machine, settings().development));
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
       cx.notify();
     });
   }
@@ -58,15 +46,10 @@ export class NewAgent {
     if (this.error || this.starting) return cx.notify();
     this.starting = true;
     cx.notify();
-    const name = this.repo.split("/").pop();
-    const argv = agentArgv(brief(name, track));
     cx.spawn(async (cx) => {
       try {
-        await installCoord(this.machine);
-        const there = (await exec("sh", ["-c", EXISTING, "sh", name, track], { on: this.machine })).stdout.trim();
+        await startSlot(this.machine, this.base, this.repo, track);
         closeOverlay(props().overlay);
-        if (there) run("space.new", { folder: there, machine: this.machine, argv });
-        else openOverlay({ mod: "worktree", kind: "dialog", width: 520, props: { folder: `${this.base}/${this.repo}`, machine: this.machine, branch: track, argv } });
       } catch (e) {
         this.starting = false;
         this.error = String(e?.message ?? e);

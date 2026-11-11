@@ -1,0 +1,176 @@
+// An issue on the hub, new or open: its slug (its track, set once), title,
+// repos and description; Save writes it with coord issue, Start puts an agent
+// on its track in each of its repos, Close and Reopen change its state.
+
+import { div } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
+import { settings } from "./settings.js";
+import { TRACK } from "./shared.js";
+import { coord } from "./install.js";
+import { listRepos, startSlot } from "./slots.js";
+
+const short = (repo) => repo.split("/").pop();
+
+async function coordJson(machine, ...args) {
+  const r = await coord(machine, ...args, "--json");
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
+  return JSON.parse(r.stdout);
+}
+
+export class IssueDialog {
+  constructor(_view, cx) {
+    const p = props() ?? {};
+    this.hub = settings().hub;
+    this.machine = this.hub?.machine ?? null;
+    this.slug = p.slug ?? null;
+    this.issue = null;
+    this.chosen = new Set(p.repos ?? []);
+    this.repos = null;
+    this.error = null;
+    this.busy = null;
+    this.slugInput = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
+    this.title = InputState.new({ placeholder: "What it's about, in a line" });
+    this.filter = InputState.new({ placeholder: "Filter repos" });
+    this.filter.on("change", (_e, cx) => cx.notify());
+    this.body = this.editor("");
+    (this.slug ? this.title : this.slugInput).focus();
+    if (this.hub) this.load(cx);
+  }
+
+  editor(value) {
+    const t = theme();
+    return EditorState.new({ language: "markdown", value, font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim } });
+  }
+
+  load(cx) {
+    cx.spawn(async (cx) => {
+      try {
+        const [listed, issue] = await Promise.all([
+          listRepos(this.machine, settings().development),
+          this.slug ? coordJson(this.machine, "issue", this.slug) : null,
+        ]);
+        this.base = listed.base;
+        this.repos = listed.repos;
+        if (issue) {
+          this.issue = issue;
+          this.title.set_value(issue.title);
+          this.chosen = new Set(issue.repos);
+          this.body = this.editor(issue.body);
+        }
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      cx.notify();
+    });
+  }
+
+  // Runs one action, showing what it's doing and any refusal in the dialog.
+  act(cx, label, work) {
+    if (this.busy) return;
+    this.busy = label;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await work();
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  async save() {
+    const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(",")];
+    if (this.slug) this.issue = await coordJson(this.machine, "issue", "edit", this.slug, ...fields);
+    else {
+      const slug = this.slugInput.value().trim();
+      if (!TRACK.test(slug)) throw new Error("Name its track: letters, digits, dot, dash and underscore.");
+      this.issue = await coordJson(this.machine, "issue", "new", slug, this.title.value().trim(), ...fields.slice(2));
+      this.slug = slug;
+    }
+  }
+
+  // Saved first, then an agent in each of its repos' slots on its track.
+  async start() {
+    await this.save();
+    if (this.chosen.size === 0) throw new Error("Pick the repos it touches.");
+    const said = [];
+    for (const name of this.chosen) {
+      const repo = this.repos.find((r) => short(r) === name);
+      if (!repo) throw new Error(`No repo ${name} in the development folder.`);
+      said.push(`${name}: ${await startSlot(this.machine, this.base, repo, this.slug)}`);
+    }
+    notify({ title: `${this.slug} started`, body: said.join(", "), level: "info" });
+    closeOverlay(props().overlay);
+  }
+
+  async state(next) {
+    this.issue = await coordJson(this.machine, "issue", next === "closed" ? "close" : "reopen", this.slug);
+  }
+
+  field(t, state) {
+    return div().h(30).px(8).flex().items_center().rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
+  }
+
+  label(t, text) {
+    return div().pt(6).text_size(11).font_medium().text_color(t.dim).child(text);
+  }
+
+  button(t, id, text, primary, onClick) {
+    return div().id(id).h(28).px(12).flex().items_center().rounded(7).cursor_pointer().text_size(12.5).font_medium()
+      .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
+      .hover((s) => s.opacity(0.88))
+      .on_click((_e, cx) => onClick(cx))
+      .child(text);
+  }
+
+  render(t) {
+    const q = this.filter.value().trim().toLowerCase();
+    const repos = this.repos ?? [];
+    const shown = repos.filter((r) => this.chosen.has(short(r)) || (q && r.toLowerCase().includes(q)));
+    const closed = this.issue?.state === "closed";
+    return v_flex()
+      .size_full()
+      .p(16)
+      .gap(6)
+      .bg(t.popover)
+      .text_size(13)
+      .child(
+        h_flex().gap(8).items_center()
+          .child(div().text_size(14).font_semibold().text_color(t.foreground).child(this.slug ? this.slug : "New issue"))
+          .when(closed, (el) => el.child(div().px(6).h(18).rounded(5).bg(t.dim + "26").text_size(10.5).font_semibold().text_color(t.dim).flex().items_center().child("Closed"))),
+      )
+      .child(div().text_size(11.5).text_color(t.dim).child(this.hub ? `On the hub, ${this.machine ?? "this computer"}. Its track is its slug.` : "No hub yet: choose one in Coordinator's Settings."))
+      .when(!this.slug, (el) => el.child(this.label(t, "Track")).child(this.field(t, this.slugInput)))
+      .child(this.label(t, "Title"))
+      .child(this.field(t, this.title))
+      .child(this.label(t, "Repos"))
+      .child(this.field(t, this.filter))
+      .child(
+        v_flex().id("is-repos").h(110).flex_none().overflow_y_scrollbar().rounded(8).border_1().border_color(t.border).p(4)
+          .when(this.repos === null && !this.error, (el) => el.child(div().p(6).text_color(t.dim).child("Reading repos…")))
+          .when(this.repos !== null && shown.length === 0, (el) => el.child(div().p(6).text_color(t.dim).child("None yet; type to find repos.")))
+          .children(shown.map((r) => {
+            const on = this.chosen.has(short(r));
+            return h_flex().id(`is-r-${r}`).px(8).h(26).flex_none().items_center().gap(8).rounded(6).cursor_pointer()
+              .text_color(on ? t.foreground : t.muted)
+              .hover((s) => s.bg(t.hover))
+              .on_click((_e, cx) => { on ? this.chosen.delete(short(r)) : this.chosen.add(short(r)); cx.notify(); })
+              .child(div().size(12).flex_none().rounded(3).border(1.5).border_color(on ? t.accent : t.dim).when(on, (el) => el.bg(t.accent)))
+              .child(r);
+          })),
+      )
+      .child(this.label(t, "Description"))
+      .child(div().flex_1().min_h(80).rounded(8).border_1().border_color(t.border).overflow_hidden().child(Editor.new(this.body).size_full()))
+      .child(
+        h_flex().pt(8).gap(8).items_center()
+          .child(this.button(t, "is-save", this.busy === "save" ? "Saving…" : "Save", false, (cx) => this.act(cx, "save", () => this.save())))
+          .when(!closed, (el) => el.child(this.button(t, "is-start", this.busy === "start" ? "Starting…" : "Start", true, (cx) => this.act(cx, "start", () => this.start()))))
+          .when(Boolean(this.issue), (el) => el.child(this.button(t, "is-state", closed ? "Reopen" : "Close issue", false, (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")))))
+          .when(Boolean(this.error), (el) => el.child(div().flex_1().text_size(11.5).text_color(t.blocked).child(this.error))),
+      );
+  }
+}

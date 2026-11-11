@@ -6,9 +6,13 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, theme, props, openOverlay, notify } from "herdr";
 import { NewAgent } from "./new-agent.js";
 import { slotOf } from "./shared.js";
-import { keepCurrent } from "./install.js";
+import { keepCurrent, coord } from "./install.js";
+import { IssueDialog } from "./issue-dialog.js";
 import { resume, remove } from "./slots.js";
 import { SettingsDialog, followSettings, settings } from "./settings.js";
+
+const openIssue = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 640, props: { dialog: "issue", ...p } });
+const ISSUES_MS = 10_000;
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
 
@@ -47,7 +51,11 @@ export default class Coordinator extends View {
     const dialog = props()?.dialog;
     if (dialog === "new") this.dialog = new NewAgent(this, cx);
     else if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
+    else if (dialog === "issue") this.dialog = new IssueDialog(this, cx);
     else {
+      this.issues = [];
+      cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
+      this.readIssues(cx);
       followSettings(cx);
       this.hovered = null;
       cx.timer.every(KEEP_MS, (cx) => this.keep(cx));
@@ -65,10 +73,43 @@ export default class Coordinator extends View {
     if (said) notify({ title: said[0], level: said[1], action: { name: "pane.focus", args: { pane: a.pane } } });
   }
 
+  // The hub's open issues, read with coord.
+  readIssues(cx) {
+    const hub = settings().hub;
+    if (!hub || this.reading) return;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await coord(hub.machine, "issue", "ls", "--json");
+        const next = r.code === 0 ? JSON.parse(r.stdout) : [];
+        if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
+          this.issues = next;
+          cx.notify();
+        }
+      } catch {}
+      this.reading = false;
+    });
+  }
+
   // The hub gets coord brought current and its server started.
   keep(cx) {
     const hub = settings().hub;
     if (hub) cx.spawn(async () => keepCurrent(hub.machine).catch((e) => console.log(String(e?.message ?? e))));
+  }
+
+  // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
+  // and its issue's title under it. A click opens its issue, or makes it one.
+  heading(t, track, issue, slots) {
+    if (track === "Other") return div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track);
+    return h_flex().id(`tr-${track}`).px(8).mt(6).py(5).flex_none().items_center().gap(9).rounded(8).cursor_pointer()
+      .hover((el) => el.bg(t.hover))
+      .on_click(() => openIssue(issue ? { slug: track } : { track, repos: slots }))
+      .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
+      .child(
+        v_flex().flex_1().min_w(0)
+          .child(div().truncate().font_semibold().text_color(t.foreground).child(track))
+          .when(Boolean(issue), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(issue?.title ?? ""))),
+      );
   }
 
   render(_cx) {
@@ -77,30 +118,31 @@ export default class Coordinator extends View {
     const all = agents();
     const hub = settings().hub;
     // Everything here is the hub's: its spaces only.
-    const list = (hub ? spaces().filter((s) => (s.machine ?? null) === hub.machine) : [])
+    const issues = new Map((this.issues ?? []).map((i) => [i.slug, i]));
+    const spaced = (hub ? spaces().filter((s) => (s.machine ?? null) === hub.machine) : [])
       .map((s) => {
         const slot = slotOf(s.folder);
         return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
-      })
-      .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || x.repo.localeCompare(y.repo));
+      });
+    const tracked = new Set(spaced.map((x) => x.track));
+    // An open issue heads its track even before it has a slot.
+    const list = [...spaced, ...[...issues.keys()].filter((k) => !tracked.has(k)).map((track) => ({ track, empty: true }))]
+      .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || (x.repo ?? "").localeCompare(y.repo ?? ""));
     const rows = [];
     let last = null;
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    for (const { s, slot, a, track, repo } of list) {
+    for (const { s, slot, a, track, repo, empty } of list) {
+      if (track !== last) {
+        const issue = issues.get(track);
+        const slots = list.filter((x) => x.track === track && x.slot).map((x) => x.repo);
+        rows.push(this.heading(t, track, issue, slots));
+      }
+      last = track;
+      if (empty) continue;
       const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
       const said = a ? labels.get(a.address)?.["coord.msg"] : null;
       if (a) this.announce(a, `${repo}@${track}`, stage);
       const hovered = this.hovered === s.id;
-      // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color.
-      if (track !== last)
-        rows.push(
-          slot
-            ? h_flex().px(8).mt(6).h(30).flex_none().items_center().gap(9)
-                .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
-                .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(track))
-            : div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track),
-        );
-      last = track;
       const pic = a ? icon(a.program, t.foreground) : null;
       rows.push(
         h_flex()
@@ -157,6 +199,7 @@ export default class Coordinator extends View {
           )
           .child(
             h_flex().gap(10)
+              .child(link(t, "co-issue", "New issue", () => openIssue({})))
               .child(link(t, "co-new", "New agent", () => openOverlay({ mod: "coordinator", kind: "dialog", width: 440, height: 520, props: { dialog: "new" } })))
               .child(link(t, "co-settings", "Settings", () => openSettings())),
           ),
