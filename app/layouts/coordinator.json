@@ -184,6 +184,16 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "issues",
+                      "type": "block",
+                      "content": {
+                        "mod": "coordinator",
+                        "props": {
+                          "view": "issues"
+                        }
+                      }
                     }
                   ]
                 }

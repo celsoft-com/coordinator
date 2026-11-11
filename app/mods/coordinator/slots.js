@@ -60,3 +60,16 @@ export async function resume(space, slot) {
 export function remove(space) {
   openOverlay({ mod: "worktree", kind: "dialog", width: 520, props: { space: space.id, action: "remove" } });
 }
+
+// An agent in each of an issue's repos' slots on its track; says what happened in each.
+export async function startIssue(machine, development, issue) {
+  if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
+  const { base, repos } = await listRepos(machine, development);
+  const said = [];
+  for (const name of issue.repos) {
+    const repo = repos.find((r) => r.split("/").pop() === name);
+    if (!repo) throw new Error(`No repo ${name} in the development folder.`);
+    said.push(`${name}: ${await startSlot(machine, base, repo, issue.slug)}`);
+  }
+  return said.join(", ");
+}

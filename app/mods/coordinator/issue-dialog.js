@@ -8,11 +8,11 @@ import { closeOverlay, props, theme, settings as appSettings, notify } from "her
 import { settings } from "./settings.js";
 import { TRACK } from "./shared.js";
 import { coord } from "./install.js";
-import { listRepos, startSlot } from "./slots.js";
+import { listRepos, startIssue } from "./slots.js";
 
 const short = (repo) => repo.split("/").pop();
 
-async function coordJson(machine, ...args) {
+export async function coordJson(machine, ...args) {
   const r = await coord(machine, ...args, "--json");
   if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
   return JSON.parse(r.stdout);
@@ -96,14 +96,8 @@ export class IssueDialog {
   // Saved first, then an agent in each of its repos' slots on its track.
   async start() {
     await this.save();
-    if (this.chosen.size === 0) throw new Error("Pick the repos it touches.");
-    const said = [];
-    for (const name of this.chosen) {
-      const repo = this.repos.find((r) => short(r) === name);
-      if (!repo) throw new Error(`No repo ${name} in the development folder.`);
-      said.push(`${name}: ${await startSlot(this.machine, this.base, repo, this.slug)}`);
-    }
-    notify({ title: `${this.slug} started`, body: said.join(", "), level: "info" });
+    const said = await startIssue(this.machine, settings().development, this.issue);
+    notify({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
 

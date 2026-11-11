@@ -3,15 +3,34 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, terminals, run, theme, props, openOverlay, notify } from "herdr";
-import { NewAgent } from "./new-agent.js";
+import { agents, spaces, terminals, run, theme, props, openOverlay, notify, layout, shared, setShared } from "herdr";
 import { slotOf } from "./shared.js";
 import { keepCurrent, coord } from "./install.js";
 import { IssueDialog } from "./issue-dialog.js";
+import { IssuesView } from "./issues-view.js";
 import { resume, remove } from "./slots.js";
 import { SettingsDialog, followSettings, settings } from "./settings.js";
 
-const openIssue = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 640, props: { dialog: "issue", ...p } });
+// The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
+const SHOW = "coordinator.issue";
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const c of node?.children ?? []) {
+    const f = findNode(c, id);
+    if (f) return f;
+  }
+  return null;
+}
+const issuesShown = () => {
+  const panel = findNode(layout(), "panel");
+  return Boolean(panel && !panel.hidden && findNode(layout(), "panel-body")?.active === "issues");
+};
+function showIssues(slug) {
+  if (slug) setShared(SHOW, { slug, at: Date.now() });
+  else if (issuesShown()) return run("layout.hide", { id: "panel" });
+  run("layout.select", { stack: "panel-body", child: "issues" });
+  run("layout.show", { id: "panel" });
+}
 const ISSUES_MS = 10_000;
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
@@ -49,9 +68,9 @@ function status(t, s) {
 export default class Coordinator extends View {
   init(_props, cx) {
     const dialog = props()?.dialog;
-    if (dialog === "new") this.dialog = new NewAgent(this, cx);
-    else if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
+    if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
     else if (dialog === "issue") this.dialog = new IssueDialog(this, cx);
+    else if (props()?.view === "issues") this.view = new IssuesView(this, cx);
     else {
       this.issues = [];
       cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
@@ -98,29 +117,30 @@ export default class Coordinator extends View {
   }
 
   // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
-  // and its issue's title under it. A click opens its issue; a track with none offers to become one on hover.
-  heading(t, track, issue, slots) {
+  // and its issue's title under it; a click shows its issue in the Issues view.
+  heading(t, track, issue) {
     if (track === "Other") return div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track);
-    const hovered = this.hovered === `tr-${track}`;
     return h_flex().id(`tr-${track}`).px(8).mt(6).py(5).flex_none().items_center().gap(9).rounded(8)
-      .when(Boolean(issue), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => openIssue({ slug: track })))
-      .on_hover((on, cx) => {
-        if (on) this.hovered = `tr-${track}`;
-        else if (this.hovered === `tr-${track}`) this.hovered = null;
-        cx.notify();
-      })
+      .when(Boolean(issue), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => showIssues(track)))
       .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
       .child(
         v_flex().flex_1().min_w(0)
           .child(div().truncate().font_semibold().text_color(t.foreground).child(track))
           .when(Boolean(issue), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(issue?.title ?? ""))),
-      )
-      .when(!issue && hovered, (el) => el.child(link(t, `mk-${track}`, "Make issue", () => openIssue({ track, repos: slots }))));
+      );
   }
 
   render(_cx) {
     const t = theme();
     if (this.dialog) return this.dialog.render(t);
+    if (this.view) {
+      const asked = shared(SHOW);
+      if (asked && asked.at !== this.asked) {
+        this.asked = asked.at;
+        this.view.open = asked.slug;
+      }
+      return this.view.render(t);
+    }
     const all = agents();
     const hub = settings().hub;
     // Everything here is the hub's: its spaces only.
@@ -130,21 +150,15 @@ export default class Coordinator extends View {
         const slot = slotOf(s.folder);
         return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
       });
-    const tracked = new Set(spaced.map((x) => x.track));
-    // An open issue heads its track even before it has a slot.
-    const list = [...spaced, ...[...issues.keys()].filter((k) => !tracked.has(k)).map((track) => ({ track, empty: true }))]
+    // Only started tracks: an issue's track exists once Start makes its slots.
+    const list = spaced
       .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || (x.repo ?? "").localeCompare(y.repo ?? ""));
     const rows = [];
     let last = null;
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    for (const { s, slot, a, track, repo, empty } of list) {
-      if (track !== last) {
-        const issue = issues.get(track);
-        const slots = list.filter((x) => x.track === track && x.slot).map((x) => x.repo);
-        rows.push(this.heading(t, track, issue, slots));
-      }
+    for (const { s, slot, a, track, repo } of list) {
+      if (track !== last) rows.push(this.heading(t, track, issues.get(track)));
       last = track;
-      if (empty) continue;
       const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
       const said = a ? labels.get(a.address)?.["coord.msg"] : null;
       if (a) this.announce(a, `${repo}@${track}`, stage);
@@ -205,13 +219,12 @@ export default class Coordinator extends View {
           )
           .child(
             h_flex().gap(10)
-              .child(link(t, "co-issue", "New issue", () => openIssue({})))
-              .child(link(t, "co-new", "New agent", () => openOverlay({ mod: "coordinator", kind: "dialog", width: 440, height: 520, props: { dialog: "new" } })))
+              .child(link(t, "co-issues", "Issues", () => showIssues()))
               .child(link(t, "co-settings", "Settings", () => openSettings())),
           ),
       )
       .when(!hub, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Choose the hub, the machine Coordinator works on, in Settings.")))
-      .when(Boolean(hub) && rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No spaces on the hub yet.")))
+      .when(Boolean(hub) && rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Nothing started on the hub. Start an issue from Issues.")))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
 }
