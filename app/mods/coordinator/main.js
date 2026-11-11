@@ -98,18 +98,24 @@ export default class Coordinator extends View {
   }
 
   // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
-  // and its issue's title under it. A click opens its issue, or makes it one.
+  // and its issue's title under it. A click opens its issue; a track with none offers to become one on hover.
   heading(t, track, issue, slots) {
     if (track === "Other") return div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track);
-    return h_flex().id(`tr-${track}`).px(8).mt(6).py(5).flex_none().items_center().gap(9).rounded(8).cursor_pointer()
-      .hover((el) => el.bg(t.hover))
-      .on_click(() => openIssue(issue ? { slug: track } : { track, repos: slots }))
+    const hovered = this.hovered === `tr-${track}`;
+    return h_flex().id(`tr-${track}`).px(8).mt(6).py(5).flex_none().items_center().gap(9).rounded(8)
+      .when(Boolean(issue), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => openIssue({ slug: track })))
+      .on_hover((on, cx) => {
+        if (on) this.hovered = `tr-${track}`;
+        else if (this.hovered === `tr-${track}`) this.hovered = null;
+        cx.notify();
+      })
       .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
       .child(
         v_flex().flex_1().min_w(0)
           .child(div().truncate().font_semibold().text_color(t.foreground).child(track))
           .when(Boolean(issue), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(issue?.title ?? ""))),
-      );
+      )
+      .when(!issue && hovered, (el) => el.child(link(t, `mk-${track}`, "Make issue", () => openIssue({ track, repos: slots }))));
   }
 
   render(_cx) {
