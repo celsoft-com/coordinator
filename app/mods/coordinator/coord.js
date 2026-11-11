@@ -1,44 +1,81 @@
-// coord: what agents run on their machine to reach each other, by slot.
-// Installed and kept current by the Coordinator mod; herdr-core (hc) does the
-// listing and delivery. Run by Node, never loaded by the mod.
+// coord: the client agents and the mod run on a machine to reach its
+// coordinator server, which it starts (or restarts, when the server runs older
+// code) through herdr-core. Installed and kept current by the Coordinator mod.
+// Run by Node, never loaded by the mod.
 
+import { connect } from "node:net";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { parseSlot, slotName, slotOf } from "./shared.js";
+import { SOCKET, codeVersion, serve } from "./server.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
-coord send <slot> "<message>"  deliver a message to that slot's agent (slot: org/repo@track)`;
-
-const hc = (...args) => execFileSync("hc", args, { encoding: "utf8" });
+coord send <slot> "<message>"  deliver a message to that slot's agent (slot: org/repo@track)
+coord log [n]                  the last n messages sent on this machine (default 20)`;
+const NAME = "coordinator";
+const HC = (process.env.PATH ?? "").split(delimiter).map((d) => join(d, "hc")).find(existsSync) ?? "hc";
 
 function fail(message, code = 1) {
   process.stderr.write(`${message}\n`);
   process.exit(code);
 }
 
-// Live terminals whose program reports an agent status, in a slot's worktree.
-function agents() {
-  return JSON.parse(hc("ls", "--json"))
-    .terminals.filter((t) => t.status)
-    .map((t) => ({ address: t.address, status: t.status, ...slotOf(t.cwd) }))
-    .filter((a) => a.repo);
+function request(method, params) {
+  return new Promise((resolve, reject) => {
+    const conn = connect(SOCKET);
+    let buffer = "";
+    conn.on("error", reject);
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      if (!buffer.includes("\n")) return;
+      conn.end();
+      const reply = JSON.parse(buffer.slice(0, buffer.indexOf("\n")));
+      if (reply.error) reject(Object.assign(new Error(reply.error.message), { refusal: reply.error.code }));
+      else resolve(reply.result);
+    });
+    conn.write(`${JSON.stringify({ method, params })}\n`);
+  });
 }
 
-function ls() {
-  for (const a of agents()) console.log(`${slotName(a.repo, a.track)}\t${a.address}\t${a.status}`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A server running this code: the one there is, else one started now in a hidden terminal of herdr-core's.
+async function ready() {
+  const want = codeVersion();
+  const there = await request("hello").catch(() => null);
+  if (there?.version === want) return;
+  if (there) await request("stop").catch(() => {});
+  try {
+    execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
+  } catch {}
+  const self = fileURLToPath(import.meta.url);
+  execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", HC], { stdio: "ignore" });
+  for (let i = 0; i < 50; i++) {
+    if ((await request("hello").catch(() => null))?.version === want) return;
+    await sleep(100);
+  }
+  fail("The coordinator server didn't start; `hc read coordinator` shows why.");
 }
 
-function send(slot, message) {
-  if (!parseSlot(slot) || !message) fail(USAGE, 2);
-  const to = agents().filter((a) => slotName(a.repo, a.track) === slot);
-  if (to.length === 0) fail(`No agent is running for ${slot}. \`coord ls\` lists the ones that are.`, 3);
-  if (to.length > 1) fail(`${slot} has ${to.length} agents (${to.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
-  const me = slotOf(process.cwd());
-  const from = `${me ? slotName(me.repo, me.track) : "the user"} (${process.env.HC_TERMINAL_ID ?? "no terminal"})`;
-  hc("send", to[0].address, `From ${from}: ${message}`);
-  console.log(`Sent to ${slot} (${to[0].address}).`);
+async function call(method, params) {
+  await ready();
+  return request(method, params).catch((e) => fail(e.message, e.refusal ?? 1));
+}
+
+function me() {
+  const s = slotOf(process.cwd());
+  return { slot: s ? slotName(s.repo, s.track) : null, address: process.env.HC_TERMINAL_ID ?? null };
 }
 
 const [command, ...args] = process.argv.slice(2);
-if (command === "ls") ls();
-else if (command === "send") send(args[0], args.slice(1).join(" "));
-else fail(USAGE, command ? 2 : 0);
+if (command === "serve") serve(args[0]);
+else if (command === "ls") for (const a of await call("ls")) console.log(`${a.slot}\t${a.address}\t${a.status}`);
+else if (command === "send") {
+  if (!parseSlot(args[0]) || !args[1]) fail(USAGE, 2);
+  const sent = await call("send", { from: me(), to: args[0], message: args.slice(1).join(" ") });
+  console.log(`Sent to ${sent.to} (${sent.address}).`);
+} else if (command === "log") {
+  for (const m of await call("log", { limit: Number(args[0]) || 20 })) console.log(`${m.at}  ${m.from.slot ?? "the user"} -> ${m.to}: ${m.message}`);
+} else fail(USAGE, command ? 2 : 0);
