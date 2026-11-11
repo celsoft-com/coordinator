@@ -8,18 +8,19 @@ A clean-room rebuild of Coordinator as Herdr app mods, built one small piece at 
 
 ## Where things live
 
-Like Herdr: control and the user's preferences on their own machine; the work and its state on each machine it runs on.
+Like Herdr: control on the user's own computer, holding nothing it can't find again; the work and its state on each machine it runs on; what is the user's own on the **hub**, the one machine they choose in Coordinator's Settings, found by its folder, so any computer with Herdr gets it back.
 
 | What | Where | Versioned |
 |---|---|---|
 | Shipped code (`coord`, its server, the mods) | This repo. The mod installs it on each machine at `~/.local/share/coordinator`; never edited there. | By us |
 | Repo config (landing, and later profiles and the like) | `.coordinator/settings.json` in each repo | By the repo's owners |
-| User config (preferences across repos: default profiles and skills, agent types, each machine's development folder) | The user's machine, beside Herdr's own `settings.json`: `~/.config/herdr-app/coordinator/settings.json` | By the user, if they choose (dotfiles) |
+| User config (preferences across repos: sidebar lists, development folder, later profiles and skills) | The hub: `~/.local/state/coordinator/hub/settings.json`; moving the hub copies it and keeps the old folder, renamed | By the user, if they choose (the hub folder can be a git repo) |
+| This computer's own (Mod sync's source) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
+| Issues (next) | The hub, `~/.local/state/coordinator/hub/issues/`, never in a team's repo | As user config |
 | Worktrees (one per slot, `<repo>@<track>`) | Where Herdr makes them: `~/.herdr/worktrees/<repo>/<track>` on the agents' machine, through Herdr's own worktree dialog | Git |
 | State (messages, landings) | Each machine's server: `~/.local/state/coordinator/` | Never |
 | Secrets (GitHub logins, SSH keys) | Each machine's own tools (`gh`, ssh); referenced, never copied | Never |
 
-The mod gives each server a copy of the user config it needs, so work continues with the user's machine off; the copy is a cache, edited only at the source.
 
 ## Developing on another machine
 

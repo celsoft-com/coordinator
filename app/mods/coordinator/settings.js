@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props, watchFolder } from "herdr";
 import * as fs from "fs/promises";
+import { findHubs, hubRead, hubThere, hubWrite, makeHub, retireHub } from "./hub.js";
 
 const KEY = "coordinator.settings";
 const DEFAULTS = { spaces: false, agents: false, development: "~/Development", sync: { machine: null, folder: "" } };
@@ -49,34 +50,62 @@ async function installSync(sync) {
 
 const folder = () => `${appHome()}/coordinator`;
 const file = () => `${folder()}/settings.json`;
+// What's the user's, kept on the hub; the rest (Mod sync's source) is this computer's.
+const ON_HUB = ["spaces", "agents", "development"];
+const HUB_EVERY_MS = 30_000;
+const pick = (s, keys) => Object.fromEntries(Object.entries(s).filter(([k]) => keys.includes(k)));
+const omit = (s, keys) => Object.fromEntries(Object.entries(s).filter(([k]) => !keys.includes(k)));
+const parse = (text) => {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+};
 
 async function write(next) {
+  const hub = next.hub;
+  const local = hub ? omit(next, [...ON_HUB, "hub", "hubs"]) : omit(next, ["hub", "hubs"]);
   await fs.mkdir(folder(), { recursive: true });
-  await fs.writeFile(file(), `${JSON.stringify(next, null, 2)}\n`);
+  await fs.writeFile(file(), `${JSON.stringify(local, null, 2)}\n`);
+  if (hub) await hubWrite(hub.machine, "settings.json", `${JSON.stringify(pick(next, ON_HUB), null, 2)}\n`);
   setShared(KEY, next);
 }
 
-// Mirrors the file into shared state; with no file yet, writes one from what shared state held.
-async function load() {
-  const text = await readTextFile(file()).catch(() => null);
-  if (text === null) return write(settings());
-  try {
-    const s = JSON.parse(text);
-    if (JSON.stringify(s) !== JSON.stringify(shared(KEY))) setShared(KEY, s);
-  } catch {}
+// Shared state from this computer's file and the hub's: found by looking (once, then as shared state says),
+// its settings moved there from this computer's file the first time.
+async function load(look = false) {
+  const local = parse(await readTextFile(file()).catch(() => null)) ?? omit(settings(), ["hub", "hubs"]);
+  let hub = settings().hub ?? null;
+  let hubs = settings().hubs ?? [];
+  if (look || !hub || !(await hubThere(hub.machine).catch(() => false))) {
+    hubs = await findHubs();
+    hub = hubs.length === 1 ? { machine: hubs[0] } : null;
+  }
+  let next = { ...local, hub, hubs };
+  if (hub) {
+    const held = parse(await hubRead(hub.machine, "settings.json").catch(() => null));
+    if (held) next = { ...next, ...held };
+    else return write(next);
+  }
+  if (JSON.stringify(next) !== JSON.stringify(shared(KEY))) setShared(KEY, next);
 }
 
-// Keeps shared state and Herdr's lists in step with the file, hand edits included, while the copy lives.
+// Keeps shared state and Herdr's lists in step with both files, hand edits included, while the copy lives.
 export function followSettings(cx) {
+  const again = async () => {
+    await load().catch((e) => console.log(`settings: ${e?.message ?? e}`));
+    applyPanels();
+  };
   cx.spawn(async () => {
-    await load();
+    await load(true).catch((e) => console.log(`settings: ${e?.message ?? e}`));
     applyPanels();
     for (;;) {
       if (!(await watchFolder(folder()).then(() => true, () => false))) return;
-      await load();
-      applyPanels();
+      await again();
     }
   });
+  cx.timer.every(HUB_EVERY_MS, (cx) => cx.spawn(again));
 }
 
 export class SettingsDialog {
@@ -84,6 +113,7 @@ export class SettingsDialog {
     this.s = settings();
     const others = machines().filter((m) => m.name);
     this.s.sync.machine ??= others.length === 1 ? others[0].name : null;
+    this.hubChoice = this.s.hub ? this.s.hub.machine : undefined;
     this.error = null;
     this.saving = false;
     this.dev = InputState.new({ placeholder: "~/Development" });
@@ -101,6 +131,12 @@ export class SettingsDialog {
     cx.spawn(async (cx) => {
       try {
         if (next.sync.machine && next.sync.folder) await installSync(next.sync);
+        if (this.hubChoice !== undefined && this.hubChoice !== next.hub?.machine) {
+          await makeHub(this.hubChoice, next.hub ? next.hub.machine : undefined);
+          for (const other of next.hubs ?? []) if (other !== this.hubChoice && other !== next.hub?.machine) await retireHub(other);
+          next.hub = { machine: this.hubChoice };
+          next.hubs = [this.hubChoice];
+        }
         await write(next);
         applyPanels(next);
         closeOverlay(props().overlay);
@@ -158,8 +194,26 @@ export class SettingsDialog {
     return div().w(width).h(30).px(8).flex().items_center().rounded(7).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
   }
 
+  chip(t, id, label, on, pick) {
+    return div().id(id).px(10).h(26).flex().items_center().rounded(7).cursor_pointer().text_size(12.5)
+      .bg(on ? t.selected : t.raised)
+      .text_color(on ? t.foreground : t.muted)
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { pick(); cx.notify(); })
+      .child(label);
+  }
+
+  hubAbout() {
+    const hubs = this.s.hubs ?? [];
+    if (hubs.length > 1) return `More than one machine has a hub folder (${hubs.map((m) => m ?? "this computer").join(", ")}); pick the one to keep and save.`;
+    if (this.hubChoice === undefined) return "No hub yet. Pick the machine that keeps your settings, and later your issues, so any computer with Herdr gets them back.";
+    if (this.hubChoice !== (this.s.hub ? this.s.hub.machine : undefined)) return "Saving moves your settings there; the old hub's folder is kept, renamed.";
+    return "Keeps your settings, and later your issues; any computer with Herdr finds it on your machines.";
+  }
+
   render(t) {
     const others = machines().filter((m) => m.name);
+    const all = machines().filter((m) => m.layout === "ready").map((m) => m.name);
     return v_flex()
       .size_full()
       .p(20)
@@ -168,6 +222,10 @@ export class SettingsDialog {
       .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Coordinator settings"))
       .child(
         v_flex().id("st-body").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(this.heading(t, "Hub"))
+          .child(this.row(t, "Machine", this.hubAbout(), null))
+          .child(h_flex().pb(10).gap(6).flex_wrap().border_b(1).border_color(t.border)
+            .children(all.map((m) => this.chip(t, `st-h-${m ?? "local"}`, m ?? "This computer", this.hubChoice === m, () => (this.hubChoice = m)))))
           .child(this.heading(t, "Sidebar"))
           .child(this.row(t, "Herdr's Spaces list", "Coordinator lists every space; show Herdr's own list too.", this.toggle(t, "st-spaces", "spaces")))
           .child(this.row(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", this.toggle(t, "st-agents", "agents")))
