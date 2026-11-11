@@ -3,8 +3,20 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, run, theme, props, openOverlay } from "herdr";
+import { agents, spaces, run, theme, props, openOverlay, layout } from "herdr";
 import { NewAgent } from "./new-agent.js";
+
+// The shipped sidebar lists this panel takes the place of: hidden when it starts.
+const REPLACES = ["spaces", "agents"];
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = find(child, id);
+    if (found) return found;
+  }
+  return null;
+}
 
 function icon(p, color) {
   if (!p?.icon) return null;
@@ -21,6 +33,7 @@ function status(t, s) {
 export default class Coordinator extends View {
   init(_props, cx) {
     if (props()?.dialog === "new") this.dialog = new NewAgent(this, cx);
+    else for (const id of REPLACES) if (find(layout(), id) && !find(layout(), id).hidden) run("layout.hide", { id });
   }
 
   render(_cx) {
