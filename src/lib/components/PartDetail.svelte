@@ -2,7 +2,7 @@
 	import Badge from '#lib/service-dark/components/Badge.svelte';
 	import Button from '#lib/service-dark/components/Button.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { EVENTS, variablesOf, PART_KINDS, profileHash, tabOf, type Event, type PartKind } from '#lib/schemas/profiles.ts';
+	import { EVENTS, variablesOf, VARIABLES_HINT, PART_KINDS, profileHash, tabOf, type Event, type PartKind } from '#lib/schemas/profiles.ts';
 	import { isSelected } from '#lib/service-dark/lib/checklist.js';
 	import { Pencil, Trash2 } from '@lucide/svelte';
 	import Panel from './Panel.svelte';
@@ -109,7 +109,7 @@
 				</div>
 			</Panel>
 		{/if}
-		<Panel title="Variables" sub="Write any of these as {'{{'}name{'}}'} in a handler's text; each is filled in for the agent it is given to." data-test="variables">
+		<Panel title="Variables" sub={VARIABLES_HINT} data-test="variables">
 			<div class="rows">
 				{#each Object.entries(variablesOf(name as Event)) as [k, d] (k)}
 					<div class="row-item body-sm"><div class="row-main"><span class="mono">{'{{'}{k}{'}}'}</span><span class="sub">{d}</span></div></div>

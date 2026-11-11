@@ -80,6 +80,8 @@ const EVENT_VARIABLES: Partial<Record<Event, Record<string, string>>> = {
 };
 /** Every variable a handler of the event may use, by name, with what it holds. */
 export const variablesOf = (event: Event): Record<string, string> => ({ ...COMMON_VARIABLES, ...EVENT_VARIABLES[event] });
+/** How the page tells the user to use them, wherever it lists them. */
+export const VARIABLES_HINT = "Write any of these as {{name}} in a handler's text; each is filled in for the agent it is given to.";
 const VARIABLE = /\{\{\s*([a-z_]+)\s*\}\}/g;
 /** Why an action's task cannot be saved for its view: a variable the view does not have; empty when every one is known. */
 export function actionVariablesError(view: keyof typeof ACTION_VIEWS, text: string): string {

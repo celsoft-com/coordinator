@@ -6,7 +6,7 @@
 	import Icon from '#lib/service-dark/components/Icon.svelte';
 	import SaveBar from '#lib/service-dark/components/SaveBar.svelte';
 	import { usePage } from '#lib/page.svelte.ts';
-	import { ACTION_VIEWS, EVENTS, everyText, onFor, partHash, type Event, type KeptProfile, type Profile, type ProfileAction, type ProfileHandler, type Selection } from '#lib/schemas/profiles.ts';
+	import { ACTION_VIEWS, EVENTS, everyText, onFor, partHash, type Event, type KeptProfile, type Profile, type ProfileAction, type ProfileHandler, type Selection, variablesOf, VARIABLES_HINT } from '#lib/schemas/profiles.ts';
 	import { FileText, Pencil, Play, Plus, Power, PowerOff, Trash2, X } from '@lucide/svelte';
 	import Dialog from './Dialog.svelte';
 	import Panel from './Panel.svelte';
@@ -205,6 +205,7 @@
 							<div class="row-main">
 								<div class="row-line"><span class="body-sm"><strong>{EVENTS[e].label}</strong></span><span class="mono body-sm sub">{e}</span>{#if everyText(e, h.every)}<Badge>{everyText(e, h.every)}</Badge>{/if}</div>
 								<div class="body-sm sub clamp">{h.text}</div>
+								<div class="body-sm sub" data-test="handler-variables">Variables <span class="mono">{Object.keys(variablesOf(e)).map((k) => `{{${k}}}`).join(' ')}</span></div>
 							</div>
 							{#if editable}
 								<button type="button" class="sd-iconbtn" aria-label="Edit this Event Handler" title="Edit" onclick={() => openHandler(at)}><Pencil {...icon} /></button>
@@ -253,6 +254,8 @@
 	<div class="sd-field">
 		<label class="sd-field-label" for="h-text">What the Agent is told</label>
 		<textarea class="sd-input sd-textarea" id="h-text" rows="6" bind:value={hText}></textarea>
+		<span class="sd-field-hint" data-test="dialog-variables">{VARIABLES_HINT}</span>
+		{#each Object.entries(variablesOf(hEvent)) as [k, d] (k)}<span class="sd-field-hint"><span class="mono">{'{{'}{k}{'}}'}</span> {d}</span>{/each}
 	</div>
 </Dialog>
 

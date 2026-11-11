@@ -92,7 +92,11 @@ export async function mockState(more?: (system: MockSystem) => Promise<void>): P
 	const resources = { memory: { available: 4, total: 8,  }, swap: 1.5, disk: { free: 120, total: 460 }, load: { now: 3.2, cores: 8 } };
 	await seedSkills(system);
 	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'reviewing', repo: 'acme/api', change: {
-		description: 'Review and design, from acme and upstream.', skills: { 'acme-skills': ['code-review', 'api-style'], 'mattpocock-skills': ['code-review', 'codebase-design', 'grilling'], 'old-skills': ['legacy-lint'] } } });
+		description: 'Review and design, from acme and upstream.', skills: { 'acme-skills': ['code-review', 'api-style'], 'mattpocock-skills': ['code-review', 'codebase-design', 'grilling'], 'old-skills': ['legacy-lint'] },
+		handlers: [
+			{ name: 'plan-approved', event: 'plan_approved', text: 'Plan approved for {{issue}}: build it test first, committing as you go.' },
+			{ name: 'turn-ended', event: 'turn_ended', every: 10, text: 'After {{turns}} turns, say in one line where {{slot}} stands.' }
+		] } });
 	await system.messaging.send(USER, 'profile_save', { kind: 'profile', name: 'personal', repo: 'acme/api', change: {
 		description: 'Everything from my own common skills, for every repo.', skills: { 'acme-common-skills': 'all' } } });
 	await system.messaging.send(USER, 'repo_settings', { repo: 'acme/api', settings: { order: ['personal', 'reviewing'] } });
