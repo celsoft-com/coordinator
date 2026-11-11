@@ -55,6 +55,16 @@ export default class Coordinator extends View {
     }
   }
 
+  // A notification when a slot's stage moves on (not for what it was when the panel started); a click shows its agent.
+  announce(a, slot, stage) {
+    this.stages ??= new Map();
+    const was = this.stages.get(a.address);
+    this.stages.set(a.address, stage ?? null);
+    if (was === undefined || was === (stage ?? null)) return;
+    const said = { pr: [`${slot}: PR open`, "info"], landed: [`${slot} landed`, "success"] }[stage];
+    if (said) notify({ title: said[0], level: said[1], action: { name: "pane.focus", args: { pane: a.pane } } });
+  }
+
   // Every machine with a slot space gets coord brought current and its server started.
   keep(cx) {
     const machines = new Set(spaces().filter((s) => slotOf(s.folder)).map((s) => s.machine));
@@ -79,6 +89,7 @@ export default class Coordinator extends View {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     for (const { s, slot, a, track, repo } of list) {
       const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
+      if (a) this.announce(a, `${repo}@${track}`, stage);
       const hovered = this.hovered === s.id;
       if (track !== last) rows.push(div().px(8).pt(8).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track));
       last = track;
