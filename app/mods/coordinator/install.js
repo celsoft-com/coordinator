@@ -4,7 +4,13 @@
 import { exec, readTextFile, appHome } from "herdr";
 import { COORD_HOME } from "./shared.js";
 
+// Herdr's exec runs with a thin PATH; when node isn't on it, the user's own shell's PATH is taken
+// (Node from mise, nvm or Homebrew, and git, gh and hc for the server).
 const SHIM = `#!/bin/sh
+if ! command -v node >/dev/null 2>&1; then
+  p=$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)
+  [ -n "$p" ] && PATH="$p:$PATH" && export PATH
+fi
 exec node "$(dirname "$0")/../coord.js" "$@"
 `;
 
