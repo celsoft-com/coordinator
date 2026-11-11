@@ -1,9 +1,10 @@
 // Coordinator: the agents working on other machines, by machine, with their
-// status; a click shows one.
+// status; a click shows one. New opens the New agent dialog.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, run, theme } from "herdr";
+import { agents, spaces, run, theme, props, openOverlay } from "herdr";
+import { NewAgent } from "./new-agent.js";
 
 function icon(p, color) {
   if (!p?.icon) return null;
@@ -18,10 +19,13 @@ function status(t, s) {
 }
 
 export default class Coordinator extends View {
-  init(_props, _cx) {}
+  init(_props, cx) {
+    if (props()?.dialog === "new") this.dialog = new NewAgent(this, cx);
+  }
 
   render(_cx) {
     const t = theme();
+    if (this.dialog) return this.dialog.render(t);
     const machineOf = new Map(spaces().filter((s) => s.machine).map((s) => [s.id, s.machine]));
     const list = agents().filter((a) => machineOf.has(a.space));
     const rows = [];
@@ -56,7 +60,15 @@ export default class Coordinator extends View {
       .border_t(1)
       .border_color(t.border)
       .text_size(13)
-      .child(h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator")))
+      .child(
+        h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
+          .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
+          .child(
+            div().id("co-new").text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+              .on_click(() => openOverlay({ mod: "coordinator", kind: "dialog", width: 440, height: 520, props: { dialog: "new" } }))
+              .child("New agent"),
+          ),
+      )
       .when(rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No agents on other machines.")))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
