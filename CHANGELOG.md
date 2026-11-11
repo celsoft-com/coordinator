@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-11-10)
+
+- A Profile's page shows each Event Handler's and Action's variables on its row and, with what each holds, in its dialog.
+- Agents plan data model and UI work in two rounds: the approach with its data model and mockups first, then the rest one question at a time.
+
 ## 0.1.1 (2026-11-10)
 
 - The coordinator is MIT licensed, and the package ships its LICENSE.
