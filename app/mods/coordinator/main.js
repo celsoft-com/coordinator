@@ -8,7 +8,7 @@ import { NewAgent } from "./new-agent.js";
 import { slotOf } from "./shared.js";
 import { keepCurrent } from "./install.js";
 import { resume, remove } from "./slots.js";
-import { SettingsDialog, followSettings } from "./settings.js";
+import { SettingsDialog, followSettings, settings } from "./settings.js";
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
 
@@ -65,20 +65,19 @@ export default class Coordinator extends View {
     if (said) notify({ title: said[0], level: said[1], action: { name: "pane.focus", args: { pane: a.pane } } });
   }
 
-  // Every machine with a slot space gets coord brought current and its server started.
+  // The hub gets coord brought current and its server started.
   keep(cx) {
-    const machines = new Set(spaces().filter((s) => slotOf(s.folder)).map((s) => s.machine));
-    cx.spawn(async () => {
-      for (const m of machines) await keepCurrent(m).catch((e) => console.log(String(e?.message ?? e)));
-    });
+    const hub = settings().hub;
+    if (hub) cx.spawn(async () => keepCurrent(hub.machine).catch((e) => console.log(String(e?.message ?? e))));
   }
 
   render(_cx) {
     const t = theme();
     if (this.dialog) return this.dialog.render(t);
     const all = agents();
-    const several = new Set(spaces().map((s) => s.machine)).size > 1;
-    const list = spaces()
+    const hub = settings().hub;
+    // Everything here is the hub's: its spaces only.
+    const list = (hub ? spaces().filter((s) => (s.machine ?? null) === hub.machine) : [])
       .map((s) => {
         const slot = slotOf(s.folder);
         return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
@@ -136,7 +135,6 @@ export default class Coordinator extends View {
             cx.stop_propagation();
             remove(s);
           })))
-          .when(!hovered && several, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child(s.machine ?? "local")))
           .when(Boolean(badge(t, stage)), (el) => el.child(badge(t, stage)))
           .when(Boolean(s.status), (el) => el.child(status(t, s.status))),
       );
@@ -150,14 +148,21 @@ export default class Coordinator extends View {
       .text_size(13)
       .child(
         h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
-          .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
+          .child(
+            h_flex().gap(6).min_w(0).items_center()
+              .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
+              .when(Boolean(hub), (el) => el
+                .child(svg(`mods/workspace-chrome/${hub?.machine ? "server" : "monitor"}.svg`).size(11).flex_none().text_color(t.dim))
+                .child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(hub?.machine ?? "this computer"))),
+          )
           .child(
             h_flex().gap(10)
               .child(link(t, "co-new", "New agent", () => openOverlay({ mod: "coordinator", kind: "dialog", width: 440, height: 520, props: { dialog: "new" } })))
               .child(link(t, "co-settings", "Settings", () => openSettings())),
           ),
       )
-      .when(rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No spaces yet.")))
+      .when(!hub, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Choose the hub, the machine Coordinator works on, in Settings.")))
+      .when(Boolean(hub) && rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No spaces on the hub yet.")))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
 }
