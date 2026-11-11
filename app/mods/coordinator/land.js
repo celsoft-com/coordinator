@@ -1,0 +1,127 @@
+// Landing a slot's work, run by its machine's server: checked, then pushed to
+// the default branch or opened as a PR, as the repo's .coordinator/settings.json
+// says ("land": "push" | "pr", "pr" when unset). A PR is watched until it merges
+// or closes. The slot's stage is a label on its agent's terminal (coord.stage),
+// which every Herdr client sees live. Run by Node, never loaded by the mod.
+
+import { execFileSync } from "node:child_process";
+import { dirname } from "node:path";
+import { slotName, slotOf } from "./shared.js";
+
+export const STAGE = "coord.stage";
+
+export class Refusal extends Error {
+  constructor(message, code = 5) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function run(cmd, args, cwd) {
+  try {
+    return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  } catch (e) {
+    throw new Refusal(`${cmd} ${args[0]} failed: ${(e.stderr || e.message).trim()}`);
+  }
+}
+
+const git = (cwd, ...args) => run("git", args, cwd);
+const tryGit = (cwd, ...args) => {
+  try {
+    return git(cwd, ...args);
+  } catch {
+    return null;
+  }
+};
+
+// The repo's settings as its default branch has them: .coordinator/settings.json.
+function repoSettings(checkout, base) {
+  const text = tryGit(checkout, "show", `origin/${base}:.coordinator/settings.json`);
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new Refusal(`.coordinator/settings.json on origin/${base} isn't valid JSON.`);
+  }
+}
+
+// The main checkout brought up to the landed default branch, when it sits there with nothing uncommitted.
+function fastForward(checkout, base) {
+  tryGit(checkout, "fetch", "-q", "origin");
+  if (tryGit(checkout, "branch", "--show-current") !== base || tryGit(checkout, "status", "--porcelain")) return false;
+  return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) !== null;
+}
+
+export class Landings {
+  constructor(store, hc) {
+    this.store = store;
+    this.hc = hc;
+  }
+
+  stage(address, stage) {
+    if (address) this.hc("label", address, `${STAGE}=${stage}`);
+  }
+
+  tell(address, text) {
+    if (address) this.hc("send", address, `From coordinator: ${text}`);
+  }
+
+  land({ cwd, address }) {
+    const slot = slotOf(cwd);
+    if (!slot) throw new Refusal("Run coord land in a slot's worktree, <development>/worktrees/<track>/<org>/<repo>.");
+    const name = slotName(slot.repo, slot.track);
+    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+    const branch = git(cwd, "branch", "--show-current");
+    if (branch !== slot.track) throw new Refusal(`This worktree is on ${branch || "no branch"}, not ${slot.track}.`);
+    if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
+    git(cwd, "fetch", "-q", "origin");
+    const base = (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
+    if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
+    if (tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
+      throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`);
+    const method = repoSettings(checkout, base).land ?? "pr";
+    if (method === "push") {
+      this.stage(address, "landing");
+      git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
+      const commit = git(cwd, "rev-parse", "--short", "HEAD");
+      const current = fastForward(checkout, base);
+      this.stage(address, "landed");
+      return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was" };
+    }
+    if (method !== "pr") throw new Refusal(`.coordinator/settings.json says land "${method}"; it takes "push" or "pr".`);
+    git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
+    let url = (() => {
+      try {
+        return run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
+      } catch {
+        return null;
+      }
+    })();
+    url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, "--fill"], cwd).split("\n").pop();
+    this.store.landings[name] = { url, address, checkout, base, cwd };
+    this.store.save();
+    this.stage(address, "pr");
+    return { slot: name, method, url };
+  }
+
+  // One look at every open landing PR: merged ones land, closed ones are let go.
+  watch() {
+    for (const [name, l] of Object.entries(this.store.landings)) {
+      let state;
+      try {
+        state = run("gh", ["pr", "view", l.url, "--json", "state", "-q", ".state"], l.checkout);
+      } catch {
+        continue;
+      }
+      if (state === "MERGED") {
+        const current = fastForward(l.checkout, l.base);
+        this.stage(l.address, "landed");
+        this.tell(l.address, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.`);
+      } else if (state === "CLOSED") {
+        this.stage(l.address, "");
+        this.tell(l.address, `${l.url} was closed without merging; ${name} hasn't landed.`);
+      } else continue;
+      delete this.store.landings[name];
+      this.store.save();
+    }
+  }
+}

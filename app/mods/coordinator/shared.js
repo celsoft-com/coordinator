@@ -22,4 +22,5 @@ export const brief = (repo, track) => `You are the agent for ${repo} on track ${
 Other agents each drive a slot, <org>/<repo>@<track>: one repo's worktree on one track.
 \`coord ls\` lists the agents on this machine by slot, with their status.
 \`coord send <slot> "<message>"\` delivers a message to that slot's agent, signed with your slot.
-Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot. \`coord log\` shows the messages sent on this machine.`;
+Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot. \`coord log\` shows the messages sent on this machine.
+When your work is done and committed, \`coord land\` lands it: it checks the branch is clean and on top of the default branch (rebase if it says so), then pushes it or opens its PR, as the repo's .coordinator/settings.json says. You get a message here when a PR merges or closes; never push to the default branch yourself.`;

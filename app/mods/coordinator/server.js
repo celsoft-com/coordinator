@@ -1,40 +1,46 @@
 // coord serve: this machine's coordinator server. One per machine, run by
 // herdr-core as the hidden terminal "coordinator" and started on demand by the
 // coord client; it answers newline-delimited JSON calls on a socket in its
-// state folder. herdr-core does the listing and delivery; this keeps the record.
+// state folder. herdr-core does the listing and delivery; this keeps the
+// record and the landings, and watches landing PRs.
 // Run by Node, never loaded by the mod.
 
 import { createServer } from "node:net";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slotName, slotOf } from "./shared.js";
+import { Landings, Refusal } from "./land.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
 const LOG = join(STATE, "messages.jsonl");
+const STORE = join(STATE, "state.json");
+const WATCH_MS = 60_000;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
 export function codeVersion() {
   const h = createHash("sha256");
-  for (const f of ["coord.js", "server.js", "shared.js"]) h.update(readFileSync(join(HERE, f)));
+  for (const f of readdirSync(HERE).filter((f) => f.endsWith(".js")).sort()) h.update(readFileSync(join(HERE, f)));
   return h.digest("hex").slice(0, 12);
 }
 
-export class Refusal extends Error {
-  constructor(message, code) {
-    super(message);
-    this.code = code;
-  }
-}
+const hc = (...args) => execFileSync("hc", args, { encoding: "utf8" });
 
-// hc as the client found it: the server runs in a terminal of herdr-core's, whose PATH may lack it.
-let HC = "hc";
-const hc = (...args) => execFileSync(HC, args, { encoding: "utf8" });
+// What survives a restart: the landings being watched.
+function store() {
+  let data = {};
+  try {
+    data = JSON.parse(readFileSync(STORE, "utf8"));
+  } catch {}
+  const s = { landings: data.landings ?? {} };
+  s.save = () => writeFileSync(STORE, `${JSON.stringify({ landings: s.landings }, null, 2)}\n`);
+  return s;
+}
 
 // Live terminals whose program reports an agent status, in a slot's worktree.
 function agents() {
@@ -63,9 +69,11 @@ function log({ limit = 20 }) {
   return lines.slice(-limit).map((l) => JSON.parse(l));
 }
 
-export function serve(hcPath) {
-  HC = hcPath ?? HC;
+// path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
+export function serve(path) {
+  if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
+  const landings = new Landings(store(), hc);
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const methods = {
@@ -73,6 +81,8 @@ export function serve(hcPath) {
     ls: () => agents(),
     send,
     log,
+    land: (p) => landings.land(p),
+    status: () => ({ landings: landings.store.landings }),
     stop: () => {
       setImmediate(() => process.exit(0));
       return { stopping: true };
@@ -99,4 +109,13 @@ export function serve(hcPath) {
     });
   });
   server.listen(SOCKET, () => console.log(`coord serving on ${SOCKET} (${version})`));
+  const watch = () => {
+    try {
+      landings.watch();
+    } catch (e) {
+      console.error(`watching landings: ${e.message}`);
+    }
+  };
+  setInterval(watch, WATCH_MS);
+  watch();
 }

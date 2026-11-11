@@ -7,15 +7,18 @@ import { connect } from "node:net";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf } from "./shared.js";
 import { SOCKET, codeVersion, serve } from "./server.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
 coord send <slot> "<message>"  deliver a message to that slot's agent (slot: org/repo@track)
-coord log [n]                  the last n messages sent on this machine (default 20)`;
+coord log [n]                  the last n messages sent on this machine (default 20)
+coord land                     land this worktree's work: push it, or open its PR and watch it until it merges
+coord status                   the landings this machine's server is watching`;
 const NAME = "coordinator";
-const HC = (process.env.PATH ?? "").split(delimiter).map((d) => join(d, "hc")).find(existsSync) ?? "hc";
+const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
 
 function fail(message, code = 1) {
   process.stderr.write(`${message}\n`);
@@ -51,7 +54,7 @@ async function ready() {
     execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
   } catch {}
   const self = fileURLToPath(import.meta.url);
-  execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", HC], { stdio: "ignore" });
+  execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
     if ((await request("hello").catch(() => null))?.version === want) return;
     await sleep(100);
@@ -78,4 +81,10 @@ else if (command === "send") {
   console.log(`Sent to ${sent.to} (${sent.address}).`);
 } else if (command === "log") {
   for (const m of await call("log", { limit: Number(args[0]) || 20 })) console.log(`${m.at}  ${m.from.slot ?? "the user"} -> ${m.to}: ${m.message}`);
+} else if (command === "land") {
+  const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null });
+  if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.`);
+  else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
+} else if (command === "status") {
+  console.log(JSON.stringify(await call("status"), null, 2));
 } else fail(USAGE, command ? 2 : 0);
