@@ -1745,6 +1745,32 @@ test("a Profile's page saves each change at once where its Repo's git ignores .c
 	await expect(signed.locator('[data-test=handlers] [data-builtin=handover]')).toBeVisible();
 });
 
+test("a Profile's Event Handlers and Actions show their variables on their rows and in their dialogs", async ({ signed, server }) => {
+	await signed.goto(url(server, '#pf=web-app'));
+	const view = signed.locator('[data-view=kept-profile]');
+	await view.locator('#add-handler').click();
+	const hd = signed.locator('#handler-dialog');
+	await expect(hd.locator('[data-test=dialog-variables]')).toContainText("in a handler's text");
+	await expect(hd).toContainText("{{slot}} The agent's slot, as org/repo@track.");
+	await expect(hd).not.toContainText('{{turns}}');
+	await signed.locator('#h-event').selectOption('turn_ended');
+	await expect(hd).toContainText('{{turns}} How many turns the agent has finished.');
+	await signed.locator('#h-event').selectOption('plan_approved');
+	await signed.locator('#h-text').fill('Build {{issue}}.');
+	await hd.getByRole('button', { name: 'Add' }).click();
+	await expect(view.locator('[data-handler] [data-test=handler-variables]').last()).toContainText('{{issue}}');
+	await view.locator('#add-action').click();
+	const ad = signed.locator('#view #action-dialog');
+	await expect(ad).toContainText("{{repo}} The view's repo, as org/repo.");
+	await expect(ad).not.toContainText('{{track}}');
+	await signed.locator('#a-view').selectOption('slot');
+	await expect(ad).toContainText("{{track}} The view's track.");
+	await signed.locator('#a-label').fill('Look');
+	await signed.locator('#a-task').fill('Look at {{slot}}.');
+	await ad.getByRole('button', { name: 'Add' }).click();
+	await expect(view.locator('[data-action=look] [data-test=action-variables]')).toHaveText('Variables {{repo}} {{slot}} {{track}} {{user}}');
+});
+
 test('defaults is turned off for a Repo on its page, and back on', async ({ signed, server }) => {
 	await signed.goto(url(server, '#pf=defaults'));
 	await signed.locator('#turn-off').click();
