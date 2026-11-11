@@ -1,0 +1,7 @@
+#!/usr/bin/env zsh
+#MISE description="Syntax-check every JavaScript file of the Herdr app mods in app/, and parse every layout"
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT/app"
+for f in mods/**/*.js; do node --check "$f"; done
+for f in mods/**/*.json layouts/*.json; do node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$f"; done
+echo "app: every file parses"
