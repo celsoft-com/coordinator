@@ -35,7 +35,7 @@ anything is built. Never skip it, never pad it.
 ## What comes first
 
 A plan is a conversation that goes back and forth, not a line of approvals. Its parts have an order of
-importance, which says what to get right first, never a gate to pass.
+importance, which says what to get right first:
 
 1. **The approach:** the working theory of how to do the work, stated first and kept current as
    you learn.
@@ -46,15 +46,29 @@ importance, which says what to get right first, never a gate to pass.
 3. **Everything else:** only what they leave unclear, written once they hold, and revised whenever
    they change.
 
+Work that changes the data model or the UI is planned in two rounds:
+
+1. **Round one, the proof:** publish only the approach plus the data model, the mockups, or both,
+   and nothing else. Tell the user in chat it is ready to look at, with no approval prompt, and
+   revise and republish as they comment until they say it is right.
+2. **Round two, the rest:** find what the data model and mockups leave unclear and ask about it one
+   question at a time in chat (Questions). Fold each answer into the plan, republish, and keep
+   iterating on the whole plan; when a detail shows the data model or a mockup is wrong, change it
+   first and say so.
+
+Work that changes neither, such as most bugs and features with a set implementation, skips round
+one: its plan is written whole.
+
 Approval is asked once, to build, when the plan holds what the work needs and every question in it
-is settled; never ask to pass a part, and never build with a question still open.
+is settled; never ask to pass a part or a round, and never build with a question still open.
 
 ## Questions
 
 Ask only to resolve a specific issue that came up on a path the user already chose.
 
 1. **No interview:** never open with questions, never use them to steer the user toward a choice,
-   and never quiz them step by step; a question with set answers boxes them in.
+   and never quiz them before the approach and proof exist; a question with set answers boxes them
+   in. Round two's questions, one at a time on the proof the user liked, are the path they chose.
 2. **Listen:** when the user is giving direction, take it in and follow it; reflect it back in a
    few lines, without asking anything.
 3. **One at a time:** go through open questions one by one, each in its own message, waiting for

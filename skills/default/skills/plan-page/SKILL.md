@@ -29,6 +29,9 @@ them.
    details, and revisit them whenever the details show they are wrong.
 4. **Then only what is still unclear:** a behavior the data model and mockups do not make plain.
    No section after the proof is required; stopping at the mockups is right when they say it all.
+   When the work changes the data model or the UI, the first page holds only the approach and the
+   proof (the `plan` skill's round one); this part is written in round two, as questions are
+   settled one at a time.
 5. **Never what the user will get:** a good design shows its own result, so a section describing
    it only repeats the design.
 
@@ -91,8 +94,9 @@ with the cases nested under it. Mark what is new or changed.
 2. **Short sections:** a few lines each; cut any line that restates what the plan already shows.
 3. **Terms where used:** say what a term means in the line that first uses it, never in a glossary.
 4. **Fold** what the user can approve without.
-5. **Publish early:** publish as soon as the first parts are right, before the rest exists, and
-   republish as the plan changes.
+5. **Publish early:** publish as soon as the approach and proof are right, before the rest exists
+   (round one), and republish as the plan changes. Its `status` says what the user is asked to do
+   now: look at the proof, answer a question, or approve.
 
 ## Questions
 
