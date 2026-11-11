@@ -22,4 +22,4 @@ export const brief = (repo, track) => `You are the agent for ${repo} on track ${
 Other agents each drive a slot, <org>/<repo>@<track>: one repo's worktree on one track.
 \`coord ls\` lists the agents on this machine by slot, with their status.
 \`coord send <slot> "<message>"\` delivers a message to that slot's agent, signed with your slot.
-Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot. `coord log` shows the messages sent on this machine.`;
+Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot. \`coord log\` shows the messages sent on this machine.`;
