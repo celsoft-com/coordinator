@@ -6,6 +6,20 @@ A clean-room rebuild of Coordinator as Herdr app mods, built one small piece at 
 - `mods/mod-sync/`: a development mod that mirrors `mods/` (itself included) and `layouts/` from the machine you develop on into the app, so a save there hot-reloads the mod in the app.
 - `layouts/coordinator.json`: Herdr's main layout with Coordinator and Mod sync in the sidebar.
 
+## Where things live
+
+Like Herdr: control and the user's preferences on their own machine; the work and its state on each machine it runs on.
+
+| What | Where | Versioned |
+|---|---|---|
+| Shipped code (`coord`, its server, the mods) | This repo. The mod installs it on each machine at `~/.local/share/coordinator`; never edited there. | By us |
+| Repo config (profiles, actions, handlers, landing) | `.coordinator/` in each repo | By the repo's owners |
+| User config (preferences across repos: default profiles and skills, agent types, each machine's development folder) | The user's machine: `~/.config/coordinator/`, TOML | By the user, if they choose (dotfiles) |
+| State (messages, slots, issues, landings) | Each machine's server: `~/.local/state/coordinator/` | Never |
+| Secrets (GitHub logins, SSH keys) | Each machine's own tools (`gh`, ssh); referenced, never copied | Never |
+
+The mod gives each server a copy of the user config it needs, so work continues with the user's machine off; the copy is a cache, edited only at the source.
+
 ## Developing on another machine
 
 The app runs on your own computer; the code lives on the machine you develop on, which the app has as a machine (Settings, Machines).
