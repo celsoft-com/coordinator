@@ -11,12 +11,20 @@ import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf } from "./shared.js";
 import { SOCKET, codeVersion, serve } from "./server.js";
+import * as issues from "./issues.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
 coord send <slot> "<message>"  deliver a message to that slot's agent (slot: org/repo@track)
 coord log [n]                  the last n messages sent on this machine (default 20)
 coord land                     land this worktree's work: push it, or open its PR and watch it until it merges
-coord status                   the landings this machine's server is watching`;
+coord status                   the landings this machine's server is watching
+coord issue [<slug>]           an issue (default: the one named for this slot's track); on the hub
+coord issue ls [--all]         the open issues (--all: closed ones too)
+coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b]
+                               a new issue; its slug is the track its work goes on
+coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b]
+coord issue close|reopen <slug>
+Add --json for JSON.`;
 const NAME = "coordinator";
 const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
 
@@ -72,8 +80,51 @@ function me() {
   return { slot: s ? slotName(s.repo, s.track) : null, address: process.env.HC_TERMINAL_ID ?? null };
 }
 
+// Flags (--name value, --all) out of the arguments, the rest kept in order.
+function flags(args) {
+  const out = { rest: [] };
+  for (let i = 0; i < args.length; i++) {
+    const m = args[i].match(/^--([a-z]+)$/);
+    if (!m) out.rest.push(args[i]);
+    else if (["all", "json"].includes(m[1])) out[m[1]] = true;
+    else out[m[1]] = args[++i] ?? "";
+  }
+  return out;
+}
+
+const split = (text) => (text === undefined ? undefined : text.split(",").map((r) => r.trim()).filter(Boolean));
+
+function printIssue(i, json) {
+  if (json) return console.log(JSON.stringify(i, null, 2));
+  console.log(`${i.slug}: ${i.title} (${i.state})\nRepos: ${i.repos.join(", ") || "none yet"}\n\n${i.body.trim() || "(no description)"}`);
+}
+
+function issue(args) {
+  const [sub, ...rest] = args;
+  const f = flags(rest);
+  const [slug, title] = f.rest;
+  try {
+    if (sub === "ls") {
+      const all = issues.list({ all: Boolean(flags(args).all) });
+      if (flags(args).json) return console.log(JSON.stringify(all, null, 2));
+      for (const i of all) console.log(`${i.slug}\t${i.state}\t${i.title}`);
+    } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [] }), f.json);
+    else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos) }), f.json);
+    else if (sub === "close" || sub === "reopen") printIssue(issues.update(slug, { state: sub === "close" ? "closed" : "open" }), f.json);
+    else {
+      const g = flags(args);
+      const named = g.rest[0] ?? slotOf(process.cwd())?.track;
+      if (!named) fail(USAGE, 2);
+      printIssue(issues.show(named), g.json);
+    }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+}
+
 const [command, ...args] = process.argv.slice(2);
-if (command === "serve") serve(args[0]);
+if (command === "issue") issue(args);
+else if (command === "serve") serve(args[0]);
 else if (command === "ls") for (const a of await call("ls")) console.log(`${a.slot}\t${a.address}\t${a.status}`);
 else if (command === "send") {
   if (!parseSlot(args[0]) || !args[1]) fail(USAGE, 2);
