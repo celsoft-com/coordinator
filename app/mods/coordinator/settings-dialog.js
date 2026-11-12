@@ -22,7 +22,7 @@ import { ProfileForm } from "./profile-form.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
-  { id: "hubs", title: "Hubs", icon: I("server") },
+  { id: "hubs", title: "Hub", icon: I("server") },
   { id: "repos", title: "Repos", icon: "mods/workspace-chrome/branch.svg" },
   { id: "github", title: "GitHub", icon: "mods/coordinator/github.svg" },
   { id: "profiles", title: "Profiles", icon: I("shield") },
@@ -96,16 +96,19 @@ export class SettingsDialog {
     applyPanels(next);
   }
 
-  switchHub(machine, on, cx) {
+  // The one hub, moved to another machine: the old one switched off (its folder kept, so switching it back brings
+  // all of it back), the new one on, starting with its kept folder if it was a hub before.
+  pickHub(machine, cx) {
+    const was = hubs()[0] ?? null;
+    if (was && sameMachine(was.machine, machine)) return;
     this.dev(machine);
-    this.act(cx, `hub-${machine ?? ""}`, on ? "Making it the hub…" : "Switching it off…", async () => {
-      // Coordinator has one hub: another is switched off first, by the user.
-      const other = hubs().find((h) => !sameMachine(h.machine, machine));
-      if (on && other) throw new Error(`Coordinator has one hub, and ${machineLabel(other.machine)} is it: switch it off first.`);
-      await switchHub(machine, on);
-      if (on && !hubOf(machine)) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
+    this.act(cx, "hub", "Making it the hub…", async () => {
+      for (const h of hubs()) await switchHub(h.machine, false);
+      await switchHub(machine, true);
       await load();
-    });
+      if (!hubOf(machine)?.development) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
+      await load();
+    }, was ? `The hub is ${machineLabel(machine)} now. ${machineLabel(was.machine)}'s issues and settings are kept there, switched off.` : null);
   }
 
   saveDev(machine, cx) {
@@ -129,58 +132,66 @@ export class SettingsDialog {
 
   // Hubs ------------------------------------------------------------------
 
-  hubRow(t, m) {
-    const machine = m.name ?? null;
-    const id = `hub-${machine ?? ""}`;
-    const hub = hubOf(machine);
-    const ready = m.layout === "ready";
+  // The hub's own settings: how it is, its development folder, throttle and GitHub.
+  hubSettings(t, hub) {
+    const machine = hub.machine;
+    const id = `hub-${machineKey(machine)}`;
     const c = checksOf(machine);
     const errors = (c?.problems ?? []).filter((p) => p.level === "error");
     const gh = c?.problems?.find((p) => p.id === "gh");
     const ghMissing = gh && /installed/.test(gh.say);
-    const state = !ready ? (hub ? "A hub, out of reach now" : "Out of reach") : !hub ? "Not a hub" : !c ? "A hub · checking…" : errors.length ? "A hub · needs setup" : "A hub · ready";
-    const dot = !ready ? t.dim : !hub ? t.hover : errors.length ? t.blocked : c ? t.ansi2 : t.dim;
-    const note = progress(t, this.busy[id], this.notes[id]);
-    const row = v_flex().w_full().py(12).gap(10).border_b(1).border_color(t.border)
-      .child(h_flex().gap(10).items_center()
-        .child(div().w(7).h(7).flex_none().rounded(4).bg(dot))
-        .child(v_flex().flex_1().min_w(0).gap(3)
-          .child(div().text_size(14).text_color(t.foreground).child(machineLabel(machine)))
-          .child(div().text_size(12.5).text_color(t.dim).child(state)))
-        .when(Boolean(hub) && ready && errors.length > 0, (el) => el.child(smallButton(t, `st-setup-${id}`, "Set up", () => openCheck(machine))))
-        .child(toggle(t, `st-h-${id}`, Boolean(hub), (_e, cx) => this.switchHub(machine, !hub, cx), ready && !this.busy[id])));
-    if (hub && ready)
-      row
-        .child(h_flex().pl(17).gap(10).items_center()
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(div().text_size(13).text_color(t.foreground).child("Development folder"))
-            .child(div().text_size(12).text_color(t.dim).child("Its repos are cloned into repos/<org>/<repo> here, as they're needed.")))
-          .when(Boolean(this.devs[machine ?? ""]), (el) => el.child(field(t, Input.new(this.devs[machine ?? ""]), this.focused === `dev-${machine ?? ""}`).w(240))))
-        .child(h_flex().pl(17).gap(10).items_center()
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(div().text_size(13).text_color(t.foreground).child("Throttle"))
-            .child(div().text_size(12).text_color(t.dim).child("When memory runs short there: hold new starts and close idle agents; when it nearly runs out, ask working ones to stop. All come back once it's clear.")))
-          .child(toggle(t, `st-throttle-${id}`, hub.throttle !== false, (_e, cx) => this.act(cx, id, "Saving…", async () => {
+    const state = !hub.online ? "Out of reach now." : !c ? "Checking…" : errors.length ? "Needs setup." : "Ready.";
+    return v_flex().w_full()
+      .child(settingRow(t, "Status", state, hub.online && errors.length ? smallButton(t, `st-setup-${id}`, "Set up", () => openCheck(machine)) : null))
+      .when(hub.online, (el) => el
+        .child(settingRow(t, "Development folder", "Its repos are cloned into repos/<org>/<repo> there, as they're needed.",
+          this.devs[machineKey(machine)] ? field(t, Input.new(this.devs[machineKey(machine)]), this.focused === `dev-${machineKey(machine)}`).w(240) : null))
+        .child(settingRow(t, "Throttle", "When memory runs short on a machine: hold new starts and close idle agents; when it nearly runs out, ask working ones to stop. All come back once it's clear.",
+          toggle(t, `st-throttle-${id}`, hub.throttle !== false, (_e, cx) => this.act(cx, "hub", "Saving…", async () => {
             await writeHubSettings(machine, { throttle: hub.throttle === false });
             await load();
           }))))
-        .child(h_flex().pl(17).gap(10).items_center()
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
-            .child(div().text_size(12).text_color(t.dim).child(ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(machine))))
-          .child(link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 })))
-        .child(this.machinesUnder(t, machine, hub));
-    if (note) row.child(h_flex().pl(17).child(note));
-    if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
-      row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
-    return row;
+        .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(machine),
+          link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 }))));
+  }
+
+  // Every other machine in the user's Herdr, each switched on for the hub to run agents there, with how it was
+  // when the panel last brought it under the hub.
+  machinesUnder(t, hub) {
+    const others = machines().filter((m) => m.name && !sameMachine(m.name, hub.machine));
+    const on = new Set(hub.machines ?? []);
+    const st = machinesStatus()?.machines ?? {};
+    const line = (m) => {
+      if (!on.has(m.name)) return "Not used.";
+      if (m.layout !== "ready") return "Out of reach now.";
+      const v = st[m.name];
+      return !v ? "Getting ready…" : v.error ? v.error : "Ready.";
+    };
+    const flip = (name) => (_e, cx) => this.act(cx, "machines", on.has(name) ? "Releasing…" : "Getting it ready…", async () => {
+      const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
+      if (on.has(name)) await release(hub.machine, name);
+      await writeHubSettings(hub.machine, { machines: next });
+      await load();
+      if (!on.has(name)) await upkeep(hubOf(hub.machine));
+    });
+    return v_flex().w_full().pt(18)
+      .child(sectionHeading(t, "Machines"))
+      .child(about(t, others.length ? `Where the hub runs agents, besides ${machineLabel(hub.machine)} itself. Machines come from Herdr's Settings, Machines.` : "Only the hub's own: machines added in Herdr's Settings, Machines, can be switched on here."))
+      .children(others.map((m) => settingRow(t, m.name, line(m), toggle(t, `st-m-${m.name}`, on.has(m.name), flip(m.name), hub.online && !this.busy.machines))))
+      .when(Boolean(progress(t, this.busy.machines, this.notes.machines)), (el) => el.child(div().pt(8).child(progress(t, this.busy.machines, this.notes.machines))));
   }
 
   hubs(t) {
+    const hub = hubs()[0] ?? null;
+    const choices = machines().filter((m) => m.layout === "ready" || (hub && sameMachine(m.name ?? null, hub.machine))).map((m) => [machineKey(m.name ?? null), machineLabel(m.name ?? null)]);
+    const note = progress(t, this.busy.hub, this.notes.hub);
     return v_flex().w_full()
-      .child(sectionHeading(t, "Hubs"))
-      .child(about(t, "The machines Coordinator works on. Each hub is its own world: its agents, issues and settings stay on it. Machines come from Herdr's Settings, Machines."))
-      .children(machines().map((m) => this.hubRow(t, m)));
+      .child(sectionHeading(t, "Hub"))
+      .child(about(t, "Coordinator's one central place: it keeps your issues, plans, settings and logins, and runs every agent. Machines come from Herdr's Settings, Machines."))
+      .child(settingRow(t, "Hub", hub ? null : "None yet: pick the machine that keeps everything.",
+        segmented(t, "st-hub", choices, hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx))))
+      .when(Boolean(note), (el) => el.child(div().pt(8).child(note)))
+      .when(Boolean(hub), (el) => el.child(this.hubSettings(t, hub)).child(this.machinesUnder(t, hub)));
   }
 
   // Repos ----------------------------------------------------------------
@@ -420,37 +431,6 @@ export class SettingsDialog {
   // GitHub ----------------------------------------------------------------
 
   // What a hub has of the accounts signed in on the GitHub hub.
-  // Every other machine in the user's Herdr, each switched on to come under the hub (agents can run there), with
-  // how it was when the panel last brought it there.
-  machinesUnder(t, machine, hub) {
-    const others = machines().filter((m) => m.name && !sameMachine(m.name, machine));
-    const on = new Set(hub.machines ?? []);
-    const st = machinesStatus()?.machines ?? {};
-    const id = `hub-${machine ?? ""}`;
-    const line = (m) => {
-      if (!on.has(m.name)) return "Not under this hub: switch on for agents to run there.";
-      if (m.layout !== "ready") return "Out of reach now.";
-      const v = st[m.name];
-      return !v ? "Coming under this hub…" : v.error ? v.error : "Under this hub: ready.";
-    };
-    const flip = (name) => (_e, cx) => this.act(cx, id, on.has(name) ? "Releasing…" : "Bringing it under…", async () => {
-      const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
-      if (on.has(name)) await release(machine, name);
-      await writeHubSettings(machine, { machines: next });
-      await load();
-      if (!on.has(name)) await upkeep(hubOf(machine));
-    });
-    return v_flex().pl(17).gap(8)
-      .child(v_flex().gap(2)
-        .child(div().text_size(13).text_color(t.foreground).child("Machines"))
-        .child(div().text_size(12).text_color(t.dim).child(others.length ? "Where agents can run besides here. Machines come from Herdr's Settings, Machines." : "Only this one: machines added in Herdr's Settings, Machines, can be switched on here.")))
-      .children(others.map((m) => h_flex().gap(10).items_center()
-        .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().text_size(13).text_color(t.foreground).child(m.name))
-          .child(div().text_size(12).text_color(t.dim).child(line(m))))
-        .child(toggle(t, `st-m-${id}-${m.name}`, on.has(m.name), flip(m.name), !this.busy[id]))));
-  }
-
   ghLine(machine) {
     const g = githubStatus();
     const home = homeHub();

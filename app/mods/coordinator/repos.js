@@ -32,5 +32,5 @@ export async function cloneRepo(machine, _development, repo) {
   // As the org's own account (coord github): its SSH and gh's token for it, then its commit name and email.
   await installCoord(machine);
   const r = await coord(machine, ["github", "clone", repo], { timeout: 300000 });
-  if (r.code !== 0) throw new Error(`${r.stderr.trim() || `couldn't clone ${repo}`}${/auth|login|credential|username|403|404|not found/i.test(r.stderr) ? ". Check the name; if it's private, connect the GitHub account that reaches it there (Settings, Hubs)." : ""}`);
+  if (r.code !== 0) throw new Error(`${r.stderr.trim() || `couldn't clone ${repo}`}${/auth|login|credential|username|403|404|not found/i.test(r.stderr) ? ". Check the name; if it's private, sign in to the GitHub account that reaches it (Settings, GitHub)." : ""}`);
 }

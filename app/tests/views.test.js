@@ -267,24 +267,30 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   assert.ok(calls.some((c) => c.includes("issue leash t1 free")));
 });
 
-test("Settings opens on Hubs, with each machine, its switch, development folder and GitHub", () => {
+test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {
   fake.props = { dialog: "settings" };
   const cx = fakeCx();
   const tree = new SettingsDialog(null, cx).render(theme);
   const text = textOf(tree);
-  for (const want of ["Coordinator", "Hubs", "Sidebar", "Mod sync", "this computer", "mini", "A hub · ready", "Development folder", "Has someone, from x."]) assert.ok(text.includes(want), want);
-  assert.ok(find(tree, "st-h-hub-mini"));
-  fake.shared["coordinator.machines"] = { at: 1, error: null, machines: { box: { name: "box", added: true, changed: [] }, far: { error: "ssh: connect refused" } } };
+  for (const want of ["Coordinator", "Hub", "Sidebar", "Mod sync", "this computer", "mini", "Development folder", "Has someone, from x.", "Machines"]) assert.ok(text.includes(want), want);
+  assert.ok(find(tree, "st-hub-mini") && find(tree, "st-hub-"), "every machine is a choice for the hub");
+  assert.ok(!find(tree, "st-h-hub-mini"), "no switch per machine for being a hub");
+
   const hubs = fake.shared["coordinator.settings"].hubs;
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs: hubs.map((h) => (h.machine === "mini" ? { ...h, machines: ["box", "far"] } : h)) };
+  fake.shared["coordinator.machines"] = { at: 1, error: null, machines: { box: { name: "box", added: true, changed: [] }, far: { error: "ssh: connect refused" } } };
   const saved = fake.machines;
   fake.machines = [...saved, { name: "box", layout: "ready" }, { name: "far", layout: "ready" }, { name: "media", layout: "ready" }];
-  const under = new SettingsDialog(null, fakeCx()).render(theme);
-  for (const want of ["Under this hub: ready.", "ssh: connect refused", "Not under this hub: switch on for agents to run there."]) assert.ok(textOf(under).includes(want), want);
-  assert.ok(find(under, "st-m-hub-mini-media"), "each other machine has its switch");
-  fake.machines = saved;
-  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs };
-  delete fake.shared["coordinator.machines"];
+  try {
+    const under = new SettingsDialog(null, fakeCx()).render(theme);
+    for (const want of ["Ready.", "ssh: connect refused", "Not used."]) assert.ok(textOf(under).includes(want), want);
+    assert.ok(find(under, "st-m-media") && find(under, "st-m-box"), "each other machine has its switch");
+    assert.ok(!find(under, "st-m-mini"), "the hub's own machine has none");
+  } finally {
+    fake.machines = saved;
+    fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs };
+    delete fake.shared["coordinator.machines"];
+  }
 });
 
 test("Settings, GitHub: the accounts on the home hub and the hubs that have them, the sign-in's code, and Sign out", async () => {
