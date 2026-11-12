@@ -167,7 +167,8 @@ export default class Coordinator extends View {
     const stageText = a ? labels.get(a.address)?.["coord.stage_text"] : null;
     if (a) this.announce(a, `${repo}@${track}`, stage);
     const hovered = this.hovered === s.id;
-    const pic = a ? icon(a.program, t.foreground) : null;
+    // The agent's own icon; a space with none (a plain terminal) gets Herdr's terminal icon, dimmed.
+    const pic = (a ? icon(a.program, t.foreground) : null) ?? svg("icons/shell.svg").size(16).flex_none().text_color(t.dim);
     return h_flex()
       .id(`s-${s.id}`)
       .pl(slot ? 31 : 8)
@@ -181,7 +182,7 @@ export default class Coordinator extends View {
       .when(s.active, (el) => el.bg(t.selected))
       .hover((el) => el.bg(t.hover))
       .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
-      .when(Boolean(pic), (el) => el.child(pic))
+      .child(pic)
       .child(
         v_flex().flex_1().min_w(0)
           .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
