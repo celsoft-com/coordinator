@@ -4,10 +4,12 @@
 import { hc } from "herdr";
 import { sh } from "./machine.js";
 
-// The zed command when Zed's CLI is installed; else, for a local folder, the app itself.
+// Zed's own command: on PATH once its Install CLI has run, else the one inside the app, which Install CLI links to.
 const OPEN = `command -v zed >/dev/null 2>&1 && exec zed "$1"
-[ "$2" = local ] && [ -d /Applications/Zed.app ] && exec open -a Zed "$1"
-echo "Zed's command isn't installed: in Zed, choose Install CLI from the Zed menu." >&2
+for app in /Applications/Zed.app "$HOME/Applications/Zed.app"; do
+  [ -x "$app/Contents/MacOS/cli" ] && exec "$app/Contents/MacOS/cli" "$1"
+done
+echo "Zed isn't installed on this computer (zed.dev)." >&2
 exit 3`;
 
 // What Zed opens for a folder on a machine (null: this computer): the folder, or ssh://<target><folder>.
@@ -22,6 +24,6 @@ export async function zedTarget(machine, folder) {
 
 export async function openInZed(machine, folder) {
   const target = await zedTarget(machine, folder);
-  const r = await sh(null, OPEN, [target, machine ? "remote" : "local"]);
+  const r = await sh(null, OPEN, [target]);
   if (r.code !== 0) throw new Error(r.stderr.trim() || `Zed didn't open (${r.code}).`);
 }
