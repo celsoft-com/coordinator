@@ -10,10 +10,10 @@ import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { connectGitHub } from "./github.js";
 import { writeHubSettings, switchHub } from "./hub.js";
-import { machineLabel } from "./machine.js";
+import { machineLabel, openLink } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note } from "./ui.js";
 import { listRepos } from "./repos.js";
-import { repoSettingsOf, setRepoSetting } from "./hub-repos.js";
+import { repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
@@ -205,9 +205,10 @@ export class SettingsDialog {
       this.openRepo.inputs[key] = this.input("", key === "during_every" ? "2" : "path/in/the/repo", `repo-${key}`, (cx) => this.saveRepo(cx, key));
     cx.spawn(async (cx) => {
       try {
-        const settings = await repoSettingsOf(machine, name);
+        const [settings, changes] = await Promise.all([repoSettingsOf(machine, name), changesOf(machine, name).catch(() => [])]);
         if (this.openRepo?.repo !== repo) return;
         this.openRepo.settings = settings;
+        this.openRepo.changes = changes;
         for (const [key, input] of Object.entries(this.openRepo.inputs)) input.set_value(settings.from[key] === "default" ? "" : String(settings[key] ?? ""));
       } catch (e) {
         this.notes.repos = { ok: false, message: String(e?.message ?? e) };
@@ -249,7 +250,15 @@ export class SettingsDialog {
       .child(h_flex().gap(12).items_center()
         .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Every (minutes)"))
         .child(field(t, Input.new(r.inputs.during_every), this.focused === "repo-during_every").w(80))
-        .child(div().text_size(11.5).text_color(t.dim).child(`While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every].toLowerCase()}`)));
+        .child(div().text_size(11.5).text_color(t.dim).child(`While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every].toLowerCase()}`)))
+      .child(div().pt(10).child(sectionHeading(t, "Landed")))
+      .when(!(r.changes ?? []).length, (el) => el.child(note(t, "Nothing has landed here through Coordinator yet.")))
+      .children((r.changes ?? []).slice(0, 12).map((c) => listRow(t, `st-change-${c.n}`, {
+        icon: I("check"),
+        name: c.title,
+        detail: [c.at.slice(0, 10), c.slot.split("@")[1], c.summary].filter(Boolean).join(" · "),
+        onClick: c.link ? () => openLink(c.link) : undefined,
+      })));
   }
 
   repos(t) {

@@ -285,6 +285,7 @@ test("Settings, Repos: a hub's repos, each opened to how it lands, set there", a
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.includes("cd \"$d/repos\"")) return { code: 0, stdout: "/u/Development/repos\norg/demo\n", stderr: "" };
+    if (a.includes("changes demo")) return { code: 0, stdout: JSON.stringify([{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }]), stderr: "" };
     return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
   };
   fake.props = { dialog: "settings", section: "hubs" };
@@ -297,7 +298,7 @@ test("Settings, Repos: a hub's repos, each opened to how it lands, set there", a
   find(dialog.render(theme), "st-repo-org/demo").handlers.on_click(null, cx);
   await cx.settle();
   text = textOf(dialog.render(theme));
-  for (const want of ["Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)"]) assert.ok(text.includes(want), want);
+  for (const want of ["Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "LANDED", "Add HELLO.md", "2026-11-12 · hello · A greeting"]) assert.ok(text.includes(want), want);
   find(dialog.render(theme), "st-land-push").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --land push")));
