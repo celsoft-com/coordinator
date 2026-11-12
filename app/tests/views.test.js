@@ -110,6 +110,7 @@ test("New issue starts from what it's about, and Draft fills in its track, title
   fake.props = { dialog: "issue" };
   const cx = fakeCx();
   const dialog = new IssueDialog(null, cx);
+  await cx.settle();
   let tree = dialog.render(theme);
   for (const want of ["New issue", "What's it about?", "Draft with Claude", "Track", "Title", "Type", "Bug", "Feature", "Task", "Chore", "Repos"]) assert.ok(textOf(tree).includes(want), want);
   find(tree, "is-draft").handlers.on_click(null, cx);
