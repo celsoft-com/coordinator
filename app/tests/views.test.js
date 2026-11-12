@@ -90,6 +90,24 @@ test("any space opens in Zed from its row, on its machine over SSH as herdr-core
   fake.exec = async () => ({ code: 1, stdout: "", stderr: "not in this test" });
 });
 
+test("the tab bar's buttons put back a sidebar panel Herdr dropped from Coordinator's layout, and Mod sync runs from them", async () => {
+  const { readFileSync } = await import("node:fs");
+  const saved = JSON.parse(readFileSync(join(MOD, "../../layouts/coordinator.json"), "utf8"));
+  const lists = (function find(n) { return n.id === "sidebar-lists" ? n : (n.children ?? []).map(find).find(Boolean); })(saved);
+  lists.children = lists.children.filter((c) => c.id !== "coordinator");
+  fake.layout = saved;
+  fake.shared.layout = "coordinator";
+  fake.props = { view: "issues-button" };
+  const cx = fakeCx();
+  new Coordinator().init({}, cx);
+  const set = fake.runs.find(([n]) => n === "layout.set");
+  assert.ok(set, "the layout is put right");
+  const back = (function find(n) { return n.id === "coordinator" ? n : (n.children ?? []).map(find).find(Boolean); })(set[1].layout);
+  assert.deepEqual(back.content, { mod: "coordinator" });
+  fake.props = {};
+  delete fake.shared.layout;
+});
+
 test("a hub that needs setup says so in the panel, and the note opens the setup guide", async () => {
   fake.shared["coordinator.checks"].mini = { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 };
   const view = new Coordinator();

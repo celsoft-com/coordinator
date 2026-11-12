@@ -3,6 +3,8 @@
 
 import { View } from "gpui-kit";
 import { theme, props, shared } from "herdr";
+import { syncer } from "./sync.js";
+import { settings } from "./store.js";
 import { PanelView } from "./panel-view.js";
 import { PanelButtons } from "./layout.js";
 import { IssueDialog } from "./issue-dialog.js";
@@ -12,6 +14,7 @@ import { RemoveDialog } from "./remove-dialog.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { CheckDialog } from "./check-view.js";
 
+const SYNC_MS = 2000;
 const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, remove: RemoveDialog };
 const VIEWS = { issues: IssuesView, slot: SlotView, "issues-button": PanelButtons };
 
@@ -20,6 +23,9 @@ export default class Coordinator extends View {
     const p = props() ?? {};
     const Shown = DIALOGS[p.dialog] ?? VIEWS[p.view] ?? PanelView;
     this.shown = new Shown(this, cx);
+    // Mod sync runs from the buttons, there whenever Coordinator's layout is, so updates keep coming even if the
+    // sidebar panel is lost.
+    if (Shown === PanelButtons) cx.timer.every(SYNC_MS, () => syncer.tick(settings().sync));
   }
 
   render(cx) {

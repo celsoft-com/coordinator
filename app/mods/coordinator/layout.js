@@ -42,6 +42,12 @@ export function ensureLayout() {
       stack.children = [...(stack.children ?? []), { id: p.id, type: "block", content: { mod: "coordinator", props: { view: p.id } } }];
       changed = true;
     }
+  // The sidebar panel itself, under Herdr's own lists, put back if Herdr dropped it (as when the mod went missing).
+  const lists = findNode(tree, "sidebar-lists");
+  if (lists && !findNode(tree, "coordinator")) {
+    lists.children = [...(lists.children ?? []), { id: "coordinator", type: "block", size: { weight: 3 }, content: { mod: "coordinator" } }];
+    changed = true;
+  }
   const buttons = findNode(tree, "issues-button");
   if (buttons && buttons.size?.px !== BUTTONS_PX) {
     buttons.size = { px: BUTTONS_PX };
@@ -95,6 +101,11 @@ export const openSettings = (section) => openOverlay({ mod: "coordinator", kind:
 
 // Slot and Issues, after Herdr's tab bar, opened and closed like its Files and Changes.
 export class PanelButtons {
+  // The buttons are in every coordinator layout, so they put back what it lacks, even the sidebar panel.
+  constructor() {
+    ensureLayout();
+  }
+
   render(t) {
     return h_flex().size_full().pr(10).gap(3).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
       .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))));

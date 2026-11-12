@@ -22,7 +22,6 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note, slotGlyph } from "./ui.js";
 import { stageNotices } from "./notices.js";
-import { syncer } from "./sync.js";
 import { openInZed } from "./zed.js";
 import { accountSync } from "./github.js";
 import { settings } from "./store.js";
@@ -33,7 +32,6 @@ const ISSUES_MS = 60_000;
 const KEEP_MS = 10 * 60_000;
 // Landing's own stages, shown as a badge; an agent's own word goes on its row's second line.
 const LANDING_STAGES = ["landing", "pr", "landed"];
-const SYNC_MS = 2000;
 // GitHub accounts brought to every hub: often enough that a new hub or a renewed token is sorted within a minute.
 const GITHUB_MS = 60_000;
 
@@ -55,8 +53,6 @@ export class PanelView {
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
     cx.timer.every(KEEP_MS, (cx) => this.keepAll(cx));
-    // Mod sync, when this app develops these mods from another machine.
-    cx.timer.every(SYNC_MS, () => syncer.tick(settings().sync));
     cx.timer.every(GITHUB_MS, () => accountSync.tick(hubs()));
     accountSync.tick(hubs());
     this.watch(cx);
