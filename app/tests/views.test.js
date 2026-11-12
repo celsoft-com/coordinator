@@ -103,12 +103,22 @@ test("the Slot view says when the focused space isn't a slot", () => {
   assert.match(textOf(new SlotView(null, fakeCx()).render(theme)), /isn't a slot/);
 });
 
-test("Issues lists a hub's issues, held first, and opens one with its slots", async () => {
+test("Issues lists a hub's issues, held first, and opens one with its slots, leash, plans and documents", async () => {
   const issues = [
-    { slug: "t1", title: "Two repos", state: "held", repos: ["demo", "other"], slots: [{ repo: "demo", slot: "demo@t1", status: "landed", landed: { note: "abc123" } }, { repo: "other", slot: "other@t1", status: "not started" }], body: "Do it." },
+    { slug: "t1", title: "Two repos", state: "held", type: "feature", leash: "gated", repos: ["demo", "other"], slots: [{ repo: "demo", slot: "demo@t1", status: "landed", landed: { note: "abc123" } }, { repo: "other", slot: "other@t1", status: "not started" }],
+      plans: [{ name: "Phase 1", target: "plan", doc: true, approved: null }], body: "Do it." },
     { slug: "t2", title: "Later", state: "open", repos: [], slots: [], body: "" },
   ];
-  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify(issues), stderr: "" });
+  const docs = [{ name: "plan", title: "The plan", versions: [{ n: 2 }] }];
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: JSON.stringify(docs), stderr: "" };
+    if (args.includes("plan")) return { code: 0, stdout: JSON.stringify({ name: "Phase 1", approved: { version: 2 } }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify(issues), stderr: "" };
+  };
   const cx = fakeCx();
   const view = new IssuesView(null, cx);
   await cx.settle();
@@ -116,8 +126,17 @@ test("Issues lists a hub's issues, held first, and opens one with its slots", as
   assert.ok(list.indexOf("Two repos") < list.indexOf("Later"));
   assert.ok(list.includes("Held"));
   view.open = { machine: "mini", slug: "t1" };
-  const detail = textOf(view.render(theme));
-  for (const want of ["Track t1", "demo@t1", "landed · abc123", "other@t1", "not started", "Start other", "Do it."]) assert.ok(detail.includes(want), want);
+  view.watch(cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  const detail = textOf(tree);
+  for (const want of ["Track t1", "feature", "demo", "Landed", "abc123", "other", "Not started", "Gated", "Free", "plan first and wait for your approval", "Phase 1", "Waiting for you", "Approve", "The plan", "plan · version 2", "Start other", "Do it."]) assert.ok(detail.includes(want), want);
+  find(tree, "iv-plan-approve-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("plan approve Phase 1 --issue t1")));
+  find(view.render(theme), "iv-leash-free").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue leash t1 free")));
 });
 
 test("Settings opens on Hubs, with each machine, its switch, development folder and GitHub", () => {

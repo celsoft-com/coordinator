@@ -2,7 +2,7 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
 import { scratch, makeRepo, env, MOD } from "./helpers.js";
@@ -200,4 +200,29 @@ test("an agent starts with the brief, and with the messages kept for its slot wh
   coordSays("From the user: hi");
   assert.equal(run(false), "--append-system-prompt|THE BRIEF|From the user: hi|");
   assert.equal(run(true), "--continue|--append-system-prompt|THE BRIEF|From the user: hi|");
+});
+
+test("opening a document copies that version's files from the hub into the app's folder, then opens its page here", async (t) => {
+  const home = scratch(t);
+  const app = scratch(t);
+  fake.homes = { m: home };
+  fake.appHome = app;
+  machine.forgetPath("m");
+  execFileSync("sh", ["-c", `mkdir -p "${home}/.local/state/coordinator/hub" "${home}/site/css" && echo '<p>plan</p>' > "${home}/site/index.html" && echo 'p{}' > "${home}/site/css/a.css"`]);
+  const coordJs = join(MOD, "coord.js");
+  execFileSync("node", [coordJs, "issue", "new", "fix-login", "Fix login"], { env: env(home) });
+  execFileSync("node", [coordJs, "doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"], { env: env(home) });
+  // The mod installs coord on the hub from its own folder: this checkout's.
+  execFileSync("sh", ["-c", `mkdir -p "${app}/mods" && ln -s "${MOD}" "${app}/mods/coordinator"`]);
+  const opened = [];
+  fake.exec = (cmd, args, opts) => {
+    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
+    if (args.join(" ").includes("printenv")) return { code: 0, stdout: `/bin/sh\n${env(home).PATH}\n`, stderr: "" };
+    return realExec(cmd, args, opts);
+  };
+  const hubIssues = await import(join(MOD, "hub-issues.js"));
+  const into = await hubIssues.openDoc("m", "fix-login", "plan");
+  assert.equal(readFileSync(join(into, "index.html"), "utf8"), "<p>plan</p>\n");
+  assert.equal(readFileSync(join(into, "css/a.css"), "utf8"), "p{}\n");
+  assert.deepEqual(opened, [`file://${into}/index.html`]);
 });

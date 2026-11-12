@@ -3,7 +3,9 @@
 import { hubs } from "./store.js";
 import { checksOf } from "./check.js";
 import { coordJson } from "./install.js";
-import { machineKey } from "./machine.js";
+import { machineKey, openLink } from "./machine.js";
+import { appHome, readTextFile } from "herdr";
+import * as fs from "fs/promises";
 
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
 export const lacks = (machine) => (checksOf(machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
@@ -40,3 +42,27 @@ export const createIssue = (machine, slug, { title, ...rest }) => coordJson(mach
 export const editIssue = (machine, slug, change) => coordJson(machine, ["issue", "edit", slug, ...fields(change)]);
 export const closeIssue = (machine, slug) => coordJson(machine, ["issue", "close", slug]);
 export const reopenIssue = (machine, slug) => coordJson(machine, ["issue", "reopen", slug]);
+
+// An issue's documents: [{ name, title, versions, folder }].
+export const listDocs = (machine, slug) => coordJson(machine, ["doc", "ls", "--issue", slug]).catch(() => []);
+
+// The user approves a plan; its slots are told.
+export const approvePlan = (machine, slug, plan) => coordJson(machine, ["plan", "approve", plan, "--issue", slug]);
+
+export const setLeash = (machine, slug, leash) => coordJson(machine, ["issue", "leash", slug, leash]);
+
+// Opens a version of a document (the newest when none is given) in the user's browser: its files copied from
+// the hub into the app's folder on this computer, then index.html opened. Says where it was copied.
+export async function openDoc(machine, slug, name, version) {
+  const v = await coordJson(machine, ["doc", "files", name, "--issue", slug, ...(version ? ["--version", String(version)] : [])]);
+  const into = `${appHome()}/coordinator/docs/${machineKey(machine) || "local"}/${slug}/${name}/${v.version}`;
+  for (const f of v.files) {
+    const text = await readTextFile(`${v.folder}/${f}`, { on: machine });
+    if (text === null) continue;
+    const to = `${into}/${f}`;
+    await fs.mkdir(to.slice(0, to.lastIndexOf("/")), { recursive: true });
+    await fs.writeFile(to, text);
+  }
+  await openLink(`file://${into}/index.html`);
+  return into;
+}
