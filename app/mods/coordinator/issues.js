@@ -5,8 +5,9 @@
 // on the hub, for agents and the mod alike. Run by Node, never loaded by the mod.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { TRACK } from "./shared.js";
 import { Refusal } from "./land.js";
 
@@ -39,11 +40,22 @@ function read(slug) {
   }
 }
 
+// Every Herdr client sees core terminals' labels live: a change bumps one on this machine's server
+// terminal (named coordinator), so the app reads issues again at once. No server running, no push.
+export const CHANGED = "coord.issues";
+function announce() {
+  const hc = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
+  try {
+    execFileSync(hc, ["label", "coordinator", `${CHANGED}=${Date.now()}`], { stdio: "ignore" });
+  } catch {}
+}
+
 function save(issue) {
   const { slug, body, ...meta } = issue;
   mkdirSync(folder(slug), { recursive: true });
   writeFileSync(join(folder(slug), "issue.json"), `${JSON.stringify({ ...meta, updated: now() }, null, 2)}\n`);
   writeFileSync(join(folder(slug), "body.md"), body ?? "");
+  announce();
   return read(slug);
 }
 

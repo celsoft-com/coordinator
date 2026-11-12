@@ -8,14 +8,14 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, spaces, notify, layout } from "herdr";
 import { hubs, hubOf } from "./settings.js";
-import { machineLabel } from "./hub.js";
+import { machineLabel, changeStamps } from "./hub.js";
 import { slotOf } from "./shared.js";
 import { coordJson } from "./issue-dialog.js";
 import { startIssue } from "./slots.js";
 import { checksOf } from "./check.js";
 
-// Agents change issues too, and hubs can't say when: a look every so often.
-const EVERY_MS = 10_000;
+// Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
+const EVERY_MS = 60_000;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -176,9 +176,10 @@ export class IssuesView {
         .when(Boolean(this.error), (el) => el.child(div().flex_1().text_size(11.5).text_color(t.blocked).child(this.error))));
   }
 
-  // Reads at once when the hubs change (one switched on, back in reach, set up) or the view is opened again.
+  // Reads at once when the hubs change (one switched on, back in reach, set up, its issues changed) or the view is opened again.
   freshen(cx, shown) {
-    const now = JSON.stringify(hubs().map((h) => [key(h.machine), h.online, this.unready(h).length]));
+    const stamps = changeStamps();
+    const now = JSON.stringify(hubs().map((h) => [key(h.machine), h.online, this.unready(h).length, stamps[key(h.machine)] ?? ""]));
     if (now !== this.seen || (shown && !this.shown)) {
       this.seen = now;
       this.read(cx);

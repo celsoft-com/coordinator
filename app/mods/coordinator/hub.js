@@ -4,7 +4,7 @@
 // the same hubs. Switched off, the folder is kept as hub.off-<time> and comes
 // back when the hub is switched on again.
 
-import { exec, machines } from "herdr";
+import { exec, machines, terminals } from "herdr";
 
 const HUB = ".local/state/coordinator/hub";
 
@@ -49,4 +49,16 @@ export async function switchHub(machine, on) {
     : `d="$HOME/${HUB}"; [ -d "$d" ] || exit 0; mv "$d" "$d.off-$(date +%Y%m%d-%H%M%S)"`;
   const r = await sh(machine, script);
   if (r.code !== 0) throw new Error(`couldn't switch ${machineLabel(machine)} ${on ? "on" : "off"} as a hub: ${r.stderr.trim()}`);
+}
+
+// The latest issue change each hub's server announced (a label on its coordinator terminal), by machine ("" here).
+export function changeStamps() {
+  const out = {};
+  for (const t of terminals()) {
+    if (t.name !== "coordinator") continue;
+    const at = String(t.address ?? "");
+    const machine = at.includes("/") ? at.slice(0, at.indexOf("/")) : "";
+    out[machine] = t.labels?.["coord.issues"] ?? "";
+  }
+  return out;
 }

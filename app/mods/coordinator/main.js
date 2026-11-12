@@ -10,7 +10,7 @@ import { IssueDialog } from "./issue-dialog.js";
 import { IssuesView } from "./issues-view.js";
 import { resume, remove } from "./slots.js";
 import { SettingsDialog, followSettings, hubs } from "./settings.js";
-import { machineLabel } from "./hub.js";
+import { machineLabel, changeStamps } from "./hub.js";
 import { CheckDialog, checksOf, recheck, openCheck } from "./check.js";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
@@ -71,7 +71,8 @@ function showIssues(issue) {
   run("layout.select", { stack: "panel-body", child: "issues" });
   run("layout.show", { id: "panel" });
 }
-const ISSUES_MS = 10_000;
+// Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
+const ISSUES_MS = 60_000;
 
 export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
 
@@ -264,6 +265,11 @@ export default class Coordinator extends View {
         this.view.open = { machine: asked.machine ?? null, slug: asked.slug };
       }
       return this.view.render(t, _cx);
+    }
+    const stamp = JSON.stringify([hubs().map((h) => [key(h.machine), h.online]), changeStamps()]);
+    if (stamp !== this.stamp) {
+      this.stamp = stamp;
+      this.readIssues(_cx);
     }
     const all = agents();
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
