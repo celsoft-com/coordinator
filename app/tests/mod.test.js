@@ -141,7 +141,7 @@ test("starting a slot makes its worktree where Herdr puts them and opens its spa
   const [name, args] = fake.runs.at(-1);
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
-  assert.match(args.argv.join(" "), /coord slot relabel >\/dev\/null 2>&1; first=\$\(coord slot take 2>\/dev\/null\); exec claude --append-system-prompt/);
+  assert.equal(args.argv.join(" "), 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh');
 });
 
 test("removing a slot says what would be lost, closes its space, and deletes its worktree, keeping the branch", async (t) => {
@@ -187,22 +187,6 @@ test("two orgs' repos of one name are refused, since their worktrees would share
   await assert.rejects(slots.startIssue("m", "~/Development", { slug: "t3", repos: ["api"] }), /Two repos are named api \(org\/api, other\/api\)/);
 });
 
-test("an agent starts with the brief, and with the messages kept for its slot when there are any", async (t) => {
-  const { agentArgv } = await import(join(MOD, "install.js"));
-  const home = scratch(t);
-  const bin = join(home, ".local/share/coordinator/bin");
-  execFileSync("sh", ["-c", `mkdir -p "${bin}" && printf '#!/bin/sh\\nprintf "%%s|" "$@"\\n' > "${bin}/claude" && chmod +x "${bin}/claude"`]);
-  const coordSays = (text) => execFileSync("sh", ["-c", `printf '#!/bin/sh\\n[ "$2" = take ] && printf %%s "${text}"\\nexit 0\\n' > "${bin}/coord" && chmod +x "${bin}/coord"`]);
-  const run = (resume) => {
-    const [cmd, ...args] = agentArgv("THE BRIEF", resume);
-    return execFileSync(cmd, args, { env: { ...process.env, HOME: home }, encoding: "utf8" });
-  };
-  coordSays("");
-  assert.equal(run(false), "--append-system-prompt|THE BRIEF|");
-  coordSays("From the user: hi");
-  assert.equal(run(false), "--append-system-prompt|THE BRIEF|From the user: hi|");
-  assert.equal(run(true), "--continue|--append-system-prompt|THE BRIEF|From the user: hi|");
-});
 
 test("opening a document copies that version's files from the hub into the app's folder, then opens its page here", async (t) => {
   const home = scratch(t);

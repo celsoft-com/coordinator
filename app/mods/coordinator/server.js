@@ -16,6 +16,7 @@ import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
 import { Landings, pushBranch, workPr } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
+import { handlersFor } from "./profiles.js";
 import { messages } from "./messages.js";
 import { Throttle, sample, treeMemory } from "./throttle.js";
 import { HUB } from "./issues.js";
@@ -142,7 +143,16 @@ export function serve(path) {
     waiting: () => mail.waiting(),
     inbox: () => mail.inbox(),
     seen: (p) => mail.markSeen(p),
-    land: (p) => landings.land(p),
+    // A refusal carries what the slot's profiles tell it then.
+    land: (p) => {
+      try {
+        return landings.land(p);
+      } catch (e) {
+        const s = slotOf(p.cwd);
+        if (e instanceof Refusal && s) e.message += handlersFor(slotName(s.repo, s.track), "land_refused");
+        throw e;
+      }
+    },
     stage,
     push: ({ cwd }) => pushBranch(cwd),
     pr: (p) => workPr(p.cwd, p),

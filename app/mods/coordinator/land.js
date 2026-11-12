@@ -12,6 +12,7 @@ import * as issues from "./issues.js";
 import { writeSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
 import { runScript } from "./scripts.js";
+import { handlersFor } from "./profiles.js";
 
 const STAGE = LABEL.stage;
 
@@ -158,7 +159,7 @@ export class Landings {
       this.stage(name, "landed");
       const issue = this.record(name, { method, state: "landed", note: commit, commit, more });
       this.after(name, settings, checkout);
-      return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change };
+      return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then: more ? "" : handlersFor(name, "landed").trim() };
     }
     git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
     let url = (() => {
@@ -216,7 +217,7 @@ export class Landings {
       if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: name.split("@")[1], method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
-      this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
+      this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}${l.more ? "" : handlersFor(name, "landed")}`);
       this.after(name, settings, l.checkout);
     } else if (pr.state === "CLOSED") {
       this.stage(name, "");
@@ -224,7 +225,7 @@ export class Landings {
       this.tell(name, `${l.url} was closed without merging; ${name} hasn't landed.`);
     } else {
       const { told, said } = feedback(l, pr);
-      for (const text of said) this.tell(name, text);
+      if (said.length) this.tell(name, `${said.join("\n\n")}${handlersFor(name, "pr_feedback")}`);
       let next = said.length ? { ...l, told } : l;
       // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
       if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {

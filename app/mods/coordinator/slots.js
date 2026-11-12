@@ -6,7 +6,6 @@
 
 import { run, spaces, agents } from "herdr";
 import { sh, sameMachine } from "./machine.js";
-import { brief } from "./shared.js";
 import { agentArgv, installCoord, coordJson } from "./install.js";
 import { ready } from "./check.js";
 import { listRepos } from "./repos.js";
@@ -35,16 +34,16 @@ export async function startSlot(machine, base, repo, track) {
   const space = spaces().find((s) => sameMachine(s.machine, machine) && s.folder?.replace(/\/$/, "") === folder);
   if (space && agents().some((a) => a.space === space.id)) return "running";
   if (space) {
-    run("tab.new", { space: space.id, folder, argv: agentArgv(brief(name, track), true) });
+    run("tab.new", { space: space.id, folder, argv: agentArgv(true) });
     return "resumed";
   }
-  run("space.new", { folder, machine: machine ?? "", argv: agentArgv(brief(name, track)) });
+  run("space.new", { folder, machine: machine ?? "", argv: agentArgv() });
   return "started";
 }
 
 export async function resume(space, slot) {
   await installCoord(space.machine);
-  run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(brief(slot.repo, slot.track), true) });
+  run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(true) });
 }
 
 // A slot's record on its machine: stage, landing (an open PR's link while it's watched), properties, badges.

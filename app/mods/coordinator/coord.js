@@ -16,6 +16,7 @@ import { HC } from "./hc.js";
 import * as issues from "./issues.js";
 import * as docs from "./docs.js";
 import * as repoSettings from "./repo-settings.js";
+import { handlersFor } from "./profiles.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
 coord send <slot|user> "<message>" [--about <issue>]
@@ -45,6 +46,8 @@ coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] 
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
+coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
+coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -135,7 +138,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -223,7 +226,7 @@ else if (command === "send") {
 } else if (command === "land") {
   const f = flags(args);
   const r = await call("land", { cwd: process.cwd(), more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null });
-  if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
+  if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "doc") {
   const [sub, ...rest] = args;
@@ -253,7 +256,7 @@ else if (command === "send") {
     if (approving) {
       const { issue, plan } = docs.approvePlan({ slug, plan: f.rest[0] });
       for (const s of issue.slots.filter((s) => s.status === "working"))
-        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `Your plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.` });
+        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `Your plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.${handlersFor(s.slot, "plan_approved")}` });
       console.log(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
     } else {
       const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });
@@ -303,6 +306,25 @@ else if (command === "send") {
   const found = await call("changes", { repo: f.rest[0], before: f.before ? Number(f.before) : undefined, from: f.from, to: f.to });
   if (f.json) console.log(JSON.stringify(found, null, 2));
   else for (const c of found) console.log(`#${c.n} ${c.at.slice(0, 10)} ${c.slot} ${c.commit ?? ""} ${c.title}\n   ${c.summary}${c.built ? `\n   built: ${c.built}` : ""}${c.challenges ? `\n   challenges: ${c.challenges}` : ""}`);
+} else if (command === "agent") {
+  // The agent's own start in its slot (what Herdr runs in its tab): everything it's given worked out here.
+  const slot = slotOf(process.cwd());
+  if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
+  await attempt("relabel", { from: me() });
+  const first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
+  const { launch } = await import("./launch.js");
+  process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first }));
+} else if (command === "profiles") {
+  const profiles = await import("./profiles.js");
+  const f = flags(args);
+  try {
+    const repo = f.repo;
+    const where = repo ? repoSettings.checkoutOf(repo) : {};
+    const list = repo ? profiles.forRepo(repo, where.checkout, where.base) : profiles.own();
+    console.log(JSON.stringify(f.combined ? profiles.combine(list) : list, null, 2));
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
