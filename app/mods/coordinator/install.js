@@ -33,9 +33,17 @@ export async function installCoord(machine) {
   }
 }
 
-// Runs coord on a machine with its arguments.
-export const coord = (machine, ...args) =>
-  exec("sh", ["-c", `exec "$HOME/${COORD_HOME}/bin/coord" "$@"`, "sh", ...args], { on: machine, timeout: 60000 });
+const MISSING = 200;
+const runCoord = (machine, args) =>
+  exec("sh", ["-c", `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, "sh", ...args], { on: machine, timeout: 60000 });
+
+// Runs coord on a machine with its arguments, installing it there first when it isn't yet.
+export async function coord(machine, ...args) {
+  const r = await runCoord(machine, args);
+  if (r.code !== MISSING) return r;
+  await installCoord(machine);
+  return runCoord(machine, args);
+}
 
 // coord current on the machine and its server running, so it watches its landings even after a restart.
 export async function keepCurrent(machine) {

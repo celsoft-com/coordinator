@@ -12,6 +12,7 @@ import { machineLabel } from "./hub.js";
 import { slotOf } from "./shared.js";
 import { coordJson } from "./issue-dialog.js";
 import { startIssue } from "./slots.js";
+import { checksOf } from "./check.js";
 
 const EVERY_MS = 10_000;
 const key = (machine) => machine ?? "";
@@ -38,7 +39,7 @@ export class IssuesView {
     cx.spawn(async (cx) => {
       const next = [];
       const errors = {};
-      for (const h of hubs().filter((h) => h.online)) {
+      for (const h of hubs().filter((h) => h.online && !this.unready(h))) {
         try {
           for (const i of await coordJson(h.machine, "issue", "ls", "--all")) next.push({ machine: h.machine, ...i });
         } catch (e) {
@@ -52,6 +53,11 @@ export class IssuesView {
       }
       this.reading = false;
     });
+  }
+
+  // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
+  unready(h) {
+    return (checksOf(h.machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
   }
 
   // The repos with a slot on this issue's track on its hub: its track has started when there's one.
@@ -122,7 +128,9 @@ export class IssuesView {
             .child(svg(`mods/workspace-chrome/${h.machine ? "server" : "monitor"}.svg`).size(13).flex_none())
             .child(div().truncate().child(machineLabel(h.machine))));
         const error = this.errors[key(h.machine)];
+        const lacks = this.unready(h);
         if (!h.online) out.push(this.note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
+        else if (lacks.length) out.push(this.note(t, `${machineLabel(h.machine)} needs setup before its issues show: ${lacks.map((p) => p.say).join(" ")} Its Needs setup, in Coordinator, says what to do.`, t.blocked));
         else if (error) out.push(this.note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, t.blocked));
         else if (mine.length === 0) out.push(this.note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
         else out.push(...mine.map((i) => this.row(t, i)));
