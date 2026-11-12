@@ -2,11 +2,12 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { openOverlay, props, settings as appSettings } from "herdr";
+import { openOverlay, closeOverlay, props, settings as appSettings } from "herdr";
 import { connectGitHub } from "./github.js";
 import { hubOf } from "./store.js";
 import { checksOf, recheck, openShell } from "./check.js";
-import { machineKey } from "./machine.js";
+import { smallButton, copyButton, dialogHeader, intro } from "./ui.js";
+import { machineKey, machineLabel } from "./machine.js";
 
 
 export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.8, props: { dialog: "check", hub: machineKey(machine) } });
@@ -41,19 +42,11 @@ export function setupGuide(t, machine, { only } = {}) {
       .when(Boolean(p.cmd), (el) => el.child(h_flex().ml(15).min_w(0).px(8).py(5).gap(8).items_start().rounded(6).bg(t.background).border_1().border_color(t.border)
         .child(div().flex_1().min_w(0).font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.foreground).child(p.cmd ?? ""))
         // Copy, as Herdr's Spaces list copies a machine's login command.
-        .child(div().id(`ck-copy-${id}-${i}`).flex_none().px(5).py(2).rounded(4).text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer()
-          .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(p.cmd); copied = p.cmd; cx.notify(); })
-          .child(copied === p.cmd ? "Copied" : "Copy"))))
-      .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(div().id(`ck-gh-${id}-${i}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium()
-        .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
-        .on_click((_e, cx) => connectGitHub(machine, cx))
-        .child("Connect GitHub"))))))
+        .child(copyButton(t, `ck-copy-${id}-${i}`, p.cmd, copied === p.cmd, (v) => (copied = v)))))
+      .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(smallButton(t, `ck-gh-${id}-${i}`, "Connect GitHub", (cx) => connectGitHub(machine, cx), { strong: true }))))))
     .child(h_flex().pt(2).gap(8).items_center()
-      .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
-        .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine)).child("Open a shell there"))
-      .child(div().id(`ck-again-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.solid).text_color(t.solid_foreground)
-        .hover((s) => s.opacity(0.88)).on_click((_e, cx) => checkAgain(machine, cx)).child(busy.has(machineKey(machine)) ? "Checking…" : "Check again"))
+      .child(smallButton(t, `ck-shell-${id}`, "Open a shell there", () => openShell(machine)))
+      .child(smallButton(t, `ck-again-${id}`, busy.has(machineKey(machine)) ? "Checking…" : "Check again", (cx) => checkAgain(machine, cx), { strong: true }))
       .child(div().flex_1())
       .when(Boolean(c), (el) => el.child(div().text_size(11).text_color(t.dim).child(`Checked ${new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))));
 }
@@ -62,16 +55,26 @@ export function setupGuide(t, machine, { only } = {}) {
 export class CheckDialog {
   constructor(_view, cx) {
     this.machine = props()?.hub || null;
+    this.handle = cx.focus_handle();
+    this.handle.focus();
     checkAgain(this.machine, cx);
+  }
+
+  close() {
+    closeOverlay(props().overlay);
   }
 
   render(t) {
     const c = checksOf(this.machine);
     const problems = c?.problems ?? [];
-    return v_flex().size_full().min_w(0).p(18).gap(8).bg(t.popover).text_size(13)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(`Setting up ${this.machine ?? "this computer"}`))
-      .child(div().text_size(12).line_height("17px").text_color(t.dim).child(
-        !c ? "Checking…" : problems.length === 0 ? "Everything a hub needs is there." : "Run each command in a shell there, then check again. Coordinator puts its own coord on the machine; these are the tools it needs."))
+    return v_flex().id("check").track_focus(this.handle).size_full().min_w(0).p(18).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, `Setting up ${machineLabel(this.machine)}`, () => this.close()))
+      .child(intro(t, !c ? "Checking…" : problems.length === 0 ? "Everything a hub needs is there." : "Run each command in a shell there, then check again. Coordinator puts its own coord on the machine; these are the tools it needs."))
       .child(v_flex().id("ck-list").w_full().flex_1().min_h(0).overflow_y_scrollbar().child(setupGuide(t, this.machine)));
   }
 }

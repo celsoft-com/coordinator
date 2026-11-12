@@ -15,7 +15,7 @@ import { resume, remove } from "./slots.js";
 import { followSettings, hubs } from "./store.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { machineLabel, changeStamps } from "./hub.js";
-import { hubHeader } from "./ui.js";
+import { hubHeader, link, badge } from "./ui.js";
 import { checksOf } from "./check.js";
 import { CheckDialog, openCheck } from "./check-view.js";
 import { PANELS, SHOW, panelShown, ensureLayout, showPanel, showIssues } from "./layout.js";
@@ -27,21 +27,14 @@ const ISSUES_MS = 60_000;
 
 export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
 
-function link(t, id, label, onClick) {
-  return div().id(id).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(onClick).child(label);
-}
 
 const KEEP_MS = 10 * 60_000;
 const STAGES = { landing: ["Landing", "working"], pr: ["PR open", "working"], landed: ["Landed", "done"] };
 
-// A slot's stage: landing's own in their tones, an agent's own in a neutral one, what it's doing on hover.
-function badge(t, id, stage, text) {
-  if (!stage) return null;
+// A slot's stage as a badge: landing's own in their tones, an agent's own neutral, what it's doing on hover.
+function stageBadge(t, id, stage, text) {
   const [label, tone] = STAGES[stage] ?? [stage.charAt(0).toUpperCase() + stage.slice(1).replace(/_/g, " "), null];
-  const color = tone ? t[tone] : t.muted;
-  return div().id(`stage-${id}`).flex_none().px(6).h(18).rounded(5).bg((tone ? t[tone] : t.dim) + "26").text_size(10.5).font_semibold().text_color(color).flex().items_center()
-    .when(Boolean(text), (el) => el.tooltip(text))
-    .child(label);
+  return badge(t, label, tone, { id: `stage-${id}`, tooltip: text });
 }
 
 // Runs a slot action, telling the user when it fails.
@@ -190,12 +183,12 @@ export default class Coordinator extends View {
       .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot));
-      })))
+      }, { size: 11 })))
       .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
         cx.stop_propagation();
         remove(s);
-      })))
-      .when(Boolean(stage), (el) => el.child(badge(t, s.id, stage, stageText)))
+      }, { size: 11 })))
+      .when(Boolean(stage), (el) => el.child(stageBadge(t, s.id, stage, stageText)))
       .when(Boolean(s.status), (el) => el.child(status(t, s.status)));
   }
 
@@ -262,7 +255,7 @@ export default class Coordinator extends View {
           .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
           .child(
             h_flex().gap(10)
-              .child(link(t, "co-settings", "Settings", () => openSettings())),
+              .child(link(t, "co-settings", "Settings", () => openSettings(), { size: 11 })),
           ),
       )
       .when(hubs().length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No hub yet. In Settings, switch on a machine as a hub: Coordinator works there.")))

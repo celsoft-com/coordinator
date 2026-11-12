@@ -157,3 +157,10 @@ export const badge = (t, label, tone, { id, tooltip } = {}) =>
   div().when(Boolean(id), (el) => el.id(id)).flex_none().px(6).h(18).rounded(5).bg((tone ? t[tone] : t.dim) + "26").text_size(10.5).font_semibold().text_color(tone ? t[tone] : t.muted).flex().items_center()
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .child(label);
+
+// Copy, beside a command, as Herdr's Spaces list copies a machine's login command; Copied once it has.
+export const copyButton = (t, id, value, copied, onCopied) =>
+  div().id(id).flex_none().px(5).py(2).rounded(4).text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer()
+    .hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(value); onCopied(value); cx.notify(); })
+    .child(copied ? "Copied" : "Copy");
