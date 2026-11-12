@@ -4,7 +4,7 @@
 // it, for that machine's OS. Nothing is installed for the user.
 
 import { run, shared, setShared, knownAgents } from "herdr";
-import { sh, forgetPath } from "./machine.js";
+import { sh, forgetPath, machineKey } from "./machine.js";
 
 const NODE_MIN = 18;
 
@@ -97,10 +97,9 @@ export function openShell(machine) {
 
 // The latest check of each hub, by machine ("" is this computer), in shared state so every copy sees it.
 const CHECKS = "coordinator.checks";
-const key = (machine) => machine ?? "";
 
 export function checksOf(machine) {
-  return (shared(CHECKS) ?? {})[key(machine)] ?? null;
+  return (shared(CHECKS) ?? {})[machineKey(machine)] ?? null;
 }
 
 export async function recheck(machine, development) {
@@ -111,7 +110,7 @@ export async function recheck(machine, development) {
   } catch (e) {
     problems = [{ id: "reach", level: "error", say: `Couldn't check it: ${e?.message ?? e}`, fix: "Check it's connected in Herdr's Settings, Machines." }];
   }
-  setShared(CHECKS, { ...(shared(CHECKS) ?? {}), [key(machine)]: { problems: [...problems], github: problems.github ?? null, at: Date.now() } });
+  setShared(CHECKS, { ...(shared(CHECKS) ?? {}), [machineKey(machine)]: { problems: [...problems], github: problems.github ?? null, at: Date.now() } });
   return problems;
 }
 

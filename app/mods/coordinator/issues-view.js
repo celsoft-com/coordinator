@@ -14,6 +14,7 @@ import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
 import { checksOf } from "./check.js";
 import { setupGuide } from "./check-view.js";
+import { machineKey } from "./machine.js";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const EVERY_MS = 60_000;
@@ -30,7 +31,6 @@ const issuesOpen = () => {
   const panel = find(layout(), "panel");
   return Boolean(panel && !panel.hidden && find(layout(), "panel-body")?.active === "issues");
 };
-const key = (machine) => machine ?? "";
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
@@ -58,7 +58,7 @@ export class IssuesView {
         try {
           for (const i of await coordJson(h.machine, "issue", "ls", "--all")) next.push({ machine: h.machine, ...i });
         } catch (e) {
-          errors[key(h.machine)] = String(e?.message ?? e);
+          errors[machineKey(h.machine)] = String(e?.message ?? e);
         }
       }
       if (JSON.stringify([next, errors]) !== JSON.stringify([this.issues, this.errors])) {
@@ -110,7 +110,7 @@ export class IssuesView {
 
   row(t, i) {
     const started = i.state === "held";
-    return h_flex().id(`iv-${key(i.machine)}-${i.slug}`).px(8).py(5).gap(9).items_center().rounded(8).cursor_pointer()
+    return h_flex().id(`iv-${machineKey(i.machine)}-${i.slug}`).px(8).py(5).gap(9).items_center().rounded(8).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.open = { machine: i.machine, slug: i.slug }; this.error = null; cx.notify(); })
       .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(started ? t.foreground : t.dim))
@@ -131,11 +131,11 @@ export class IssuesView {
     else
       for (const h of all) {
         const mine = this.issues
-          .filter((i) => key(i.machine) === key(h.machine))
+          .filter((i) => machineKey(i.machine) === machineKey(h.machine))
           .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
         if (several) out.push(hubHeader(t, h.machine, [!h.online && div().text_size(11.5).text_color(t.blocked).child("Out of reach")], { first: out.length === 0 }));
-        const error = this.errors[key(h.machine)];
+        const error = this.errors[machineKey(h.machine)];
         const lacks = this.unready(h);
         if (!h.online) out.push(this.note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
         else if (lacks.length)
@@ -170,11 +170,11 @@ export class IssuesView {
             .child(div().size(7).flex_none().rounded(4).bg(tone[x.status] ?? t.dim))
             .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(x.slot))
             .child(div().flex_none().text_size(11.5).text_color(t.dim).child(x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status)))))
-        .child(i.body.trim() ? TextView.markdown(`iv-body-${key(i.machine)}-${i.slug}`, i.body) : div().text_size(12).text_color(t.dim).child("No description.")))
+        .child(i.body.trim() ? TextView.markdown(`iv-body-${machineKey(i.machine)}-${i.slug}`, i.body) : div().text_size(12).text_color(t.dim).child("No description.")))
       .child(h_flex().px(14).py(10).gap(8).items_center().border_t(1).border_color(t.border)
         .when(i.state !== "closed" && toStart.length > 0, (el) => el.child(this.button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start", true,
           (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })))))
-        .child(this.button(t, "iv-edit", "Edit", false, () => openIssueDialog({ hub: key(i.machine), slug: i.slug })))
+        .child(this.button(t, "iv-edit", "Edit", false, () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
         .child(this.button(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue", false,
           (cx) => this.act(cx, "state", () => coordJson(i.machine, "issue", i.state === "closed" ? "reopen" : "close", i.slug))))
         .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.error))));
@@ -183,7 +183,7 @@ export class IssuesView {
   // Reads at once when the hubs change (one switched on, back in reach, set up, its issues changed) or the view is opened again.
   freshen(cx, shown) {
     const stamps = changeStamps();
-    const now = JSON.stringify(hubs().map((h) => [key(h.machine), h.online, this.unready(h).length, stamps[key(h.machine)] ?? ""]));
+    const now = JSON.stringify(hubs().map((h) => [machineKey(h.machine), h.online, this.unready(h).length, stamps[machineKey(h.machine)] ?? ""]));
     if (now !== this.seen || (shown && !this.shown)) {
       this.seen = now;
       this.read(cx);
@@ -194,7 +194,7 @@ export class IssuesView {
   render(t, cx) {
     if (cx) this.freshen(cx, issuesOpen());
     const o = this.open;
-    const i = o ? (this.issues ?? []).find((x) => key(x.machine) === key(o.machine) && x.slug === o.slug) : null;
+    const i = o ? (this.issues ?? []).find((x) => machineKey(x.machine) === machineKey(o.machine) && x.slug === o.slug) : null;
     return v_flex().id("issues").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(i), (el) => el.child(div().id("iv-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.open = null; this.error = null; cx.notify(); }).child("←")))

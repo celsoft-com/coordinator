@@ -18,7 +18,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 export async function installCoord(machine) {

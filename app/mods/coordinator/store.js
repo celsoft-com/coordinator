@@ -5,7 +5,7 @@
 
 import { readTextFile, appHome, machines, run, shared, setShared, layout, watchFolder } from "herdr";
 import * as fs from "fs/promises";
-import { sh } from "./machine.js";
+import { sh, sameMachine } from "./machine.js";
 import { probeMachines } from "./hub.js";
 
 const KEY = "coordinator.settings";
@@ -21,8 +21,7 @@ export function settings() {
 }
 
 export const hubs = () => settings().hubs;
-const same = (a, b) => (a ?? null) === (b ?? null);
-export const hubOf = (machine) => hubs().find((h) => same(h.machine, machine)) ?? null;
+export const hubOf = (machine) => hubs().find((h) => sameMachine(h.machine, machine)) ?? null;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -83,11 +82,11 @@ async function readHubs() {
   const order = machines().map((m) => m.name ?? null);
   const out = [];
   for (const m of order) {
-    const p = probed.find((x) => same(x.machine, m));
+    const p = probed.find((x) => sameMachine(x.machine, m));
     if (p) {
       if (p.hub) out.push({ machine: m, ...p.hub, online: true });
     } else {
-      const k = known.find((h) => same(h.machine, m));
+      const k = known.find((h) => sameMachine(h.machine, m));
       if (k) out.push({ ...k, online: false });
     }
   }

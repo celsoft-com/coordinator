@@ -5,13 +5,14 @@
 // back when the hub is switched on again.
 
 import { machines, terminals } from "herdr";
-import { sh as onMachine } from "./machine.js";
+import { sh as onMachine, machineLabel } from "./machine.js";
+export { machineLabel };
 
 const HUB = ".local/state/coordinator/hub";
 
 const sh = (machine, script, ...args) => onMachine(machine, script, args, { timeout: 20000 });
 
-export const machineLabel = (machine) => machine ?? "this computer";
+
 
 // A hub's own settings, kept on it.
 const DEFAULTS = { development: "~/Development" };

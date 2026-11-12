@@ -7,17 +7,13 @@
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import { slotName, slotOf } from "./shared.js";
+import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
 import { writeSlot } from "./records.js";
 
 export const STAGE = "coord.stage";
 
-export class Refusal extends Error {
-  constructor(message, code = 5) {
-    super(message);
-    this.code = code;
-  }
-}
+export { Refusal };
 
 function run(cmd, args, cwd) {
   try {

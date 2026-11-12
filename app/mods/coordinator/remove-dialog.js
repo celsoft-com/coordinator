@@ -7,9 +7,8 @@ import { spaces, closeOverlay, props, notify } from "herdr";
 import { slotOf } from "./shared.js";
 import { coordJson } from "./install.js";
 import { slotState, removeSlot } from "./slots.js";
-import { dialogHeader, intro, primary, secondary, warning } from "./ui.js";
+import { dialogHeader, intro, primary, secondary, warning, tilde } from "./ui.js";
 
-const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
 
 export class RemoveDialog {
   constructor(_view, cx) {

@@ -5,7 +5,7 @@
 // space opened there, so Herdr nests it under the repo's.
 
 import { run, openOverlay, spaces, agents } from "herdr";
-import { sh } from "./machine.js";
+import { sh, sameMachine } from "./machine.js";
 import { brief } from "./shared.js";
 import { agentArgv, installCoord } from "./install.js";
 import { ready } from "./check.js";
@@ -55,7 +55,6 @@ export async function cloneRepo(machine, development, repo) {
   if (r.code !== 0) throw new Error(`couldn't clone ${repo}: ${r.stderr.trim() || `exit ${r.code}`}${/auth|login|credential|username|403|404|not found/i.test(r.stderr) ? ". Check the name; if it's private, log gh in there (gh auth login)." : ""}`);
 }
 
-const same = (a, b) => (a ?? null) === (b ?? null);
 
 // An agent in the slot of repo (org/repo under base) on track: its space opened, or a tab added to it when
 // it has no agent; nothing when it already has one. Says which it did.
@@ -65,7 +64,7 @@ export async function startSlot(machine, base, repo, track) {
   const r = await sh(machine, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
   if (r.code !== 0) throw new Error(`couldn't make ${name}@${track}'s worktree: ${r.stderr.trim()}`);
   const folder = r.stdout.trim();
-  const space = spaces().find((s) => same(s.machine, machine) && s.folder?.replace(/\/$/, "") === folder);
+  const space = spaces().find((s) => sameMachine(s.machine, machine) && s.folder?.replace(/\/$/, "") === folder);
   if (space && agents().some((a) => a.space === space.id)) return "running";
   if (space) {
     run("tab.new", { space: space.id, folder, argv: agentArgv(brief(name, track), true) });

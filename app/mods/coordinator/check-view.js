@@ -6,10 +6,10 @@ import { openOverlay, props, settings as appSettings } from "herdr";
 import { connectGitHub } from "./github.js";
 import { hubOf } from "./store.js";
 import { checksOf, recheck, openShell } from "./check.js";
+import { machineKey } from "./machine.js";
 
-const key = (machine) => machine ?? "";
 
-export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.8, props: { dialog: "check", hub: key(machine) } });
+export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.8, props: { dialog: "check", hub: machineKey(machine) } });
 
 const busy = new Set();
 // The command last copied, shown as Copied.
@@ -17,12 +17,12 @@ let copied = null;
 
 // Checks a hub again from a click, redrawing the copy that asked.
 export function checkAgain(machine, cx) {
-  if (busy.has(key(machine))) return;
-  busy.add(key(machine));
+  if (busy.has(machineKey(machine))) return;
+  busy.add(machineKey(machine));
   cx.notify();
   cx.spawn(async (cx) => {
     await recheck(machine, hubOf(machine)?.development ?? "~/Development");
-    busy.delete(key(machine));
+    busy.delete(machineKey(machine));
     cx.notify();
   });
 }
@@ -31,7 +31,7 @@ export function checkAgain(machine, cx) {
 export function setupGuide(t, machine, { only } = {}) {
   const c = checksOf(machine);
   const problems = (c?.problems ?? []).filter((p) => !only || only(p));
-  const id = key(machine) || "local";
+  const id = machineKey(machine) || "local";
   return v_flex().w_full().min_w(0).gap(6)
     .children(problems.map((p, i) => v_flex().id(`ck-${id}-${i}`).w_full().min_w(0).p(10).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border)
       .child(h_flex().w_full().min_w(0).gap(8).items_start()
@@ -53,7 +53,7 @@ export function setupGuide(t, machine, { only } = {}) {
       .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
         .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine)).child("Open a shell there"))
       .child(div().id(`ck-again-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.solid).text_color(t.solid_foreground)
-        .hover((s) => s.opacity(0.88)).on_click((_e, cx) => checkAgain(machine, cx)).child(busy.has(key(machine)) ? "Checking…" : "Check again"))
+        .hover((s) => s.opacity(0.88)).on_click((_e, cx) => checkAgain(machine, cx)).child(busy.has(machineKey(machine)) ? "Checking…" : "Check again"))
       .child(div().flex_1())
       .when(Boolean(c), (el) => el.child(div().text_size(11).text_color(t.dim).child(`Checked ${new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))));
 }

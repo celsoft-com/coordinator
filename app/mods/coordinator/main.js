@@ -18,8 +18,8 @@ import { hubHeader } from "./ui.js";
 import { checksOf, recheck } from "./check.js";
 import { CheckDialog, openCheck } from "./check-view.js";
 import { PANELS, SHOW, panelShown, ensureLayout, showPanel, showIssues } from "./layout.js";
+import { machineKey } from "./machine.js";
 
-const key = (machine) => machine ?? "";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const ISSUES_MS = 60_000;
@@ -101,9 +101,9 @@ export default class Coordinator extends View {
       for (const h of hubs().filter((h) => h.online)) {
         try {
           const r = await coord(h.machine, "issue", "ls", "--json");
-          next[key(h.machine)] = r.code === 0 ? JSON.parse(r.stdout) : [];
+          next[machineKey(h.machine)] = r.code === 0 ? JSON.parse(r.stdout) : [];
         } catch {
-          next[key(h.machine)] = [];
+          next[machineKey(h.machine)] = [];
         }
       }
       if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
@@ -121,12 +121,12 @@ export default class Coordinator extends View {
 
   upkeep(cx, h) {
     this.checking ??= new Set();
-    if (this.checking.has(key(h.machine))) return;
-    this.checking.add(key(h.machine));
+    if (this.checking.has(machineKey(h.machine))) return;
+    this.checking.add(machineKey(h.machine));
     cx.spawn(async () => {
       const problems = await recheck(h.machine, h.development);
       if (!problems.some((p) => p.id === "node" || p.id === "reach")) await keepCurrent(h.machine).catch((e) => console.log(String(e?.message ?? e)));
-      this.checking.delete(key(h.machine));
+      this.checking.delete(machineKey(h.machine));
     });
   }
 
@@ -139,9 +139,9 @@ export default class Coordinator extends View {
     const note = !h.online ? null : errors ? ["Needs setup", t.blocked] : problems.length ? [`${problems.length} note${problems.length > 1 ? "s" : ""}`, t.muted] : null;
     return hubHeader(t, h.machine, [
       !h.online && div().flex_none().text_size(11.5).text_color(t.blocked).child("Out of reach"),
-      note && div().id(`hub-check-${key(h.machine)}`).flex_none().cursor_pointer().text_size(11.5).font_medium().text_color(note[1])
+      note && div().id(`hub-check-${machineKey(h.machine)}`).flex_none().cursor_pointer().text_size(11.5).font_medium().text_color(note[1])
         .hover((s) => s.text_color(t.foreground)).on_click(() => openCheck(h.machine)).child(note[0]),
-      h.online && div().id(`hub-new-${key(h.machine)}`).flex_none().p(4).rounded(5).text_color(t.muted).tooltip(`New space on ${machineLabel(h.machine)}`)
+      h.online && div().id(`hub-new-${machineKey(h.machine)}`).flex_none().p(4).rounded(5).text_color(t.muted).tooltip(`New space on ${machineLabel(h.machine)}`)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: h.machine ?? "" }); })
         .child(svg("mods/workspace-chrome/plus.svg").size(11)),
@@ -152,7 +152,7 @@ export default class Coordinator extends View {
   // and its issue's title under it; a click shows its issue in the Issues view.
   heading(t, machine, track, issue) {
     if (track === "Other") return div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track);
-    return h_flex().id(`tr-${key(machine)}-${track}`).px(8).mt(4).py(5).flex_none().items_center().gap(9).rounded(8)
+    return h_flex().id(`tr-${machineKey(machine)}-${track}`).px(8).mt(4).py(5).flex_none().items_center().gap(9).rounded(8)
       .when(Boolean(issue), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => showIssues({ machine, slug: track })))
       .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
       .child(
@@ -230,7 +230,7 @@ export default class Coordinator extends View {
       }
       return this.view.render(t, _cx);
     }
-    const stamp = JSON.stringify([hubs().map((h) => [key(h.machine), h.online]), changeStamps()]);
+    const stamp = JSON.stringify([hubs().map((h) => [machineKey(h.machine), h.online]), changeStamps()]);
     if (stamp !== this.stamp) {
       this.stamp = stamp;
       this.readIssues(_cx);
@@ -242,9 +242,9 @@ export default class Coordinator extends View {
     for (const h of hubs()) {
       if (h.online && !checksOf(h.machine)) this.upkeep(_cx, h);
       rows.push(this.hubHeading(t, h, rows.length === 0));
-      const issues = new Map((this.issues?.[key(h.machine)] ?? []).map((i) => [i.slug, i]));
+      const issues = new Map((this.issues?.[machineKey(h.machine)] ?? []).map((i) => [i.slug, i]));
       const list = spaces()
-        .filter((s) => key(s.machine) === key(h.machine))
+        .filter((s) => machineKey(s.machine) === machineKey(h.machine))
         .map((s) => {
           const slot = slotOf(s.folder);
           return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };

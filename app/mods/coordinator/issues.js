@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRACK, parseSlot, trackError, titleError } from "./shared.js";
-import { Refusal } from "./land.js";
+import { Refusal } from "./refusal.js";
 import { readSlot, writeSlot, announce as announceChange } from "./records.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");

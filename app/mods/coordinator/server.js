@@ -13,7 +13,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf } from "./shared.js";
-import { Landings, Refusal, STAGE } from "./land.js";
+import { Landings, STAGE } from "./land.js";
+import { Refusal } from "./refusal.js";
 import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");

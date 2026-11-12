@@ -6,7 +6,10 @@
 
 import { exec } from "herdr";
 
-const key = (machine) => machine ?? "";
+// A machine as Herdr names it (null: this computer): as a key, compared, and for people.
+export const machineKey = (machine) => machine ?? "";
+export const sameMachine = (a, b) => (a ?? null) === (b ?? null);
+export const machineLabel = (machine) => machine ?? "this computer";
 const shells = new Map();
 
 // Prints the shell, then its PATH as the last line (whatever startup files print comes between and is dropped).
@@ -16,24 +19,24 @@ printf '%s\\n' "$s"
 
 // { shell, path, ms, error } for a machine: its user's shell and the PATH it set, as last asked.
 export async function userShell(machine) {
-  if (!shells.has(key(machine))) {
+  if (!shells.has(machineKey(machine))) {
     const started = Date.now();
     const r = await exec("sh", ["-c", ASK], { on: machine, timeout: 20000 }).catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));
     const lines = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
     const path = lines.length > 1 ? lines[lines.length - 1] : "";
-    shells.set(key(machine), {
+    shells.set(machineKey(machine), {
       shell: lines[0] ?? null,
       path,
       ms: Date.now() - started,
       error: path ? null : r.stderr.trim() || (r.code === -1 ? "timed out" : `the shell printed no PATH (exit ${r.code})`),
     });
   }
-  return shells.get(key(machine));
+  return shells.get(machineKey(machine));
 }
 
 // Asks the machine's shell for its PATH again on the next command (after the user changed their setup).
 export function forgetPath(machine) {
-  shells.delete(key(machine));
+  shells.delete(machineKey(machine));
 }
 
 // { code, stdout, stderr } of an sh script run with args on a machine (null: this computer).
