@@ -80,3 +80,21 @@ test("coord agent runs Claude in the slot's terminal; a resume with nothing to c
   const log = readFileSync(join(home, "claude.log"), "utf8").trim().split("\n");
   assert.deepEqual(log, ["--continue", "--append-system-prompt"]);
 });
+
+test("reminders: the agent's plugin runs coord remind as each turn starts, which gives each reminder every so many turns", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  profile(home, "mine", { on_for: ["*"], reminders: [{ every: 2, text: "Commit as you go." }, { every: 3, text: "Check the plan." }] });
+  const demo = startSlot(home, "demo", "t3");
+  const r = node(home, `
+    const { launchArgs } = await import(mod + "/launch.js");
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
+  const plugin = r.args[r.args.indexOf("--plugin-dir") + 1];
+  const hook = JSON.parse(readFileSync(join(plugin, "hooks/hooks.json"), "utf8")).hooks.UserPromptSubmit[0].hooks[0].command;
+  assert.match(hook, /coord\.js" remind$/);
+  const turns = [1, 2, 3, 4, 5, 6].map(() => coord(home, ["remind"], demo).out.trim());
+  assert.deepEqual(turns, ["", "Commit as you go.", "Check the plan.", "Commit as you go.", "", "Commit as you go.\n\nCheck the plan."]);
+  profile(home, "bad", { reminders: [{ every: 0, text: "x" }] });
+  assert.match(coord(home, ["profiles"]).err, /each reminder has every/);
+});

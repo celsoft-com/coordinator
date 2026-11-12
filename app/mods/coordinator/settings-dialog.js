@@ -344,10 +344,10 @@ export class SettingsDialog {
   profiles(t) {
     const online = hubs().filter((h) => h.online);
     const machine = this.profilesHub !== undefined ? this.profilesHub : online[0]?.machine;
-    const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} folder${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ");
+    const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} folder${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null, (p.reminders ?? []).length ? "reminders" : null].filter(Boolean).join(" · ");
     return v_flex().w_full()
       .child(sectionHeading(t, "Profiles"))
-      .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), and actions that start work. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
+      .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), actions that start work, and reminders every so many turns. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
       .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-ph", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readProfiles(cx, v || null)))))
       .children((this.profileList ?? []).map((p) => v_flex().border_b(1).border_color(t.border)
         .child(listRow(t, `st-profile-${p.name}`, { icon: I("shield"), name: p.name, detail: what(p), selected: this.openProfile?.name === p.name, onClick: (cx) => this.pickProfile(cx, p) }))

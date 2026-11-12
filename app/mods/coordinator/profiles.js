@@ -39,6 +39,7 @@ function check(p, where) {
     if (!Array.isArray(texts) || !texts.every((x) => typeof x === "string")) wrong(`handlers of ${e} are a list of texts`);
   }
   for (const a of p.actions ?? []) if (!a?.label || !a?.task) wrong("each action has a label and a task");
+  for (const r of p.reminders ?? []) if (!(Number.isInteger(r?.every) && r.every > 0) || typeof r?.text !== "string") wrong("each reminder has every (a number of turns) and a text");
   return p;
 }
 
@@ -84,9 +85,10 @@ export function forRepo(repo, checkout, base) {
 }
 
 // What the profiles give an agent together: { skills: { folder: "all" | [names] }, agent: { setup }, handlers:
-// { event: [texts] }, actions: [{ label, task, profile }] }. Later profiles' setup wins; the rest add up.
+// { event: [texts] }, actions: [{ label, task, profile }], reminders: [{ every, text }] }. Later profiles' setup
+// wins; the rest add up.
 export function combine(profiles) {
-  const out = { skills: {}, agent: {}, handlers: {}, actions: [] };
+  const out = { skills: {}, agent: {}, handlers: {}, actions: [], reminders: [] };
   for (const p of profiles) {
     for (const [folder, pick] of Object.entries(p.skills ?? {})) {
       const was = out.skills[folder];
@@ -95,6 +97,7 @@ export function combine(profiles) {
     Object.assign(out.agent, p.agent ?? {});
     for (const [e, texts] of Object.entries(p.handlers ?? {})) out.handlers[e] = [...(out.handlers[e] ?? []), ...texts];
     for (const a of p.actions ?? []) out.actions.push({ ...a, profile: p.name });
+    out.reminders.push(...(p.reminders ?? []));
   }
   return out;
 }
@@ -108,9 +111,9 @@ export function skillsIn(folder) {
   return Object.fromEntries(readdirSync(root).filter((n) => existsSync(join(root, n, "SKILL.md"))).map((n) => [n, join(root, n)]));
 }
 
-// A Claude plugin of the chosen skills, written fresh for an agent at `into`: each skill linked where it lives.
-// Says the plugin's folder, or null when there are none; and the skills named but missing.
-export function buildPlugin(skills, into) {
+// A Claude plugin of the chosen skills (each linked where it lives) and any hooks, written fresh for an agent
+// at `into`. Says the plugin's folder, or null when it would be empty; and the skills named but missing.
+export function buildPlugin(skills, into, hooks = null) {
   rmSync(into, { recursive: true, force: true });
   const missing = [];
   let any = false;
@@ -127,6 +130,11 @@ export function buildPlugin(skills, into) {
         any = true;
       } catch {}
     }
+  }
+  if (hooks) {
+    mkdirSync(join(into, "hooks"), { recursive: true });
+    writeFileSync(join(into, "hooks", "hooks.json"), `${JSON.stringify({ hooks }, null, 2)}\n`);
+    any = true;
   }
   if (!any) return { plugin: null, missing };
   mkdirSync(join(into, ".claude-plugin"), { recursive: true });
@@ -179,4 +187,25 @@ export function skillFolders() {
   const named = own().flatMap((p) => Object.keys(p.skills ?? {}));
   const folders = [...new Set(["~/.claude/skills", "~/.agents/skills", ...named])];
   return folders.map((folder) => ({ folder, skills: Object.keys(skillsIn(folder)).sort() })).filter((f) => f.skills.length || named.includes(f.folder));
+}
+
+// Reminders: an agent's profiles' texts, each given every so many of its turns as context on its prompt (a
+// hook in its plugin runs coord remind as each turn starts), so they never wake it or pile up. Its own are
+// kept at its start in its launch folder, with its turn count.
+export function keepReminders(dir, reminders) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "reminders.json"), `${JSON.stringify({ reminders, turns: 0 }, null, 2)}\n`);
+}
+
+// One more turn begun: the reminders due on it, as one text ("" when none).
+export function remind(dir) {
+  let kept;
+  try {
+    kept = JSON.parse(readFileSync(join(dir, "reminders.json"), "utf8"));
+  } catch {
+    return "";
+  }
+  kept.turns += 1;
+  writeFileSync(join(dir, "reminders.json"), `${JSON.stringify(kept, null, 2)}\n`);
+  return kept.reminders.filter((r) => kept.turns % r.every === 0).map((r) => r.text).join("\n\n");
 }

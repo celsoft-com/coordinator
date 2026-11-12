@@ -16,6 +16,7 @@ export const TEMPLATE = {
   agent: { model: "opus", permission_mode: "auto", effort: "high" },
   handlers: { agent_started: ["Read the repo's CLAUDE.md before you plan."], landed: [] },
   actions: [{ label: "Review", task: "Review the work on this track and report what you'd change." }],
+  reminders: [{ every: 15, text: "Check your work still matches the plan, and tell the user if it's drifted." }],
 };
 
 // The actions the profiles on for an issue's repos give it, one per label.

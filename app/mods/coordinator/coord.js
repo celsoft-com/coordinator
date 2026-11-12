@@ -315,6 +315,14 @@ else if (command === "send") {
   const first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
   const { launch } = await import("./launch.js");
   process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first }));
+} else if (command === "remind") {
+  // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
+  const slot = slotOf(process.cwd());
+  if (slot) {
+    const { remind } = await import("./profiles.js");
+    const text = remind(join(STATE, "launch", slot.repo, slot.track));
+    if (text) console.log(text);
+  }
 } else if (command === "profiles") {
   const profiles = await import("./profiles.js");
   const f = flags(args);

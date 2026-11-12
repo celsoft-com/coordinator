@@ -6,7 +6,8 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { brief, slotName } from "./shared.js";
-import { forRepo, combine, buildPlugin, setupFlags } from "./profiles.js";
+import { forRepo, combine, buildPlugin, setupFlags, keepReminders } from "./profiles.js";
+import { fileURLToPath } from "node:url";
 
 // The repo's main checkout and default branch, from the worktree.
 function repoOf(cwd) {
@@ -25,7 +26,10 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
   const { checkout, base } = repoOf(cwd);
   const given = combine(forRepo(slot.repo, checkout, base));
   const prompt = [brief(slot.repo, slot.track), ...(given.handlers.agent_started ?? [])].join("\n\n");
-  const { plugin, missing } = buildPlugin(given.skills, join(state, "launch", slot.repo, slot.track, "plugin"));
+  const dir = join(state, "launch", slot.repo, slot.track);
+  keepReminders(dir, given.reminders);
+  const hooks = given.reminders.length ? { UserPromptSubmit: [{ hooks: [{ type: "command", command: `"${process.execPath}" "${fileURLToPath(new URL("./coord.js", import.meta.url))}" remind` }] }] } : null;
+  const { plugin, missing } = buildPlugin(given.skills, join(dir, "plugin"), hooks);
   const args = [
     ...(resume ? ["--continue"] : []),
     "--append-system-prompt", prompt,
