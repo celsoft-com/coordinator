@@ -1,0 +1,66 @@
+// Messages on a hub: delivered to a running agent, kept for a slot's next agent, and kept for the user.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { scratch, node, sh } from "./helpers.js";
+
+// The messages module on a hub with this home: one running agent (demo@t1 at t5); every hc call recorded.
+const run = (home, code) =>
+  node(home, `
+    const { messages } = await import(mod + "/messages.js");
+    const calls = [];
+    const m = messages({ state: process.env.HOME + "/state", agents: () => [{ slot: "demo@t1", address: "t5" }], hc: (...a) => calls.push(a.join(" ")) });
+    ${code}`);
+
+test("a message to a running agent is typed into its terminal, signed, and shown on both slots", (t) => {
+  const r = run(scratch(t), `
+    const sent = m.send({ from: { slot: "api@t1", address: "t9" }, to: "demo@t1", message: "ready?\\nmore", about: "t1" });
+    console.log(JSON.stringify({ sent, calls, log: m.log({ slot: "demo@t1" }) }));`);
+  assert.equal(r.sent.state, "delivered");
+  assert.ok(r.calls.includes("send t5 From api@t1 (t9), about t1: ready?\nmore"));
+  assert.ok(r.calls.includes("label t5 coord.msg=← api@t1: ready?"));
+  assert.ok(r.calls.includes("label t9 coord.msg=→ demo@t1: ready?"));
+  assert.equal(r.log.length, 1);
+});
+
+test("a message to a slot with no agent is kept and taken by its next agent", (t) => {
+  const home = scratch(t);
+  sh(home, `mkdir -p "${home}/.herdr/worktrees/api/t1"`);
+  const r = run(home, `
+    const a = m.send({ from: { slot: "demo@t1", address: "t5" }, to: "api@t1", message: "your turn" });
+    const b = m.send({ from: { slot: null }, to: "api@t1", message: "and mine" });
+    const waiting = m.waiting();
+    const first = m.take({ slot: "api@t1" });
+    console.log(JSON.stringify({ a: a.state, b: b.state, waiting, first, again: m.take({ slot: "api@t1" }), after: m.waiting() }));`);
+  assert.deepEqual([r.a, r.b], ["queued", "queued"]);
+  assert.deepEqual(r.waiting, { "api@t1": 2 });
+  assert.match(r.first, /while no agent was running here:\n\nFrom demo@t1 \(t5\): your turn\n\nFrom the user: and mine$/);
+  assert.equal(r.again, "");
+  assert.deepEqual(r.after, {});
+});
+
+test("a message to the user is kept, unread on its slot until the user has seen it", (t) => {
+  const r = run(scratch(t), `
+    m.send({ from: { slot: "demo@t1", address: "t5" }, to: "user", message: "PR is up" });
+    m.send({ from: { slot: "demo@t1", address: "t5" }, to: "user", message: "and green" });
+    const before = m.inbox();
+    m.markSeen({ slot: "demo@t1" });
+    console.log(JSON.stringify({ before, after: m.inbox() }));`);
+  assert.equal(r.before["demo@t1"].unread, 2);
+  assert.equal(r.before["demo@t1"].last.message, "and green");
+  assert.equal(r.after["demo@t1"].unread, 0);
+});
+
+test("refusals: nothing to say, not a slot, one's own slot, a slot not on this machine", (t) => {
+  const r = run(scratch(t), `
+    const tryIt = (p) => { try { m.send(p); return null; } catch (e) { return e.message; } };
+    console.log(JSON.stringify([
+      tryIt({ from: { slot: "demo@t1" }, to: "api@t1", message: " " }),
+      tryIt({ from: { slot: "demo@t1" }, to: "nope", message: "x" }),
+      tryIt({ from: { slot: "demo@t1" }, to: "demo@t1", message: "x" }),
+      tryIt({ from: { slot: "demo@t1" }, to: "api@t9", message: "x" }),
+    ]));`);
+  assert.match(r[0], /Say something/);
+  assert.match(r[1], /isn't a slot/);
+  assert.match(r[2], /your own slot/);
+  assert.match(r[3], /no slot api@t9 on this machine/);
+});

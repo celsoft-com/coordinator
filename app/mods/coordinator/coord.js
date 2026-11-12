@@ -16,13 +16,16 @@ import { HC } from "./hc.js";
 import * as issues from "./issues.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
-coord send <slot> "<message>"  deliver a message to that slot's agent (slot: repo@track)
-coord log [n]                  the last n messages sent on this machine (default 20)
+coord send <slot|user> "<message>" [--about <issue>]
+                               a message to that slot's agent (repo@track), kept for its next agent when none
+                               is running; or to the user, who sees it in Coordinator
+coord log [n] [--slot <slot>]  the last n messages on this machine (default 20), or one slot's
 coord land [--more]            land this worktree's work: push it, or open its PR and watch it until it merges;
                                that records the slot landed on its issue (--more: a piece of it, not that)
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
+coord slot take                the messages kept for this slot, taken (each agent's start begins with them)
 coord slot property <name> [<value>] [--link <https url>] [--slot <slot>]   set one (no value clears it)
 coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [--slot <slot>]
 coord status                   the landings this machine's server is watching
@@ -158,11 +161,21 @@ if (command === "issue") issue(args);
 else if (command === "serve") serve(args[0]);
 else if (command === "ls") for (const a of await call("ls")) console.log(`${a.slot}\t${a.address}\t${a.status}`);
 else if (command === "send") {
-  if (!parseSlot(args[0]) || !args[1]) fail(USAGE, 2);
-  const sent = await call("send", { from: me(), to: args[0], message: args.slice(1).join(" ") });
-  console.log(`Sent to ${sent.to} (${sent.address}).`);
+  const f = flags(args);
+  const [to, ...words] = f.rest;
+  if (!to || !words.length) fail(USAGE, 2);
+  const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
+  if (f.json) console.log(JSON.stringify(m, null, 2));
+  else console.log(m.state === "delivered" ? `Sent to ${to} (${m.address}).` : m.state === "queued" ? `${to} has no agent running: kept for its next one.` : `Sent to the user.`);
 } else if (command === "log") {
-  for (const m of await call("log", { limit: Number(args[0]) || 20 })) console.log(`${m.at}  ${sender(m.from)} -> ${m.to}: ${m.message}`);
+  const f = flags(args);
+  const found = await call("log", { limit: Number(f.rest[0]) || 20, slot: f.slot ?? null });
+  if (f.json) console.log(JSON.stringify(found, null, 2));
+  else for (const m of found) console.log(`${m.at}  ${sender(m.from)} -> ${m.to}${m.about ? ` (about ${m.about})` : ""}: ${m.message}`);
+} else if (command === "inbox") {
+  console.log(JSON.stringify({ inbox: await call("inbox"), waiting: await call("waiting") }, null, 2));
+} else if (command === "seen") {
+  console.log(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
   const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null, more: args.includes("--more") });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
@@ -173,10 +186,13 @@ else if (command === "send") {
   console.log(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
 } else if (command === "slot") {
   const [sub, ...rest] = args;
-  const f = flags(sub === "property" || sub === "badge" ? rest : args);
-  const target = (sub === "property" || sub === "badge" ? f.slot : f.rest[0]) ?? me().slot;
+  const onOwn = ["property", "badge", "take", "relabel"].includes(sub);
+  const f = flags(onOwn ? rest : args);
+  const target = (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@track): this isn't a slot's worktree.", 2);
-  if (sub === "relabel") {
+  if (sub === "take") {
+    process.stdout.write((await call("take", { slot: target })) ?? "");
+  } else if (sub === "relabel") {
     const r = await call("relabel", { from: me() });
     if (f.json) console.log(JSON.stringify(r, null, 2));
   } else if (sub === "property") {

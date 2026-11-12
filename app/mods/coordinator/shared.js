@@ -3,8 +3,8 @@
 
 // The labels coord sets on herdr-core terminals, which every Herdr client sees live: on an agent's terminal its
 // slot's stage, what it's doing, and its latest message; on a hub's server terminal (named coordinator) when its
-// issues or slots last changed.
-export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues" };
+// issues or slots, the user's messages, or the messages kept for slots with no agent last changed.
+export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending" };
 
 // Where coord is installed on each machine, under its home.
 export const COORD_HOME = ".local/share/coordinator";
@@ -44,7 +44,7 @@ export function slotOf(path) {
 export const brief = (repo, track) => `You are the agent for ${repo} on track ${track}, in its worktree on branch ${track}. Your slot is ${slotName(repo, track)}.
 Other agents each drive a slot, <repo>@<track>: one repo's worktree on one track, ~/.herdr/worktrees/<repo>/<track>.
 \`coord ls\` lists the agents on this machine by slot, with their status.
-\`coord send <slot> "<message>"\` delivers a message to that slot's agent, signed with your slot.
+\`coord send <slot> "<message>"\` delivers a message to that slot's agent, signed with your slot (\`--about <issue>\` says what it's about); a slot with no agent running keeps it for its next agent. \`coord send user "<message>"\` tells the user, who sees it in Coordinator: use it when you need them, not for progress they can see.
 Your track is usually an issue's: the issue is the track, and each repo on it is a slot like yours. \`coord issue\` shows it (title, what it's about, and each slot's status: not started, working, landed); \`coord issue ls\` lists the open and held ones, and \`coord issue edit\` changes one. Issues live on the hub, not in any repo, so never copy their text into commits or PRs.
 Messages from other agents arrive as "From <slot> (<address>): ..."; answer with coord send to that slot. \`coord log\` shows the messages sent on this machine.
 Say which part of the work you're in with \`coord stage <name> "<what you're doing>"\`, such as planning or building, or a word of your own, whenever it changes; it shows on your slot in the user's panel.

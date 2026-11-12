@@ -18,7 +18,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
@@ -65,10 +65,11 @@ export async function keepCurrent(machine) {
 // The argv that starts Claude with coord on its PATH and the brief added to its system prompt;
 // resuming continues the worktree's latest conversation, or starts a new one when it has none.
 export function agentArgv(brief, resume = false) {
-  const start = 'claude --append-system-prompt "$1"';
-  const line = resume ? `claude --continue --append-system-prompt "$1" || exec ${start}` : `exec ${start}`;
+  // Messages kept for the slot while no agent ran start the conversation, when there are any.
+  const start = 'claude --append-system-prompt "$1" ${first:+"$first"}';
+  const line = resume ? `claude --continue --append-system-prompt "$1" \${first:+"$first"} || exec ${start}` : `exec ${start}`;
   // The slot's kept stage shown on this new terminal first (quietly: a hub whose coord can't run still starts Claude).
-  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; coord slot relabel >/dev/null 2>&1; ${line}`, "sh", brief];
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; coord slot relabel >/dev/null 2>&1; first=$(coord slot take 2>/dev/null); ${line}`, "sh", brief];
 }
 
 // coord's JSON answer, or its refusal as an error.

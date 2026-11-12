@@ -14,16 +14,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
 import { Landings } from "./land.js";
+import { messages } from "./messages.js";
 import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
-const LOG = join(STATE, "messages.jsonl");
 const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
-const HEARD = LABEL.message;
 const STAGE_TEXT = LABEL.stageText;
 const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -56,19 +55,6 @@ function agents() {
     .map((a) => ({ ...a, slot: slotName(a.repo, a.track) }));
 }
 
-function send({ from, to, message }) {
-  const found = agents().filter((a) => a.slot === to);
-  if (found.length === 0) throw new Refusal(`No agent is running for ${to}. \`coord ls\` lists the ones that are.`, 3);
-  if (found.length > 1) throw new Refusal(`${to} has ${found.length} agents (${found.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
-  const sent = { at: new Date().toISOString(), from, to, address: found[0].address, message };
-  hc("send", sent.address, `From ${sender(from)} (${from.address ?? "no terminal"}): ${message}`);
-  // The latest message each way, a label on both agents' terminals, so every Herdr client shows it live.
-  const line = message.split("\n")[0].slice(0, 200);
-  hc("label", sent.address, `${HEARD}=\u2190 ${sender(from)}: ${line}`);
-  if (from.address) hc("label", from.address, `${HEARD}=\u2192 ${to}: ${line}`);
-  appendFileSync(LOG, `${JSON.stringify(sent)}\n`);
-  return sent;
-}
 
 // The stages landing sets; agents name any other.
 const LANDING_STAGES = ["landing", "pr", "landed"];
@@ -96,26 +82,24 @@ function relabel({ from }) {
   return { slot: from.slot, stage: name || null };
 }
 
-function log({ limit = 20 }) {
-  let lines = [];
-  try {
-    lines = readFileSync(LOG, "utf8").split("\n").filter(Boolean);
-  } catch {}
-  return lines.slice(-limit).map((l) => JSON.parse(l));
-}
 
 // path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
 export function serve(path) {
   if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
   const landings = new Landings(store(), hc);
+  const mail = messages({ state: STATE, agents, hc });
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
-    send,
-    log,
+    send: (p) => mail.send(p),
+    log: (p) => mail.log(p),
+    take: (p) => mail.take(p),
+    waiting: () => mail.waiting(),
+    inbox: () => mail.inbox(),
+    seen: (p) => mail.markSeen(p),
     land: (p) => landings.land(p),
     stage,
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
