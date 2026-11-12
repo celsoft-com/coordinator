@@ -12,22 +12,24 @@ const NODE_MIN = 18;
 
 // One "name<TAB>value" line each. PATH as coord gets it: the login shell's when node isn't on it.
 const CHECK = `dev="$1"; case "$dev" in "~") dev="$HOME";; "~/"*) dev="$HOME/\${dev#"~/"}";; esac
-if ! command -v node >/dev/null 2>&1; then
-  p=$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)
-  [ -n "$p" ] && PATH="$p:$PATH"
-fi
-PATH="$PATH:$HOME/.local/bin"
-first() { command -v "$1" >/dev/null 2>&1 && "$@" 2>/dev/null | head -n 1; }
+# Agents start in the user's login shell, so tools count as there when that shell's PATH finds them.
+login=$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)
+[ -n "$login" ] && PATH="$login:$PATH"
+found() { command -v "$1" 2>/dev/null; }
+ver() { command -v "$1" >/dev/null 2>&1 && "$@" 2>/dev/null | head -n 1; }
 printf 'os\\t%s\\n' "$(uname -s)"
+printf 'shell\\t%s\\n' "$(basename "\${SHELL:-sh}")"
 printf 'brew\\t%s\\n' "$(command -v brew >/dev/null 2>&1 || [ -x /opt/homebrew/bin/brew ] || [ -x /usr/local/bin/brew ]; [ $? = 0 ] && echo yes)"
 pm=; for m in apt-get dnf pacman zypper apk; do command -v $m >/dev/null 2>&1 && { pm=$m; break; }; done
 printf 'pm\\t%s\\n' "$pm"
 printf 'wsl\\t%s\\n' "$(grep -qi microsoft /proc/version 2>/dev/null && echo yes)"
 printf 'home\\t%s\\n' "$HOME"
-printf 'node\\t%s\\n' "$(first node --version)"
-printf 'git\\t%s\\n' "$(first git --version)"
-printf 'claude\\t%s\\n' "$(first claude --version)"
-printf 'hc\\t%s\\n' "$(command -v hc >/dev/null 2>&1 && echo yes)"
+printf 'node\\t%s\\n' "$(ver node --version)"
+printf 'git\\t%s\\n' "$(found git)"
+printf 'claude\\t%s\\n' "$(found claude)"
+# Installed where the shell can't see it: Claude's installer puts it in ~/.local/bin.
+for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude"; do [ -x "$c" ] && { printf 'claude_at\\t%s\\n' "$c"; break; }; done
+printf 'hc\\t%s\\n' "$(found hc || { [ -x "$HOME/.local/bin/hc" ] && echo "$HOME/.local/bin/hc"; })"
 if command -v gh >/dev/null 2>&1; then
   if gh auth status >/dev/null 2>&1; then printf 'gh\\tok\\n'; else printf 'gh\\tnologin\\n'; fi
 else printf 'gh\\t\\n'; fi
@@ -71,8 +73,13 @@ export async function checkMachine(machine, development) {
     out.push({ id: "node", level: "error", say: `Node ${v.node} is too old: coord needs ${NODE_MIN} or newer.`, ...(mac && v.brew ? { fix: "Update it with Homebrew, in a shell there:", cmd: "brew upgrade node" } : mac ? { fix: `Update it to ${NODE_MIN} or newer however it was installed (mise, nvm, the installer).`, cmd: null } : node(true)) });
   if (!v.git)
     out.push({ id: "git", level: "error", say: "git isn't installed; every agent works in a git worktree.", ...(mac ? { fix: "Install Apple's command line tools, in a shell there (a window asks to confirm):", cmd: "xcode-select --install" } : pkg({ linux: "git" })) });
-  if (!v.claude)
-    out.push({ id: "claude", level: "error", say: "Claude Code isn't installed; every agent runs it.", fix: "Install it in a shell there, then run claude once to log in:", cmd: "curl -fsSL https://claude.ai/install.sh | bash" });
+  const rc = v.shell === "zsh" ? "~/.zshrc" : v.shell === "bash" ? (mac ? "~/.bash_profile" : "~/.bashrc") : v.shell === "fish" ? null : "~/.profile";
+  if (!v.claude && v.claude_at) {
+    const dir = v.claude_at.replace(/\/claude$/, "").replace(v.home, "$HOME");
+    out.push({ id: "claude", level: "error", say: `Claude Code is installed (${v.claude_at.replace(v.home, "~")}), but your shell there can't find it, and agents start in your shell.`,
+      ...(rc ? { fix: `Put its folder on your PATH in ${rc}, in a shell there, then open a new shell:`, cmd: `echo 'export PATH="${dir}:$PATH"' >> ${rc}` } : { fix: `Put its folder on your PATH, in a shell there, then open a new shell:`, cmd: `fish_add_path ${dir}` }) });
+  } else if (!v.claude)
+    out.push({ id: "claude", level: "error", say: "Claude Code isn't installed; every agent runs it.", fix: "Install it in a shell there, then open a new shell and run claude once to log in:", cmd: "curl -fsSL https://claude.ai/install.sh | bash" });
   if (!v.hc)
     out.push({ id: "hc", level: "error", say: "herdr-core isn't set up there; agents' terminals run in it, and Herdr installs it when it connects to a machine.", fix: "In Herdr's Settings, Machines, remove the machine and add it again.", cmd: null });
   if (!v.gh)
@@ -87,8 +94,8 @@ export async function checkMachine(machine, development) {
 }
 
 // A shell on the machine, in a space of its own, to run what a check says.
-export function openShell(machine, home) {
-  run("space.new", { folder: home ?? "~", machine: machine ?? "" });
+export function openShell(machine) {
+  run("space.new", { machine: machine ?? "" });
 }
 
 // The latest check of each hub, by machine ("" is this computer), in shared state so every copy sees it.
@@ -154,7 +161,7 @@ export function setupGuide(t, machine, { only } = {}) {
           .child(copied === p.cmd ? "Copied" : "Copy"))))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
-        .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine, c?.problems?.[0]?.home)).child("Open a shell there"))
+        .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine)).child("Open a shell there"))
       .child(div().id(`ck-again-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.solid).text_color(t.solid_foreground)
         .hover((s) => s.opacity(0.88)).on_click((_e, cx) => checkAgain(machine, cx)).child(busy.has(key(machine)) ? "Checking…" : "Check again"))
       .child(div().flex_1())

@@ -185,7 +185,12 @@ export default class Coordinator extends View {
       .child(div().flex_1().min_w(0).truncate().child(machineLabel(h.machine)))
       .when(!h.online, (el) => el.child(div().flex_none().text_color(t.blocked).child("out of reach")))
       .when(Boolean(note), (el) => el.child(div().id(`hub-check-${key(h.machine)}`).flex_none().cursor_pointer().text_color(note[1])
-        .hover((s) => s.text_color(t.foreground)).on_click(() => openCheck(h.machine)).child(note[0])));
+        .hover((s) => s.text_color(t.foreground)).on_click(() => openCheck(h.machine)).child(note[0])))
+      // A new space there, a shell in it, as Herdr's own machine heading has.
+      .when(h.online, (el) => el.child(div().id(`hub-new-${key(h.machine)}`).flex_none().px(4).rounded(4).tooltip(`New space on ${machineLabel(h.machine)}`)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: h.machine ?? "" }); })
+        .child(svg("mods/workspace-chrome/plus.svg").size(10))));
   }
 
   // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
