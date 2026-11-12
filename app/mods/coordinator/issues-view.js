@@ -9,6 +9,7 @@ import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, notify, layout } from "herdr";
 import { hubs, hubOf } from "./store.js";
 import { machineLabel, changeStamps } from "./hub.js";
+import { hubHeader } from "./ui.js";
 import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
 import { checksOf } from "./check.js";
@@ -133,10 +134,7 @@ export class IssuesView {
           .filter((i) => key(i.machine) === key(h.machine))
           .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
-        if (several)
-          out.push(h_flex().px(8).pt(8).h(28).gap(7).items_center().text_size(11).text_color(t.dim)
-            .child(svg(`mods/workspace-chrome/${h.machine ? "server" : "monitor"}.svg`).size(13).flex_none())
-            .child(div().truncate().child(machineLabel(h.machine))));
+        if (several) out.push(hubHeader(t, h.machine, [!h.online && div().text_size(11.5).text_color(t.blocked).child("Out of reach")], { first: out.length === 0 }));
         const error = this.errors[key(h.machine)];
         const lacks = this.unready(h);
         if (!h.online) out.push(this.note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));

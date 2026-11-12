@@ -13,6 +13,7 @@ import { resume, remove } from "./slots.js";
 import { followSettings, hubs } from "./store.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { machineLabel, changeStamps } from "./hub.js";
+import { hubHeader } from "./ui.js";
 import { checksOf, recheck } from "./check.js";
 import { CheckDialog, openCheck } from "./check-view.js";
 import { PANELS, SHOW, panelShown, ensureLayout, showPanel, showIssues } from "./layout.js";
@@ -129,21 +130,20 @@ export default class Coordinator extends View {
 
   // A hub heads its tracks like a machine heads its spaces in Herdr's list.
   // What it lacks shows beside its name, a click away from what to do about it.
-  hubHeading(t, h, cx) {
+  // Its header band: status and setup notes, and a new space there, as Herdr's own machine heading has.
+  hubHeading(t, h, first) {
     const problems = checksOf(h.machine)?.problems ?? [];
     const errors = problems.filter((p) => p.level === "error").length;
     const note = !h.online ? null : errors ? ["Needs setup", t.blocked] : problems.length ? [`${problems.length} note${problems.length > 1 ? "s" : ""}`, t.muted] : null;
-    return h_flex().id(`hub-${key(h.machine)}`).px(8).mt(8).h(26).flex_none().gap(7).items_center().text_size(11).text_color(t.dim)
-      .child(svg(`mods/workspace-chrome/${h.machine ? "server" : "monitor"}.svg`).size(13).flex_none())
-      .child(div().flex_1().min_w(0).truncate().child(machineLabel(h.machine)))
-      .when(!h.online, (el) => el.child(div().flex_none().text_color(t.blocked).child("out of reach")))
-      .when(Boolean(note), (el) => el.child(div().id(`hub-check-${key(h.machine)}`).flex_none().cursor_pointer().text_color(note[1])
-        .hover((s) => s.text_color(t.foreground)).on_click(() => openCheck(h.machine)).child(note[0])))
-      // A new space there, a shell in it, as Herdr's own machine heading has.
-      .when(h.online, (el) => el.child(div().id(`hub-new-${key(h.machine)}`).flex_none().px(4).rounded(4).tooltip(`New space on ${machineLabel(h.machine)}`)
+    return hubHeader(t, h.machine, [
+      !h.online && div().flex_none().text_size(11.5).text_color(t.blocked).child("Out of reach"),
+      note && div().id(`hub-check-${key(h.machine)}`).flex_none().cursor_pointer().text_size(11.5).font_medium().text_color(note[1])
+        .hover((s) => s.text_color(t.foreground)).on_click(() => openCheck(h.machine)).child(note[0]),
+      h.online && div().id(`hub-new-${key(h.machine)}`).flex_none().p(4).rounded(5).text_color(t.muted).tooltip(`New space on ${machineLabel(h.machine)}`)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: h.machine ?? "" }); })
-        .child(svg("mods/workspace-chrome/plus.svg").size(10))));
+        .child(svg("mods/workspace-chrome/plus.svg").size(11)),
+    ], { first });
   }
 
   // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
@@ -238,7 +238,7 @@ export default class Coordinator extends View {
     // Each hub's started tracks: an issue's track exists once Start makes its slots.
     for (const h of hubs()) {
       if (h.online && !checksOf(h.machine)) this.upkeep(_cx, h);
-      rows.push(this.hubHeading(t, h));
+      rows.push(this.hubHeading(t, h, rows.length === 0));
       const issues = new Map((this.issues?.[key(h.machine)] ?? []).map((i) => [i.slug, i]));
       const list = spaces()
         .filter((s) => key(s.machine) === key(h.machine))
