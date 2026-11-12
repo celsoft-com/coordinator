@@ -25,9 +25,23 @@ printf 'claude\\t%s\\n' "$(found claude)"
 # Installed where the shell can't see it: Claude's installer puts it in ~/.local/bin.
 for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude"; do [ -x "$c" ] && { printf 'claude_at\\t%s\\n' "$c"; break; }; done
 printf 'hc\\t%s\\n' "$(found hc || { [ -x "$HOME/.local/bin/hc" ] && echo "$HOME/.local/bin/hc"; })"
+printf 'trust\t%s\n' "$(node -e "$2" 2>/dev/null)"
 if command -v gh >/dev/null 2>&1; then
   if gh auth status --hostname github.com >/dev/null 2>&1; then printf 'gh\\tok\\n'; printf 'gh_user\\t%s\\n' "$(gh auth status --hostname github.com 2>&1 | sed -n 's/.*account \\([^ ]*\\).*/\\1/p' | head -n 1)"; else printf 'gh\\tnologin\\n'; fi
 else printf 'gh\\t\\n'; fi`;
+
+// Claude asks before working in a folder it hasn't been told to trust, and trusting a folder trusts every
+// folder in it: "yes" when Herdr's worktrees folder is trusted (it, or a folder it's in).
+const WORKTREES = ".herdr/worktrees";
+export const TRUSTED = `const h = require("os").homedir(); let p; try { p = require(h + "/.claude.json").projects || {}; } catch { p = {}; }
+let d = h + "/${WORKTREES}"; let ok = false;
+while (d.length > 1) { if (p[d]?.hasTrustDialogAccepted) ok = true; d = require("path").dirname(d); }
+console.log(ok ? "yes" : "no");`;
+// Marks Herdr's worktrees folder trusted in Claude's own settings, as answering its question there once would.
+export const TRUST = `node -e 'const f = require("os").homedir() + "/.claude.json"; const fs = require("fs");
+const j = JSON.parse(fs.readFileSync(f, "utf8")); const d = require("os").homedir() + "/${WORKTREES}";
+j.projects ??= {}; j.projects[d] = { ...(j.projects[d] ?? {}), hasTrustDialogAccepted: true };
+fs.writeFileSync(f + ".coord", JSON.stringify(j, null, 2)); fs.renameSync(f + ".coord", f);'`;
 
 // Homebrew's installer, then its shellenv so brew works in the same shell (it isn't on PATH yet on Apple silicon).
 const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"';
@@ -37,7 +51,7 @@ const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.c
 export async function checkMachine(machine, development) {
   // Claude as Herdr sees it: installed when its + menu would start it there, asked of the same shell.
   const claude = knownAgents({ on: machine }).then((list) => list.find((a) => a.key === "claude")?.installed ?? null, () => null);
-  const r = await sh(machine, CHECK, [development]);
+  const r = await sh(machine, CHECK, [development, TRUSTED]);
   if (r.code !== 0)
     return [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${r.stderr.trim() || `exit ${r.code}`}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
   const v = Object.fromEntries(r.stdout.split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("\t")), l.slice(l.indexOf("\t") + 1)]));
@@ -83,6 +97,8 @@ export async function checkMachine(machine, development) {
     out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Coordinator connects to GitHub through it, to clone private repos, push agents' branches and open pull requests.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}, then connect GitHub here:` : "Install it (cli.github.com), then connect GitHub here.", cmd: p.cmd, action: "github" }; })() });
   else if (v.gh === "nologin")
     out.push({ id: "gh", level: "warn", say: "GitHub isn't connected on this hub yet. Agents need it to push their work and open pull requests, and private repos need it to clone.", fix: "Connect it: you enter a code on GitHub's site from any device; the sign-in stays in gh on that machine.", cmd: null, action: "github" });
+  if (v.claude && v.trust === "no")
+    out.push({ id: "trust", level: "warn", say: "Claude asks whether to trust each new worktree before its agent starts, so an agent started for you waits on that question until you answer it in its tab.", fix: `Trust the folder Herdr makes worktrees in (~/${WORKTREES}) once; Claude then trusts every worktree in it.`, cmd: null, action: "trust" });
   out.github = v.gh === "ok" ? v.gh_user || "connected" : null;
   return out;
 }

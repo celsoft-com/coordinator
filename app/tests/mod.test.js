@@ -253,3 +253,22 @@ test("Mod sync mirrors each mod and the layouts from the folder there, removes w
   assert.match(bad.error, /no folder/);
   assert.equal(syncStatus().from, "dev:~/nowhere");
 });
+
+test("the trust check sees Herdr's worktrees folder untrusted, and Trust it trusts it, keeping the rest of Claude's settings", () => {
+  const home = scratch();
+  execFileSync("sh", ["-c", `printf '%s' '{"theme":"dark","projects":{"/x":{"hasTrustDialogAccepted":true}}}' > "$HOME/.claude.json"`], { env: { ...process.env, HOME: home } });
+  const probe = () => execFileSync(process.execPath, ["-e", check.TRUSTED], { env: { ...process.env, HOME: home }, encoding: "utf8" }).trim();
+  assert.equal(probe(), "no");
+  execFileSync("sh", ["-c", check.TRUST], { env: { ...process.env, HOME: home } });
+  assert.equal(probe(), "yes");
+  const j = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
+  assert.equal(j.theme, "dark");
+  assert.ok(j.projects["/x"].hasTrustDialogAccepted);
+});
+
+test("an untrusted worktrees folder is a warning with Trust it; a trusted one says nothing", async () => {
+  const p = (await checkWith({ ...READY, trust: "no" }, true)).find((x) => x.id === "trust");
+  assert.equal(p.level, "warn");
+  assert.equal(p.action, "trust");
+  assert.ok(!(await checkWith({ ...READY, trust: "yes" }, true)).some((x) => x.id === "trust"));
+});

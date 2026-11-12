@@ -5,7 +5,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props, settings as appSettings } from "herdr";
 import { connectGitHub } from "./github.js";
 import { hubOf } from "./store.js";
-import { checksOf, recheck, openShell } from "./check.js";
+import { checksOf, recheck, openShell, TRUST } from "./check.js";
+import { sh } from "./machine.js";
 import { smallButton, copyButton, dialogHeader, intro } from "./ui.js";
 import { machineKey, machineLabel } from "./machine.js";
 
@@ -28,6 +29,14 @@ export function checkAgain(machine, cx) {
   });
 }
 
+// Herdr's worktrees folder trusted in Claude's settings there (the user's click is the answer), then checked again.
+function trustWorktrees(machine, cx) {
+  cx.spawn(async (cx) => {
+    await sh(machine, TRUST);
+    checkAgain(machine, cx);
+  });
+}
+
 // What a hub lacks, each with what to do and the command to run there, then Open a shell there and Check again.
 export function setupGuide(t, machine, { only } = {}) {
   const c = checksOf(machine);
@@ -43,6 +52,7 @@ export function setupGuide(t, machine, { only } = {}) {
         .child(div().flex_1().min_w(0).font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.foreground).child(p.cmd ?? ""))
         // Copy, as Herdr's Spaces list copies a machine's login command.
         .child(copyButton(t, `ck-copy-${id}-${i}`, p.cmd, copied === p.cmd, (v) => (copied = v)))))
+      .when(p.action === "trust", (el) => el.child(h_flex().pl(15).child(smallButton(t, `ck-trust-${id}-${i}`, "Trust it", (cx) => trustWorktrees(machine, cx), { strong: true }))))
       .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(smallButton(t, `ck-gh-${id}-${i}`, "Connect GitHub", (cx) => connectGitHub(machine, cx), { strong: true }))))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(smallButton(t, `ck-shell-${id}`, "Open a shell there", () => openShell(machine)))
