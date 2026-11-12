@@ -370,10 +370,26 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   let text = textOf(dialog.render(theme));
   for (const want of ["PROFILES", "mine", "every repo · skills from 1 folder · 1 action", "New profile", "SKILL FOLDERS HERE", "code-review, plan"]) assert.ok(text.includes(want), want);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
-  dialog.openProfile.editor = { value: () => JSON.stringify({ on_for: ["demo"] }) };
+  text = textOf(dialog.render(theme));
+  for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "~/.claude/skills", "code-review", "plan", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
+  const form = dialog.openProfile.form;
+  form.onFor.set_value("demo, api");
+  find(dialog.render(theme), "st-pf-model-opus").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-pf-sk-~/.claude/skills-plan").handlers.on_click(null, cx);
+  form.newReminder.every.set_value("5");
+  form.newReminder.text.set_value("Commit as you go.");
+  find(dialog.render(theme), "st-pf-reminder-add").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-profile-save").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes('profiles save mine {"on_for":["demo"]}')));
+  const call = calls.find((c) => c.includes("profiles save mine"));
+  assert.ok(call, calls.join("\n"));
+  const saved = JSON.parse(call.slice(call.indexOf("{"), call.lastIndexOf("}") + 1));
+  assert.deepEqual(saved, { on_for: ["demo", "api"], skills: { "~/.claude/skills": ["code-review", "plan"] }, agent: { model: "opus" }, actions: [{ label: "Review", task: "Review it." }], reminders: [{ every: 5, text: "Commit as you go." }] });
+  // As JSON and back, nothing lost.
+  find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-pf-json").handlers.on_click(null, cx);
+  assert.ok(dialog.openProfile.form.json);
   find(dialog.render(theme), "st-profile-new").handlers.on_click(null, cx);
   assert.ok(dialog.openProfile.isNew);
   dialog.profileName.set_value("release");

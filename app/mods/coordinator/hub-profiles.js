@@ -10,6 +10,15 @@ export const deleteProfile = (machine, name) => coordJson(machine, ["profiles", 
 export const skillFolders = (machine) => coordJson(machine, ["profiles", "skills"]).catch(() => []);
 
 // A new profile to start from: every field, as an example.
+// The moments a profile's handlers are told at, as the user reads them (profiles.js on the hub has the same names).
+export const EVENTS = [
+  ["agent_started", "When it starts", "Added to what it's told at its start."],
+  ["plan_approved", "Plan approved", "With the message that its plan is approved."],
+  ["land_refused", "Landing refused", "With what was wrong when its landing is refused."],
+  ["pr_feedback", "PR feedback", "With a review, comment, failed check or conflict on its PR."],
+  ["landed", "Landed", "With the message that its work has landed."],
+];
+
 export const TEMPLATE = {
   on_for: ["*"],
   skills: { "~/.claude/skills": ["code-review"] },

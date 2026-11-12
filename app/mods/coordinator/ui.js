@@ -264,3 +264,11 @@ export const composer = (t, id, input, focused, button, onClick, { enabled = tru
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t.foreground)))
     .child(div().id(id).h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12)
       .when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => onClick(cx)).child(button));
+
+// A choice that's on or off among several, as a pill (a profile's skills).
+export const chip = (t, id, text, on, onClick) =>
+  div().id(id).flex_none().px(9).h(24).flex().items_center().rounded(12).text_size(12).cursor_pointer()
+    .when(on, (el) => el.bg(t.accent + "26").border_1().border_color(t.accent).text_color(t.foreground))
+    .when(!on, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+    .on_click((_e, cx) => onClick(cx))
+    .child(text);

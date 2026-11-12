@@ -2,7 +2,7 @@
 // every change written at once (no Save), Esc closes. Data and saving are store.js's.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar, Editor, EditorState } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { machines, closeOverlay, props } from "herdr";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
@@ -16,6 +16,7 @@ import { sectionHeading, about, settingRow, toggle, smallButton, field, progress
 import { listRepos } from "./repos.js";
 import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
+import { ProfileForm } from "./profile-form.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
@@ -348,7 +349,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     const { name, from, ...body } = p ?? { name: "", ...TEMPLATE };
-    this.openProfile = { name, isNew: !p, editor: EditorState.new({ language: "json", value: `${JSON.stringify(body, null, 2)}\n`, font_size: 12.5 }) };
+    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, this.folders) };
     if (!p) this.profileName = this.input("", "profile-name", "profile-name", () => {});
     cx.notify();
   }
@@ -358,7 +359,7 @@ export class SettingsDialog {
     const name = o.isNew ? this.profileName.value().trim() : o.name;
     let body;
     try {
-      body = JSON.parse(o.editor.value());
+      body = o.form.value();
     } catch {
       this.notes.profiles = { ok: false, message: "That isn't valid JSON." };
       return cx.notify();
@@ -383,7 +384,7 @@ export class SettingsDialog {
       .when(o.isNew, (el) => el.child(h_flex().gap(12).items_center()
         .child(div().w(90).flex_none().text_size(13).text_color(t.foreground).child("Name"))
         .child(field(t, Input.new(this.profileName), this.focused === "profile-name").w(240))))
-      .child(div().h(260).flex_none().rounded(8).border_1().border_color(t.input ?? t.border).bg(t.background).overflow_hidden().child(Editor.new(o.editor).size_full()))
+      .child(o.form.render(t, "st-pf"))
       .child(h_flex().gap(8)
         .child(smallButton(t, "st-profile-save", "Save", (cx) => this.saveProfile(cx), { strong: true }))
         .when(!o.isNew, (el) => el.child(smallButton(t, "st-profile-delete", "Delete", (cx) => this.deleteProfile(cx)))));

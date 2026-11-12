@@ -1,0 +1,147 @@
+// A profile edited as a form in Settings: the repos it's on for, the agent's setup, its skills, what agents are
+// told at each event, its actions and its reminders; or as JSON. Only the form: saving is hub-profiles.js's.
+
+import { div } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { EVENTS } from "./hub-profiles.js";
+import { field, box, segmented, smallButton, link, chip, note } from "./ui.js";
+
+const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
+const PERMISSIONS = [["", "Default"], ["auto", "Auto"], ["acceptEdits", "Accept edits"], ["plan", "Plan"]];
+const EFFORTS = [["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]];
+
+export class ProfileForm {
+  // body: the profile as saved (without its name); folders: [{ folder, skills }] on the hub; onFocus(id): which field has focus.
+  constructor(body, folders, onFocus) {
+    this.folders = folders ?? [];
+    this.onFocus = onFocus;
+    this.json = false;
+    this.load(body);
+  }
+
+  input(value, placeholder, id) {
+    const s = InputState.new({ value: value ?? "", placeholder });
+    s.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
+    s.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
+    return s;
+  }
+
+  load(body) {
+    this.extra = Object.fromEntries(Object.entries(body).filter(([k]) => !["on_for", "skills", "agent", "handlers", "actions", "reminders"].includes(k)));
+    this.onFor = this.input((body.on_for ?? []).join(", "), "* for every repo, or repo names", "pf-on");
+    this.agent = { ...(body.agent ?? {}) };
+    this.skills = JSON.parse(JSON.stringify(body.skills ?? {}));
+    this.handlers = Object.fromEntries(EVENTS.map(([e]) => [e, EditorState.new({ language: "markdown", value: (body.handlers?.[e] ?? []).join("\n\n"), font_size: 12.5 })]));
+    this.actions = (body.actions ?? []).map((a) => ({ ...a }));
+    this.reminders = (body.reminders ?? []).map((r) => ({ ...r }));
+    this.newAction = { label: this.input("", "Label, such as Review", "pf-al"), task: this.input("", "What its agent is asked to do", "pf-at") };
+    this.newReminder = { every: this.input("", "10", "pf-re"), text: this.input("", "What to remind it of", "pf-rt") };
+    this.editor = null;
+  }
+
+  // The profile as it now stands.
+  value() {
+    if (this.json) return JSON.parse(this.editor.value());
+    const handlers = Object.fromEntries(Object.entries(this.handlers).map(([e, ed]) => [e, ed.value().split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean)]).filter(([, v]) => v.length));
+    const agent = Object.fromEntries(Object.entries(this.agent).filter(([, v]) => v));
+    return {
+      ...this.extra,
+      on_for: this.onFor.value().split(",").map((r) => r.trim()).filter(Boolean),
+      ...(Object.keys(this.skills).length ? { skills: this.skills } : {}),
+      ...(Object.keys(agent).length ? { agent } : {}),
+      ...(Object.keys(handlers).length ? { handlers } : {}),
+      ...(this.actions.length ? { actions: this.actions } : {}),
+      ...(this.reminders.length ? { reminders: this.reminders } : {}),
+    };
+  }
+
+  toggleJson(cx) {
+    if (this.json) {
+      this.load(JSON.parse(this.editor.value()));
+      this.json = false;
+    } else {
+      this.editor = EditorState.new({ language: "json", value: `${JSON.stringify(this.value(), null, 2)}\n`, font_size: 12.5 });
+      this.json = true;
+    }
+    cx.notify();
+  }
+
+  toggleSkill(folder, name, cx) {
+    const pick = this.skills[folder];
+    const all = this.folders.find((f) => f.folder === folder)?.skills ?? [];
+    const now = new Set(pick === "all" ? all : pick ?? []);
+    if (name === null) {
+      if (pick === "all") delete this.skills[folder];
+      else this.skills[folder] = "all";
+    } else {
+      now.has(name) ? now.delete(name) : now.add(name);
+      if (now.size) this.skills[folder] = [...now];
+      else delete this.skills[folder];
+    }
+    cx.notify();
+  }
+
+  addAction(cx) {
+    const label = this.newAction.label.value().trim();
+    const task = this.newAction.task.value().trim();
+    if (!label || !task) return;
+    this.actions.push({ label, task });
+    this.newAction.label.set_value("");
+    this.newAction.task.set_value("");
+    cx.notify();
+  }
+
+  addReminder(cx) {
+    const every = Number(this.newReminder.every.value().trim());
+    const text = this.newReminder.text.value().trim();
+    if (!(Number.isInteger(every) && every > 0) || !text) return;
+    this.reminders.push({ every, text });
+    this.newReminder.every.set_value("");
+    this.newReminder.text.set_value("");
+    cx.notify();
+  }
+
+  render(t, id) {
+    const row = (title, control, about) => v_flex().gap(4)
+      .child(h_flex().gap(12).items_start()
+        .child(div().w(120).pt(6).flex_none().text_size(13).text_color(t.foreground).child(title))
+        .child(div().flex_1().min_w(0).child(control)))
+      .when(Boolean(about), (el) => el.child(div().pl(132).text_size(11.5).line_height("16px").text_color(t.dim).child(about)));
+    const f = (state, fid) => field(t, Input.new(state), this.focused === fid);
+    const toJson = link(t, `${id}-json`, this.json ? "Edit as a form" : "Edit as JSON", (_e, cx) => this.toggleJson(cx), { size: 11.5 });
+    if (this.json) return v_flex().gap(8).child(h_flex().justify_end().child(toJson)).child(box(t, Editor.new(this.editor).size_full()).h(260).flex_none());
+    return v_flex().gap(12)
+      .child(h_flex().justify_end().child(toJson))
+      .child(row("On for", f(this.onFor, "pf-on"), "The repos its agents work in: names, or * for every repo."))
+      .child(row("Model", segmented(t, `${id}-model`, MODELS, this.agent.model ?? "", (v, cx) => { this.agent.model = v; cx.notify(); })))
+      .child(row("Permissions", segmented(t, `${id}-perm`, PERMISSIONS, this.agent.permission_mode ?? "", (v, cx) => { this.agent.permission_mode = v; cx.notify(); })))
+      .child(row("Effort", segmented(t, `${id}-effort`, EFFORTS, this.agent.effort ?? "", (v, cx) => { this.agent.effort = v; cx.notify(); })))
+      .child(row("Skills", v_flex().gap(8).children(this.folders.length ? this.folders.map((fo) => {
+        const pick = this.skills[fo.folder];
+        return v_flex().gap(4)
+          .child(div().text_size(11.5).text_color(t.dim).child(fo.folder))
+          .child(h_flex().gap(6).flex_wrap()
+            .child(chip(t, `${id}-sk-${fo.folder}-all`, "All", pick === "all", (cx) => this.toggleSkill(fo.folder, null, cx)))
+            .children(fo.skills.map((s) => chip(t, `${id}-sk-${fo.folder}-${s}`, s, pick === "all" || (pick ?? []).includes(s), (cx) => this.toggleSkill(fo.folder, s, cx)))));
+      }) : [note(t, "No folders of skills on this hub yet.")]), "All keeps up as the folder changes."))
+      .children(EVENTS.map(([e, title, about]) => row(title, box(t, Editor.new(this.handlers[e]).size_full()).h(64).flex_none(), about)))
+      .child(row("Actions", v_flex().gap(6)
+        .children(this.actions.map((a, n) => h_flex().gap(8).items_center()
+          .child(div().flex_none().text_size(12.5).font_medium().text_color(t.foreground).child(a.label))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(a.task))
+          .child(link(t, `${id}-action-drop-${n}`, "Remove", (_e, cx) => { this.actions.splice(n, 1); cx.notify(); }, { size: 11 }))))
+        .child(h_flex().gap(8).items_center()
+          .child(f(this.newAction.label, "pf-al").w(130))
+          .child(f(this.newAction.task, "pf-at").flex_1())
+          .child(smallButton(t, `${id}-action-add`, "Add", (cx) => this.addAction(cx)))), "Buttons on its issues that start their slots with the task."))
+      .child(row("Reminders", v_flex().gap(6)
+        .children(this.reminders.map((r, n) => h_flex().gap(8).items_center()
+          .child(div().flex_none().text_size(12).text_color(t.dim).child(`Every ${r.every} turns`))
+          .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(r.text))
+          .child(link(t, `${id}-reminder-drop-${n}`, "Remove", (_e, cx) => { this.reminders.splice(n, 1); cx.notify(); }, { size: 11 }))))
+        .child(h_flex().gap(8).items_center()
+          .child(f(this.newReminder.every, "pf-re").w(60))
+          .child(f(this.newReminder.text, "pf-rt").flex_1())
+          .child(smallButton(t, `${id}-reminder-add`, "Add", (cx) => this.addReminder(cx)))), "Given to its agents every so many turns, as they start one; never wakes them."));
+  }
+}
