@@ -249,6 +249,17 @@ test("Mod sync mirrors each mod and the layouts from the folder there, removes w
   execFileSync("rm", [join(dev, "app/mods/one/extra.svg")]);
   await s.tick({ machine: "dev", folder: "~/app/mods" });
   assert.ok(!existsSync(join(app, "mods/one/extra.svg")));
+  // The wrong folder (one above the mods) never wipes a mod: nothing listed is refused, and a mod missing whole is left.
+  const wrong = await s.tick({ machine: "dev", folder: "~/app" });
+  assert.ok(existsSync(join(app, "mods/one/main.js")), "a mod missing from the source whole is never removed");
+  assert.equal(wrong.error, null);
+  put("empty/.keep", "");
+  assert.match((await s.tick({ machine: "dev", folder: "~/empty" })).error, /No mods/);
+  assert.ok(existsSync(join(app, "mods/one/main.js")));
+  // Across a reload, a new source starts fresh: what an old one synced is never taken as gone.
+  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  const kept = JSON.parse(readFileSync(join(app, "coordinator/sync-sums.json"), "utf8"));
+  assert.equal(kept.from, "dev:~/app/mods");
   const bad = await new Syncer().tick({ machine: "dev", folder: "~/nowhere" });
   assert.match(bad.error, /no folder/);
   assert.equal(syncStatus().from, "dev:~/nowhere");

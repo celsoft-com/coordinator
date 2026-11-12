@@ -55,8 +55,13 @@ export class Syncer {
     const was = syncStatus();
     const mods = was?.from === from ? { ...was.mods } : {};
     try {
-      if (this.sums === null) this.sums = new Map(JSON.parse((await readTextFile(sumsFile())) ?? "[]"));
-      if (this.from && this.from !== from) this.sums = new Map();
+      // What was synced, and from where: kept with the sums, so a new source (even across a reload) starts fresh.
+      if (this.sums === null) {
+        const kept = JSON.parse((await readTextFile(sumsFile())) ?? "null");
+        this.from = kept && !Array.isArray(kept) ? kept.from : null;
+        this.sums = new Map(kept && !Array.isArray(kept) ? kept.sums : []);
+      }
+      if (this.from !== from) this.sums = new Map();
       this.from = from;
       await this.sync(source, mods);
       this.publish({ from, at: Date.now(), error: null, mods });
@@ -76,8 +81,11 @@ export class Syncer {
     const r = await exec("sh", ["-c", LIST, "sh", folder], { on: machine, timeout: 15000 });
     if (r.code !== 0) throw new Error(r.stderr.trim() || `listing failed (${r.code})`);
     const { base, files } = parse(r.stdout);
+    if (!files.size) throw new Error(`No mods in ${folder} there: it should be a folder of mod folders (such as app/mods).`);
     const changed = [...files.keys()].filter((p) => this.sums.get(p) !== files.get(p)).sort(order);
-    const gone = [...this.sums.keys()].filter((p) => !files.has(p));
+    // Only a file gone from a mod still there: a mod missing from the source whole is never removed here.
+    const present = new Set([...files.keys()].map(modOf));
+    const gone = [...this.sums.keys()].filter((p) => !files.has(p) && present.has(modOf(p)));
     for (const path of changed) {
       const text = await readTextFile(remote(base, path), { on: machine });
       if (text === null) continue;
@@ -94,13 +102,11 @@ export class Syncer {
       this.sums.delete(path);
       mods[modOf(path)] = Date.now();
     }
-    const present = new Set([...files.keys()].map(modOf));
+    for (const path of [...this.sums.keys()].filter((p) => !present.has(modOf(p)))) this.sums.delete(path);
     for (const mod of present) mods[mod] ??= null;
     for (const mod of Object.keys(mods)) if (!present.has(mod)) delete mods[mod];
-    if (changed.length || gone.length) {
-      await fs.mkdir(dir(sumsFile()), { recursive: true });
-      await fs.writeFile(sumsFile(), JSON.stringify([...this.sums]));
-    }
+    await fs.mkdir(dir(sumsFile()), { recursive: true });
+    await fs.writeFile(sumsFile(), JSON.stringify({ from: this.from, sums: [...this.sums] }));
     await retireModSync();
   }
 }
