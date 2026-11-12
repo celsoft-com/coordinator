@@ -6,7 +6,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hubs, hubOf } from "./store.js";
-import { machineLabel } from "./hub.js";
+import { machineLabel } from "./machine.js";
 import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
 import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue } from "./hub-issues.js";

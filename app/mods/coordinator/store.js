@@ -7,6 +7,8 @@ import { readTextFile, appHome, machines, run, shared, setShared, layout, watchF
 import * as fs from "fs/promises";
 import { sh, sameMachine } from "./machine.js";
 import { probeMachines } from "./hub.js";
+import { findNode } from "./layout.js";
+import { parseJson } from "./shared.js";
 
 const KEY = "coordinator.settings";
 const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [] };
@@ -23,19 +25,11 @@ export function settings() {
 export const hubs = () => settings().hubs;
 export const hubOf = (machine) => hubs().find((h) => sameMachine(h.machine, machine)) ?? null;
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const child of node?.children ?? []) {
-    const found = find(child, id);
-    if (found) return found;
-  }
-  return null;
-}
 
 // Show or hide Herdr's own Spaces and Agents lists to match the settings.
 export function applyPanels(s = settings()) {
   for (const id of ["spaces", "agents"]) {
-    const node = find(layout(), id);
+    const node = findNode(layout(), id);
     if (node && Boolean(node.hidden) === s[id]) run(s[id] ? "layout.show" : "layout.hide", { id });
   }
 }
@@ -57,13 +51,6 @@ const folder = () => `${appHome()}/coordinator`;
 const file = () => `${folder()}/settings.json`;
 const HUBS_EVERY_MS = 30_000;
 const pick = (s, keys) => Object.fromEntries(Object.entries(s).filter(([k]) => keys.includes(k)));
-const parse = (text) => {
-  try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
-};
 
 export async function writeLocal(next) {
   await fs.mkdir(folder(), { recursive: true });
@@ -94,7 +81,7 @@ async function readHubs() {
 }
 
 export async function load() {
-  const local = parse(await readTextFile(file()).catch(() => null)) ?? pick(settings(), LOCAL);
+  const local = parseJson(await readTextFile(file()).catch(() => null)) ?? pick(settings(), LOCAL);
   publish({ ...settings(), ...pick(local, LOCAL), hubs: await readHubs() });
 }
 

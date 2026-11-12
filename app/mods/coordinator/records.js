@@ -5,10 +5,10 @@
 // its status from here. Run by Node, never loaded by the mod.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import { parseSlot } from "./shared.js";
+import { dirname, join } from "node:path";
+import { hc } from "./hc.js";
+import { parseSlot, LABEL } from "./shared.js";
 
 const ROOT = join(homedir(), ".local/state/coordinator/slots");
 export const TONES = ["neutral", "info", "success", "warning", "danger"];
@@ -16,9 +16,8 @@ export const TONES = ["neutral", "info", "success", "warning", "danger"];
 // Every Herdr client sees terminals' labels live: a change bumps one on this machine's server terminal,
 // so the app reads slots and issues again at once.
 export function announce() {
-  const hc = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
   try {
-    execFileSync(hc, ["label", "coordinator", `coord.issues=${Date.now()}`], { stdio: "ignore" });
+    hc("label", "coordinator", `${LABEL.changed}=${Date.now()}`);
   } catch {}
 }
 

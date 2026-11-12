@@ -6,14 +6,13 @@
 
 import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
-import { slotName, slotOf } from "./shared.js";
+import { slotName, slotOf, LABEL } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
 import { writeSlot } from "./records.js";
 
-export const STAGE = "coord.stage";
+const STAGE = LABEL.stage;
 
-export { Refusal };
 
 function run(cmd, args, cwd) {
   try {

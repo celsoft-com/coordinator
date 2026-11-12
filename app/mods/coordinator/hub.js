@@ -5,34 +5,26 @@
 // back when the hub is switched on again.
 
 import { machines, terminals } from "herdr";
-import { sh as onMachine, machineLabel } from "./machine.js";
-export { machineLabel };
+import { sh, machineLabel } from "./machine.js";
+import { LABEL, parseJson } from "./shared.js";
 
 const HUB = ".local/state/coordinator/hub";
 
-const sh = (machine, script, ...args) => onMachine(machine, script, args, { timeout: 20000 });
 
 
 
 // A hub's own settings, kept on it.
 const DEFAULTS = { development: "~/Development" };
 
-const parse = (text) => {
-  try {
-    return text ? JSON.parse(text) : {};
-  } catch {
-    return {};
-  }
-};
 
 // Each ready machine as { machine, hub: null | { ...its settings } }; unreachable ones are left out.
 export async function probeMachines() {
   const ready = machines().filter((m) => m.layout === "ready").map((m) => m.name);
   const probed = await Promise.all(
     ready.map(async (machine) => {
-      const r = await sh(machine, `cd "$HOME/${HUB}" 2>/dev/null || exit 9; cat settings.json 2>/dev/null; exit 0`).catch(() => null);
+      const r = await sh(machine, `cd "$HOME/${HUB}" 2>/dev/null || exit 9; cat settings.json 2>/dev/null; exit 0`, [], { timeout: 20000 }).catch(() => null);
       if (!r || (r.code !== 0 && r.code !== 9)) return null;
-      return { machine, hub: r.code === 9 ? null : { development: parse(r.stdout.trim()).development ?? DEFAULTS.development } };
+      return { machine, hub: r.code === 9 ? null : { development: (parseJson(r.stdout.trim()) ?? {}).development ?? DEFAULTS.development } };
     }),
   );
   return probed.filter(Boolean);
@@ -40,7 +32,7 @@ export async function probeMachines() {
 
 export async function writeHubSettings(machine, settings) {
   const text = `${JSON.stringify(settings, null, 2)}\n`;
-  const r = await sh(machine, `d="$HOME/${HUB}"; [ -d "$d" ] && printf %s "$1" > "$d/settings.json"`, text);
+  const r = await sh(machine, `d="$HOME/${HUB}"; [ -d "$d" ] && printf %s "$1" > "$d/settings.json"`, [text], { timeout: 20000 });
   if (r.code !== 0) throw new Error(`couldn't save ${machineLabel(machine)}'s hub settings: ${r.stderr.trim() || "it isn't a hub"}`);
 }
 
@@ -60,7 +52,7 @@ export function changeStamps() {
     if (t.name !== "coordinator") continue;
     const at = String(t.address ?? "");
     const machine = at.includes("/") ? at.slice(0, at.indexOf("/")) : "";
-    out[machine] = t.labels?.["coord.issues"] ?? "";
+    out[machine] = t.labels?.[LABEL.changed] ?? "";
   }
   return out;
 }

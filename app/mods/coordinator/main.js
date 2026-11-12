@@ -4,7 +4,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, theme, props, openOverlay, notify, layout, shared, setShared } from "herdr";
-import { slotOf } from "./shared.js";
+import { slotOf, LABEL } from "./shared.js";
 import { readHubIssues } from "./hub-issues.js";
 import { upkeep } from "./upkeep.js";
 import { IssueDialog } from "./issue-dialog.js";
@@ -14,7 +14,8 @@ import { RemoveDialog } from "./remove-dialog.js";
 import { resume, remove } from "./slots.js";
 import { followSettings, hubs } from "./store.js";
 import { SettingsDialog } from "./settings-dialog.js";
-import { machineLabel, changeStamps } from "./hub.js";
+import { changeStamps } from "./hub.js";
+import { machineLabel } from "./machine.js";
 import { hubHeader, link, badge } from "./ui.js";
 import { checksOf } from "./check.js";
 import { CheckDialog, openCheck } from "./check-view.js";
@@ -149,9 +150,9 @@ export default class Coordinator extends View {
 
   // One slot's row: its agent's icon, repo and latest message, stage and status; hover offers Resume and Remove.
   slotRow(t, { s, slot, a, track, repo }, labels) {
-    const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
-    const said = a ? labels.get(a.address)?.["coord.msg"] : null;
-    const stageText = a ? labels.get(a.address)?.["coord.stage_text"] : null;
+    const stage = a ? labels.get(a.address)?.[LABEL.stage] : null;
+    const said = a ? labels.get(a.address)?.[LABEL.message] : null;
+    const stageText = a ? labels.get(a.address)?.[LABEL.stageText] : null;
     if (a) this.announce(a, `${repo}@${track}`, stage);
     const hovered = this.hovered === s.id;
     // The agent's own icon; a space with none (a plain terminal) gets Herdr's terminal icon, dimmed.

@@ -5,7 +5,7 @@ import { layout as current, run, shared, setShared } from "herdr";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
 export const SHOW = "coordinator.issue";
-function findNode(node, id) {
+export function findNode(node, id) {
   if (node?.id === id) return node;
   for (const c of node?.children ?? []) {
     const f = findNode(c, id);

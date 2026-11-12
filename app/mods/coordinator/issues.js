@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRACK, parseSlot, trackError, titleError } from "./shared.js";
 import { Refusal } from "./refusal.js";
-import { readSlot, writeSlot, announce as announceChange } from "./records.js";
+import { readSlot, announce } from "./records.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
 const ROOT = join(HUB, "issues");
@@ -35,7 +35,6 @@ function slugOk(slug) {
 const folder = (slug) => join(ROOT, slug);
 const now = () => new Date().toISOString();
 
-const announce = announceChange;
 
 const started = (repo, slug) => existsSync(join(WORKTREES, repo, slug));
 

@@ -6,7 +6,7 @@
 // sees or keeps it.
 
 import { hc, run, terminals, notify, exec, window } from "herdr";
-import { userShell } from "./machine.js";
+import { userShell, machineLabel } from "./machine.js";
 
 const LOGIN = `[ -n "$1" ] && PATH="$1:$PATH" && export PATH
 echo "Connecting GitHub on this machine for Coordinator, through gh."
@@ -69,7 +69,7 @@ export function connectGitHub(machine, cx) {
       }
       peekWhenKnown(cx, address);
     } catch (e) {
-      notify({ title: `Couldn't open GitHub's sign-in on ${machine ?? "this computer"}`, body: String(e?.message ?? e), level: "error" });
+      notify({ title: `Couldn't open GitHub's sign-in on ${machineLabel(machine)}`, body: String(e?.message ?? e), level: "error" });
     }
   });
 }

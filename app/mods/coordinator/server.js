@@ -12,8 +12,9 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFile
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOf } from "./shared.js";
-import { Landings, STAGE } from "./land.js";
+import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
+import { Landings } from "./land.js";
+import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
@@ -22,8 +23,9 @@ export const SOCKET = join(STATE, "coord.sock");
 const LOG = join(STATE, "messages.jsonl");
 const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
-const HEARD = "coord.msg";
-const STAGE_TEXT = "coord.stage_text";
+const HEARD = LABEL.message;
+const STAGE_TEXT = LABEL.stageText;
+const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
@@ -33,7 +35,6 @@ export function codeVersion() {
   return h.digest("hex").slice(0, 12);
 }
 
-const hc = (...args) => execFileSync("hc", args, { encoding: "utf8" });
 
 // What survives a restart: the landings being watched.
 function store() {
@@ -60,10 +61,10 @@ function send({ from, to, message }) {
   if (found.length === 0) throw new Refusal(`No agent is running for ${to}. \`coord ls\` lists the ones that are.`, 3);
   if (found.length > 1) throw new Refusal(`${to} has ${found.length} agents (${found.map((a) => a.address).join(", ")}); send to one with hc send <address>.`, 4);
   const sent = { at: new Date().toISOString(), from, to, address: found[0].address, message };
-  hc("send", sent.address, `From ${from.slot ?? "the user"} (${from.address ?? "no terminal"}): ${message}`);
+  hc("send", sent.address, `From ${sender(from)} (${from.address ?? "no terminal"}): ${message}`);
   // The latest message each way, a label on both agents' terminals, so every Herdr client shows it live.
   const line = message.split("\n")[0].slice(0, 200);
-  hc("label", sent.address, `${HEARD}=\u2190 ${from.slot ?? "the user"}: ${line}`);
+  hc("label", sent.address, `${HEARD}=\u2190 ${sender(from)}: ${line}`);
   if (from.address) hc("label", from.address, `${HEARD}=\u2192 ${to}: ${line}`);
   appendFileSync(LOG, `${JSON.stringify(sent)}\n`);
   return sent;
@@ -123,13 +124,13 @@ export function serve(path) {
       if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
       if (!name?.trim()) throw new Refusal("A property needs a name.", 2);
       if (link && !/^https:\/\//.test(link)) throw new Refusal("A property's link is an https URL.", 2);
-      return setProperty(slot, { name: name.trim(), value: value?.trim(), link, by: from.slot ?? "the user" });
+      return setProperty(slot, { name: name.trim(), value: value?.trim(), link, by: sender(from) });
     },
     badge: ({ from, slot, name, label, tone }) => {
       if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
       if (!name?.trim()) throw new Refusal("A badge needs a name, which keys it.", 2);
       if (tone && !TONES.includes(tone)) throw new Refusal(`A badge's tone is ${TONES.join(", ")}.`, 2);
-      return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: from.slot ?? "the user" });
+      return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: sender(from) });
     },
     status: () => ({ landings: landings.store.landings }),
     stop: () => {

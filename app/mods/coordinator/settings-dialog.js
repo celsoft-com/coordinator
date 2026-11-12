@@ -8,7 +8,8 @@ import { settings, hubOf, load, writeLocal, publish, applyPanels, installSync } 
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { connectGitHub } from "./github.js";
-import { writeHubSettings, switchHub, machineLabel } from "./hub.js";
+import { writeHubSettings, switchHub } from "./hub.js";
+import { machineLabel } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented } from "./ui.js";
 
 const I = (name) => `frame/settings/${name}.svg`;

@@ -9,9 +9,10 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf } from "./shared.js";
+import { parseSlot, slotName, slotOf, sender } from "./shared.js";
 import { SOCKET, STATE, codeVersion, serve } from "./server.js";
 import { exclusive, waitWhile } from "./lock.js";
+import { HC } from "./hc.js";
 import * as issues from "./issues.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
@@ -36,7 +37,6 @@ Add --json for JSON.`;
 const NAME = "coordinator";
 // Present while the mod writes coord's files here (install.js).
 const INSTALLING = join(dirname(fileURLToPath(import.meta.url)), ".installing");
-const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
 
 function fail(message, code = 1) {
   process.stderr.write(`${message}\n`);
@@ -162,7 +162,7 @@ else if (command === "send") {
   const sent = await call("send", { from: me(), to: args[0], message: args.slice(1).join(" ") });
   console.log(`Sent to ${sent.to} (${sent.address}).`);
 } else if (command === "log") {
-  for (const m of await call("log", { limit: Number(args[0]) || 20 })) console.log(`${m.at}  ${m.from.slot ?? "the user"} -> ${m.to}: ${m.message}`);
+  for (const m of await call("log", { limit: Number(args[0]) || 20 })) console.log(`${m.at}  ${sender(m.from)} -> ${m.to}: ${m.message}`);
 } else if (command === "land") {
   const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null, more: args.includes("--more") });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);

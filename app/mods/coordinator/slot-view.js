@@ -6,7 +6,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { focused, spaces, agents, terminals } from "herdr";
-import { slotOf } from "./shared.js";
+import { slotOf, LABEL } from "./shared.js";
+import { machineLabel } from "./machine.js";
 import { panelFrame, sectionHeading, fact, text, badge } from "./ui.js";
 
 const SAMPLE = {
@@ -37,9 +38,9 @@ export class SlotView {
     if (!slot) return frame(div().pt(14).text_size(12.5).text_color(t.dim).child("The focused space isn't a slot: open an agent's space to see its slot."));
     const a = agents().find((x) => x.space === space.id);
     const labels = a ? terminals().find((x) => x.address === a.address)?.labels ?? {} : {};
-    const stage = labels["coord.stage"];
-    const stageText = labels["coord.stage_text"];
-    const said = labels["coord.msg"];
+    const stage = labels[LABEL.stage];
+    const stageText = labels[LABEL.stageText];
+    const said = labels[LABEL.message];
     const name = `${slot.repo}@${slot.track}`;
     const agentState = !a ? "No agent running" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[a.status] ?? a.status;
     return frame(
@@ -47,7 +48,7 @@ export class SlotView {
         .child(sectionHeading(t, "Slot"))
         .child(fact(t, "Track", h_flex().gap(6).items_center().child(svg("mods/workspace-chrome/branch.svg").size(12).text_color(t.foreground)).child(text(t, slot.track))))
         .child(fact(t, "Repo", text(t, slot.repo)))
-        .child(fact(t, "Machine", text(t, space.machine ?? "this computer")))
+        .child(fact(t, "Machine", text(t, machineLabel(space.machine))))
         .child(fact(t, "Agent", text(t, agentState, a ? t.foreground : t.dim)))
         .child(fact(t, "Stage", stage ? h_flex().child(badge(t, stage === "pr" ? "PR open" : human(stage), { landing: "working", pr: "working", landed: "done" }[stage])) : text(t, "Not named yet", t.dim),
           stageText ? text(t, stageText, t.muted) : null))
