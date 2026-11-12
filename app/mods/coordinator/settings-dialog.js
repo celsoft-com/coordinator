@@ -6,35 +6,26 @@ import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { machines, closeOverlay, props, settings as appSettings } from "herdr";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
-import { SecretsEditor } from "./secrets-view.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { accountSync, githubStatus, homeHub, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
-import { listRepos } from "./repos.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
-import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
+import { githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
   { id: "hubs", title: "Hub", icon: I("server") },
-  { id: "repos", title: "Repos", icon: "mods/workspace-chrome/branch.svg" },
   { id: "github", title: "GitHub", icon: "mods/coordinator/github.svg" },
   { id: "profiles", title: "Profiles", icon: I("shield") },
   { id: "sidebar", title: "Sidebar", icon: I("palette") },
   { id: "sync", title: "Mod sync", icon: I("refresh") },
 ];
-const SCRIPTS = [
-  ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
-  ["during_land", "During landing", "Runs in the main checkout every few minutes while its PR is open."],
-  ["post_land", "After landing", "Runs in the main checkout once the work is on the default branch."],
-];
-const FROM = { yours: "Yours", repo: "The repo's", default: "Default" };
 
 export class SettingsDialog {
   constructor(_view, cx) {
@@ -49,6 +40,7 @@ export class SettingsDialog {
     for (const m of machines()) this.dev(m.name ?? null);
     // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
     cx.timer.every(2000, (cx) => this.pollSignIn(cx));
+    if (this.section === "github") this.readOrgs(cx);
     this.handle.focus();
   }
 
@@ -239,25 +231,14 @@ export class SettingsDialog {
 
   // Repos ----------------------------------------------------------------
 
-  // The repos on the chosen hub, read when Repos opens or the hub changes.
-  readRepos(cx, machine) {
-    this.github = null;
+  // Who acts for each org on the hub, read when GitHub opens.
+  readOrgs(cx) {
+    const machine = hubs()[0]?.machine ?? null;
+    this.orgsHub = machine;
+    this.orgInfo = null;
     this.openOrg = null;
     cx.spawn(async (cx) => {
-      this.github = await githubOf(machine).catch(() => null);
-      cx.notify();
-    });
-    this.reposHub = machine;
-    this.repoList = null;
-    this.openRepo = null;
-    cx.spawn(async (cx) => {
-      const hub = hubOf(machine);
-      try {
-        this.repoList = (await listRepos(machine, hub?.development ?? "~/Development")).repos;
-      } catch (e) {
-        this.repoList = [];
-        this.notes.repos = { ok: false, message: String(e?.message ?? e) };
-      }
+      this.orgInfo = await githubOf(machine).catch(() => null);
       cx.notify();
     });
   }
@@ -268,22 +249,22 @@ export class SettingsDialog {
       this.openOrg = null;
       return cx.notify();
     }
-    const o = this.github?.orgs?.[org] ?? {};
+    const o = this.orgInfo?.orgs?.[org] ?? {};
     this.openOrg = { org, login: o.login ?? null, name: this.input(o.name ?? "", "Your Name", "org-name", () => {}), email: this.input(o.email ?? "", "you@example.com", "org-email", () => {}) };
     cx.notify();
   }
 
   saveOrg(cx) {
     const o = this.openOrg;
-    this.act(cx, "repos", "Saving…", async () => {
-      await setGithubOrg(this.reposHub, o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
-      this.github = await githubOf(this.reposHub);
+    this.act(cx, "github", "Saving…", async () => {
+      await setGithubOrg(this.orgsHub, o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
+      this.orgInfo = await githubOf(this.orgsHub);
       this.openOrg = null;
     }, `${o.org}'s repos act as ${o.login ?? "gh's active account"} from now on.`);
   }
 
   orgDetail(t, o) {
-    const accounts = this.github?.accounts ?? [];
+    const accounts = this.orgInfo?.accounts ?? [];
     const row = (title, control) => h_flex().gap(12).items_center()
       .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child(title))
       .child(control);
@@ -294,97 +275,15 @@ export class SettingsDialog {
       .child(h_flex().pl(142).child(smallButton(t, "st-org-save", "Save", (cx) => this.saveOrg(cx), { strong: true })));
   }
 
-  // A repo's settings, opened: read, with a field for each script made now (never while drawing).
-  pickRepo(cx, repo) {
-    if (this.openRepo?.repo === repo) {
-      this.openRepo = null;
-      return cx.notify();
-    }
-    const machine = this.reposHub;
-    const name = repo.split("/").pop();
-    this.openRepo = { repo, name, settings: null, inputs: {}, secrets: new SecretsEditor("st-secrets") };
-    this.openRepo.secrets.load(cx, machine, name);
-    for (const [key] of [...SCRIPTS, ["during_every"]])
-      this.openRepo.inputs[key] = this.input("", key === "during_every" ? "2" : "path/in/the/repo", `repo-${key}`, (cx) => this.saveRepo(cx, key));
-    cx.spawn(async (cx) => {
-      try {
-        const [settings, changes] = await Promise.all([repoSettingsOf(machine, name), changesOf(machine, name).catch(() => [])]);
-        if (this.openRepo?.repo !== repo) return;
-        this.openRepo.settings = settings;
-        this.openRepo.changes = changes;
-        for (const [key, input] of Object.entries(this.openRepo.inputs)) input.set_value(settings.from[key] === "default" ? "" : String(settings[key] ?? ""));
-      } catch (e) {
-        this.notes.repos = { ok: false, message: String(e?.message ?? e) };
-      }
-      cx.notify();
-    });
-    cx.notify();
-  }
-
-  saveRepo(cx, key, value) {
-    const r = this.openRepo;
-    if (!r?.settings) return;
-    const v = value !== undefined ? value : r.inputs[key].value().trim() || null;
-    const now = r.settings.from[key] === "yours" ? r.settings[key] : null;
-    if (value === undefined && String(v ?? "") === String(now ?? "")) return;
-    this.act(cx, "repos", "Saving…", async () => {
-      await setRepoSetting(this.reposHub, r.name, key, key === "during_every" && v !== null ? Number(v) : v);
-      const fresh = await repoSettingsOf(this.reposHub, r.name);
-      if (this.openRepo === r) r.settings = fresh;
-    }, "Saved.");
-  }
-
-  repoDetail(t, r) {
-    const s = r.settings;
-    if (!s) return div().pl(17).pb(10).child(note(t, "Reading…"));
-    const land = s.from.land === "yours" ? s.land : "repo";
-    return v_flex().pl(17).pb(12).gap(8)
-      .child(h_flex().gap(12).items_center()
-        .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Lands by"))
-        .child(segmented(t, "st-land", [["repo", `Repo's (${s.from.land === "yours" ? "" : s.land})`.replace(" ()", "")], ["push", "Push"], ["pr", "PR"]], land,
-          (v, cx) => this.saveRepo(cx, "land", v === "repo" ? null : v))))
-      .child(div().text_size(12).text_color(t.dim).child(s.land === "push" ? "Its work is pushed to the default branch." : "Its work opens a pull request, watched until it merges."))
-      .children(SCRIPTS.map(([key, title, about]) => v_flex().gap(4)
-        .child(h_flex().gap(12).items_center()
-          .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child(title))
-          .child(field(t, Input.new(r.inputs[key]), this.focused === `repo-${key}`).flex_1())
-          .child(div().w(80).flex_none().text_size(11.5).text_color(t.dim).child(s[key] ? FROM[s.from[key]] : "")))
-        .child(div().pl(142).text_size(12).text_color(t.dim).child(about))))
-      .child(h_flex().gap(12).items_center()
-        .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Every (minutes)"))
-        .child(field(t, Input.new(r.inputs.during_every), this.focused === "repo-during_every").w(80))
-        .child(div().text_size(11.5).text_color(t.dim).child(`While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every].toLowerCase()}`)))
-      .child(div().pt(10).child(r.secrets.render(t)))
-      .child(div().pt(10).child(sectionHeading(t, "Landed")))
-      .when(!(r.changes ?? []).length, (el) => el.child(note(t, "Nothing has landed here through Coordinator yet.")))
-      .children((r.changes ?? []).slice(0, 12).map((c) => listRow(t, `st-change-${c.n}`, {
-        icon: I("check"),
-        name: c.title,
-        detail: [c.at.slice(0, 10), c.slot.split("@")[1], c.summary].filter(Boolean).join(" · "),
-        onClick: c.link ? () => openLink(c.link) : undefined,
-      })));
-  }
-
-  repos(t) {
-    const online = hubs().filter((h) => h.online);
-    const machine = this.reposHub !== undefined ? this.reposHub : online[0]?.machine;
-    return v_flex().w_full()
-      .child(sectionHeading(t, "Repos"))
-      .child(about(t, "How each repo on a hub lands for you. Your choices are kept on the hub, over the repo's own .coordinator/settings.json, so nothing is committed to a team's repo. Scripts are paths in the repo, run from its default branch."))
-      .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-rh", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readRepos(cx, v || null)))))
-      .when(online.length === 0, (el) => el.child(note(t, "No hub is in reach.")))
-      // Who acts for each org: learned from its repos, or the user's choice.
-      .when(Object.keys(this.github?.orgs ?? {}).length > 0, (el) => el
-        .child(div().pt(4).child(sectionHeading(t, "GitHub by org")))
-        .children(Object.entries(this.github.orgs).map(([org, o]) => v_flex().border_b(1).border_color(t.border)
-          .child(listRow(t, `st-org-${org}`, { icon: "mods/workspace-chrome/branch.svg", name: org, detail: [o.login ?? "gh's active account", o.email, o.from === "yours" ? "yours" : "from its repos"].filter(Boolean).join(" · "), selected: this.openOrg?.org === org, onClick: (cx) => this.pickOrg(cx, org) }))
-          .when(this.openOrg?.org === org, (el) => el.child(this.orgDetail(t, this.openOrg)))))
-        .child(div().pt(14).child(sectionHeading(t, "How each lands"))))
-      .when(Boolean(this.repoList?.length === 0), (el) => el.child(note(t, "No repos on this hub yet: they're cloned as issues need them.")))
-      .children((this.repoList ?? []).map((repo) => v_flex().border_b(1).border_color(t.border)
-        .child(listRow(t, `st-repo-${repo}`, { icon: "mods/workspace-chrome/branch.svg", name: repo.split("/").pop(), detail: repo, selected: this.openRepo?.repo === repo, onClick: (cx) => this.pickRepo(cx, repo) }))
-        .when(this.openRepo?.repo === repo, (el) => el.child(this.repoDetail(t, this.openRepo)))))
-      .when(Boolean(progress(t, this.busy.repos, this.notes.repos)), (el) => el.child(div().pt(8).child(progress(t, this.busy.repos, this.notes.repos))));
+  // Who acts for each org: learned from its repos, or the user's choice; one opened to change it.
+  orgs(t) {
+    const orgs = Object.entries(this.orgInfo?.orgs ?? {});
+    if (!orgs.length) return null;
+    return v_flex().w_full().pt(18)
+      .child(sectionHeading(t, "GitHub by org"))
+      .children(orgs.map(([org, o]) => v_flex().border_b(1).border_color(t.border)
+        .child(listRow(t, `st-org-${org}`, { icon: "mods/workspace-chrome/branch.svg", name: org, detail: [o.login ?? "gh's active account", o.email, o.from === "yours" ? "yours" : "from its repos"].filter(Boolean).join(" · "), selected: this.openOrg?.org === org, onClick: (cx) => this.pickOrg(cx, org) }))
+        .when(this.openOrg?.org === org, (el) => el.child(this.orgDetail(t, this.openOrg)))));
   }
 
   // Profiles -------------------------------------------------------------
@@ -549,7 +448,8 @@ export class SettingsDialog {
           const bad = Object.entries(r?.hubs ?? {}).flatMap(([k, h]) => (h.error ? [`${k}: ${h.error}`] : Object.entries(h.accounts).filter(([, v]) => v.state === "failed").map(([l, v]) => `${k}, ${l}: ${v.error}`)));
           if (bad.length) throw new Error(bad.join("; "));
         }, "Every hub is up to date."))))))
-      .when(Boolean(progress(t, this.busy.github, this.notes.github)), (el) => el.child(div().pt(8).child(progress(t, this.busy.github, this.notes.github))));
+      .when(Boolean(progress(t, this.busy.github, this.notes.github)), (el) => el.child(div().pt(8).child(progress(t, this.busy.github, this.notes.github))))
+      .when(Boolean(this.orgs(t)), (el) => el.child(this.orgs(t)));
   }
 
   // Sidebar ---------------------------------------------------------------
@@ -606,7 +506,7 @@ export class SettingsDialog {
           .bg(on ? t.raised : "#00000000").hover((st) => st.bg(t.raised))
           .on_click((_e, cx) => {
             this.section = x.id;
-            if (x.id === "repos" && this.repoList === undefined) this.readRepos(cx, hubs().find((h) => h.online)?.machine ?? null);
+            if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
             if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
             this.handle.focus();
             cx.notify();
@@ -624,7 +524,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "repos" ? this.repos(t) : this.section === "github" ? this.github(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "github" ? this.github(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }

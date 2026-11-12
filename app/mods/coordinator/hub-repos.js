@@ -20,3 +20,12 @@ export const setGithubOrg = (machine, org, { login, name, email }) =>
 // Sets one of the user's own settings for a repo on a hub; null clears it (back to the repo's, or the default).
 export const setRepoSetting = (machine, repo, setting, value) =>
   coordJson(machine, ["repo", "set", repo, ...(value === null || value === "" ? ["--clear", setting] : [FLAG[setting], String(value)])]);
+
+// The hub's list of repos it works with: ["org/repo"].
+export const reposOf = async (machine) => (await coordJson(machine, ["repos"])).repos;
+
+// org/repo (or its GitHub URL) added to the hub's list: { repo, added }.
+export const addRepo = (machine, text) => coordJson(machine, ["repos", "add", text]);
+
+// A repo taken off the hub's list.
+export const removeRepo = (machine, repo) => coordJson(machine, ["repos", "rm", repo]);

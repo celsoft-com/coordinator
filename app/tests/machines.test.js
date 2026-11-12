@@ -93,3 +93,18 @@ test("a machine herdr-core can't reach is refused with ssh's reason, and nothing
   }
   assert.deepEqual(json(home, ["machine", "ls"]).machines.map((m) => m.name), ["box"]);
 });
+
+test("the hub's repos: one list, added by org/repo or URL, two orgs' repos of one name refused, removed by name", (t) => {
+  const home = hubHome(t);
+  assert.deepEqual(json(home, ["repos"]).repos, []);
+  assert.equal(json(home, ["repos", "add", "https://github.com/org/api.git"]).repo, "org/api");
+  assert.equal(json(home, ["repos", "add", "org/web"]).added, true);
+  assert.equal(json(home, ["repos", "add", "org/web"]).added, false, "once");
+  const twin = coord(home, ["repos", "add", "other/api"]);
+  assert.equal(twin.code, 4);
+  assert.match(twin.err, /org\/api is on the list already; its worktrees and other\/api's would share/);
+  assert.equal(coord(home, ["repos", "add", "not a repo"]).code, 2);
+  assert.deepEqual(json(home, ["repos"]).repos, ["org/api", "org/web"]);
+  assert.equal(json(home, ["repos", "rm", "api"]).repo, "org/api");
+  assert.deepEqual(json(home, ["repos"]).repos, ["org/web"]);
+});

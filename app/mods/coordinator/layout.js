@@ -19,12 +19,13 @@ export function findNode(node, id) {
 export const PANELS = [
   { id: "slot", title: "Slot", icon: "mods/workspace-chrome/branch.svg" },
   { id: "issues", title: "Issues", icon: "mods/coordinator/issues.svg" },
+  { id: "repos", title: "Repos", icon: "mods/coordinator/github.svg" },
 ];
 export const panelShown = (id) => {
   const panel = findNode(current(), "panel");
   return Boolean(panel && !panel.hidden && findNode(current(), "panel-body")?.active === id);
 };
-const BUTTONS_PX = 170;
+const BUTTONS_PX = 250;
 const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: BUTTONS_PX }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
 
 // The shown coordinator layout given what a saved copy may lack: each view's block in the side panel, and

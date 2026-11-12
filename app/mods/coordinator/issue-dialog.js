@@ -11,7 +11,8 @@ import { dialogHeader, intro, label, field, box, primary, secondary, segmented, 
 import { trackError, titleError } from "./shared.js";
 import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue } from "./slots.js";
-import { listRepos, repoName, cloneRepo } from "./repos.js";
+import { repoName } from "./repos.js";
+import { reposOf, addRepo } from "./hub-repos.js";
 import { ready } from "./check.js";
 
 const short = (repo) => repo.split("/").pop();
@@ -33,7 +34,7 @@ export class IssueDialog {
     this.busy = null;
     this.slugInput = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
     this.title = InputState.new({ placeholder: "What it's about, in a line" });
-    this.filter = InputState.new({ placeholder: "Find a repo, or org/repo to clone" });
+    this.filter = InputState.new({ placeholder: "Find a repo, or org/repo to add" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
     this.type = "task";
@@ -63,11 +64,10 @@ export class IssueDialog {
     cx.spawn(async (cx) => {
       try {
         const [listed, issue] = await Promise.all([
-          listRepos(this.machine, this.hub.development),
+          reposOf(this.machine),
           this.slug ? showIssue(this.machine, this.slug) : null,
         ]);
-        this.base = listed.base;
-        this.repos = listed.repos;
+        this.repos = listed;
         if (issue) {
           this.issue = issue;
           this.title.set_value(issue.title);
@@ -160,11 +160,11 @@ export class IssueDialog {
     closeOverlay(props().overlay);
   }
 
-  // Clones a repo onto the hub, into its development folder's repos/, then checks it for the issue.
+  // Adds a repo to the hub's list, then checks it for the issue.
   clone(cx, repo) {
     this.act(cx, "clone", async () => {
-      await cloneRepo(this.machine, this.hub.development, repo);
-      ({ base: this.base, repos: this.repos } = await listRepos(this.machine, this.hub.development));
+      await addRepo(this.machine, repo);
+      this.repos = await reposOf(this.machine);
       this.chosen.add(short(repo));
       this.filter.set_value("");
     });
@@ -186,7 +186,7 @@ export class IssueDialog {
     const q = this.filter.value().trim().toLowerCase();
     const repos = this.repos ?? [];
     const shown = repos.filter((r) => this.chosen.has(short(r)) || (q && r.toLowerCase().includes(q)));
-    // Typed org/repo (or a GitHub URL) the hub doesn't have yet: offered to clone.
+    // Typed org/repo (or a GitHub URL) not on the hub's list yet: offered to add.
     const wanted = repoName(this.filter.value());
     const cloneable = this.hub && this.repos !== null && wanted && !repos.some((r) => r.toLowerCase() === wanted.toLowerCase()) ? wanted : null;
     const note = (text) => div().px(10).py(8).text_size(12.5).text_color(t.dim).child(text);
@@ -200,8 +200,8 @@ export class IssueDialog {
       });
     });
     if (cloneable)
-      rows.push(listRow(t, "is-clone", { icon: "mods/workspace-chrome/plus.svg", name: this.busy === "clone" ? `Cloning ${cloneable}…` : `Clone ${cloneable}`, detail: `onto ${machineLabel(this.machine)}`, onClick: (cx) => this.clone(cx, cloneable) }));
-    if (!rows.length) rows.push(note(repos.length ? "Type to find its repos, or org/repo to clone one." : `No repos on ${machineLabel(this.machine)} yet: type org/repo, or paste a GitHub URL, to clone one.`));
+      rows.push(listRow(t, "is-clone", { icon: "mods/workspace-chrome/plus.svg", name: this.busy === "clone" ? `Adding ${cloneable}…` : `Add ${cloneable}`, detail: "to the hub's repos", onClick: (cx) => this.clone(cx, cloneable) }));
+    if (!rows.length) rows.push(note(repos.length ? "Type to find its repos, or org/repo to add one." : "The hub has no repos yet: type org/repo, or paste a GitHub URL, to add one."));
     return rows;
   }
 

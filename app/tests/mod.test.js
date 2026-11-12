@@ -178,17 +178,6 @@ test("a new slot's branch starts from origin's latest default branch, not a chec
   assert.equal(slotHead, originMain);
 });
 
-test("two orgs' repos of one name are refused, since their worktrees would share a folder", async (t) => {
-  const home = scratch(t);
-  fake.homes = { m: home };
-  machine.forgetPath("m");
-  makeRepo(home, "api");
-  execFileSync("sh", ["-c", `mkdir -p "${home}/Development/repos/other" && git clone -q "${home}/remotes/api.git" "${home}/Development/repos/other/api"`], { env: env(home) });
-  fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
-  await assert.rejects(slots.startIssue("m", "~/Development", { slug: "t3", repos: ["api"] }), /Two repos are named api \(org\/api, other\/api\)/);
-});
-
-
 test("opening a document copies that version's files from the hub into the app's folder, then opens its page here", async (t) => {
   const home = scratch(t);
   const app = scratch(t);

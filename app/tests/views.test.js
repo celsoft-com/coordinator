@@ -490,43 +490,74 @@ test("an issue's comments, links, what it waits on, and its order are shown and 
   for (const want of ["issue comment t3 now faster", "issue block t3 second", "issue link t3 Spec https://x.example.com/spec", "issue move t3 top"]) assert.ok(calls.some((c) => c.includes(want)), want);
 });
 
-test("Settings, Repos: a hub's repos, each opened to how it lands, set there", async () => {
+test("Settings, GitHub: who acts for each org on the hub, opened and set there", async () => {
   const calls = [];
-  const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (a.includes("cd \"$d/repos\"")) return { code: 0, stdout: "/u/Development/repos\norg/demo\n", stderr: "" };
     if (args.includes("github") && args.includes("set")) return { code: 0, stdout: "{}", stderr: "" };
     if (args.includes("github")) return { code: 0, stdout: JSON.stringify({ accounts: ["alice", "alice-work"], orgs: { org: { login: "alice-work", email: "a@work.example", from: "repos" } } }), stderr: "" };
-    if (a.includes("changes demo")) return { code: 0, stdout: JSON.stringify([{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }]), stderr: "" };
-    return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
+    return { code: 0, stdout: "{}", stderr: "" };
   };
-  fake.props = { dialog: "settings", section: "hubs" };
+  fake.props = { dialog: "settings", section: "github" };
   const cx = fakeCx();
   const dialog = new SettingsDialog(null, cx);
-  find(dialog.render(theme), "st-s-repos").handlers.on_click(null, cx);
   await cx.settle();
-  let text = textOf(dialog.render(theme));
-  for (const want of ["REPOS", "GITHUB BY ORG", "alice-work · a@work.example · from its repos", "HOW EACH LANDS", "demo", "org/demo"]) assert.ok(text.includes(want), want);
+  const text = textOf(dialog.render(theme));
+  for (const want of ["GITHUB BY ORG", "alice-work · a@work.example · from its repos"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("REPOS"), "repos aren't in Settings");
   find(dialog.render(theme), "st-org-org").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-org-login-alice").handlers.on_click(null, cx);
   dialog.openOrg.email.set_value("alice@example.com");
   find(dialog.render(theme), "st-org-save").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("github set org --login alice --email alice@example.com")));
-  find(dialog.render(theme), "st-repo-org/demo").handlers.on_click(null, cx);
+});
+
+test("Repos panel: the hub's one list, a repo added by URL, one opened to how it lands, set there, and removed", async () => {
+  const { ReposView } = await import(join(MOD, "repos-view.js"));
+  const calls = [];
+  let list = ["org/demo"];
+  const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("repos add")) { list = [...list, "org/api"]; return { code: 0, stdout: "{}", stderr: "" }; }
+    if (a.includes("repos rm")) { list = list.filter((r) => r !== "org/demo"); return { code: 0, stdout: "{}", stderr: "" }; }
+    if (a.includes(" repos ")) return { code: 0, stdout: JSON.stringify({ repos: list }), stderr: "" };
+    if (a.includes("changes demo")) return { code: 0, stdout: JSON.stringify([{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }]), stderr: "" };
+    if (a.includes("secrets")) return { code: 0, stdout: JSON.stringify({ ignored: true, keys: [] }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new ReposView(null, cx);
   await cx.settle();
-  text = textOf(dialog.render(theme));
-  for (const want of ["Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "LANDED", "Add HELLO.md", "2026-11-12 · hello · A greeting"]) assert.ok(text.includes(want), want);
-  find(dialog.render(theme), "st-land-push").handlers.on_click(null, cx);
+  let text = textOf(view.render(theme));
+  assert.ok(text.includes("demo") && text.includes("The repos the hub works with"));
+  assert.ok(!calls.some((c) => c.includes('cd "$d/repos"')), "never read from a machine's clones");
+  view.draft.set_value("https://github.com/org/api");
+  find(view.render(theme), "rv-add").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repos add https://github.com/org/api")));
+  assert.ok(find(view.render(theme), "rv-repo-org/api"), "listed once added");
+
+  find(view.render(theme), "rv-repo-org/demo").handlers.on_click(null, cx);
+  await cx.settle();
+  text = textOf(view.render(theme));
+  for (const want of ["Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "Landed", "Add HELLO.md"]) assert.ok(text.includes(want), want);
+  find(view.render(theme), "rv-land-push").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --land push")));
-  dialog.openRepo.inputs.pre_land.set_value("scripts/check.mjs");
-  dialog.saveRepo(cx, "pre_land");
+  view.open.inputs.pre_land.set_value("scripts/check.mjs");
+  view.save(cx, "pre_land");
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --pre-land scripts/check.mjs")));
+  find(view.render(theme), "rv-remove").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repos rm org/demo")));
+  assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "back on the list, without it");
 });
 
 test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {

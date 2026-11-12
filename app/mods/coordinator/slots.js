@@ -9,7 +9,8 @@ import { sh, sameMachine } from "./machine.js";
 import { slotOf } from "./shared.js";
 import { agentArgv, installCoord, coordJson } from "./install.js";
 import { ready } from "./check.js";
-import { listRepos } from "./repos.js";
+import { listRepos, cloneRepo } from "./repos.js";
+import { reposOf } from "./hub-repos.js";
 import { admit } from "./hub-throttle.js";
 
 // Where a space is now, as Herdr's own Spaces list says: its first terminal's live folder, else where it was made
@@ -91,14 +92,17 @@ export async function startIssue(machine, development, issue, { admitted = false
   if (!admitted && (await admit(machine, { slot: issue.slug, issue: issue.slug, repos: issue.repos })).held)
     return `held: memory is short on ${machine ?? "this computer"}, so it starts once it's clear.`;
   if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
-  const { base, repos } = await listRepos(machine, development);
+  // The hub's list says which repo each name is; it's cloned where the work is, when it isn't yet.
+  const listed = await reposOf(machine);
+  let { base, repos: cloned } = await listRepos(machine, development);
   const said = [];
   for (const name of issue.repos) {
-    const found = repos.filter((r) => r.split("/").pop() === name);
-    if (!found.length) throw new Error(`No repo ${name} in the development folder.`);
-    // Herdr names a worktree's folder by the repo's name alone, so two orgs' repos of one name would share it.
-    if (found.length > 1) throw new Error(`Two repos are named ${name} (${found.join(", ")}); their worktrees would share ~/.herdr/worktrees/${name}. Keep only one of them in the development folder.`);
-    const repo = found[0];
+    const repo = listed.find((r) => r.split("/").pop() === name);
+    if (!repo) throw new Error(`${name} isn't on the hub's list of repos: add it in Repos.`);
+    if (!cloned.includes(repo)) {
+      await cloneRepo(machine, development, repo);
+      ({ base, repos: cloned } = await listRepos(machine, development));
+    }
     said.push(`${name}: ${await startSlot(machine, base, repo, issue.slug)}`);
   }
   return said.join(", ");

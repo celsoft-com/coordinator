@@ -42,6 +42,7 @@ coord issue link <slug> "<label>" <url> [--remove]   a link to its work elsewher
 coord issue comment <slug> "<text>"   a comment (the user's are also told to its working slots)
 coord issue block|unblock <slug> <other>   it waits until the other has landed
 coord issue move <slug> top|up|down        its place among the open issues
+coord repos [add <org/repo|url> | rm <repo>]   the hub's list of repos it works with
 coord repo <repo>              how it lands here: each setting, and whether it's yours, the repo's, or the default
 coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
@@ -381,6 +382,16 @@ else if (command === "send") {
     const r = api.newToken();
     await call("listenApi", {});
     console.log(JSON.stringify(r));
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "repos") {
+  const repos = await import("./repo-list.js");
+  const f = flags(args);
+  const [sub, name] = f.rest;
+  try {
+    const r = sub === "add" ? repos.add(name) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
+    console.log(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
