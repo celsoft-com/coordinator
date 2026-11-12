@@ -8,15 +8,15 @@ A clean-room rebuild of Coordinator as Herdr app mods, built one small piece at 
 
 ## Where things live
 
-Like Herdr: control on the user's own computer, holding nothing it can't find again; the work and its state on each machine it runs on; what is the user's own on the **hub**, the machine they choose in Coordinator's Settings to work on. Each hub is its own world (its agents, settings, issues); nothing passes between hubs. A computer remembers which hub it works on, and a new one takes the only hub on its machines or lets the user pick.
+Like Herdr: control on the user's own computer, holding nothing it can't find again; the work and its state on each machine it runs on; the user's work on **hubs**, the machines they switch on as hubs in Coordinator's Settings. Each hub is its own world (its agents, issues and settings); nothing passes between hubs. A machine is a hub while its hub folder is there, so every computer with Herdr sees the same hubs; switched off, the folder is kept and comes back when it's switched on again.
 
 | What | Where | Versioned |
 |---|---|---|
 | Shipped code (`coord`, its server, the mods) | This repo. The mod installs it on each machine at `~/.local/share/coordinator`; never edited there. | By us |
 | Repo config (landing, and later profiles and the like) | `.coordinator/settings.json` in each repo | By the repo's owners |
-| User config (preferences across repos: sidebar lists, development folder, later profiles and skills) | The hub: `~/.local/state/coordinator/hub/settings.json` | By the user, if they choose (the hub folder can be a git repo) |
-| This computer's own (which hub it works on, Mod sync's source) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
-| Issues (next) | The hub, `~/.local/state/coordinator/hub/issues/`, never in a team's repo | As user config |
+| A hub's settings (its development folder, later profiles and skills) | That hub: `~/.local/state/coordinator/hub/settings.json` | By the user, if they choose (the hub folder can be a git repo) |
+| This computer's own (the sidebar lists, Mod sync's source) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
+| Issues (one folder each, its slug its track) | Its hub: `~/.local/state/coordinator/hub/issues/`, never in a team's repo | As a hub's settings |
 | Worktrees (one per slot, `<repo>@<track>`) | Where Herdr makes them: `~/.herdr/worktrees/<repo>/<track>` on the agents' machine, through Herdr's own worktree dialog | Git |
 | State (messages, landings) | Each machine's server: `~/.local/state/coordinator/` | Never |
 | Secrets (GitHub logins, SSH keys) | Each machine's own tools (`gh`, ssh); referenced, never copied | Never |

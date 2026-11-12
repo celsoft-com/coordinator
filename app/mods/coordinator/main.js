@@ -9,10 +9,12 @@ import { keepCurrent, coord } from "./install.js";
 import { IssueDialog } from "./issue-dialog.js";
 import { IssuesView } from "./issues-view.js";
 import { resume, remove } from "./slots.js";
-import { SettingsDialog, followSettings, settings } from "./settings.js";
+import { SettingsDialog, followSettings, hubs } from "./settings.js";
+import { machineLabel } from "./hub.js";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
 const SHOW = "coordinator.issue";
+const key = (machine) => machine ?? "";
 function findNode(node, id) {
   if (node?.id === id) return node;
   for (const c of node?.children ?? []) {
@@ -60,9 +62,10 @@ function ensureLayout() {
   if (changed) run("layout.set", { layout: tree });
 }
 
-function showIssues(slug) {
+// Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it.
+function showIssues(issue) {
   ensureLayout();
-  if (slug) setShared(SHOW, { slug, at: Date.now() });
+  if (issue) setShared(SHOW, { ...issue, at: Date.now() });
   else if (issuesShown()) return run("layout.hide", { id: "panel" });
   run("layout.select", { stack: "panel-body", child: "issues" });
   run("layout.show", { id: "panel" });
@@ -110,7 +113,7 @@ export default class Coordinator extends View {
     else if (props()?.view === "issues-button") this.button = true;
     else {
       ensureLayout();
-      this.issues = [];
+      this.issues = {};
       cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
       this.readIssues(cx);
       followSettings(cx);
@@ -130,42 +133,96 @@ export default class Coordinator extends View {
     if (said) notify({ title: said[0], level: said[1], action: { name: "pane.focus", args: { pane: a.pane } } });
   }
 
-  // The hub's open issues, read with coord.
+  // Each online hub's open issues, read with coord, by hub.
   readIssues(cx) {
-    const hub = settings().hub;
-    if (!hub || this.reading) return;
+    if (this.reading) return;
     this.reading = true;
     cx.spawn(async (cx) => {
-      try {
-        const r = await coord(hub.machine, "issue", "ls", "--json");
-        const next = r.code === 0 ? JSON.parse(r.stdout) : [];
-        if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
-          this.issues = next;
-          cx.notify();
+      const next = {};
+      for (const h of hubs().filter((h) => h.online)) {
+        try {
+          const r = await coord(h.machine, "issue", "ls", "--json");
+          next[key(h.machine)] = r.code === 0 ? JSON.parse(r.stdout) : [];
+        } catch {
+          next[key(h.machine)] = [];
         }
-      } catch {}
+      }
+      if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
+        this.issues = next;
+        cx.notify();
+      }
       this.reading = false;
     });
   }
 
-  // The hub gets coord brought current and its server started.
+  // Every online hub gets coord brought current and its server started.
   keep(cx) {
-    const hub = settings().hub;
-    if (hub) cx.spawn(async () => keepCurrent(hub.machine).catch((e) => console.log(String(e?.message ?? e))));
+    for (const h of hubs().filter((h) => h.online)) cx.spawn(async () => keepCurrent(h.machine).catch((e) => console.log(String(e?.message ?? e))));
+  }
+
+  // A hub heads its tracks like a machine heads its spaces in Herdr's list.
+  hubHeading(t, h) {
+    return h_flex().id(`hub-${key(h.machine)}`).px(8).mt(8).h(26).flex_none().gap(7).items_center().text_size(11).text_color(t.dim)
+      .child(svg(`mods/workspace-chrome/${h.machine ? "server" : "monitor"}.svg`).size(13).flex_none())
+      .child(div().flex_1().min_w(0).truncate().child(machineLabel(h.machine)))
+      .when(!h.online, (el) => el.child(div().flex_none().text_color(t.blocked).child("out of reach")));
   }
 
   // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
   // and its issue's title under it; a click shows its issue in the Issues view.
-  heading(t, track, issue) {
+  heading(t, machine, track, issue) {
     if (track === "Other") return div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(track);
-    return h_flex().id(`tr-${track}`).px(8).mt(6).py(5).flex_none().items_center().gap(9).rounded(8)
-      .when(Boolean(issue), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => showIssues(track)))
+    return h_flex().id(`tr-${key(machine)}-${track}`).px(8).mt(4).py(5).flex_none().items_center().gap(9).rounded(8)
+      .when(Boolean(issue), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => showIssues({ machine, slug: track })))
       .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
       .child(
         v_flex().flex_1().min_w(0)
           .child(div().truncate().font_semibold().text_color(t.foreground).child(track))
           .when(Boolean(issue), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(issue?.title ?? ""))),
       );
+  }
+
+  // One slot's row: its agent's icon, repo and latest message, stage and status; hover offers Resume and Remove.
+  slotRow(t, { s, slot, a, track, repo }, labels) {
+    const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
+    const said = a ? labels.get(a.address)?.["coord.msg"] : null;
+    if (a) this.announce(a, `${repo}@${track}`, stage);
+    const hovered = this.hovered === s.id;
+    const pic = a ? icon(a.program, t.foreground) : null;
+    return h_flex()
+      .id(`s-${s.id}`)
+      .pl(slot ? 31 : 8)
+      .pr(8)
+      .h(said ? 44 : 30)
+      .flex_none()
+      .rounded(8)
+      .items_center()
+      .gap(9)
+      .cursor_pointer()
+      .when(s.active, (el) => el.bg(t.selected))
+      .hover((el) => el.bg(t.hover))
+      .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
+      .when(Boolean(pic), (el) => el.child(pic))
+      .child(
+        v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+          .when(Boolean(said), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(said))),
+      )
+      .on_hover((on, cx) => {
+        if (on) this.hovered = s.id;
+        else if (this.hovered === s.id) this.hovered = null;
+        cx.notify();
+      })
+      .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
+        cx.stop_propagation();
+        act(`Couldn't resume ${repo}`, () => resume(s, slot));
+      })))
+      .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
+        cx.stop_propagation();
+        remove(s);
+      })))
+      .when(Boolean(badge(t, stage)), (el) => el.child(badge(t, stage)))
+      .when(Boolean(s.status), (el) => el.child(status(t, s.status)));
   }
 
   render(_cx) {
@@ -185,69 +242,31 @@ export default class Coordinator extends View {
       const asked = shared(SHOW);
       if (asked && asked.at !== this.asked) {
         this.asked = asked.at;
-        this.view.open = asked.slug;
+        this.view.open = { machine: asked.machine ?? null, slug: asked.slug };
       }
       return this.view.render(t);
     }
     const all = agents();
-    const hub = settings().hub;
-    // Everything here is the hub's: its spaces only.
-    const issues = new Map((this.issues ?? []).map((i) => [i.slug, i]));
-    const spaced = (hub ? spaces().filter((s) => (s.machine ?? null) === hub.machine) : [])
-      .map((s) => {
-        const slot = slotOf(s.folder);
-        return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
-      });
-    // Only started tracks: an issue's track exists once Start makes its slots.
-    const list = spaced
-      .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || (x.repo ?? "").localeCompare(y.repo ?? ""));
-    const rows = [];
-    let last = null;
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
-    for (const { s, slot, a, track, repo } of list) {
-      if (track !== last) rows.push(this.heading(t, track, issues.get(track)));
-      last = track;
-      const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
-      const said = a ? labels.get(a.address)?.["coord.msg"] : null;
-      if (a) this.announce(a, `${repo}@${track}`, stage);
-      const hovered = this.hovered === s.id;
-      const pic = a ? icon(a.program, t.foreground) : null;
-      rows.push(
-        h_flex()
-          .id(`s-${s.id}`)
-          .pl(slot ? 31 : 8)
-          .pr(8)
-          .h(said ? 44 : 30)
-          .flex_none()
-          .rounded(8)
-          .items_center()
-          .gap(9)
-          .cursor_pointer()
-          .when(s.active, (el) => el.bg(t.selected))
-          .hover((el) => el.bg(t.hover))
-          .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
-          .when(Boolean(pic), (el) => el.child(pic))
-          .child(
-            v_flex().flex_1().min_w(0)
-              .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
-              .when(Boolean(said), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(said))),
-          )
-          .on_hover((on, cx) => {
-            if (on) this.hovered = s.id;
-            else if (this.hovered === s.id) this.hovered = null;
-            cx.notify();
-          })
-          .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
-            cx.stop_propagation();
-            act(`Couldn't resume ${repo}`, () => resume(s, slot));
-          })))
-          .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
-            cx.stop_propagation();
-            remove(s);
-          })))
-          .when(Boolean(badge(t, stage)), (el) => el.child(badge(t, stage)))
-          .when(Boolean(s.status), (el) => el.child(status(t, s.status))),
-      );
+    const rows = [];
+    // Each hub's started tracks: an issue's track exists once Start makes its slots.
+    for (const h of hubs()) {
+      rows.push(this.hubHeading(t, h));
+      const issues = new Map((this.issues?.[key(h.machine)] ?? []).map((i) => [i.slug, i]));
+      const list = spaces()
+        .filter((s) => key(s.machine) === key(h.machine))
+        .map((s) => {
+          const slot = slotOf(s.folder);
+          return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? "Other", repo: slot?.repo ?? s.name };
+        })
+        .sort((x, y) => (x.track === "Other") - (y.track === "Other") || x.track.localeCompare(y.track) || x.repo.localeCompare(y.repo));
+      if (list.length === 0 && h.online) rows.push(div().px(8).pb(4).text_size(12).text_color(t.dim).child("Nothing started. Start an issue from Issues."));
+      let last = null;
+      for (const x of list) {
+        if (x.track !== last) rows.push(this.heading(t, h.machine, x.track, issues.get(x.track)));
+        last = x.track;
+        rows.push(this.slotRow(t, x, labels));
+      }
     }
     return v_flex()
       .size_full()
@@ -258,20 +277,13 @@ export default class Coordinator extends View {
       .text_size(13)
       .child(
         h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
-          .child(
-            h_flex().gap(6).min_w(0).items_center()
-              .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
-              .when(Boolean(hub), (el) => el
-                .child(svg(`mods/workspace-chrome/${hub?.machine ? "server" : "monitor"}.svg`).size(11).flex_none().text_color(t.dim))
-                .child(div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(hub?.machine ?? "this computer"))),
-          )
+          .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Coordinator"))
           .child(
             h_flex().gap(10)
               .child(link(t, "co-settings", "Settings", () => openSettings())),
           ),
       )
-      .when(!hub, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Choose the hub, the machine Coordinator works on, in Settings.")))
-      .when(Boolean(hub) && rows.length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("Nothing started on the hub. Start an issue from Issues.")))
+      .when(hubs().length === 0, (el) => el.child(div().px(16).text_size(12).text_color(t.dim).child("No hub yet. In Settings, switch on a machine as a hub: Coordinator works there.")))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
 }

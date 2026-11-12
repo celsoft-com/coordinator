@@ -1,7 +1,8 @@
-// A hub: a machine the user chose to work on, keeping what is theirs there
-// (their settings, later issues) in ~/<HUB>. Each hub is its own world; nothing
-// passes between hubs. A machine is a hub when that folder is there, so a new
-// computer finds its hubs by looking.
+// Hubs: the machines the user works on through Coordinator, each its own world
+// (its agents, issues, and settings in ~/<HUB>); nothing passes between them. A
+// machine is a hub while that folder is there, so every computer with Herdr sees
+// the same hubs. Switched off, the folder is kept as hub.off-<time> and comes
+// back when the hub is switched on again.
 
 import { exec, machines } from "herdr";
 
@@ -9,27 +10,43 @@ const HUB = ".local/state/coordinator/hub";
 
 const sh = (machine, script, ...args) => exec("sh", ["-c", script, "sh", ...args], { on: machine, timeout: 20000 });
 
-const label = (machine) => machine ?? "this computer";
+export const machineLabel = (machine) => machine ?? "this computer";
 
-// Every ready machine with a hub folder (null is this computer).
-export async function findHubs() {
+// A hub's own settings, kept on it.
+const DEFAULTS = { development: "~/Development" };
+
+const parse = (text) => {
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+};
+
+// Each ready machine as { machine, hub: null | { ...its settings } }; unreachable ones are left out.
+export async function probeMachines() {
   const ready = machines().filter((m) => m.layout === "ready").map((m) => m.name);
-  const found = await Promise.all(ready.map(async (m) => ((await sh(m, `test -d "$HOME/${HUB}"`).catch(() => null))?.code === 0 ? m : undefined)));
-  return found.filter((m) => m !== undefined);
+  const probed = await Promise.all(
+    ready.map(async (machine) => {
+      const r = await sh(machine, `cd "$HOME/${HUB}" 2>/dev/null || exit 9; cat settings.json 2>/dev/null; exit 0`).catch(() => null);
+      if (!r || (r.code !== 0 && r.code !== 9)) return null;
+      return { machine, hub: r.code === 9 ? null : { development: parse(r.stdout.trim()).development ?? DEFAULTS.development } };
+    }),
+  );
+  return probed.filter(Boolean);
 }
 
-export async function hubRead(machine, name) {
-  const r = await sh(machine, `cat "$HOME/${HUB}/$1" 2>/dev/null`, name);
-  return r.code === 0 ? r.stdout : null;
+export async function writeHubSettings(machine, settings) {
+  const text = `${JSON.stringify(settings, null, 2)}\n`;
+  const r = await sh(machine, `d="$HOME/${HUB}"; [ -d "$d" ] && printf %s "$1" > "$d/settings.json"`, text);
+  if (r.code !== 0) throw new Error(`couldn't save ${machineLabel(machine)}'s hub settings: ${r.stderr.trim() || "it isn't a hub"}`);
 }
 
-export async function hubWrite(machine, name, text) {
-  const r = await sh(machine, `f="$HOME/${HUB}/$1"; mkdir -p "$(dirname "$f")" && printf %s "$2" > "$f"`, name, text);
-  if (r.code !== 0) throw new Error(`couldn't write ${name} on the hub, ${label(machine)}: ${r.stderr.trim()}`);
-}
-
-// Makes a machine a hub: its own world, starting empty.
-export async function makeHub(machine) {
-  const r = await sh(machine, `mkdir -p "$HOME/${HUB}"`);
-  if (r.code !== 0) throw new Error(`couldn't make ${label(machine)} a hub: ${r.stderr.trim()}`);
+// On: the hub folder made, or the latest one switched off brought back. Off: the folder kept, renamed.
+export async function switchHub(machine, on) {
+  const script = on
+    ? `d="$HOME/${HUB}"; [ -d "$d" ] && exit 0; last=$(ls -d "$d".off-* 2>/dev/null | tail -n 1); if [ -n "$last" ]; then mv "$last" "$d"; else mkdir -p "$d"; fi`
+    : `d="$HOME/${HUB}"; [ -d "$d" ] || exit 0; mv "$d" "$d.off-$(date +%Y%m%d-%H%M%S)"`;
+  const r = await sh(machine, script);
+  if (r.code !== 0) throw new Error(`couldn't switch ${machineLabel(machine)} ${on ? "on" : "off"} as a hub: ${r.stderr.trim()}`);
 }

@@ -1,11 +1,12 @@
-// An issue on the hub, new or open: its slug (its track, set once), title,
-// repos and description; Save writes it with coord issue, Start puts an agent
+// An issue on a hub, new or open: its hub (set once, asked when there are
+// several), its slug (its track, set once), title, repos and description; Save writes it with coord issue, Start puts an agent
 // on its track in each of its repos, Close and Reopen change its state.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
-import { settings } from "./settings.js";
+import { hubs, hubOf } from "./settings.js";
+import { machineLabel } from "./hub.js";
 import { TRACK } from "./shared.js";
 import { coord } from "./install.js";
 import { listRepos, startIssue } from "./slots.js";
@@ -21,7 +22,10 @@ export async function coordJson(machine, ...args) {
 export class IssueDialog {
   constructor(_view, cx) {
     const p = props() ?? {};
-    this.hub = settings().hub;
+    const online = hubs().filter((h) => h.online);
+    // The issue's hub ("" is this computer), else the only one there is.
+    const given = p.hub === undefined ? undefined : p.hub || null;
+    this.hub = given !== undefined ? hubOf(given) : online.length === 1 ? online[0] : null;
     this.machine = this.hub?.machine ?? null;
     this.slug = p.slug ?? null;
     this.issue = null;
@@ -47,7 +51,7 @@ export class IssueDialog {
     cx.spawn(async (cx) => {
       try {
         const [listed, issue] = await Promise.all([
-          listRepos(this.machine, settings().development),
+          listRepos(this.machine, this.hub.development),
           this.slug ? coordJson(this.machine, "issue", this.slug) : null,
         ]);
         this.base = listed.base;
@@ -82,7 +86,18 @@ export class IssueDialog {
     });
   }
 
+  // A new issue's hub, chosen in the dialog: its repos are read again.
+  pickHub(h, cx) {
+    this.hub = h;
+    this.machine = h.machine;
+    this.repos = null;
+    this.chosen = new Set();
+    this.error = null;
+    this.load(cx);
+  }
+
   async save() {
+    if (!this.hub) throw new Error("Pick the hub it's on.");
     const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(",")];
     if (this.slug) this.issue = await coordJson(this.machine, "issue", "edit", this.slug, ...fields);
     else {
@@ -96,7 +111,7 @@ export class IssueDialog {
   // Saved first, then an agent in each of its repos' slots on its track.
   async start() {
     await this.save();
-    const said = await startIssue(this.machine, settings().development, this.issue);
+    const said = await startIssue(this.machine, this.hub.development, this.issue);
     notify({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
@@ -137,7 +152,17 @@ export class IssueDialog {
           .child(div().text_size(14).font_semibold().text_color(t.foreground).child(this.slug ? this.slug : "New issue"))
           .when(closed, (el) => el.child(div().px(6).h(18).rounded(5).bg(t.dim + "26").text_size(10.5).font_semibold().text_color(t.dim).flex().items_center().child("Closed"))),
       )
-      .child(div().text_size(11.5).text_color(t.dim).child(this.hub ? `On the hub, ${this.machine ?? "this computer"}. Its track is its slug.` : "No hub yet: choose one in Coordinator's Settings."))
+      .child(div().text_size(11.5).text_color(t.dim).child(
+        hubs().length === 0 ? "No hub yet: switch on a machine as a hub in Coordinator's Settings."
+        : this.hub ? `On ${machineLabel(this.machine)}. Its track is its slug; Start puts an agent on it in each repo.`
+        : "Which hub is it on? Its agents will work there."))
+      .when(!this.slug && hubs().filter((h) => h.online).length > 1, (el) => el.child(h_flex().gap(6).flex_wrap().children(hubs().filter((h) => h.online).map((h) =>
+        div().id(`is-h-${h.machine ?? "local"}`).px(10).h(26).flex().items_center().rounded(7).cursor_pointer().text_size(12.5)
+          .bg(this.hub && (this.hub.machine ?? null) === (h.machine ?? null) ? t.selected : t.raised)
+          .text_color(this.hub && (this.hub.machine ?? null) === (h.machine ?? null) ? t.foreground : t.muted)
+          .hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { this.pickHub(h, cx); cx.notify(); })
+          .child(machineLabel(h.machine))))))
       .when(!this.slug, (el) => el.child(this.label(t, "Track")).child(this.field(t, this.slugInput)))
       .child(this.label(t, "Title"))
       .child(this.field(t, this.title))
@@ -145,7 +170,8 @@ export class IssueDialog {
       .child(this.field(t, this.filter))
       .child(
         v_flex().id("is-repos").h(110).flex_none().overflow_y_scrollbar().rounded(8).border_1().border_color(t.border).p(4)
-          .when(this.repos === null && !this.error, (el) => el.child(div().p(6).text_color(t.dim).child("Reading repos…")))
+          .when(!this.hub, (el) => el.child(div().p(6).text_color(t.dim).child("Pick its hub first.")))
+          .when(Boolean(this.hub) && this.repos === null && !this.error, (el) => el.child(div().p(6).text_color(t.dim).child("Reading repos…")))
           .when(this.repos !== null && shown.length === 0, (el) => el.child(div().p(6).text_color(t.dim).child("None yet; type to find repos.")))
           .children(shown.map((r) => {
             const on = this.chosen.has(short(r));
