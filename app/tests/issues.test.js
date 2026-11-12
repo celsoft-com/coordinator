@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
-  node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, () => "").land({ cwd: ${JSON.stringify(cwd)}, address: null, more: ${more} })));`);
+  node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
 
 test("a machine that isn't a hub refuses issues", (t) => {
   const home = scratch(t);
@@ -158,7 +158,7 @@ function fakeGh(home) {
   writeFileSync(`${bin}/gh`, `#!/bin/sh
 case "$*" in
   "pr create"*) echo "https://github.com/org/demo/pull/7" ;;
-  "pr view https://"*) cat "${home}/pr-state" ;;
+  "pr view https://"*) cat "${home}/pr.json" ;;
   *) exit 1 ;;
 esac
 `);
@@ -166,13 +166,15 @@ esac
   return bin;
 }
 
-// Landings as the server runs them, with a terminal that's gone: every hc call throws.
+// Landings as the server runs them, its slot's agent at t99 whose terminal is gone (every hc call throws);
+// what it tells the slot recorded.
 const landings = (home, bin, code) =>
   JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
     const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
     const store = { landings: {}, save() {} };
     const calls = [];
-    const l = new Landings(store, (...a) => { calls.push(a.join(" ")); throw new Error("no running terminal"); });
+    const told = [];
+    const l = new Landings(store, { hc: (...a) => { calls.push(a.join(" ")); throw new Error("no running terminal"); }, tell: (slot, text) => told.push(slot + ": " + text), addressOf: () => "t99" });
     ${code}
   `], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
 
@@ -184,14 +186,14 @@ test("a merged PR lands its slot and closes its issue even when the agent's term
   const demo = startSlot(home, "demo", "t8");
   sh(home, "git commit -q --allow-empty -m work", demo);
   const bin = fakeGh(home);
-  writeFileSync(`${home}/pr-state`, "MERGED\n");
+  writeFileSync(`${home}/pr.json`, JSON.stringify({ state: "MERGED" }));
   const r = landings(home, bin, `
-    const opened = l.land({ cwd: ${JSON.stringify(demo)}, address: "t99" });
+    const opened = l.land({ cwd: ${JSON.stringify(demo)} });
     l.watch();
-    console.log(JSON.stringify({ opened, left: Object.keys(store.landings), calls }));`);
+    console.log(JSON.stringify({ opened, left: Object.keys(store.landings), calls, told }));`);
   assert.equal(r.opened.url, "https://github.com/org/demo/pull/7");
   assert.deepEqual(r.left, []);
-  assert.ok(r.calls.some((c) => c.startsWith("send t99")));
+  assert.match(r.told[0], /^demo@t8: https:\/\/github.com\/org\/demo\/pull\/7 merged: demo@t8 has landed/);
   const i = json(home, ["issue", "t8"]);
   assert.equal(i.state, "closed");
   assert.equal(i.slots[0].landed.note, "https://github.com/org/demo/pull/7");
@@ -205,7 +207,7 @@ test("a push that fails takes the slot's stage off Landing", (t) => {
   sh(home, `git commit -q --allow-empty -m work && git remote set-url --push origin "${home}/nowhere.git"`, demo);
   const r = landings(home, fakeGh(home), `
     let error = null;
-    try { l.land({ cwd: ${JSON.stringify(demo)}, address: "t99" }); } catch (e) { error = e.message; }
+    try { l.land({ cwd: ${JSON.stringify(demo)} }); } catch (e) { error = e.message; }
     console.log(JSON.stringify({ error, calls }));`);
   assert.match(r.error, /push failed/);
   assert.deepEqual(r.calls.filter((c) => c.startsWith("label")), ["label t99 coord.stage=landing", "label t99 coord.stage="]);
@@ -229,4 +231,45 @@ test("an edit made while the issue closes never reopens it", (t) => {
   assert.equal(r.after.state, "closed");
   assert.equal(r.after.title, "Renamed");
   assert.equal(r.after.closed.how, "landed");
+});
+
+test("an open landing PR's reviews, comments, failed checks and conflicts are each told to its slot once", async () => {
+  const { feedback } = await import(MOD + "/land.js");
+  const l = { url: "https://github.com/o/r/pull/3", base: "main" };
+  const pr = {
+    reviews: [{ id: "r1", author: { login: "ana" }, state: "CHANGES_REQUESTED", body: "rename it" }, { id: "r2", author: { login: "bo" }, state: "PENDING" }],
+    comments: [{ id: "c1", author: { login: "cy" }, body: "nice" }],
+    statusCheckRollup: [{ name: "test", conclusion: "FAILURE" }, { name: "lint", conclusion: "SUCCESS" }],
+    mergeable: "CONFLICTING",
+  };
+  const first = feedback(l, pr);
+  assert.deepEqual(first.said, [
+    "Review on https://github.com/o/r/pull/3 from ana, changes requested: rename it",
+    "Comment on https://github.com/o/r/pull/3 from cy: nice",
+    "Checks failed on https://github.com/o/r/pull/3: test. Read why with gh run view, fix it, commit, and coord land again.",
+    "https://github.com/o/r/pull/3 has conflicts with main: rebase onto origin/main, check your work again, then coord land to update the PR.",
+  ]);
+  assert.deepEqual(feedback({ ...l, told: first.told }, pr).said, [], "nothing twice");
+  const fixed = feedback({ ...l, told: first.told }, { ...pr, statusCheckRollup: [], mergeable: "MERGEABLE" });
+  const failsAgain = feedback({ ...l, told: fixed.told }, pr);
+  assert.equal(failsAgain.said.length, 2, "a check failing again, and a new conflict, are told again");
+});
+
+test("a merged PR's slot hears of it even with no agent running: the message is kept for its next one", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo", "pr");
+  const demo = startSlot(home, "demo", "t11");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  const bin = fakeGh(home);
+  writeFileSync(`${home}/pr.json`, JSON.stringify({ state: "MERGED" }));
+  const out = execFileSync("node", ["--input-type=module", "-e", `
+    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
+    const { messages } = await import(${JSON.stringify(MOD + "/messages.js")});
+    const mail = messages({ state: process.env.HOME + "/state", agents: () => [], hc: () => "" });
+    const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
+    l.land({ cwd: ${JSON.stringify(demo)} });
+    l.watch();
+    console.log(JSON.stringify(mail.take({ slot: "demo@t11" })));`], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+  assert.match(JSON.parse(out), /From coordinator: https:\/\/github.com\/org\/demo\/pull\/7 merged/);
 });

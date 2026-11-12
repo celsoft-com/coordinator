@@ -177,7 +177,7 @@ else if (command === "send") {
 } else if (command === "seen") {
   console.log(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
-  const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null, more: args.includes("--more") });
+  const r = await call("land", { cwd: process.cwd(), more: args.includes("--more") });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "stage") {

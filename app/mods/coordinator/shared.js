@@ -50,8 +50,8 @@ Messages from other agents arrive as "From <slot> (<address>): ..."; answer with
 Say which part of the work you're in with \`coord stage <name> "<what you're doing>"\`, such as planning or building, or a word of your own, whenever it changes; it shows on your slot in the user's panel.
 When your work is done and committed, \`coord land\` lands it: it checks the branch is clean and on top of the default branch (rebase if it says so), then pushes it or opens its PR, as the repo's .coordinator/settings.json says, and records your slot landed on its issue, which closes once every slot has; use \`coord land --more\` for a piece of the work that isn't the end of your part. You get a message here when a PR merges or closes; never push to the default branch yourself.`;
 
-// Who sent a message or set something: its slot, or the user (from the app, outside any slot).
-export const sender = (from) => from?.slot ?? "the user";
+// Who sent a message or set something: its slot, the coordinator itself, or the user (from the app).
+export const sender = (from) => from?.slot ?? from?.name ?? "the user";
 
 // JSON text read leniently: null when it's missing or broken.
 export function parseJson(text) {

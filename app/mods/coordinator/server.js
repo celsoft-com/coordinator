@@ -87,8 +87,12 @@ function relabel({ from }) {
 export function serve(path) {
   if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
-  const landings = new Landings(store(), hc);
   const mail = messages({ state: STATE, agents, hc });
+  const landings = new Landings(store(), {
+    hc,
+    tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
+    addressOf: (slot) => agents().find((a) => a.slot === slot)?.address ?? null,
+  });
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const methods = {

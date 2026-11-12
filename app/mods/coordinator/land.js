@@ -48,26 +48,29 @@ function fastForward(checkout, base) {
   return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) !== null;
 }
 
+// store: the landings being watched, kept across restarts; hc: herdr-core's command; tell(slot, text): a message
+// to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null.
 export class Landings {
-  constructor(store, hc) {
+  constructor(store, { hc, tell, addressOf }) {
     this.store = store;
     this.hc = hc;
+    this.tellSlot = tell;
+    this.addressOf = addressOf;
   }
 
-  // The agent's terminal shown its stage and told what happened; it may be gone (closed, resumed elsewhere,
-  // removed), which never stops a landing: the slot record keeps what happened.
-  stage(address, stage) {
-    this.toTerminal("label", address, `${STAGE}=${stage}`);
-  }
-
-  tell(address, text) {
-    this.toTerminal("send", address, `From coordinator: ${text}`);
-  }
-
-  toTerminal(command, address, arg) {
+  // The slot's agent's terminal shows its stage; there may be none (closed, removed), which never stops a
+  // landing: the slot record keeps what happened.
+  stage(name, stage) {
+    const address = this.addressOf(name);
     if (!address) return;
     try {
-      this.hc(command, address, arg);
+      this.hc("label", address, `${STAGE}=${stage}`);
+    } catch {}
+  }
+
+  tell(name, text) {
+    try {
+      this.tellSlot(name, text);
     } catch {}
   }
 
@@ -84,7 +87,7 @@ export class Landings {
     }
   }
 
-  land({ cwd, address, more = false }) {
+  land({ cwd, more = false }) {
     const slot = slotOf(cwd);
     if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.");
     const name = slotName(slot.repo, slot.track);
@@ -99,16 +102,16 @@ export class Landings {
       throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`);
     const method = repoSettings(checkout, base).land ?? "pr";
     if (method === "push") {
-      this.stage(address, "landing");
+      this.stage(name, "landing");
       try {
         git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
       } catch (e) {
-        this.stage(address, "");
+        this.stage(name, "");
         throw e;
       }
       const commit = git(cwd, "rev-parse", "--short", "HEAD");
       const current = fastForward(checkout, base);
-      this.stage(address, "landed");
+      this.stage(name, "landed");
       const issue = this.record(name, { method, state: "landed", note: commit, commit, more });
       return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue };
     }
@@ -122,9 +125,9 @@ export class Landings {
       }
     })();
     url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, "--fill"], cwd).split("\n").pop();
-    this.store.landings[name] = { url, address, checkout, base, cwd, more };
+    this.store.landings[name] = { url, checkout, base, cwd, more, told: {} };
     this.store.save();
-    this.stage(address, "pr");
+    this.stage(name, "pr");
     this.record(name, { method, state: "pr", url, more });
     return { slot: name, method, url };
   }
@@ -140,25 +143,63 @@ export class Landings {
     }
   }
 
-  // A landing PR merged lands its slot; one closed unmerged is let go; one still open waits.
+  // A landing PR merged lands its slot; one closed unmerged is let go; one still open has what's new on it told
+  // to its slot: reviews, comments, failed checks, conflicts, each once.
   settle(name, l) {
-    let state;
+    let pr;
     try {
-      state = run("gh", ["pr", "view", l.url, "--json", "state", "-q", ".state"], l.checkout);
+      pr = JSON.parse(run("gh", ["pr", "view", l.url, "--json", "state,reviews,comments,statusCheckRollup,mergeable"], l.checkout));
     } catch {
       return;
     }
-    if (state === "MERGED") {
+    if (pr.state === "MERGED") {
       const current = fastForward(l.checkout, l.base);
-      this.stage(l.address, "landed");
+      this.stage(name, "landed");
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
-      this.tell(l.address, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
-    } else if (state === "CLOSED") {
-      this.stage(l.address, "");
+      this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
+    } else if (pr.state === "CLOSED") {
+      this.stage(name, "");
       this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });
-      this.tell(l.address, `${l.url} was closed without merging; ${name} hasn't landed.`);
-    } else return;
+      this.tell(name, `${l.url} was closed without merging; ${name} hasn't landed.`);
+    } else {
+      const { told, said } = feedback(l, pr);
+      for (const text of said) this.tell(name, text);
+      if (said.length) {
+        this.store.landings[name] = { ...l, told };
+        this.store.save();
+      }
+      return;
+    }
     delete this.store.landings[name];
     this.store.save();
   }
+
+}
+
+// What's new on an open landing PR since last told: { told (to keep), said (messages for the slot) }.
+export function feedback(l, pr) {
+  const told = { reviews: [], comments: [], failed: [], conflict: false, ...(l.told ?? {}) };
+  const said = [];
+  const who = (x) => x.author?.login ?? "someone";
+  const body = (x) => (x.body?.trim() ? `: ${x.body.trim()}` : "");
+  for (const r of pr.reviews ?? []) {
+    const id = r.id ?? `${who(r)}@${r.submittedAt}`;
+    if (told.reviews.includes(id) || r.state === "PENDING") continue;
+    told.reviews.push(id);
+    said.push(`Review on ${l.url} from ${who(r)}, ${String(r.state).toLowerCase().replace(/_/g, " ")}${body(r)}`);
+  }
+  for (const c of pr.comments ?? []) {
+    const id = c.id ?? `${who(c)}@${c.createdAt}`;
+    if (told.comments.includes(id)) continue;
+    told.comments.push(id);
+    said.push(`Comment on ${l.url} from ${who(c)}${body(c)}`);
+  }
+  const failed = (pr.statusCheckRollup ?? []).filter((c) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(c.conclusion ?? c.state)).map((c) => c.name ?? c.context ?? "a check");
+  const newly = failed.filter((n) => !told.failed.includes(n));
+  if (newly.length) said.push(`Checks failed on ${l.url}: ${newly.join(", ")}. Read why with gh run view, fix it, commit, and coord land again.`);
+  told.failed = failed;
+  const conflict = pr.mergeable === "CONFLICTING";
+  if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then coord land to update the PR.`);
+  told.conflict = conflict;
+  return { told, said };
 }
