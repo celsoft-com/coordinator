@@ -137,6 +137,8 @@ export class SettingsDialog {
     this.devs = {}; // by hub: its development folder input
     this.focused = null;
     this.folder = this.input(settings().sync.folder, "~/path/to/app/mods", "sync", (cx) => this.saveSync(cx));
+    // Inputs can't be made while drawing: one per machine now, and for a machine added later, when it's switched on.
+    for (const m of machines()) this.dev(m.name ?? null);
     this.handle.focus();
   }
 
@@ -185,6 +187,7 @@ export class SettingsDialog {
   }
 
   switchHub(machine, on, cx) {
+    this.dev(machine);
     this.act(cx, `hub-${machine ?? ""}`, on ? "Making it a hub…" : "Switching it off…", async () => {
       await switchHub(machine, on);
       if (on && !hubOf(machine)) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
@@ -193,7 +196,7 @@ export class SettingsDialog {
   }
 
   saveDev(machine, cx) {
-    const development = this.dev(machine).value().trim() || "~/Development";
+    const development = this.devs[machine ?? ""]?.value().trim() || "~/Development";
     if (!hubOf(machine) || development === hubOf(machine).development) return;
     this.act(cx, `hub-${machine ?? ""}`, "Saving…", async () => {
       await writeHubSettings(machine, { development });
@@ -285,7 +288,7 @@ export class SettingsDialog {
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("Development folder"))
             .child(div().text_size(12).text_color(t.dim).child("Its repos are cloned into repos/<org>/<repo> here, as they're needed.")))
-          .child(this.field(t, this.dev(machine), `dev-${machine ?? ""}`)))
+          .when(Boolean(this.devs[machine ?? ""]), (el) => el.child(this.field(t, this.devs[machine ?? ""], `dev-${machine ?? ""}`))))
         .child(h_flex().pl(17).gap(10).items_center()
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
