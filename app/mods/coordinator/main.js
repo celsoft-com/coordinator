@@ -8,6 +8,7 @@ import { slotOf } from "./shared.js";
 import { keepCurrent, coord } from "./install.js";
 import { IssueDialog } from "./issue-dialog.js";
 import { IssuesView } from "./issues-view.js";
+import { SlotView } from "./slot-view.js";
 import { resume, remove } from "./slots.js";
 import { SettingsDialog, followSettings, hubs } from "./settings.js";
 import { machineLabel, changeStamps } from "./hub.js";
@@ -24,27 +25,39 @@ function findNode(node, id) {
   }
   return null;
 }
-const issuesShown = () => {
+// Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button after the tab bar.
+const PANELS = [
+  { id: "slot", title: "Slot", icon: "mods/workspace-chrome/branch.svg" },
+  { id: "issues", title: "Issues", icon: "mods/coordinator/issues.svg" },
+];
+const panelShown = (id) => {
   const panel = findNode(layout(), "panel");
-  return Boolean(panel && !panel.hidden && findNode(layout(), "panel-body")?.active === "issues");
+  return Boolean(panel && !panel.hidden && findNode(layout(), "panel-body")?.active === id);
 };
-const ISSUES_BLOCK = { id: "issues", type: "block", content: { mod: "coordinator", props: { view: "issues" } } };
-const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: 92 }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
+const BUTTONS_PX = 170;
+const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: BUTTONS_PX }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
 
-// The shown coordinator layout given what a saved copy may lack: the Issues block in the side panel, and its
-// button after Herdr's tab bar. Issues also joins the panels Herdr's tab bar remembers per space.
+// The shown coordinator layout given what a saved copy may lack: each view's block in the side panel, and
+// their buttons after Herdr's tab bar. They also join the panels Herdr's tab bar remembers per space.
 function ensureLayout() {
   if (shared("layout") !== "coordinator") return;
   const panels = shared("workspace.panels") ?? ["files", "changes"];
-  if (!panels.includes("issues")) setShared("workspace.panels", [...panels, "issues"]);
+  const missing = PANELS.map((p) => p.id).filter((id) => !panels.includes(id));
+  if (missing.length) setShared("workspace.panels", [...panels, ...missing]);
   const tree = JSON.parse(JSON.stringify(layout()));
   let changed = false;
   const stack = findNode(tree, "panel-body");
-  if (stack && !stack.children?.some((c) => c.id === "issues")) {
-    stack.children = [...(stack.children ?? []), ISSUES_BLOCK];
+  for (const p of PANELS)
+    if (stack && !stack.children?.some((c) => c.id === p.id)) {
+      stack.children = [...(stack.children ?? []), { id: p.id, type: "block", content: { mod: "coordinator", props: { view: p.id } } }];
+      changed = true;
+    }
+  const buttons = findNode(tree, "issues-button");
+  if (buttons && buttons.size?.px !== BUTTONS_PX) {
+    buttons.size = { px: BUTTONS_PX };
     changed = true;
   }
-  if (!findNode(tree, "issues-button")) {
+  if (!buttons) {
     const parent = (function up(n) {
       if (n?.children?.some((c) => c.id === "tabs")) return n;
       for (const c of n?.children ?? []) {
@@ -63,11 +76,19 @@ function ensureLayout() {
   if (changed) run("layout.set", { layout: tree });
 }
 
+// Shows a view in the side panel; its button again hides it.
+function showPanel(id) {
+  ensureLayout();
+  if (panelShown(id)) return run("layout.hide", { id: "panel" });
+  run("layout.select", { stack: "panel-body", child: id });
+  run("layout.show", { id: "panel" });
+}
+
 // Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it.
 function showIssues(issue) {
+  if (!issue) return showPanel("issues");
   ensureLayout();
-  if (issue) setShared(SHOW, { ...issue, at: Date.now() });
-  else if (issuesShown()) return run("layout.hide", { id: "panel" });
+  setShared(SHOW, { ...issue, at: Date.now() });
   run("layout.select", { stack: "panel-body", child: "issues" });
   run("layout.show", { id: "panel" });
 }
@@ -118,6 +139,7 @@ export default class Coordinator extends View {
     else if (dialog === "check") this.dialog = new CheckDialog(this, cx);
     else if (props()?.view === "issues") this.view = new IssuesView(this, cx);
     else if (props()?.view === "issues-button") this.button = true;
+    else if (props()?.view === "slot") this.slotView = new SlotView(this, cx);
     else {
       ensureLayout();
       this.issues = {};
@@ -258,16 +280,18 @@ export default class Coordinator extends View {
   render(_cx) {
     const t = theme();
     if (this.dialog) return this.dialog.render(t);
-    // Issues, opened and closed like Herdr's Files and Changes beside it.
-    if (this.button) {
-      const on = issuesShown();
-      return h_flex().size_full().pr(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
-        .child(h_flex().id("panel-issues").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
-          .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => showIssues())
-          .child(svg("mods/coordinator/issues.svg").size(14)).child("Issues"));
-    }
+    // Slot and Issues, opened and closed like Herdr's Files and Changes beside them.
+    if (this.button)
+      return h_flex().size_full().pr(10).gap(3).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+        .children(PANELS.map((p) => {
+          const on = panelShown(p.id);
+          return h_flex().id(`panel-${p.id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+            .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+            .hover((s) => s.bg(t.hover))
+            .on_click(() => showPanel(p.id))
+            .child(svg(p.icon).size(14)).child(p.title);
+        }));
+    if (this.slotView) return this.slotView.render(t, _cx);
     if (this.view) {
       const asked = shared(SHOW);
       if (asked && asked.at !== this.asked) {
