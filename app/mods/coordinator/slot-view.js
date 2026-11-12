@@ -9,6 +9,7 @@ import { slotOf, LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { serverLabels } from "./hub.js";
 import { slotRecord } from "./slots.js";
+import { briefed } from "./install.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { panelFrame, text, badge, stageBadge, smallButton, note, link, panelSection, panelRow, slotGlyph, callout, composer, agentStatus } from "./ui.js";
@@ -132,7 +133,8 @@ export class SlotView {
     const c = this.current();
     if (!c) return panelFrame(t, "slot", "Slot", v_flex().p(14).child(note(t, "The focused space isn't a slot: open an agent's space to see its slot.")));
     const a = agents().find((x) => x.space === c.space.id);
-    const labels = a ? terminals().find((x) => x.address === a.address)?.labels ?? {} : {};
+    const term = a ? terminals().find((x) => x.address === a.address) : null;
+    const labels = term?.labels ?? {};
     const stage = labels[LABEL.stage];
     const agentState = !a ? "No agent" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[a.status] ?? a.status;
     const r = this.record ?? { properties: [], badges: [] };
@@ -147,7 +149,7 @@ export class SlotView {
         .when(Boolean(labels[LABEL.stageText]), (el) => el.child(div().min_w(0).text_size(12).text_color(t.muted).child(labels[LABEL.stageText] ?? "")))
         .children(r.badges.map((b) => badge(t, b.label, b.tone)))))
       // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
-      .when(Boolean(a) && !labels[LABEL.briefed], (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it doesn't know how to work here yet.", [
+      .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it doesn't know how to work here yet.", [
         smallButton(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a), { strong: true }),
       ])))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))

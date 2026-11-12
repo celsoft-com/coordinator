@@ -3,7 +3,7 @@
 
 import { readTextFile, appHome } from "herdr";
 import { sh, machineLabel } from "./machine.js";
-import { COORD_HOME } from "./shared.js";
+import { COORD_HOME, LABEL } from "./shared.js";
 
 // Run from the user's shell (machine.js) or a bare terminal (an agent's tab); in a bare one, node is looked for
 // on the PATH the user's login shell gives (where version managers such as mise put it).
@@ -69,6 +69,10 @@ export async function keepCurrent(machine) {
 export function agentArgv(resume = false) {
   return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(resume ? ["--resume"] : [])];
 }
+
+// Whether an agent's terminal knows how to work here: Coordinator started it (its argv runs coord, as every
+// start since the first did), or it was taken on since (labelled briefed).
+export const briefed = (term) => Boolean(term?.labels?.[LABEL.briefed]) || (term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`));
 
 // coord's JSON answer, or its refusal as an error.
 export async function coordJson(machine, args, options) {
