@@ -146,6 +146,14 @@ export class SettingsDialog {
           .when(Boolean(this.devs[machine ?? ""]), (el) => el.child(field(t, Input.new(this.devs[machine ?? ""]), this.focused === `dev-${machine ?? ""}`).w(240))))
         .child(h_flex().pl(17).gap(10).items_center()
           .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().text_size(13).text_color(t.foreground).child("Throttle"))
+            .child(div().text_size(12).text_color(t.dim).child("When memory runs short there: hold new starts and close idle agents; when it nearly runs out, ask working ones to stop. All come back once it's clear.")))
+          .child(toggle(t, `st-throttle-${id}`, hub.throttle !== false, (_e, cx) => this.act(cx, id, "Saving…", async () => {
+            await writeHubSettings(machine, { throttle: hub.throttle === false });
+            await load();
+          }))))
+        .child(h_flex().pl(17).gap(10).items_center()
+          .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
             .child(div().text_size(12).text_color(c?.github ? t.dim : t.muted).child(
               !c ? "Checking…" : c.github ? `Signed in as ${c.github}, through gh there.` : ghMissing ? "gh isn't installed there yet: Set up says how." : "Not connected: agents can't push or open pull requests from here.")))

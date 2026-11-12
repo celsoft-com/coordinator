@@ -24,14 +24,17 @@ export async function probeMachines() {
     ready.map(async (machine) => {
       const r = await sh(machine, `cd "$HOME/${HUB}" 2>/dev/null || exit 9; cat settings.json 2>/dev/null; exit 0`, [], { timeout: 20000 }).catch(() => null);
       if (!r || (r.code !== 0 && r.code !== 9)) return null;
-      return { machine, hub: r.code === 9 ? null : { development: (parseJson(r.stdout.trim()) ?? {}).development ?? DEFAULTS.development } };
+      const kept = parseJson(r.stdout.trim()) ?? {};
+      return { machine, hub: r.code === 9 ? null : { development: kept.development ?? DEFAULTS.development, throttle: kept.throttle !== false } };
     }),
   );
   return probed.filter(Boolean);
 }
 
-export async function writeHubSettings(machine, settings) {
-  const text = `${JSON.stringify(settings, null, 2)}\n`;
+// Changes some of a hub's settings, keeping the rest as they are on the hub.
+export async function writeHubSettings(machine, change) {
+  const now = await sh(machine, `cat "$HOME/${HUB}/settings.json" 2>/dev/null; exit 0`, [], { timeout: 20000 });
+  const text = `${JSON.stringify({ ...(parseJson(now.stdout.trim()) ?? {}), ...change }, null, 2)}\n`;
   const r = await sh(machine, `d="$HOME/${HUB}"; [ -d "$d" ] && printf %s "$1" > "$d/settings.json"`, [text], { timeout: 20000 });
   if (r.code !== 0) throw new Error(`couldn't save ${machineLabel(machine)}'s hub settings: ${r.stderr.trim() || "it isn't a hub"}`);
 }

@@ -25,11 +25,13 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   await hub.switchHub("a", true);
   await hub.writeHubSettings("a", { development: "~/Dev" });
   await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't a hub/);
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev" });
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: true });
+  await hub.writeHubSettings("a", { throttle: false });
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false }, "one setting changed, the rest kept");
   await hub.switchHub("a", false);
   assert.equal((await hub.probeMachines())[0].hub, null);
   await hub.switchHub("a", true);
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev" });
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false });
 });
 
 test("commands run with the PATH the user's own shell sets", async (t) => {
