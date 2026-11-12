@@ -6,7 +6,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, terminals, run, notify } from "herdr";
+import { agents, spaces, terminals, run, notify, focused } from "herdr";
 import { slotOf, LABEL } from "./shared.js";
 import { readHubIssues, lacks } from "./hub-issues.js";
 import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
@@ -23,6 +23,7 @@ import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note, slotGlyph } from "./ui.js";
 import { stageNotices } from "./notices.js";
 import { syncer } from "./sync.js";
+import { openInZed } from "./zed.js";
 import { accountSync } from "./github.js";
 import { settings } from "./store.js";
 
@@ -242,6 +243,12 @@ export class PanelView {
       .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot));
+      }, { size: 11 })))
+      // Any space opens in Zed, on its machine: where its focused terminal is, else its folder.
+      .when(hovered && Boolean(s.folder), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
+        cx.stop_propagation();
+        const cwd = s.active ? focused()?.cwd : null;
+        act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || s.folder));
       }, { size: 11 })))
       .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
         cx.stop_propagation();

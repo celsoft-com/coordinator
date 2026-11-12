@@ -63,6 +63,33 @@ test("clicking a slot in the panel focuses its agent and opens its Slot view, as
   await cx.settle();
 });
 
+test("any space opens in Zed from its row, on its machine over SSH as herdr-core reaches it, where its focused terminal is", async () => {
+  const runs = [];
+  fake.focused = { space: "sp1", cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod/app" };
+  fake.spaces = [{ ...SPACE, active: true }];
+  fake.hc = async (args) => (args.join(" ") === "machine ls --json" ? { code: 0, stdout: JSON.stringify({ machines: [{ name: "mini", target: "sean@mini.tail", via: false }] }), stderr: "" } : { code: 0, stdout: "", stderr: "" });
+  fake.exec = async (cmd, args, opts) => {
+    runs.push({ args, on: opts?.on ?? null });
+    return { code: 0, stdout: "/bin/zsh\n/usr/local/bin:/usr/bin\n", stderr: "" };
+  };
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  find(view.render(cx), "s-sp1").handlers.on_hover(true, cx);
+  find(view.render(cx), "zed-sp1").handlers.on_click(null, cx);
+  await cx.settle();
+  await new Promise((r) => setImmediate(r));
+  const open = runs.find((r) => r.args?.includes("ssh://sean@mini.tail/Users/u/.herdr/worktrees/coordinator/herdr-mod/app"));
+  assert.ok(open, JSON.stringify(runs.map((r) => r.args)));
+  assert.equal(open.on, null, "Zed runs here, on this computer");
+  const { zedTarget } = await import(join(MOD, "zed.js"));
+  assert.equal(await zedTarget(null, "/Users/u/x"), "/Users/u/x", "a local folder as it is");
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "mini", target: "x", via: "fly ssh console" }] }), stderr: "" });
+  await assert.rejects(zedTarget("mini", "/x"), /reached through a command/);
+  fake.hc = null;
+  fake.exec = async () => ({ code: 1, stdout: "", stderr: "not in this test" });
+});
+
 test("a hub that needs setup says so in the panel, and the note opens the setup guide", async () => {
   fake.shared["coordinator.checks"].mini = { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 };
   const view = new Coordinator();
