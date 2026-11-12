@@ -49,7 +49,8 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   const cx = fakeCx();
   view.init({}, cx);
   const text = textOf(view.render(cx));
-  for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator", "building: adding the badge", "Settings"]) assert.ok(text.includes(want), want);
+  for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator", "building: adding the badge"]) assert.ok(text.includes(want), want);
+  assert.ok(find(view.render(cx), "co-settings"), "Settings is a gear at the panel's top right");
   assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
   await cx.settle();
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
@@ -521,7 +522,7 @@ test("Settings, GitHub: who acts for each org on the hub, opened and set there",
   assert.ok(calls.some((c) => c.includes("github set org --login alice --email alice@example.com")));
 });
 
-test("Repos panel: the hub's one list, a repo added by URL, one opened to how it lands, set there, and removed", async () => {
+test("Repos panel: the hub's one list by org, a repo added by URL; its gear on hover opens its dialog: how it lands, set there, and removed", async () => {
   const { ReposView } = await import(join(MOD, "repos-view.js"));
   const calls = [];
   let list = ["org/demo", "Acme/tools"];
@@ -550,21 +551,32 @@ test("Repos panel: the hub's one list, a repo added by URL, one opened to how it
   assert.ok(calls.some((c) => c.includes("repos add https://github.com/org/api")));
   assert.ok(find(view.render(theme), "rv-repo-org/api"), "listed once added");
 
-  find(view.render(theme), "rv-repo-org/demo").handlers.on_click(null, cx);
+  assert.ok(!find(view.render(theme), "rv-gear-org/demo"), "no gear until hovered");
+  find(view.render(theme), "rv-repo-org/demo").handlers.on_hover(true, cx);
+  find(view.render(theme), "rv-gear-org/demo").handlers.on_click(null, cx);
+  const opened = fake.overlays.at(-1);
+  assert.deepEqual([opened.props.dialog, opened.props.repo], ["repo", "org/demo"]);
+
+  const { RepoDialog } = await import(join(MOD, "repo-dialog.js"));
+  fake.props = { ...opened.props, overlay: "o1" };
+  const dialog = new RepoDialog(null, cx);
   await cx.settle();
-  text = textOf(view.render(theme));
-  for (const want of ["Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "Landed", "Add HELLO.md"]) assert.ok(text.includes(want), want);
-  find(view.render(theme), "rv-land-push").handlers.on_click(null, cx);
+  text = textOf(dialog.render(theme));
+  for (const want of ["demo", "Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)", "Landed", "Add HELLO.md"]) assert.ok(text.includes(want), want);
+  find(dialog.render(theme), "rd-land-push").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --land push")));
-  view.open.inputs.pre_land.set_value("scripts/check.mjs");
-  view.save(cx, "pre_land");
+  dialog.inputs.pre_land.set_value("scripts/check.mjs");
+  dialog.save(cx, "pre_land");
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --pre-land scripts/check.mjs")));
-  find(view.render(theme), "rv-remove").handlers.on_click(null, cx);
+  find(dialog.render(theme), "rd-remove").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repos rm org/demo")));
-  assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "back on the list, without it");
+  view.changed = null;
+  view.read(cx);
+  await cx.settle();
+  assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "the list read again, without it");
 });
 
 test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {

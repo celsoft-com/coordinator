@@ -317,7 +317,7 @@ export class PanelView {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
     return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
-      .child(sidebarHeader(t, "Coordinator", [link(t, "co-settings", "Settings", () => openSettings(), { size: 11 })]))
+      .child(sidebarHeader(t, "Coordinator", [iconButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", () => openSettings())]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
