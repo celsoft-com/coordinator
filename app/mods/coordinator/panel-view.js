@@ -19,7 +19,7 @@ import { serverLabels } from "./hub.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { ensureLayout, showIssues, showPanel, openSettings } from "./layout.js";
+import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note, slotGlyph } from "./ui.js";
 import { stageNotices } from "./notices.js";
 import { syncer } from "./sync.js";
@@ -222,8 +222,8 @@ export class PanelView {
       .on_click(() => {
         if (a) run("pane.focus", { pane: a.pane });
         else run("space.select", { id: s.id });
-        // Messages for the user are read in the slot's own view.
-        if (unread > 0) showPanel("slot");
+        // A slot opens its own view, as a track opens its issue.
+        if (slot) showSlot();
       })
       .on_hover((on, cx) => {
         if (on) this.hovered = s.id;

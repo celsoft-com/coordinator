@@ -51,6 +51,18 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   assert.ok(find(view.render(cx), "start-ns-mini-herdr-mod-api"), "Start on hover");
 });
 
+test("clicking a slot in the panel focuses its agent and opens its Slot view, as a track opens its issue", async () => {
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  find(view.render(cx), "s-sp1").handlers.on_click();
+  assert.deepEqual(fake.runs.find(([n]) => n === "pane.focus"), ["pane.focus", { pane: "p1" }]);
+  assert.deepEqual(fake.runs.find(([n]) => n === "layout.select"), ["layout.select", { stack: "panel-body", child: "slot" }]);
+  assert.ok(fake.runs.some(([n, a]) => n === "layout.show" && a.id === "panel"));
+  assert.ok(!fake.runs.some(([n]) => n === "layout.hide"), "never toggled closed");
+  await cx.settle();
+});
+
 test("a hub that needs setup says so in the panel, and the note opens the setup guide", async () => {
   fake.shared["coordinator.checks"].mini = { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 };
   const view = new Coordinator();

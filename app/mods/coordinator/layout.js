@@ -83,6 +83,13 @@ export function showIssues(issue) {
   run("layout.show", { id: "panel" });
 }
 
+// Shows the Slot view (it follows the focused space), never toggling it closed.
+export function showSlot() {
+  ensureLayout();
+  run("layout.select", { stack: "panel-body", child: "slot" });
+  run("layout.show", { id: "panel" });
+}
+
 // Coordinator's Settings, at one section when given.
 export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
 
