@@ -109,7 +109,16 @@ export function approvePlan({ slug, plan }) {
   const p = plans[at];
   const version = p.doc ? readDoc(slug, p.target)?.versions.at(-1)?.n ?? null : null;
   plans[at] = { ...p, approved: { at: now(), version } };
-  return { issue: setPlans(slug, plans), plan: plans[at] };
+  const saved = setPlans(slug, plans);
+  return { issue: saved, plan: plans[at], tell: approvalFor(saved, plans[at]) };
+}
+
+// Who hears a plan is approved: the slot that made it, never the whole track; one the user recorded goes to the
+// issue's lead, else to no one. Others read it on the issue, or are told by the lead.
+export function approvalFor(issue, plan) {
+  if (/@/.test(plan.by ?? "")) return plan.by;
+  const lead = issue.slots?.find((s) => s.lead);
+  return lead ? lead.slot : null;
 }
 
 export const docName = (path) => basename(path).replace(/\.html?$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

@@ -268,9 +268,8 @@ else if (command === "send") {
   if (!slug || !f.rest[0]) fail(USAGE, 2);
   try {
     if (approving) {
-      const { issue, plan } = docs.approvePlan({ slug, plan: f.rest[0] });
-      for (const s of issue.slots.filter((s) => s.status === "working"))
-        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `Your plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.${handlersFor(s.slot, "plan_approved")}` });
+      const { plan, tell } = docs.approvePlan({ slug, plan: f.rest[0] });
+      if (tell) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.${handlersFor(tell, "plan_approved")}` });
       console.log(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
     } else {
       const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });

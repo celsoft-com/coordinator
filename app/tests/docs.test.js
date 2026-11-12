@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, coord, json, node } from "./helpers.js";
+import { scratch, makeHub, coord, json, node, MOD } from "./helpers.js";
 
 function hubWithIssue(t) {
   const home = scratch(t);
@@ -65,4 +65,12 @@ test("an issue's leash is gated or free, gated by default", (t) => {
   assert.equal(json(home, ["issue", "fix-login"]).leash, "gated");
   assert.equal(json(home, ["issue", "leash", "fix-login", "free"]).leash, "free");
   assert.match(coord(home, ["issue", "leash", "fix-login", "loose"]).err, /gated or free/);
+});
+
+test("an approved plan is told to the slot that made it, never the whole track; one the user recorded to the lead", async () => {
+  const { approvalFor } = await import(join(MOD, "docs.js"));
+  const issue = { slots: [{ repo: "api", slot: "api@t1" }, { repo: "web", slot: "web@t1", lead: true }] };
+  assert.equal(approvalFor(issue, { by: "api@t1" }), "api@t1");
+  assert.equal(approvalFor(issue, { by: "the user" }), "web@t1");
+  assert.equal(approvalFor({ slots: [{ repo: "api", slot: "api@t1" }] }, { by: "the user" }), null);
 });

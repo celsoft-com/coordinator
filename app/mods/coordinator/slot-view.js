@@ -11,6 +11,7 @@ import { serverLabels } from "./hub.js";
 import { slotRecord } from "./slots.js";
 import { briefed } from "./install.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
+import { showIssue, approvePlan, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { panelFrame, text, badge, stageBadge, smallButton, note, link, panelSection, panelRow, slotGlyph, callout, composer, agentStatus } from "./ui.js";
 
@@ -23,6 +24,7 @@ export class SlotView {
   constructor(_view, cx) {
     this.key = null;
     this.record = null;
+    this.issue = null;
     this.messages = null;
     this.error = null;
     this.sending = false;
@@ -57,13 +59,50 @@ export class SlotView {
     // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
     if (this.secrets.target !== c.name) this.secrets.load(cx, machine, c.name);
     cx.spawn(async (cx) => {
-      const [record, messages] = await Promise.all([slotRecord(machine, c.name), slotMessages(machine, c.name).catch(() => null)]);
+      const [record, messages, issue] = await Promise.all([slotRecord(machine, c.name), slotMessages(machine, c.name).catch(() => null), showIssue(machine, c.slot.track)]);
       if (this.current()?.name !== c.name) return;
       this.record = record;
+      this.issue = issue;
       this.messages = messages;
       if ((messages ?? []).some((m) => m.to === "user")) await markSeen(machine, c.name).catch(() => null);
       cx.notify();
     });
+  }
+
+  // The plans its agent made on its issue (they're the issue's, made by this slot): Open, and Approve while one waits.
+  plans(t, c) {
+    const machine = c.space.machine ?? null;
+    const slug = c.slot.track;
+    const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
+    const open = (p) => (p.doc ? () => openDoc(machine, slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
+    const approve = (p) => (cx) => {
+      if (this.approving) return;
+      this.approving = p.name;
+      cx.notify();
+      cx.spawn(async (cx) => {
+        await approvePlan(machine, slug, p.name).then(() => (this.key = null)).catch((e) => this.fail(e));
+        this.approving = null;
+        cx.notify();
+      });
+    };
+    const live = this.issue?.state !== "closed";
+    return {
+      waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `${p.name} waits for your approval.`, [
+        smallButton(t, `slot-plan-open-${n}`, "Open", open(p)),
+        smallButton(t, `slot-plan-approve-${n}`, this.approving === p.name ? "Approving…" : "Approve", approve(p), { strong: true }),
+      ])) : [],
+      rows: mine.map((p, n) => panelRow(t, `slot-plan-${n}`, {
+        glyph: svg("mods/files/file.svg").size(12).text_color(t.muted),
+        name: p.name,
+        detail: "plan",
+        right: badge(t, p.approved ? `Approved${p.approved.version ? ` · v${p.approved.version}` : ""}` : "Waiting for you", p.approved ? "success" : "warning"),
+        onClick: open(p),
+      })),
+    };
+  }
+
+  fail(e) {
+    this.error = String(e?.message ?? e);
   }
 
   // Tells a hand-started Claude it's the slot's agent, as an agent started here is told.
@@ -139,6 +178,7 @@ export class SlotView {
     const agentState = !a ? "No agent" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[a.status] ?? a.status;
     const r = this.record ?? { properties: [], badges: [] };
     const landing = this.landing(t);
+    const plans = this.plans(t, c);
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       .child(h_flex().gap(6).items_center()
         .child(svg("mods/workspace-chrome/branch.svg").size(12).flex_none().text_color(t.dim))
@@ -152,6 +192,8 @@ export class SlotView {
       .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it doesn't know how to work here yet.", [
         smallButton(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a), { strong: true }),
       ])))
+      .children(plans.waiting)
+      .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
       .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
       .when(r.properties.length > 0, (el) => el.child(panelSection(t, "Properties"))
         .children(r.properties.map((p) => panelRow(t, `slot-prop-${p.name}`, { name: p.name, detail: p.value, onClick: p.link ? () => openLink(p.link) : null }))))

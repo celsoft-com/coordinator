@@ -76,13 +76,15 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
 });
 
 // A hub answering coord: a slot record, its messages, and what a send says.
-function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" } } = {}) {
+function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (args.includes("log")) return { code: 0, stdout: JSON.stringify(messages), stderr: "" };
+    if (args.includes("plan")) return { code: 0, stdout: "{}", stderr: "" };
+    if (args.includes("issue")) return issue ? { code: 0, stdout: JSON.stringify(issue), stderr: "" } : { code: 3, stdout: "", stderr: "no issue" };
     if (args.includes("seen")) return { code: 0, stdout: "{}", stderr: "" };
     if (args.includes("send")) return { code: 0, stdout: JSON.stringify(sent), stderr: "" };
     if (args.includes("secrets")) return { code: 0, stdout: JSON.stringify({ ignored: true, keys: [{ name: "API_KEY", declared: true, state: args.includes("set") ? "filled" : "missing" }] }), stderr: "" };
@@ -134,6 +136,25 @@ test("the Slot view sends the user's message to its agent, and says when it's ke
   assert.ok(calls.some((c) => c.includes("send") && c.includes("please rebase")));
   assert.equal(view.draft.value(), "");
   assert.match(fake.notes.at(-1).title, /Kept for coordinator@herdr-mod/);
+});
+
+test("the Slot view shows the plans its own agent made, waiting ones first with Approve; never another slot's", async () => {
+  const calls = hubAnswers({
+    issue: { slug: "herdr-mod", state: "held", slots: [], plans: [
+      { name: "Rebuild plan", target: "https://example.com/plan", doc: false, by: "coordinator@herdr-mod", approved: null },
+      { name: "API plan", target: "https://example.com/api", doc: false, by: "api@herdr-mod", approved: null },
+    ] },
+  });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  for (const want of ["Rebuild plan waits for your approval.", "Plans", "Waiting for you"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("API plan"), "another slot's plan stays on the issue");
+  find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("plan approve Rebuild plan --issue herdr-mod")));
 });
 
 test("the Slot view says when the focused space isn't a slot", () => {
