@@ -7,7 +7,7 @@ import { shared } from "herdr";
 import { hubs } from "./store.js";
 import { reposOf, addRepo } from "./hub-repos.js";
 import { openRepoDialog, REPOS_CHANGED } from "./repo-dialog.js";
-import { panelFrame, panelSection, panelRow, note, composer, text, iconButton } from "./ui.js";
+import { panelFrame, panelSection, panelRow, note, composer, text, iconTabBarButton } from "./ui.js";
 
 const EVERY_MS = 60_000;
 const CHANGED_MS = 1000;
@@ -87,7 +87,7 @@ export class ReposView {
   row(t, r) {
     return panelRow(t, `rv-repo-${r}`, {
       name: short(r),
-      right: this.hovered === r ? iconButton(t, `rv-gear-${r}`, "mods/coordinator/gear.svg", `${short(r)}'s settings`, () => openRepoDialog(r)) : null,
+      right: this.hovered === r ? iconTabBarButton(t, `rv-gear-${r}`, "mods/coordinator/gear.svg", `${short(r)}'s settings`, () => openRepoDialog(r)) : null,
     }).on_hover((on, cx) => {
       if (on) this.hovered = r;
       else if (this.hovered === r) this.hovered = null;
