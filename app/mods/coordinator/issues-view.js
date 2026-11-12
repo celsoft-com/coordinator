@@ -12,12 +12,11 @@ import { hubs, hubOf } from "./store.js";
 import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
 import { hubHeader, panelFrame, link, note, smallButton, badge, text, field, panelSection, panelRow, slotGlyph, callout, composer } from "./ui.js";
-import { startIssue } from "./slots.js";
+import { startIssue, slotOfSpace } from "./slots.js";
 import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { actionsFor, runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
-import { slotOf } from "./shared.js";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const EVERY_MS = 60_000;
@@ -194,7 +193,7 @@ export class IssuesView {
 
   // The slot's space on its hub, when it has one: a click on its row goes to its agent.
   goTo(i, repo) {
-    const space = spaces().find((s) => machineKey(s.machine) === machineKey(i.machine) && slotOf(s.folder)?.repo === repo && slotOf(s.folder)?.track === i.slug);
+    const space = spaces().find((s) => machineKey(s.machine) === machineKey(i.machine) && slotOfSpace(s)?.repo === repo && slotOfSpace(s)?.track === i.slug);
     if (!space) return false;
     const a = agents().find((x) => x.space === space.id);
     if (a) run("pane.focus", { pane: a.pane });

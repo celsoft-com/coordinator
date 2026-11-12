@@ -41,6 +41,7 @@ export const setShared = (k, v) => {
 };
 export const machines = () => fake.machines;
 export const spaces = () => fake.spaces;
+export const panes = () => fake.panes ?? [];
 export const agents = () => fake.agents;
 export const terminals = () => fake.terminals;
 export const layout = () => fake.layout;

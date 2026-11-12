@@ -4,12 +4,21 @@
 // branch checked out if it exists, else new from the checkout's HEAD), and its
 // space opened there, so Herdr nests it under the repo's.
 
-import { run, spaces, agents } from "herdr";
+import { run, spaces, agents, panes } from "herdr";
 import { sh, sameMachine } from "./machine.js";
+import { slotOf } from "./shared.js";
 import { agentArgv, installCoord, coordJson } from "./install.js";
 import { ready } from "./check.js";
 import { listRepos } from "./repos.js";
 import { admit } from "./hub-throttle.js";
+
+// Where a space is now, as Herdr's own Spaces list says: its first terminal's live folder, else where it was made
+// (a space opened with + starts at home, folder empty, and is where its terminal went). `ps`: panes(), when read once.
+export function placeOf(space, ps = panes()) {
+  const tabs = new Set((space.tabs ?? []).map((c) => c.id));
+  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
+}
+export const slotOfSpace = (space, ps) => slotOf(placeOf(space, ps));
 
 // The slot's worktree for repo $1 on track $2, made when it isn't there; prints its path. A branch that exists
 // is checked out; a new one starts from the latest default branch on origin (fetched now), else from HEAD.
@@ -31,7 +40,7 @@ export async function startSlot(machine, base, repo, track) {
   const r = await sh(machine, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
   if (r.code !== 0) throw new Error(`couldn't make ${name}@${track}'s worktree: ${r.stderr.trim()}`);
   const folder = r.stdout.trim();
-  const space = spaces().find((s) => sameMachine(s.machine, machine) && s.folder?.replace(/\/$/, "") === folder);
+  const space = spaces().find((s) => sameMachine(s.machine, machine) && placeOf(s)?.replace(/\/$/, "") === folder);
   if (space && agents().some((a) => a.space === space.id)) return "running";
   if (space) {
     run("tab.new", { space: space.id, folder, argv: agentArgv(true) });
@@ -70,7 +79,7 @@ export async function slotState(machine, folder) {
 export async function removeSlot(machine, space, state) {
   run("space.close", { id: space.id, confirmed: true });
   if (state.gone) return;
-  const r = await sh(machine, 'git -C "$1" worktree remove $3 "$2"', [state.main, space.folder, state.dirty ? "--force" : ""], { timeout: 600000 });
+  const r = await sh(machine, 'git -C "$1" worktree remove $3 "$2"', [state.main, placeOf(space), state.dirty ? "--force" : ""], { timeout: 600000 });
   if (r.code !== 0) throw new Error(r.stderr.trim() || "git worktree remove failed.");
 }
 

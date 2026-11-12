@@ -108,6 +108,20 @@ test("the tab bar's buttons put back a sidebar panel Herdr dropped from Coordina
   delete fake.shared.layout;
 });
 
+test("a space opened with + (no folder) is where its terminal is, as Herdr's Spaces list says: a worktree's is that slot, and opens in Zed", async () => {
+  fake.spaces = [{ id: "sp9", machine: "mini", name: "herdr-mod", folder: "", tabs: [{ id: "tb9" }] }];
+  fake.panes = [{ tab: "tb9", cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod" }];
+  fake.agents = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  assert.ok(!textOf(view.render(cx)).includes("Other"), "a slot, not Other");
+  find(view.render(cx), "s-sp9").handlers.on_hover(true, cx);
+  assert.ok(find(view.render(cx), "zed-sp9"), "Zed on hover");
+  fake.panes = [];
+  await cx.settle();
+});
+
 test("a hub that needs setup says so in the panel, and the note opens the setup guide", async () => {
   fake.shared["coordinator.checks"].mini = { problems: [{ id: "node", level: "error", say: "Node isn't installed.", fix: "Install it", cmd: "brew install node" }], at: 0 };
   const view = new Coordinator();

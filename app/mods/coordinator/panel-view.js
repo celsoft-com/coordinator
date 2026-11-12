@@ -7,11 +7,11 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify, focused } from "herdr";
-import { slotOf, LABEL } from "./shared.js";
+import { LABEL } from "./shared.js";
 import { readHubIssues, lacks } from "./hub-issues.js";
 import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
 import { upkeep } from "./upkeep.js";
-import { resume, startIssue } from "./slots.js";
+import { resume, startIssue, placeOf, slotOfSpace } from "./slots.js";
 import { readThrottle, broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
 import { openRemove } from "./remove-dialog.js";
 import { followSettings, hubs } from "./store.js";
@@ -88,7 +88,7 @@ export class PanelView {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     return agents().flatMap((a) => {
       const space = spaces().find((s) => s.id === a.space);
-      const slot = space ? slotOf(space.folder) : null;
+      const slot = space ? slotOfSpace(space) : null;
       return slot ? [{ address: a.address, pane: a.pane, slot: `${slot.repo}@${slot.track}`, stage: labels.get(a.address)?.[LABEL.stage] ?? null }] : [];
     });
   }
@@ -141,11 +141,11 @@ export class PanelView {
     const all = agents();
     for (const [key, m] of Object.entries(mail))
       for (const [slotName, count] of Object.entries(m.waiting ?? {})) {
-        const space = spaces().find((s) => machineKey(s.machine) === key && slotOf(s.folder) && `${slotOf(s.folder).repo}@${slotOf(s.folder).track}` === slotName);
+        const space = spaces().find((s) => machineKey(s.machine) === key && slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === slotName);
         if ((space && all.some((a) => a.space === space.id)) || this.resumed[`${key}|${slotName}`] === count) continue;
         if (space) {
           this.resumed[`${key}|${slotName}`] = count;
-          act(`Couldn't bring ${slotName} back`, () => resume(space, slotOf(space.folder)));
+          act(`Couldn't bring ${slotName} back`, () => resume(space, slotOfSpace(space)));
           continue;
         }
         // Not started yet: a slot on one of the hub's issues (a lead brought its repo on), started to read it.
@@ -170,8 +170,8 @@ export class PanelView {
             const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
             if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true }));
           } else {
-            const space = spaces().find((s) => machineKey(s.machine) === machineKey(h.machine) && slotOf(s.folder) && `${slotOf(s.folder).repo}@${slotOf(s.folder).track}` === r.slot);
-            if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOf(space.folder)));
+            const space = spaces().find((s) => machineKey(s.machine) === machineKey(h.machine) && slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
+            if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space)));
           }
           await broughtBack(h.machine, r.slot);
         }
@@ -241,10 +241,10 @@ export class PanelView {
         act(`Couldn't resume ${repo}`, () => resume(s, slot));
       }, { size: 11 })))
       // Any space opens in Zed, on its machine: where its focused terminal is, else its folder.
-      .when(hovered && Boolean(s.folder), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
+      .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
         cx.stop_propagation();
         const cwd = s.active ? focused()?.cwd : null;
-        act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || s.folder));
+        act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || placeOf(s)));
       }, { size: 11 })))
       .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
         cx.stop_propagation();
@@ -281,7 +281,7 @@ export class PanelView {
     const list = spaces()
       .filter((s) => machineKey(s.machine) === machineKey(h.machine))
       .map((s) => {
-        const slot = slotOf(s.folder);
+        const slot = slotOfSpace(s);
         return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? null, repo: slot?.repo ?? s.name };
       })
       .sort((x, y) => (x.track === null) - (y.track === null) || (x.track ?? "").localeCompare(y.track ?? "") || x.repo.localeCompare(y.repo));

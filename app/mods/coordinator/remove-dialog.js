@@ -4,9 +4,8 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, closeOverlay, openOverlay, props, notify } from "herdr";
-import { slotOf } from "./shared.js";
 import { showIssue } from "./hub-issues.js";
-import { slotState, removeSlot, slotRecord } from "./slots.js";
+import { slotState, removeSlot, slotRecord, placeOf, slotOfSpace } from "./slots.js";
 import { dialogHeader, intro, primary, secondary, warning, tilde } from "./ui.js";
 
 
@@ -17,7 +16,7 @@ export class RemoveDialog {
   constructor(_view, cx) {
     this.handle = cx.focus_handle();
     this.space = spaces().find((s) => s.id === props()?.space) ?? null;
-    this.slot = this.space ? slotOf(this.space.folder) : null;
+    this.slot = this.space ? slotOfSpace(this.space) : null;
     this.state = null;
     this.issue = undefined;
     this.error = null;
@@ -27,7 +26,7 @@ export class RemoveDialog {
     const machine = this.space.machine ?? null;
     cx.spawn(async (cx) => {
       try {
-        this.state = await slotState(machine, this.space.folder);
+        this.state = await slotState(machine, placeOf(this.space));
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
@@ -86,7 +85,7 @@ export class RemoveDialog {
         cx.stop_propagation();
       })
       .child(dialogHeader(t, `Remove ${this.name()}?`, () => this.close()))
-      .child(intro(t, !this.space ? "This space is gone already." : `Closes its space and deletes its worktree, ${tilde(this.space.folder)}. Its branch, ${this.slot?.track ?? "its branch"}, stays.`))
+      .child(intro(t, !this.space ? "This space is gone already." : `Closes its space and deletes its worktree, ${tilde(placeOf(this.space))}. Its branch, ${this.slot?.track ?? "its branch"}, stays.`))
       .when(Boolean(this.issueLine()), (el) => el.child(div().text_size(12.8).line_height("19px").text_color(t.muted).child(this.issueLine())))
       .children(losses.map((l) => warning(t, l)))
       .when(!s && !this.error && Boolean(this.space), (el) => el.child(div().text_size(12).text_color(t.dim).child("Checking for uncommitted work…")))

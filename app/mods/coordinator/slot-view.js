@@ -5,10 +5,10 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
-import { slotOf, LABEL, sender } from "./shared.js";
+import { LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { serverLabels } from "./hub.js";
-import { slotRecord } from "./slots.js";
+import { slotRecord, slotOfSpace } from "./slots.js";
 import { briefed } from "./install.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
 import { showIssue, approvePlan, openDoc } from "./hub-issues.js";
@@ -43,7 +43,7 @@ export class SlotView {
   current() {
     const f = focused();
     const space = f ? spaces().find((s) => s.id === f.space) : null;
-    const slot = space ? slotOf(space.folder) : null;
+    const slot = space ? slotOfSpace(space) : null;
     return slot ? { space, slot, name: `${slot.repo}@${slot.track}` } : null;
   }
 
