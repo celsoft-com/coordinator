@@ -109,7 +109,7 @@ export class IssuesView {
   }
 
   note(t, text, tone = t.dim) {
-    return div().px(8).py(6).text_size(12).line_height("17px").text_color(tone).child(text);
+    return div().w_full().min_w(0).px(8).py(6).text_size(12).line_height("17px").text_color(tone).child(text);
   }
 
   row(t, i) {
@@ -145,8 +145,8 @@ export class IssuesView {
         const lacks = this.unready(h);
         if (!h.online) out.push(this.note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
         else if (lacks.length)
-          out.push(v_flex().px(8).py(6).gap(8)
-            .child(div().text_size(12.5).line_height("18px").text_color(t.foreground).child(`${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`))
+          out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
+            .child(div().w_full().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(`${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`))
             .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
         else if (error) out.push(this.note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, t.blocked));
         else if (mine.length === 0) out.push(this.note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
@@ -176,7 +176,7 @@ export class IssuesView {
         .child(this.button(t, "iv-edit", "Edit", false, () => openIssueDialog({ hub: key(i.machine), slug: i.slug })))
         .child(this.button(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue", false,
           (cx) => this.act(cx, "state", () => coordJson(i.machine, "issue", i.state === "closed" ? "reopen" : "close", i.slug))))
-        .when(Boolean(this.error), (el) => el.child(div().flex_1().text_size(11.5).text_color(t.blocked).child(this.error))));
+        .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.error))));
   }
 
   // Reads at once when the hubs change (one switched on, back in reach, set up, its issues changed) or the view is opened again.

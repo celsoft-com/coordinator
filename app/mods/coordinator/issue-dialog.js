@@ -190,7 +190,7 @@ export class IssueDialog {
           .child(this.button(t, "is-save", this.busy === "save" ? "Saving…" : "Save", false, (cx) => this.act(cx, "save", () => this.save())))
           .when(!closed, (el) => el.child(this.button(t, "is-start", this.busy === "start" ? "Starting…" : "Start", true, (cx) => this.act(cx, "start", () => this.start()))))
           .when(Boolean(this.issue), (el) => el.child(this.button(t, "is-state", closed ? "Reopen" : "Close issue", false, (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")))))
-          .when(Boolean(this.error), (el) => el.child(div().flex_1().text_size(11.5).text_color(t.blocked).child(this.error))),
+          .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.error))),
       );
   }
 }

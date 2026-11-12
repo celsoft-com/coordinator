@@ -116,7 +116,7 @@ export function ready(machine) {
   if (errors.length) throw new Error(`${machine ?? "This computer"} isn't ready: ${errors.map((p) => p.say).join(" ")} Its heading in Coordinator says what to do.`);
 }
 
-export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 520, height: 460, props: { dialog: "check", hub: key(machine) } });
+export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.8, props: { dialog: "check", hub: key(machine) } });
 
 const busy = new Set();
 
@@ -137,13 +137,13 @@ export function setupGuide(t, machine, { only } = {}) {
   const c = checksOf(machine);
   const problems = (c?.problems ?? []).filter((p) => !only || only(p));
   const id = key(machine) || "local";
-  return v_flex().gap(6)
-    .children(problems.map((p, i) => v_flex().id(`ck-${id}-${i}`).p(10).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border)
-      .child(h_flex().gap(8).items_start()
+  return v_flex().w_full().min_w(0).gap(6)
+    .children(problems.map((p, i) => v_flex().id(`ck-${id}-${i}`).w_full().min_w(0).p(10).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border)
+      .child(h_flex().w_full().min_w(0).gap(8).items_start()
         .child(div().mt(5).size(7).flex_none().rounded(4).bg(p.level === "error" ? t.blocked : t.idle ?? t.dim))
-        .child(div().flex_1().text_size(12.5).line_height("18px").text_color(t.foreground).child(p.say)))
-      .child(div().pl(15).text_size(12).line_height("17px").text_color(t.muted).child(p.fix))
-      .when(Boolean(p.cmd), (el) => el.child(div().ml(15).px(8).py(5).rounded(6).bg(t.background).border_1().border_color(t.border)
+        .child(div().flex_1().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(p.say)))
+      .child(div().w_full().min_w(0).pl(15).text_size(12).line_height("17px").text_color(t.muted).child(p.fix))
+      .when(Boolean(p.cmd), (el) => el.child(div().ml(15).min_w(0).px(8).py(5).rounded(6).bg(t.background).border_1().border_color(t.border)
         .font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.foreground).child(p.cmd ?? "")))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
@@ -164,10 +164,10 @@ export class CheckDialog {
   render(t) {
     const c = checksOf(this.machine);
     const problems = c?.problems ?? [];
-    return v_flex().size_full().p(18).gap(8).bg(t.popover).text_size(13)
+    return v_flex().size_full().min_w(0).p(18).gap(8).bg(t.popover).text_size(13)
       .child(div().text_size(15).font_semibold().text_color(t.foreground).child(`Setting up ${this.machine ?? "this computer"}`))
       .child(div().text_size(12).line_height("17px").text_color(t.dim).child(
         !c ? "Checking…" : problems.length === 0 ? "Everything a hub needs is there." : "Run each command in a shell there, then check again. Coordinator puts its own coord on the machine; these are the tools it needs."))
-      .child(v_flex().id("ck-list").flex_1().min_h(0).overflow_y_scrollbar().child(setupGuide(t, this.machine)));
+      .child(v_flex().id("ck-list").w_full().flex_1().min_h(0).overflow_y_scrollbar().child(setupGuide(t, this.machine)));
   }
 }

@@ -262,7 +262,7 @@ export class SettingsDialog {
               .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88))
               .on_click((_e, cx) => this.save(cx))
               .child(this.saving ? "Saving…" : "Save"))
-          .when(Boolean(this.error), (el) => el.child(div().flex_1().text_size(12).text_color(t.blocked).child(this.error))),
+          .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error))),
       );
   }
 }
