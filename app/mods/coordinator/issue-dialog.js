@@ -9,7 +9,7 @@ import { hubs, hubOf } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
-import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue } from "./hub-issues.js";
+import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue } from "./slots.js";
 import { listRepos, repoName, cloneRepo } from "./repos.js";
 import { ready } from "./check.js";
@@ -37,6 +37,7 @@ export class IssueDialog {
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
     this.type = "task";
+    this.leash = "gated";
     // What's wrong with the track or title as typed, shown under each (only once something is typed).
     this.slugInput.on("change", (_e, cx) => cx.notify());
     this.title.on("change", (_e, cx) => cx.notify());
@@ -71,6 +72,7 @@ export class IssueDialog {
           this.issue = issue;
           this.title.set_value(issue.title);
           this.type = issue.type ?? "task";
+          this.leash = issue.leash ?? "gated";
           this.chosen = new Set(issue.repos);
           this.body = this.editor(issue.body);
         }
@@ -134,6 +136,7 @@ export class IssueDialog {
     const change = { title: this.title.value().trim(), body: this.body.value(), repos: [...this.chosen], type: this.type };
     this.issue = this.slug ? await editIssue(this.machine, this.slug, change) : await createIssue(this.machine, this.slugInput.value().trim(), change);
     this.slug = this.issue.slug;
+    if ((this.issue.leash ?? "gated") !== this.leash) this.issue = await setLeash(this.machine, this.slug, this.leash);
   }
 
   // Saved, then closed: it shows in Issues.
@@ -239,6 +242,10 @@ export class IssueDialog {
         .when(Boolean(titleWrong), (el) => el.child(warning(t, titleWrong)))
         .child(label(t, "Type"))
         .child(h_flex().child(segmented(t, "is-type", TYPES.map((x) => [x, x.charAt(0).toUpperCase() + x.slice(1)]), this.type, (v, cx) => { this.type = v; cx.notify(); })))
+        .child(label(t, "Agents"))
+        .child(h_flex().gap(12).items_center()
+          .child(segmented(t, "is-leash", [["gated", "Gated"], ["free", "Free"]], this.leash, (v, cx) => { this.leash = v; cx.notify(); }))
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child(this.leash === "gated" ? "They plan first and wait for your approval, and ask before landing." : "They plan as they see fit, and land when done.")))
         .child(label(t, "Repos"))
         .child(field(t, Input.new(this.filter), this.focused === "repos"))
         .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))

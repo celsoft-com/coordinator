@@ -233,10 +233,12 @@ test("Start with no repos picked says so and saves nothing; Save closes the dial
   assert.equal(dialog.error, "Pick the repos it touches.");
   assert.ok(!calls.some((c) => c.includes("issue")), "nothing saved");
   assert.equal(dialog.slug, null);
+  find(dialog.render(theme), "is-leash-free").handlers.on_click(null, cx);
   find(dialog.render(theme), "is-save").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("issue")), "saved");
   assert.equal(dialog.slug, "fix-login");
+  assert.ok(calls.some((c) => c.includes("issue leash fix-login free")), "made free, as chosen");
 });
 
 test("Remove slot names the slot, what it means for its issue, and what would be lost", async () => {
