@@ -206,13 +206,6 @@ export const tabBarButton = (t, id, icon, title, on, onClick) =>
     .on_click(() => onClick())
     .child(svg(icon).size(14)).child(title);
 
-// The same button with its icon alone, square, its name in a tooltip.
-export const iconTabBarButton = (t, id, icon, tooltip, onClick) =>
-  h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(6).cursor_pointer().bg(t.chrome).text_color(t.muted).tooltip(tooltip)
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-    .child(svg(icon).size(14));
-
 // A small icon button, as Herdr's + on a machine's heading.
 export const iconButton = (t, id, icon, tooltip, onClick) =>
   div().id(id).flex_none().p(4).rounded(5).cursor_pointer().text_color(t.muted).tooltip(tooltip)

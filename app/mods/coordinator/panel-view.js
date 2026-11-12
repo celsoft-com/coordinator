@@ -20,7 +20,7 @@ import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
-import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, iconTabBarButton, sidebarHeader, note, slotGlyph } from "./ui.js";
+import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, tabBarButton, sidebarHeader, note, slotGlyph } from "./ui.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { accountSync } from "./github.js";
@@ -317,7 +317,7 @@ export class PanelView {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
     return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
-      .child(sidebarHeader(t, "Coordinator", [iconTabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", () => openSettings())]))
+      .child(sidebarHeader(t, "Coordinator", [tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings())]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }
