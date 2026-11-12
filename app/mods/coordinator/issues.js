@@ -49,11 +49,11 @@ function view(slug, meta, body) {
   const slots = (meta.repos ?? []).map((repo) => {
     const r = record[repo] ?? {};
     const status = r.landed ? "landed" : started(repo, slug) ? "working" : "not started";
-    return { repo, slot: `${repo}@${slug}`, status, ...(r.landed ? { landed: r.landed } : {}) };
+    return { repo, slot: `${repo}@${slug}`, status, ...(r.landed ? { landed: r.landed } : {}), ...(r.stage ? { stage: r.stage } : {}) };
   });
   // Held from its first slot's start until it closes; open while none has started.
   const state = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  return { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state, slots, body };
+  return { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state, slots, record, body };
 }
 
 function read(slug) {
@@ -81,7 +81,8 @@ function save(issue) {
   return read(slug);
 }
 
-const recordOf = (issue) => Object.fromEntries(issue.slots.filter((s) => s.landed).map((s) => [s.repo, { landed: s.landed }]));
+// Each slot's kept record (landed, stage, later properties and badges), by repo.
+const recordOf = (issue) => ({ ...(issue.record ?? {}) });
 
 function repos(list) {
   const out = [...new Set((list ?? []).map((r) => r.trim()).filter(Boolean))];
@@ -156,8 +157,21 @@ export function landed(slotName, note) {
   if (!slot || !existsSync(HUB)) return null;
   const issue = read(slot.track);
   if (!issue || !issue.repos.includes(slot.repo) || issue.state === "closed") return null;
-  const record = { ...recordOf(issue), [slot.repo]: { landed: { at: now(), note } } };
+  const record = recordOf(issue);
+  record[slot.repo] = { ...(record[slot.repo] ?? {}), landed: { at: now(), note } };
   const next = save({ ...issue, record });
   if (next.slots.every((s) => s.status === "landed")) return close(slot.track, { how: "landed", note: next.slots.map((s) => `${s.repo}: ${s.landed.note ?? "landed"}`).join("; ") });
   return next;
+}
+
+// A slot's stage, as its agent names it (with what it's doing), kept on its track's issue so it outlives the agent.
+// Nothing when the track has no issue on this hub or the repo isn't on it.
+export function setStage(slotName, stage) {
+  const slot = parseSlot(slotName);
+  if (!slot || !existsSync(HUB)) return null;
+  const issue = read(slot.track);
+  if (!issue || !issue.repos.includes(slot.repo)) return null;
+  const record = recordOf(issue);
+  record[slot.repo] = { ...(record[slot.repo] ?? {}), stage: { ...stage, at: now() } };
+  return save({ ...issue, record });
 }

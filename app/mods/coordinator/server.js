@@ -13,7 +13,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slotName, slotOf } from "./shared.js";
-import { Landings, Refusal } from "./land.js";
+import { Landings, Refusal, STAGE } from "./land.js";
+import * as issues from "./issues.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
@@ -21,6 +22,7 @@ const LOG = join(STATE, "messages.jsonl");
 const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
 const HEARD = "coord.msg";
+const STAGE_TEXT = "coord.stage_text";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 // The code's version: a hash of the files that run, so a client can tell a server running older code.
@@ -66,6 +68,21 @@ function send({ from, to, message }) {
   return sent;
 }
 
+// The stages landing sets; agents name any other.
+const LANDING_STAGES = ["landing", "pr", "landed"];
+const STAGE_NAME = /^[a-z][a-z0-9_]{0,23}$/;
+
+// An agent names its slot's stage, shown live on its terminal (every Herdr client sees it) and kept on its issue.
+function stage({ from, name, text }) {
+  if (!from.slot) throw new Refusal("Run coord stage in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
+  if (!STAGE_NAME.test(name ?? "")) throw new Refusal("A stage is one lowercase word or snake_case, at most 24 characters, such as planning or building.", 2);
+  if (LANDING_STAGES.includes(name)) throw new Refusal(`${name} is landing's own stage: coord land sets it.`, 4);
+  const line = (text ?? "").split("\n")[0].slice(0, 200);
+  if (from.address) hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${line}`);
+  issues.setStage(from.slot, { name, text: line || null });
+  return { slot: from.slot, stage: name, text: line || null };
+}
+
 function log({ limit = 20 }) {
   let lines = [];
   try {
@@ -87,6 +104,7 @@ export function serve(path) {
     send,
     log,
     land: (p) => landings.land(p),
+    stage,
     status: () => ({ landings: landings.store.landings }),
     stop: () => {
       setImmediate(() => process.exit(0));

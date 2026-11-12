@@ -83,10 +83,14 @@ function link(t, id, label, onClick) {
 const KEEP_MS = 10 * 60_000;
 const STAGES = { landing: ["Landing", "working"], pr: ["PR open", "working"], landed: ["Landed", "done"] };
 
-function badge(t, stage) {
-  const [label, tone] = STAGES[stage] ?? [];
-  if (!label) return null;
-  return div().flex_none().px(6).h(18).rounded(5).bg(t[tone] + "26").text_size(10.5).font_semibold().text_color(t[tone]).flex().items_center().child(label);
+// A slot's stage: landing's own in their tones, an agent's own in a neutral one, what it's doing on hover.
+function badge(t, id, stage, text) {
+  if (!stage) return null;
+  const [label, tone] = STAGES[stage] ?? [stage.charAt(0).toUpperCase() + stage.slice(1).replace(/_/g, " "), null];
+  const color = tone ? t[tone] : t.muted;
+  return div().id(`stage-${id}`).flex_none().px(6).h(18).rounded(5).bg((tone ? t[tone] : t.dim) + "26").text_size(10.5).font_semibold().text_color(color).flex().items_center()
+    .when(Boolean(text), (el) => el.tooltip(text))
+    .child(label);
 }
 
 // Runs a slot action, telling the user when it fails.
@@ -211,6 +215,7 @@ export default class Coordinator extends View {
   slotRow(t, { s, slot, a, track, repo }, labels) {
     const stage = a ? labels.get(a.address)?.["coord.stage"] : null;
     const said = a ? labels.get(a.address)?.["coord.msg"] : null;
+    const stageText = a ? labels.get(a.address)?.["coord.stage_text"] : null;
     if (a) this.announce(a, `${repo}@${track}`, stage);
     const hovered = this.hovered === s.id;
     const pic = a ? icon(a.program, t.foreground) : null;
@@ -246,7 +251,7 @@ export default class Coordinator extends View {
         cx.stop_propagation();
         remove(s);
       })))
-      .when(Boolean(badge(t, stage)), (el) => el.child(badge(t, stage)))
+      .when(Boolean(stage), (el) => el.child(badge(t, s.id, stage, stageText)))
       .when(Boolean(s.status), (el) => el.child(status(t, s.status)));
   }
 

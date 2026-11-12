@@ -18,6 +18,7 @@ coord send <slot> "<message>"  deliver a message to that slot's agent (slot: rep
 coord log [n]                  the last n messages sent on this machine (default 20)
 coord land [--more]            land this worktree's work: push it, or open its PR and watch it until it merges;
                                that records the slot landed on its issue (--more: a piece of it, not that)
+coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord status                   the landings this machine's server is watching
 coord issue [<slug>]           an issue (default: this slot's track's); issues live on the hub
 coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
@@ -144,6 +145,10 @@ else if (command === "send") {
   const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null, more: args.includes("--more") });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
+} else if (command === "stage") {
+  if (!args[0]) fail(USAGE, 2);
+  const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
+  console.log(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
 } else if (command === "status") {
   console.log(JSON.stringify(await call("status"), null, 2));
 } else fail(USAGE, command ? 2 : 0);
