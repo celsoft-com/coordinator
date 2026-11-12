@@ -1,6 +1,6 @@
 // What a hub needs, checked on the machine: Node for coord, git for worktrees,
 // Claude Code for agents (as Herdr's knownAgents sees it, so the two agree), herdr-core's hc, gh (logged in) for landing by PR,
-// and repos in its development folder. Each problem comes with what to do about
+// (Folders, and repos, are made when they're needed.) Each problem comes with what to do about
 // it, for that machine's OS. Nothing is installed for the user.
 
 import { div } from "gpui-kit";
@@ -30,9 +30,7 @@ for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude"; do [ -x "$c" ] 
 printf 'hc\\t%s\\n' "$(found hc || { [ -x "$HOME/.local/bin/hc" ] && echo "$HOME/.local/bin/hc"; })"
 if command -v gh >/dev/null 2>&1; then
   if gh auth status >/dev/null 2>&1; then printf 'gh\\tok\\n'; else printf 'gh\\tnologin\\n'; fi
-else printf 'gh\\t\\n'; fi
-printf 'dev\\t%s\\n' "$dev"
-if [ -d "$dev/repos" ]; then printf 'repos\\t%s\\n' "$(ls -d "$dev"/repos/*/*/.git 2>/dev/null | wc -l | tr -d ' ')"; else printf 'repos\\tnone\\n'; fi`;
+else printf 'gh\\t\\n'; fi`;
 
 // Homebrew's installer, then its shellenv so brew works in the same shell (it isn't on PATH yet on Apple silicon).
 const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"';
@@ -85,13 +83,9 @@ export async function checkMachine(machine, development) {
   if (!v.hc)
     out.push({ id: "hc", level: "error", say: "herdr-core isn't set up there; agents' terminals run in it, and Herdr installs it when it connects to a machine.", fix: "In Herdr's Settings, Machines, remove the machine and add it again.", cmd: null });
   if (!v.gh)
-    out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Only repos that land by pull request need it.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}, then log in:` : "Install it (cli.github.com), then log in with gh auth login.", cmd: p.cmd ? `${p.cmd} && gh auth login` : null }; })() });
+    out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Cloning repos and landing by pull request use it.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}, then log in:` : "Install it (cli.github.com), then log in with gh auth login.", cmd: p.cmd ? `${p.cmd} && gh auth login` : null }; })() });
   else if (v.gh === "nologin")
-    out.push({ id: "gh", level: "warn", say: "gh isn't logged in to GitHub. Only repos that land by pull request need it.", fix: "Log in, in a shell there:", cmd: "gh auth login" });
-  if (v.repos === "none")
-    out.push({ id: "repos", level: "error", say: `There's no repos folder in ${development}. An issue's repos are found as ${development}/repos/<org>/<repo>.`, fix: "Make it and clone the repos you'll work on into it, in a shell there (or set another development folder for this hub in Settings):", cmd: `mkdir -p ${development}/repos && gh repo clone <org>/<repo> ${development}/repos/<org>/<repo>` });
-  else if (v.repos === "0")
-    out.push({ id: "repos", level: "error", say: `${development}/repos has no repos yet. An issue's repos are found as ${development}/repos/<org>/<repo>.`, fix: "Clone the repos you'll work on into it, in a shell there:", cmd: `gh repo clone <org>/<repo> ${development}/repos/<org>/<repo>` });
+    out.push({ id: "gh", level: "warn", say: "gh isn't logged in to GitHub. Cloning private repos and landing by pull request need it.", fix: "Log in, in a shell there:", cmd: "gh auth login" });
   return out.map((p) => ({ ...p, home: v.home }));
 }
 

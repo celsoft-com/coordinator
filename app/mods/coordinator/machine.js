@@ -1,6 +1,5 @@
 // Every command the mod runs on a machine goes through here, with the PATH the
-// user's own shell sets: their login shell ($SHELL, else the system's record of
-// it), whatever it is, is asked once as a terminal would start it (login,
+// user's own shell sets: their shell ($SHELL), whatever it is, is asked once as a terminal would start it (login,
 // interactive), so its startup files run, and prints its PATH with printenv, a
 // program every shell can run. Commands are plain sh with that PATH. Asked again
 // when the machine is checked again.
@@ -11,10 +10,7 @@ const key = (machine) => machine ?? "";
 const shells = new Map();
 
 // Prints the shell, then its PATH as the last line (whatever startup files print comes between and is dropped).
-const ASK = `s="$SHELL"
-[ -n "$s" ] || s=$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | awk '{print $2}')
-[ -n "$s" ] || s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)
-[ -n "$s" ] || s=/bin/sh
+const ASK = `s="\${SHELL:-/bin/sh}"
 printf '%s\\n' "$s"
 "$s" -l -i -c 'printenv PATH' 2>/dev/null </dev/null | tail -n 1`;
 

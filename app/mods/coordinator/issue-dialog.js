@@ -2,14 +2,14 @@
 // several), its slug (its track, set once), title, repos and description; Save writes it with coord issue, Start puts an agent
 // on its track in each of its repos, Close and Reopen change its state.
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hubs, hubOf } from "./settings.js";
 import { machineLabel } from "./hub.js";
 import { TRACK } from "./shared.js";
 import { coord } from "./install.js";
-import { listRepos, startIssue } from "./slots.js";
+import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
 
 const short = (repo) => repo.split("/").pop();
 
@@ -35,7 +35,7 @@ export class IssueDialog {
     this.busy = null;
     this.slugInput = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
     this.title = InputState.new({ placeholder: "What it's about, in a line" });
-    this.filter = InputState.new({ placeholder: "Filter repos" });
+    this.filter = InputState.new({ placeholder: "Find a repo, or org/repo to clone" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
     (this.slug ? this.title : this.slugInput).focus();
@@ -116,6 +116,16 @@ export class IssueDialog {
     closeOverlay(props().overlay);
   }
 
+  // Clones a repo onto the hub, into its development folder's repos/, then checks it for the issue.
+  clone(cx, repo) {
+    this.act(cx, "clone", async () => {
+      await cloneRepo(this.machine, this.hub.development, repo);
+      ({ base: this.base, repos: this.repos } = await listRepos(this.machine, this.hub.development));
+      this.chosen.add(short(repo));
+      this.filter.set_value("");
+    });
+  }
+
   async state(next) {
     this.issue = await coordJson(this.machine, "issue", next === "closed" ? "close" : "reopen", this.slug);
   }
@@ -140,6 +150,9 @@ export class IssueDialog {
     const q = this.filter.value().trim().toLowerCase();
     const repos = this.repos ?? [];
     const shown = repos.filter((r) => this.chosen.has(short(r)) || (q && r.toLowerCase().includes(q)));
+    // Typed org/repo (or a GitHub URL) the hub doesn't have yet: offered to clone.
+    const wanted = repoName(this.filter.value());
+    const cloneable = this.hub && this.repos !== null && wanted && !repos.some((r) => r.toLowerCase() === wanted.toLowerCase()) ? wanted : null;
     const closed = this.issue?.state === "closed";
     return v_flex()
       .size_full()
@@ -172,7 +185,12 @@ export class IssueDialog {
         v_flex().id("is-repos").h(110).flex_none().overflow_y_scrollbar().rounded(8).border_1().border_color(t.border).p(4)
           .when(!this.hub, (el) => el.child(div().p(6).text_color(t.dim).child("Pick its hub first.")))
           .when(Boolean(this.hub) && this.repos === null && !this.error, (el) => el.child(div().p(6).text_color(t.dim).child("Reading repos…")))
-          .when(this.repos !== null && shown.length === 0, (el) => el.child(div().p(6).text_color(t.dim).child("None yet; type to find repos.")))
+          .when(this.repos !== null && shown.length === 0 && !cloneable, (el) => el.child(div().p(6).text_color(t.dim).child(repos.length ? "Type to find repos, or org/repo to clone one." : `No repos on ${machineLabel(this.machine)} yet; type org/repo (or paste a GitHub URL) to clone one.`)))
+          .when(Boolean(cloneable), (el) => el.child(h_flex().id("is-clone").px(8).h(26).flex_none().items_center().gap(8).rounded(6).cursor_pointer()
+            .text_color(t.foreground).hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => this.clone(cx, cloneable))
+            .child(svg("mods/workspace-chrome/plus.svg").size(11).flex_none())
+            .child(this.busy === "clone" ? `Cloning ${cloneable}…` : `Clone ${cloneable} onto ${machineLabel(this.machine)}`)))
           .children(shown.map((r) => {
             const on = this.chosen.has(short(r));
             return h_flex().id(`is-r-${r}`).px(8).h(26).flex_none().items_center().gap(8).rounded(6).cursor_pointer()
