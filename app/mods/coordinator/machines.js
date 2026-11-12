@@ -69,6 +69,12 @@ export function add(name, target, hostKeys) {
   return { name, added: !there, ...update(name) };
 }
 
+// The machine forgotten by the hub's herdr-core (its terminals keep running there).
+export function remove(name) {
+  if (list().some((m) => m.name === name)) run(["machine", "rm", name]);
+  return { name, removed: true };
+}
+
 // The files coord is: every one in the hub's own copy, by path under it, with its hash.
 export function files() {
   const out = [];

@@ -14,7 +14,8 @@ import { writeHubSettings, switchHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { listRepos } from "./repos.js";
-import { machinesStatus } from "./upkeep.js";
+import { machinesStatus, upkeep } from "./upkeep.js";
+import { release } from "./hub-machines.js";
 import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
@@ -168,10 +169,7 @@ export class SettingsDialog {
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
             .child(div().text_size(12).text_color(t.dim).child(ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(machine))))
           .child(link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 })))
-        .child(h_flex().pl(17).gap(10).items_center()
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(div().text_size(13).text_color(t.foreground).child("Machines"))
-            .child(div().text_size(12).text_color(t.dim).child(this.machinesLine(machine)))));
+        .child(this.machinesUnder(t, machine, hub));
     if (note) row.child(h_flex().pl(17).child(note));
     if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
       row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
@@ -422,14 +420,35 @@ export class SettingsDialog {
   // GitHub ----------------------------------------------------------------
 
   // What a hub has of the accounts signed in on the GitHub hub.
-  // The machines under the hub, as the panel last brought them there: each ready, or why not.
-  machinesLine(hub) {
-    const st = machinesStatus();
-    const others = machines().filter((m) => m.name && !sameMachine(m.name, hub)).map((m) => m.name);
-    if (!st) return others.length ? "Bringing Herdr's machines under this hub…" : "Only this one: machines added in Herdr's Settings, Machines, come under it.";
-    const each = Object.entries(st.machines ?? {}).map(([name, v]) => (v.error ? `${name}: ${v.error}` : `${name}: ready`));
-    if (st.error) each.unshift(st.error);
-    return each.length ? each.join(" · ") : "Only this one: machines added in Herdr's Settings, Machines, come under it.";
+  // Every other machine in the user's Herdr, each switched on to come under the hub (agents can run there), with
+  // how it was when the panel last brought it there.
+  machinesUnder(t, machine, hub) {
+    const others = machines().filter((m) => m.name && !sameMachine(m.name, machine));
+    const on = new Set(hub.machines ?? []);
+    const st = machinesStatus()?.machines ?? {};
+    const id = `hub-${machine ?? ""}`;
+    const line = (m) => {
+      if (!on.has(m.name)) return "Not under this hub: switch on for agents to run there.";
+      if (m.layout !== "ready") return "Out of reach now.";
+      const v = st[m.name];
+      return !v ? "Coming under this hub…" : v.error ? v.error : "Under this hub: ready.";
+    };
+    const flip = (name) => (_e, cx) => this.act(cx, id, on.has(name) ? "Releasing…" : "Bringing it under…", async () => {
+      const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
+      if (on.has(name)) await release(machine, name);
+      await writeHubSettings(machine, { machines: next });
+      await load();
+      if (!on.has(name)) await upkeep(hubOf(machine));
+    });
+    return v_flex().pl(17).gap(8)
+      .child(v_flex().gap(2)
+        .child(div().text_size(13).text_color(t.foreground).child("Machines"))
+        .child(div().text_size(12).text_color(t.dim).child(others.length ? "Where agents can run besides here. Machines come from Herdr's Settings, Machines." : "Only this one: machines added in Herdr's Settings, Machines, can be switched on here.")))
+      .children(others.map((m) => h_flex().gap(10).items_center()
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().text_size(13).text_color(t.foreground).child(m.name))
+          .child(div().text_size(12).text_color(t.dim).child(line(m))))
+        .child(toggle(t, `st-m-${id}-${m.name}`, on.has(m.name), flip(m.name), !this.busy[id]))));
   }
 
   ghLine(machine) {

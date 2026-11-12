@@ -25,7 +25,7 @@ export async function probeMachines() {
       const r = await sh(machine, `cd "$HOME/${HUB}" 2>/dev/null || exit 9; cat settings.json 2>/dev/null; exit 0`, [], { timeout: 20000 }).catch(() => null);
       if (!r || (r.code !== 0 && r.code !== 9)) return null;
       const kept = parseJson(r.stdout.trim()) ?? {};
-      return { machine, hub: r.code === 9 ? null : { development: kept.development ?? DEFAULTS.development, throttle: kept.throttle !== false } };
+      return { machine, hub: r.code === 9 ? null : { development: kept.development ?? DEFAULTS.development, throttle: kept.throttle !== false, machines: Array.isArray(kept.machines) ? kept.machines : [] } };
     }),
   );
   return probed.filter(Boolean);

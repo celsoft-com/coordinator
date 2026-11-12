@@ -26,13 +26,13 @@ test("a machine becomes a hub, keeps its settings, and comes back as it was afte
   await hub.switchHub("a", true);
   await hub.writeHubSettings("a", { development: "~/Dev" });
   await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't a hub/);
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: true });
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: true, machines: [] });
   await hub.writeHubSettings("a", { throttle: false });
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false }, "one setting changed, the rest kept");
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] }, "one setting changed, the rest kept");
   await hub.switchHub("a", false);
   assert.equal((await hub.probeMachines())[0].hub, null);
   await hub.switchHub("a", true);
-  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false });
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] });
 });
 
 test("commands run with the PATH the user's own shell sets", async (t) => {
@@ -374,10 +374,10 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   }
 });
 
-test("every ready machine in the user's Herdr is brought under the hub: the hub's key added there, its host keys given to the hub", async () => {
-  const { bringUnder } = await import(join(MOD, "hub-machines.js"));
+test("machines the user switched on are brought under the hub: the hub's key added there, its host keys given to the hub; one switched off is released", async () => {
+  const { bringUnder, release } = await import(join(MOD, "hub-machines.js"));
   const real = globalThis.fetch;
-  fake.machines = [{ name: null, layout: "ready" }, { name: "hub", layout: "ready" }, { name: "box", layout: "ready" }, { name: "far", layout: "connecting" }, { name: "wsl", layout: "ready" }, { name: "old", layout: "ready" }];
+  fake.machines = [{ name: null, layout: "ready" }, { name: "hub", layout: "ready" }, { name: "box", layout: "ready" }, { name: "far", layout: "connecting" }, { name: "wsl", layout: "ready" }, { name: "old", layout: "ready" }, { name: "media", layout: "ready" }];
   fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: API("hub") } } };
   fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "hub", target: "u@hub" }, { name: "box", target: "u@box" }, { name: "wsl", target: "wsl", via: "wsl.exe -e sh -c" }, { name: "old", target: "u@old" }] }), stderr: "" });
   const onBox = [];
@@ -396,18 +396,25 @@ test("every ready machine in the user's Herdr is brought under the hub: the hub'
       args[0] === "hub" ? { key: "ssh-ed25519 AAAAhub coordinator-hub@hub" }
       : args[1] === "ls" ? { machines: [{ name: "old", target: "u@old" }] }
       : args[1] === "add" ? { name: args[2], added: true, changed: ["coord.js"] }
+      : args[1] === "rm" ? { name: args[2], removed: true }
       : { box: { changed: ["coord.js"] }, old: { changed: [] } };
     return { ok: true, status: 200, json: async () => ({ code: 0, stdout: JSON.stringify(out), stderr: "" }) };
   };
   try {
-    const r = await bringUnder("hub");
+    assert.deepEqual(await bringUnder("hub", []), {}, "none switched on: nothing touched");
+    assert.deepEqual(calls, []);
+    const r = await bringUnder("hub", ["box", "far", "wsl", "old"]);
     assert.deepEqual(Object.keys(r).sort(), ["box", "old", "wsl"]);
     assert.deepEqual(r.box, { name: "box", added: true, changed: ["coord.js"] });
     assert.deepEqual(r.old, { changed: [] }, "already under the hub: only kept current");
     assert.match(r.wsl.error, /through a command/);
     assert.ok(onBox.some(([m, a]) => m === "box" && a.includes("authorized_keys") && a.includes("ssh-ed25519 AAAAhub coordinator-hub@hub")), "the hub's key added on the machine");
-    assert.ok(!onBox.some(([m]) => m === "hub" || m === "far"), "the hub and machines out of reach are left alone");
+    assert.ok(!onBox.some(([m]) => m === "hub" || m === "far" || m === "media"), "the hub, machines out of reach, and machines not switched on are left alone");
     assert.deepEqual(calls.find(([c]) => c.startsWith("machine add")), ["machine add box u@box", "ssh-ed25519 AAAAhost root@box\n"]);
+    onBox.length = 0;
+    await release("hub", "box");
+    assert.ok(calls.some(([c]) => c === "machine rm box --json"), "the hub forgets it");
+    assert.ok(onBox.some(([m, a]) => m === "box" && a.includes("grep -vxF") && a.includes("ssh-ed25519 AAAAhub coordinator-hub@hub")), "its key line removed there");
   } finally {
     globalThis.fetch = real;
     fake.exec = null;

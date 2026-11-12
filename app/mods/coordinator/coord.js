@@ -53,7 +53,7 @@ coord github accounts | receive <login> | forget <login>   gh's accounts here (f
 coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
 coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
 coord hub key                   the hub's public SSH key, which the user's mod adds to each machine under the hub
-coord machine ls | add <name> <target> | update [<name>]
+coord machine ls | add <name> <target> | update [<name>] | rm <name>
                                the machines under this hub: added to its herdr-core (their host keys piped in), coord
                                kept there exactly as here
 coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
@@ -399,6 +399,7 @@ else if (command === "send") {
       if (!name || !target) fail(USAGE, 2);
       r = machines.add(name, target, readFileSync(0, "utf8"));
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
+    else if (sub === "rm") r = name ? machines.remove(name) : fail(USAGE, 2);
     else r = { machines: machines.list() };
     console.log(JSON.stringify(r, null, f.json ? 2 : 0));
   } catch (e) {
