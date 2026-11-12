@@ -2,10 +2,11 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, MOD } from "./helpers.js";
+import { scratch, makeRepo, env, MOD } from "./helpers.js";
+import { execFileSync } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
 const machine = await import(join(MOD, "machine.js"));
@@ -130,4 +131,22 @@ test("starting a slot makes its worktree where Herdr puts them and opens its spa
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
   assert.match(args.argv.join(" "), /claude --append-system-prompt/);
+});
+
+test("removing a slot says what would be lost, closes its space, and deletes its worktree, keeping the branch", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  machine.forgetPath("m");
+  makeRepo(home, "demo");
+  const path = join(home, ".herdr/worktrees/demo/t1");
+  execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t1", path], { env: env(home) });
+  execFileSync("sh", ["-c", "git commit -q --allow-empty -m local && echo x > new.txt"], { cwd: path, env: env(home) });
+  const state = await slots.slotState("m", path);
+  assert.deepEqual([state.dirty, state.unpushed], [1, 1]);
+  assert.equal(state.main, realpathSync(join(home, "Development/repos/org/demo")));
+  await slots.removeSlot("m", { id: "sp9", folder: path }, state);
+  assert.deepEqual(fake.runs.at(-1), ["space.close", { id: "sp9", confirmed: true }]);
+  assert.ok(!existsSync(path));
+  assert.match(execFileSync("git", ["-C", state.main, "branch", "--list", "t1"], { encoding: "utf8" }), /t1/);
+  assert.deepEqual(await slots.slotState("m", path), { gone: true });
 });

@@ -80,9 +80,34 @@ export async function resume(space, slot) {
   run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(brief(slot.repo, slot.track), true) });
 }
 
-// Herdr's own Remove worktree dialog: closes the space, deletes the checkout, keeps the branch.
+// Coordinator's Remove slot dialog (remove-dialog.js).
 export function remove(space) {
-  openOverlay({ mod: "worktree", kind: "dialog", width: 520, props: { space: space.id, action: "remove" } });
+  openOverlay({ mod: "coordinator", kind: "dialog", width: 540, height: 360, props: { dialog: "remove", space: space.id } });
+}
+
+// What removing a slot's worktree ($1) would lose: uncommitted files, commits on no remote, and its repo's
+// main checkout (which git removes it from). One "name<TAB>value" line each.
+const SLOT_STATE = `cd "$1" 2>/dev/null || { echo "gone"; exit 0; }
+printf 'dirty\\t%s\\n' "$(git --no-optional-locks status --porcelain | wc -l | tr -d ' ')"
+printf 'unpushed\\t%s\\n' "$(git log --oneline HEAD --not --remotes 2>/dev/null | wc -l | tr -d ' ')"
+printf 'main\\t%s\\n' "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`;
+
+// { gone } or { dirty, unpushed, main } for a slot's worktree.
+export async function slotState(machine, folder) {
+  const r = await sh(machine, SLOT_STATE, [folder]);
+  if (r.code !== 0) throw new Error(`couldn't look at ${folder}: ${r.stderr.trim()}`);
+  if (r.stdout.trim() === "gone") return { gone: true };
+  const v = Object.fromEntries(r.stdout.split("\n").filter(Boolean).map((l) => l.split("\t")));
+  return { dirty: Number(v.dirty), unpushed: Number(v.unpushed), main: v.main };
+}
+
+// Removes a slot as Herdr's worktree mod does: its space closed first, then its worktree (forced over
+// uncommitted files, which the person was shown). Its branch stays.
+export async function removeSlot(machine, space, state) {
+  run("space.close", { id: space.id, confirmed: true });
+  if (state.gone) return;
+  const r = await sh(machine, 'git -C "$1" worktree remove $3 "$2"', [state.main, space.folder, state.dirty ? "--force" : ""], { timeout: 600000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "git worktree remove failed.");
 }
 
 // An agent in each of an issue's repos' slots on its track; says what happened in each.

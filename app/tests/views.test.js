@@ -152,3 +152,19 @@ test("Start with no repos picked says so and saves nothing; Save closes the dial
   assert.ok(calls.some((c) => c.includes("issue")), "saved");
   assert.equal(dialog.slug, "fix-login");
 });
+
+test("Remove slot names the slot, what it means for its issue, and what would be lost", async () => {
+  const { RemoveDialog } = await import(join(MOD, "remove-dialog.js"));
+  fake.props = { dialog: "remove", space: "sp1" };
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("--porcelain")) return { code: 0, stdout: "dirty\t2\nunpushed\t1\nmain\t/Users/u/Development/repos/org/coordinator\n", stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ slug: "herdr-mod", title: "The rebuild", slots: [{ repo: "coordinator", status: "working" }] }), stderr: "" };
+  };
+  const cx = fakeCx();
+  const dialog = new RemoveDialog(null, cx);
+  await cx.settle();
+  const text = textOf(dialog.render(theme));
+  for (const want of ["Remove coordinator@herdr-mod?", "~/.herdr/worktrees/coordinator/herdr-mod", "issue herdr-mod", "goes back to not started", "2 uncommitted changes", "1 commit on no remote", "Cancel", "Remove", "Esc"]) assert.ok(text.includes(want), want);
+});

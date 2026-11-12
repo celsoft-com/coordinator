@@ -9,6 +9,7 @@ import { keepCurrent, coord } from "./install.js";
 import { IssueDialog } from "./issue-dialog.js";
 import { IssuesView } from "./issues-view.js";
 import { SlotView } from "./slot-view.js";
+import { RemoveDialog } from "./remove-dialog.js";
 import { resume, remove } from "./slots.js";
 import { followSettings, hubs } from "./store.js";
 import { SettingsDialog } from "./settings-dialog.js";
@@ -65,6 +66,7 @@ export default class Coordinator extends View {
     if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
     else if (dialog === "issue") this.dialog = new IssueDialog(this, cx);
     else if (dialog === "check") this.dialog = new CheckDialog(this, cx);
+    else if (dialog === "remove") this.dialog = new RemoveDialog(this, cx);
     else if (props()?.view === "issues") this.view = new IssuesView(this, cx);
     else if (props()?.view === "issues-button") this.button = true;
     else if (props()?.view === "slot") this.slotView = new SlotView(this, cx);

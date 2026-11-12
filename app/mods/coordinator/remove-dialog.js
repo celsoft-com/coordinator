@@ -1,0 +1,95 @@
+// Remove slot: closes its space and deletes its worktree, keeping its branch, after saying what it means for
+// its issue and what would be lost (uncommitted files, commits on no remote). Removing is slots.js's.
+
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { spaces, closeOverlay, props, notify } from "herdr";
+import { slotOf } from "./shared.js";
+import { coordJson } from "./install.js";
+import { slotState, removeSlot } from "./slots.js";
+import { dialogHeader, intro, primary, secondary, warning } from "./ui.js";
+
+const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
+
+export class RemoveDialog {
+  constructor(_view, cx) {
+    this.handle = cx.focus_handle();
+    this.space = spaces().find((s) => s.id === props()?.space) ?? null;
+    this.slot = this.space ? slotOf(this.space.folder) : null;
+    this.state = null;
+    this.issue = undefined;
+    this.error = null;
+    this.busy = false;
+    this.handle.focus();
+    if (!this.space) return;
+    const machine = this.space.machine ?? null;
+    cx.spawn(async (cx) => {
+      try {
+        this.state = await slotState(machine, this.space.folder);
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.issue = this.slot ? await coordJson(machine, "issue", this.slot.track).catch(() => null) : null;
+      cx.notify();
+    });
+  }
+
+  close() {
+    closeOverlay(props().overlay);
+  }
+
+  remove(cx) {
+    if (this.busy || !this.state) return;
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await removeSlot(this.space.machine ?? null, this.space, this.state);
+        notify({ title: `${this.name()} removed`, body: `Its branch ${this.slot?.track ?? ""} stays.`, level: "info" });
+        this.close();
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+        this.busy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  name() {
+    return this.slot ? `${this.slot.repo}@${this.slot.track}` : this.space?.name ?? "this space";
+  }
+
+  // What it means for its issue: back to not started, or nothing (it landed, or there's none).
+  issueLine() {
+    if (this.issue === undefined) return "Looking at its issue…";
+    if (!this.issue) return null;
+    const mine = this.issue.slots?.find((s) => s.repo === this.slot.repo);
+    if (mine?.status === "landed") return `It has landed on issue ${this.issue.slug}, "${this.issue.title}"; that stays.`;
+    return `It's a slot of issue ${this.issue.slug}, "${this.issue.title}": the slot goes back to not started, and can be started again from the issue.`;
+  }
+
+  render(t) {
+    const s = this.state;
+    const losses = s && !s.gone
+      ? [s.dirty && `It has ${s.dirty} uncommitted change${s.dirty > 1 ? "s" : ""}: they will be lost.`, s.unpushed && `It has ${s.unpushed} commit${s.unpushed > 1 ? "s" : ""} on no remote: they stay on the branch, but only on this machine.`].filter(Boolean)
+      : [];
+    return v_flex().id("remove").track_focus(this.handle).size_full().min_h(0).p(18).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") this.close();
+        else if (e.key === "enter") this.remove(cx);
+        else return;
+        cx.stop_propagation();
+      })
+      .child(dialogHeader(t, `Remove ${this.name()}?`, () => this.close()))
+      .child(intro(t, !this.space ? "This space is gone already." : `Closes its space and deletes its worktree, ${tilde(this.space.folder)}. Its branch, ${this.slot?.track ?? "its branch"}, stays.`))
+      .when(Boolean(this.issueLine()), (el) => el.child(div().text_size(12.8).line_height("19px").text_color(t.muted).child(this.issueLine())))
+      .children(losses.map((l) => warning(t, l)))
+      .when(!s && !this.error && Boolean(this.space), (el) => el.child(div().text_size(12).text_color(t.dim).child("Checking for uncommitted work…")))
+      .child(div().flex_1())
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
+        .child(secondary(t, "rm-cancel", "Cancel", () => this.close()))
+        .child(primary(t, "rm-remove", this.busy ? "Removing…" : "Remove", (cx) => this.remove(cx), { disabled: !s || this.busy })));
+  }
+}
