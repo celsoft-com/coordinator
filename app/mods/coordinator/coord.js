@@ -27,6 +27,7 @@ coord issue [<slug>]           an issue (default: this slot's track's); issues l
 coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
 coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b] [--type bug|feature|task|chore]
                                a new issue; its slug is its track, each repo a slot on it
+coord issue draft "<what it's about>"   Claude drafts a new issue's track (one not taken here), title and type
 coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b] [--type <type>]
 coord issue close|reopen <slug> [--note "<why>"]   by hand; it closes by itself once every slot has landed
 Add --json for JSON.`;
@@ -119,6 +120,10 @@ function issue(args) {
       const found = issues.list({ all: Boolean(g.all) });
       if (g.json) return console.log(JSON.stringify(found, null, 2));
       for (const i of found) console.log(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
+    } else if (sub === "draft") {
+      const d = issues.draft(f.rest.join(" "));
+      if (f.json) return console.log(JSON.stringify(d, null, 2));
+      console.log(`${d.track}\t${d.type}\t${d.title}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task" }), f.json);
     else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type }), f.json);
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);

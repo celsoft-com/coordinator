@@ -88,15 +88,17 @@ export class IssueDialog {
     });
   }
 
-  // Claude drafts the track name, title and type from what the description says; each stays editable.
-  // MOCKUP: fills in sample values until the look is approved.
+  // Claude, on the hub, drafts the track name (one not taken there), title and type from what it's about;
+  // each stays editable.
   draft(cx) {
     this.act(cx, "draft", async () => {
+      if (!this.hub) throw new Error("Pick the hub it's on.");
       if (!this.body.value().trim()) throw new Error("Say what it's about first.");
-      this.slugInput.set_value("sample-track-name");
-      this.title.set_value("Sample title drafted from the description");
-      this.type = "feature";
-      this.drafted = "sample";
+      const d = await coordJson(this.machine, "issue", "draft", this.body.value());
+      this.slugInput.set_value(d.track);
+      this.title.set_value(d.title);
+      this.type = d.type;
+      this.drafted = "claude";
     });
   }
 
@@ -227,7 +229,7 @@ export class IssueDialog {
         .child(h_flex().pt(2).gap(10).items_center()
           .child(this.button(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", !this.drafted, (cx) => this.draft(cx)))
           .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type."))
-          .when(this.drafted === "sample", (el) => el.child(div().px(5).rounded(4).bg(t.dim + "26").text_size(10).text_color(t.dim).child("Sample"))))
+          )
         .child(this.label(t, "Track"))
         .child(this.field(t, this.slugInput))
         .when(Boolean(this.slugInput.value() && trackError(this.slugInput.value())), (el) => el.child(this.warning(t, trackError(this.slugInput.value())))))

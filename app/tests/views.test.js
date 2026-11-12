@@ -117,11 +117,13 @@ test("New issue starts from what it's about, and Draft fills in its track, title
   await cx.settle();
   assert.match(dialog.error, /Say what it's about first/);
   dialog.body = { value: () => "Make hub headers stand out" };
+  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ track: "hub-headers", title: "Make hub headers stand out", type: "feature" }), stderr: "" });
   find(dialog.render(theme), "is-draft").handlers.on_click(null, cx);
   await cx.settle();
   tree = dialog.render(theme);
-  assert.ok(dialog.slugInput.value());
-  assert.ok(dialog.title.value());
+  assert.equal(dialog.slugInput.value(), "hub-headers");
+  assert.equal(dialog.title.value(), "Make hub headers stand out");
+  assert.equal(dialog.type, "feature");
   assert.ok(textOf(tree).includes("Draft again"));
   dialog.slugInput.set_value("Bad Name");
   assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));

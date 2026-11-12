@@ -1,8 +1,10 @@
 // Issues on a hub: a track across repos, each repo a slot with its status, held once one starts,
 // closed when every slot lands (through the real landing code), or by hand.
 import { test } from "node:test";
+import { chmodSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, () => "").land({ cwd: ${JSON.stringify(cwd)}, address: null, more: ${more} })));`);
@@ -104,4 +106,47 @@ test("an issue keeps its type", (t) => {
   makeHub(home);
   assert.equal(json(home, ["issue", "new", "t7", "Typed", "--type", "bug"]).type, "bug");
   assert.equal(json(home, ["issue", "edit", "t7", "--type", "chore"]).type, "chore");
+});
+
+// A stand-in claude on PATH answering each call with the next line of answers.json.
+function fakeClaude(home, answers) {
+  const bin = `${home}/bin`;
+  sh(home, `mkdir -p "${bin}"`);
+  writeFileSync(`${home}/answers.json`, answers.map((a) => JSON.stringify({ structured_output: a })).join("\n") + "\n");
+  writeFileSync(`${bin}/claude`, `#!/bin/sh\nn=$(cat "${home}/calls" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${home}/calls"\nsed -n "\${n}p" "${home}/answers.json"\n`);
+  chmodSync(`${bin}/claude`, 0o755);
+  return bin;
+}
+const draft = (home, bin, text) => {
+  try {
+    return { out: JSON.parse(execFileSync("node", [MOD + "/coord.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" })) };
+  } catch (e) {
+    return { err: e.stderr };
+  }
+};
+
+test("Claude drafts a new issue's track, title and type", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const bin = fakeClaude(home, [{ track: "debug-hello", title: "Debug saying hello", type: "bug" }]);
+  assert.deepEqual(draft(home, bin, "saying hello is buggy").out, { track: "debug-hello", title: "Debug saying hello", type: "bug" });
+});
+
+test("a taken or badly formed track is asked for again, then numbered", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "debug-hello", "Taken"]);
+  sh(home, `mkdir -p "${home}/.herdr/worktrees/demo/hello-fix"`);
+  const bin = fakeClaude(home, [
+    { track: "debug-hello", title: "x", type: "bug" },
+    { track: "Hello_Fix", title: "x", type: "bug" },
+    { track: "hello-fix", title: "Fix hello", type: "bug" },
+  ]);
+  assert.equal(draft(home, bin, "hello").out.track, "hello-fix-2");
+});
+
+test("drafting needs something to go on", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  assert.match(draft(home, fakeClaude(home, []), " ").err, /Say what it's about first/);
 });
