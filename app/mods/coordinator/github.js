@@ -5,7 +5,7 @@
 // use it. The token stays in gh's own store on that machine; Coordinator never
 // sees or keeps it.
 
-import { hc, run } from "herdr";
+import { hc, run, terminals, notify } from "herdr";
 import { userShell } from "./machine.js";
 
 const LOGIN = `[ -n "$1" ] && PATH="$1:$PATH" && export PATH
@@ -16,17 +16,36 @@ gh auth login --hostname github.com --git-protocol https --web && gh auth setup-
 } || { echo; echo "Not connected. Close this and try again from Coordinator's Settings."; }
 read -r _`;
 
-// Opens gh's sign-in on the machine in a terminal shown over the current tab; resolves with its address.
-export async function connectGitHub(machine) {
-  const { path } = await userShell(machine);
-  const r = await hc(["run", "--bg", "--no-parent", "--no-notify", ...(machine ? ["--on", machine] : []), "--", "sh", "-c", LOGIN, "sh", path]);
-  if (r.code !== 0) throw new Error(`couldn't open GitHub's sign-in on ${machine ?? "this computer"}: ${r.stderr.trim() || r.stdout.trim()}`);
-  let address;
-  try {
-    address = JSON.parse(r.stdout).address;
-  } catch {
-    address = r.stdout.trim().split(/\s+/).pop();
-  }
-  run("terminal.peek", { terminal: address });
-  return address;
+const TRIES = 20; // a quarter second each: Herdr learns of a new terminal on another machine shortly after it starts
+
+// Shows the terminal once Herdr knows it; one that ended first is reported with what it printed.
+function peekWhenKnown(cx, address, tries = TRIES) {
+  const t = terminals().find((x) => x.address === address);
+  if (t && t.state === "live") return run("terminal.peek", { terminal: address });
+  if (t || tries === 0)
+    return cx.spawn(async () => {
+      const out = (await hc(["read", address]).catch(() => null))?.stdout?.trim();
+      notify({ title: "GitHub's sign-in didn't stay open", body: out ? out.split("\n").slice(-4).join("\n") : `${address} ended or never showed.`, level: "error" });
+    });
+  cx.timer.after(250, (cx) => peekWhenKnown(cx, address, tries - 1));
+}
+
+// Opens gh's sign-in on the machine in a terminal shown over the current tab, once Herdr sees it.
+export function connectGitHub(machine, cx) {
+  cx.spawn(async (cx) => {
+    try {
+      const { path } = await userShell(machine);
+      const r = await hc(["run", "--bg", "--no-parent", "--no-notify", ...(machine ? ["--on", machine] : []), "--", "sh", "-c", LOGIN, "sh", path]);
+      if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim());
+      let address;
+      try {
+        address = JSON.parse(r.stdout).address;
+      } catch {
+        address = r.stdout.trim().split(/\s+/).pop();
+      }
+      peekWhenKnown(cx, address);
+    } catch (e) {
+      notify({ title: `Couldn't open GitHub's sign-in on ${machine ?? "this computer"}`, body: String(e?.message ?? e), level: "error" });
+    }
+  });
 }

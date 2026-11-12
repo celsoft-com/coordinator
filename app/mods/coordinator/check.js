@@ -163,7 +163,7 @@ export function setupGuide(t, machine, { only } = {}) {
           .child(copied === p.cmd ? "Copied" : "Copy"))))
       .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(div().id(`ck-gh-${id}-${i}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium()
         .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
-        .on_click((_e, cx) => { connectGitHub(machine).catch((e) => notify({ title: "Couldn't connect GitHub", body: String(e?.message ?? e), level: "error" })); cx.notify(); })
+        .on_click((_e, cx) => connectGitHub(machine, cx))
         .child("Connect GitHub"))))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)

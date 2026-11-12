@@ -294,8 +294,7 @@ export class SettingsDialog {
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
             .child(div().text_size(12).text_color(c?.github ? t.dim : t.muted).child(
               !c ? "Checking…" : c.github ? `Signed in as ${c.github}, through gh there.` : ghMissing ? "gh isn't installed there yet: Set up says how." : "Not connected: agents can't push or open pull requests from here.")))
-          .when(Boolean(c) && !ghMissing, (el) => el.child(this.button(t, `st-gh-${id}`, c?.github ? "Reconnect" : "Connect", (_e, cx) =>
-            connectGitHub(machine).then(() => {}, (e) => { this.notes[id] = { ok: false, message: String(e?.message ?? e) }; cx.notify(); })))));
+          .when(Boolean(c) && !ghMissing, (el) => el.child(this.button(t, `st-gh-${id}`, c?.github ? "Reconnect" : "Connect", (_e, cx) => connectGitHub(machine, cx)))));
     if (note) row.child(h_flex().pl(17).child(note));
     if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
       row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
