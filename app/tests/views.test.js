@@ -274,6 +274,9 @@ test("Settings opens on Hubs, with each machine, its switch, development folder 
   const text = textOf(tree);
   for (const want of ["Coordinator", "Hubs", "Sidebar", "Mod sync", "this computer", "mini", "A hub · ready", "Development folder", "Has someone, from x."]) assert.ok(text.includes(want), want);
   assert.ok(find(tree, "st-h-hub-mini"));
+  fake.shared["coordinator.machines"] = { at: 1, error: null, machines: { box: { name: "box", added: true, changed: [] }, far: { error: "ssh: connect refused" } } };
+  assert.ok(textOf(new SettingsDialog(null, fakeCx()).render(theme)).includes("box: ready · far: ssh: connect refused"), "the machines under the hub, each ready or why not");
+  delete fake.shared["coordinator.machines"];
 });
 
 test("Settings, GitHub: the accounts on the home hub and the hubs that have them, the sign-in's code, and Sign out", async () => {

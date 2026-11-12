@@ -52,6 +52,10 @@ coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh 
 coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the app pipes in, given to gh; one signed out
 coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
 coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
+coord hub key                   the hub's public SSH key, which the user's mod adds to each machine under the hub
+coord machine ls | add <name> <target> | update [<name>]
+                               the machines under this hub: added to its herdr-core (their host keys piped in), coord
+                               kept there exactly as here
 coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
@@ -377,6 +381,26 @@ else if (command === "send") {
     const r = api.newToken();
     await call("listenApi", {});
     console.log(JSON.stringify(r));
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "hub" && args[0] === "key") {
+  const { hubKey } = await import("./machines.js");
+  const key = hubKey();
+  console.log(args.includes("--json") ? JSON.stringify({ key }) : key);
+} else if (command === "machine") {
+  // The machines under this hub (machines.js).
+  const machines = await import("./machines.js");
+  const f = flags(args);
+  const [sub, name, target] = f.rest;
+  try {
+    let r;
+    if (sub === "add") {
+      if (!name || !target) fail(USAGE, 2);
+      r = machines.add(name, target, readFileSync(0, "utf8"));
+    } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
+    else r = { machines: machines.list() };
+    console.log(JSON.stringify(r, null, f.json ? 2 : 0));
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }

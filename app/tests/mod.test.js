@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, env, MOD } from "./helpers.js";
+import { scratch, makeRepo, env, MOD, API } from "./helpers.js";
 import { execFileSync } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -371,5 +371,47 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   } finally {
     globalThis.fetch = real;
     fake.exec = null;
+  }
+});
+
+test("every ready machine in the user's Herdr is brought under the hub: the hub's key added there, its host keys given to the hub", async () => {
+  const { bringUnder } = await import(join(MOD, "hub-machines.js"));
+  const real = globalThis.fetch;
+  fake.machines = [{ name: null, layout: "ready" }, { name: "hub", layout: "ready" }, { name: "box", layout: "ready" }, { name: "far", layout: "connecting" }, { name: "wsl", layout: "ready" }, { name: "old", layout: "ready" }];
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }], api: { hub: API("hub") } } };
+  fake.hc = async () => ({ code: 0, stdout: JSON.stringify({ machines: [{ name: "hub", target: "u@hub" }, { name: "box", target: "u@box" }, { name: "wsl", target: "wsl", via: "wsl.exe -e sh -c" }, { name: "old", target: "u@old" }] }), stderr: "" });
+  const onBox = [];
+  fake.exec = async (cmd, args, opts) => {
+    const a = (args ?? []).join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (opts?.on) onBox.push([opts.on, a]);
+    if (a.includes("ssh_host_")) return { code: 0, stdout: "ssh-ed25519 AAAAhost root@box\n", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const { args, input } = JSON.parse(init.body);
+    calls.push([args.join(" "), input]);
+    const out =
+      args[0] === "hub" ? { key: "ssh-ed25519 AAAAhub coordinator-hub@hub" }
+      : args[1] === "ls" ? { machines: [{ name: "old", target: "u@old" }] }
+      : args[1] === "add" ? { name: args[2], added: true, changed: ["coord.js"] }
+      : { box: { changed: ["coord.js"] }, old: { changed: [] } };
+    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: JSON.stringify(out), stderr: "" }) };
+  };
+  try {
+    const r = await bringUnder("hub");
+    assert.deepEqual(Object.keys(r).sort(), ["box", "old", "wsl"]);
+    assert.deepEqual(r.box, { name: "box", added: true, changed: ["coord.js"] });
+    assert.deepEqual(r.old, { changed: [] }, "already under the hub: only kept current");
+    assert.match(r.wsl.error, /through a command/);
+    assert.ok(onBox.some(([m, a]) => m === "box" && a.includes("authorized_keys") && a.includes("ssh-ed25519 AAAAhub coordinator-hub@hub")), "the hub's key added on the machine");
+    assert.ok(!onBox.some(([m]) => m === "hub" || m === "far"), "the hub and machines out of reach are left alone");
+    assert.deepEqual(calls.find(([c]) => c.startsWith("machine add")), ["machine add box u@box", "ssh-ed25519 AAAAhost root@box\n"]);
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+    fake.hc = null;
+    fake.machines = [{ name: null, layout: "ready" }];
   }
 });

@@ -14,6 +14,7 @@ import { writeHubSettings, switchHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { listRepos } from "./repos.js";
+import { machinesStatus } from "./upkeep.js";
 import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
@@ -166,7 +167,11 @@ export class SettingsDialog {
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
             .child(div().text_size(12).text_color(t.dim).child(ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(machine))))
-          .child(link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 })));
+          .child(link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 })))
+        .child(h_flex().pl(17).gap(10).items_center()
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().text_size(13).text_color(t.foreground).child("Machines"))
+            .child(div().text_size(12).text_color(t.dim).child(this.machinesLine(machine)))));
     if (note) row.child(h_flex().pl(17).child(note));
     if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
       row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
@@ -417,6 +422,16 @@ export class SettingsDialog {
   // GitHub ----------------------------------------------------------------
 
   // What a hub has of the accounts signed in on the GitHub hub.
+  // The machines under the hub, as the panel last brought them there: each ready, or why not.
+  machinesLine(hub) {
+    const st = machinesStatus();
+    const others = machines().filter((m) => m.name && !sameMachine(m.name, hub)).map((m) => m.name);
+    if (!st) return others.length ? "Bringing Herdr's machines under this hub…" : "Only this one: machines added in Herdr's Settings, Machines, come under it.";
+    const each = Object.entries(st.machines ?? {}).map(([name, v]) => (v.error ? `${name}: ${v.error}` : `${name}: ready`));
+    if (st.error) each.unshift(st.error);
+    return each.length ? each.join(" · ") : "Only this one: machines added in Herdr's Settings, Machines, come under it.";
+  }
+
   ghLine(machine) {
     const g = githubStatus();
     const home = homeHub();

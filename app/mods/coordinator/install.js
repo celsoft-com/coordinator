@@ -21,7 +21,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
@@ -67,28 +67,29 @@ async function connectApi(machine) {
 
 // One coord command on the hub through its API: { code, stdout, stderr }. A refused token (another computer took a
 // new one) gets this computer a new one, once.
-async function callApi(machine, args, timeout, again = true) {
+async function callApi(machine, args, timeout, input, again = true) {
   const api = apiOf(machine);
   let res;
   try {
-    res = await fetch(`${api.url}/coord`, { method: "POST", headers: { authorization: `Bearer ${api.token}`, "content-type": "application/json" }, body: JSON.stringify({ args }) });
+    res = await fetch(`${api.url}/coord`, { method: "POST", headers: { authorization: `Bearer ${api.token}`, "content-type": "application/json" }, body: JSON.stringify({ args, input }) });
   } catch (e) {
     return { code: 1, stdout: "", stderr: `couldn't reach the hub's API at ${api.url}: ${e?.message ?? e}` };
   }
   if (res.status === 401 && again) {
     await connectApi(machine);
-    return callApi(machine, args, timeout, false);
+    return callApi(machine, args, timeout, input, false);
   }
   if (!res.ok) return { code: 1, stdout: "", stderr: `the hub's API answered ${res.status}` };
   return res.json();
 }
 
 // Runs coord with its arguments (within timeout ms): on a hub, through its API (connecting first when this computer
-// has no token for it); on another machine, through Herdr, installing coord there first when it isn't yet.
-export async function coord(machine, args, { timeout = 60000 } = {}) {
+// has no token for it), given input on its stdin; on another machine, through Herdr, installing coord there first
+// when it isn't yet.
+export async function coord(machine, args, { timeout = 60000, input } = {}) {
   if (hubOf(machine)) {
     if (!apiOf(machine)) await connectApi(machine);
-    return callApi(machine, args, timeout);
+    return callApi(machine, args, timeout, input);
   }
   const r = await runCoord(machine, args, timeout);
   if (r.code !== MISSING) return r;

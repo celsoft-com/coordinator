@@ -1,0 +1,125 @@
+// The machines under the hub: each added to the hub's own herdr-core (reached with the hub's SSH key, its host keys
+// given by the user's mod, never trusted blind), and coord kept there exactly as the hub has it.
+// Run by Node on the hub, never loaded by the mod.
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { HC } from "./hc.js";
+import { Refusal } from "./refusal.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SSH = () => join(homedir(), ".ssh");
+const KEY = () => join(SSH(), "id_ed25519");
+const COORD_HOME = ".local/share/coordinator";
+
+const run = (args, input) =>
+  execFileSync(HC, args, { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 });
+
+// The hub's public SSH key, made the first time (ssh's own default, so herdr-core's ssh uses it as it is).
+export function hubKey() {
+  if (!existsSync(KEY())) {
+    mkdirSync(SSH(), { recursive: true, mode: 0o700 });
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", `coordinator-hub@${hostname().split(".")[0]}`, "-f", KEY()], { stdio: "ignore" });
+  }
+  return readFileSync(`${KEY()}.pub`, "utf8").trim();
+}
+
+// The machines in the hub's herdr-core: [{ name, target, via }].
+export const list = () => JSON.parse(run(["machine", "ls", "--json"])).machines ?? [];
+
+// How known_hosts names a target's host: host, or [host]:port.
+export function hostOf(target) {
+  const m = /^(?:[^@]+@)?(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(target ?? "");
+  if (!m) return null;
+  const host = m[1].replace(/^\[|\]$/g, "");
+  return m[2] && m[2] !== "22" ? `[${host}]:${m[2]}` : host;
+}
+
+// The machine's host keys ("type key" lines, as its /etc/ssh/*.pub hold them) trusted for its host here.
+export function trustHost(target, hostKeys) {
+  const host = hostOf(target);
+  if (!host) throw new Refusal(`${target} isn't an ssh target (host, user@host or user@host:port).`, 2);
+  const keys = String(hostKeys ?? "").split("\n").map((l) => l.trim().split(/\s+/).slice(0, 2)).filter(([type, key]) => /^(ssh-|ecdsa-)/.test(type ?? "") && key);
+  if (!keys.length) throw new Refusal(`No host keys for ${host}: the mod reads them from the machine's /etc/ssh.`, 2);
+  const file = join(SSH(), "known_hosts");
+  const known = existsSync(file) ? readFileSync(file, "utf8") : "";
+  mkdirSync(SSH(), { recursive: true, mode: 0o700 });
+  const add = keys.map(([type, key]) => `${host} ${type} ${key}`).filter((line) => !known.split("\n").includes(line));
+  if (add.length) appendFileSync(file, `${known && !known.endsWith("\n") ? "\n" : ""}${add.join("\n")}\n`, { mode: 0o600 });
+  return host;
+}
+
+// The machine added to the hub's herdr-core under the name the user's Herdr knows it by (hc there too), then
+// coord made current there. Already there: only coord made current.
+export function add(name, target, hostKeys) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name ?? "")) throw new Refusal(`${name} isn't a machine name.`, 2);
+  const there = list().find((m) => m.name === name);
+  if (!there) {
+    trustHost(target, hostKeys);
+    try {
+      run(["machine", "add", "--json", "--install", "--name", name, target]);
+    } catch (e) {
+      throw new Refusal(`herdr-core here couldn't add ${name} (${target}): ${String(e.stderr || e.message).trim()}`, 3);
+    }
+  }
+  return { name, added: !there, ...update(name) };
+}
+
+// The files coord is: every one in the hub's own copy, by path under it, with its hash.
+export function files() {
+  const out = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.name !== ".installing") out.push(relative(HERE, path));
+    }
+  };
+  walk(HERE);
+  return out.sort().map((path) => {
+    const text = readFileSync(join(HERE, path), "utf8");
+    return { path, text, sum: createHash("sha256").update(text).digest("hex") };
+  });
+}
+
+// Prints "sum path" for each file of coord there (shasum or sha256sum, whichever it has).
+const SUMS = `cd "$HOME/$1" 2>/dev/null || exit 0
+for f in $(find . -type f ! -name .installing | sed 's|^\\./||'); do
+  s=$( (command -v sha256sum >/dev/null && sha256sum "$f" || shasum -a 256 "$f") | cut -d' ' -f1); echo "$s $f"
+done`;
+// Writes stdin to $HOME/$1/$2 (a bin/ file runnable).
+const WRITE = `f="$HOME/$1/$2"; mkdir -p "$(dirname "$f")" && cat > "$f" && case "$2" in bin/*) chmod +x "$f";; esac`;
+
+const on = (name, script, args, input) => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], input);
+
+// coord there made exactly the hub's: changed files written, marked installing meanwhile. { changed: [paths] }.
+export function update(name) {
+  const want = files();
+  const have = new Map(on(name, SUMS, [COORD_HOME]).split("\n").filter(Boolean).map((l) => l.split(" ").reverse()));
+  const changed = want.filter((f) => have.get(f.path) !== f.sum);
+  if (!changed.length) return { changed: [] };
+  on(name, `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`, [COORD_HOME]);
+  try {
+    for (const f of changed) on(name, WRITE, [COORD_HOME, f.path], f.text);
+  } finally {
+    on(name, `rm -f "$HOME/$1/.installing"`, [COORD_HOME]);
+  }
+  return { changed: changed.map((f) => f.path) };
+}
+
+// coord made current on every machine under the hub: { [name]: { changed } | { error } }.
+export function updateAll() {
+  const out = {};
+  for (const m of list()) {
+    try {
+      out[m.name] = update(m.name);
+    } catch (e) {
+      out[m.name] = { error: String(e.stderr || e.message).trim().split("\n").pop() };
+    }
+  }
+  return out;
+}
