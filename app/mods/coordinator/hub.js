@@ -39,13 +39,21 @@ export async function writeHubSettings(machine, change) {
   if (r.code !== 0) throw new Error(`couldn't save ${machineLabel(machine)}'s hub settings: ${r.stderr.trim() || "it isn't a hub"}`);
 }
 
-// On: the hub folder made, or the latest one switched off brought back. Off: the folder kept, renamed.
+// On: the hub folder made, or the latest one switched off brought back (true). Off: the folder kept, renamed.
 export async function switchHub(machine, on) {
   const script = on
-    ? `d="$HOME/${HUB}"; [ -d "$d" ] && exit 0; last=$(ls -d "$d".off-* 2>/dev/null | tail -n 1); if [ -n "$last" ]; then mv "$last" "$d"; else mkdir -p "$d"; fi`
+    ? `d="$HOME/${HUB}"; [ -d "$d" ] && { echo kept; exit 0; }; last=$(ls -d "$d".off-* 2>/dev/null | tail -n 1); if [ -n "$last" ]; then mv "$last" "$d" && echo kept; else mkdir -p "$d"; fi`
     : `d="$HOME/${HUB}"; [ -d "$d" ] || exit 0; mv "$d" "$d.off-$(date +%Y%m%d-%H%M%S)"`;
   const r = await sh(machine, script);
   if (r.code !== 0) throw new Error(`couldn't switch ${machineLabel(machine)} ${on ? "on" : "off"} as a hub: ${r.stderr.trim()}`);
+  // Switched on: whether it holds a hub from before (kept), or starts empty.
+  return r.stdout.trim() === "kept";
+}
+
+// A hub shut down: its server stopped and its folder switched off (kept, so it comes back whole if chosen again).
+export async function shutDownHub(machine) {
+  await sh(machine, `command -v hc >/dev/null 2>&1 && hc rm coordinator >/dev/null 2>&1; exit 0`);
+  await switchHub(machine, false);
 }
 
 // What each hub's server last announced (labels on its coordinator terminal: LABEL.changed, inbox, pending),

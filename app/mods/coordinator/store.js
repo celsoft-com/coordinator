@@ -11,14 +11,16 @@ import { findNode } from "./layout.js";
 import { parseJson } from "./shared.js";
 
 const KEY = "coordinator.settings";
-const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [] };
-// What this computer keeps: its lists, Mod sync, the hub API it reaches (url and token, by machine), GitHub.
-const LOCAL = ["spaces", "agents", "sync", "api", "github"];
+const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [], running: [] };
+// What this computer keeps: its lists, Mod sync, the hub it chose (its machine key), the hub API it reaches (url
+// and token, by machine), GitHub.
+const LOCAL = ["spaces", "agents", "sync", "hub", "api", "github"];
 
-// { spaces, agents, sync, hubs: [{ machine, development, online }] }
+// { spaces, agents, sync, hub, hubs: [the chosen hub: { machine, development, online, ... }], running: [machines
+// still running a hub that isn't the chosen one] }
 export function settings() {
   const s = shared(KEY) ?? {};
-  return { ...DEFAULTS, ...s, sync: { ...DEFAULTS.sync, ...(s.sync ?? {}) }, hubs: Array.isArray(s.hubs) ? s.hubs.filter((h) => h && typeof h === "object") : [] };
+  return { ...DEFAULTS, ...s, sync: { ...DEFAULTS.sync, ...(s.sync ?? {}) }, hubs: Array.isArray(s.hubs) ? s.hubs.filter((h) => h && typeof h === "object") : [], running: Array.isArray(s.running) ? s.running : [] };
 }
 
 export const hubs = () => settings().hubs;
@@ -49,7 +51,7 @@ export function publish(next) {
 
 // The hubs as the machines say now: a reachable machine is or isn't one; one out of reach keeps its last
 // known entry, marked offline. Ordered as Herdr lists machines.
-async function readHubs() {
+async function probeHubs() {
   const probed = await probeMachines();
   const known = settings().hubs;
   const order = machines().map((m) => m.name ?? null);
@@ -66,9 +68,17 @@ async function readHubs() {
   return out;
 }
 
+// The chosen hub (none chosen yet: the one machine running a hub, if only one is), and the others left running.
+async function readHubs(chosen) {
+  const found = await probeHubs();
+  const key = (h) => h.machine ?? "";
+  const hub = chosen !== undefined && chosen !== null ? chosen : found.length === 1 ? key(found[0]) : null;
+  return { hubs: found.filter((h) => key(h) === hub), running: found.filter((h) => key(h) !== hub).map((h) => h.machine) };
+}
+
 export async function load() {
   const local = parseJson(await readTextFile(file()).catch(() => null)) ?? pick(settings(), LOCAL);
-  publish({ ...settings(), ...pick(local, LOCAL), hubs: await readHubs() });
+  publish({ ...settings(), ...pick(local, LOCAL), ...(await readHubs(local.hub)) });
 }
 
 // Keeps shared state and Herdr's lists in step with this computer's file (hand edits included) and the hubs.

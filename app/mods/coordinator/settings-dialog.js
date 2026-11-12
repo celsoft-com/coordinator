@@ -10,7 +10,7 @@ import { SecretsEditor } from "./secrets-view.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { accountSync, githubStatus, homeHub, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
-import { writeHubSettings, switchHub } from "./hub.js";
+import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { listRepos } from "./repos.js";
@@ -96,19 +96,60 @@ export class SettingsDialog {
     applyPanels(next);
   }
 
-  // The one hub, moved to another machine: the old one switched off (its folder kept, so switching it back brings
-  // all of it back), the new one on, starting with its kept folder if it was a hub before.
+  // A machine picked as the hub: nothing changes until the prompt below the choice is answered.
   pickHub(machine, cx) {
+    const hub = hubs()[0] ?? null;
+    this.pending = hub && sameMachine(hub.machine, machine) ? null : { machine };
+    if (this.pending) this.dev(machine);
+    cx.notify();
+  }
+
+  // The picked machine made the hub (a hub it was before comes back whole); the old one shut down, or left running.
+  setUpHub(cx, machine, { shutDown = false } = {}) {
     const was = hubs()[0] ?? null;
-    if (was && sameMachine(was.machine, machine)) return;
-    this.dev(machine);
-    this.act(cx, "hub", "Making it the hub…", async () => {
-      for (const h of hubs()) await switchHub(h.machine, false);
-      await switchHub(machine, true);
+    this.act(cx, "hub", "Setting up the hub…", async () => {
+      if (!(await switchHub(machine, true))) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
+      if (was && shutDown) await shutDownHub(was.machine);
+      await this.saveLocal({ hub: machineKey(machine) });
       await load();
-      if (!hubOf(machine)?.development) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
-      await load();
-    }, was ? `The hub is ${machineLabel(machine)} now. ${machineLabel(was.machine)}'s issues and settings are kept there, switched off.` : null);
+      this.pending = null;
+    }, `${machineLabel(machine)} is the hub.${was ? shutDown ? ` ${machineLabel(was.machine)} is shut down; its issues and settings are kept there.` : ` ${machineLabel(was.machine)} is still running a hub.` : ""}`);
+  }
+
+  // The prompt for a machine picked as the hub: set it up, and say what becomes of the one before.
+  hubPrompt(t, machine) {
+    const was = hubs()[0] ?? null;
+    const back = settings().running.some((m) => sameMachine(m, machine));
+    const key = machineKey(machine);
+    const cancel = smallButton(t, "st-hub-cancel", "Cancel", (cx) => { this.pending = null; cx.notify(); });
+    return v_flex().w_full().gap(10).mt(10).p(14).rounded(8).border_1().border_color(t.border).bg(t.raised)
+      .child(div().text_size(14).text_color(t.foreground).child(was ? `Move the hub to ${machineLabel(machine)}?` : `Set up ${machineLabel(machine)} as the hub?`))
+      .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(back
+        ? `It's running a hub already: its issues, plans and settings become Coordinator's.`
+        : `It keeps your issues, plans, settings and logins, and runs every agent. It starts empty, or as it was if it was a hub before.`))
+      .when(!back && Boolean(this.devs[key]), (el) => el.child(h_flex().gap(12).items_center()
+        .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Development folder"))
+        .child(field(t, Input.new(this.devs[key]), this.focused === `dev-${key}`).flex_1())))
+      .when(Boolean(was), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(
+        `${machineLabel(was.machine)} is the hub now. Shut it down to keep one hub: its server stops and its issues and settings are kept there, switched off. Left running, it carries on apart from Coordinator.`)))
+      .child(h_flex().gap(8).pt(4)
+        .when(!was, (el) => el.child(smallButton(t, "st-hub-setup", "Set up", (cx) => this.setUpHub(cx, machine), { strong: true })))
+        .when(Boolean(was), (el) => el
+          .child(smallButton(t, "st-hub-move", `Shut down ${machineLabel(was?.machine)}`, (cx) => this.setUpHub(cx, machine, { shutDown: true }), { strong: true }))
+          .child(smallButton(t, "st-hub-leave", "Leave it running", (cx) => this.setUpHub(cx, machine))))
+        .child(cancel));
+  }
+
+  // Machines still running a hub that isn't the chosen one, each with Shut down.
+  runningHubs(t) {
+    const running = settings().running;
+    if (!running.length) return null;
+    return v_flex().w_full().pt(6)
+      .children(running.map((m) => settingRow(t, machineLabel(m), "Still running a hub, apart from Coordinator.",
+        smallButton(t, `st-hub-down-${machineKey(m)}`, "Shut down", (cx) => this.act(cx, "hub", "Shutting it down…", async () => {
+          await shutDownHub(m);
+          await load();
+        }, `${machineLabel(m)} is shut down; its issues and settings are kept there.`)))));
   }
 
   saveDev(machine, cx) {
@@ -189,8 +230,10 @@ export class SettingsDialog {
       .child(sectionHeading(t, "Hub"))
       .child(about(t, "Coordinator's one central place: it keeps your issues, plans, settings and logins, and runs every agent. Machines come from Herdr's Settings, Machines."))
       .child(settingRow(t, "Hub", hub ? null : "None yet: pick the machine that keeps everything.",
-        segmented(t, "st-hub", choices, hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx))))
+        segmented(t, "st-hub", choices, this.pending ? machineKey(this.pending.machine) : hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx))))
+      .when(Boolean(this.pending), (el) => el.child(this.hubPrompt(t, this.pending?.machine ?? null)))
       .when(Boolean(note), (el) => el.child(div().pt(8).child(note)))
+      .when(Boolean(this.runningHubs(t)), (el) => el.child(this.runningHubs(t)))
       .when(Boolean(hub), (el) => el.child(this.hubSettings(t, hub)).child(this.machinesUnder(t, hub)));
   }
 

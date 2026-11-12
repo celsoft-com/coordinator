@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fake } from "herdr";
 import { textOf, find, fakeCx } from "gpui-kit";
-import { MOD, API, fakeHubApi } from "./helpers.js";
+import { MOD, API, fakeHubApi, scratch } from "./helpers.js";
+import { readFileSync } from "node:fs";
 
 const theme = (await import("herdr")).theme();
 const { default: Coordinator } = await import(join(MOD, "main.js"));
@@ -25,7 +26,7 @@ beforeEach(() => {
   Object.assign(fake, {
     exec: async () => ({ code: 1, stdout: "", stderr: "not in this test" }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
-    shared: { "coordinator.settings": { hubs: [HUB], github: { home: "x" }, api: { mini: API("mini") } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
+    shared: { "coordinator.settings": { hub: "mini", hubs: [HUB], github: { home: "x" }, api: { mini: API("mini") } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
     spaces: [SPACE],
     agents: [AGENT],
     terminals: [{ address: "mini/t2", labels: LABELS }],
@@ -291,6 +292,48 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
     fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs };
     delete fake.shared["coordinator.machines"];
   }
+});
+
+test("Settings, Hub: picking a machine changes nothing until its prompt is answered; moving asks to shut the old hub down or leave it running", async (t) => {
+  fake.props = { dialog: "settings" };
+  const kept = { settings: fake.shared["coordinator.settings"], appHome: fake.appHome };
+  t.after(() => Object.assign(fake, { appHome: kept.appHome, exec: null }) && (fake.shared["coordinator.settings"] = kept.settings));
+  fake.appHome = scratch();
+  const calls = [];
+  fake.exec = async (cmd, args, opts) => {
+    const a = [cmd, ...(args ?? [])].join(" ");
+    calls.push([opts?.on ?? null, a]);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new SettingsDialog(null, cx);
+  find(view.render(theme), "st-hub-").handlers.on_click(null, cx);
+  await cx.settle();
+  let text = textOf(view.render(theme));
+  assert.ok(text.includes("Move the hub to this computer?"), "a prompt, not a switch");
+  assert.ok(text.includes("Shut down mini") && text.includes("Leave it running") && text.includes("Cancel"));
+  assert.ok(!calls.some(([, a]) => a.includes("hub")), "nothing changed yet");
+  find(view.render(theme), "st-hub-cancel").handlers.on_click(null, cx);
+  assert.ok(!textOf(view.render(theme)).includes("Move the hub"), "Cancel leaves it as it was");
+
+  find(view.render(theme), "st-hub-").handlers.on_click(null, cx);
+  find(view.render(theme), "st-hub-move").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some(([on, a]) => on === "mini" && a.includes("hc rm coordinator")), "the old hub's server stopped");
+  assert.ok(calls.some(([on, a]) => on === "mini" && a.includes(".off-")), "its folder switched off, kept");
+  assert.ok(calls.some(([on, a]) => on === null && a.includes("mkdir -p")), "this computer made the hub");
+  assert.equal(JSON.parse(readFileSync(join(fake.appHome, "coordinator/settings.json"), "utf8")).hub, "", "the chosen hub kept on this computer");
+  fake.exec = null;
+});
+
+test("Settings, Hub: a machine still running a hub that isn't the chosen one is shown, with Shut down", () => {
+  fake.props = { dialog: "settings" };
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], running: ["old"] };
+  const tree = new SettingsDialog(null, fakeCx()).render(theme);
+  assert.ok(textOf(tree).includes("Still running a hub, apart from Coordinator."));
+  assert.ok(find(tree, "st-hub-down-old"));
+  fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], running: [] };
 });
 
 test("Settings, GitHub: the accounts on the home hub and the hubs that have them, the sign-in's code, and Sign out", async () => {
