@@ -49,6 +49,8 @@ coord paused                   stop for now, as the throttle asked: this agent c
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
 coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
                                which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
+coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the app pipes in, given to gh; one it no longer has, signed out
+coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
                                only) for the user to fill; the file's values reach your commands, never ask for them
@@ -337,6 +339,15 @@ else if (command === "send") {
     if (sub === "set") {
       const r = accounts.setOrg(org, f.forget ? null : { login: f.login, name: f.name, email: f.email, ssh: f.ssh });
       console.log(f.json ? JSON.stringify(r) : `Set ${org}.`);
+    } else if (sub === "accounts") {
+      const r = accounts.signedIn();
+      console.log(f.json ? JSON.stringify(r) : r.accounts.map((a) => `${a.login}${a.active ? " (active)" : ""}${r.received.includes(a.login) ? ", from the app" : ""}`).join("\n") || "No accounts.");
+    } else if (sub === "receive") {
+      const r = accounts.receive(org, readFileSync(0, "utf8"), dev);
+      console.log(f.json ? JSON.stringify(r) : `Signed in as ${r.login}.`);
+    } else if (sub === "forget") {
+      const r = accounts.forget(org);
+      console.log(f.json ? JSON.stringify(r) : `Signed out ${r.login}.`);
     } else if (sub === "clone") {
       const to = accounts.clone(org, dev);
       console.log(f.json ? JSON.stringify({ checkout: to }) : `Cloned into ${to}.`);
@@ -350,6 +361,13 @@ else if (command === "send") {
     }
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "git-credential") {
+  // git's credential helper for GitHub (set by coord github receive): the org's account's token, on output only.
+  if (args[0] === "get") {
+    const accounts = await import("./accounts.js");
+    const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
+    process.stdout.write(accounts.credential(readFileSync(0, "utf8"), dev, process.cwd()));
   }
 } else if (command === "secrets") {
   // A repo's main checkout's .env.secrets, or a slot's worktree's: names and states; set by the user's app; a

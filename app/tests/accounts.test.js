@@ -1,7 +1,7 @@
 // GitHub by org: learned from an org's repos, set by the user, written where a repo lacks it; gh acts as its account.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, chmodSync } from "node:fs";
+import { writeFileSync, chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, makeHub, makeRepo, coord, json, sh, node, env } from "./helpers.js";
 
@@ -38,4 +38,53 @@ test("GitHub by org: learned from its repos, the user's choice over it, written 
   assert.equal(e.token, "token-alice-work");
   coord(home, ["github", "set", "org", "--forget"]);
   assert.equal(json(home, ["github"]).orgs.org.from, "repos");
+});
+
+// A gh that keeps accounts: a token "tok-<login>" signs in as <login>; one account is active.
+function statefulGh(home, accounts = {}, active = null) {
+  env(home);
+  writeFileSync(join(home, ".gh.json"), JSON.stringify({ accounts, active }));
+  writeFileSync(join(home, ".test-bin/gh"), `#!/usr/bin/env node
+const fs = require("fs"); const f = process.env.HOME + "/.gh.json"; const s = JSON.parse(fs.readFileSync(f, "utf8"));
+const a = process.argv.slice(2); const user = a.includes("--user") ? a[a.indexOf("--user") + 1] : null; const save = () => fs.writeFileSync(f, JSON.stringify(s));
+const cmd = a[0] + " " + a[1];
+if (cmd === "auth status") { for (const [l] of Object.entries(s.accounts)) console.log("  ✓ Logged in to github.com account " + l + " (x)\\n  - Active account: " + (s.active === l)); }
+else if (cmd === "auth token") { const t = s.accounts[user ?? s.active]; if (!t) process.exit(1); console.log(t); }
+else if (cmd === "auth login") { const t = fs.readFileSync(0, "utf8").trim(); const m = t.match(/^tok-(.+?)(-v\\d+)?$/); if (!m) { console.error("bad token"); process.exit(1); } s.accounts[m[1]] = t; s.active = m[1]; save(); }
+else if (cmd === "auth switch") { s.active = user; save(); }
+else if (cmd === "auth logout") { delete s.accounts[user]; if (s.active === user) s.active = Object.keys(s.accounts)[0] ?? null; save(); }
+`);
+  chmodSync(join(home, ".test-bin/gh"), 0o755);
+}
+
+test("an account piped in from the app is given to gh (only on input, only its fingerprint printed), the active one kept; git then signs in through coord, by org, over HTTPS", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  statefulGh(home, { alice: "tok-alice" }, "alice");
+  const demo = makeRepo(home, "demo");
+  sh(home, "git remote set-url origin git@github.com:org/demo.git", demo);
+  coord(home, ["github", "set", "org", "--login", "alice-work"]);
+  const r = coord(home, ["github", "receive", "alice-work", "--json"], home, "tok-alice-work\n");
+  assert.equal(r.code, 0, r.err);
+  assert.ok(!r.out.includes("tok-"), "the token is never printed");
+  const got = json(home, ["github", "accounts"]);
+  assert.deepEqual(got.received, ["alice-work"]);
+  assert.equal(got.accounts.find((a) => a.active).login, "alice", "the active account stays");
+  assert.equal(got.accounts.find((a) => a.login === "alice-work").fp, JSON.parse(r.out).fp);
+  assert.ok(!JSON.stringify(got).includes("tok-"));
+  assert.equal(sh(home, "git remote get-url origin", demo).trim(), "https://github.com/org/demo.git", "SSH origin moved to HTTPS");
+  const helpers = sh(home, "git config --global --get-all credential.https://github.com.helper").split("\n");
+  assert.equal(helpers[0], "", "other helpers set aside");
+  assert.match(helpers[1], /coord" git-credential$/);
+  assert.equal(sh(home, "git config --global credential.https://github.com.useHttpPath").trim(), "true");
+  // git asks for org's repo: the org's account; another org's: the active one; another host: nothing.
+  assert.equal(coord(home, ["git-credential", "get"], home, "protocol=https\nhost=github.com\npath=org/demo.git\n\n").out, "username=alice-work\npassword=tok-alice-work\n");
+  assert.equal(coord(home, ["git-credential", "get"], home, "protocol=https\nhost=github.com\npath=else/x.git\n\n").out, "username=alice\npassword=tok-alice\n");
+  assert.equal(coord(home, ["git-credential", "get"], home, "protocol=https\nhost=gitlab.com\npath=org/demo.git\n\n").out, "");
+  // A token that isn't the login's is refused; one the app no longer has is signed out.
+  assert.notEqual(coord(home, ["github", "receive", "bob", "--json"], home, "tok-alice-work-v2\n").code, 0);
+  assert.equal(coord(home, ["github", "forget", "alice-work"]).code, 0);
+  const after = json(home, ["github", "accounts"]);
+  assert.deepEqual(after.accounts.map((a) => a.login), ["alice"]);
+  assert.deepEqual(after.received, []);
 });

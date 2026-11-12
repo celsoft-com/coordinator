@@ -1,74 +1,139 @@
-// GitHub on a hub, through gh: cloning private repos, pushing agents' branches
-// (gh is git's sign-in over HTTPS once set up), and opening and watching PRs.
-// Connecting runs gh's own sign-in there in a terminal Herdr peeks at: a code
-// to enter on github.com/login/device from any device, then gh sets git up to
-// use it. The token stays in gh's own store on that machine; Coordinator never
-// sees or keeps it.
+// GitHub for every hub, signed in once: the user signs in to gh on this computer (from Settings, GitHub), and each
+// account is piped from here to every hub's gh (gh's output into hc exec's input, then coord github receive's), so
+// a token is never an argument anywhere, never kept by the mod, and never shown; only fingerprints are compared.
+// Hubs keep a copy in their own gh, since they land and watch PRs while this computer is off. Kept current on the
+// panel's loop: a hub missing an account, or holding an older token, is sent it; one this computer signed out of
+// is signed out there too. Its status is shared for Settings and the setup check.
 
-import { hc, run, terminals, notify } from "herdr";
-import { userShell, machineLabel, openLink } from "./machine.js";
+import { exec, appHome, shared, setShared } from "herdr";
+import * as fs from "fs/promises";
+import { coordJson } from "./install.js";
+import { machineKey } from "./machine.js";
+import { COORD_HOME } from "./shared.js";
 
-const LOGIN = `[ -n "$1" ] && PATH="$1:$PATH" && export PATH
-echo "Connecting GitHub on this machine for Coordinator, through gh."
-echo "Coordinator copies the code below and opens github.com/login/device on your computer; paste it there."
-echo
-# No browser here: the person is at their own computer, where Coordinator opens the page.
-GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git --hostname github.com && {
-  echo; echo "Connected: $(gh api user -q .login 2>/dev/null). You can close this."
-} || { echo; echo "Not connected. Close this and try again from Coordinator's Settings."; }
-read -r _`;
+export const STATUS = "coordinator.github";
+export const DEVICE = "https://github.com/login/device";
+const NO_TOKEN = "e3b0c44298fc1c14"; // the fingerprint of nothing: an account gh lists without a token
 
-const TRIES = 20; // a quarter second each: Herdr learns of a new terminal on another machine shortly after it starts
+// This computer's accounts: "login<TAB>fingerprint" each, or "nogh". The token goes from gh to the hash, by pipe.
+const LOCAL = `command -v gh >/dev/null 2>&1 || { echo nogh; exit 0; }
+gh auth status --hostname github.com 2>&1 | sed -n 's/.*account \\([^ ]*\\).*/\\1/p' | while read -r l; do
+  fp=$(gh auth token --hostname github.com --user "$l" 2>/dev/null | tr -d '\\n' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-16)
+  printf '%s\\t%s\\n' "$l" "$fp"
+done`;
 
-// Shows the terminal once Herdr knows it; one that ended first is reported with what it printed.
-function peekWhenKnown(cx, address, tries = TRIES) {
-  const t = terminals().find((x) => x.address === address);
-  if (t && t.state === "live") {
-    run("terminal.peek", { terminal: address });
-    return handOver(cx, address);
+// One account ($1) to a hub ($2): gh's output here into the hub's coord, through herdr-core's own connection.
+const SEND = `HC=$(command -v hc || echo "$HOME/.local/bin/hc")
+gh auth token --hostname github.com --user "$1" | "$HC" exec -i --on "$2" --timeout 60 -- sh -c "$3" sh "$1"`;
+const RECEIVE = `exec "$HOME/${COORD_HOME}/bin/coord" github receive "$1" --json`;
+
+// The sign-in: gh's browser sign-in here, its words in a file the app reads for the one-time code.
+const SIGN_IN = `GH_BROWSER=true BROWSER=true gh auth login --hostname github.com --web >"$1" 2>&1 </dev/null`;
+const CODE = `i=0; while [ $i -lt 60 ]; do grep -q 'one-time code' "$1" 2>/dev/null && break; sleep 0.25; i=$((i+1)); done; cat "$1" 2>/dev/null`;
+
+// { gh, accounts: [{ login, fp }], hubs: { key: { at, error, accounts: { login: { state, error } } } }, signIn } as last seen.
+export const githubStatus = () => shared(STATUS) ?? null;
+const publish = (change) => {
+  const next = { ...(githubStatus() ?? { gh: null, accounts: [], hubs: {}, signIn: null }), ...change };
+  if (JSON.stringify(next) !== JSON.stringify(githubStatus())) setShared(STATUS, next);
+};
+
+export async function localAccounts() {
+  const r = await exec("sh", ["-c", LOCAL]);
+  if (r.stdout.trim() === "nogh") return { gh: false, accounts: [] };
+  const accounts = r.stdout.split("\n").filter(Boolean).map((l) => l.split("\t")).map(([login, fp]) => ({ login, fp: fp && fp !== NO_TOKEN ? fp : null }));
+  return { gh: true, accounts };
+}
+
+export async function sendAccount(machine, login) {
+  const r = await exec("sh", ["-c", SEND, "sh", login, machine, RECEIVE], { timeout: 90000 });
+  if (r.code !== 0) throw new Error((r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`).split("\n").pop());
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+
+export class AccountSync {
+  constructor() {
+    this.busy = false;
   }
-  if (t || tries === 0)
-    return cx.spawn(async () => {
-      const out = (await hc(["read", address]).catch(() => null))?.stdout?.trim();
-      notify({ title: "GitHub's sign-in didn't stay open", body: out ? out.split("\n").slice(-4).join("\n") : `${address} ended or never showed.`, level: "error" });
-    });
-  cx.timer.after(250, (cx) => peekWhenKnown(cx, address, tries - 1));
-}
 
-const DEVICE = "https://github.com/login/device";
-
-// Once gh prints its one-time code: the code on the person's clipboard and GitHub's device page open in
-// their browser, both on their own computer (exec without a machine runs here).
-function handOver(cx, address, tries = 120) {
-  cx.spawn(async (cx) => {
-    const text = (await hc(["read", address]).catch(() => null))?.stdout ?? "";
-    const code = text.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/)?.[1];
-    if (!code) {
-      if (tries > 0 && terminals().some((x) => x.address === address && x.state === "live")) cx.timer.after(500, (cx) => handOver(cx, address, tries - 1));
-      return;
-    }
-    cx.write_to_clipboard(code);
-    await openLink(DEVICE);
-    notify({ title: `GitHub code ${code} copied`, body: `Paste it at ${DEVICE}, open in your browser, then approve. Press Enter in the sign-in terminal if it asks.`, level: "info" });
-  });
-}
-
-// Opens gh's sign-in on the machine in a terminal shown over the current tab, once Herdr sees it.
-export function connectGitHub(machine, cx) {
-  cx.spawn(async (cx) => {
+  // Every online hub (but this computer, whose gh is the source) given what it lacks, and rid of what was signed out.
+  async tick(hubs) {
+    if (this.busy) return githubStatus();
+    this.busy = true;
     try {
-      const { path } = await userShell(machine);
-      const r = await hc(["run", "--bg", "--no-parent", "--no-notify", ...(machine ? ["--on", machine] : []), "--", "sh", "-c", LOGIN, "sh", path]);
-      if (r.code !== 0) throw new Error(r.stderr.trim() || r.stdout.trim());
-      let address;
-      try {
-        address = JSON.parse(r.stdout).address;
-      } catch {
-        address = r.stdout.trim().split(/\s+/).pop();
-      }
-      peekWhenKnown(cx, address);
+      const local = await localAccounts();
+      publish(local);
+      const out = {};
+      for (const h of hubs.filter((h) => h.online && h.machine)) out[machineKey(h.machine)] = await this.hub(h.machine, local.accounts);
+      publish({ hubs: out });
     } catch (e) {
-      notify({ title: `Couldn't open GitHub's sign-in on ${machineLabel(machine)}`, body: String(e?.message ?? e), level: "error" });
+      publish({ error: String(e?.message ?? e) });
+    } finally {
+      this.busy = false;
     }
-  });
+    return githubStatus();
+  }
+
+  async hub(machine, accounts) {
+    let there;
+    try {
+      there = await coordJson(machine, ["github", "accounts"]);
+    } catch (e) {
+      return { at: Date.now(), error: String(e?.message ?? e), accounts: {} };
+    }
+    const fps = new Map(there.accounts.map((a) => [a.login, a.fp]));
+    const states = {};
+    for (const a of accounts.filter((a) => a.fp)) {
+      if (fps.get(a.login) === a.fp) {
+        states[a.login] = { state: "ok" };
+        continue;
+      }
+      try {
+        await sendAccount(machine, a.login);
+        states[a.login] = { state: "ok" };
+      } catch (e) {
+        states[a.login] = { state: "failed", error: String(e?.message ?? e) };
+      }
+    }
+    for (const login of there.received.filter((l) => !accounts.some((a) => a.login === l))) await coordJson(machine, ["github", "forget", login]).catch(() => null);
+    return { at: Date.now(), error: null, accounts: states };
+  }
+}
+
+// One for the whole mod, so the panel's loop and Settings never send at once.
+export const accountSync = new AccountSync();
+
+// gh's browser sign-in on this computer: `onCode(code)` once gh gives its one-time code (for the user to paste on
+// GitHub's page), then resolves once they've approved it, or rejects.
+export async function signIn(onCode) {
+  const file = `${appHome()}/coordinator/gh-sign-in.txt`;
+  await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
+  await fs.rm(file, { force: true });
+  publish({ signIn: { state: "starting", code: null } });
+  const done = exec("sh", ["-c", SIGN_IN, "sh", file], { timeout: 600000 });
+  const shown = await exec("sh", ["-c", CODE, "sh", file], { timeout: 30000 });
+  const code = shown.stdout.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/)?.[1];
+  if (code) {
+    publish({ signIn: { state: "waiting", code } });
+    onCode(code);
+  }
+  const r = await done;
+  await fs.rm(file, { force: true });
+  if (r.code !== 0) {
+    publish({ signIn: { state: "failed", code: null } });
+    throw new Error(code ? "GitHub's sign-in wasn't approved in time." : (shown.stdout.trim().split("\n").pop() || "gh's sign-in didn't start."));
+  }
+  publish({ signIn: null });
+}
+
+// An account signed out here; the hubs that got it from here are signed out at the next sync.
+export async function signOut(login) {
+  const r = await exec("gh", ["auth", "logout", "--hostname", "github.com", "--user", login]);
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `gh auth logout failed (${r.code})`);
+}
+
+// gh on this computer, with Homebrew.
+export async function installGh() {
+  const r = await exec("sh", ["-c", "command -v brew >/dev/null 2>&1 || { echo 'Homebrew isn'\\''t installed: install gh from cli.github.com.' >&2; exit 3; }; brew install gh"], { timeout: 600000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `brew install gh failed (${r.code})`);
 }

@@ -66,7 +66,7 @@ test("macOS without Homebrew: Homebrew is offered once, with its shellenv, then 
   const gh = p.find((x) => x.id === "gh");
   assert.match(node.cmd, /install\.sh.*brew shellenv.*brew install node/);
   assert.equal(gh.cmd, "brew install gh");
-  assert.equal(gh.action, "github");
+  assert.equal(gh.action, undefined, "installed, it gets the accounts by itself");
 });
 
 test("Linux and WSL: the package manager's own command, nvm for Node", async () => {
@@ -84,7 +84,7 @@ test("Claude is as Herdr sees it; installed but off PATH says how to put it on",
   assert.equal(off.find((x) => x.id === "claude").cmd, `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
 });
 
-test("gh logged out offers Connect GitHub, no command", async () => {
+test("gh signed out on a hub points to Settings, GitHub, no command", async () => {
   const gh = (await checkWith({ ...READY, gh: "nologin" }, true)).find((x) => x.id === "gh");
   assert.equal(gh.cmd, null);
   assert.equal(gh.action, "github");
@@ -271,4 +271,31 @@ test("an untrusted worktrees folder is a warning with Trust it; a trusted one sa
   assert.equal(p.level, "warn");
   assert.equal(p.action, "trust");
   assert.ok(!(await checkWith({ ...READY, trust: "yes" }, true)).some((x) => x.id === "trust"));
+});
+
+test("GitHub for every hub: this computer's accounts (fingerprints only) piped to each hub that lacks one or holds an older token; one signed out here is signed out there", async () => {
+  const { AccountSync, githubStatus } = await import(join(MOD, "github.js"));
+  const calls = [];
+  fake.shared = {};
+  fake.exec = async (cmd, args, opts) => {
+    calls.push({ cmd, args, on: opts?.on ?? null });
+    const script = args?.[1] ?? "";
+    if (cmd === "sh" && script.includes("gh auth status")) return { code: 0, stdout: "alice\tfp-new\nalice-work\tfp-work\nbroken\te3b0c44298fc1c14\n", stderr: "" };
+    if (cmd === "sh" && script.includes("hc exec -i") || script.includes('"$HC" exec -i')) return { code: 0, stdout: JSON.stringify({ login: args[3], fp: "x" }), stderr: "" };
+    const a = (args ?? []).join(" ");
+    if (a.includes("github accounts")) return { code: 0, stdout: JSON.stringify({ accounts: [{ login: "alice", fp: "fp-old" }, { login: "alice-work", fp: "fp-work" }, { login: "gone", fp: "z" }], received: ["alice", "alice-work", "gone"] }), stderr: "" };
+    if (a.includes("github forget")) return { code: 0, stdout: "{}", stderr: "" };
+    return { code: 1, stdout: "", stderr: "unexpected" };
+  };
+  const st = await new AccountSync().tick([{ machine: "mini", online: true }, { machine: null, online: true }, { machine: "off", online: false }]);
+  const sends = calls.filter((c) => c.cmd === "sh" && c.args[1].includes("exec -i"));
+  assert.deepEqual(sends.map((c) => [c.args[3], c.args[4]]), [["alice", "mini"]], "only the account whose token changed, only to the online hub");
+  assert.match(sends[0].args[1], /gh auth token --hostname github.com --user "\$1" \| "\$HC" exec -i --on "\$2"/, "piped, never an argument");
+  assert.match(sends[0].args[5], /github receive "\$1" --json/);
+  assert.ok(calls.some((c) => c.on === "mini" && c.args.join(" ").includes("github forget gone")), "signed out there");
+  assert.ok(!calls.some((c) => c.args?.join(" ").includes("forget alice")));
+  assert.deepEqual(st.accounts.find((a) => a.login === "broken").fp, null, "an account without a token isn't sent");
+  assert.deepEqual(st.hubs.mini.accounts, { alice: { state: "ok" }, "alice-work": { state: "ok" } });
+  assert.equal(githubStatus().hubs.off, undefined);
+  fake.exec = null;
 });

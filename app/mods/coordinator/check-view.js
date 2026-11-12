@@ -3,10 +3,10 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props, settings as appSettings } from "herdr";
-import { connectGitHub } from "./github.js";
 import { hubOf } from "./store.js";
 import { checksOf, recheck, openShell, TRUST } from "./check.js";
 import { sh } from "./machine.js";
+import { openSettings } from "./layout.js";
 import { smallButton, copyButton, dialogHeader, intro } from "./ui.js";
 import { machineKey, machineLabel } from "./machine.js";
 
@@ -53,7 +53,7 @@ export function setupGuide(t, machine, { only } = {}) {
         // Copy, as Herdr's Spaces list copies a machine's login command.
         .child(copyButton(t, `ck-copy-${id}-${i}`, p.cmd, copied === p.cmd, (v) => (copied = v)))))
       .when(p.action === "trust", (el) => el.child(h_flex().pl(15).child(smallButton(t, `ck-trust-${id}-${i}`, "Trust it", (cx) => trustWorktrees(machine, cx), { strong: true }))))
-      .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(smallButton(t, `ck-gh-${id}-${i}`, "Connect GitHub", (cx) => connectGitHub(machine, cx), { strong: true }))))))
+      .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(smallButton(t, `ck-gh-${id}-${i}`, "GitHub settings", () => openSettings("github"), { strong: true }))))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(smallButton(t, `ck-shell-${id}`, "Open a shell there", () => openShell(machine)))
       .child(smallButton(t, `ck-again-${id}`, busy.has(machineKey(machine)) ? "Checking…" : "Check again", (cx) => checkAgain(machine, cx), { strong: true }))

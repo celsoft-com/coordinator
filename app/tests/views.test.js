@@ -23,7 +23,7 @@ beforeEach(() => {
   Object.assign(fake, {
     exec: async () => ({ code: 1, stdout: "", stderr: "not in this test" }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
-    shared: { "coordinator.settings": { hubs: [HUB] }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } } },
+    shared: { "coordinator.settings": { hubs: [HUB] }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { gh: true, accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
     spaces: [SPACE],
     agents: [AGENT],
     terminals: [{ address: "mini/t2", labels: LABELS }],
@@ -211,8 +211,28 @@ test("Settings opens on Hubs, with each machine, its switch, development folder 
   const cx = fakeCx();
   const tree = new SettingsDialog(null, cx).render(theme);
   const text = textOf(tree);
-  for (const want of ["Coordinator", "Hubs", "Sidebar", "Mod sync", "this computer", "mini", "A hub · ready", "Development folder", "Signed in as someone"]) assert.ok(text.includes(want), want);
+  for (const want of ["Coordinator", "Hubs", "Sidebar", "Mod sync", "this computer", "mini", "A hub · ready", "Development folder", "Has someone, from this computer."]) assert.ok(text.includes(want), want);
   assert.ok(find(tree, "st-h-hub-mini"));
+});
+
+test("Settings, GitHub: this computer's accounts and the hubs that have them, the sign-in's code, and Sign out", async () => {
+  fake.props = { dialog: "settings", section: "github" };
+  fake.shared["coordinator.github"] = { gh: true, accounts: [{ login: "someone", fp: "a" }, { login: "someone-work", fp: "b" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "failed", error: "hc: no route" } } } }, signIn: { state: "waiting", code: "AB12-CD34" } };
+  const calls = [];
+  fake.exec = async (cmd, args) => {
+    calls.push([cmd, ...(args ?? [])].join(" "));
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new SettingsDialog(null, cx);
+  const text = textOf(view.render(theme));
+  for (const want of ["GitHub", "Sign in once", "someone", "on mini", "couldn't reach mini", "AB12-CD34", "Paste this code", "Add another account", "Send to hubs now"]) assert.ok(text.includes(want), want);
+  find(view.render(theme), "st-gh-out-someone").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c === "gh auth logout --hostname github.com --user someone"));
+  fake.shared["coordinator.github"] = { gh: false, accounts: [], hubs: {} };
+  assert.ok(textOf(view.render(theme)).includes("Install gh"));
+  fake.exec = null;
 });
 
 test("the setup dialog lists what a hub lacks with its command and Copy", async () => {

@@ -4,8 +4,10 @@
 // never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
@@ -119,3 +121,116 @@ export function clone(repo, development) {
   return to;
 }
 
+
+// Accounts sent from the user's computer --------------------------------------------------------------------------
+// The user signs in to gh once, on the computer the app runs on; the app pipes each account's token to every hub
+// (into coord github receive's input, never an argument). Here a token is only ever read from gh's output or
+// this command's input, and only its fingerprint is ever printed.
+
+const HOST = ["--hostname", "github.com"];
+const gh = (args, input) => execFileSync("gh", args, { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+
+// A token's fingerprint: enough to tell two apart, nothing to sign in with.
+export const fingerprint = (token) => createHash("sha256").update(token.trim()).digest("hex").slice(0, 16);
+
+const tokenOf = (login) => {
+  try {
+    return gh(["auth", "token", ...HOST, "--user", login]).trim() || null;
+  } catch {
+    return null;
+  }
+};
+
+function status() {
+  let out;
+  try {
+    out = gh(["auth", "status", ...HOST]);
+  } catch (e) {
+    out = String(e.stdout ?? "");
+  }
+  const list = [];
+  for (const block of out.split(/\n(?=\s*[✓X!] )/)) {
+    const login = block.match(/account (\S+)/)?.[1];
+    if (login) list.push({ login, active: /Active account: true/.test(block) });
+  }
+  return list;
+}
+
+const received = () => hubSettings().github_received ?? [];
+function setReceived(list) {
+  const s = hubSettings();
+  s.github_received = [...new Set(list)].sort();
+  mkdirSync(HUB, { recursive: true });
+  writeFileSync(SETTINGS(), `${JSON.stringify(s, null, 2)}\n`);
+}
+
+// gh's accounts here with their fingerprints, and which of them the user's computer sent.
+export function signedIn() {
+  return { accounts: status().map((a) => ({ ...a, fp: tokenOf(a.login) ? fingerprint(tokenOf(a.login)) : null })), received: received() };
+}
+
+// An account's token, from this command's input, given to gh here; the account that was active stays so. Git is
+// then set to sign in to GitHub through coord (each org's account), and the org's repos here to fetch over HTTPS.
+export function receive(login, token, development) {
+  if (!/^[A-Za-z0-9-]+$/.test(login ?? "")) throw new Refusal(`${login} isn't a GitHub login.`, 2);
+  if (!token?.trim()) throw new Refusal("No token came in.", 2);
+  const was = status().find((a) => a.active)?.login ?? null;
+  try {
+    gh(["auth", "login", ...HOST, "--with-token"], token.trim());
+  } catch (e) {
+    throw new Refusal(`gh refused it: ${String(e.stderr ?? e.message).trim().split("\n")[0]}`, 1);
+  }
+  const got = tokenOf(login);
+  if (!got || fingerprint(got) !== fingerprint(token)) throw new Refusal(`That token isn't ${login}'s.`, 1);
+  if (was && was !== login) gh(["auth", "switch", ...HOST, "--user", was]);
+  setReceived([...received(), login]);
+  useCoordForGit();
+  httpsRemotes(development);
+  return { login, fp: fingerprint(got) };
+}
+
+// An account the user's computer sent and no longer has, signed out here.
+export function forget(login) {
+  try {
+    gh(["auth", "logout", ...HOST, "--user", login]);
+  } catch {}
+  setReceived(received().filter((l) => l !== login));
+  return { login };
+}
+
+// git asks coord for GitHub's credentials (over every other helper), told each repo's path so it can choose by org.
+const SHIM = join(dirname(fileURLToPath(import.meta.url)), "bin", "coord");
+function useCoordForGit() {
+  const git = (...a) => execFileSync("git", ["config", "--global", ...a], { stdio: "ignore" });
+  git("--replace-all", "credential.https://github.com.helper", "");
+  git("--add", "credential.https://github.com.helper", `!"${SHIM}" git-credential`);
+  git("credential.https://github.com.useHttpPath", "true");
+}
+
+// The repos here whose origin is GitHub over SSH, set to HTTPS: git signs in through coord now, not a key.
+export function httpsRemotes(development) {
+  const root = join(expand(development ?? "~/Development"), "repos");
+  if (!existsSync(root)) return [];
+  const changed = [];
+  for (const org of readdirSync(root).filter((o) => !o.startsWith(".")))
+    for (const repo of readdirSync(join(root, org)).filter((r) => existsSync(join(root, org, r, ".git")))) {
+      const dir = join(root, org, repo);
+      const url = (() => { try { return execFileSync("git", ["remote", "get-url", "origin"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } })();
+      const m = url.match(/^(?:git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/);
+      if (!m) continue;
+      execFileSync("git", ["remote", "set-url", "origin", `https://github.com/${m[1]}.git`], { cwd: dir, stdio: "ignore" });
+      changed.push(`${org}/${repo}`);
+    }
+  return changed;
+}
+
+// git's credential helper (coord git-credential get): the token of the account for the repo's org, from gh. Git
+// reads it from this command's output; nothing else is printed. Says nothing for anything but github.com.
+export function credential(request, development, cwd) {
+  const want = Object.fromEntries(request.split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  if (want.host !== "github.com") return "";
+  const org = (want.path ?? "").split("/")[0];
+  const login = (org && orgs(development)[org]?.login) || config(cwd, "github.user") || status().find((a) => a.active)?.login;
+  const token = login && tokenOf(login);
+  return token ? `username=${login}\npassword=${token}\n` : "";
+}

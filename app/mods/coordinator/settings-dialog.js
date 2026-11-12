@@ -3,16 +3,16 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { machines, closeOverlay, props } from "herdr";
+import { machines, closeOverlay, props, settings as appSettings } from "herdr";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { connectGitHub } from "./github.js";
+import { accountSync, githubStatus, signIn, signOut, installGh, DEVICE } from "./github.js";
 import { writeHubSettings, switchHub } from "./hub.js";
-import { machineLabel, openLink } from "./machine.js";
-import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note } from "./ui.js";
+import { machineLabel, machineKey, openLink } from "./machine.js";
+import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { listRepos } from "./repos.js";
 import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
@@ -22,6 +22,7 @@ const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
   { id: "hubs", title: "Hubs", icon: I("server") },
   { id: "repos", title: "Repos", icon: "mods/workspace-chrome/branch.svg" },
+  { id: "github", title: "GitHub", icon: "mods/coordinator/github.svg" },
   { id: "profiles", title: "Profiles", icon: I("shield") },
   { id: "sidebar", title: "Sidebar", icon: I("palette") },
   { id: "sync", title: "Mod sync", icon: I("refresh") },
@@ -159,9 +160,8 @@ export class SettingsDialog {
         .child(h_flex().pl(17).gap(10).items_center()
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
-            .child(div().text_size(12).text_color(c?.github ? t.dim : t.muted).child(
-              !c ? "Checking…" : c.github ? `Signed in as ${c.github}, through gh there.` : ghMissing ? "gh isn't installed there yet: Set up says how." : "Not connected: agents can't push or open pull requests from here.")))
-          .when(Boolean(c) && !ghMissing, (el) => el.child(smallButton(t, `st-gh-${id}`, c?.github ? "Reconnect" : "Connect", (cx) => connectGitHub(machine, cx)))));
+            .child(div().text_size(12).text_color(t.dim).child(ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(machine))))
+          .child(link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 })));
     if (note) row.child(h_flex().pl(17).child(note));
     if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
       row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
@@ -226,7 +226,7 @@ export class SettingsDialog {
       .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child(title))
       .child(control);
     return v_flex().pl(17).pb(12).gap(8)
-      .child(row("Account", accounts.length ? segmented(t, "st-org-login", accounts.map((a) => [a, a]), o.login, (v, cx) => { o.login = v; cx.notify(); }) : div().text_size(12).text_color(t.dim).child("gh has no account there: connect one in Hubs.")))
+      .child(row("Account", accounts.length ? segmented(t, "st-org-login", accounts.map((a) => [a, a]), o.login, (v, cx) => { o.login = v; cx.notify(); }) : div().text_size(12).text_color(t.dim).child("gh has no account there yet: sign in in Settings, GitHub.")))
       .child(row("Commit name", field(t, Input.new(o.name), this.focused === "org-name").flex_1()))
       .child(row("Commit email", field(t, Input.new(o.email), this.focused === "org-email").flex_1()))
       .child(h_flex().pl(142).child(smallButton(t, "st-org-save", "Save", (cx) => this.saveOrg(cx), { strong: true })));
@@ -409,6 +409,72 @@ export class SettingsDialog {
       .when(Boolean(progress(t, this.busy.profiles, this.notes.profiles)), (el) => el.child(div().pt(8).child(progress(t, this.busy.profiles, this.notes.profiles))));
   }
 
+  // GitHub ----------------------------------------------------------------
+
+  // What a hub has of the accounts signed in here.
+  ghLine(machine) {
+    const g = githubStatus();
+    if (!machine) return g?.accounts?.length ? `This computer: ${g.accounts.map((a) => a.login).join(", ")}.` : "Not signed in: Settings, GitHub.";
+    const h = g?.hubs?.[machineKey(machine)];
+    if (!g?.accounts?.length) return "Not signed in yet: sign in once in Settings, GitHub, and every hub gets it.";
+    if (!h) return "Sending your accounts…";
+    if (h.error) return `Couldn't reach it: ${h.error}`;
+    const failed = Object.entries(h.accounts).filter(([, v]) => v.state === "failed");
+    return failed.length ? `${failed.map(([l, v]) => `${l}: ${v.error}`).join("; ")}` : `Has ${Object.keys(h.accounts).join(", ")}, from this computer.`;
+  }
+
+  github(t) {
+    const g = githubStatus();
+    const online = hubs().filter((h) => h.online && h.machine);
+    const wait = g?.signIn?.state === "waiting" ? g.signIn.code : null;
+    const where = (login) => {
+      const have = online.filter((h) => g?.hubs?.[machineKey(h.machine)]?.accounts?.[login]?.state === "ok").map((h) => machineLabel(h.machine));
+      const failed = online.filter((h) => g?.hubs?.[machineKey(h.machine)]?.accounts?.[login]?.state === "failed").map((h) => machineLabel(h.machine));
+      return [have.length ? `on ${have.join(", ")}` : online.length ? "sending to your hubs…" : "no hubs online", failed.length ? `couldn't reach ${failed.join(", ")}` : null].filter(Boolean).join(" · ");
+    };
+    const sync = (cx) => this.act(cx, "github", "Sending…", async () => {
+      const r = await accountSync.tick(hubs());
+      const bad = Object.entries(r?.hubs ?? {}).flatMap(([k, h]) => (h.error ? [`${k}: ${h.error}`] : Object.entries(h.accounts).filter(([, v]) => v.state === "failed").map(([l, v]) => `${k}, ${l}: ${v.error}`)));
+      if (bad.length) throw new Error(bad.join("; "));
+    }, "Every hub is up to date.");
+    return v_flex().w_full()
+      .child(sectionHeading(t, "GitHub"))
+      .child(about(t, "Sign in once, here: every hub gets your accounts and keeps them current, so agents there can clone, push and open pull requests, each org's repos as the account GitHub by org picks. A token goes straight from gh here to gh there, through Herdr's connection: never shown, never kept by Coordinator."))
+      .when(g?.gh === false, (el) => el.child(v_flex().gap(8).pb(10)
+        .child(note(t, "gh, GitHub's command, isn't installed on this computer. Coordinator signs in through it.", t.muted))
+        .child(h_flex().child(smallButton(t, "st-gh-install", "Install gh", (cx) => this.act(cx, "github", "Installing gh…", async () => {
+          await installGh();
+          await accountSync.tick(hubs());
+        }, "Installed."), { strong: true })))))
+      .when(Boolean(wait), (el) => el.child(v_flex().w_full().mb(12).p(12).gap(8).rounded(8).bg(t.accent + "1a").border_1().border_color(t.accent + "55")
+        .child(div().text_size(13).text_color(t.foreground).child("Paste this code on GitHub's page, then approve:"))
+        .child(h_flex().gap(12).items_center()
+          .child(div().font_family(appSettings().font_family ?? "JetBrains Mono").text_size(20).font_semibold().text_color(t.foreground).child(wait ?? ""))
+          .child(smallButton(t, "st-gh-copy", "Copy", (cx) => cx.write_to_clipboard(wait)))
+          .child(smallButton(t, "st-gh-open", "Open GitHub", () => openLink(DEVICE))))
+        .child(div().text_size(12).text_color(t.muted).child("It's on your clipboard, and GitHub's page is open in your browser. This finishes by itself once you approve."))))
+      .children((g?.accounts ?? []).map((a) => listRow(t, `st-gh-acct-${a.login}`, {
+        icon: "mods/coordinator/github.svg",
+        name: a.login,
+        detail: a.fp ? where(a.login) : "gh lists it, but has no token: sign in again",
+        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, async () => {
+          await signOut(a.login);
+          await accountSync.tick(hubs());
+        }, `Signed out ${a.login} here and on every hub.`), { size: 12 }),
+      })))
+      .when(g?.gh !== false && !(g?.accounts ?? []).length, (el) => el.child(note(t, g ? "Not signed in yet." : "Reading this computer's gh…")))
+      .when(g?.gh !== false, (el) => el.child(h_flex().pt(10).gap(8)
+        .child(smallButton(t, "st-gh-signin", (g?.accounts ?? []).length ? "Add another account" : "Sign in to GitHub", (cx) => this.act(cx, "github", "Waiting for GitHub…", async () => {
+          await signIn((code) => {
+            cx.write_to_clipboard(code);
+            openLink(DEVICE);
+          });
+          await accountSync.tick(hubs());
+        }, "Signed in: every hub gets it now."), { strong: !(g?.accounts ?? []).length }))
+        .when((g?.accounts ?? []).length > 0, (el) => el.child(smallButton(t, "st-gh-sync", "Send to hubs now", sync)))))
+      .when(Boolean(progress(t, this.busy.github, this.notes.github)), (el) => el.child(div().pt(8).child(progress(t, this.busy.github, this.notes.github))));
+  }
+
   // Sidebar ---------------------------------------------------------------
 
   sidebar(t) {
@@ -481,7 +547,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "repos" ? this.repos(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "repos" ? this.repos(t) : this.section === "github" ? this.github(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }
