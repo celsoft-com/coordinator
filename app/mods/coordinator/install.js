@@ -11,6 +11,7 @@ if ! command -v node >/dev/null 2>&1; then
   p=$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)
   [ -n "$p" ] && PATH="$p:$PATH" && export PATH
 fi
+command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and found none (on PATH or in your login shell). Install it, then try again." >&2; exit 127; }
 exec node "$(dirname "$0")/../coord.js" "$@"
 `;
 

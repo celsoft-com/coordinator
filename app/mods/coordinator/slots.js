@@ -7,6 +7,7 @@
 import { exec, run, openOverlay, spaces, agents } from "herdr";
 import { brief } from "./shared.js";
 import { agentArgv, installCoord } from "./install.js";
+import { ready } from "./check.js";
 
 const EXPAND = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac`;
 
@@ -63,6 +64,7 @@ export function remove(space) {
 
 // An agent in each of an issue's repos' slots on its track; says what happened in each.
 export async function startIssue(machine, development, issue) {
+  ready(machine);
   if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
   const { base, repos } = await listRepos(machine, development);
   const said = [];

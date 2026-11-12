@@ -11,6 +11,7 @@ import { IssuesView } from "./issues-view.js";
 import { resume, remove } from "./slots.js";
 import { SettingsDialog, followSettings, hubs } from "./settings.js";
 import { machineLabel } from "./hub.js";
+import { CheckDialog, checksOf, recheck, openCheck } from "./check.js";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
 const SHOW = "coordinator.issue";
@@ -109,6 +110,7 @@ export default class Coordinator extends View {
     const dialog = props()?.dialog;
     if (dialog === "settings") this.dialog = new SettingsDialog(this, cx);
     else if (dialog === "issue") this.dialog = new IssueDialog(this, cx);
+    else if (dialog === "check") this.dialog = new CheckDialog(this, cx);
     else if (props()?.view === "issues") this.view = new IssuesView(this, cx);
     else if (props()?.view === "issues-button") this.button = true;
     else {
@@ -155,17 +157,34 @@ export default class Coordinator extends View {
     });
   }
 
-  // Every online hub gets coord brought current and its server started.
+  // Every online hub checked, and, when it has Node, coord brought current and its server started.
   keep(cx) {
-    for (const h of hubs().filter((h) => h.online)) cx.spawn(async () => keepCurrent(h.machine).catch((e) => console.log(String(e?.message ?? e))));
+    for (const h of hubs().filter((h) => h.online)) this.upkeep(cx, h);
+  }
+
+  upkeep(cx, h) {
+    this.checking ??= new Set();
+    if (this.checking.has(key(h.machine))) return;
+    this.checking.add(key(h.machine));
+    cx.spawn(async () => {
+      const problems = await recheck(h.machine, h.development);
+      if (!problems.some((p) => p.id === "node" || p.id === "reach")) await keepCurrent(h.machine).catch((e) => console.log(String(e?.message ?? e)));
+      this.checking.delete(key(h.machine));
+    });
   }
 
   // A hub heads its tracks like a machine heads its spaces in Herdr's list.
-  hubHeading(t, h) {
+  // What it lacks shows beside its name, a click away from what to do about it.
+  hubHeading(t, h, cx) {
+    const problems = checksOf(h.machine)?.problems ?? [];
+    const errors = problems.filter((p) => p.level === "error").length;
+    const note = !h.online ? null : errors ? ["Needs setup", t.blocked] : problems.length ? [`${problems.length} note${problems.length > 1 ? "s" : ""}`, t.muted] : null;
     return h_flex().id(`hub-${key(h.machine)}`).px(8).mt(8).h(26).flex_none().gap(7).items_center().text_size(11).text_color(t.dim)
       .child(svg(`mods/workspace-chrome/${h.machine ? "server" : "monitor"}.svg`).size(13).flex_none())
       .child(div().flex_1().min_w(0).truncate().child(machineLabel(h.machine)))
-      .when(!h.online, (el) => el.child(div().flex_none().text_color(t.blocked).child("out of reach")));
+      .when(!h.online, (el) => el.child(div().flex_none().text_color(t.blocked).child("out of reach")))
+      .when(Boolean(note), (el) => el.child(div().id(`hub-check-${key(h.machine)}`).flex_none().cursor_pointer().text_color(note[1])
+        .hover((s) => s.text_color(t.foreground)).on_click(() => openCheck(h.machine)).child(note[0])));
   }
 
   // A track heads its slots like a space heads its worktrees in Herdr's list: its branch, in full color,
@@ -251,6 +270,7 @@ export default class Coordinator extends View {
     const rows = [];
     // Each hub's started tracks: an issue's track exists once Start makes its slots.
     for (const h of hubs()) {
+      if (h.online && !checksOf(h.machine)) this.upkeep(_cx, h);
       rows.push(this.hubHeading(t, h));
       const issues = new Map((this.issues?.[key(h.machine)] ?? []).map((i) => [i.slug, i]));
       const list = spaces()
