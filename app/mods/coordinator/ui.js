@@ -1,7 +1,7 @@
 // Drawing pieces the views share, so the same thing looks the same everywhere. Only drawing: no data, no actions.
 
 import { div, svg, image } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, Input } from "gpui-base";
 import { machineLabel, machineKey } from "./machine.js";
 
 
@@ -131,8 +131,7 @@ export function panelFrame(t, id, title, body, { back, right } = {}) {
   return v_flex().id(id).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
     .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
       .when(Boolean(back), (el) => el.child(div().id(`${id}-back`).w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => back(cx)).child("←")))
-      .child(div().font_semibold().child(title))
-      .child(div().flex_1())
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(title))
       .when(Boolean(right), (el) => el.child(right)))
     .child(body);
 }
@@ -225,3 +224,42 @@ export const copyButton = (t, id, value, copied, onCopied) =>
     .hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(value); onCopied(value); cx.notify(); })
     .child(copied ? "Copied" : "Copy");
+
+// A section in a side panel, as Files and Changes title theirs: a small dim name, and an action on its right.
+export const panelSection = (t, title, right = null) =>
+  h_flex().w_full().pt(14).pb(4).px(2).gap(8).items_center()
+    .child(div().flex_1().min_w(0).text_size(11.5).font_medium().text_color(t.dim).child(title))
+    .when(Boolean(right), (el) => el.child(right));
+
+// A row in a side panel's list, as Changes lists a file: 28px, rounded, its glyph, its name, a dim detail, then
+// what's on its right (shown on hover when `hoverRight`).
+export function panelRow(t, id, { glyph, name, detail, right, onClick, selected = false }) {
+  return h_flex().id(id).min_h(28).py(3).flex_none().px(8).gap(8).items_center().rounded(7)
+    .when(selected, (el) => el.bg(t.selected))
+    .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
+    .when(Boolean(glyph), (el) => el.child(div().w(14).flex_none().flex().items_center().justify_center().child(glyph)))
+    .child(div().flex_none().max_w(200).min_w(0).truncate().text_color(t.foreground).child(name))
+    .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(detail ?? ""))
+    .children((Array.isArray(right) ? right : [right]).filter(Boolean));
+}
+
+// A slot's status as a glyph: working spins, landed is a check, one not started a dim ring.
+export function slotGlyph(t, status) {
+  if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900);
+  if (status === "landed") return svg("mods/workspace-chrome/check.svg").size(12).text_color(t.done);
+  return div().size(7).rounded(4).border(1.5).border_color(t.dim);
+}
+
+// Something waiting on the user, at the top of a view: what it is, and what they can do.
+export const callout = (t, id, words, actions = []) =>
+  h_flex().id(id).w_full().min_w(0).mt(8).px(10).py(8).gap(10).items_center().rounded(8).bg(t.ansi3 + "1f").border_1().border_color(t.ansi3 + "55")
+    .child(div().flex_1().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(words))
+    .children(actions.filter(Boolean));
+
+// A composer pinned to a panel's foot, as Changes' commit bar: a field and its button.
+export const composer = (t, id, input, focused, button, onClick, { enabled = true } = {}) =>
+  h_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.border)
+    .child(div().id(`${id}-field`).flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(focused ? t.accent : t.border).cursor_text()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12).text_color(t.foreground)))
+    .child(div().id(id).h(32).px(14).flex().items_center().rounded(8).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(12)
+      .when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => onClick(cx)).child(button));
