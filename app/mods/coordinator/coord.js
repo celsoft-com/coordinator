@@ -22,8 +22,14 @@ coord send <slot|user> "<message>" [--about <issue>]
                                a message to that slot's agent (repo@track), kept for its next agent when none
                                is running; or to the user, who sees it in Coordinator
 coord log [n] [--slot <slot>]  the last n messages on this machine (default 20), or one slot's
-coord land [--more]            land this worktree's work: push it, or open its PR and watch it until it merges;
-                               that records the slot landed on its issue (--more: a piece of it, not that)
+coord land [--more] [--title "<t>"] --summary "<one line>" [--built "<what>"] [--challenges "<what was hard>"]
+                               land this worktree's work: push it, or open its PR (its description from the
+                               summary) and watch it until it merges; that records the slot landed on its issue
+                               (--more: a piece of it), and its summary in the repo's history (coord changes)
+coord push                     push this slot's branch under its own name, landing nothing
+coord pr --title "<t>" [--body "<b>"] [--base <branch>] [--head <branch>]
+                               a PR that's part of the work (a preview, a bootstrap), never a landing: not watched
+coord changes <repo> [--before <n>] [--from <commit> [--to <commit>]]   the repo's landings, newest first
 coord doc publish <file.html|folder> [--name <name>] [--title "<t>"] [--issue <slug>]
                                an HTML page into the issue (default: this slot's track's), versioned on the hub
 coord doc ls [--issue <slug>]  the issue's documents
@@ -215,7 +221,8 @@ else if (command === "send") {
 } else if (command === "seen") {
   console.log(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
-  const r = await call("land", { cwd: process.cwd(), more: args.includes("--more") });
+  const f = flags(args);
+  const r = await call("land", { cwd: process.cwd(), more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "doc") {
@@ -283,6 +290,19 @@ else if (command === "send") {
     : sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
     : await call("throttle");
   console.log(JSON.stringify(r, null, 2));
+} else if (command === "push") {
+  const r = await call("push", { cwd: process.cwd() });
+  console.log(`Pushed ${r.branch} at ${r.commit}.`);
+} else if (command === "pr") {
+  const f = flags(args);
+  const r = await call("pr", { cwd: process.cwd(), title: f.title, body: f.body, base: f.base, head: f.head });
+  console.log(`${r.url}: a work PR, not a landing; it isn't watched.`);
+} else if (command === "changes") {
+  const f = flags(args);
+  if (!f.rest[0]) fail(USAGE, 2);
+  const found = await call("changes", { repo: f.rest[0], before: f.before ? Number(f.before) : undefined, from: f.from, to: f.to });
+  if (f.json) console.log(JSON.stringify(found, null, 2));
+  else for (const c of found) console.log(`#${c.n} ${c.at.slice(0, 10)} ${c.slot} ${c.commit ?? ""} ${c.title}\n   ${c.summary}${c.built ? `\n   built: ${c.built}` : ""}${c.challenges ? `\n   challenges: ${c.challenges}` : ""}`);
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });

@@ -13,7 +13,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
-import { Landings } from "./land.js";
+import { Landings, pushBranch, workPr } from "./land.js";
+import { changes } from "./changes.js";
+import { checkoutOf } from "./repo-settings.js";
 import { messages } from "./messages.js";
 import { Throttle, sample, treeMemory } from "./throttle.js";
 import { HUB } from "./issues.js";
@@ -55,8 +57,8 @@ function store() {
   try {
     data = JSON.parse(readFileSync(STORE, "utf8"));
   } catch {}
-  const s = { landings: data.landings ?? {} };
-  s.save = () => writeFileSync(STORE, `${JSON.stringify({ landings: s.landings }, null, 2)}\n`);
+  const s = { landings: data.landings ?? {}, stuck: data.stuck ?? {} };
+  s.save = () => writeFileSync(STORE, `${JSON.stringify({ landings: s.landings, stuck: s.stuck }, null, 2)}\n`);
   return s;
 }
 
@@ -102,6 +104,7 @@ export function serve(path) {
   if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
   const mail = messages({ state: STATE, agents, hc });
+  const history = changes(STATE);
   const THROTTLE = join(STATE, "throttle.json");
   const throttle = new Throttle(readJson(THROTTLE) ?? {}, {
     hc: (...a) => {
@@ -126,6 +129,7 @@ export function serve(path) {
     hc,
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
     addressOf: (slot) => agents().find((a) => a.slot === slot)?.address ?? null,
+    history,
   });
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
@@ -140,6 +144,13 @@ export function serve(path) {
     seen: (p) => mail.markSeen(p),
     land: (p) => landings.land(p),
     stage,
+    push: ({ cwd }) => pushBranch(cwd),
+    pr: (p) => workPr(p.cwd, p),
+    changes: (p) => {
+      const { checkout, base } = p.from ? checkoutOf(p.repo) : {};
+      return history.read(p.repo, { ...p, checkout, base });
+    },
+    status: () => ({ landings: landings.store.landings, stuck: landings.store.stuck }),
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
     relabel,
     throttle: () => throttle.status(),
@@ -158,7 +169,6 @@ export function serve(path) {
       if (tone && !TONES.includes(tone)) throw new Refusal(`A badge's tone is ${TONES.join(", ")}.`, 2);
       return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: sender(from) });
     },
-    status: () => ({ landings: landings.store.landings }),
     stop: () => {
       setImmediate(() => process.exit(0));
       return { stopping: true };

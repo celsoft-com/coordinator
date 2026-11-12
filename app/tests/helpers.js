@@ -40,7 +40,7 @@ export function makeRepo(home, name, land = "push") {
   sh(home, `git init -q --bare "${home}/remotes/${name}.git" && git clone -q "${home}/remotes/${name}.git" "${checkout}" 2>/dev/null`);
   mkdirSync(join(checkout, ".coordinator"), { recursive: true });
   writeFileSync(join(checkout, ".coordinator/settings.json"), JSON.stringify({ land }));
-  sh(home, "git add .coordinator && git commit -q -m init && git push -q origin HEAD:main 2>/dev/null && git remote set-head origin main", checkout);
+  sh(home, "git checkout -q -b main 2>/dev/null; git add .coordinator && git commit -q -m init && git push -q -u origin main 2>/dev/null && git remote set-head origin main", checkout);
   return checkout;
 }
 

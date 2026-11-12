@@ -35,20 +35,52 @@ const tryGit = (cwd, ...args) => {
 
 
 // The main checkout brought up to the landed default branch, when it sits there with nothing uncommitted.
+// The main checkout brought up to the landed default branch: null when it is, else why it can't be (it isn't on
+// that branch, it has uncommitted changes, or git refuses the fast-forward).
 function fastForward(checkout, base) {
   tryGit(checkout, "fetch", "-q", "origin");
-  if (tryGit(checkout, "branch", "--show-current") !== base || tryGit(checkout, "status", "--porcelain")) return false;
-  return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) !== null;
+  const on = tryGit(checkout, "branch", "--show-current");
+  if (on !== base) return `it's on ${on || "no branch"}, not ${base}`;
+  if (tryGit(checkout, "status", "--porcelain")) return "it has uncommitted changes";
+  return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) === null ? `git won't fast-forward it to origin/${base}` : null;
 }
 
 // store: the landings being watched, kept across restarts; hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null.
 export class Landings {
-  constructor(store, { hc, tell, addressOf }) {
+  constructor(store, { hc, tell, addressOf, history = null }) {
     this.store = store;
+    this.store.stuck ??= {};
     this.hc = hc;
     this.tellSlot = tell;
     this.addressOf = addressOf;
+    this.history = history;
+  }
+
+  // A main checkout left behind after a landing: kept to retry each minute, the user told once it's stuck and
+  // again once it's current.
+  keepCurrent(checkout, base, name) {
+    const why = fastForward(checkout, base);
+    if (!why) {
+      if (this.store.stuck[checkout]) {
+        delete this.store.stuck[checkout];
+        this.store.save();
+        this.tell("user", `${checkout} is current again with origin/${base}.`);
+      }
+      return true;
+    }
+    if (!this.store.stuck[checkout]) {
+      this.store.stuck[checkout] = { base, why, since: new Date().toISOString(), slot: name };
+      this.store.save();
+      this.tell("user", `${checkout} couldn't be brought up to origin/${base} after ${name} landed: ${why}. It's retried each minute.`);
+    }
+    return false;
+  }
+
+  // The landing's Change Summary, once its work is on the default branch.
+  remember(repo, entry) {
+    if (!this.history || !entry.summary) return null;
+    return this.history.add(repo, entry);
   }
 
   // The slot's agent's terminal shows its stage; there may be none (closed, removed), which never stops a
@@ -92,7 +124,7 @@ export class Landings {
     }
   }
 
-  land({ cwd, more = false }) {
+  land({ cwd, more = false, title = null, summary = null, built = null, challenges = null }) {
     const slot = slotOf(cwd);
     if (!slot) throw new Refusal("Run coord land in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.");
     const name = slotName(slot.repo, slot.track);
@@ -121,11 +153,12 @@ export class Landings {
         throw e;
       }
       const commit = git(cwd, "rev-parse", "--short", "HEAD");
-      const current = fastForward(checkout, base);
+      const current = this.keepCurrent(checkout, base, name);
+      const change = this.remember(slot.repo, { slot: name, issue: slot.track, method, title: title ?? git(cwd, "log", "-1", "--format=%s"), summary, built, challenges, commit, link: null });
       this.stage(name, "landed");
       const issue = this.record(name, { method, state: "landed", note: commit, commit, more });
       this.after(name, settings, checkout);
-      return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue };
+      return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change };
     }
     git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
     let url = (() => {
@@ -135,16 +168,24 @@ export class Landings {
         return null;
       }
     })();
-    url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, "--fill"], cwd).split("\n").pop();
-    this.store.landings[name] = { url, checkout, base, cwd, more, told: {}, repo: slot.repo };
+    // Its description from the summary when there is one, else from its commits.
+    const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
+    url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", title ?? git(cwd, "log", "-1", "--format=%s"), "--body", body] : ["--fill"])], cwd).split("\n").pop();
+    this.store.landings[name] = { url, checkout, base, cwd, more, told: {}, repo: slot.repo, summary: summary ? { title, summary, built, challenges } : null };
     this.store.save();
     this.stage(name, "pr");
     this.record(name, { method, state: "pr", url, more });
     return { slot: name, method, url };
   }
 
-  // One look at every open landing PR; one that fails to settle is tried again next time, never stopping the rest.
+  // One look at every open landing PR (one that fails to settle is tried again next time, never stopping the
+  // rest), and every stuck checkout retried.
   watch() {
+    for (const [checkout, s] of Object.entries(this.store.stuck)) {
+      try {
+        this.keepCurrent(checkout, s.base, s.slot);
+      } catch {}
+    }
     for (const [name, l] of Object.entries(this.store.landings)) {
       try {
         this.settle(name, l);
@@ -159,7 +200,7 @@ export class Landings {
   settle(name, l) {
     let pr;
     try {
-      pr = JSON.parse(run("gh", ["pr", "view", l.url, "--json", "state,reviews,comments,statusCheckRollup,mergeable"], l.checkout));
+      pr = JSON.parse(run("gh", ["pr", "view", l.url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeCommit,title"], l.checkout));
     } catch {
       return;
     }
@@ -171,7 +212,8 @@ export class Landings {
       }
     })();
     if (pr.state === "MERGED") {
-      const current = fastForward(l.checkout, l.base);
+      const current = this.keepCurrent(l.checkout, l.base, name);
+      if (l.summary) this.remember(l.repo ?? name.split("@")[0], { slot: name, issue: name.split("@")[1], method: "pr", ...l.summary, title: l.summary.title ?? pr.title, commit: pr.mergeCommit?.oid?.slice(0, 7) ?? null, link: l.url });
       this.stage(name, "landed");
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
       this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
@@ -227,4 +269,37 @@ export function feedback(l, pr) {
   if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then coord land to update the PR.`);
   told.conflict = conflict;
   return { told, said };
+}
+
+// The slot's own branch pushed under its own name, landing nothing (refused for the default branch).
+export function pushBranch(cwd) {
+  const slot = slotOf(cwd);
+  if (!slot) throw new Refusal("Run coord push in a slot's worktree.", 2);
+  const branch = git(cwd, "branch", "--show-current");
+  const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+  const base = (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
+  if (!branch || branch === base) throw new Refusal(`coord push pushes the slot's own branch, never ${base}: use coord land.`, 4);
+  git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
+  return { slot: slotName(slot.repo, slot.track), branch, commit: git(cwd, "rev-parse", "--short", "HEAD") };
+}
+
+// A PR that is part of the work (a preview, a bootstrap), never a landing: its head pushed and the PR opened
+// (or the open one kept), recorded on the slot, never watched.
+export function workPr(cwd, { head, base, title, body }) {
+  const slot = slotOf(cwd);
+  if (!slot) throw new Refusal("Run coord pr in a slot's worktree.", 2);
+  const branch = head ?? git(cwd, "branch", "--show-current");
+  const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
+  const main = (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
+  if (branch === main) throw new Refusal(`A work PR's head is never ${main}.`, 4);
+  if (!title?.trim()) throw new Refusal("A work PR needs a title.", 2);
+  git(cwd, "push", "-q", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`);
+  let url = null;
+  try {
+    url = run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
+  } catch {}
+  url ??= run("gh", ["pr", "create", "--base", base ?? main, "--head", branch, "--title", title, "--body", body ?? ""], cwd).split("\n").pop();
+  const name = slotName(slot.repo, slot.track);
+  writeSlot(name, (r) => ({ workPrs: [...(r.workPrs ?? []).filter((p) => p.url !== url), { url, head: branch, base: base ?? main, title, at: new Date().toISOString() }] }));
+  return { slot: name, url };
 }
