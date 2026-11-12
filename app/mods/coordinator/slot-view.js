@@ -9,7 +9,7 @@ import { slotOf, LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { serverLabels } from "./hub.js";
 import { slotRecord } from "./slots.js";
-import { slotMessages, sendToSlot, markSeen } from "./hub-messages.js";
+import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
 import { panelFrame, sectionHeading, fact, text, badge, stageBadge, field, smallButton, note } from "./ui.js";
 
 const WATCH_MS = 500;
@@ -56,6 +56,23 @@ export class SlotView {
       this.record = record;
       this.messages = messages;
       if ((messages ?? []).some((m) => m.to === "user")) await markSeen(machine, c.name).catch(() => null);
+      cx.notify();
+    });
+  }
+
+  // Tells a hand-started Claude it's the slot's agent, as an agent started here is told.
+  adopt(cx, c, a) {
+    if (this.adopting) return;
+    this.adopting = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await adoptAgent(c.space.machine ?? null, a.address);
+        notify({ title: `${c.name} taken on`, body: "Its agent was told how to work here. Profiles' skills and setup come with its next start.", level: "info" });
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.adopting = false;
       cx.notify();
     });
   }
@@ -126,6 +143,10 @@ export class SlotView {
         .child(fact(t, "Repo", text(t, c.slot.repo)))
         .child(fact(t, "Machine", text(t, machineLabel(c.space.machine))))
         .child(fact(t, "Agent", text(t, agentState, a ? t.foreground : t.dim)))
+        // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
+        .when(Boolean(a) && !labels[LABEL.briefed], (el) => el.child(fact(t, "", h_flex().gap(8).items_center()
+          .child(text(t, "Started outside Coordinator", t.dim))
+          .child(smallButton(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a))))))
         .child(fact(t, "Stage", stage ? h_flex().child(stageBadge(t, stage)) : text(t, "Not named yet", t.dim), labels[LABEL.stageText] ? text(t, labels[LABEL.stageText], t.muted) : null))
         .child(div().pt(10).child(sectionHeading(t, "Messages")))
         .child(v_flex().children(this.messages === null ? [note(t, "Reading messages…")] : this.messages.length ? this.messages.map((m) => this.messageRow(t, m, c.name)) : [note(t, "No messages yet.")]))

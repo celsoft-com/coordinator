@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { brief, slotName } from "./shared.js";
+import { brief, slotName, COORD_HOME } from "./shared.js";
 import { leadBrief } from "./issues.js";
 import { forRepo, combine, buildPlugin, setupFlags, keepReminders } from "./profiles.js";
 import { fileURLToPath } from "node:url";
@@ -21,12 +21,23 @@ function repoOf(cwd) {
   return { checkout, base };
 }
 
+// What an agent in the slot is told at its start: the brief, its issue's lead, its profiles' agent_started handlers.
+const startPrompt = (slot, given) => [brief(slot.repo, slot.track), leadBrief(slot.track, slot.repo), ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
+
+// What a Claude started in a slot outside Coordinator is told to take it on: what an agent's start says, and
+// where coord is, since its shell may not have it. Its profiles' skills and setup come at its next start.
+export function adoption(slot, cwd) {
+  const { checkout, base } = repoOf(cwd);
+  const given = combine(forRepo(slot.repo, checkout, base));
+  return `Coordinator is taking you on as this slot's agent. ${startPrompt(slot, given)}\n\ncoord is at ~/${COORD_HOME}/bin/coord; if your shell doesn't find it, run export PATH="$HOME/${COORD_HOME}/bin:$PATH" first.`;
+}
+
 // Claude's arguments for an agent in `slot` (from cwd), resuming or not, with `first` as its first prompt.
 export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
   const name = slotName(slot.repo, slot.track);
   const { checkout, base } = repoOf(cwd);
   const given = combine(forRepo(slot.repo, checkout, base));
-  const prompt = [brief(slot.repo, slot.track), leadBrief(slot.track, slot.repo), ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
+  const prompt = startPrompt(slot, given);
   const dir = join(state, "launch", slot.repo, slot.track);
   keepReminders(dir, given.reminders);
   const hooks = given.reminders.length ? { UserPromptSubmit: [{ hooks: [{ type: "command", command: `"${process.execPath}" "${fileURLToPath(new URL("./coord.js", import.meta.url))}" remind` }] }] } : null;

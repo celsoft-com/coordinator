@@ -26,6 +26,9 @@ export const sendToSlot = (machine, slot, text) => coordJson(machine, ["send", s
 // The user has seen a slot's messages.
 export const markSeen = (machine, slot) => coordJson(machine, ["seen", slot]);
 
+// A Claude started in a slot outside Coordinator, taken on: told what an agent started here is told.
+export const adoptAgent = (machine, address) => coordJson(machine, ["adopt", address.split("/").pop()]);
+
 // The user's messages new since `before` ({ key: { slot: last.at } }), as [{ machine, slot, message }].
 export function newForUser(before, mail) {
   const out = [];

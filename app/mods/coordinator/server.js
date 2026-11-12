@@ -94,7 +94,7 @@ function relabel({ from }) {
   if (!from.slot || !from.address) return { slot: from.slot, stage: null };
   const { name, text } = keptStage(readSlot(from.slot));
   try {
-    hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${text}`);
+    hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${text}`, `${LABEL.briefed}=1`);
   } catch {}
   return { slot: from.slot, stage: name || null };
 }

@@ -98,3 +98,26 @@ test("reminders: the agent's plugin runs coord remind as each turn starts, which
   profile(home, "bad", { reminders: [{ every: 0, text: "x" }] });
   assert.match(coord(home, ["profiles"]).err, /each reminder has every/);
 });
+
+test("coord adopt tells a Claude started in a slot outside Coordinator what an agent here is told, and marks it", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  profile(home, "mine", { on_for: ["*"], handlers: { agent_started: ["Be brief."] } });
+  const demo = startSlot(home, "demo", "t4");
+  env(home);
+  writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh
+case "$1" in
+  ls) printf '{"terminals":[{"address":"t7","cwd":"${demo}","status":"idle"}]}' ;;
+  *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
+esac
+`);
+  const r = coord(home, ["adopt", "t7"]);
+  assert.equal(r.code, 0, r.err);
+  const log = readFileSync(join(home, "hc.log"), "utf8");
+  assert.match(log, /^send t7 Coordinator is taking you on as this slot's agent\. You are the agent for demo on track t4/);
+  assert.match(log, /Be brief\./);
+  assert.match(log, /\.local\/share\/coordinator\/bin\/coord/);
+  assert.match(log, /label t7 coord\.briefed=1/);
+  assert.match(coord(home, ["adopt", "t9"]).err, /t9 isn't a terminal in a slot's worktree/);
+});

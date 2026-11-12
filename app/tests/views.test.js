@@ -82,6 +82,10 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   const text = textOf(view.render(theme));
   for (const want of ["herdr-mod", "coordinator", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
+  assert.ok(text.includes("Started outside Coordinator"));
+  find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("adopt t2")));
 });
 
 test("the Slot view sends the user's message to its agent, and says when it's kept for the next one", async () => {

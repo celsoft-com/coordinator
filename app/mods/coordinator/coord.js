@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { parseSlot, slotName, slotOf, sender } from "./shared.js";
+import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
 import { SOCKET, STATE, codeVersion, serve } from "./server.js";
 import { exclusive, waitWhile } from "./lock.js";
 import { HC } from "./hc.js";
@@ -47,6 +47,7 @@ coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] 
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
+coord adopt <address>          take on a Claude started in a slot's worktree outside Coordinator: it's told what an agent here is told
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
 coord profiles save <name> '<json>' | delete <name> | skills   change the user's own; the skill folders here
@@ -322,6 +323,18 @@ else if (command === "send") {
   const first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
   const { launch } = await import("./launch.js");
   process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first }));
+} else if (command === "adopt") {
+  // A Claude started in a slot's worktree outside Coordinator, told what an agent here is told, and marked so.
+  const f = flags(args);
+  const address = f.rest[0];
+  if (!address) fail(USAGE, 2);
+  const term = JSON.parse(execFileSync(HC, ["ls", "--json"], { encoding: "utf8" })).terminals.find((t) => t.address === address);
+  const slot = term && slotOf(term.cwd);
+  if (!slot) fail(`${address} isn't a terminal in a slot's worktree here.`, 3);
+  const { adoption } = await import("./launch.js");
+  execFileSync(HC, ["send", address, adoption(slot, term.cwd)], { stdio: "ignore" });
+  execFileSync(HC, ["label", address, `${LABEL.briefed}=1`], { stdio: "ignore" });
+  console.log(f.json ? JSON.stringify({ slot: slotName(slot.repo, slot.track), address }) : `Told ${address} it's ${slotName(slot.repo, slot.track)}'s agent.`);
 } else if (command === "remind") {
   // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
   const slot = slotOf(process.cwd());
