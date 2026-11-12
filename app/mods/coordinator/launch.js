@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "./shared.js";
 import { leadBrief } from "./issues.js";
+import { seed } from "./secrets.js";
 import { forRepo, combine, buildPlugin, setupFlags, keepReminders } from "./profiles.js";
 import { fileURLToPath } from "node:url";
 
@@ -55,6 +56,7 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
 
 // Runs Claude for the slot in this terminal until it ends; a resume with nothing to continue starts fresh.
 export function launch(opts) {
+  seed(opts.cwd, repoOf(opts.cwd).checkout);
   const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume }).args, { stdio: "inherit", cwd: opts.cwd });
   let r = run(opts.resume);
   if (opts.resume && r.status !== 0) r = run(false);

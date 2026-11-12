@@ -6,6 +6,7 @@ import { v_flex, h_flex, InputState, Input, Scrollbar, Editor, EditorState } fro
 import { machines, closeOverlay, props } from "herdr";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
+import { SecretsEditor } from "./secrets-view.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { connectGitHub } from "./github.js";
@@ -200,7 +201,8 @@ export class SettingsDialog {
     }
     const machine = this.reposHub;
     const name = repo.split("/").pop();
-    this.openRepo = { repo, name, settings: null, inputs: {} };
+    this.openRepo = { repo, name, settings: null, inputs: {}, secrets: new SecretsEditor("st-secrets") };
+    this.openRepo.secrets.load(cx, machine, name);
     for (const [key] of [...SCRIPTS, ["during_every"]])
       this.openRepo.inputs[key] = this.input("", key === "during_every" ? "2" : "path/in/the/repo", `repo-${key}`, (cx) => this.saveRepo(cx, key));
     cx.spawn(async (cx) => {
@@ -251,6 +253,7 @@ export class SettingsDialog {
         .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Every (minutes)"))
         .child(field(t, Input.new(r.inputs.during_every), this.focused === "repo-during_every").w(80))
         .child(div().text_size(11.5).text_color(t.dim).child(`While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every].toLowerCase()}`)))
+      .child(div().pt(10).child(r.secrets.render(t)))
       .child(div().pt(10).child(sectionHeading(t, "Landed")))
       .when(!(r.changes ?? []).length, (el) => el.child(note(t, "Nothing has landed here through Coordinator yet.")))
       .children((r.changes ?? []).slice(0, 12).map((c) => listRow(t, `st-change-${c.n}`, {

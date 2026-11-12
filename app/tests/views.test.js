@@ -66,6 +66,7 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
     if (args.includes("log")) return { code: 0, stdout: JSON.stringify(messages), stderr: "" };
     if (args.includes("seen")) return { code: 0, stdout: "{}", stderr: "" };
     if (args.includes("send")) return { code: 0, stdout: JSON.stringify(sent), stderr: "" };
+    if (args.includes("secrets")) return { code: 0, stdout: JSON.stringify({ ignored: true, keys: [{ name: "API_KEY", declared: true, state: args.includes("set") ? "filled" : "missing" }] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ properties: [], badges: [], ...record }), stderr: "" };
   };
   return calls;
@@ -83,6 +84,14 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   for (const want of ["herdr-mod", "coordinator", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
   assert.ok(text.includes("Started outside Coordinator"));
+  for (const want of ["SECRETS", "API_KEY", "Missing", "Values are written, never shown."]) assert.ok(text.includes(want), want);
+  view.secrets.inputs.API_KEY.set_value("s3cret");
+  find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
+  await cx.settle();
+  const set = calls.find((c) => c.includes("secrets set coordinator@herdr-mod"));
+  assert.deepEqual(JSON.parse(Buffer.from(set.split(" ").at(-2), "base64").toString()), { API_KEY: "s3cret" });
+  assert.ok(!calls.some((c) => c.includes("s3cret")), "never in plain words");
+  assert.ok(textOf(view.render(theme)).includes("Saved API_KEY."));
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("adopt t2")));

@@ -10,6 +10,7 @@ import { machineLabel, machineKey, openLink } from "./machine.js";
 import { serverLabels } from "./hub.js";
 import { slotRecord } from "./slots.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
+import { SecretsEditor } from "./secrets-view.js";
 import { panelFrame, sectionHeading, fact, text, badge, stageBadge, field, smallButton, note } from "./ui.js";
 
 const WATCH_MS = 500;
@@ -27,6 +28,7 @@ export class SlotView {
     this.draft = InputState.new({ placeholder: "Message its agent" });
     this.draft.on("submit", (_e, cx) => this.send(cx));
     this.focusedDraft = false;
+    this.secrets = new SecretsEditor("slot-secrets");
     this.draft.on("focus", (_e, cx) => { this.focusedDraft = true; cx.notify(); });
     this.draft.on("blur", (_e, cx) => { this.focusedDraft = false; cx.notify(); });
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
@@ -50,6 +52,8 @@ export class SlotView {
     this.key = key;
     if (!c) return cx.notify();
     const machine = c.space.machine ?? null;
+    // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
+    if (this.secrets.target !== c.name) this.secrets.load(cx, machine, c.name);
     cx.spawn(async (cx) => {
       const [record, messages] = await Promise.all([slotRecord(machine, c.name), slotMessages(machine, c.name).catch(() => null)]);
       if (this.current()?.name !== c.name) return;
@@ -156,6 +160,7 @@ export class SlotView {
         .when(Boolean(this.error), (el) => el.child(div().pt(6).text_size(12).text_color(t.blocked).child(this.error)))
         .child(div().pt(10).child(sectionHeading(t, "Landing")))
         .children(this.landing(t))
+        .child(div().pt(10).child(this.secrets.render(t)))
         .child(div().pt(10).child(sectionHeading(t, "Properties")))
         .children(r.properties.length ? r.properties.map((p) => fact(t, p.name, p.link
           ? div().id(`slot-prop-${p.name}`).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(() => openLink(p.link)).child(p.value)

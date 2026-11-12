@@ -47,6 +47,9 @@ coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] 
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
+coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
+coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
+                               only) for the user to fill; the file's values reach your commands, never ask for them
 coord adopt <address>          take on a Claude started in a slot's worktree outside Coordinator: it's told what an agent here is told
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
@@ -141,7 +144,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -323,6 +326,48 @@ else if (command === "send") {
   const first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
   const { launch } = await import("./launch.js");
   process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first }));
+} else if (command === "secrets") {
+  // A repo's main checkout's .env.secrets, or a slot's worktree's: names and states; set by the user's app; a
+  // name added by an agent, the user told.
+  const secrets = await import("./secrets.js");
+  const f = flags(args);
+  const [sub, ...rest] = f.rest;
+  const where = (target) => {
+    if (!target) {
+      const s = slotOf(process.cwd());
+      if (!s) fail("Name a repo or a slot (repo@track), or run it in a slot's worktree.", 2);
+      return f.worktree ? process.cwd() : repoSettings.checkoutOf(s.repo).checkout;
+    }
+    const s = parseSlot(target);
+    return s ? join(homedir(), ".herdr/worktrees", s.repo, s.track) : repoSettings.checkoutOf(target).checkout;
+  };
+  try {
+    if (sub === "set") {
+      const values = JSON.parse(Buffer.from(rest[1] ?? "", "base64").toString("utf8") || "{}");
+      const v = secrets.set(where(rest[0]), values);
+      console.log(f.json ? JSON.stringify(v, null, 2) : "Saved.");
+    } else if (sub === "add") {
+      const dir = where(f.repo ?? null);
+      const added = secrets.add(dir, rest[0]);
+      // The agent's own worktree started as a copy of the repo's, so it gets the name too.
+      if (!f.worktree && slotOf(process.cwd()) && dir !== process.cwd()) {
+        try {
+          secrets.add(process.cwd(), rest[0]);
+        } catch {}
+      }
+      if (added) await attempt("send", { from: me(), to: "user", message: `Added ${rest[0]} to ${dir.replace(homedir(), "~")}/.env.secrets: it needs a value (Coordinator, the slot or its repo, Secrets).` });
+      console.log(added ? `Added ${rest[0]}; the user was told it needs a value.` : `${rest[0]} is there already.`);
+    } else {
+      const v = secrets.view(where(sub));
+      if (f.json) console.log(JSON.stringify(v, null, 2));
+      else {
+        if (!v.ignored) console.log("git doesn't ignore .env.secrets here, so nothing is written to it.");
+        for (const k of v.keys) console.log(`${k.name}\t${k.state}${k.declared ? "" : "\t(not in secrets.tmpl)"}`);
+      }
+    }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "adopt") {
   // A Claude started in a slot's worktree outside Coordinator, told what an agent here is told, and marked so.
   const f = flags(args);
