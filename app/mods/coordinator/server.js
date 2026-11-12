@@ -22,6 +22,7 @@ import { Throttle, sample, treeMemory } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
+import { startSignIn, signInStatus } from "./accounts.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
@@ -179,6 +180,9 @@ export function serve(path) {
       if (tone && !TONES.includes(tone)) throw new Refusal(`A badge's tone is ${TONES.join(", ")}.`, 2);
       return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: sender(from) });
     },
+    // GitHub's sign-in, run here by gh as this server's child, so it outlives the call that started it.
+    githubSignIn: () => startSignIn(),
+    githubSignInStatus: () => signInStatus(),
     stop: () => {
       setImmediate(() => process.exit(0));
       return { stopping: true };
@@ -192,15 +196,16 @@ export function serve(path) {
       while ((i = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, i);
         buffer = buffer.slice(i + 1);
-        let reply;
-        try {
-          const { method, params } = JSON.parse(line);
-          if (!methods[method]) throw new Refusal(`unknown method ${method}`, 2);
-          reply = { result: methods[method](params ?? {}) };
-        } catch (e) {
-          reply = { error: { message: e.message, code: e instanceof Refusal ? e.code : 1 } };
-        }
-        conn.write(`${JSON.stringify(reply)}\n`);
+        // A method may answer later (a promise), as GitHub's sign-in does once gh gives its code.
+        const failed = (e) => ({ error: { message: e.message, code: e instanceof Refusal ? e.code : 1 } });
+        Promise.resolve()
+          .then(() => {
+            const { method, params } = JSON.parse(line);
+            if (!methods[method]) throw new Refusal(`unknown method ${method}`, 2);
+            return methods[method](params ?? {});
+          })
+          .then((result) => ({ result }), failed)
+          .then((reply) => conn.write(`${JSON.stringify(reply)}\n`));
       }
     });
   });

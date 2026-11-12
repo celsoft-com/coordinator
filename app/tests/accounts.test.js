@@ -50,6 +50,7 @@ const a = process.argv.slice(2); const user = a.includes("--user") ? a[a.indexOf
 const cmd = a[0] + " " + a[1];
 if (cmd === "auth status") { for (const [l] of Object.entries(s.accounts)) console.log("  ✓ Logged in to github.com account " + l + " (x)\\n  - Active account: " + (s.active === l)); }
 else if (cmd === "auth token") { const t = s.accounts[user ?? s.active]; if (!t) process.exit(1); console.log(t); }
+else if (cmd === "auth login" && a.includes("--web")) { process.stderr.write("! First copy your one-time code: AB12-CD34\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n"); setTimeout(() => { s.accounts["web-user"] = "tok-web-user"; s.active = "web-user"; save(); process.exit(0); }, 300); }
 else if (cmd === "auth login") { const t = fs.readFileSync(0, "utf8").trim(); const m = t.match(/^tok-(.+?)(-v\\d+)?$/); if (!m) { console.error("bad token"); process.exit(1); } s.accounts[m[1]] = t; s.active = m[1]; save(); }
 else if (cmd === "auth switch") { s.active = user; save(); }
 else if (cmd === "auth logout") { delete s.accounts[user]; if (s.active === user) s.active = Object.keys(s.accounts)[0] ?? null; save(); }
@@ -87,4 +88,21 @@ test("an account piped in from the app is given to gh (only on input, only its f
   const after = json(home, ["github", "accounts"]);
   assert.deepEqual(after.accounts.map((a) => a.login), ["alice"]);
   assert.deepEqual(after.received, []);
+});
+
+test("GitHub's sign-in on a hub: gh's browser sign-in started here, its code at once, then done with the new account, the active one kept", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  statefulGh(home, { alice: "tok-alice" }, "alice");
+  const r = node(home, `const a = await import(mod + "/accounts.js");
+    const started = await a.startSignIn();
+    const during = a.signInStatus();
+    while (a.signInStatus().state === "waiting") await new Promise((r) => setTimeout(r, 50));
+    console.log(JSON.stringify({ started, during, after: a.signInStatus(), accounts: a.signedIn() }));`);
+  assert.deepEqual(r.started, { code: "AB12-CD34", url: "https://github.com/login/device" });
+  assert.equal(r.during.state, "waiting");
+  assert.equal(r.after.state, "done");
+  assert.equal(r.after.login, "web-user");
+  assert.equal(r.accounts.accounts.find((a) => a.active).login, "alice", "the active account stays");
+  assert.ok(r.accounts.accounts.some((a) => a.login === "web-user"));
 });

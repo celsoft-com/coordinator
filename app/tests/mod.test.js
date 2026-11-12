@@ -273,50 +273,57 @@ test("an untrusted worktrees folder is a warning with Trust it; a trusted one sa
   assert.ok(!(await checkWith({ ...READY, trust: "yes" }, true)).some((x) => x.id === "trust"));
 });
 
-test("GitHub for every hub: this computer's accounts (fingerprints only) piped to each hub that lacks one or holds an older token; one signed out here is signed out there", async () => {
+test("GitHub for every hub: the home hub's accounts (fingerprints only) piped to each other hub that lacks one or holds an older token; one gone from the home is signed out there", async () => {
   const { AccountSync, githubStatus } = await import(join(MOD, "github.js"));
   const calls = [];
-  fake.shared = {};
+  fake.shared = { "coordinator.settings": { hubs: [], github: { home: "home" } } };
   fake.exec = async (cmd, args, opts) => {
     calls.push({ cmd, args, on: opts?.on ?? null });
-    const script = args?.[1] ?? "";
-    if (cmd === "sh" && script.includes("gh auth status")) return { code: 0, stdout: "alice\tfp-new\nalice-work\tfp-work\nbroken\te3b0c44298fc1c14\n", stderr: "" };
-    if (cmd === "sh" && script.includes("hc exec -i") || script.includes('"$HC" exec -i')) return { code: 0, stdout: JSON.stringify({ login: args[3], fp: "x" }), stderr: "" };
     const a = (args ?? []).join(" ");
+    if (cmd === "sh" && args[1].includes("exec -i")) return { code: 0, stdout: JSON.stringify({ login: args[3], fp: "x" }), stderr: "" };
+    if (a.includes("github accounts") && opts?.on === "home") return { code: 0, stdout: JSON.stringify({ accounts: [{ login: "alice", fp: "fp-new" }, { login: "alice-work", fp: "fp-work" }, { login: "broken", fp: null }], received: [] }), stderr: "" };
     if (a.includes("github accounts")) return { code: 0, stdout: JSON.stringify({ accounts: [{ login: "alice", fp: "fp-old" }, { login: "alice-work", fp: "fp-work" }, { login: "gone", fp: "z" }], received: ["alice", "alice-work", "gone"] }), stderr: "" };
     if (a.includes("github forget")) return { code: 0, stdout: "{}", stderr: "" };
     return { code: 1, stdout: "", stderr: "unexpected" };
   };
-  const st = await new AccountSync().tick([{ machine: "mini", online: true }, { machine: null, online: true }, { machine: "off", online: false }]);
+  const st = await new AccountSync().tick([{ machine: "home", online: true }, { machine: "mini", online: true }, { machine: "off", online: false }]);
   const sends = calls.filter((c) => c.cmd === "sh" && c.args[1].includes("exec -i"));
-  assert.deepEqual(sends.map((c) => [c.args[3], c.args[4]]), [["alice", "mini"]], "only the account whose token changed, only to the online hub");
-  assert.match(sends[0].args[1], /gh auth token --hostname github.com --user "\$1" \| "\$HC" exec -i --on "\$2"/, "piped, never an argument");
-  assert.match(sends[0].args[5], /github receive "\$1" --json/);
+  assert.deepEqual(sends.map((c) => [c.args[3], c.args[4], c.args[5]]), [["alice", "mini", "home"]], "only the account whose token changed, from the home, only to the online hub");
+  assert.match(sends[0].args[1], /exec --on "\$3" .*gh auth token --hostname github.com --user "\$1"/);
+  assert.match(sends[0].args[1], /from "\$@" \| to "\$@"/, "piped, never an argument");
+  assert.match(sends[0].args[6], /github receive "\$1" --json/);
   assert.ok(calls.some((c) => c.on === "mini" && c.args.join(" ").includes("github forget gone")), "signed out there");
   assert.ok(!calls.some((c) => c.args?.join(" ").includes("forget alice")));
-  assert.deepEqual(st.accounts.find((a) => a.login === "broken").fp, null, "an account without a token isn't sent");
+  assert.deepEqual(st.accounts.map((a) => a.login), ["alice", "alice-work"], "an account without a token isn't sent");
   assert.deepEqual(st.hubs.mini.accounts, { alice: { state: "ok" }, "alice-work": { state: "ok" } });
   assert.equal(githubStatus().hubs.off, undefined);
   fake.exec = null;
 });
 
-test("GitHub's sign-in here: a fresh file, gh's browser sign-in into it, its one-time code handed over, done once gh finishes; never fs.rm (Herdr's fs has none)", async () => {
-  const { signIn, githubStatus } = await import(join(MOD, "github.js"));
-  const src = readFileSync(join(MOD, "github.js"), "utf8") + readFileSync(join(MOD, "sync.js"), "utf8");
-  assert.ok(!/fs\.(rm|unlink)\(/.test(src));
+test("GitHub's sign-in on a hub: its coord gives gh's code at once; once gh finishes there, that hub is the home and the others are brought up to date", async () => {
+  const { startSignIn, checkSignIn, githubStatus, homeHub } = await import(join(MOD, "github.js"));
   const calls = [];
-  fake.shared = {};
-  fake.exec = async (cmd, args) => {
-    calls.push([cmd, ...(args ?? [])].join(" "));
-    if (args?.[1]?.includes("one-time code")) return { code: 0, stdout: "! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n", stderr: "" };
+  fake.shared = { "coordinator.settings": { hubs: [] } };
+  let state = "waiting";
+  fake.exec = async (cmd, args, opts) => {
+    const a = (args ?? []).join(" ");
+    calls.push(a);
+    if (a.includes("github sign-in-status")) return { code: 0, stdout: JSON.stringify({ state, login: "alice-work" }), stderr: "" };
+    if (a.includes("github sign-in")) return { code: 0, stdout: JSON.stringify({ code: "AB12-CD34", url: "https://github.com/login/device" }), stderr: "" };
+    if (a.includes("github accounts")) return { code: 0, stdout: JSON.stringify({ accounts: [], received: [] }), stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
-  let got = null;
-  await signIn((code) => (got = code));
-  assert.equal(got, "AB12-CD34");
-  assert.ok(calls[0].includes('rm -f "$1"'), "an old file cleared first");
-  assert.ok(calls.some((c) => c.includes("gh auth login --hostname github.com --web")));
-  assert.ok(!calls.some((c) => c.includes("--git-protocol")), "never reconfigures git on this computer");
+  assert.equal(homeHub(), undefined);
+  assert.equal((await startSignIn("mini")).code, "AB12-CD34");
+  assert.deepEqual(githubStatus().signIn, { machine: "mini", state: "waiting", code: "AB12-CD34" });
+  assert.equal((await checkSignIn("mini", [])).state, "waiting");
+  state = "done";
+  await checkSignIn("mini", [{ machine: "mini", online: true }]);
+  assert.equal(homeHub(), "mini");
   assert.equal(githubStatus().signIn, null);
+  state = "failed";
+  await startSignIn("mini");
+  fake.exec = async (cmd, args) => ((args ?? []).join(" ").includes("sign-in-status") ? { code: 0, stdout: JSON.stringify({ state: "failed", error: "access denied" }), stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
+  await assert.rejects(checkSignIn("mini", []), /access denied/);
   fake.exec = null;
 });

@@ -49,7 +49,8 @@ coord paused                   stop for now, as the throttle asked: this agent c
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
 coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
                                which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
-coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the app pipes in, given to gh; one it no longer has, signed out
+coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the app pipes in, given to gh; one signed out
+coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
 coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
@@ -342,6 +343,12 @@ else if (command === "send") {
     } else if (sub === "accounts") {
       const r = accounts.signedIn();
       console.log(f.json ? JSON.stringify(r) : r.accounts.map((a) => `${a.login}${a.active ? " (active)" : ""}${r.received.includes(a.login) ? ", from the app" : ""}`).join("\n") || "No accounts.");
+    } else if (sub === "sign-in") {
+      const r = await call("githubSignIn", {});
+      console.log(f.json ? JSON.stringify(r) : `Paste ${r.code} at ${r.url}, then approve.`);
+    } else if (sub === "sign-in-status") {
+      const r = await call("githubSignInStatus", {});
+      console.log(f.json ? JSON.stringify(r) : r ? `${r.state}${r.login ? `: ${r.login}` : ""}${r.error ? `: ${r.error}` : ""}` : "No sign-in started.");
     } else if (sub === "receive") {
       const r = accounts.receive(org, readFileSync(0, "utf8"), dev);
       console.log(f.json ? JSON.stringify(r) : `Signed in as ${r.login}.`);

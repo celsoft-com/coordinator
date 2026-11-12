@@ -3,7 +3,7 @@
 // user on the hub; written into a repo's own .git/config (shared by its worktrees) where it's missing. Run by Node,
 // never loaded by the mod.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -234,3 +234,64 @@ export function credential(request, development, cwd) {
   const token = login && tokenOf(login);
   return token ? `username=${login}\npassword=${token}\n` : "";
 }
+
+// GitHub's sign-in on this hub, as gh does it: gh's browser sign-in started here (by the server, which keeps it
+// while it waits for the user), its one-time code handed back at once for the user to paste on GitHub's page; gh
+// then stores the account itself. The account that was active stays so. One at a time: a new one ends the last.
+export const DEVICE = "https://github.com/login/device";
+const CODE_MS = 20_000;
+let signing = null;
+
+export function startSignIn() {
+  if (signing?.state === "waiting" || signing?.state === "starting") signing.child.kill();
+  const was = status().find((a) => a.active)?.login ?? null;
+  const child = spawn("gh", ["auth", "login", ...HOST, "--web"], { env: { ...process.env, GH_BROWSER: "true", BROWSER: "true" }, stdio: ["ignore", "pipe", "pipe"] });
+  const s = (signing = { child, state: "starting", code: null, login: null, error: null, at: Date.now() });
+  let said = "";
+  return new Promise((resolve, reject) => {
+    const give = (chunk) => {
+      said += chunk;
+      const code = said.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/)?.[1];
+      if (code && !s.code) {
+        s.code = code;
+        s.state = "waiting";
+        resolve({ code, url: DEVICE });
+      }
+    };
+    child.stdout.on("data", give);
+    child.stderr.on("data", give);
+    child.on("error", (e) => {
+      s.state = "failed";
+      s.error = e.code === "ENOENT" ? "gh isn't installed on this hub." : e.message;
+      reject(new Refusal(s.error, 1));
+    });
+    child.on("exit", (code) => {
+      if (s.state === "failed") return;
+      if (code === 0) {
+        s.login = status().find((a) => a.active)?.login ?? null;
+        if (was && s.login && was !== s.login) {
+          try {
+            gh(["auth", "switch", ...HOST, "--user", was]);
+          } catch {}
+        }
+        // Signed in here, it's this hub's own now, never one to forget for want of the source.
+        if (s.login) setReceived(received().filter((l) => l !== s.login));
+        s.state = "done";
+      } else {
+        s.state = "failed";
+        s.error = said.split("\n").map((l) => l.trim()).filter((l) => l && !/one-time code|Open this URL|clipboard|exit status/.test(l)).pop() ?? `gh stopped (${code ?? "ended"}).`;
+      }
+      if (!s.code) reject(new Refusal(`gh's sign-in didn't start: ${s.error ?? "no code"}`, 1));
+    });
+    setTimeout(() => {
+      if (s.code || s.state !== "starting") return;
+      s.state = "failed";
+      s.error = "gh gave no code within 20 seconds.";
+      child.kill();
+      reject(new Refusal(s.error, 1));
+    }, CODE_MS);
+  });
+}
+
+// The sign-in's state: { state: waiting | done | failed, code, login, error }, or null when none was started.
+export const signInStatus = () => (signing ? { state: signing.state, code: signing.code, login: signing.login, error: signing.error } : null);
