@@ -9,6 +9,7 @@ import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { connectGitHub } from "./github.js";
 import { writeHubSettings, switchHub, machineLabel } from "./hub.js";
+import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented } from "./ui.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
@@ -104,51 +105,6 @@ export class SettingsDialog {
 
   // Pieces, as Herdr's settings draws them --------------------------------
 
-  heading(t, text) {
-    return div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child(text.toUpperCase());
-  }
-
-  about(t, text) {
-    return div().pb(8).text_size(12.5).line_height("18px").text_color(t.dim).child(text);
-  }
-
-  row(t, title, about, control) {
-    return h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
-      .child(v_flex().flex_1().min_w(0).gap(3)
-        .child(div().text_size(14).text_color(t.foreground).child(title))
-        .when(Boolean(about), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(about))))
-      .child(div().flex_none().child(control));
-  }
-
-  button(t, id, label, onClick) {
-    return div().id(id).px(12).py(5).rounded(7).border_1().border_color(t.border).bg(t.raised).cursor_pointer()
-      .text_size(13).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(onClick).child(label);
-  }
-
-  toggle(t, id, on, onClick, enabled = true) {
-    return div().id(id).w(36).h(20).rounded(10).p(2).flex().bg(on ? t.accent : t.hover)
-      .when(enabled, (el) => el.cursor_pointer().on_click(onClick))
-      .when(!enabled, (el) => el.opacity(0.5))
-      .when(on, (el) => el.justify_end())
-      .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
-  }
-
-  field(t, state, id) {
-    return Input.new(state).w(240).h(32).px(10).rounded(7).border_1().border_color(this.focused === id ? t.accent : t.input ?? t.border)
-      .bg(t.background).text_size(13).text_color(t.foreground);
-  }
-
-  note(t, id) {
-    const busy = this.busy[id];
-    const note = this.notes[id];
-    if (busy)
-      return h_flex().gap(8).items_center()
-        .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
-        .child(div().text_size(12.5).text_color(t.muted).child(busy));
-    if (note) return div().text_size(12.5).line_height("18px").text_color(note.ok ? t.ansi2 : t.blocked).child(note.message);
-    return null;
-  }
-
   // Hubs ------------------------------------------------------------------
 
   hubRow(t, m) {
@@ -162,28 +118,28 @@ export class SettingsDialog {
     const ghMissing = gh && /installed/.test(gh.say);
     const state = !ready ? (hub ? "A hub, out of reach now" : "Out of reach") : !hub ? "Not a hub" : !c ? "A hub · checking…" : errors.length ? "A hub · needs setup" : "A hub · ready";
     const dot = !ready ? t.dim : !hub ? t.hover : errors.length ? t.blocked : c ? t.ansi2 : t.dim;
-    const note = this.note(t, id);
+    const note = progress(t, this.busy[id], this.notes[id]);
     const row = v_flex().w_full().py(12).gap(10).border_b(1).border_color(t.border)
       .child(h_flex().gap(10).items_center()
         .child(div().w(7).h(7).flex_none().rounded(4).bg(dot))
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(div().text_size(14).text_color(t.foreground).child(machineLabel(machine)))
           .child(div().text_size(12.5).text_color(t.dim).child(state)))
-        .when(Boolean(hub) && ready && errors.length > 0, (el) => el.child(this.button(t, `st-setup-${id}`, "Set up", () => openCheck(machine))))
-        .child(this.toggle(t, `st-h-${id}`, Boolean(hub), (_e, cx) => this.switchHub(machine, !hub, cx), ready && !this.busy[id])));
+        .when(Boolean(hub) && ready && errors.length > 0, (el) => el.child(smallButton(t, `st-setup-${id}`, "Set up", () => openCheck(machine))))
+        .child(toggle(t, `st-h-${id}`, Boolean(hub), (_e, cx) => this.switchHub(machine, !hub, cx), ready && !this.busy[id])));
     if (hub && ready)
       row
         .child(h_flex().pl(17).gap(10).items_center()
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("Development folder"))
             .child(div().text_size(12).text_color(t.dim).child("Its repos are cloned into repos/<org>/<repo> here, as they're needed.")))
-          .when(Boolean(this.devs[machine ?? ""]), (el) => el.child(this.field(t, this.devs[machine ?? ""], `dev-${machine ?? ""}`))))
+          .when(Boolean(this.devs[machine ?? ""]), (el) => el.child(field(t, Input.new(this.devs[machine ?? ""]), this.focused === `dev-${machine ?? ""}`).w(240))))
         .child(h_flex().pl(17).gap(10).items_center()
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
             .child(div().text_size(12).text_color(c?.github ? t.dim : t.muted).child(
               !c ? "Checking…" : c.github ? `Signed in as ${c.github}, through gh there.` : ghMissing ? "gh isn't installed there yet: Set up says how." : "Not connected: agents can't push or open pull requests from here.")))
-          .when(Boolean(c) && !ghMissing, (el) => el.child(this.button(t, `st-gh-${id}`, c?.github ? "Reconnect" : "Connect", (_e, cx) => connectGitHub(machine, cx)))));
+          .when(Boolean(c) && !ghMissing, (el) => el.child(smallButton(t, `st-gh-${id}`, c?.github ? "Reconnect" : "Connect", (cx) => connectGitHub(machine, cx)))));
     if (note) row.child(h_flex().pl(17).child(note));
     if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
       row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
@@ -192,8 +148,8 @@ export class SettingsDialog {
 
   hubs(t) {
     return v_flex().w_full()
-      .child(this.heading(t, "Hubs"))
-      .child(this.about(t, "The machines Coordinator works on. Each hub is its own world: its agents, issues and settings stay on it. Machines come from Herdr's Settings, Machines."))
+      .child(sectionHeading(t, "Hubs"))
+      .child(about(t, "The machines Coordinator works on. Each hub is its own world: its agents, issues and settings stay on it. Machines come from Herdr's Settings, Machines."))
       .children(machines().map((m) => this.hubRow(t, m)));
   }
 
@@ -203,9 +159,9 @@ export class SettingsDialog {
     const s = settings();
     const flip = (key) => (_e, cx) => this.act(cx, `side-${key}`, "Saving…", () => this.saveLocal({ [key]: !s[key] }));
     return v_flex().w_full()
-      .child(this.heading(t, "Sidebar"))
-      .child(this.row(t, "Herdr's Spaces list", "Coordinator lists every hub's spaces; show Herdr's own list too.", this.toggle(t, "st-spaces", s.spaces, flip("spaces"))))
-      .child(this.row(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", this.toggle(t, "st-agents", s.agents, flip("agents"))));
+      .child(sectionHeading(t, "Sidebar"))
+      .child(settingRow(t, "Herdr's Spaces list", "Coordinator lists every hub's spaces; show Herdr's own list too.", toggle(t, "st-spaces", s.spaces, flip("spaces"))))
+      .child(settingRow(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", toggle(t, "st-agents", s.agents, flip("agents"))));
   }
 
   // Mod sync --------------------------------------------------------------
@@ -219,18 +175,12 @@ export class SettingsDialog {
       await this.saveLocal({ sync });
     });
     return v_flex().w_full()
-      .child(this.heading(t, "Mod sync"))
-      .child(this.about(t, "For developing these mods on another machine: every mod in that folder is copied here and reloads within seconds of a save there."))
-      .child(this.row(t, "Machine", others.length ? null : "None yet; add one in Herdr's Settings, Machines.",
-        h_flex().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
-          .children(others.map((m) =>
-            div().id(`st-sm-${m.name}`).px(12).py(4).rounded(6).text_size(13).cursor_pointer()
-              .when(s.sync.machine === m.name, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
-              .when(s.sync.machine !== m.name, (el) => el.text_color(t.muted).hover((x) => x.text_color(t.foreground)))
-              .on_click(pickMachine(m.name))
-              .child(m.name)))))
-      .child(this.row(t, "Folder of mods", "On that machine; ~/ allowed.", this.field(t, this.folder, "sync")))
-      .when(Boolean(this.note(t, "sync")), (el) => el.child(div().pt(8).child(this.note(t, "sync"))));
+      .child(sectionHeading(t, "Mod sync"))
+      .child(about(t, "For developing these mods on another machine: every mod in that folder is copied here and reloads within seconds of a save there."))
+      .child(settingRow(t, "Machine", others.length ? null : "None yet; add one in Herdr's Settings, Machines.",
+        segmented(t, "st-sm", others.map((m) => [m.name, m.name]), s.sync.machine, (name, cx) => pickMachine(name)(null, cx))))
+      .child(settingRow(t, "Folder of mods", "On that machine; ~/ allowed.", field(t, Input.new(this.folder), this.focused === "sync").w(240)))
+      .when(Boolean(progress(t, this.busy.sync, this.notes.sync)), (el) => el.child(div().pt(8).child(progress(t, this.busy.sync, this.notes.sync))));
   }
 
   render(t) {

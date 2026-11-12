@@ -1,7 +1,7 @@
 // Drawing pieces the views share, so the same thing looks the same everywhere. Only drawing: no data, no actions.
 
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { machineLabel, machineKey } from "./machine.js";
 
 
@@ -77,3 +77,83 @@ export const warning = (t, text) => div().pt(6).text_size(12).text_color(t.block
 
 // A path in a home folder, as people write it: ~/...
 export const tilde = (path) => path.replace(/^\/(Users|home)\/[^/]+/, "~");
+
+// Settings' pieces, as Herdr's own Settings draws them.
+
+// A section's heading, in capitals.
+export const sectionHeading = (t, text, { sample = false } = {}) =>
+  h_flex().pt(6).pb(8).gap(8).items_center()
+    .child(div().text_size(12).font_semibold().text_color(t.dim).child(text.toUpperCase()))
+    .when(sample, (el) => el.child(div().px(5).rounded(4).bg(t.dim + "26").text_size(10).text_color(t.dim).child("Sample")));
+
+// What a section or setting is for.
+export const about = (t, text) => div().pb(8).text_size(12.5).line_height("18px").text_color(t.dim).child(text);
+
+// One setting: what it is on the left, its control on the right.
+export const settingRow = (t, title, text, control) =>
+  h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
+    .child(v_flex().flex_1().min_w(0).gap(3)
+      .child(div().text_size(14).text_color(t.foreground).child(title))
+      .when(Boolean(text), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(text))))
+    .when(Boolean(control), (el) => el.child(div().flex_none().child(control)));
+
+// An on/off switch.
+export const toggle = (t, id, on, onClick, enabled = true) =>
+  div().id(id).w(36).h(20).rounded(10).p(2).flex().bg(on ? t.accent : t.hover)
+    .when(enabled, (el) => el.cursor_pointer().on_click(onClick))
+    .when(!enabled, (el) => el.opacity(0.5))
+    .when(on, (el) => el.justify_end())
+    .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
+
+// Settings' and panels' smaller button; `strong` is its one main action, in the accent.
+export const smallButton = (t, id, text, onClick, { strong = false } = {}) =>
+  div().id(id).px(12).py(5).rounded(7).cursor_pointer().text_size(13).flex_none()
+    .when(strong, (el) => el.bg(t.accent).text_color(t.accent_foreground).font_semibold().hover((s) => s.opacity(0.9)))
+    .when(!strong, (el) => el.border_1().border_color(t.border).bg(t.raised).text_color(t.foreground).hover((s) => s.bg(t.hover)))
+    .on_click((_e, cx) => onClick(cx))
+    .child(text);
+
+// What an action is doing (a spinner) or how it ended (in green or red), under its row.
+export function progress(t, busy, done) {
+  if (busy)
+    return h_flex().gap(8).items_center()
+      .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
+      .child(div().text_size(12.5).text_color(t.muted).child(busy));
+  if (done) return div().text_size(12.5).line_height("18px").text_color(done.ok ? t.ansi2 : t.blocked).child(done.message);
+  return null;
+}
+
+// Panels' pieces, as Herdr's Files and Changes draw them.
+
+// A view in the side panel: its frame, its header (a back arrow when it shows one item; on the right, what
+// it offers), and its body.
+export function panelFrame(t, id, title, body, { back, right } = {}) {
+  return v_flex().id(id).size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+      .when(Boolean(back), (el) => el.child(div().id(`${id}-back`).w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => back(cx)).child("←")))
+      .child(div().font_semibold().child(title))
+      .child(div().flex_1())
+      .when(Boolean(right), (el) => el.child(right)))
+    .child(body);
+}
+
+// A quiet link: a header's action, or a choice beside a list.
+export const link = (t, id, text, onClick, { size = 12 } = {}) =>
+  div().id(id).text_size(size).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((e, cx) => onClick(e, cx)).child(text);
+
+// A line in a list when there's nothing to list, or why.
+export const note = (t, text, tone = t.dim) => div().w_full().min_w(0).px(8).py(6).text_size(12).line_height("17px").text_color(tone).child(text);
+
+// One fact: its name on the left, its value on the right, as Files lists a file's details.
+export const fact = (t, name, value, extra) =>
+  h_flex().w_full().py(5).gap(12).items_start()
+    .child(div().w(90).flex_none().text_size(12).text_color(t.dim).child(name))
+    .child(v_flex().flex_1().min_w(0).gap(2).child(value).when(Boolean(extra), (el) => el.child(extra)));
+
+export const text = (t, s, color = t.foreground) => div().min_w(0).text_size(12.5).line_height("18px").text_color(color).child(s);
+
+// A badge: a short label in a tone (a theme color's name, such as working, done or blocked; none is neutral).
+export const badge = (t, label, tone, { id, tooltip } = {}) =>
+  div().when(Boolean(id), (el) => el.id(id)).flex_none().px(6).h(18).rounded(5).bg((tone ? t[tone] : t.dim) + "26").text_size(10.5).font_semibold().text_color(tone ? t[tone] : t.muted).flex().items_center()
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
+    .child(label);
