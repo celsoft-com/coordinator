@@ -2,7 +2,7 @@
 // already the same are left alone. Agents get its bin/ on their PATH at launch.
 
 import { readTextFile, appHome } from "herdr";
-import { sh } from "./machine.js";
+import { sh, machineLabel } from "./machine.js";
 import { COORD_HOME } from "./shared.js";
 
 // Run from the user's shell (an agent's terminal, or machine.js), so node is found as they'd find it.
@@ -18,14 +18,28 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
+// Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
 export async function installCoord(machine) {
-  for (const [name, text] of await files()) {
-    if (text === null) throw new Error(`the mod has no ${name}`);
-    const r = await sh(machine, WRITE, [`${COORD_HOME}/${name}`, text]);
-    if (r.code !== 0) throw new Error(`couldn't install coord on ${machine}: ${r.stderr.trim()}`);
+  const all = await files();
+  const missing = all.find(([, text]) => text === null);
+  if (missing) throw new Error(`the mod has no ${missing[0]}`);
+  const changed = [];
+  for (const [name, text] of all) {
+    const r = await sh(machine, `f="$HOME/$1"; printf %s "$2" | cmp -s - "$f" 2>/dev/null`, [`${COORD_HOME}/${name}`, text]);
+    if (r.code !== 0) changed.push([name, text]);
+  }
+  if (!changed.length) return;
+  await sh(machine, `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`, [COORD_HOME]);
+  try {
+    for (const [name, text] of changed) {
+      const r = await sh(machine, WRITE, [`${COORD_HOME}/${name}`, text]);
+      if (r.code !== 0) throw new Error(`couldn't install coord on ${machineLabel(machine)}: ${r.stderr.trim()}`);
+    }
+  } finally {
+    await sh(machine, `rm -f "$HOME/$1/.installing"`, [COORD_HOME]);
   }
 }
 

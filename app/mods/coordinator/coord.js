@@ -6,11 +6,12 @@
 import { connect } from "node:net";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf } from "./shared.js";
-import { SOCKET, codeVersion, serve } from "./server.js";
+import { SOCKET, STATE, codeVersion, serve } from "./server.js";
+import { exclusive, waitWhile } from "./lock.js";
 import * as issues from "./issues.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
@@ -32,6 +33,8 @@ coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b] [--type 
 coord issue close|reopen <slug> [--note "<why>"]   by hand; it closes by itself once every slot has landed
 Add --json for JSON.`;
 const NAME = "coordinator";
+// Present while the mod writes coord's files here (install.js).
+const INSTALLING = join(dirname(fileURLToPath(import.meta.url)), ".installing");
 const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
 
 function fail(message, code = 1) {
@@ -58,22 +61,32 @@ function request(method, params) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// A server running this code: the one there is, else one started now in a hidden terminal of herdr-core's.
+// A server running this code: the one there is, else one started now in a hidden terminal of herdr-core's. Never
+// while the mod is installing (half the files new), and one restart at a time: a call that finds another
+// restarting waits for its server.
 async function ready() {
+  await waitWhile(INSTALLING);
   const want = codeVersion();
-  const there = await request("hello").catch(() => null);
-  if (there?.version === want) return;
-  if (there) await request("stop").catch(() => {});
-  try {
-    execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
-  } catch {}
-  const self = fileURLToPath(import.meta.url);
-  execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
-  for (let i = 0; i < 50; i++) {
+  const serving = async () => {
+    for (let i = 0; i < 50; i++) {
+      if ((await request("hello").catch(() => null))?.version === want) return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  if ((await request("hello").catch(() => null))?.version === want) return;
+  mkdirSync(STATE, { recursive: true });
+  await exclusive(join(STATE, "restart.lock"), {}, async () => {
     if ((await request("hello").catch(() => null))?.version === want) return;
-    await sleep(100);
-  }
-  fail("The coordinator server didn't start; `hc read coordinator` shows why.");
+    await request("stop").catch(() => {});
+    try {
+      execFileSync(HC, ["rm", NAME], { stdio: "ignore" });
+    } catch {}
+    const self = fileURLToPath(import.meta.url);
+    execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
+    await serving();
+  }, serving);
+  if ((await request("hello").catch(() => null))?.version !== want) fail("The coordinator server didn't start; `hc read coordinator` shows why.");
 }
 
 async function call(method, params) {
