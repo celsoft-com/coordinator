@@ -200,7 +200,7 @@ export const groupLabel = (t, text) => div().px(8).mt(6).h(30).flex_none().flex(
 
 // A button after Herdr's tab bar, as its Files and Changes: highlighted while its view shows.
 export const tabBarButton = (t, id, icon, title, on, onClick) =>
-  h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+  h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6).cursor_pointer()
     .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
     .hover((s) => s.bg(t.hover))
     .on_click(() => onClick())
@@ -208,14 +208,14 @@ export const tabBarButton = (t, id, icon, title, on, onClick) =>
 
 // The same button with its icon alone, square, its name in a tooltip.
 export const iconTabBarButton = (t, id, icon, tooltip, onClick) =>
-  h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(6).bg(t.chrome).text_color(t.muted).tooltip(tooltip)
+  h_flex().id(id).size(26).flex_none().items_center().justify_center().rounded(6).cursor_pointer().bg(t.chrome).text_color(t.muted).tooltip(tooltip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
     .child(svg(icon).size(14));
 
 // A small icon button, as Herdr's + on a machine's heading.
 export const iconButton = (t, id, icon, tooltip, onClick) =>
-  div().id(id).flex_none().p(4).rounded(5).text_color(t.muted).tooltip(tooltip)
+  div().id(id).flex_none().p(4).rounded(5).cursor_pointer().text_color(t.muted).tooltip(tooltip)
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
     .child(svg(icon).size(11));
