@@ -12,6 +12,7 @@ const hub = await import(join(MOD, "hub.js"));
 const machine = await import(join(MOD, "machine.js"));
 const check = await import(join(MOD, "check.js"));
 const slots = await import(join(MOD, "slots.js"));
+const repoMod = await import(join(MOD, "repos.js"));
 
 beforeEach(() => {
   Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [] });
@@ -101,7 +102,7 @@ test("repo names come from org/repo or GitHub URLs", () => {
     ["nope", null],
     ["a/b/c", null],
   ])
-    assert.equal(slots.repoName(text), want, text);
+    assert.equal(repoMod.repoName(text), want, text);
 });
 
 test("repos are listed from the development folder, empty before there is one", async (t) => {
@@ -109,9 +110,9 @@ test("repos are listed from the development folder, empty before there is one", 
   fake.homes = { m: home };
   fake.exec = null;
   machine.forgetPath("m");
-  assert.deepEqual((await slots.listRepos("m", "~/Development")).repos, []);
+  assert.deepEqual((await repoMod.listRepos("m", "~/Development")).repos, []);
   makeRepo(home, "demo");
-  const { base, repos } = await slots.listRepos("m", "~/Development");
+  const { base, repos } = await repoMod.listRepos("m", "~/Development");
   assert.equal(base, join(home, "Development/repos"));
   assert.deepEqual(repos, ["org/demo"]);
 });
@@ -122,7 +123,7 @@ test("starting a slot makes its worktree where Herdr puts them and opens its spa
   makeRepo(home, "demo");
   fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
   machine.forgetPath("m");
-  const { base } = await slots.listRepos("m", "~/Development");
+  const { base } = await repoMod.listRepos("m", "~/Development");
   // coord's install runs on the machine too: give it the mod's files.
   fake.appHome = join(MOD, "../..");
   assert.equal(await slots.startSlot("m", base, "org/demo", "t1"), "started");

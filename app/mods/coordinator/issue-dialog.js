@@ -10,7 +10,8 @@ import { machineLabel } from "./hub.js";
 import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
 import { coordJson } from "./install.js";
-import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
+import { startIssue } from "./slots.js";
+import { listRepos, repoName, cloneRepo } from "./repos.js";
 import { ready } from "./check.js";
 
 const short = (repo) => repo.split("/").pop();
