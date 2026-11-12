@@ -299,3 +299,24 @@ test("GitHub for every hub: this computer's accounts (fingerprints only) piped t
   assert.equal(githubStatus().hubs.off, undefined);
   fake.exec = null;
 });
+
+test("GitHub's sign-in here: a fresh file, gh's browser sign-in into it, its one-time code handed over, done once gh finishes; never fs.rm (Herdr's fs has none)", async () => {
+  const { signIn, githubStatus } = await import(join(MOD, "github.js"));
+  const src = readFileSync(join(MOD, "github.js"), "utf8") + readFileSync(join(MOD, "sync.js"), "utf8");
+  assert.ok(!/fs\.(rm|unlink)\(/.test(src));
+  const calls = [];
+  fake.shared = {};
+  fake.exec = async (cmd, args) => {
+    calls.push([cmd, ...(args ?? [])].join(" "));
+    if (args?.[1]?.includes("one-time code")) return { code: 0, stdout: "! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  let got = null;
+  await signIn((code) => (got = code));
+  assert.equal(got, "AB12-CD34");
+  assert.ok(calls[0].includes('rm -f "$1"'), "an old file cleared first");
+  assert.ok(calls.some((c) => c.includes("gh auth login --hostname github.com --web")));
+  assert.ok(!calls.some((c) => c.includes("--git-protocol")), "never reconfigures git on this computer");
+  assert.equal(githubStatus().signIn, null);
+  fake.exec = null;
+});

@@ -75,7 +75,7 @@ export class SettingsDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await work();
+        await work(cx);
         if (done) this.notes[id] = { ok: true, message: done };
       } catch (e) {
         this.notes[id] = { ok: false, message: String(e?.message ?? e) };
@@ -464,7 +464,7 @@ export class SettingsDialog {
       })))
       .when(g?.gh !== false && !(g?.accounts ?? []).length, (el) => el.child(note(t, g ? "Not signed in yet." : "Reading this computer's gh…")))
       .when(g?.gh !== false, (el) => el.child(h_flex().pt(10).gap(8)
-        .child(smallButton(t, "st-gh-signin", (g?.accounts ?? []).length ? "Add another account" : "Sign in to GitHub", (cx) => this.act(cx, "github", "Waiting for GitHub…", async () => {
+        .child(smallButton(t, "st-gh-signin", (g?.accounts ?? []).length ? "Add another account" : "Sign in to GitHub", (cx) => this.act(cx, "github", "Waiting for GitHub…", async (cx) => {
           await signIn((code) => {
             cx.write_to_clipboard(code);
             openLink(DEVICE);

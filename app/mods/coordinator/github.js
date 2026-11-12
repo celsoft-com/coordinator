@@ -6,7 +6,6 @@
 // is signed out there too. Its status is shared for Settings and the setup check.
 
 import { exec, appHome, shared, setShared } from "herdr";
-import * as fs from "fs/promises";
 import { coordJson } from "./install.js";
 import { machineKey } from "./machine.js";
 import { COORD_HOME } from "./shared.js";
@@ -107,8 +106,8 @@ export const accountSync = new AccountSync();
 // GitHub's page), then resolves once they've approved it, or rejects.
 export async function signIn(onCode) {
   const file = `${appHome()}/coordinator/gh-sign-in.txt`;
-  await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true });
-  await fs.rm(file, { force: true });
+  // Herdr's fs has no rm: a fresh file through the shell, so an old one's code is never read.
+  await exec("sh", ["-c", 'mkdir -p "$(dirname "$1")" && rm -f "$1"', "sh", file]);
   publish({ signIn: { state: "starting", code: null } });
   const done = exec("sh", ["-c", SIGN_IN, "sh", file], { timeout: 600000 });
   const shown = await exec("sh", ["-c", CODE, "sh", file], { timeout: 30000 });
@@ -118,7 +117,7 @@ export async function signIn(onCode) {
     onCode(code);
   }
   const r = await done;
-  await fs.rm(file, { force: true });
+  await exec("rm", ["-f", file]);
   if (r.code !== 0) {
     publish({ signIn: { state: "failed", code: null } });
     throw new Error(code ? "GitHub's sign-in wasn't approved in time." : (shown.stdout.trim().split("\n").pop() || "gh's sign-in didn't start."));

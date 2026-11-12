@@ -90,7 +90,7 @@ export class Syncer {
       this.sums.set(path, files.get(path));
     }
     for (const path of gone) {
-      await fs.rm(local(path), { force: true });
+      await exec("rm", ["-f", local(path)]);
       this.sums.delete(path);
       mods[modOf(path)] = Date.now();
     }
@@ -110,5 +110,6 @@ export const syncer = new Syncer();
 
 // The old Mod sync mod, removed once the layout no longer shows it (Coordinator syncs now).
 async function retireModSync() {
-  if (!findNode(layout(), "mod-sync")) await fs.rm(`${appHome()}/mods/mod-sync`, { recursive: true, force: true });
+  // Herdr's fs has no rm, so the shell removes it.
+  if (!findNode(layout(), "mod-sync")) await exec("rm", ["-rf", `${appHome()}/mods/mod-sync`]);
 }
