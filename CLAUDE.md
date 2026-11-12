@@ -14,6 +14,7 @@ On the herdr-mod branch, Coordinator is being rebuilt clean-room in [app/](app) 
 - **Everything tested.** `mise run app-test` runs [app/tests](app/tests) with Node's own runner: the hub side against real git in scratch homes, the mod's logic and every view under fakes of Herdr's modules (`app/tests/fakes`, loaded with `--import`), each view drawn with realistic state and its text and clicks checked. Write a test with each change; how a view looks is checked in the app.
 - **Herdr's look, from Herdr's source.** UX matters most. Every piece of UI copies how Herdr's own mods draw the same thing (read their source: settings, machine-add, confirm, worktree, files, changes, spaces), taken into [ui.js](app/mods/coordinator/ui.js) once (dialog header with Esc, intro, section label, field, box, primary and secondary buttons, segmented choice, list row, warning, hub header) and used from there; no view styles its own controls.
 - **UI first.** A new UI element is shown first (sample data where the real data isn't there yet, marked Sample) for the user to judge, then wired to its implementation.
+- **Pushed as committed.** Each commit on herdr-mod is pushed to origin's herdr-mod at once; never to main, which stays the old coordinator's (a copy of it is kept on origin as v1).
 - **Check before committing.** `mise run app-check` parses every mod file and layout, and `mise run app-test` must pass; a broken file synced to the app is a broken mod.
 
 ## Principles

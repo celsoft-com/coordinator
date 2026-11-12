@@ -150,3 +150,63 @@ test("drafting needs something to go on", (t) => {
   makeHub(home);
   assert.match(draft(home, fakeClaude(home, []), " ").err, /Say what it's about first/);
 });
+
+// A stand-in gh: no PR for a branch until one is created; a PR's state is whatever pr-state holds.
+function fakeGh(home) {
+  const bin = `${home}/gh-bin`;
+  sh(home, `mkdir -p "${bin}"`);
+  writeFileSync(`${bin}/gh`, `#!/bin/sh
+case "$*" in
+  "pr create"*) echo "https://github.com/org/demo/pull/7" ;;
+  "pr view https://"*) cat "${home}/pr-state" ;;
+  *) exit 1 ;;
+esac
+`);
+  chmodSync(`${bin}/gh`, 0o755);
+  return bin;
+}
+
+// Landings as the server runs them, with a terminal that's gone: every hc call throws.
+const landings = (home, bin, code) =>
+  JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
+    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
+    const store = { landings: {}, save() {} };
+    const calls = [];
+    const l = new Landings(store, (...a) => { calls.push(a.join(" ")); throw new Error("no running terminal"); });
+    ${code}
+  `], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
+
+test("a merged PR lands its slot and closes its issue even when the agent's terminal is gone", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo", "pr");
+  coord(home, ["issue", "new", "t8", "By PR", "--repos", "demo"]);
+  const demo = startSlot(home, "demo", "t8");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  const bin = fakeGh(home);
+  writeFileSync(`${home}/pr-state`, "MERGED\n");
+  const r = landings(home, bin, `
+    const opened = l.land({ cwd: ${JSON.stringify(demo)}, address: "t99" });
+    l.watch();
+    console.log(JSON.stringify({ opened, left: Object.keys(store.landings), calls }));`);
+  assert.equal(r.opened.url, "https://github.com/org/demo/pull/7");
+  assert.deepEqual(r.left, []);
+  assert.ok(r.calls.some((c) => c.startsWith("send t99")));
+  const i = json(home, ["issue", "t8"]);
+  assert.equal(i.state, "closed");
+  assert.equal(i.slots[0].landed.note, "https://github.com/org/demo/pull/7");
+});
+
+test("a push that fails takes the slot's stage off Landing", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  const demo = startSlot(home, "demo", "t9");
+  sh(home, `git commit -q --allow-empty -m work && git remote set-url --push origin "${home}/nowhere.git"`, demo);
+  const r = landings(home, fakeGh(home), `
+    let error = null;
+    try { l.land({ cwd: ${JSON.stringify(demo)}, address: "t99" }); } catch (e) { error = e.message; }
+    console.log(JSON.stringify({ error, calls }));`);
+  assert.match(r.error, /push failed/);
+  assert.deepEqual(r.calls.filter((c) => c.startsWith("label")), ["label t99 coord.stage=landing", "label t99 coord.stage="]);
+});

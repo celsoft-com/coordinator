@@ -55,12 +55,21 @@ export class Landings {
     this.hc = hc;
   }
 
+  // The agent's terminal shown its stage and told what happened; it may be gone (closed, resumed elsewhere,
+  // removed), which never stops a landing: the slot record keeps what happened.
   stage(address, stage) {
-    if (address) this.hc("label", address, `${STAGE}=${stage}`);
+    this.toTerminal("label", address, `${STAGE}=${stage}`);
   }
 
   tell(address, text) {
-    if (address) this.hc("send", address, `From coordinator: ${text}`);
+    this.toTerminal("send", address, `From coordinator: ${text}`);
+  }
+
+  toTerminal(command, address, arg) {
+    if (!address) return;
+    try {
+      this.hc(command, address, arg);
+    } catch {}
   }
 
   // The slot's landing kept on its record; once landed for good, its issue closes if every slot has. Says how it stands.
@@ -92,7 +101,12 @@ export class Landings {
     const method = repoSettings(checkout, base).land ?? "pr";
     if (method === "push") {
       this.stage(address, "landing");
-      git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
+      try {
+        git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
+      } catch (e) {
+        this.stage(address, "");
+        throw e;
+      }
       const commit = git(cwd, "rev-parse", "--short", "HEAD");
       const current = fastForward(checkout, base);
       this.stage(address, "landed");
@@ -116,27 +130,36 @@ export class Landings {
     return { slot: name, method, url };
   }
 
-  // One look at every open landing PR: merged ones land, closed ones are let go.
+  // One look at every open landing PR; one that fails to settle is tried again next time, never stopping the rest.
   watch() {
     for (const [name, l] of Object.entries(this.store.landings)) {
-      let state;
       try {
-        state = run("gh", ["pr", "view", l.url, "--json", "state", "-q", ".state"], l.checkout);
-      } catch {
-        continue;
+        this.settle(name, l);
+      } catch (e) {
+        console.error(`watching ${name}'s landing: ${e.message}`);
       }
-      if (state === "MERGED") {
-        const current = fastForward(l.checkout, l.base);
-        this.stage(l.address, "landed");
-        const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
-        this.tell(l.address, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
-      } else if (state === "CLOSED") {
-        this.stage(l.address, "");
-        this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });
-        this.tell(l.address, `${l.url} was closed without merging; ${name} hasn't landed.`);
-      } else continue;
-      delete this.store.landings[name];
-      this.store.save();
     }
+  }
+
+  // A landing PR merged lands its slot; one closed unmerged is let go; one still open waits.
+  settle(name, l) {
+    let state;
+    try {
+      state = run("gh", ["pr", "view", l.url, "--json", "state", "-q", ".state"], l.checkout);
+    } catch {
+      return;
+    }
+    if (state === "MERGED") {
+      const current = fastForward(l.checkout, l.base);
+      this.stage(l.address, "landed");
+      const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
+      this.tell(l.address, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
+    } else if (state === "CLOSED") {
+      this.stage(l.address, "");
+      this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });
+      this.tell(l.address, `${l.url} was closed without merging; ${name} hasn't landed.`);
+    } else return;
+    delete this.store.landings[name];
+    this.store.save();
   }
 }
