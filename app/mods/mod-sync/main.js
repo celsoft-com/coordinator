@@ -38,7 +38,7 @@ const modOf = (path) => path.split("/")[0];
 // main.js last, so a reload sees every file it imports.
 const order = (a, b) => (a.endsWith("/main.js") ? 1 : 0) - (b.endsWith("/main.js") ? 1 : 0) || a.localeCompare(b);
 const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
+const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section: "sync" } });
 
 function load(key, fallback) {
   try {

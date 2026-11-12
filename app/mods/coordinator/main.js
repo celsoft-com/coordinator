@@ -74,7 +74,7 @@ function showIssues(issue) {
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const ISSUES_MS = 60_000;
 
-export const openSettings = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 600, props: { dialog: "settings" } });
+export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
 
 function link(t, id, label, onClick) {
   return div().id(id).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(onClick).child(label);

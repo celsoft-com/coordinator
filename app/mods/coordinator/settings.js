@@ -3,12 +3,12 @@
 // (its development folder) are on the hub (hub.js). Shared state carries both,
 // and the hubs as last seen, so every mod (mod-sync included) sees a change at once.
 
-import { div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { sh } from "./machine.js";
-import { checksOf } from "./check.js";
+import { checksOf, openCheck } from "./check.js";
 import { connectGitHub } from "./github.js";
 import { probeMachines, writeHubSettings, switchHub, machineLabel } from "./hub.js";
 
@@ -119,167 +119,251 @@ export function followSettings(cx) {
   cx.timer.every(HUBS_EVERY_MS, (cx) => cx.spawn(again));
 }
 
+const I = (name) => `frame/settings/${name}.svg`;
+const SECTIONS = [
+  { id: "hubs", title: "Hubs", icon: "server" },
+  { id: "sidebar", title: "Sidebar", icon: "palette" },
+  { id: "sync", title: "Mod sync", icon: "refresh" },
+];
+
+// Coordinator's settings, drawn and behaving as Herdr's own: sections on the left,
+// every change written at once (no Save), Esc closes.
 export class SettingsDialog {
-  constructor(_view, _cx) {
-    this.s = settings();
-    const others = machines().filter((m) => m.name);
-    this.s.sync.machine ??= others.length === 1 ? others[0].name : null;
-    // Every machine Herdr knows, with whether it's a hub and its development folder.
-    this.rows = machines().map((m) => {
-      const h = hubOf(m.name);
-      const dev = InputState.new({ placeholder: "~/Development" });
-      dev.set_value(h?.development ?? "~/Development");
-      return { machine: m.name ?? null, ready: m.layout === "ready", was: Boolean(h), on: Boolean(h), dev, online: h ? h.online : m.layout === "ready" };
-    });
-    this.error = null;
-    this.saving = false;
-    this.folder = InputState.new({ placeholder: "~/path/to/app/mods" });
-    this.folder.set_value(this.s.sync.folder);
+  constructor(_view, cx) {
+    this.handle = cx.focus_handle();
+    this.section = SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hubs";
+    this.busy = {}; // by row id: what it's doing
+    this.notes = {}; // by row id: { ok, message }
+    this.devs = {}; // by hub: its development folder input
+    this.focused = null;
+    this.folder = this.input(settings().sync.folder, "~/path/to/app/mods", "sync", (cx) => this.saveSync(cx));
+    this.handle.focus();
   }
 
-  save(cx) {
-    if (this.saving) return;
-    const next = { ...this.s, sync: { ...this.s.sync, folder: this.folder.value().trim() } };
-    this.saving = true;
-    this.error = null;
+  close() {
+    closeOverlay(props().overlay);
+  }
+
+  // A text field that saves when it loses focus or on Enter.
+  input(value, placeholder, id, save) {
+    const state = InputState.new({ value: value ?? "", placeholder });
+    state.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
+    state.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; save(cx); cx.notify(); });
+    state.on("submit", (_e, cx) => save(cx));
+    return state;
+  }
+
+  dev(machine) {
+    const k = machine ?? "";
+    this.devs[k] ??= this.input(hubOf(machine)?.development ?? "~/Development", "~/Development", `dev-${k}`, (cx) => this.saveDev(machine, cx));
+    return this.devs[k];
+  }
+
+  // Runs one change, showing it as busy on its row and any refusal under it.
+  act(cx, id, label, work, done) {
+    if (this.busy[id]) return;
+    this.busy[id] = label;
+    delete this.notes[id];
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        if (next.sync.machine && next.sync.folder) await installSync(next.sync);
-        for (const r of this.rows) {
-          if (r.on !== r.was) await switchHub(r.machine, r.on);
-          if (r.on) {
-            const development = r.dev.value().trim() || "~/Development";
-            if (!r.was || development !== hubOf(r.machine)?.development) await writeHubSettings(r.machine, { development });
-          }
-        }
-        await writeLocal(next);
-        await load();
-        applyPanels(next);
-        closeOverlay(props().overlay);
+        await work();
+        if (done) this.notes[id] = { ok: true, message: done };
       } catch (e) {
-        this.error = String(e?.message ?? e);
-        this.saving = false;
-        cx.notify();
+        this.notes[id] = { ok: false, message: String(e?.message ?? e) };
       }
+      delete this.busy[id];
+      cx.notify();
     });
   }
 
+  async saveLocal(change) {
+    const next = { ...settings(), ...change };
+    await writeLocal(next);
+    publish(next);
+    applyPanels(next);
+  }
+
+  switchHub(machine, on, cx) {
+    this.act(cx, `hub-${machine ?? ""}`, on ? "Making it a hub…" : "Switching it off…", async () => {
+      await switchHub(machine, on);
+      if (on && !hubOf(machine)) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
+      await load();
+    });
+  }
+
+  saveDev(machine, cx) {
+    const development = this.dev(machine).value().trim() || "~/Development";
+    if (!hubOf(machine) || development === hubOf(machine).development) return;
+    this.act(cx, `hub-${machine ?? ""}`, "Saving…", async () => {
+      await writeHubSettings(machine, { development });
+      await load();
+    }, "Saved.");
+  }
+
+  saveSync(cx) {
+    const sync = { ...settings().sync, folder: this.folder.value().trim() };
+    if (JSON.stringify(sync) === JSON.stringify(settings().sync)) return;
+    this.act(cx, "sync", "Saving…", async () => {
+      if (sync.machine && sync.folder) await installSync(sync);
+      await this.saveLocal({ sync });
+    }, sync.machine && sync.folder ? "Syncing from there." : null);
+  }
+
+  // Pieces, as Herdr's settings draws them --------------------------------
+
   heading(t, text) {
-    return div().pt(14).pb(4).text_size(12).font_semibold().text_color(t.dim).child(text.toUpperCase());
+    return div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child(text.toUpperCase());
+  }
+
+  about(t, text) {
+    return div().pb(8).text_size(12.5).line_height("18px").text_color(t.dim).child(text);
   }
 
   row(t, title, about, control) {
-    return h_flex()
-      .w_full()
-      .gap(16)
-      .py(10)
-      .items_center()
-      .border_b(1)
-      .border_color(t.border)
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(3)
-          .child(div().text_size(13.5).text_color(t.foreground).child(title))
-          .when(Boolean(about), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.dim).child(about))),
-      )
-      .when(Boolean(control), (el) => el.child(div().flex_none().child(control)));
+    return h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
+      .child(v_flex().flex_1().min_w(0).gap(3)
+        .child(div().text_size(14).text_color(t.foreground).child(title))
+        .when(Boolean(about), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(about))))
+      .child(div().flex_none().child(control));
   }
 
-  switch(t, id, on, flip, enabled = true) {
-    return div()
-      .id(id)
-      .w(36)
-      .h(20)
-      .rounded(10)
-      .p(2)
-      .flex()
-      .bg(on ? t.accent : t.hover)
+  button(t, id, label, onClick) {
+    return div().id(id).px(12).py(5).rounded(7).border_1().border_color(t.border).bg(t.raised).cursor_pointer()
+      .text_size(13).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(onClick).child(label);
+  }
+
+  toggle(t, id, on, onClick, enabled = true) {
+    return div().id(id).w(36).h(20).rounded(10).p(2).flex().bg(on ? t.accent : t.hover)
+      .when(enabled, (el) => el.cursor_pointer().on_click(onClick))
       .when(!enabled, (el) => el.opacity(0.5))
-      .when(enabled, (el) => el.cursor_pointer().on_click((_e, cx) => { flip(); cx.notify(); }))
       .when(on, (el) => el.justify_end())
       .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
   }
 
-  toggle(t, id, key) {
-    return this.switch(t, id, this.s[key], () => (this.s[key] = !this.s[key]));
+  field(t, state, id) {
+    return Input.new(state).w(240).h(32).px(10).rounded(7).border_1().border_color(this.focused === id ? t.accent : t.input ?? t.border)
+      .bg(t.background).text_size(13).text_color(t.foreground);
   }
 
-  field(t, state, width = 220) {
-    return div().w(width).h(30).px(8).flex().items_center().rounded(7).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
+  note(t, id) {
+    const busy = this.busy[id];
+    const note = this.notes[id];
+    if (busy)
+      return h_flex().gap(8).items_center()
+        .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))
+        .child(div().text_size(12.5).text_color(t.muted).child(busy));
+    if (note) return div().text_size(12.5).line_height("18px").text_color(note.ok ? t.ansi2 : t.blocked).child(note.message);
+    return null;
   }
 
-  // The hub's GitHub connection (through gh there), with Connect or Reconnect.
-  githubRow(t, machine) {
+  // Hubs ------------------------------------------------------------------
+
+  hubRow(t, m) {
+    const machine = m.name ?? null;
+    const id = `hub-${machine ?? ""}`;
+    const hub = hubOf(machine);
+    const ready = m.layout === "ready";
     const c = checksOf(machine);
+    const errors = (c?.problems ?? []).filter((p) => p.level === "error");
     const gh = c?.problems?.find((p) => p.id === "gh");
-    const state = !c ? "not checked yet" : c.github ? `signed in as ${c.github}` : gh && /installed/.test(gh.say) ? "gh isn't installed there (see its Needs setup)" : "not connected";
-    return h_flex().pb(10).gap(10).items_center()
-      .child(div().flex_1().min_w(0).text_size(12).text_color(c?.github ? t.dim : t.muted).child(`GitHub: ${state}`))
-      .when(Boolean(c) && !(gh && /installed/.test(gh.say)), (el) => el.child(div().id(`st-gh-${machine ?? "local"}`).text_size(12).text_color(t.muted).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground))
-        .on_click(() => connectGitHub(machine).catch((e) => { this.error = String(e?.message ?? e); }))
-        .child(c?.github ? "Reconnect" : "Connect")));
+    const ghMissing = gh && /installed/.test(gh.say);
+    const state = !ready ? (hub ? "A hub, out of reach now" : "Out of reach") : !hub ? "Not a hub" : !c ? "A hub · checking…" : errors.length ? "A hub · needs setup" : "A hub · ready";
+    const dot = !ready ? t.dim : !hub ? t.hover : errors.length ? t.blocked : c ? t.ansi2 : t.dim;
+    const note = this.note(t, id);
+    const row = v_flex().w_full().py(12).gap(10).border_b(1).border_color(t.border)
+      .child(h_flex().gap(10).items_center()
+        .child(div().w(7).h(7).flex_none().rounded(4).bg(dot))
+        .child(v_flex().flex_1().min_w(0).gap(3)
+          .child(div().text_size(14).text_color(t.foreground).child(machineLabel(machine)))
+          .child(div().text_size(12.5).text_color(t.dim).child(state)))
+        .when(Boolean(hub) && ready && errors.length > 0, (el) => el.child(this.button(t, `st-setup-${id}`, "Set up", () => openCheck(machine))))
+        .child(this.toggle(t, `st-h-${id}`, Boolean(hub), (_e, cx) => this.switchHub(machine, !hub, cx), ready && !this.busy[id])));
+    if (hub && ready)
+      row
+        .child(h_flex().pl(17).gap(10).items_center()
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().text_size(13).text_color(t.foreground).child("Development folder"))
+            .child(div().text_size(12).text_color(t.dim).child("Its repos are cloned into repos/<org>/<repo> here, as they're needed.")))
+          .child(this.field(t, this.dev(machine), `dev-${machine ?? ""}`)))
+        .child(h_flex().pl(17).gap(10).items_center()
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().text_size(13).text_color(t.foreground).child("GitHub"))
+            .child(div().text_size(12).text_color(c?.github ? t.dim : t.muted).child(
+              !c ? "Checking…" : c.github ? `Signed in as ${c.github}, through gh there.` : ghMissing ? "gh isn't installed there yet: Set up says how." : "Not connected: agents can't push or open pull requests from here.")))
+          .when(Boolean(c) && !ghMissing, (el) => el.child(this.button(t, `st-gh-${id}`, c?.github ? "Reconnect" : "Connect", (_e, cx) =>
+            connectGitHub(machine).then(() => {}, (e) => { this.notes[id] = { ok: false, message: String(e?.message ?? e) }; cx.notify(); })))));
+    if (note) row.child(h_flex().pl(17).child(note));
+    if (!hub && this.busy[id] === undefined && this.notes[id] === undefined && ready)
+      row.child(div().pl(17).text_size(12).text_color(t.dim).child("Switch on to work here: its own agents, issues and settings."));
+    return row;
   }
 
-  hubRow(t, r) {
-    const about = !r.ready
-      ? r.was ? "A hub, out of reach now: its agents and issues show again when it's back." : "Out of reach now."
-      : r.on && !r.was ? "Becomes a hub when you save: its own agents, issues and settings."
-      : !r.on && r.was ? "Stops being a hub when you save; its issues are kept on it and come back if you switch it on again."
-      : r.on ? "A hub: agents start here, in worktrees of the repos in its development folder." : null;
-    return v_flex().border_b(1).border_color(t.border)
-      .child(h_flex().w_full().gap(16).pt(10).pb(r.on ? 4 : 10).items_center()
-        .child(v_flex().flex_1().min_w(0).gap(3)
-          .child(div().text_size(13.5).text_color(t.foreground).child(machineLabel(r.machine)))
-          .when(Boolean(about), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.dim).child(about))))
-        .child(this.switch(t, `st-h-${r.machine ?? "local"}`, r.on, () => (r.on = !r.on), r.ready)))
-      .when(r.on && r.ready, (el) => el.child(h_flex().pb(6).gap(10).items_center()
-        .child(div().flex_1().text_size(12).text_color(t.dim).child("Development folder, with repos/<org>/<repo>"))
-        .child(this.field(t, r.dev))))
-      .when(r.was && r.ready, (el) => el.child(this.githubRow(t, r.machine)));
+  hubs(t) {
+    return v_flex().w_full()
+      .child(this.heading(t, "Hubs"))
+      .child(this.about(t, "The machines Coordinator works on. Each hub is its own world: its agents, issues and settings stay on it. Machines come from Herdr's Settings, Machines."))
+      .children(machines().map((m) => this.hubRow(t, m)));
+  }
+
+  // Sidebar ---------------------------------------------------------------
+
+  sidebar(t) {
+    const s = settings();
+    const flip = (key) => (_e, cx) => this.act(cx, `side-${key}`, "Saving…", () => this.saveLocal({ [key]: !s[key] }));
+    return v_flex().w_full()
+      .child(this.heading(t, "Sidebar"))
+      .child(this.row(t, "Herdr's Spaces list", "Coordinator lists every hub's spaces; show Herdr's own list too.", this.toggle(t, "st-spaces", s.spaces, flip("spaces"))))
+      .child(this.row(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", this.toggle(t, "st-agents", s.agents, flip("agents"))));
+  }
+
+  // Mod sync --------------------------------------------------------------
+
+  sync(t) {
+    const s = settings();
+    const others = machines().filter((m) => m.name);
+    const pickMachine = (name) => (_e, cx) => this.act(cx, "sync", "Saving…", async () => {
+      const sync = { ...s.sync, machine: name };
+      if (sync.folder) await installSync(sync);
+      await this.saveLocal({ sync });
+    });
+    return v_flex().w_full()
+      .child(this.heading(t, "Mod sync"))
+      .child(this.about(t, "For developing these mods on another machine: every mod in that folder is copied here and reloads within seconds of a save there."))
+      .child(this.row(t, "Machine", others.length ? null : "None yet; add one in Herdr's Settings, Machines.",
+        h_flex().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
+          .children(others.map((m) =>
+            div().id(`st-sm-${m.name}`).px(12).py(4).rounded(6).text_size(13).cursor_pointer()
+              .when(s.sync.machine === m.name, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
+              .when(s.sync.machine !== m.name, (el) => el.text_color(t.muted).hover((x) => x.text_color(t.foreground)))
+              .on_click(pickMachine(m.name))
+              .child(m.name)))))
+      .child(this.row(t, "Folder of mods", "On that machine; ~/ allowed.", this.field(t, this.folder, "sync")))
+      .when(Boolean(this.note(t, "sync")), (el) => el.child(div().pt(8).child(this.note(t, "sync"))));
   }
 
   render(t) {
-    const others = machines().filter((m) => m.name);
-    return v_flex()
-      .size_full()
-      .p(20)
-      .bg(t.popover)
-      .text_size(13)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Coordinator settings"))
-      .child(
-        v_flex().id("st-body").flex_1().min_h(0).overflow_y_scrollbar()
-          .child(this.heading(t, "Hubs"))
-          .child(div().pt(4).text_size(12).line_height("17px").text_color(t.dim).child("The machines Coordinator works on. Each hub is its own world: its agents, issues and settings stay on it."))
-          .children(this.rows.map((r) => this.hubRow(t, r)))
-          .child(this.heading(t, "Sidebar"))
-          .child(this.row(t, "Herdr's Spaces list", "Coordinator lists every hub's spaces; show Herdr's own list too.", this.toggle(t, "st-spaces", "spaces")))
-          .child(this.row(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", this.toggle(t, "st-agents", "agents")))
-          .child(this.heading(t, "Mod sync"))
-          .child(div().pt(4).text_size(12).line_height("17px").text_color(t.dim).child("For developing these mods on another machine: every mod in that folder is copied here and reloads within seconds of a save there."))
-          .child(this.row(t, "Machine", null,
-            h_flex().gap(6).children(others.length
-              ? others.map((m) =>
-                  div().id(`st-m-${m.name}`).px(10).h(26).flex().items_center().rounded(7).cursor_pointer().text_size(12.5)
-                    .bg(this.s.sync.machine === m.name ? t.selected : t.raised)
-                    .text_color(this.s.sync.machine === m.name ? t.foreground : t.muted)
-                    .hover((s) => s.bg(t.hover))
-                    .on_click((_e, cx) => { this.s.sync.machine = m.name; cx.notify(); })
-                    .child(m.name))
-              : [div().text_size(12).text_color(t.dim).child("None; add one in Herdr's Settings, Machines.")])))
-          .child(this.row(t, "Folder of mods", null, this.field(t, this.folder))),
-      )
-      .child(
-        h_flex().pt(14).gap(10).items_center()
-          .child(
-            div().id("st-save").h(28).px(14).flex().items_center().rounded(7).bg(t.solid).text_color(t.solid_foreground)
-              .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88))
-              .on_click((_e, cx) => this.save(cx))
-              .child(this.saving ? "Saving…" : "Save"))
-          .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error))),
-      );
+    const nav = v_flex().flex_none().w(190).p(10).gap(2).border_r(1).border_color(t.border)
+      .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Coordinator"))
+      .children(SECTIONS.map((x) => {
+        const on = x.id === this.section;
+        return h_flex().id(`st-s-${x.id}`).gap(10).px(10).py(7).items_center().rounded(7).cursor_pointer()
+          .bg(on ? t.raised : "#00000000").hover((st) => st.bg(t.raised))
+          .on_click((_e, cx) => { this.section = x.id; this.handle.focus(); cx.notify(); })
+          .child(svg(I(x.icon)).size(15).text_color(on ? t.accent : t.dim))
+          .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(x.title));
+      }));
+    return h_flex().id("co-settings").track_focus(this.handle).size_full().min_h(0).items_start().bg(t.popover)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") {
+          cx.stop_propagation();
+          this.close();
+        }
+      })
+      .child(nav.h_full())
+      .child(div().relative().flex_1().min_w(0).h_full()
+        .child(div().id("co-st-body").size_full().overflow_y_scroll()
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+        .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }
