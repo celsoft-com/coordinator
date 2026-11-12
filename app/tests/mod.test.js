@@ -159,3 +159,28 @@ test("removing a slot says what would be lost, closes its space, and deletes its
   assert.match(execFileSync("git", ["-C", state.main, "branch", "--list", "t1"], { encoding: "utf8" }), /t1/);
   assert.deepEqual(await slots.slotState("m", path), { gone: true });
 });
+
+test("a new slot's branch starts from origin's latest default branch, not a checkout that's moved on locally", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  machine.forgetPath("m");
+  const checkout = makeRepo(home, "demo");
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "local only"], { cwd: checkout, env: env(home) });
+  const originMain = execFileSync("git", ["rev-parse", "origin/main"], { cwd: checkout, encoding: "utf8" }).trim();
+  fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
+  fake.appHome = join(MOD, "../..");
+  const { base } = await repoMod.listRepos("m", "~/Development");
+  await slots.startSlot("m", base, "org/demo", "t2");
+  const slotHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: join(home, ".herdr/worktrees/demo/t2"), encoding: "utf8" }).trim();
+  assert.equal(slotHead, originMain);
+});
+
+test("two orgs' repos of one name are refused, since their worktrees would share a folder", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  machine.forgetPath("m");
+  makeRepo(home, "api");
+  execFileSync("sh", ["-c", `mkdir -p "${home}/Development/repos/other" && git clone -q "${home}/remotes/api.git" "${home}/Development/repos/other/api"`], { env: env(home) });
+  fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
+  await assert.rejects(slots.startIssue("m", "~/Development", { slug: "t3", repos: ["api"] }), /Two repos are named api \(org\/api, other\/api\)/);
+});

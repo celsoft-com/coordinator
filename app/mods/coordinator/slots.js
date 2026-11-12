@@ -11,12 +11,17 @@ import { agentArgv, installCoord } from "./install.js";
 import { ready } from "./check.js";
 import { listRepos } from "./repos.js";
 
-// The slot's worktree for repo $1 on track $2, made when it isn't there; prints its path.
+// The slot's worktree for repo $1 on track $2, made when it isn't there; prints its path. A branch that exists
+// is checked out; a new one starts from the latest default branch on origin (fetched now), else from HEAD.
 const WORKTREE = `repo="$1"; branch="$2"; path="$HOME/.herdr/worktrees/$(basename "$repo")/$branch"
 [ -d "$path" ] && { echo "$path"; exit 0; }
 mkdir -p "$(dirname "$path")" || exit 1
 if git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then git -C "$repo" worktree add -q "$path" "$branch" >&2
-else git -C "$repo" worktree add -q -b "$branch" "$path" HEAD >&2; fi && echo "$path"`;
+else
+  git -C "$repo" fetch -q origin >&2 2>/dev/null
+  base=$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || echo HEAD)
+  git -C "$repo" worktree add -q --no-track -b "$branch" "$path" "$base" >&2
+fi && echo "$path"`;
 
 // An agent in the slot of repo (org/repo under base) on track: its space opened, or a tab added to it when
 // it has no agent; nothing when it already has one. Says which it did.
@@ -78,8 +83,11 @@ export async function startIssue(machine, development, issue) {
   const { base, repos } = await listRepos(machine, development);
   const said = [];
   for (const name of issue.repos) {
-    const repo = repos.find((r) => r.split("/").pop() === name);
-    if (!repo) throw new Error(`No repo ${name} in the development folder.`);
+    const found = repos.filter((r) => r.split("/").pop() === name);
+    if (!found.length) throw new Error(`No repo ${name} in the development folder.`);
+    // Herdr names a worktree's folder by the repo's name alone, so two orgs' repos of one name would share it.
+    if (found.length > 1) throw new Error(`Two repos are named ${name} (${found.join(", ")}); their worktrees would share ~/.herdr/worktrees/${name}. Keep only one of them in the development folder.`);
+    const repo = found[0];
     said.push(`${name}: ${await startSlot(machine, base, repo, issue.slug)}`);
   }
   return said.join(", ");
