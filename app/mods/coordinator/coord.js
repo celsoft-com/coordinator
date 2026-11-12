@@ -21,6 +21,7 @@ coord land [--more]            land this worktree's work: push it, or open its P
                                that records the slot landed on its issue (--more: a piece of it, not that)
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
+coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
 coord slot property <name> [<value>] [--link <https url>] [--slot <slot>]   set one (no value clears it)
 coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [--slot <slot>]
 coord status                   the landings this machine's server is watching
@@ -175,7 +176,10 @@ else if (command === "send") {
   const f = flags(sub === "property" || sub === "badge" ? rest : args);
   const target = (sub === "property" || sub === "badge" ? f.slot : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@track): this isn't a slot's worktree.", 2);
-  if (sub === "property") {
+  if (sub === "relabel") {
+    const r = await call("relabel", { from: me() });
+    if (f.json) console.log(JSON.stringify(r, null, 2));
+  } else if (sub === "property") {
     const [name, ...value] = f.rest;
     const r = await call("property", { from: me(), slot: target, name, value: value.join(" "), link: f.link });
     if (!f.json) console.log(`${target}: ${r.properties.map((p) => `${p.name}=${p.value}`).join(", ") || "no properties"}`);

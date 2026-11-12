@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf } from "./shared.js";
 import { Landings, STAGE } from "./land.js";
 import { Refusal } from "./refusal.js";
-import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
+import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
@@ -84,6 +84,17 @@ function stage({ from, name, text }) {
   return { slot: from.slot, stage: name, text: line || null };
 }
 
+// A slot's kept stage shown again on its agent's new terminal (a resume, a restart): its landing's when that's
+// newer than what the agent last named.
+function relabel({ from }) {
+  if (!from.slot || !from.address) return { slot: from.slot, stage: null };
+  const { name, text } = keptStage(readSlot(from.slot));
+  try {
+    hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${text}`);
+  } catch {}
+  return { slot: from.slot, stage: name || null };
+}
+
 function log({ limit = 20 }) {
   let lines = [];
   try {
@@ -107,6 +118,7 @@ export function serve(path) {
     land: (p) => landings.land(p),
     stage,
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
+    relabel,
     property: ({ from, slot, name, value, link }) => {
       if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
       if (!name?.trim()) throw new Refusal("A property needs a name.", 2);

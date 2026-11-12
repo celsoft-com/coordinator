@@ -67,7 +67,8 @@ export async function keepCurrent(machine) {
 export function agentArgv(brief, resume = false) {
   const start = 'claude --append-system-prompt "$1"';
   const line = resume ? `claude --continue --append-system-prompt "$1" || exec ${start}` : `exec ${start}`;
-  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; ${line}`, "sh", brief];
+  // The slot's kept stage shown on this new terminal first (quietly: a hub whose coord can't run still starts Claude).
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; coord slot relabel >/dev/null 2>&1; ${line}`, "sh", brief];
 }
 
 // coord's JSON answer, or its refusal as an error.

@@ -139,7 +139,7 @@ test("starting a slot makes its worktree where Herdr puts them and opens its spa
   const [name, args] = fake.runs.at(-1);
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
-  assert.match(args.argv.join(" "), /claude --append-system-prompt/);
+  assert.match(args.argv.join(" "), /coord slot relabel >\/dev\/null 2>&1; exec claude --append-system-prompt/);
 });
 
 test("removing a slot says what would be lost, closes its space, and deletes its worktree, keeping the branch", async (t) => {

@@ -1,7 +1,7 @@
 // Slot records: stage, landing, properties and badges kept per slot on its machine.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scratch, node } from "./helpers.js";
+import { scratch, node, MOD } from "./helpers.js";
 
 test("properties and badges are set by name, replaced in place, and cleared without a value", (t) => {
   const home = scratch(t);
@@ -23,4 +23,13 @@ test("a slot with no record reads empty", (t) => {
   const home = scratch(t);
   const r = node(home, `const r = await import(mod + "/records.js"); console.log(JSON.stringify(r.readSlot("demo@t9")));`);
   assert.deepEqual([r.stage, r.landing, r.properties, r.badges], [null, null, [], []]);
+});
+
+test("a slot shows its landing's stage when that's newer than its agent's own, else the agent's", async () => {
+  const { keptStage } = await import(MOD + "/records.js");
+  assert.deepEqual(keptStage({}), { name: "", text: "" });
+  assert.deepEqual(keptStage({ stage: { name: "building", text: "x", at: "2" } }), { name: "building", text: "x" });
+  assert.deepEqual(keptStage({ stage: { name: "building", text: "x", at: "1" }, landing: { state: "pr", at: "2" } }), { name: "pr", text: "" });
+  assert.deepEqual(keptStage({ stage: { name: "fixing_review", text: "y", at: "3" }, landing: { state: "pr", at: "2" } }), { name: "fixing_review", text: "y" });
+  assert.deepEqual(keptStage({ landing: { state: "closed", at: "2" } }), { name: "", text: "" });
 });

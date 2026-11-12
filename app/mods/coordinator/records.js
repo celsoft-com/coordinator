@@ -69,3 +69,12 @@ export function setBadge(slot, { name, label, tone = "neutral", by }) {
     return { badges: at >= 0 ? r.badges.map((x, i) => (i === at ? b : x)) : [...rest, b] };
   });
 }
+
+// The stage a slot shows: its landing's (landing, pr, landed) when that's newer than what its agent last named,
+// else the agent's own; { name, text }, both "" when there's none.
+export function keptStage(record) {
+  const landing = ["landing", "pr", "landed"].includes(record.landing?.state) ? record.landing : null;
+  const own = record.stage;
+  if (landing && (!own || (landing.at ?? "") > (own.at ?? ""))) return { name: landing.state, text: "" };
+  return { name: own?.name ?? "", text: own?.text ?? "" };
+}
