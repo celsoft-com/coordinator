@@ -114,8 +114,9 @@ export async function recheck(machine, development) {
   return problems;
 }
 
-// Refuses work on a hub that isn't ready, saying what it lacks.
-export function ready(machine) {
+// Refuses work on a hub that isn't ready, saying what it lacks; one never checked is checked first.
+export async function ready(machine, development) {
+  if (!checksOf(machine)) await recheck(machine, development);
   const errors = (checksOf(machine)?.problems ?? []).filter((p) => p.level === "error");
   if (errors.length) throw new Error(`${machine ?? "This computer"} isn't ready: ${errors.map((p) => p.say).join(" ")} Its heading in Coordinator says what to do.`);
 }

@@ -30,21 +30,21 @@ export async function installCoord(machine) {
 }
 
 const MISSING = 200;
-const runCoord = (machine, args) =>
-  sh(machine, `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, args, { timeout: 60000 });
+const runCoord = (machine, args, timeout) =>
+  sh(machine, `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, args, { timeout });
 
-// Runs coord on a machine with its arguments, installing it there first when it isn't yet.
-export async function coord(machine, ...args) {
-  const r = await runCoord(machine, args);
+// Runs coord on a machine with its arguments (within timeout ms), installing it there first when it isn't yet.
+export async function coord(machine, args, { timeout = 60000 } = {}) {
+  const r = await runCoord(machine, args, timeout);
   if (r.code !== MISSING) return r;
   await installCoord(machine);
-  return runCoord(machine, args);
+  return runCoord(machine, args, timeout);
 }
 
 // coord current on the machine and its server running, so it watches its landings even after a restart.
 export async function keepCurrent(machine) {
   await installCoord(machine);
-  const r = await coord(machine, "status");
+  const r = await coord(machine, ["status"]);
   if (r.code !== 0) throw new Error(`coord on ${machine ?? "this computer"}: ${r.stderr.trim()}`);
 }
 
@@ -57,8 +57,8 @@ export function agentArgv(brief, resume = false) {
 }
 
 // coord's JSON answer, or its refusal as an error.
-export async function coordJson(machine, ...args) {
-  const r = await coord(machine, ...args, "--json");
+export async function coordJson(machine, args, options) {
+  const r = await coord(machine, [...args, "--json"], options);
   if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
   return JSON.parse(r.stdout);
 }

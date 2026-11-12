@@ -147,7 +147,7 @@ export class IssueDialog {
   async start() {
     const wrong = this.problem() ?? (this.chosen.size === 0 ? "Pick the repos it touches." : null);
     if (wrong) throw new Error(wrong);
-    ready(this.machine);
+    await ready(this.machine, this.hub.development);
     const started = new Set((this.issue?.slots ?? []).filter((x) => x.status !== "not started").map((x) => x.repo));
     if ([...this.chosen].every((r) => started.has(r))) throw new Error("Every repo on it has started already.");
     await this.write();

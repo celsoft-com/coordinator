@@ -90,7 +90,15 @@ test("gh logged out offers Connect GitHub, no command", async () => {
 test("a hub that isn't ready refuses work, naming what it lacks", async () => {
   await checkWith({ ...READY, node: "" }, true);
   await check.recheck("m", "~/Development");
-  assert.throws(() => check.ready("m"), /isn't ready: Node isn't installed/);
+  await assert.rejects(check.ready("m", "~/Development"), /isn't ready: Node isn't installed/);
+});
+
+test("a hub never checked is checked before work starts on it", async () => {
+  fake.shared = {};
+  await checkWith({ ...READY, git: "" }, true);
+  fake.shared = {};
+  await assert.rejects(check.ready("m", "~/Development"), /isn't ready: git isn't installed/);
+  assert.ok(check.checksOf("m"));
 });
 
 test("repo names come from org/repo or GitHub URLs", () => {
