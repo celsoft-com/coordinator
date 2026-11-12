@@ -7,6 +7,7 @@ import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-bas
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hubs, hubOf } from "./store.js";
 import { machineLabel } from "./hub.js";
+import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
 import { coordJson } from "./install.js";
 import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
@@ -39,7 +40,15 @@ export class IssueDialog {
     this.slugInput.on("change", (_e, cx) => cx.notify());
     this.title.on("change", (_e, cx) => cx.notify());
     this.drafted = null;
+    this.handle = cx.focus_handle();
+    // Which field has focus, for its accent border.
+    this.focused = null;
+    for (const [id, input] of [["track", this.slugInput], ["title", this.title], ["repos", this.filter]]) {
+      input.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
+      input.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
+    }
     if (this.slug) this.title.focus();
+    else this.handle.focus();
     if (this.hub) this.load(cx);
   }
 
@@ -167,108 +176,80 @@ export class IssueDialog {
     return div().h(30).px(8).flex().items_center().rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
   }
 
-  types(t) {
-    return h_flex().gap(6).children(TYPES.map((x) =>
-      div().id(`is-type-${x}`).px(10).h(26).flex().items_center().rounded(7).cursor_pointer().text_size(12.5)
-        .bg(this.type === x ? t.selected : t.raised).text_color(this.type === x ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { this.type = x; cx.notify(); })
-        .child(x.charAt(0).toUpperCase() + x.slice(1))));
+  close() {
+    closeOverlay(props().overlay);
   }
 
-  warning(t, text) {
-    return div().text_size(11.5).text_color(t.blocked).child(text);
-  }
-
-  label(t, text) {
-    return div().pt(6).text_size(11).font_medium().text_color(t.dim).child(text);
-  }
-
-  button(t, id, text, primary, onClick) {
-    return div().id(id).h(28).px(12).flex().items_center().rounded(7).cursor_pointer().text_size(12.5).font_medium()
-      .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-      .hover((s) => s.opacity(0.88))
-      .on_click((_e, cx) => onClick(cx))
-      .child(text);
-  }
-
-  render(t) {
+  repoRows(t) {
     const q = this.filter.value().trim().toLowerCase();
     const repos = this.repos ?? [];
     const shown = repos.filter((r) => this.chosen.has(short(r)) || (q && r.toLowerCase().includes(q)));
     // Typed org/repo (or a GitHub URL) the hub doesn't have yet: offered to clone.
     const wanted = repoName(this.filter.value());
     const cloneable = this.hub && this.repos !== null && wanted && !repos.some((r) => r.toLowerCase() === wanted.toLowerCase()) ? wanted : null;
+    const note = (text) => div().px(10).py(8).text_size(12.5).text_color(t.dim).child(text);
+    if (!this.hub) return [note("Pick its hub first.")];
+    if (this.repos === null) return [note(this.error ? "Couldn't read its repos." : "Reading repos…")];
+    const rows = shown.map((r) => {
+      const on = this.chosen.has(short(r));
+      return listRow(t, `is-r-${r}`, {
+        icon: on ? "frame/settings/check.svg" : "mods/workspace-chrome/branch.svg", name: short(r), detail: r, selected: on,
+        onClick: (cx) => { on ? this.chosen.delete(short(r)) : this.chosen.add(short(r)); cx.notify(); },
+      });
+    });
+    if (cloneable)
+      rows.push(listRow(t, "is-clone", { icon: "mods/workspace-chrome/plus.svg", name: this.busy === "clone" ? `Cloning ${cloneable}…` : `Clone ${cloneable}`, detail: `onto ${machineLabel(this.machine)}`, onClick: (cx) => this.clone(cx, cloneable) }));
+    if (!rows.length) rows.push(note(repos.length ? "Type to find its repos, or org/repo to clone one." : `No repos on ${machineLabel(this.machine)} yet: type org/repo, or paste a GitHub URL, to clone one.`));
+    return rows;
+  }
+
+  render(t) {
     const closed = this.issue?.state === "closed";
-    return v_flex()
-      .size_full()
-      .p(16)
-      .gap(6)
-      .bg(t.popover)
-      .text_size(13)
-      .child(
-        h_flex().gap(8).items_center()
-          .child(div().text_size(14).font_semibold().text_color(t.foreground).child(this.slug ? this.slug : "New issue"))
-          .when(closed, (el) => el.child(div().px(6).h(18).rounded(5).bg(t.dim + "26").text_size(10.5).font_semibold().text_color(t.dim).flex().items_center().child("Closed"))),
-      )
-      .child(div().text_size(11.5).text_color(t.dim).child(
+    const online = hubs().filter((h) => h.online);
+    const trackWrong = !this.slug && this.slugInput.value() ? trackError(this.slugInput.value()) : null;
+    const titleWrong = this.title.value() ? titleError(this.title.value()) : null;
+    return v_flex().id("issue").track_focus(this.handle).size_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, this.slug ? this.issue?.title ?? this.slug : "New issue", () => this.close(),
+        closed ? div().px(6).h(18).rounded(5).bg(t.dim + "26").text_size(10.5).font_semibold().text_color(t.dim).flex().items_center().child("Closed") : null))
+      .child(intro(t,
         hubs().length === 0 ? "No hub yet: switch on a machine as a hub in Coordinator's Settings."
-        : this.hub ? `On ${machineLabel(this.machine)}. Its track is its slug; Start puts an agent on it in each repo.`
+        : this.slug ? `Track ${this.slug} on ${machineLabel(this.machine)}. Start puts an agent on it in each repo not started yet.`
+        : this.hub ? `On ${machineLabel(this.machine)}. Its track is its name; Start puts an agent on it in each repo.`
         : "Which hub is it on? Its agents will work there."))
-      .when(!this.slug && hubs().filter((h) => h.online).length > 1, (el) => el.child(h_flex().gap(6).flex_wrap().children(hubs().filter((h) => h.online).map((h) =>
-        div().id(`is-h-${h.machine ?? "local"}`).px(10).h(26).flex().items_center().rounded(7).cursor_pointer().text_size(12.5)
-          .bg(this.hub && (this.hub.machine ?? null) === (h.machine ?? null) ? t.selected : t.raised)
-          .text_color(this.hub && (this.hub.machine ?? null) === (h.machine ?? null) ? t.foreground : t.muted)
-          .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { this.pickHub(h, cx); cx.notify(); })
-          .child(machineLabel(h.machine))))))
-      // A new issue starts from what it's about; Claude drafts the rest from that.
-      .when(!this.slug, (el) => el
-        .child(this.label(t, "What's it about?"))
-        .child(div().h(110).flex_none().rounded(8).border_1().border_color(t.border).overflow_hidden().child(Editor.new(this.body).size_full()))
-        .child(h_flex().pt(2).gap(10).items_center()
-          .child(this.button(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", !this.drafted, (cx) => this.draft(cx)))
-          .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type."))
-          )
-        .child(this.label(t, "Track"))
-        .child(this.field(t, this.slugInput))
-        .when(Boolean(this.slugInput.value() && trackError(this.slugInput.value())), (el) => el.child(this.warning(t, trackError(this.slugInput.value())))))
-      .child(this.label(t, "Title"))
-      .child(this.field(t, this.title))
-      .when(Boolean(this.title.value() && titleError(this.title.value())), (el) => el.child(this.warning(t, titleError(this.title.value()))))
-      .child(this.label(t, "Type"))
-      .child(this.types(t))
-      .child(this.label(t, "Repos"))
-      .child(this.field(t, this.filter))
-      .child(
-        v_flex().id("is-repos").h(110).flex_none().overflow_y_scrollbar().rounded(8).border_1().border_color(t.border).p(4)
-          .when(!this.hub, (el) => el.child(div().p(6).text_color(t.dim).child("Pick its hub first.")))
-          .when(Boolean(this.hub) && this.repos === null && !this.error, (el) => el.child(div().p(6).text_color(t.dim).child("Reading repos…")))
-          .when(this.repos !== null && shown.length === 0 && !cloneable, (el) => el.child(div().p(6).text_color(t.dim).child(repos.length ? "Type to find repos, or org/repo to clone one." : `No repos on ${machineLabel(this.machine)} yet; type org/repo (or paste a GitHub URL) to clone one.`)))
-          .when(Boolean(cloneable), (el) => el.child(h_flex().id("is-clone").px(8).h(26).flex_none().items_center().gap(8).rounded(6).cursor_pointer()
-            .text_color(t.foreground).hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => this.clone(cx, cloneable))
-            .child(svg("mods/workspace-chrome/plus.svg").size(11).flex_none())
-            .child(this.busy === "clone" ? `Cloning ${cloneable}…` : `Clone ${cloneable} onto ${machineLabel(this.machine)}`)))
-          .children(shown.map((r) => {
-            const on = this.chosen.has(short(r));
-            return h_flex().id(`is-r-${r}`).px(8).h(26).flex_none().items_center().gap(8).rounded(6).cursor_pointer()
-              .text_color(on ? t.foreground : t.muted)
-              .hover((s) => s.bg(t.hover))
-              .on_click((_e, cx) => { on ? this.chosen.delete(short(r)) : this.chosen.add(short(r)); cx.notify(); })
-              .child(div().size(12).flex_none().rounded(3).border(1.5).border_color(on ? t.accent : t.dim).when(on, (el) => el.bg(t.accent)))
-              .child(r);
-          })),
-      )
-      .when(Boolean(this.slug), (el) => el
-        .child(this.label(t, "Description"))
-        .child(div().flex_1().min_h(80).rounded(8).border_1().border_color(t.border).overflow_hidden().child(Editor.new(this.body).size_full())))
-      .child(
-        h_flex().pt(8).gap(8).items_center()
-          .child(this.button(t, "is-save", this.busy === "save" ? "Saving…" : "Save", false, (cx) => this.act(cx, "save", () => this.save())))
-          .when(!closed, (el) => el.child(this.button(t, "is-start", this.busy === "start" ? "Starting…" : "Start", true, (cx) => this.act(cx, "start", () => this.start()))))
-          .when(Boolean(this.issue), (el) => el.child(this.button(t, "is-state", closed ? "Reopen" : "Close issue", false, (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")))))
-          .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.error))),
-      );
+      .child(v_flex().id("is-body").flex_1().min_h(0).overflow_y_scrollbar()
+        .when(!this.slug && online.length > 1, (el) => el
+          .child(label(t, "Hub"))
+          .child(h_flex().child(segmented(t, "is-h", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), this.hub ? this.hub.machine ?? "" : null, (v, cx) => { this.pickHub(online.find((h) => (h.machine ?? "") === v), cx); cx.notify(); }))))
+        // A new issue starts from what it's about; Claude drafts the rest from that.
+        .when(!this.slug, (el) => el
+          .child(label(t, "What's it about?"))
+          .child(box(t, Editor.new(this.body).size_full()).h(110).flex_none())
+          .child(h_flex().pt(8).gap(10).items_center()
+            .child(secondary(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", (cx) => this.draft(cx)))
+            .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child(this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type.")))
+          .child(label(t, "Track"))
+          .child(field(t, Input.new(this.slugInput), this.focused === "track"))
+          .when(Boolean(trackWrong), (el) => el.child(warning(t, trackWrong))))
+        .child(label(t, "Title"))
+        .child(field(t, Input.new(this.title), this.focused === "title"))
+        .when(Boolean(titleWrong), (el) => el.child(warning(t, titleWrong)))
+        .child(label(t, "Type"))
+        .child(h_flex().child(segmented(t, "is-type", TYPES.map((x) => [x, x.charAt(0).toUpperCase() + x.slice(1)]), this.type, (v, cx) => { this.type = v; cx.notify(); })))
+        .child(label(t, "Repos"))
+        .child(field(t, Input.new(this.filter), this.focused === "repos"))
+        .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))
+        .when(Boolean(this.slug), (el) => el
+          .child(label(t, "Description"))
+          .child(box(t, Editor.new(this.body).size_full()).h(160).flex_none())))
+      .child(h_flex().pt(14).gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
+        .when(Boolean(this.issue), (el) => el.child(secondary(t, "is-state", closed ? "Reopen" : "Close issue", (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")))))
+        .child(secondary(t, "is-save", this.busy === "save" ? "Saving…" : "Save", (cx) => this.act(cx, "save", () => this.save())))
+        .when(!closed, (el) => el.child(primary(t, "is-start", this.busy === "start" ? "Starting…" : "Start", (cx) => this.act(cx, "start", () => this.start())))));
   }
 }
