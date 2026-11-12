@@ -1,7 +1,8 @@
 // Issues on a hub: a track across repos, each repo a slot with its status, held once one starts,
 // closed when every slot lands (through the real landing code), or by hand.
 import { test } from "node:test";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
@@ -367,4 +368,26 @@ test("a lead: set on one of the issue's repos, told in each slot's brief; a mess
   assert.match(r.refused, /web isn't on an open issue t9/);
   coord(home, ["issue", "lead", "t9", "none"]);
   assert.ok(!json(home, ["issue", "t9"]).slots.some((s) => s.lead));
+});
+
+test("the hub's API: coord hub token makes a token (kept only as a hash), and a call with it runs a coord command; without it, or with the old one, refused", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
+  const run = (code) => JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
+  const made = run(`const a = await import(mod + "/api.js"); console.log(JSON.stringify(a.newToken()));`);
+  assert.equal(made.url, `http://127.0.0.1:${port}`);
+  assert.ok(!readFileSync(join(home, ".local/state/coordinator/hub/api.json"), "utf8").includes(made.token), "only a hash is kept");
+  const answer = run(`const a = await import(mod + "/api.js"); const s = a.listen();
+    const call = (token) => fetch(${JSON.stringify(made.url)} + "/coord", { method: "POST", headers: token ? { authorization: "Bearer " + token } : {}, body: JSON.stringify({ args: ["issue", "ls", "--json"] }) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    const ok = await call(${JSON.stringify(made.token)}); const none = await call(null); const wrong = await call("nope");
+    a.newToken(); const old = await call(${JSON.stringify(made.token)});
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ ok, none, wrong, old }));`);
+  assert.equal(answer.ok.status, 200);
+  assert.equal(answer.ok.body.code, 0);
+  assert.deepEqual(JSON.parse(answer.ok.body.stdout), []);
+  assert.equal(answer.none.status, 401);
+  assert.equal(answer.wrong.status, 401);
+  assert.equal(answer.old.status, 401, "a new token ends the one before");
 });

@@ -27,8 +27,8 @@ The old agent pushes its branch and stops. The hub gives the new machine the slo
 
 ## Talking
 
-1. **Mod to hub:** the hub's HTTPS API, over the user's tailnet, with the user's token. Herdr is used only to install and update the hub.
-2. **Agent to hub:** MCP to the hub over the same HTTPS, each agent with its own token given at launch, so the hub knows which slot is speaking and can cut off one agent alone.
+1. **Mod to hub:** the hub's API, HTTP over the user's tailnet (which encrypts it), with the user's token; the hub keeps only its hash, and a new one (`coord hub token`, through Herdr) ends the one before. Herdr is used only to install and update the hub, and to get the token.
+2. **Agent to hub:** MCP to the hub over the same API, each agent with its own token given at launch, so the hub knows which slot is speaking and can cut off one agent alone.
 3. **Hub to machine:** commands only, no server on machines. The hub runs them through its own herdr-core: set up a slot (worktree, branch, secrets, setup), start, restart and stop its agent; and the work agents hand it (landing, watching PRs), with the user's logins there.
 
 ## Trust

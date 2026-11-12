@@ -67,3 +67,17 @@ export function node(home, code) {
   const out = execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
 }
+
+// A stand-in for hubs' APIs (http://<machine>.hub.test): each call is answered by the fake Herdr's exec on that
+// machine, as a coord command run there, so a test's answers serve hubs reached through the API too.
+export const API = (machine) => ({ url: `http://${machine}.hub.test`, token: "test-token" });
+export function fakeHubApi(fake) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const m = /^http:\/\/([^/]+)\.hub\.test\/coord$/.exec(String(url));
+    if (!m) return real(url, init);
+    const { args } = JSON.parse(init.body);
+    const r = await (fake.exec ?? (async () => ({ code: 1, stdout: "", stderr: "no exec" })))("sh", ["-c", "coord", "sh", "", "", ...args], { on: m[1] === "local" ? null : m[1] });
+    return { ok: true, status: 200, json: async () => r };
+  };
+}

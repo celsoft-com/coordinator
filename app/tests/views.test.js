@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fake } from "herdr";
 import { textOf, find, fakeCx } from "gpui-kit";
-import { MOD } from "./helpers.js";
+import { MOD, API, fakeHubApi } from "./helpers.js";
 
 const theme = (await import("herdr")).theme();
 const { default: Coordinator } = await import(join(MOD, "main.js"));
@@ -19,11 +19,13 @@ const SPACE = { id: "sp1", folder: "/Users/u/.herdr/worktrees/coordinator/herdr-
 const AGENT = { address: "mini/t2", space: "sp1", pane: "p1", status: "working", program: null };
 const LABELS = { "coord.stage": "building", "coord.stage_text": "adding the badge", "coord.msg": "← coordinator@testing: got it" };
 
+fakeHubApi(fake);
+
 beforeEach(() => {
   Object.assign(fake, {
     exec: async () => ({ code: 1, stdout: "", stderr: "not in this test" }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
-    shared: { "coordinator.settings": { hubs: [HUB], github: { home: "x" } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
+    shared: { "coordinator.settings": { hubs: [HUB], github: { home: "x" }, api: { mini: API("mini") } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },
     spaces: [SPACE],
     agents: [AGENT],
     terminals: [{ address: "mini/t2", labels: LABELS }],
@@ -276,7 +278,7 @@ test("Settings opens on Hubs, with each machine, its switch, development folder 
 
 test("Settings, GitHub: the accounts on the home hub and the hubs that have them, the sign-in's code, and Sign out", async () => {
   fake.props = { dialog: "settings", section: "github" };
-  fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" } };
+  fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" }, api: { mini: API("mini") } };
   fake.shared["coordinator.github"] = { home: "mini", accounts: [{ login: "someone", fp: "a" }, { login: "someone-work", fp: "b" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } } }, signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
   const calls = [];
   fake.exec = async (cmd, args) => {
@@ -547,6 +549,8 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   const cx = fakeCx();
   view.init({}, cx);
   await cx.settle();
+  // This stand-in hub answers only coord: its setup check (run at start) is put back to ready.
+  fake.shared["coordinator.checks"] = { mini: { problems: [], at: 0 } };
   view.shown.readIssues(cx);
   await cx.settle();
   assert.ok(!fake.notes.some((n) => /waits for you/.test(n.title)));
@@ -555,5 +559,6 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   await cx.settle();
   view.shown.readIssues(cx);
   await cx.settle();
+  const { readHubIssues } = await import(join(MOD, "hub-issues.js"));
   assert.deepEqual(fake.notes.filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
 });

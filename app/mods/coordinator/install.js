@@ -2,7 +2,8 @@
 // already the same are left alone. Agents get its bin/ on their PATH at launch.
 
 import { readTextFile, appHome } from "herdr";
-import { sh, machineLabel } from "./machine.js";
+import { sh, machineLabel, machineKey } from "./machine.js";
+import { settings, hubOf, writeLocal, publish } from "./store.js";
 import { COORD_HOME, LABEL } from "./shared.js";
 
 // Run from the user's shell (machine.js) or a bare terminal (an agent's tab); in a bare one, node is looked for
@@ -20,7 +21,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.
@@ -49,8 +50,46 @@ const MISSING = 200;
 const runCoord = (machine, args, timeout) =>
   sh(machine, `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, args, { timeout });
 
-// Runs coord on a machine with its arguments (within timeout ms), installing it there first when it isn't yet.
+// The hub's API, as this computer reaches it: { url, token } for a machine whose hub gave this mod a token.
+const apiOf = (machine) => settings().api?.[machineKey(machine)] ?? null;
+
+// A token from the hub for this mod (through Herdr, coord's own output), kept on this computer.
+async function connectApi(machine) {
+  await installCoord(machine);
+  const r = await runCoord(machine, ["hub", "token"], 30000);
+  if (r.code !== 0) throw new Error(`couldn't connect to ${machineLabel(machine)}'s API: ${r.stderr.trim() || r.stdout.trim()}`);
+  const got = JSON.parse(r.stdout.trim().split("\n").pop());
+  const next = { ...settings(), api: { ...(settings().api ?? {}), [machineKey(machine)]: got } };
+  await writeLocal(next);
+  publish(next);
+  return got;
+}
+
+// One coord command on the hub through its API: { code, stdout, stderr }. A refused token (another computer took a
+// new one) gets this computer a new one, once.
+async function callApi(machine, args, timeout, again = true) {
+  const api = apiOf(machine);
+  let res;
+  try {
+    res = await fetch(`${api.url}/coord`, { method: "POST", headers: { authorization: `Bearer ${api.token}`, "content-type": "application/json" }, body: JSON.stringify({ args }) });
+  } catch (e) {
+    return { code: 1, stdout: "", stderr: `couldn't reach the hub's API at ${api.url}: ${e?.message ?? e}` };
+  }
+  if (res.status === 401 && again) {
+    await connectApi(machine);
+    return callApi(machine, args, timeout, false);
+  }
+  if (!res.ok) return { code: 1, stdout: "", stderr: `the hub's API answered ${res.status}` };
+  return res.json();
+}
+
+// Runs coord with its arguments (within timeout ms): on a hub, through its API (connecting first when this computer
+// has no token for it); on another machine, through Herdr, installing coord there first when it isn't yet.
 export async function coord(machine, args, { timeout = 60000 } = {}) {
+  if (hubOf(machine)) {
+    if (!apiOf(machine)) await connectApi(machine);
+    return callApi(machine, args, timeout);
+  }
   const r = await runCoord(machine, args, timeout);
   if (r.code !== MISSING) return r;
   await installCoord(machine);

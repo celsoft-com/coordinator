@@ -338,3 +338,38 @@ test("GitHub's sign-in on a hub: its coord gives gh's code at once; once gh fini
   await assert.rejects(checkSignIn("mini", []), /access denied/);
   fake.exec = null;
 });
+
+test("the mod reaches the hub through its API: a token got through Herdr when it has none, kept on this computer, and a new one when the hub refuses it", async () => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const real = globalThis.fetch;
+  const runs = [];
+  let tokens = 0;
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "hub", development: "~/Development", online: true }] } };
+  // An app folder with this mod in it, so coord's files can be installed from it.
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.exec = async (cmd, args, opts) => {
+    const a = (args ?? []).join(" ");
+    runs.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.endsWith(" hub token")) return { code: 0, stdout: JSON.stringify({ url: "http://hub:7787", token: `tok${++tokens}` }), stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push([url, init.headers.authorization]);
+    if (init.headers.authorization === "Bearer tok1" && seen.length > 1) return { ok: false, status: 401, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: `ran ${JSON.parse(init.body).args.join(" ")}`, stderr: "" }) };
+  };
+  try {
+    assert.equal((await coord("hub", ["issue", "ls"])).stdout, "ran issue ls");
+    assert.deepEqual(fake.shared["coordinator.settings"].api.hub, { url: "http://hub:7787", token: "tok1" }, "kept on this computer");
+    assert.deepEqual(seen[0], ["http://hub:7787/coord", "Bearer tok1"]);
+    assert.equal((await coord("hub", ["issue", "ls"])).stdout, "ran issue ls", "a refused token is replaced, once");
+    assert.equal(fake.shared["coordinator.settings"].api.hub.token, "tok2");
+    assert.ok(!runs.some((r) => r.endsWith(" issue ls")), "hub commands never go through Herdr");
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+  }
+});

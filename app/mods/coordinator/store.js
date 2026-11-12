@@ -12,7 +12,8 @@ import { parseJson } from "./shared.js";
 
 const KEY = "coordinator.settings";
 const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [] };
-const LOCAL = ["spaces", "agents", "sync"];
+// What this computer keeps: its lists, Mod sync, the hub API it reaches (url and token, by machine), GitHub.
+const LOCAL = ["spaces", "agents", "sync", "api", "github"];
 
 // { spaces, agents, sync, hubs: [{ machine, development, online }] }
 export function settings() {

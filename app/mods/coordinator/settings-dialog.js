@@ -11,7 +11,7 @@ import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { accountSync, githubStatus, homeHub, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings, switchHub } from "./hub.js";
-import { machineLabel, machineKey, openLink } from "./machine.js";
+import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { listRepos } from "./repos.js";
 import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
@@ -96,7 +96,10 @@ export class SettingsDialog {
 
   switchHub(machine, on, cx) {
     this.dev(machine);
-    this.act(cx, `hub-${machine ?? ""}`, on ? "Making it a hub…" : "Switching it off…", async () => {
+    this.act(cx, `hub-${machine ?? ""}`, on ? "Making it the hub…" : "Switching it off…", async () => {
+      // Coordinator has one hub: another is switched off first, by the user.
+      const other = hubs().find((h) => !sameMachine(h.machine, machine));
+      if (on && other) throw new Error(`Coordinator has one hub, and ${machineLabel(other.machine)} is it: switch it off first.`);
       await switchHub(machine, on);
       if (on && !hubOf(machine)) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
       await load();

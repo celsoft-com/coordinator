@@ -23,6 +23,7 @@ import { HUB } from "./issues.js";
 import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { startSignIn, signInStatus } from "./accounts.js";
+import * as api from "./api.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
@@ -135,6 +136,7 @@ export function serve(path) {
   });
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
+  let api_ = api.listen((m) => console.error(m));
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
@@ -181,6 +183,11 @@ export function serve(path) {
       return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: sender(from) });
     },
     // GitHub's sign-in, run here by gh as this server's child, so it outlives the call that started it.
+    // The hub's API, listening once the hub has a token (coord hub token asks after making one).
+    listenApi: () => {
+      api_ ??= api.listen((m) => console.error(m));
+      return { listening: Boolean(api_) };
+    },
     githubSignIn: () => startSignIn(),
     githubSignInStatus: () => signInStatus(),
     stop: () => {

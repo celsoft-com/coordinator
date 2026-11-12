@@ -51,6 +51,7 @@ coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh 
                                which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
 coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the app pipes in, given to gh; one signed out
 coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
+coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
 coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
@@ -366,6 +367,16 @@ else if (command === "send") {
       if (f.json) console.log(JSON.stringify(r, null, 2));
       else for (const [o, v] of Object.entries(r.orgs)) console.log(`${o}\t${v.login ?? "-"}\t${v.email ?? "-"}\t${v.from}`);
     }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "hub" && args[0] === "token") {
+  // A new token for the user's mod to reach this hub's API with, printed once; the one before stops working.
+  const api = await import("./api.js");
+  try {
+    const r = api.newToken();
+    await call("listenApi", {});
+    console.log(JSON.stringify(r));
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
