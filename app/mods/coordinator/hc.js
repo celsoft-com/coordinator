@@ -8,4 +8,4 @@ import { delimiter, join } from "node:path";
 export const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
 
 // hc's output; throws when it fails.
-export const hc = (...args) => execFileSync(HC, args, { encoding: "utf8" });
+export const hc = (...args) => execFileSync(HC, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

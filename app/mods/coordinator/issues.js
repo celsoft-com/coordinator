@@ -68,7 +68,7 @@ function read(slug) {
 // reopening change whether it's closed: any other save keeps what's on disk as it writes, so an edit made while
 // its last slot lands never reopens it.
 function save(issue, { changesState = false } = {}) {
-  const { slug, body, slots, state, record, ...meta } = issue;
+  const { slug, body, slots, state, record, blocked, ...meta } = issue;
   let kept = { state: state === "closed" ? "closed" : "open", closed: meta.closed ?? null };
   if (!changesState) {
     try {
@@ -80,7 +80,8 @@ function save(issue, { changesState = false } = {}) {
   writeFileSync(join(folder(slug), "issue.json"), `${JSON.stringify({ ...meta, ...kept, updated: now() }, null, 2)}\n`);
   writeFileSync(join(folder(slug), "body.md"), body ?? "");
   announce();
-  return read(slug);
+  const saved = read(slug);
+  return { ...saved, blocked: blockers(saved) };
 }
 
 
@@ -96,10 +97,12 @@ export function list({ all = false } = {}) {
   hub();
   if (!existsSync(ROOT)) return [];
   const rank = { held: 0, open: 1, closed: 2 };
+  const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");
   return readdirSync(ROOT)
     .map(read)
     .filter((i) => i && (all || i.state !== "closed"))
-    .sort((a, b) => rank[a.state] - rank[b.state] || (b.updated ?? "").localeCompare(a.updated ?? ""));
+    .map((i) => ({ ...i, blocked: blockers(i) }))
+    .sort((a, b) => rank[a.state] - rank[b.state] || (a.state === "open" ? byOrder(a, b) : (b.updated ?? "").localeCompare(a.updated ?? "")));
 }
 
 export function show(slug) {
@@ -107,7 +110,7 @@ export function show(slug) {
   slugOk(slug);
   const issue = read(slug);
   if (!issue) throw new Refusal(`No issue ${slug}. \`coord issue ls\` lists them.`, 3);
-  return issue;
+  return { ...issue, blocked: blockers(issue) };
 }
 
 export function create({ slug, title, body = "", repos: names = [], type = "task" }) {
@@ -231,4 +234,74 @@ export const LEASHES = ["gated", "free"];
 export function setLeash(slug, leash) {
   if (!LEASHES.includes(leash)) throw new Refusal(`A leash is ${LEASHES.join(" or ")}.`, 2);
   return save({ ...show(slug), leash });
+}
+
+// Links to an issue's work elsewhere (its ticket, a page): one per URL, oldest first.
+export function link(slug, { label, url, by, remove = false }) {
+  const issue = show(slug);
+  if (!/^https?:\/\//.test(url ?? "")) throw new Refusal("A link is an http(s) URL.", 2);
+  const links = (issue.links ?? []).filter((l) => l.url !== url);
+  if (!remove) {
+    if (!label?.trim()) throw new Refusal("Give the link a label, such as Ticket.", 2);
+    links.push({ label: label.trim(), url, by, at: now() });
+  }
+  return save({ ...issue, links });
+}
+
+// A comment on the issue, by a slot or the user.
+export function comment(slug, { text, by }) {
+  const issue = show(slug);
+  if (!text?.trim()) throw new Refusal("Say something.", 2);
+  return save({ ...issue, comments: [...(issue.comments ?? []), { by, at: now(), text: text.trim() }] });
+}
+
+const landed = (i) => i?.state === "closed" && i.closed?.how === "landed";
+
+// What an issue waits on: its dependencies not landed yet.
+export function blockers(issue) {
+  return (issue.blocked_by ?? []).filter((d) => !landed(read(d)));
+}
+
+// The issue depends on another on this hub, refused when that would never be met or would make a cycle.
+export function block(slug, on) {
+  const issue = show(slug);
+  const other = show(on);
+  if (on === slug) throw new Refusal("An issue can't wait on itself.", 4);
+  if (other.state === "closed" && !landed(other)) throw new Refusal(`${on} was closed without landing: ${slug} would wait forever.`, 4);
+  const waitsOn = (from, seen = new Set()) => {
+    if (seen.has(from)) return false;
+    seen.add(from);
+    const i = read(from);
+    return (i?.blocked_by ?? []).some((d) => d === slug || waitsOn(d, seen));
+  };
+  if (waitsOn(on)) throw new Refusal(`${on} already waits on ${slug}: that would be a cycle.`, 4);
+  return save({ ...issue, blocked_by: [...new Set([...(issue.blocked_by ?? []), on])] });
+}
+
+export function unblock(slug, on) {
+  const issue = show(slug);
+  return save({ ...issue, blocked_by: (issue.blocked_by ?? []).filter((d) => d !== on) });
+}
+
+// Open issues' order: top, up or down one; new ones go last.
+export function move(slug, where) {
+  const issue = show(slug);
+  if (issue.state !== "open") throw new Refusal("Only open issues are ordered.", 4);
+  const open = list().filter((i) => i.state === "open");
+  const at = open.findIndex((i) => i.slug === slug);
+  const to = where === "top" ? 0 : where === "up" ? Math.max(0, at - 1) : where === "down" ? Math.min(open.length - 1, at + 1) : null;
+  if (to === null) throw new Refusal("Move it top, up or down.", 2);
+  const order = open.map((i) => i.slug);
+  order.splice(at, 1);
+  order.splice(to, 0, slug);
+  order.forEach((s, n) => {
+    const i = read(s);
+    if ((i.order ?? null) !== n) save({ ...i, order: n });
+  });
+  return show(slug);
+}
+
+// Issues on this hub waiting on this one that it was the last thing they waited on: ready now it has landed.
+export function readied(slug) {
+  return list().filter((i) => (i.blocked_by ?? []).includes(slug) && i.blocked.length === 0).map((i) => i.slug);
 }

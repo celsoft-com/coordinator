@@ -273,3 +273,68 @@ test("a merged PR's slot hears of it even with no agent running: the message is 
     console.log(JSON.stringify(mail.take({ slot: "demo@t11" })));`], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" });
   assert.match(JSON.parse(out), /From coordinator: https:\/\/github.com\/org\/demo\/pull\/7 merged/);
 });
+
+test("links: added with a label, one per URL, removed by URL", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "a", "A"]);
+  json(home, ["issue", "link", "a", "Ticket", "https://x.example.com/1"]);
+  assert.deepEqual(json(home, ["issue", "link", "a", "Ticket again", "https://x.example.com/1"]).links.map((l) => l.label), ["Ticket again"]);
+  assert.deepEqual(json(home, ["issue", "link", "a", "-", "https://x.example.com/1", "--remove"]).links, []);
+  assert.match(coord(home, ["issue", "link", "a", "Bad", "ftp://x"]).err, /http\(s\) URL/);
+});
+
+test("comments are kept in order, by who wrote them", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "a", "A"]);
+  json(home, ["issue", "comment", "a", "first"]);
+  const i = json(home, ["issue", "comment", "a", "second", "thought"]);
+  assert.deepEqual(i.comments.map((c) => [c.by, c.text]), [["the user", "first"], ["the user", "second thought"]]);
+});
+
+test("an issue waits on others until they've landed; cycles, itself and dead ends are refused", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  for (const s of ["a", "b", "c"]) coord(home, ["issue", "new", s, s.toUpperCase()]);
+  assert.deepEqual(json(home, ["issue", "block", "a", "b"]).blocked, ["b"]);
+  json(home, ["issue", "block", "b", "c"]);
+  assert.match(coord(home, ["issue", "block", "c", "a"]).err, /would be a cycle/);
+  assert.match(coord(home, ["issue", "block", "a", "a"]).err, /itself/);
+  json(home, ["issue", "close", "c"]);
+  assert.match(coord(home, ["issue", "block", "a", "c"]).err, /closed without landing/);
+  node(home, `const i = await import(mod + "/issues.js"); i.close("b", { how: "landed" }); console.log(JSON.stringify(i.readied("b")));`);
+  assert.deepEqual(json(home, ["issue", "a"]).blocked, []);
+  assert.deepEqual(json(home, ["issue", "unblock", "a", "b"]).blocked_by, []);
+});
+
+test("open issues keep an order: top, up and down", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  for (const s of ["a", "b", "c"]) coord(home, ["issue", "new", s, s.toUpperCase()]);
+  const order = () => json(home, ["issue", "ls"]).map((i) => i.slug);
+  assert.deepEqual(order(), ["a", "b", "c"]);
+  json(home, ["issue", "move", "c", "top"]);
+  assert.deepEqual(order(), ["c", "a", "b"]);
+  json(home, ["issue", "move", "c", "down"]);
+  assert.deepEqual(order(), ["a", "c", "b"]);
+  json(home, ["issue", "move", "b", "up"]);
+  assert.deepEqual(order(), ["a", "b", "c"]);
+});
+
+test("when the last thing an issue waited on lands, the user is told it's ready", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "first", "First", "--repos", "demo"]);
+  coord(home, ["issue", "new", "then", "Then"]);
+  json(home, ["issue", "block", "then", "first"]);
+  const demo = startSlot(home, "demo", "first");
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  const out = node(home, `
+    const { Landings } = await import(mod + "/land.js");
+    const told = [];
+    new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (to, text) => told.push(to + ": " + text), addressOf: () => null }).land({ cwd: ${JSON.stringify(demo)} });
+    console.log(JSON.stringify(told));`);
+  assert.deepEqual(out, ["user: then is ready: everything it waited on has landed, first last."]);
+});

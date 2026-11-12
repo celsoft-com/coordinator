@@ -76,6 +76,7 @@ export async function removeSlot(machine, space, state) {
 
 // An agent in each of an issue's repos' slots on its track; says what happened in each.
 export async function startIssue(machine, development, issue) {
+  if (issue.blocked?.length) throw new Error(`${issue.slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`);
   await ready(machine, development);
   if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
   const { base, repos } = await listRepos(machine, development);

@@ -81,6 +81,7 @@ export class Landings {
     try {
       const i = issues.settleLanding(name);
       if (!i) return null;
+      if (i.state === "closed") for (const ready of issues.readied(i.slug)) this.tell("user", `${ready} is ready: everything it waited on has landed, ${i.slug} last.`);
       return i.state === "closed" ? `${i.slug} is closed: every slot has landed.` : `${i.slug} waits on ${i.slots.filter((s) => s.status !== "landed").map((s) => s.slot).join(", ")}.`;
     } catch (e) {
       return `(the issue wasn't updated: ${e.message})`;

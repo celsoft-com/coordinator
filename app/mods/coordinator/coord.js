@@ -29,6 +29,10 @@ coord doc ls [--issue <slug>]  the issue's documents
 coord plan <document|url> [--name "<name>"] [--issue <slug>]   record a plan on the issue
 coord plan approve <plan> [--issue <slug>]                     the user's approval; its slots are told
 coord issue leash <slug> gated|free   gated: its agents ask before building and before landing
+coord issue link <slug> "<label>" <url> [--remove]   a link to its work elsewhere (its ticket, a page)
+coord issue comment <slug> "<text>"   a comment (the user's are also told to its working slots)
+coord issue block|unblock <slug> <other>   it waits until the other has landed
+coord issue move <slug> top|up|down        its place among the open issues
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -119,7 +123,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -132,13 +136,16 @@ function printIssue(i, json) {
   if (json) return console.log(JSON.stringify(i, null, 2));
   const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
   console.log(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${i.leash ?? "gated"}`);
+  if (i.blocked?.length) console.log(`  waits on ${i.blocked.join(", ")}`);
+  for (const l of i.links ?? []) console.log(`  ${l.label}: ${l.url}`);
+  for (const c of i.comments ?? []) console.log(`  ${c.by}, ${c.at}: ${c.text}`);
   for (const p of i.plans ?? []) console.log(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
   for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   if (!i.slots.length) console.log("  no repos yet");
   console.log(`\n${i.body.trim() || "(no description)"}`);
 }
 
-function issue(args) {
+async function issue(args) {
   const [sub, ...rest] = args;
   const f = flags(rest);
   const [slug, title] = f.rest;
@@ -148,7 +155,19 @@ function issue(args) {
       const found = issues.list({ all: Boolean(g.all) });
       if (g.json) return console.log(JSON.stringify(found, null, 2));
       for (const i of found) console.log(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
-    } else if (sub === "leash") {
+    } else if (sub === "link") {
+      printIssue(issues.link(slug, { label: title, url: f.rest[2] ?? f.url, by: me().slot ?? "the user", remove: Boolean(f.remove) }), f.json);
+    } else if (sub === "comment") {
+      const by = me().slot ?? "the user";
+      const issue = issues.comment(slug, { text: f.rest.slice(1).join(" "), by });
+      if (!me().slot)
+        for (const x of issue.slots.filter((x) => x.status === "working"))
+          await attempt("send", { from: { name: "the user" }, to: x.slot, about: slug, message: `Comment on ${slug}: ${f.rest.slice(1).join(" ")}` });
+      printIssue(issue, f.json);
+    } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
+    else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);
+    else if (sub === "move") printIssue(issues.move(slug, title), f.json);
+    else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
       const d = issues.draft(f.rest.join(" "));
@@ -170,7 +189,7 @@ function issue(args) {
 }
 
 const [command, ...args] = process.argv.slice(2);
-if (command === "issue") issue(args);
+if (command === "issue") await issue(args);
 else if (command === "serve") serve(args[0]);
 else if (command === "ls") for (const a of await call("ls")) console.log(`${a.slot}\t${a.address}\t${a.status}`);
 else if (command === "send") {
