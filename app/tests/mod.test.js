@@ -363,6 +363,34 @@ test("the mod reaches the hub through its API: a token got through Herdr when it
   }
 });
 
+test("the first call to a hub after the mod loads puts this mod's coord there before it, so a new command never meets an older coord", async () => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const real = globalThis.fetch;
+  const order = [];
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "fresh", development: "~/Development", online: true }], api: { fresh: { url: "http://fresh:7787", token: "t" } } } };
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.exec = async (cmd, args) => {
+    const a = (args ?? []).join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("mkdir -p") && a.includes("coordinator/repo-list.js")) order.push("write repo-list.js");
+    if (a.includes("cmp -s")) return { code: a.includes("mkdir -p") ? 0 : 1, stdout: "", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  globalThis.fetch = async (_url, init) => {
+    order.push(`api ${JSON.parse(init.body).args.join(" ")}`);
+    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "", stderr: "" }) };
+  };
+  try {
+    await coord("fresh", ["repos"]);
+    await coord("fresh", ["repos"]);
+    assert.deepEqual(order, ["write repo-list.js", "api repos", "api repos"], "once per load, before the first call");
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+  }
+});
+
 test("machines the user switched on are brought under the hub: the hub's key added there, its host keys given to the hub; one switched off is released", async () => {
   const { bringUnder, release } = await import(join(MOD, "hub-machines.js"));
   const real = globalThis.fetch;

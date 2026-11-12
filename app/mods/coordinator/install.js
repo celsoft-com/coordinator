@@ -86,8 +86,18 @@ async function callApi(machine, args, timeout, input, again = true) {
 // Runs coord with its arguments (within timeout ms): on a hub, through its API (connecting first when this computer
 // has no token for it), given input on its stdin; on another machine, through Herdr, installing coord there first
 // when it isn't yet.
+// The first call to a hub after the mod loads waits for coord there to be this mod's, so a command the mod just
+// gained is never sent to an older coord.
+const current = new Map();
+const currentOn = (machine) => {
+  const key = machineKey(machine);
+  if (!current.has(key)) current.set(key, installCoord(machine).catch((e) => { current.delete(key); throw e; }));
+  return current.get(key);
+};
+
 export async function coord(machine, args, { timeout = 60000, input } = {}) {
   if (hubOf(machine)) {
+    await currentOn(machine);
     if (!apiOf(machine)) await connectApi(machine);
     return callApi(machine, args, timeout, input);
   }

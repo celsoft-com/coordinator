@@ -7,6 +7,7 @@ import { fake } from "herdr";
 import { textOf, find, fakeCx } from "gpui-kit";
 import { MOD, API, fakeHubApi, scratch } from "./helpers.js";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 
 const theme = (await import("herdr")).theme();
 const { default: Coordinator } = await import(join(MOD, "main.js"));
@@ -21,9 +22,14 @@ const AGENT = { address: "mini/t2", space: "sp1", pane: "p1", status: "working",
 const LABELS = { "coord.stage": "building", "coord.stage_text": "adding the badge", "coord.msg": "← coordinator@testing: got it" };
 
 fakeHubApi(fake);
+// The app folder holds this mod, and the hub's coord is already the mod's.
+const APP = scratch();
+execFileSync("ln", ["-s", join(MOD, ".."), join(APP, "mods")]);
 
 beforeEach(() => {
   Object.assign(fake, {
+    appHome: APP,
+    coordCurrent: ["mini"],
     exec: async () => ({ code: 1, stdout: "", stderr: "not in this test" }),
     machines: [{ name: null, layout: "ready" }, { name: "mini", layout: "ready" }],
     shared: { "coordinator.settings": { hub: "mini", hubs: [HUB], github: { home: "x" }, api: { mini: API("mini") } }, "coordinator.checks": { mini: { problems: [], github: "someone", at: 0 } }, "coordinator.github": { home: "x", accounts: [{ login: "someone", fp: "a" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" } } } } } },

@@ -19,6 +19,8 @@ export const fake = {
   props: {},
   // A test may replace exec, or answer some calls itself and pass the rest to realExec.
   exec: null,
+  // Machines whose coord already matches the mod's: its install there finds every file the same.
+  coordCurrent: [],
   knownAgents: null,
 };
 
@@ -32,7 +34,11 @@ export function realExec(cmd, args = [], { on = null, timeout = 30000 } = {}) {
   }
 }
 
-export const exec = async (cmd, args, opts) => (fake.exec ?? realExec)(cmd, args, opts ?? {});
+const SAME = 'f="$HOME/$1"; printf %s "$2" | cmp -s - "$f" 2>/dev/null';
+export const exec = async (cmd, args, opts) => {
+  if (fake.coordCurrent.includes(opts?.on) && (args ?? []).includes(SAME)) return { code: 0, stdout: "", stderr: "" };
+  return (fake.exec ?? realExec)(cmd, args, opts ?? {});
+};
 export const hc = async (args) => (fake.hc ? fake.hc(args) : { code: 0, stdout: "", stderr: "" });
 export const shared = (k) => fake.shared[k];
 export const setShared = (k, v) => {
