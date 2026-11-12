@@ -10,6 +10,8 @@ import { slotName, slotOf, LABEL } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
 import { writeSlot } from "./records.js";
+import { effective } from "./repo-settings.js";
+import { runScript } from "./scripts.js";
 
 const STAGE = LABEL.stage;
 
@@ -31,15 +33,6 @@ const tryGit = (cwd, ...args) => {
   }
 };
 
-// The repo's settings as its default branch has them: .coordinator/settings.json.
-function repoSettings(checkout, base) {
-  const text = tryGit(checkout, "show", `origin/${base}:.coordinator/settings.json`);
-  try {
-    return text ? JSON.parse(text) : {};
-  } catch {
-    throw new Refusal(`.coordinator/settings.json on origin/${base} isn't valid JSON.`);
-  }
-}
 
 // The main checkout brought up to the landed default branch, when it sits there with nothing uncommitted.
 function fastForward(checkout, base) {
@@ -75,6 +68,17 @@ export class Landings {
   }
 
   // The slot's landing kept on its record; once landed for good, its issue closes if every slot has. Says how it stands.
+  // After landing: once the work is on the default branch, from the main checkout, in it. A failure is told to
+  // the slot and the user; the work stays landed.
+  after(name, settings, checkout) {
+    if (!settings.post_land) return;
+    const r = runScript({ path: settings.post_land, root: checkout, cwd: checkout, slot: name, phase: "after" });
+    if (r.ok) return;
+    const said = `After landing (${settings.post_land}) failed for ${name}; the work stays landed:\n${r.output}`;
+    this.tell(name, said);
+    this.tell("user", said);
+  }
+
   record(name, landing) {
     writeSlot(name, { landing: { ...landing, at: new Date().toISOString() } });
     if (landing.state !== "landed" || landing.more) return null;
@@ -101,7 +105,13 @@ export class Landings {
     if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
     if (tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
       throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`);
-    const method = repoSettings(checkout, base).land ?? "pr";
+    const settings = effective(slot.repo, checkout, base);
+    const method = settings.land;
+    // Before landing: from the main checkout (only landed script code runs), in the slot's worktree.
+    if (settings.pre_land) {
+      const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before" });
+      if (!r.ok) throw new Refusal(`Before landing (${settings.pre_land}) failed, so nothing was pushed:\n${r.output}`);
+    }
     if (method === "push") {
       this.stage(name, "landing");
       try {
@@ -114,9 +124,9 @@ export class Landings {
       const current = fastForward(checkout, base);
       this.stage(name, "landed");
       const issue = this.record(name, { method, state: "landed", note: commit, commit, more });
+      this.after(name, settings, checkout);
       return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue };
     }
-    if (method !== "pr") throw new Refusal(`.coordinator/settings.json says land "${method}"; it takes "push" or "pr".`);
     git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
     let url = (() => {
       try {
@@ -126,7 +136,7 @@ export class Landings {
       }
     })();
     url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, "--fill"], cwd).split("\n").pop();
-    this.store.landings[name] = { url, checkout, base, cwd, more, told: {} };
+    this.store.landings[name] = { url, checkout, base, cwd, more, told: {}, repo: slot.repo };
     this.store.save();
     this.stage(name, "pr");
     this.record(name, { method, state: "pr", url, more });
@@ -153,11 +163,19 @@ export class Landings {
     } catch {
       return;
     }
+    const settings = (() => {
+      try {
+        return effective(l.repo ?? name.split("@")[0], l.checkout, l.base);
+      } catch {
+        return { post_land: null, during_land: null, during_every: 2 };
+      }
+    })();
     if (pr.state === "MERGED") {
       const current = fastForward(l.checkout, l.base);
       this.stage(name, "landed");
       const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
       this.tell(name, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
+      this.after(name, settings, l.checkout);
     } else if (pr.state === "CLOSED") {
       this.stage(name, "");
       this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });
@@ -165,8 +183,14 @@ export class Landings {
     } else {
       const { told, said } = feedback(l, pr);
       for (const text of said) this.tell(name, text);
-      if (said.length) {
-        this.store.landings[name] = { ...l, told };
+      let next = said.length ? { ...l, told } : l;
+      // During landing: every so many minutes while the PR is open, in the main checkout; its last run kept.
+      if (settings.during_land && Date.now() - Date.parse(l.during?.at ?? 0) >= settings.during_every * 60_000) {
+        const r = runScript({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during" });
+        next = { ...next, during: { at: new Date().toISOString(), ok: r.ok, output: r.output } };
+      }
+      if (next !== l) {
+        this.store.landings[name] = next;
         this.store.save();
       }
       return;

@@ -15,6 +15,7 @@ import { exclusive, waitWhile } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
 import * as docs from "./docs.js";
+import * as repoSettings from "./repo-settings.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
 coord send <slot|user> "<message>" [--about <issue>]
@@ -33,6 +34,9 @@ coord issue link <slug> "<label>" <url> [--remove]   a link to its work elsewher
 coord issue comment <slug> "<text>"   a comment (the user's are also told to its working slots)
 coord issue block|unblock <slug> <other>   it waits until the other has landed
 coord issue move <slug> top|up|down        its place among the open issues
+coord repo <repo>              how it lands here: each setting, and whether it's yours, the repo's, or the default
+coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
+                      [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -121,7 +125,7 @@ function me() {
 function flags(args) {
   const out = { rest: [] };
   for (let i = 0; i < args.length; i++) {
-    const m = args[i].match(/^--([a-z]+)$/);
+    const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
     else if (["all", "json", "remove", "more"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
@@ -246,6 +250,24 @@ else if (command === "send") {
       const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });
       console.log(f.json ? JSON.stringify(issue.plans, null, 2) : `Recorded on ${slug}; the user approves it from the issue.`);
     }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "repo") {
+  const setting = args[0] === "set";
+  const f = flags(setting ? args.slice(1) : args);
+  const repo = f.rest[0];
+  if (!repo) fail(USAGE, 2);
+  try {
+    if (setting) {
+      const change = { land: f.land, pre_land: f["pre-land"], post_land: f["post-land"], during_land: f["during-land"], during_every: f["during-every"] === undefined ? undefined : Number(f["during-every"]) };
+      if (f.clear) change[f.clear.replace(/-/g, "_")] = null;
+      repoSettings.set(repo, change);
+    }
+    const { checkout, base } = repoSettings.checkoutOf(repo);
+    const e = repoSettings.effective(repo, checkout, base);
+    if (f.json) console.log(JSON.stringify({ repo, checkout, base, ...e }, null, 2));
+    else for (const k of Object.keys(repoSettings.SETTINGS)) console.log(`${k}\t${e[k] ?? "(none)"}\t${e.from[k]}`);
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
