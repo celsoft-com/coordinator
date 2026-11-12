@@ -3,12 +3,15 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, closeOverlay, props, notify } from "herdr";
+import { spaces, closeOverlay, openOverlay, props, notify } from "herdr";
 import { slotOf } from "./shared.js";
 import { showIssue } from "./hub-issues.js";
 import { slotState, removeSlot, slotRecord } from "./slots.js";
 import { dialogHeader, intro, primary, secondary, warning, tilde } from "./ui.js";
 
+
+// Opens Remove slot for a slot's space.
+export const openRemove = (space) => openOverlay({ mod: "coordinator", kind: "dialog", width: 540, height: 360, props: { dialog: "remove", space: space.id } });
 
 export class RemoveDialog {
   constructor(_view, cx) {

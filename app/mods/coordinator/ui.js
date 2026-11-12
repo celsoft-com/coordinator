@@ -1,6 +1,6 @@
 // Drawing pieces the views share, so the same thing looks the same everywhere. Only drawing: no data, no actions.
 
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { machineLabel, machineKey } from "./machine.js";
 
@@ -152,11 +152,72 @@ export const fact = (t, name, value, extra) =>
 
 export const text = (t, s, color = t.foreground) => div().min_w(0).text_size(12.5).line_height("18px").text_color(color).child(s);
 
-// A badge: a short label in a tone (a theme color's name, such as working, done or blocked; none is neutral).
-export const badge = (t, label, tone, { id, tooltip } = {}) =>
-  div().when(Boolean(id), (el) => el.id(id)).flex_none().px(6).h(18).rounded(5).bg((tone ? t[tone] : t.dim) + "26").text_size(10.5).font_semibold().text_color(tone ? t[tone] : t.muted).flex().items_center()
+// Badge tones, as agents name them (coord slot badge), in the theme's colors; none is neutral.
+const TONE = { neutral: null, info: "working", success: "done", warning: "ansi3", danger: "blocked" };
+
+// A badge: a short label in a tone.
+export function badge(t, label, tone, { id, tooltip } = {}) {
+  const color = TONE[tone ?? "neutral"] ?? null;
+  return div().when(Boolean(id), (el) => el.id(id)).flex_none().px(6).h(18).rounded(5).bg((color ? t[color] : t.dim) + "26").text_size(10.5).font_semibold().text_color(color ? t[color] : t.muted).flex().items_center()
     .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
     .child(label);
+}
+
+// A slot's stage as a badge: landing's own (landing, pr, landed) in their tones, an agent's own word neutral.
+const STAGES = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed: ["Landed", "success"] };
+export function stageBadge(t, stage, { id, tooltip } = {}) {
+  const [label, tone] = STAGES[stage] ?? [stage.charAt(0).toUpperCase() + stage.slice(1).replace(/_/g, " "), "neutral"];
+  return badge(t, label, tone, { id, tooltip });
+}
+
+// An agent's status as Herdr's lists show it: a spinner while it works, Needs you when blocked, a ring idle, a dot done.
+export function agentStatus(t, status) {
+  if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
+  if (status === "blocked") return badge(t, "Needs you", "danger");
+  if (status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
+  return div().size(7).mx(3).flex_none().rounded(4).bg(t.done);
+}
+
+// A program's icon as Herdr draws it (a tinted glyph or an image); a plain terminal gets Herdr's terminal icon, dimmed.
+export function programIcon(t, program) {
+  if (program?.icon) return program.tint ? svg(program.icon).size(16).flex_none().text_color(t.foreground) : image(program.icon).w(16).h(16).flex_none();
+  return svg("icons/shell.svg").size(16).flex_none().text_color(t.dim);
+}
+
+// A track heading its slots, as a space heads its worktrees in Herdr's list: its branch in full color, its
+// issue's title under it; clickable when it has one.
+export function trackHeader(t, id, track, title, onClick) {
+  return h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9).rounded(8)
+    .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => onClick()))
+    .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
+    .child(v_flex().flex_1().min_w(0)
+      .child(div().truncate().font_semibold().text_color(t.foreground).child(track))
+      .when(Boolean(title), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(title))));
+}
+
+// A small, dim group label in a list (spaces that aren't slots).
+export const groupLabel = (t, text) => div().px(8).mt(6).h(30).flex_none().flex().items_center().text_size(11).font_medium().text_color(t.dim).child(text);
+
+// A button after Herdr's tab bar, as its Files and Changes: highlighted while its view shows.
+export const tabBarButton = (t, id, icon, title, on, onClick) =>
+  h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+    .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+    .hover((s) => s.bg(t.hover))
+    .on_click(() => onClick())
+    .child(svg(icon).size(14)).child(title);
+
+// A small icon button, as Herdr's + on a machine's heading.
+export const iconButton = (t, id, icon, tooltip, onClick) =>
+  div().id(id).flex_none().p(4).rounded(5).text_color(t.muted).tooltip(tooltip)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+    .child(svg(icon).size(11));
+
+// A sidebar section's header, as Herdr's own: its name, dim, and links on the right.
+export const sidebarHeader = (t, title, right) =>
+  h_flex().px(16).h(41).pt(14).pb(5).flex_none().items_center().justify_between()
+    .child(div().text_size(11.5).font_medium().text_color(t.dim).child(title))
+    .child(h_flex().gap(10).children(right.filter(Boolean)));
 
 // Copy, beside a command, as Herdr's Spaces list copies a machine's login command; Copied once it has.
 export const copyButton = (t, id, value, copied, onCopied) =>

@@ -4,7 +4,7 @@
 // branch checked out if it exists, else new from the checkout's HEAD), and its
 // space opened there, so Herdr nests it under the repo's.
 
-import { run, openOverlay, spaces, agents } from "herdr";
+import { run, spaces, agents } from "herdr";
 import { sh, sameMachine } from "./machine.js";
 import { brief } from "./shared.js";
 import { agentArgv, installCoord, coordJson } from "./install.js";
@@ -48,11 +48,6 @@ export async function resume(space, slot) {
 
 // A slot's record on its machine: stage, landing (an open PR's link while it's watched), properties, badges.
 export const slotRecord = (machine, slot) => coordJson(machine, ["slot", slot]).catch(() => null);
-
-// Coordinator's Remove slot dialog (remove-dialog.js).
-export function remove(space) {
-  openOverlay({ mod: "coordinator", kind: "dialog", width: 540, height: 360, props: { dialog: "remove", space: space.id } });
-}
 
 // What removing a slot's worktree ($1) would lose: uncommitted files, commits on no remote, and its repo's
 // main checkout (which git removes it from). One "name<TAB>value" line each.

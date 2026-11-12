@@ -6,8 +6,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, notify } from "herdr";
-import { panelShown } from "./layout.js";
+import { openOverlay, notify, shared } from "herdr";
+import { panelShown, SHOW } from "./layout.js";
 import { hubs, hubOf } from "./store.js";
 import { changeStamps } from "./hub.js";
 import { machineLabel } from "./machine.js";
@@ -19,6 +19,7 @@ import { machineKey } from "./machine.js";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const EVERY_MS = 60_000;
+const WATCH_MS = 500;
 
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
@@ -34,6 +35,7 @@ export class IssuesView {
     this.filter = InputState.new({ placeholder: "Filter issues" });
     this.filter.on("change", (_e, cx) => cx.notify());
     cx.timer.every(EVERY_MS, (cx) => this.read(cx));
+    cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     this.read(cx);
   }
 
@@ -77,8 +79,8 @@ export class IssuesView {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(t.foreground).child(i.title))
         .child(div().truncate().text_size(11).text_color(t.dim).child(`${i.slug}${i.repos.length ? ` · ${i.repos.join(", ")}` : ""}`)))
-      .when(started, (el) => el.child(badge(t, "Held", "working")))
-      .when(i.state === "closed", (el) => el.child(badge(t, i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "done" : null)));
+      .when(started, (el) => el.child(badge(t, "Held", "info")))
+      .when(i.state === "closed", (el) => el.child(badge(t, i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "success" : "neutral")));
   }
 
   list(t) {
@@ -151,8 +153,19 @@ export class IssuesView {
     this.shown = shown;
   }
 
-  render(t, cx) {
-    if (cx) this.freshen(cx, panelShown("issues"));
+  // What changed since the last look: an issue asked to be shown (from a track's heading), the hubs, or the view
+  // opened again; each read at once.
+  watch(cx) {
+    const asked = shared(SHOW);
+    if (asked && asked.at !== this.asked) {
+      this.asked = asked.at;
+      this.open = { machine: asked.machine ?? null, slug: asked.slug };
+      cx.notify();
+    }
+    this.freshen(cx, panelShown("issues"));
+  }
+
+  render(t) {
     const o = this.open;
     const i = o ? (this.issues ?? []).find((x) => machineKey(x.machine) === machineKey(o.machine) && x.slug === o.slug) : null;
     return panelFrame(t, "issues", "Issues", i ? this.detail(t, i) : this.list(t), {

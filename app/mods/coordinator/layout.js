@@ -1,7 +1,9 @@
 // Coordinator's place in Herdr's layout: its views in the side panel (beside Files and Changes) and their
 // buttons after the tab bar, put back into a saved layout that lacks them; showing and hiding the views.
 
-import { layout as current, run, shared, setShared } from "herdr";
+import { layout as current, run, shared, setShared, openOverlay } from "herdr";
+import { h_flex } from "gpui-base";
+import { tabBarButton } from "./ui.js";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
 export const SHOW = "coordinator.issue";
@@ -79,4 +81,15 @@ export function showIssues(issue) {
   setShared(SHOW, { ...issue, at: Date.now() });
   run("layout.select", { stack: "panel-body", child: "issues" });
   run("layout.show", { id: "panel" });
+}
+
+// Coordinator's Settings, at one section when given.
+export const openSettings = (section) => openOverlay({ mod: "coordinator", kind: "dialog", width: 860, height: 620, props: { dialog: "settings", section } });
+
+// Slot and Issues, after Herdr's tab bar, opened and closed like its Files and Changes.
+export class PanelButtons {
+  render(t) {
+    return h_flex().size_full().pr(10).gap(3).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+      .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))));
+  }
 }

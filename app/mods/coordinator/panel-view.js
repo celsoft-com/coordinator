@@ -1,0 +1,174 @@
+// The Coordinator panel in the sidebar: each hub (a band, with its setup notes and a new space there), its
+// started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
+// repo, latest message, stage and status; Resume and Remove on hover). Everything it shows comes from Herdr
+// live, and from each hub's issues, read when a hub says they changed. A watch loop does what drawing mustn't:
+// reading, keeping hubs working, and telling the user when a stage moves on.
+
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { agents, spaces, terminals, run, notify } from "herdr";
+import { slotOf, LABEL } from "./shared.js";
+import { readHubIssues } from "./hub-issues.js";
+import { upkeep } from "./upkeep.js";
+import { resume } from "./slots.js";
+import { openRemove } from "./remove-dialog.js";
+import { followSettings, hubs } from "./store.js";
+import { changeStamps } from "./hub.js";
+import { machineKey, machineLabel } from "./machine.js";
+import { checksOf } from "./check.js";
+import { openCheck } from "./check-view.js";
+import { ensureLayout, showIssues, openSettings } from "./layout.js";
+import { hubHeader, link, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note } from "./ui.js";
+import { stageNotices } from "./notices.js";
+
+const WATCH_MS = 1000;
+// Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
+const ISSUES_MS = 60_000;
+const KEEP_MS = 10 * 60_000;
+
+// Runs a slot action, telling the user when it fails.
+const act = (title, work) => work().catch((e) => notify({ title, body: String(e?.message ?? e), level: "error" }));
+
+export class PanelView {
+  constructor(_view, cx) {
+    ensureLayout();
+    this.issues = {};
+    this.stages = {};
+    this.hovered = null;
+    this.checking = new Set();
+    followSettings(cx);
+    cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
+    cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
+    cx.timer.every(KEEP_MS, (cx) => this.keepAll(cx));
+    this.watch(cx);
+    this.keepAll(cx);
+  }
+
+  // What changed since the last look: a hub's issues (read them), a hub never checked (check it), a stage moved on (say so).
+  watch(cx) {
+    const stamp = JSON.stringify([hubs().map((h) => [machineKey(h.machine), h.online]), changeStamps()]);
+    if (stamp !== this.stamp) {
+      this.stamp = stamp;
+      this.readIssues(cx);
+    }
+    for (const h of hubs()) if (h.online && !checksOf(h.machine)) this.keep(cx, h);
+    const { next, notes } = stageNotices(this.stages, this.agentStages());
+    this.stages = next;
+    for (const n of notes) notify(n);
+  }
+
+  agentStages() {
+    const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
+    return agents().flatMap((a) => {
+      const space = spaces().find((s) => s.id === a.space);
+      const slot = space ? slotOf(space.folder) : null;
+      return slot ? [{ address: a.address, pane: a.pane, slot: `${slot.repo}@${slot.track}`, stage: labels.get(a.address)?.[LABEL.stage] ?? null }] : [];
+    });
+  }
+
+  // Every hub's issues, by hub, for the titles over their tracks.
+  readIssues(cx) {
+    if (this.reading) return;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      const { issues } = await readHubIssues();
+      const next = {};
+      for (const i of issues) (next[machineKey(i.machine)] ??= []).push(i);
+      if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
+        this.issues = next;
+        cx.notify();
+      }
+      this.reading = false;
+    });
+  }
+
+  keepAll(cx) {
+    for (const h of hubs().filter((h) => h.online)) this.keep(cx, h);
+  }
+
+  // A hub kept working (upkeep.js), one at a time each.
+  keep(cx, h) {
+    if (this.checking.has(machineKey(h.machine))) return;
+    this.checking.add(machineKey(h.machine));
+    cx.spawn(async (cx) => {
+      await upkeep(h);
+      this.checking.delete(machineKey(h.machine));
+      cx.notify();
+    });
+  }
+
+  // Its band: out of reach or setup notes, and a new space there, as Herdr's own machine heading has.
+  hubHeading(t, h, first) {
+    const problems = checksOf(h.machine)?.problems ?? [];
+    const errors = problems.filter((p) => p.level === "error").length;
+    const setup = !h.online ? null : errors ? "Needs setup" : problems.length ? `${problems.length} note${problems.length > 1 ? "s" : ""}` : null;
+    return hubHeader(t, h.machine, [
+      !h.online && div().flex_none().text_size(11.5).text_color(t.blocked).child("Out of reach"),
+      setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine), { size: 11.5 }),
+      h.online && iconButton(t, `hub-new-${machineKey(h.machine)}`, "mods/workspace-chrome/plus.svg", `New space on ${machineLabel(h.machine)}`, () => run("space.new", { machine: h.machine ?? "" })),
+    ], { first });
+  }
+
+  slotRow(t, { s, slot, a, repo }, labels) {
+    const l = a ? labels.get(a.address) ?? {} : {};
+    const hovered = this.hovered === s.id;
+    const lastMessage = l[LABEL.message];
+    return h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(lastMessage ? 44 : 30).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
+      .when(s.active, (el) => el.bg(t.selected))
+      .hover((el) => el.bg(t.hover))
+      .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
+      .on_hover((on, cx) => {
+        if (on) this.hovered = s.id;
+        else if (this.hovered === s.id) this.hovered = null;
+        cx.notify();
+      })
+      .child(programIcon(t, a?.program))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+        .when(Boolean(lastMessage), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(lastMessage))))
+      .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
+        cx.stop_propagation();
+        act(`Couldn't resume ${repo}`, () => resume(s, slot));
+      }, { size: 11 })))
+      .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
+        cx.stop_propagation();
+        openRemove(s);
+      }, { size: 11 })))
+      .when(Boolean(l[LABEL.stage]), (el) => el.child(stageBadge(t, l[LABEL.stage], { id: `stage-${s.id}`, tooltip: l[LABEL.stageText] })))
+      .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
+  }
+
+  // A hub's spaces as the panel lists them: its started tracks, each with its slots, then the rest.
+  hubRows(t, h, first, labels) {
+    const all = agents();
+    const issues = new Map((this.issues[machineKey(h.machine)] ?? []).map((i) => [i.slug, i]));
+    const list = spaces()
+      .filter((s) => machineKey(s.machine) === machineKey(h.machine))
+      .map((s) => {
+        const slot = slotOf(s.folder);
+        return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? null, repo: slot?.repo ?? s.name };
+      })
+      .sort((x, y) => (x.track === null) - (y.track === null) || (x.track ?? "").localeCompare(y.track ?? "") || x.repo.localeCompare(y.repo));
+    const rows = [this.hubHeading(t, h, first)];
+    if (list.length === 0 && h.online) rows.push(note(t, "Nothing started. Start an issue from Issues."));
+    let last;
+    for (const x of list) {
+      if (x.track !== last) {
+        const issue = x.track && issues.get(x.track);
+        rows.push(x.track === null ? groupLabel(t, "Other") : trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null));
+      }
+      last = x.track;
+      rows.push(this.slotRow(t, x, labels));
+    }
+    return rows;
+  }
+
+  render(t) {
+    const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
+    const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
+    return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
+      .child(sidebarHeader(t, "Coordinator", [link(t, "co-settings", "Settings", () => openSettings(), { size: 11 })]))
+      .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
+      .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
+  }
+}
