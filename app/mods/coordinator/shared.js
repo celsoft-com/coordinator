@@ -9,6 +9,21 @@ export const slotName = (repo, track) => `${repo}@${track}`;
 // A track is a branch name Herdr's worktree folder keeps as it is.
 export const TRACK = /^[A-Za-z0-9._-]+$/;
 
+// A new issue's track (its slug): what's wrong with one, in the words the dialog and coord both use, or null.
+export function trackError(text) {
+  if (!text) return "Name its track.";
+  if (text.length > 60) return "A track is at most 60 characters.";
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(text)) return "A track is lowercase letters, digits and single dashes, like fix-login.";
+  return null;
+}
+
+export function titleError(text) {
+  if (!text?.trim()) return "Give it a title.";
+  if (/\n/.test(text)) return "A title is one line.";
+  if (text.trim().length > 120) return "A title is at most 120 characters.";
+  return null;
+}
+
 // "repo@track", or null.
 export function parseSlot(text) {
   const m = (text ?? "").match(/^([^/@\s]+)@([A-Za-z0-9._-]+)$/);

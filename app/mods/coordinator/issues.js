@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { TRACK, parseSlot } from "./shared.js";
+import { TRACK, parseSlot, trackError, titleError } from "./shared.js";
 import { Refusal } from "./land.js";
 import { readSlot, writeSlot, announce as announceChange } from "./records.js";
 
@@ -20,6 +20,7 @@ export const HUB = join(homedir(), ".local/state/coordinator/hub");
 const ROOT = join(HUB, "issues");
 const WORKTREES = join(homedir(), ".herdr/worktrees");
 const REPO = /^[A-Za-z0-9._-]+$/;
+export const TYPES = ["bug", "feature", "task", "chore"];
 
 function hub() {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub; issues live on a hub, switched on in Coordinator's Settings.", 6);
@@ -99,18 +100,19 @@ export function show(slug) {
   return issue;
 }
 
-export function create({ slug, title, body = "", repos: names = [] }) {
+export function create({ slug, title, body = "", repos: names = [], type = "task" }) {
   hub();
-  slugOk(slug);
-  if (!title?.trim()) throw new Refusal("An issue needs a title.", 2);
+  const wrong = trackError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`);
+  if (wrong) throw new Refusal(wrong, 2);
   if (read(slug)) throw new Refusal(`There's an issue ${slug} already.`, 4);
-  return save({ slug, title: title.trim(), repos: repos(names), links: [], created: now(), body, state: "open" });
+  return save({ slug, title: title.trim(), type, repos: repos(names), links: [], created: now(), body, state: "open" });
 }
 
 // Changes what's given: title, body, repos (the whole list; a slot already working or landed stays on it).
 export function update(slug, change) {
   const issue = show(slug);
-  if (change.title !== undefined && !change.title.trim()) throw new Refusal("An issue needs a title.", 2);
+  const wrong = (change.title !== undefined ? titleError(change.title) : null) ?? (change.type !== undefined && !TYPES.includes(change.type) ? `A type is ${TYPES.join(", ")}.` : null);
+  if (wrong) throw new Refusal(wrong, 2);
   let names = issue.repos;
   if (change.repos !== undefined) {
     names = repos(change.repos);
@@ -121,6 +123,7 @@ export function update(slug, change) {
     ...issue,
     ...(change.title !== undefined ? { title: change.title.trim() } : {}),
     ...(change.body !== undefined ? { body: change.body } : {}),
+    ...(change.type !== undefined ? { type: change.type } : {}),
     repos: names
   });
 }

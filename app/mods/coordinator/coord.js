@@ -25,9 +25,9 @@ coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [
 coord status                   the landings this machine's server is watching
 coord issue [<slug>]           an issue (default: this slot's track's); issues live on the hub
 coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
-coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b]
+coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b] [--type bug|feature|task|chore]
                                a new issue; its slug is its track, each repo a slot on it
-coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b]
+coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b] [--type <type>]
 coord issue close|reopen <slug> [--note "<why>"]   by hand; it closes by itself once every slot has landed
 Add --json for JSON.`;
 const NAME = "coordinator";
@@ -119,8 +119,8 @@ function issue(args) {
       const found = issues.list({ all: Boolean(g.all) });
       if (g.json) return console.log(JSON.stringify(found, null, 2));
       for (const i of found) console.log(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
-    } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [] }), f.json);
-    else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos) }), f.json);
+    } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task" }), f.json);
+    else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type }), f.json);
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
     else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
     else {

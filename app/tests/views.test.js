@@ -123,4 +123,6 @@ test("New issue starts from what it's about, and Draft fills in its track, title
   assert.ok(dialog.slugInput.value());
   assert.ok(dialog.title.value());
   assert.ok(textOf(tree).includes("Draft again"));
+  dialog.slugInput.set_value("Bad Name");
+  assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));
 });

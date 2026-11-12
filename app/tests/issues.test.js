@@ -2,7 +2,7 @@
 // closed when every slot lands (through the real landing code), or by hand.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, MOD } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, () => "").land({ cwd: ${JSON.stringify(cwd)}, address: null, more: ${more} })));`);
@@ -74,8 +74,9 @@ test("refusals name what's wrong", (t) => {
   makeHub(home);
   coord(home, ["issue", "new", "t4", "Once"]);
   assert.match(coord(home, ["issue", "new", "t4", "Twice"]).err, /already/);
-  assert.match(coord(home, ["issue", "new", "bad slug", "x"]).err, /slug is its track's name/);
-  assert.match(coord(home, ["issue", "new", "t5", ""]).err, /needs a title/);
+  assert.match(coord(home, ["issue", "new", "Bad_Slug", "x"]).err, /lowercase letters, digits and single dashes/);
+  assert.match(coord(home, ["issue", "new", "t5", ""]).err, /Give it a title/);
+  assert.match(coord(home, ["issue", "new", "t5", "x", "--type", "epic"]).err, /A type is bug, feature, task, chore/);
   assert.match(coord(home, ["issue", "nope"]).err, /No issue nope/);
 });
 
@@ -86,4 +87,21 @@ test("inside a slot's worktree, coord issue shows that track's issue", (t) => {
   coord(home, ["issue", "new", "t6", "Mine", "--repos", "demo"]);
   const demo = startSlot(home, "demo", "t6");
   assert.match(coord(home, ["issue"], demo).out, /^t6: Mine, held/);
+});
+
+test("a new issue's track and title follow one rule, worded the same for the dialog and coord", async () => {
+  const { trackError, titleError } = await import(MOD + "/shared.js");
+  for (const ok of ["fix-login", "t1", "a", "issue-42-hub-headers"]) assert.equal(trackError(ok), null, ok);
+  for (const bad of ["", "Fix-login", "fix--login", "-fix", "fix-", "fix_login", "fix.login", "x".repeat(61)]) assert.ok(trackError(bad), bad);
+  assert.equal(titleError("Make hub headers stand out"), null);
+  assert.ok(titleError(" "));
+  assert.ok(titleError("two\nlines"));
+  assert.ok(titleError("x".repeat(121)));
+});
+
+test("an issue keeps its type", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  assert.equal(json(home, ["issue", "new", "t7", "Typed", "--type", "bug"]).type, "bug");
+  assert.equal(json(home, ["issue", "edit", "t7", "--type", "chore"]).type, "chore");
 });

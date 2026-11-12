@@ -7,7 +7,7 @@ import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-bas
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hubs, hubOf } from "./store.js";
 import { machineLabel } from "./hub.js";
-import { TRACK } from "./shared.js";
+import { trackError, titleError } from "./shared.js";
 import { coordJson } from "./install.js";
 import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
 
@@ -34,6 +34,9 @@ export class IssueDialog {
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
     this.type = "task";
+    // What's wrong with the track or title as typed, shown under each (only once something is typed).
+    this.slugInput.on("change", (_e, cx) => cx.notify());
+    this.title.on("change", (_e, cx) => cx.notify());
     this.drafted = null;
     if (this.slug) this.title.focus();
     if (this.hub) this.load(cx);
@@ -56,6 +59,7 @@ export class IssueDialog {
         if (issue) {
           this.issue = issue;
           this.title.set_value(issue.title);
+          this.type = issue.type ?? "task";
           this.chosen = new Set(issue.repos);
           this.body = this.editor(issue.body);
         }
@@ -107,11 +111,13 @@ export class IssueDialog {
 
   async save() {
     if (!this.hub) throw new Error("Pick the hub it's on.");
-    const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(",")];
+    if (this.slug && titleError(this.title.value())) throw new Error(titleError(this.title.value()));
+    const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(","), "--type", this.type];
     if (this.slug) this.issue = await coordJson(this.machine, "issue", "edit", this.slug, ...fields);
     else {
       const slug = this.slugInput.value().trim();
-      if (!TRACK.test(slug)) throw new Error("Name its track: letters, digits, dot, dash and underscore.");
+      const wrong = trackError(slug) ?? titleError(this.title.value());
+      if (wrong) throw new Error(wrong);
       this.issue = await coordJson(this.machine, "issue", "new", slug, this.title.value().trim(), ...fields.slice(2));
       this.slug = slug;
     }
@@ -153,6 +159,10 @@ export class IssueDialog {
         .hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { this.type = x; cx.notify(); })
         .child(x.charAt(0).toUpperCase() + x.slice(1))));
+  }
+
+  problem(t, text) {
+    return div().text_size(11.5).text_color(t.blocked).child(text);
   }
 
   label(t, text) {
@@ -206,9 +216,11 @@ export class IssueDialog {
           .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type."))
           .when(this.drafted === "sample", (el) => el.child(div().px(5).rounded(4).bg(t.dim + "26").text_size(10).text_color(t.dim).child("Sample"))))
         .child(this.label(t, "Track"))
-        .child(this.field(t, this.slugInput)))
+        .child(this.field(t, this.slugInput))
+        .when(Boolean(this.slugInput.value() && trackError(this.slugInput.value())), (el) => el.child(this.problem(t, trackError(this.slugInput.value())))))
       .child(this.label(t, "Title"))
       .child(this.field(t, this.title))
+      .when(Boolean(this.title.value() && titleError(this.title.value())), (el) => el.child(this.problem(t, titleError(this.title.value()))))
       .child(this.label(t, "Type"))
       .child(this.types(t))
       .child(this.label(t, "Repos"))
