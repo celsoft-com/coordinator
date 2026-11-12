@@ -66,3 +66,10 @@ export async function openDoc(machine, slug, name, version) {
   await openLink(`file://${into}/index.html`);
   return into;
 }
+
+export const addLink = (machine, slug, label, url) => coordJson(machine, ["issue", "link", slug, label, url]);
+export const removeLink = (machine, slug, url) => coordJson(machine, ["issue", "link", slug, "-", url, "--remove"]);
+export const addComment = (machine, slug, text) => coordJson(machine, ["issue", "comment", slug, text]);
+export const blockOn = (machine, slug, other) => coordJson(machine, ["issue", "block", slug, other]);
+export const unblockOn = (machine, slug, other) => coordJson(machine, ["issue", "unblock", slug, other]);
+export const moveIssue = (machine, slug, where) => coordJson(machine, ["issue", "move", slug, where]);

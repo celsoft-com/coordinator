@@ -11,9 +11,9 @@ import { panelShown, SHOW } from "./layout.js";
 import { hubs, hubOf } from "./store.js";
 import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
-import { hubHeader, panelFrame, link, note, smallButton, badge, sectionHeading, fact, text, segmented } from "./ui.js";
+import { hubHeader, panelFrame, link, note, smallButton, badge, sectionHeading, fact, text, segmented, field } from "./ui.js";
 import { startIssue } from "./slots.js";
-import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, openDoc } from "./hub-issues.js";
+import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { machineKey } from "./machine.js";
 
@@ -34,6 +34,19 @@ export class IssuesView {
     this.busy = null;
     this.filter = InputState.new({ placeholder: "Filter issues" });
     this.filter.on("change", (_e, cx) => cx.notify());
+    // The issue's own fields: a comment, a link (label, URL), and an issue it waits on; each submits on Enter.
+    this.focused = null;
+    const input = (id, placeholder, submit) => {
+      const s = InputState.new({ placeholder });
+      s.on("focus", (_e, cx) => { this.focused = id; cx.notify(); });
+      s.on("blur", (_e, cx) => { if (this.focused === id) this.focused = null; cx.notify(); });
+      s.on("submit", (_e, cx) => submit(cx));
+      return s;
+    };
+    this.commentInput = input("comment", "Comment", (cx) => this.comment(cx));
+    this.linkLabel = input("link-label", "Label, such as Ticket", (cx) => this.addLink(cx));
+    this.linkUrl = input("link-url", "https://", (cx) => this.addLink(cx));
+    this.waitInput = input("wait", "Another issue's track", (cx) => this.waitOn(cx));
     cx.timer.every(EVERY_MS, (cx) => this.read(cx));
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     this.read(cx);
@@ -79,6 +92,7 @@ export class IssuesView {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(t.foreground).child(i.title))
         .child(div().truncate().text_size(11).text_color(t.dim).child(`${i.slug}${i.repos.length ? ` · ${i.repos.join(", ")}` : ""}`)))
+      .when((i.blocked ?? []).length > 0, (el) => el.child(badge(t, "Blocked", "warning", { tooltip: `Waits on ${(i.blocked ?? []).join(", ")}` })))
       .when(started, (el) => el.child(badge(t, "Held", "info")))
       .when(i.state === "closed", (el) => el.child(badge(t, i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "success" : "neutral")));
   }
@@ -115,6 +129,38 @@ export class IssuesView {
       .child(v_flex().id("iv-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(out));
   }
 
+  comment(cx) {
+    const i = this.shownIssue();
+    const words = this.commentInput.value().trim();
+    if (!i || !words) return;
+    this.act(cx, "comment", async () => {
+      await addComment(i.machine, i.slug, words);
+      this.commentInput.set_value("");
+    });
+  }
+
+  addLink(cx) {
+    const i = this.shownIssue();
+    const label = this.linkLabel.value().trim();
+    const url = this.linkUrl.value().trim();
+    if (!i || !label || !url) return;
+    this.act(cx, "link", async () => {
+      await addLink(i.machine, i.slug, label, url);
+      this.linkLabel.set_value("");
+      this.linkUrl.set_value("");
+    });
+  }
+
+  waitOn(cx) {
+    const i = this.shownIssue();
+    const other = this.waitInput.value().trim();
+    if (!i || !other) return;
+    this.act(cx, "wait", async () => {
+      await blockOn(i.machine, i.slug, other);
+      this.waitInput.set_value("");
+    });
+  }
+
   // An issue's documents, read when it's opened (and again when its hub says something changed).
   readDocs(cx, i) {
     const k = `${machineKey(i.machine)}|${i.slug}|${this.seen ?? ""}`;
@@ -145,6 +191,21 @@ export class IssuesView {
         .child(div().pt(10).child(sectionHeading(t, "Leash")))
         .child(fact(t, "Agents", segmented(t, "iv-leash", [["gated", "Gated"], ["free", "Free"]], i.leash ?? "gated", (v, cx) => this.act(cx, "leash", () => setLeash(i.machine, i.slug, v))),
           text(t, (i.leash ?? "gated") === "gated" ? "They plan first and wait for your approval, and ask before landing." : "They plan as they see fit, and land when done.", t.dim)))
+        .child(div().pt(10).child(sectionHeading(t, "Waits on")))
+        .children((i.blocked_by ?? []).map((d, n) => fact(t, d, h_flex().gap(8).items_center()
+          .child(badge(t, (i.blocked ?? []).includes(d) ? "Not landed" : "Landed", (i.blocked ?? []).includes(d) ? "warning" : "success"))
+          .child(link(t, `iv-unblock-${n}`, "Drop", (_e, cx) => this.act(cx, "unblock", () => unblockOn(i.machine, i.slug, d)))))))
+        .child(h_flex().pt(4).gap(8).items_center()
+          .child(field(t, Input.new(this.waitInput), this.focused === "wait").flex_1())
+          .child(smallButton(t, "iv-wait", "Wait on", (cx) => this.waitOn(cx))))
+        .child(div().pt(10).child(sectionHeading(t, "Links")))
+        .children((i.links ?? []).map((l, n) => fact(t, l.label, h_flex().gap(8).items_center()
+          .child(div().id(`iv-link-${n}`).min_w(0).truncate().text_size(12.5).text_color(t.accent).cursor_pointer().on_click(() => openLink(l.url)).child(l.url))
+          .child(link(t, `iv-link-drop-${n}`, "Remove", (_e, cx) => this.act(cx, "link", () => removeLink(i.machine, i.slug, l.url)))))))
+        .child(h_flex().pt(4).gap(8).items_center()
+          .child(field(t, Input.new(this.linkLabel), this.focused === "link-label").w(140))
+          .child(field(t, Input.new(this.linkUrl), this.focused === "link-url").flex_1())
+          .child(smallButton(t, "iv-link-add", "Add", (cx) => this.addLink(cx))))
         .child(div().pt(10).child(sectionHeading(t, "Plans")))
         .children((i.plans ?? []).length ? i.plans.map((p, n) => fact(t, p.name, h_flex().gap(8).items_center().flex_wrap()
           .child(badge(t, p.approved ? `Approved${p.approved.version ? ` · v${p.approved.version}` : ""}` : "Waiting for you", p.approved ? "success" : "warning"))
@@ -155,10 +216,20 @@ export class IssuesView {
           .child(text(t, `${d.name} · version ${d.versions.at(-1)?.n ?? 1}`, t.dim))
           .child(smallButton(t, `iv-doc-open-${n}`, "Open", open(d.name))))) : [note(t, "None yet. Agents publish them with coord doc publish.")])
         .child(div().pt(10).child(sectionHeading(t, "Description")))
-        .child(i.body.trim() ? TextView.markdown(`iv-body-${machineKey(i.machine)}-${i.slug}`, i.body) : note(t, "No description.")))
+        .child(i.body.trim() ? TextView.markdown(`iv-body-${machineKey(i.machine)}-${i.slug}`, i.body) : note(t, "No description."))
+        .child(div().pt(10).child(sectionHeading(t, "Comments")))
+        .children((i.comments ?? []).map((c) => v_flex().w_full().min_w(0).py(5).gap(2)
+          .child(h_flex().gap(8).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.muted).child(c.by === "the user" ? "You" : c.by))
+            .child(div().flex_none().text_size(11).text_color(t.dim).child(new Date(c.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))))
+          .child(text(t, c.text))))
+        .child(h_flex().pt(4).gap(8).items_center()
+          .child(field(t, Input.new(this.commentInput), this.focused === "comment").flex_1())
+          .child(smallButton(t, "iv-comment", "Comment", (cx) => this.comment(cx)))))
       .child(h_flex().px(14).py(10).gap(8).items_center().border_t(1).border_color(t.border)
         .when(i.state !== "closed" && toStart.length > 0, (el) => el.child(smallButton(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
           (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })), { strong: true })))
+        .when(i.state === "open", (el) => el.children(["top", "up", "down"].map((w) => link(t, `iv-move-${w}`, w === "top" ? "Top" : w === "up" ? "Up" : "Down", (_e, cx) => this.act(cx, "move", () => moveIssue(i.machine, i.slug, w))))))
+        .child(div().flex_1())
         .child(smallButton(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
         .child(smallButton(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue",
           (cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug))))

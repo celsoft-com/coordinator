@@ -242,3 +242,37 @@ test("Remove slot with its PR still open says the PR stays and still lands the s
   assert.ok(text.includes("pull request is still open (https://github.com/o/r/pull/3)"));
   assert.ok(!text.includes("goes back to not started"));
 });
+
+test("an issue's comments, links, what it waits on, and its order are shown and changed from its view", async () => {
+  const issue = { slug: "t3", title: "Third", state: "open", repos: [], slots: [], body: "",
+    blocked_by: ["first"], blocked: ["first"], links: [{ label: "Ticket", url: "https://x.example.com/9" }], comments: [{ by: "the user", at: "2026-11-12T00:00:00Z", text: "go slow" }] };
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
+    if (args.includes("ls")) return { code: 0, stdout: JSON.stringify([issue]), stderr: "" };
+    return { code: 0, stdout: JSON.stringify(issue), stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  await cx.settle();
+  assert.ok(textOf(view.render(theme)).includes("Blocked"));
+  view.open = { machine: "mini", slug: "t3" };
+  const text = textOf(view.render(theme));
+  for (const want of ["WAITS ON", "first", "Not landed", "LINKS", "Ticket", "https://x.example.com/9", "COMMENTS", "You", "go slow", "Top", "Up", "Down"]) assert.ok(text.includes(want), want);
+  view.commentInput.set_value("now faster");
+  find(view.render(theme), "iv-comment").handlers.on_click(null, cx);
+  await cx.settle();
+  view.waitInput.set_value("second");
+  find(view.render(theme), "iv-wait").handlers.on_click(null, cx);
+  await cx.settle();
+  view.linkLabel.set_value("Spec");
+  view.linkUrl.set_value("https://x.example.com/spec");
+  find(view.render(theme), "iv-link-add").handlers.on_click(null, cx);
+  await cx.settle();
+  find(view.render(theme), "iv-move-top").handlers.on_click(null, cx);
+  await cx.settle();
+  for (const want of ["issue comment t3 now faster", "issue block t3 second", "issue link t3 Spec https://x.example.com/spec", "issue move t3 top"]) assert.ok(calls.some((c) => c.includes(want)), want);
+});
