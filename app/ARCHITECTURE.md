@@ -1,6 +1,6 @@
 # Architecture
 
-Draft: the roles, terms and trust Coordinator is built on. Nothing here says how; only what each part is and owns.
+The roles, terms and trust Coordinator is built on, and the steps building it. Above "Building it", nothing says how; only what each part is and owns.
 
 ## Roles
 
@@ -46,3 +46,14 @@ The mod installs and updates the hub; the hub installs and updates the commands 
 1. What the mod shows, and how the hub tells it of changes.
 2. The hub's API and MCP tools, one by one.
 3. Moving today's rebuild (per-machine servers, hubs as worlds, logins on the laptop) to this shape.
+
+## Building it
+
+Each step works on its own and is committed as it's done; the rest of the rebuild keeps working meanwhile.
+
+1. **One hub, reached by its API:** the hub's `coord` server answers HTTP on the tailnet (encrypted by it) with the user's token; the mod talks to the hub that way, and Settings has one hub.
+2. **Machines under the hub:** the hub adds each machine to its own herdr-core and keeps `coord` current there.
+3. **Agents started by the hub, on any machine:** worktree, secrets, then the agent, connected back over MCP with its own token.
+4. **Landing and PR watching,** run by the hub on the slot's machine.
+5. **The user's logins,** sent by the hub to every machine.
+6. **Moving a slot** from one machine to another.
