@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { brief, slotName } from "./shared.js";
+import { leadBrief } from "./issues.js";
 import { forRepo, combine, buildPlugin, setupFlags, keepReminders } from "./profiles.js";
 import { fileURLToPath } from "node:url";
 
@@ -25,7 +26,7 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
   const name = slotName(slot.repo, slot.track);
   const { checkout, base } = repoOf(cwd);
   const given = combine(forRepo(slot.repo, checkout, base));
-  const prompt = [brief(slot.repo, slot.track), ...(given.handlers.agent_started ?? [])].join("\n\n");
+  const prompt = [brief(slot.repo, slot.track), leadBrief(slot.track, slot.repo), ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
   const dir = join(state, "launch", slot.repo, slot.track);
   keepReminders(dir, given.reminders);
   const hooks = given.reminders.length ? { UserPromptSubmit: [{ hooks: [{ type: "command", command: `"${process.execPath}" "${fileURLToPath(new URL("./coord.js", import.meta.url))}" remind` }] }] } : null;

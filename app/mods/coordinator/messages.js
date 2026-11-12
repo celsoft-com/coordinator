@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseSlot, sender, LABEL } from "./shared.js";
 import { Refusal } from "./refusal.js";
+import { show as showIssue } from "./issues.js";
 
 export const USER = "user";
 const WORKTREES = join(homedir(), ".herdr/worktrees");
@@ -37,6 +38,14 @@ export function messages({ state, agents, hc }) {
       hc(...args);
     } catch {}
   };
+  const onIssue = (slot) => {
+    try {
+      const i = showIssue(slot.track);
+      return i.state !== "closed" && i.repos.includes(slot.repo);
+    } catch {
+      return false;
+    }
+  };
   const signed = (m) => `From ${sender(m.from)}${m.from.address ? ` (${m.from.address})` : ""}${m.about ? `, about ${m.about}` : ""}: ${m.message}`;
 
   // Sends a message to a slot or the user; says how it went (delivered, queued for the slot's next agent, or kept for the user).
@@ -58,7 +67,8 @@ export function messages({ state, agents, hc }) {
         tryHc("label", m.address, `${LABEL.message}=← ${sender(from)}: ${line(message)}`);
       } else {
         const slot = parseSlot(to);
-        if (!existsSync(join(WORKTREES, slot.repo, slot.track))) throw new Refusal(`There's no slot ${to} on this machine (no worktree at ~/.herdr/worktrees/${slot.repo}/${slot.track}).`, 3);
+        // A slot not started yet is kept for when it is, if it's on an issue (Coordinator starts it to read this).
+        if (!existsSync(join(WORKTREES, slot.repo, slot.track)) && !onIssue(slot)) throw new Refusal(`There's no slot ${to} on this machine (no worktree at ~/.herdr/worktrees/${slot.repo}/${slot.track}, and ${slot.repo} isn't on an open issue ${slot.track}).`, 3);
         m.state = "queued";
         mkdirSync(dirname(pending(to)), { recursive: true });
         appendFileSync(pending(to), `${JSON.stringify(m)}\n`);

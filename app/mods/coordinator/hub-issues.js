@@ -50,6 +50,8 @@ export const listDocs = (machine, slug) => coordJson(machine, ["doc", "ls", "--i
 export const approvePlan = (machine, slug, plan) => coordJson(machine, ["plan", "approve", plan, "--issue", slug]);
 
 export const setLeash = (machine, slug, leash) => coordJson(machine, ["issue", "leash", slug, leash]);
+// The repo whose slot leads the issue's others, or null for none; its started slots are told.
+export const setLead = (machine, slug, repo) => coordJson(machine, ["issue", "lead", slug, repo ?? "none"]);
 
 // Opens a version of a document (the newest when none is given) in the user's browser: its files copied from
 // the hub into the app's folder on this computer, then index.html opened. Says where it was copied.

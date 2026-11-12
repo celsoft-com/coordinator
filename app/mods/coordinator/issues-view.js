@@ -13,7 +13,7 @@ import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
 import { hubHeader, panelFrame, link, note, smallButton, badge, sectionHeading, fact, text, segmented, field } from "./ui.js";
 import { startIssue } from "./slots.js";
-import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { actionsFor, runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
@@ -194,6 +194,8 @@ export class IssuesView {
         .child(sectionHeading(t, "Slots"))
         .children(i.slots.length ? i.slots.map((x) => fact(t, x.repo, h_flex().gap(8).items_center()
           .child(badge(t, ...SLOT[x.status]))
+          .when(Boolean(x.lead), (el) => el.child(badge(t, "Lead", "info", { tooltip: "Its agent directs the issue's other slots, and can bring another repo onto it." })))
+          .when(i.slots.length > 1 && i.state !== "closed", (el) => el.child(link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => this.act(cx, "lead", () => setLead(i.machine, i.slug, x.lead ? null : x.repo)))))
           .when(Boolean(x.landed?.note), (el) => el.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(x.landed?.note ?? ""))))) : [note(t, "No repos yet: Edit adds them.")])
         .child(div().pt(10).child(sectionHeading(t, "Leash")))
         .child(fact(t, "Agents", segmented(t, "iv-leash", [["gated", "Gated"], ["free", "Free"]], i.leash ?? "gated", (v, cx) => this.act(cx, "leash", () => setLeash(i.machine, i.slug, v))),

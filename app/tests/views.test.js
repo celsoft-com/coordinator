@@ -105,7 +105,7 @@ test("the Slot view says when the focused space isn't a slot", () => {
 
 test("Issues lists a hub's issues, held first, and opens one with its slots, leash, plans and documents", async () => {
   const issues = [
-    { slug: "t1", title: "Two repos", state: "held", type: "feature", leash: "gated", repos: ["demo", "other"], slots: [{ repo: "demo", slot: "demo@t1", status: "landed", landed: { note: "abc123" } }, { repo: "other", slot: "other@t1", status: "not started" }],
+    { slug: "t1", title: "Two repos", state: "held", type: "feature", leash: "gated", repos: ["demo", "other"], slots: [{ repo: "demo", slot: "demo@t1", status: "landed", lead: true, landed: { note: "abc123" } }, { repo: "other", slot: "other@t1", status: "not started" }],
       plans: [{ name: "Phase 1", target: "plan", doc: true, approved: null }], body: "Do it." },
     { slug: "t2", title: "Later", state: "open", repos: [], slots: [], body: "" },
   ];
@@ -130,7 +130,10 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   await cx.settle();
   const tree = view.render(theme);
   const detail = textOf(tree);
-  for (const want of ["Track t1", "feature", "demo", "Landed", "abc123", "other", "Not started", "Gated", "Free", "plan first and wait for your approval", "Phase 1", "Waiting for you", "Approve", "The plan", "plan · version 2", "Start other", "Do it."]) assert.ok(detail.includes(want), want);
+  for (const want of ["Track t1", "feature", "demo", "Landed", "abc123", "other", "Not started", "Gated", "Free", "plan first and wait for your approval", "Phase 1", "Waiting for you", "Approve", "The plan", "plan · version 2", "Start other", "Do it.", "Lead", "No lead", "Make lead"]) assert.ok(detail.includes(want), want);
+  find(tree, "iv-lead-other").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue lead t1 other")));
   find(tree, "iv-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("plan approve Phase 1 --issue t1")));

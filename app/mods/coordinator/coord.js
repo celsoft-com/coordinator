@@ -36,6 +36,7 @@ coord doc publish <file.html|folder> [--name <name>] [--title "<t>"] [--issue <s
 coord doc ls [--issue <slug>]  the issue's documents
 coord plan <document|url> [--name "<name>"] [--issue <slug>]   record a plan on the issue
 coord plan approve <plan> [--issue <slug>]                     the user's approval; its slots are told
+coord issue lead <slug> <repo>|none   the repo whose slot leads the issue's others; each started slot is told
 coord issue leash <slug> gated|free   gated: its agents ask before building and before landing
 coord issue link <slug> "<label>" <url> [--remove]   a link to its work elsewhere (its ticket, a page)
 coord issue comment <slug> "<text>"   a comment (the user's are also told to its working slots)
@@ -156,7 +157,7 @@ function printIssue(i, json) {
   for (const l of i.links ?? []) console.log(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) console.log(`  ${c.by}, ${c.at}: ${c.text}`);
   for (const p of i.plans ?? []) console.log(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
-  for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
+  for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   if (!i.slots.length) console.log("  no repos yet");
   console.log(`\n${i.body.trim() || "(no description)"}`);
 }
@@ -183,7 +184,13 @@ async function issue(args) {
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
     else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);
     else if (sub === "move") printIssue(issues.move(slug, title), f.json);
-    else if (sub === "leash") {
+    else if (sub === "lead") {
+      // The lead, or none; each started slot is told what changed.
+      const i = issues.setLead(slug, title === "none" || !title ? null : title);
+      for (const s of i.slots.filter((s) => s.status === "working"))
+        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: issues.leadBrief(slug, s.repo) || `No one leads ${slug} now: work with its other slots as peers.` });
+      printIssue(i, f.json);
+    } else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
       const d = issues.draft(f.rest.join(" "));

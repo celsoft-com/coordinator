@@ -128,9 +128,19 @@ export class PanelView {
     for (const [key, m] of Object.entries(mail))
       for (const [slotName, count] of Object.entries(m.waiting ?? {})) {
         const space = spaces().find((s) => machineKey(s.machine) === key && slotOf(s.folder) && `${slotOf(s.folder).repo}@${slotOf(s.folder).track}` === slotName);
-        if (!space || all.some((a) => a.space === space.id) || this.resumed[`${key}|${slotName}`] === count) continue;
+        if ((space && all.some((a) => a.space === space.id)) || this.resumed[`${key}|${slotName}`] === count) continue;
+        if (space) {
+          this.resumed[`${key}|${slotName}`] = count;
+          act(`Couldn't bring ${slotName} back`, () => resume(space, slotOf(space.folder)));
+          continue;
+        }
+        // Not started yet: a slot on one of the hub's issues (a lead brought its repo on), started to read it.
+        const [repo, track] = slotName.split("@");
+        const issue = (this.issues[key] ?? []).find((i) => i.slug === track && i.repos.includes(repo) && i.state !== "closed");
+        const hub = hubs().find((h) => machineKey(h.machine) === key);
+        if (!issue || !hub) continue;
         this.resumed[`${key}|${slotName}`] = count;
-        act(`Couldn't bring ${slotName} back`, () => resume(space, slotOf(space.folder)));
+        act(`Couldn't start ${slotName}`, () => startIssue(hub.machine, hub.development, { ...issue, repos: [repo] }));
       }
   }
 

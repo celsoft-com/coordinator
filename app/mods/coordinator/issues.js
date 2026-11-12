@@ -44,7 +44,7 @@ function view(slug, meta, body) {
     const r = readSlot(`${repo}@${slug}`);
     const landed = r.landing?.state === "landed" && !r.landing.more ? r.landing : null;
     const status = landed ? "landed" : started(repo, slug) ? "working" : "not started";
-    return { repo, slot: `${repo}@${slug}`, status, ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}) };
+    return { repo, slot: `${repo}@${slug}`, status, ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}) };
   });
   // Held from its first slot's start until it closes; open while none has started.
   const state = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
@@ -234,6 +234,28 @@ export const LEASHES = ["gated", "free"];
 export function setLeash(slug, leash) {
   if (!LEASHES.includes(leash)) throw new Refusal(`A leash is ${LEASHES.join(" or ")}.`, 2);
   return save({ ...show(slug), leash });
+}
+
+// The repo whose slot leads the issue's others (its followers), or none (null).
+export function setLead(slug, repo) {
+  const issue = show(slug);
+  if (repo !== null && !issue.repos.includes(repo)) throw new Refusal(`${repo} isn't on ${slug}; its repos are ${issue.repos.join(", ") || "none yet"}.`, 2);
+  return save({ ...issue, lead: repo });
+}
+
+// What a slot is told of its issue's lead: who leads, and what leading or following means ("" when no one leads).
+export function leadBrief(slug, repo) {
+  let issue;
+  try {
+    issue = show(slug);
+  } catch {
+    return "";
+  }
+  if (!issue.lead) return "";
+  const followers = issue.slots.filter((s) => s.repo !== issue.lead).map((s) => s.slot);
+  if (issue.lead === repo)
+    return `You lead issue ${slug}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with coord send, and answer what they ask you. To bring another repo onto the issue, add it (coord issue edit ${slug} --repos <every repo, yours too>), then coord send <repo>@${slug} "<its task>": that starts its slot, its task the first thing its agent reads. The issue closes once every slot has landed, yours last if the work needs it.`;
+  return `${issue.lead}@${slug} leads issue ${slug}: take your direction from it, and tell it (coord send) when you're blocked, when your plan is ready, and when you've landed.`;
 }
 
 // Links to an issue's work elsewhere (its ticket, a page): one per URL, oldest first.

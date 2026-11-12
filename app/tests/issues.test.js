@@ -338,3 +338,33 @@ test("when the last thing an issue waited on lands, the user is told it's ready"
     console.log(JSON.stringify(told));`);
   assert.deepEqual(out, ["user: then is ready: everything it waited on has landed, first last."]);
 });
+
+test("a lead: set on one of the issue's repos, told in each slot's brief; a message to a repo not started yet is kept for its slot", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  makeRepo(home, "api");
+  coord(home, ["issue", "new", "t9", "Lead and follow", "--repos", "demo,api"]);
+  assert.match(coord(home, ["issue", "lead", "t9", "nope"]).err, /nope isn't on t9/);
+  assert.equal(coord(home, ["issue", "lead", "t9", "demo"]).code, 0);
+  const i = json(home, ["issue", "t9"]);
+  assert.deepEqual(i.slots.map((s) => [s.repo, Boolean(s.lead)]), [["demo", true], ["api", false]]);
+  const demo = startSlot(home, "demo", "t9");
+  const r = node(home, `
+    const { launchArgs } = await import(mod + "/launch.js");
+    const { leadBrief } = await import(mod + "/issues.js");
+    const { messages } = await import(mod + "/messages.js");
+    const a = launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state" }).args;
+    const m = messages({ state: process.env.HOME + "/state", agents: () => [], hc: () => "" });
+    const sent = m.send({ from: { slot: "demo@t9" }, to: "api@t9", message: "Add the endpoint." });
+    let refused = null;
+    try { m.send({ from: { slot: "demo@t9" }, to: "web@t9", message: "x" }); } catch (e) { refused = e.message; }
+    console.log(JSON.stringify({ prompt: a[a.indexOf("--append-system-prompt") + 1], follower: leadBrief("t9", "api"), sent: sent.state, waiting: m.waiting(), refused }));`);
+  assert.match(r.prompt, /You lead issue t9: its other slots follow you \(api@t9\)/);
+  assert.match(r.follower, /^demo@t9 leads issue t9/);
+  assert.equal(r.sent, "queued");
+  assert.deepEqual(r.waiting, { "api@t9": 1 });
+  assert.match(r.refused, /web isn't on an open issue t9/);
+  coord(home, ["issue", "lead", "t9", "none"]);
+  assert.ok(!json(home, ["issue", "t9"]).slots.some((s) => s.lead));
+});
