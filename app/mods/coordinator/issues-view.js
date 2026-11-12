@@ -10,9 +10,8 @@ import { openOverlay, notify, layout } from "herdr";
 import { hubs, hubOf } from "./store.js";
 import { machineLabel, changeStamps } from "./hub.js";
 import { hubHeader } from "./ui.js";
-import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
-import { checksOf } from "./check.js";
+import { readHubIssues, lacks, closeIssue, reopenIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { machineKey } from "./machine.js";
 
@@ -52,27 +51,14 @@ export class IssuesView {
     if (this.reading) return;
     this.reading = true;
     cx.spawn(async (cx) => {
-      const next = [];
-      const errors = {};
-      for (const h of hubs().filter((h) => h.online && this.unready(h).length === 0)) {
-        try {
-          for (const i of await coordJson(h.machine, "issue", "ls", "--all")) next.push({ machine: h.machine, ...i });
-        } catch (e) {
-          errors[machineKey(h.machine)] = String(e?.message ?? e);
-        }
-      }
-      if (JSON.stringify([next, errors]) !== JSON.stringify([this.issues, this.errors])) {
-        this.issues = next;
+      const { issues, errors } = await readHubIssues();
+      if (JSON.stringify([issues, errors]) !== JSON.stringify([this.issues, this.errors])) {
+        this.issues = issues;
         this.errors = errors;
         cx.notify();
       }
       this.reading = false;
     });
-  }
-
-  // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
-  unready(h) {
-    return (checksOf(h.machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
   }
 
   act(cx, label, work) {
@@ -136,9 +122,9 @@ export class IssuesView {
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
         if (several) out.push(hubHeader(t, h.machine, [!h.online && div().text_size(11.5).text_color(t.blocked).child("Out of reach")], { first: out.length === 0 }));
         const error = this.errors[machineKey(h.machine)];
-        const lacks = this.unready(h);
+        const missing = lacks(h.machine);
         if (!h.online) out.push(this.note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
-        else if (lacks.length)
+        else if (missing.length)
           out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
             .child(div().w_full().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(`${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`))
             .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
@@ -176,14 +162,14 @@ export class IssuesView {
           (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })))))
         .child(this.button(t, "iv-edit", "Edit", false, () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
         .child(this.button(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue", false,
-          (cx) => this.act(cx, "state", () => coordJson(i.machine, "issue", i.state === "closed" ? "reopen" : "close", i.slug))))
+          (cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug))))
         .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.error))));
   }
 
   // Reads at once when the hubs change (one switched on, back in reach, set up, its issues changed) or the view is opened again.
   freshen(cx, shown) {
     const stamps = changeStamps();
-    const now = JSON.stringify(hubs().map((h) => [machineKey(h.machine), h.online, this.unready(h).length, stamps[machineKey(h.machine)] ?? ""]));
+    const now = JSON.stringify(hubs().map((h) => [machineKey(h.machine), h.online, lacks(h.machine).length, stamps[machineKey(h.machine)] ?? ""]));
     if (now !== this.seen || (shown && !this.shown)) {
       this.seen = now;
       this.read(cx);

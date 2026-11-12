@@ -5,7 +5,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, theme, props, openOverlay, notify, layout, shared, setShared } from "herdr";
 import { slotOf } from "./shared.js";
-import { keepCurrent, coord } from "./install.js";
+import { readHubIssues } from "./hub-issues.js";
+import { upkeep } from "./upkeep.js";
 import { IssueDialog } from "./issue-dialog.js";
 import { IssuesView } from "./issues-view.js";
 import { SlotView } from "./slot-view.js";
@@ -15,7 +16,7 @@ import { followSettings, hubs } from "./store.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { machineLabel, changeStamps } from "./hub.js";
 import { hubHeader } from "./ui.js";
-import { checksOf, recheck } from "./check.js";
+import { checksOf } from "./check.js";
 import { CheckDialog, openCheck } from "./check-view.js";
 import { PANELS, SHOW, panelShown, ensureLayout, showPanel, showIssues } from "./layout.js";
 import { machineKey } from "./machine.js";
@@ -92,20 +93,14 @@ export default class Coordinator extends View {
     if (said) notify({ title: said[0], level: said[1], action: { name: "pane.focus", args: { pane: a.pane } } });
   }
 
-  // Each online hub's open issues, read with coord, by hub.
+  // Every hub's issues, by hub, for the titles over their tracks.
   readIssues(cx) {
     if (this.reading) return;
     this.reading = true;
     cx.spawn(async (cx) => {
+      const { issues } = await readHubIssues();
       const next = {};
-      for (const h of hubs().filter((h) => h.online)) {
-        try {
-          const r = await coord(h.machine, "issue", "ls", "--json");
-          next[machineKey(h.machine)] = r.code === 0 ? JSON.parse(r.stdout) : [];
-        } catch {
-          next[machineKey(h.machine)] = [];
-        }
-      }
+      for (const i of issues) (next[machineKey(i.machine)] ??= []).push(i);
       if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
         this.issues = next;
         cx.notify();
@@ -114,7 +109,7 @@ export default class Coordinator extends View {
     });
   }
 
-  // Every online hub checked, and, when it has Node, coord brought current and its server started.
+  // Every online hub kept working (upkeep.js), one at a time each.
   keep(cx) {
     for (const h of hubs().filter((h) => h.online)) this.upkeep(cx, h);
   }
@@ -124,14 +119,11 @@ export default class Coordinator extends View {
     if (this.checking.has(machineKey(h.machine))) return;
     this.checking.add(machineKey(h.machine));
     cx.spawn(async () => {
-      const problems = await recheck(h.machine, h.development);
-      if (!problems.some((p) => p.id === "node" || p.id === "reach")) await keepCurrent(h.machine).catch((e) => console.log(String(e?.message ?? e)));
+      await upkeep(h);
       this.checking.delete(machineKey(h.machine));
     });
   }
 
-  // A hub heads its tracks like a machine heads its spaces in Herdr's list.
-  // What it lacks shows beside its name, a click away from what to do about it.
   // Its header band: status and setup notes, and a new space there, as Herdr's own machine heading has.
   hubHeading(t, h, first) {
     const problems = checksOf(h.machine)?.problems ?? [];

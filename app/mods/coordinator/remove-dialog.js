@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, closeOverlay, props, notify } from "herdr";
 import { slotOf } from "./shared.js";
-import { coordJson } from "./install.js";
+import { showIssue } from "./hub-issues.js";
 import { slotState, removeSlot } from "./slots.js";
 import { dialogHeader, intro, primary, secondary, warning, tilde } from "./ui.js";
 
@@ -28,7 +28,7 @@ export class RemoveDialog {
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
-      this.issue = this.slot ? await coordJson(machine, "issue", this.slot.track).catch(() => null) : null;
+      this.issue = this.slot ? await showIssue(machine, this.slot.track) : null;
       cx.notify();
     });
   }

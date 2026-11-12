@@ -9,7 +9,7 @@ import { hubs, hubOf } from "./store.js";
 import { machineLabel } from "./hub.js";
 import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
-import { coordJson } from "./install.js";
+import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue } from "./hub-issues.js";
 import { startIssue } from "./slots.js";
 import { listRepos, repoName, cloneRepo } from "./repos.js";
 import { ready } from "./check.js";
@@ -63,7 +63,7 @@ export class IssueDialog {
       try {
         const [listed, issue] = await Promise.all([
           listRepos(this.machine, this.hub.development),
-          this.slug ? coordJson(this.machine, "issue", this.slug) : null,
+          this.slug ? showIssue(this.machine, this.slug) : null,
         ]);
         this.base = listed.base;
         this.repos = listed.repos;
@@ -104,7 +104,7 @@ export class IssueDialog {
     this.act(cx, "draft", async () => {
       if (!this.hub) throw new Error("Pick the hub it's on.");
       if (!this.body.value().trim()) throw new Error("Say what it's about first.");
-      const d = await coordJson(this.machine, "issue", "draft", this.body.value());
+      const d = await draftIssue(this.machine, this.body.value());
       this.slugInput.set_value(d.track);
       this.title.set_value(d.title);
       this.type = d.type;
@@ -131,10 +131,8 @@ export class IssueDialog {
   async write() {
     const wrong = this.problem();
     if (wrong) throw new Error(wrong);
-    const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(","), "--type", this.type];
-    this.issue = this.slug
-      ? await coordJson(this.machine, "issue", "edit", this.slug, ...fields)
-      : await coordJson(this.machine, "issue", "new", this.slugInput.value().trim(), this.title.value().trim(), ...fields.slice(2));
+    const change = { title: this.title.value().trim(), body: this.body.value(), repos: [...this.chosen], type: this.type };
+    this.issue = this.slug ? await editIssue(this.machine, this.slug, change) : await createIssue(this.machine, this.slugInput.value().trim(), change);
     this.slug = this.issue.slug;
   }
 
@@ -170,7 +168,7 @@ export class IssueDialog {
   }
 
   async state(next) {
-    this.issue = await coordJson(this.machine, "issue", next === "closed" ? "close" : "reopen", this.slug);
+    this.issue = await (next === "closed" ? closeIssue : reopenIssue)(this.machine, this.slug);
   }
 
   field(t, state) {
