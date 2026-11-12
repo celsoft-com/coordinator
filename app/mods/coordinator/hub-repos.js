@@ -10,6 +10,13 @@ const FLAG = { land: "--land", pre_land: "--pre-land", post_land: "--post-land",
 // A repo's latest Change Summaries on a hub, newest first: [{ n, at, slot, commit, title, summary, link }].
 export const changesOf = (machine, repo) => coordJson(machine, ["changes", repo, "--json"]);
 
+// GitHub by org on a hub: { accounts: [login], orgs: { org: { login, name, email, ssh, from: "repos" | "yours" } } }.
+export const githubOf = (machine) => coordJson(machine, ["github"]);
+
+// The user's own choice of account, name and email for an org's repos on a hub.
+export const setGithubOrg = (machine, org, { login, name, email }) =>
+  coordJson(machine, ["github", "set", org, ...(login ? ["--login", login] : []), ...(name ? ["--name", name] : []), ...(email ? ["--email", email] : [])]);
+
 // Sets one of the user's own settings for a repo on a hub; null clears it (back to the repo's, or the default).
 export const setRepoSetting = (machine, repo, setting, value) =>
   coordJson(machine, ["repo", "set", repo, ...(value === null || value === "" ? ["--clear", setting] : [FLAG[setting], String(value)])]);

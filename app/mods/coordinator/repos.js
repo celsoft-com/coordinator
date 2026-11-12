@@ -2,6 +2,7 @@
 // and repo names from what people type.
 
 import { sh } from "./machine.js";
+import { installCoord, coord } from "./install.js";
 
 const EXPAND = `d="$1"; case "$d" in "~") d="$HOME";; "~/"*) d="$HOME/\${d#"~/"}";; esac`;
 
@@ -10,15 +11,6 @@ const REPOS = `${EXPAND}
 echo "$d/repos"
 cd "$d/repos" 2>/dev/null || exit 0
 for r in */*/; do [ -e "$r.git" ] && echo "\${r%/}"; done`;
-
-// Clones $2 (org/repo) into the repos folder of development folder $1, made as needed: with gh when it's
-// there (its login reaches private repos), else git over HTTPS.
-const CLONE = `${EXPAND}
-to="$d/repos/$2"
-[ -e "$to/.git" ] && exit 0
-mkdir -p "$(dirname "$to")" || exit 1
-if command -v gh >/dev/null 2>&1; then gh repo clone "$2" "$to" -- -q
-else GIT_TERMINAL_PROMPT=0 git clone -q "https://github.com/$2.git" "$to"; fi`;
 
 // { base, repos: ["org/repo", ...] } on a machine, from its development folder's repos/ (none yet: empty).
 export async function listRepos(machine, development) {
@@ -36,7 +28,9 @@ export function repoName(text) {
 }
 
 // Clones org/repo onto a machine, into <development>/repos/<org>/<repo>.
-export async function cloneRepo(machine, development, repo) {
-  const r = await sh(machine, CLONE, [development, repo], { timeout: 300000 });
-  if (r.code !== 0) throw new Error(`couldn't clone ${repo}: ${r.stderr.trim() || `exit ${r.code}`}${/auth|login|credential|username|403|404|not found/i.test(r.stderr) ? ". Check the name; if it's private, log gh in there (gh auth login)." : ""}`);
+export async function cloneRepo(machine, _development, repo) {
+  // As the org's own account (coord github): its SSH and gh's token for it, then its commit name and email.
+  await installCoord(machine);
+  const r = await coord(machine, ["github", "clone", repo], { timeout: 300000 });
+  if (r.code !== 0) throw new Error(`${r.stderr.trim() || `couldn't clone ${repo}`}${/auth|login|credential|username|403|404|not found/i.test(r.stderr) ? ". Check the name; if it's private, connect the GitHub account that reaches it there (Settings, Hubs)." : ""}`);
 }

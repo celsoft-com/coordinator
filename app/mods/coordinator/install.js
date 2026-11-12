@@ -20,7 +20,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.

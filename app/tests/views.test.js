@@ -321,6 +321,8 @@ test("Settings, Repos: a hub's repos, each opened to how it lands, set there", a
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.includes("cd \"$d/repos\"")) return { code: 0, stdout: "/u/Development/repos\norg/demo\n", stderr: "" };
+    if (args.includes("github") && args.includes("set")) return { code: 0, stdout: "{}", stderr: "" };
+    if (args.includes("github")) return { code: 0, stdout: JSON.stringify({ accounts: ["alice", "alice-work"], orgs: { org: { login: "alice-work", email: "a@work.example", from: "repos" } } }), stderr: "" };
     if (a.includes("changes demo")) return { code: 0, stdout: JSON.stringify([{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }]), stderr: "" };
     return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
   };
@@ -330,7 +332,13 @@ test("Settings, Repos: a hub's repos, each opened to how it lands, set there", a
   find(dialog.render(theme), "st-s-repos").handlers.on_click(null, cx);
   await cx.settle();
   let text = textOf(dialog.render(theme));
-  for (const want of ["REPOS", "demo", "org/demo"]) assert.ok(text.includes(want), want);
+  for (const want of ["REPOS", "GITHUB BY ORG", "alice-work · a@work.example · from its repos", "HOW EACH LANDS", "demo", "org/demo"]) assert.ok(text.includes(want), want);
+  find(dialog.render(theme), "st-org-org").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-org-login-alice").handlers.on_click(null, cx);
+  dialog.openOrg.email.set_value("alice@example.com");
+  find(dialog.render(theme), "st-org-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("github set org --login alice --email alice@example.com")));
   find(dialog.render(theme), "st-repo-org/demo").handlers.on_click(null, cx);
   await cx.settle();
   text = textOf(dialog.render(theme));

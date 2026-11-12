@@ -14,7 +14,7 @@ import { writeHubSettings, switchHub } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note } from "./ui.js";
 import { listRepos } from "./repos.js";
-import { repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
+import { repoSettingsOf, setRepoSetting, changesOf, githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
@@ -178,6 +178,12 @@ export class SettingsDialog {
 
   // The repos on the chosen hub, read when Repos opens or the hub changes.
   readRepos(cx, machine) {
+    this.github = null;
+    this.openOrg = null;
+    cx.spawn(async (cx) => {
+      this.github = await githubOf(machine).catch(() => null);
+      cx.notify();
+    });
     this.reposHub = machine;
     this.repoList = null;
     this.openRepo = null;
@@ -191,6 +197,38 @@ export class SettingsDialog {
       }
       cx.notify();
     });
+  }
+
+  // An org opened to who acts for it: gh's account, the commit name and email; fields made now, never while drawing.
+  pickOrg(cx, org) {
+    if (this.openOrg?.org === org) {
+      this.openOrg = null;
+      return cx.notify();
+    }
+    const o = this.github?.orgs?.[org] ?? {};
+    this.openOrg = { org, login: o.login ?? null, name: this.input(o.name ?? "", "Your Name", "org-name", () => {}), email: this.input(o.email ?? "", "you@example.com", "org-email", () => {}) };
+    cx.notify();
+  }
+
+  saveOrg(cx) {
+    const o = this.openOrg;
+    this.act(cx, "repos", "Saving…", async () => {
+      await setGithubOrg(this.reposHub, o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
+      this.github = await githubOf(this.reposHub);
+      this.openOrg = null;
+    }, `${o.org}'s repos act as ${o.login ?? "gh's active account"} from now on.`);
+  }
+
+  orgDetail(t, o) {
+    const accounts = this.github?.accounts ?? [];
+    const row = (title, control) => h_flex().gap(12).items_center()
+      .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child(title))
+      .child(control);
+    return v_flex().pl(17).pb(12).gap(8)
+      .child(row("Account", accounts.length ? segmented(t, "st-org-login", accounts.map((a) => [a, a]), o.login, (v, cx) => { o.login = v; cx.notify(); }) : div().text_size(12).text_color(t.dim).child("gh has no account there: connect one in Hubs.")))
+      .child(row("Commit name", field(t, Input.new(o.name), this.focused === "org-name").flex_1()))
+      .child(row("Commit email", field(t, Input.new(o.email), this.focused === "org-email").flex_1()))
+      .child(h_flex().pl(142).child(smallButton(t, "st-org-save", "Save", (cx) => this.saveOrg(cx), { strong: true })));
   }
 
   // A repo's settings, opened: read, with a field for each script made now (never while drawing).
@@ -272,6 +310,13 @@ export class SettingsDialog {
       .child(about(t, "How each repo on a hub lands for you. Your choices are kept on the hub, over the repo's own .coordinator/settings.json, so nothing is committed to a team's repo. Scripts are paths in the repo, run from its default branch."))
       .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-rh", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readRepos(cx, v || null)))))
       .when(online.length === 0, (el) => el.child(note(t, "No hub is in reach.")))
+      // Who acts for each org: learned from its repos, or the user's choice.
+      .when(Object.keys(this.github?.orgs ?? {}).length > 0, (el) => el
+        .child(div().pt(4).child(sectionHeading(t, "GitHub by org")))
+        .children(Object.entries(this.github.orgs).map(([org, o]) => v_flex().border_b(1).border_color(t.border)
+          .child(listRow(t, `st-org-${org}`, { icon: "mods/workspace-chrome/branch.svg", name: org, detail: [o.login ?? "gh's active account", o.email, o.from === "yours" ? "yours" : "from its repos"].filter(Boolean).join(" · "), selected: this.openOrg?.org === org, onClick: (cx) => this.pickOrg(cx, org) }))
+          .when(this.openOrg?.org === org, (el) => el.child(this.orgDetail(t, this.openOrg)))))
+        .child(div().pt(14).child(sectionHeading(t, "How each lands"))))
       .when(Boolean(this.repoList?.length === 0), (el) => el.child(note(t, "No repos on this hub yet: they're cloned as issues need them.")))
       .children((this.repoList ?? []).map((repo) => v_flex().border_b(1).border_color(t.border)
         .child(listRow(t, `st-repo-${repo}`, { icon: "mods/workspace-chrome/branch.svg", name: repo.split("/").pop(), detail: repo, selected: this.openRepo?.repo === repo, onClick: (cx) => this.pickRepo(cx, repo) }))

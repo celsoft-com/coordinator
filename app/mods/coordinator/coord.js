@@ -6,7 +6,7 @@
 import { connect } from "node:net";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
@@ -47,6 +47,8 @@ coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] 
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
+coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
+                               which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
                                only) for the user to fill; the file's values reach your commands, never ask for them
@@ -144,7 +146,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -326,6 +328,30 @@ else if (command === "send") {
   const first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
   const { launch } = await import("./launch.js");
   process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first }));
+} else if (command === "github") {
+  // GitHub by org on this hub: gh's accounts, and which acts for each org with its commit name, email and SSH.
+  const accounts = await import("./accounts.js");
+  const f = flags(args);
+  const [sub, org] = f.rest;
+  const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
+  try {
+    if (sub === "set") {
+      const r = accounts.setOrg(org, f.forget ? null : { login: f.login, name: f.name, email: f.email, ssh: f.ssh });
+      console.log(f.json ? JSON.stringify(r) : `Set ${org}.`);
+    } else if (sub === "clone") {
+      const to = accounts.clone(org, dev);
+      console.log(f.json ? JSON.stringify({ checkout: to }) : `Cloned into ${to}.`);
+    } else if (sub === "apply") {
+      const r = accounts.apply(repoSettings.checkoutOf(org).checkout, dev);
+      console.log(f.json ? JSON.stringify(r) : r.length ? `Set ${r.join(", ")}.` : "Nothing missing.");
+    } else {
+      const r = { accounts: accounts.ghAccounts(), orgs: accounts.orgs(dev) };
+      if (f.json) console.log(JSON.stringify(r, null, 2));
+      else for (const [o, v] of Object.entries(r.orgs)) console.log(`${o}\t${v.login ?? "-"}\t${v.email ?? "-"}\t${v.from}`);
+    }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "secrets") {
   // A repo's main checkout's .env.secrets, or a slot's worktree's: names and states; set by the user's app; a
   // name added by an agent, the user told.

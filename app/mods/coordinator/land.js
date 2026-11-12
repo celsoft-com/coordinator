@@ -13,13 +13,15 @@ import { writeSlot } from "./records.js";
 import { effective } from "./repo-settings.js";
 import { runScript } from "./scripts.js";
 import { handlersFor } from "./profiles.js";
+import { ghEnv } from "./accounts.js";
 
 const STAGE = LABEL.stage;
 
 
+// gh acts as the repo's own account (accounts.js); git as its config says.
 function run(cmd, args, cwd) {
   try {
-    return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: cmd === "gh" ? ghEnv(cwd) : process.env }).trim();
   } catch (e) {
     throw new Refusal(`${cmd} ${args[0]} failed: ${(e.stderr || e.message).trim()}`);
   }
