@@ -263,7 +263,7 @@ export default class Coordinator extends View {
         this.asked = asked.at;
         this.view.open = { machine: asked.machine ?? null, slug: asked.slug };
       }
-      return this.view.render(t);
+      return this.view.render(t, _cx);
     }
     const all = agents();
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));

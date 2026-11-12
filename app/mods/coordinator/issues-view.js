@@ -6,7 +6,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, spaces, notify } from "herdr";
+import { openOverlay, spaces, notify, layout } from "herdr";
 import { hubs, hubOf } from "./settings.js";
 import { machineLabel } from "./hub.js";
 import { slotOf } from "./shared.js";
@@ -14,7 +14,21 @@ import { coordJson } from "./issue-dialog.js";
 import { startIssue } from "./slots.js";
 import { checksOf } from "./check.js";
 
+// Agents change issues too, and hubs can't say when: a look every so often.
 const EVERY_MS = 10_000;
+
+function find(node, id) {
+  if (node?.id === id) return node;
+  for (const c of node?.children ?? []) {
+    const f = find(c, id);
+    if (f) return f;
+  }
+  return null;
+}
+const issuesOpen = () => {
+  const panel = find(layout(), "panel");
+  return Boolean(panel && !panel.hidden && find(layout(), "panel-body")?.active === "issues");
+};
 const key = (machine) => machine ?? "";
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 660, props: { dialog: "issue", ...p } });
@@ -162,7 +176,18 @@ export class IssuesView {
         .when(Boolean(this.error), (el) => el.child(div().flex_1().text_size(11.5).text_color(t.blocked).child(this.error))));
   }
 
-  render(t) {
+  // Reads at once when the hubs change (one switched on, back in reach, set up) or the view is opened again.
+  freshen(cx, shown) {
+    const now = JSON.stringify(hubs().map((h) => [key(h.machine), h.online, this.unready(h).length]));
+    if (now !== this.seen || (shown && !this.shown)) {
+      this.seen = now;
+      this.read(cx);
+    }
+    this.shown = shown;
+  }
+
+  render(t, cx) {
+    if (cx) this.freshen(cx, issuesOpen());
     const o = this.open;
     const i = o ? (this.issues ?? []).find((x) => key(x.machine) === key(o.machine) && x.slug === o.slug) : null;
     return v_flex().id("issues").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
