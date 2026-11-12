@@ -6,10 +6,9 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, spaces, notify, layout } from "herdr";
+import { openOverlay, notify, layout } from "herdr";
 import { hubs, hubOf } from "./settings.js";
 import { machineLabel, changeStamps } from "./hub.js";
-import { slotOf } from "./shared.js";
 import { coordJson } from "./issue-dialog.js";
 import { startIssue } from "./slots.js";
 import { checksOf, setupGuide } from "./check.js";
@@ -74,11 +73,6 @@ export class IssuesView {
     return (checksOf(h.machine)?.problems ?? []).filter((p) => p.id === "node" || p.id === "reach");
   }
 
-  // The repos with a slot on this issue's track on its hub: its track has started when there's one.
-  slots(i) {
-    return spaces().filter((s) => key(s.machine) === key(i.machine) && slotOf(s.folder)?.track === i.slug).map((s) => slotOf(s.folder).repo);
-  }
-
   act(cx, label, work) {
     if (this.busy) return;
     this.busy = label;
@@ -113,7 +107,7 @@ export class IssuesView {
   }
 
   row(t, i) {
-    const started = this.slots(i).length > 0;
+    const started = i.state === "held";
     return h_flex().id(`iv-${key(i.machine)}-${i.slug}`).px(8).py(5).gap(9).items_center().rounded(8).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.open = { machine: i.machine, slug: i.slug }; this.error = null; cx.notify(); })
@@ -121,7 +115,8 @@ export class IssuesView {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(t.foreground).child(i.title))
         .child(div().truncate().text_size(11).text_color(t.dim).child(`${i.slug}${i.repos.length ? ` · ${i.repos.join(", ")}` : ""}`)))
-      .when(started, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.working).child("Started")));
+      .when(started, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.working).child("Held")))
+      .when(i.state === "closed", (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(i.closed?.how === "landed" ? "Landed" : "Closed")));
   }
 
   list(t) {
@@ -135,7 +130,7 @@ export class IssuesView {
       for (const h of all) {
         const mine = this.issues
           .filter((i) => key(i.machine) === key(h.machine))
-          .filter((i) => (this.closed ? i.state === "closed" : i.state === "open"))
+          .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
         if (several)
           out.push(h_flex().px(8).pt(8).h(28).gap(7).items_center().text_size(11).text_color(t.dim)
@@ -160,19 +155,26 @@ export class IssuesView {
   }
 
   detail(t, i) {
-    const slots = this.slots(i);
-    const missing = i.repos.filter((r) => !slots.includes(r));
     const hub = hubOf(i.machine);
+    const toStart = i.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const where = hubs().length > 1 ? ` on ${machineLabel(i.machine)}` : "";
+    const state = i.state === "closed" ? (i.closed?.how === "landed" ? "Landed" : "Closed") : i.state === "held" ? "Held" : "Open";
+    const tone = { working: t.working, landed: t.ansi2, "not started": t.dim };
     return v_flex().flex_1().min_h(0)
       .child(v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(10).gap(8)
         .child(div().text_size(14).font_semibold().text_color(t.foreground).child(i.title))
-        .child(div().text_size(11.5).text_color(t.dim).child(
-          `Track ${i.slug}${where} · ${i.state === "closed" ? "closed" : slots.length ? `started: ${slots.join(", ")}` : "not started"}${i.repos.length ? ` · repos: ${i.repos.join(", ")}` : " · no repos yet"}`))
+        .child(div().text_size(11.5).text_color(t.dim).child(`Track ${i.slug}${where} · ${state}${i.closed?.note && i.closed.how !== "landed" ? `: ${i.closed.note}` : ""}`))
+        // Each repo's slot on the track, with its status.
+        .child(v_flex().gap(2)
+          .when(i.slots.length === 0, (el) => el.child(div().text_size(12).text_color(t.dim).child("No repos yet: Edit adds them.")))
+          .children(i.slots.map((x) => h_flex().gap(8).items_center()
+            .child(div().size(7).flex_none().rounded(4).bg(tone[x.status] ?? t.dim))
+            .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(x.slot))
+            .child(div().flex_none().text_size(11.5).text_color(t.dim).child(x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status)))))
         .child(i.body.trim() ? TextView.markdown(`iv-body-${key(i.machine)}-${i.slug}`, i.body) : div().text_size(12).text_color(t.dim).child("No description.")))
       .child(h_flex().px(14).py(10).gap(8).items_center().border_t(1).border_color(t.border)
-        .when(i.state === "open" && (slots.length === 0 || missing.length > 0), (el) => el.child(this.button(t, "iv-start", this.busy === "start" ? "Starting…" : slots.length ? `Start ${missing.join(", ")}` : "Start", true,
-          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", i), level: "info" })))))
+        .when(i.state !== "closed" && toStart.length > 0, (el) => el.child(this.button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start", true,
+          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })))))
         .child(this.button(t, "iv-edit", "Edit", false, () => openIssueDialog({ hub: key(i.machine), slug: i.slug })))
         .child(this.button(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue", false,
           (cx) => this.act(cx, "state", () => coordJson(i.machine, "issue", i.state === "closed" ? "reopen" : "close", i.slug))))

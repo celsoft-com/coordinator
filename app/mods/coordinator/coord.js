@@ -14,16 +14,17 @@ import { SOCKET, codeVersion, serve } from "./server.js";
 import * as issues from "./issues.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
-coord send <slot> "<message>"  deliver a message to that slot's agent (slot: org/repo@track)
+coord send <slot> "<message>"  deliver a message to that slot's agent (slot: repo@track)
 coord log [n]                  the last n messages sent on this machine (default 20)
-coord land                     land this worktree's work: push it, or open its PR and watch it until it merges
+coord land [--more]            land this worktree's work: push it, or open its PR and watch it until it merges;
+                               that records the slot landed on its issue (--more: a piece of it, not that)
 coord status                   the landings this machine's server is watching
-coord issue [<slug>]           an issue (default: the one named for this slot's track); on the hub
-coord issue ls [--all]         the open issues (--all: closed ones too)
+coord issue [<slug>]           an issue (default: this slot's track's); issues live on the hub
+coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
 coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b]
-                               a new issue; its slug is the track its work goes on
+                               a new issue; its slug is its track, each repo a slot on it
 coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b]
-coord issue close|reopen <slug>
+coord issue close|reopen <slug> [--note "<why>"]   by hand; it closes by itself once every slot has landed
 Add --json for JSON.`;
 const NAME = "coordinator";
 const HC = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin")].map((d) => join(d, "hc")).find(existsSync) ?? "hc";
@@ -92,11 +93,16 @@ function flags(args) {
   return out;
 }
 
+
 const split = (text) => (text === undefined ? undefined : text.split(",").map((r) => r.trim()).filter(Boolean));
 
 function printIssue(i, json) {
   if (json) return console.log(JSON.stringify(i, null, 2));
-  console.log(`${i.slug}: ${i.title} (${i.state})\nRepos: ${i.repos.join(", ") || "none yet"}\n\n${i.body.trim() || "(no description)"}`);
+  const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
+  console.log(`${i.slug}: ${i.title}, ${i.state}${closed}`);
+  for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
+  if (!i.slots.length) console.log("  no repos yet");
+  console.log(`\n${i.body.trim() || "(no description)"}`);
 }
 
 function issue(args) {
@@ -105,12 +111,14 @@ function issue(args) {
   const [slug, title] = f.rest;
   try {
     if (sub === "ls") {
-      const all = issues.list({ all: Boolean(flags(args).all) });
-      if (flags(args).json) return console.log(JSON.stringify(all, null, 2));
-      for (const i of all) console.log(`${i.slug}\t${i.state}\t${i.title}`);
+      const g = flags(args);
+      const found = issues.list({ all: Boolean(g.all) });
+      if (g.json) return console.log(JSON.stringify(found, null, 2));
+      for (const i of found) console.log(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [] }), f.json);
     else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos) }), f.json);
-    else if (sub === "close" || sub === "reopen") printIssue(issues.update(slug, { state: sub === "close" ? "closed" : "open" }), f.json);
+    else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
+    else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
     else {
       const g = flags(args);
       const named = g.rest[0] ?? slotOf(process.cwd())?.track;
@@ -133,8 +141,8 @@ else if (command === "send") {
 } else if (command === "log") {
   for (const m of await call("log", { limit: Number(args[0]) || 20 })) console.log(`${m.at}  ${m.from.slot ?? "the user"} -> ${m.to}: ${m.message}`);
 } else if (command === "land") {
-  const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null });
-  if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.`);
+  const r = await call("land", { cwd: process.cwd(), address: process.env.HC_TERMINAL_ID ?? null, more: args.includes("--more") });
+  if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "status") {
   console.log(JSON.stringify(await call("status"), null, 2));

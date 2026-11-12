@@ -111,7 +111,10 @@ export class IssueDialog {
   // Saved first, then an agent in each of its repos' slots on its track.
   async start() {
     await this.save();
-    const said = await startIssue(this.machine, this.hub.development, this.issue);
+    // Only slots not started yet: one working or landed is left as it is.
+    const toStart = (this.issue.slots ?? []).filter((x) => x.status === "not started").map((x) => x.repo);
+    if (!toStart.length) throw new Error("Every repo on it has started already.");
+    const said = await startIssue(this.machine, this.hub.development, { ...this.issue, repos: toStart });
     notify({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
