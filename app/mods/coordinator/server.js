@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
 import { Landings } from "./land.js";
 import { messages } from "./messages.js";
+import { Throttle, sample, treeMemory } from "./throttle.js";
+import { HUB } from "./issues.js";
 import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
@@ -34,6 +36,14 @@ export function codeVersion() {
   return h.digest("hex").slice(0, 12);
 }
 
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
 
 // What survives a restart: the landings being watched.
 function store() {
@@ -88,6 +98,26 @@ export function serve(path) {
   if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
   const mail = messages({ state: STATE, agents, hc });
+  const THROTTLE = join(STATE, "throttle.json");
+  const throttle = new Throttle(readJson(THROTTLE) ?? {}, {
+    hc: (...a) => {
+      try {
+        hc(...a);
+      } catch {}
+    },
+    tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
+    user: (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }),
+    // Every agent in a slot with its status, idle since, and pid: from herdr-core's full listing.
+    agents: () =>
+      JSON.parse(hc()).terminals
+        .filter((t) => t.status && slotOf(t.cwd))
+        .map((t) => ({ slot: slotName(slotOf(t.cwd).repo, slotOf(t.cwd).track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, pid: t.pid })),
+    memoryOf: (pid) => treeMemory().of(pid),
+    sample,
+    // Switched off in the hub's settings ("throttle": false), it holds and closes nothing.
+    on: () => readJson(join(HUB, "settings.json"))?.throttle !== false,
+    save: (state) => writeFileSync(THROTTLE, `${JSON.stringify(state, null, 2)}\n`),
+  });
   const landings = new Landings(store(), {
     hc,
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
@@ -108,6 +138,10 @@ export function serve(path) {
     stage,
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
     relabel,
+    throttle: () => throttle.status(),
+    admit: (p) => throttle.admit(p),
+    paused: ({ from }) => throttle.paused(from.slot, from.address),
+    throttleDone: ({ slot }) => throttle.done(slot),
     property: ({ from, slot, name, value, link }) => {
       if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
       if (!name?.trim()) throw new Refusal("A property needs a name.", 2);
@@ -155,5 +189,12 @@ export function serve(path) {
     }
   };
   setInterval(watch, WATCH_MS);
+  setInterval(() => {
+    try {
+      throttle.tick();
+    } catch (e) {
+      console.error(`throttle: ${e.message}`);
+    }
+  }, 5000);
   watch();
 }

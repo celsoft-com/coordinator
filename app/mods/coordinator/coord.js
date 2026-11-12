@@ -37,6 +37,8 @@ coord issue move <slug> top|up|down        its place among the open issues
 coord repo <repo>              how it lands here: each setting, and whether it's yours, the repo's, or the default
 coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
+coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
+coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -271,6 +273,16 @@ else if (command === "send") {
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
+} else if (command === "paused") {
+  await call("paused", { from: me() });
+  console.log("Paused: this agent closes now, and comes back once memory is clear.");
+} else if (command === "throttle") {
+  const [sub, ...rest] = args;
+  const f = flags(rest);
+  const r = sub === "admit" ? await call("admit", { slot: f.rest[0], issue: f.issue ?? null, repos: (f.repos ?? "").split(",").filter(Boolean) })
+    : sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
+    : await call("throttle");
+  console.log(JSON.stringify(r, null, 2));
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
