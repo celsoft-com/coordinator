@@ -10,6 +10,7 @@ import { machineLabel } from "./hub.js";
 import { trackError, titleError } from "./shared.js";
 import { coordJson } from "./install.js";
 import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
+import { ready } from "./check.js";
 
 const short = (repo) => repo.split("/").pop();
 const TYPES = ["bug", "feature", "task", "chore"];
@@ -109,26 +110,38 @@ export class IssueDialog {
     this.load(cx);
   }
 
-  async save() {
-    if (!this.hub) throw new Error("Pick the hub it's on.");
-    if (this.slug && titleError(this.title.value())) throw new Error(titleError(this.title.value()));
-    const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(","), "--type", this.type];
-    if (this.slug) this.issue = await coordJson(this.machine, "issue", "edit", this.slug, ...fields);
-    else {
-      const slug = this.slugInput.value().trim();
-      const wrong = trackError(slug) ?? titleError(this.title.value());
-      if (wrong) throw new Error(wrong);
-      this.issue = await coordJson(this.machine, "issue", "new", slug, this.title.value().trim(), ...fields.slice(2));
-      this.slug = slug;
-    }
+  // What stops it being saved, in the words shown, or null: checked before anything is written.
+  problem() {
+    if (!this.hub) return "Pick the hub it's on.";
+    return (this.slug ? null : trackError(this.slugInput.value().trim())) ?? titleError(this.title.value());
   }
 
-  // Saved first, then an agent in each of its repos' slots on its track.
+  async write() {
+    const wrong = this.problem();
+    if (wrong) throw new Error(wrong);
+    const fields = ["--title", this.title.value().trim(), "--body", this.body.value(), "--repos", [...this.chosen].join(","), "--type", this.type];
+    this.issue = this.slug
+      ? await coordJson(this.machine, "issue", "edit", this.slug, ...fields)
+      : await coordJson(this.machine, "issue", "new", this.slugInput.value().trim(), this.title.value().trim(), ...fields.slice(2));
+    this.slug = this.issue.slug;
+  }
+
+  // Saved, then closed: it shows in Issues.
+  async save() {
+    await this.write();
+    closeOverlay(props().overlay);
+  }
+
+  // Everything checked first (nothing saved when something's missing), then saved, then an agent in each of
+  // its repos' slots on its track that hasn't started yet; closed once they're starting.
   async start() {
-    await this.save();
-    // Only slots not started yet: one working or landed is left as it is.
-    const toStart = (this.issue.slots ?? []).filter((x) => x.status === "not started").map((x) => x.repo);
-    if (!toStart.length) throw new Error("Every repo on it has started already.");
+    const wrong = this.problem() ?? (this.chosen.size === 0 ? "Pick the repos it touches." : null);
+    if (wrong) throw new Error(wrong);
+    ready(this.machine);
+    const started = new Set((this.issue?.slots ?? []).filter((x) => x.status !== "not started").map((x) => x.repo));
+    if ([...this.chosen].every((r) => started.has(r))) throw new Error("Every repo on it has started already.");
+    await this.write();
+    const toStart = this.issue.slots.filter((x) => x.status === "not started").map((x) => x.repo);
     const said = await startIssue(this.machine, this.hub.development, { ...this.issue, repos: toStart });
     notify({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
@@ -161,7 +174,7 @@ export class IssueDialog {
         .child(x.charAt(0).toUpperCase() + x.slice(1))));
   }
 
-  problem(t, text) {
+  warning(t, text) {
     return div().text_size(11.5).text_color(t.blocked).child(text);
   }
 
@@ -217,10 +230,10 @@ export class IssueDialog {
           .when(this.drafted === "sample", (el) => el.child(div().px(5).rounded(4).bg(t.dim + "26").text_size(10).text_color(t.dim).child("Sample"))))
         .child(this.label(t, "Track"))
         .child(this.field(t, this.slugInput))
-        .when(Boolean(this.slugInput.value() && trackError(this.slugInput.value())), (el) => el.child(this.problem(t, trackError(this.slugInput.value())))))
+        .when(Boolean(this.slugInput.value() && trackError(this.slugInput.value())), (el) => el.child(this.warning(t, trackError(this.slugInput.value())))))
       .child(this.label(t, "Title"))
       .child(this.field(t, this.title))
-      .when(Boolean(this.title.value() && titleError(this.title.value())), (el) => el.child(this.problem(t, titleError(this.title.value()))))
+      .when(Boolean(this.title.value() && titleError(this.title.value())), (el) => el.child(this.warning(t, titleError(this.title.value()))))
       .child(this.label(t, "Type"))
       .child(this.types(t))
       .child(this.label(t, "Repos"))

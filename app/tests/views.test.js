@@ -126,3 +126,27 @@ test("New issue starts from what it's about, and Draft fills in its track, title
   dialog.slugInput.set_value("Bad Name");
   assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));
 });
+
+test("Start with no repos picked says so and saves nothing; Save closes the dialog", async () => {
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  fake.props = { dialog: "issue" };
+  const calls = [];
+  const cx = fakeCx();
+  const dialog = new IssueDialog(null, cx);
+  await cx.settle();
+  fake.exec = async (_cmd, args) => {
+    calls.push(args.join(" "));
+    return args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify({ slug: "fix-login", title: "Fix login", state: "open", repos: [], slots: [] }), stderr: "" };
+  };
+  dialog.slugInput.set_value("fix-login");
+  dialog.title.set_value("Fix login");
+  find(dialog.render(theme), "is-start").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(dialog.error, "Pick the repos it touches.");
+  assert.ok(!calls.some((c) => c.includes("issue")), "nothing saved");
+  assert.equal(dialog.slug, null);
+  find(dialog.render(theme), "is-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue")), "saved");
+  assert.equal(dialog.slug, "fix-login");
+});
