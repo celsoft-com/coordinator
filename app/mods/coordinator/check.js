@@ -1,11 +1,11 @@
 // What a hub needs, checked on the machine: Node for coord, git for worktrees,
-// Claude Code for agents, herdr-core's hc, gh (logged in) for landing by PR,
+// Claude Code for agents (as Herdr's knownAgents sees it, so the two agree), herdr-core's hc, gh (logged in) for landing by PR,
 // and repos in its development folder. Each problem comes with what to do about
 // it, for that machine's OS. Nothing is installed for the user.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, shared, setShared, openOverlay, props, settings as appSettings } from "herdr";
+import { run, shared, setShared, openOverlay, props, knownAgents, settings as appSettings } from "herdr";
 import { sh, forgetPath } from "./machine.js";
 import { hubOf } from "./settings.js";
 
@@ -40,6 +40,8 @@ const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.c
 // [{ id, level: "error" | "warn", say, fix, cmd? }] for the machine, empty when it's ready: what's wrong,
 // what to do, and the exact command to run there when there is one.
 export async function checkMachine(machine, development) {
+  // Claude as Herdr sees it: installed when its + menu would start it there, asked of the same shell.
+  const claude = knownAgents({ on: machine }).then((list) => list.find((a) => a.key === "claude")?.installed ?? null, () => null);
   const r = await sh(machine, CHECK, [development]);
   if (r.code !== 0)
     return [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${r.stderr.trim() || `exit ${r.code}`}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
@@ -72,6 +74,8 @@ export async function checkMachine(machine, development) {
   if (!v.git)
     out.push({ id: "git", level: "error", say: "git isn't installed; every agent works in a git worktree.", ...(mac ? { fix: "Install Apple's command line tools, in a shell there (a window asks to confirm):", cmd: "xcode-select --install" } : pkg({ linux: "git" })) });
   const rc = v.shell === "zsh" ? "~/.zshrc" : v.shell === "bash" ? (mac ? "~/.bash_profile" : "~/.bashrc") : v.shell === "fish" ? null : "~/.profile";
+  const herdr = await claude;
+  if (herdr !== null) v.claude = herdr ? "yes" : "";
   if (!v.claude && v.claude_at) {
     const dir = v.claude_at.replace(/\/claude$/, "").replace(v.home, "$HOME");
     out.push({ id: "claude", level: "error", say: `Claude Code is installed (${v.claude_at.replace(v.home, "~")}), but your shell there doesn't have its folder on PATH, so agents couldn't start it.`,
