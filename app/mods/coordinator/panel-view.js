@@ -11,7 +11,8 @@ import { slotOf, LABEL } from "./shared.js";
 import { readHubIssues } from "./hub-issues.js";
 import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
 import { upkeep } from "./upkeep.js";
-import { resume } from "./slots.js";
+import { resume, startIssue } from "./slots.js";
+import { readThrottle, broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
 import { openRemove } from "./remove-dialog.js";
 import { followSettings, hubs } from "./store.js";
 import { serverLabels } from "./hub.js";
@@ -35,6 +36,7 @@ export class PanelView {
     ensureLayout();
     this.issues = {};
     this.mail = {};
+    this.throttles = {};
     this.mailSeen = undefined;
     this.resumed = {};
     this.stages = {};
@@ -56,6 +58,11 @@ export class PanelView {
     if (issuesStamp !== this.issuesStamp) {
       this.issuesStamp = issuesStamp;
       this.readIssues(cx);
+    }
+    const throttleStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.throttle], l[LABEL.ready]])]);
+    if (throttleStamp !== this.throttleStamp) {
+      this.throttleStamp = throttleStamp;
+      this.readThrottles(cx);
     }
     const mailStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.inbox], l[LABEL.pending]])]);
     if (mailStamp !== this.mailStamp) {
@@ -122,6 +129,28 @@ export class PanelView {
       }
   }
 
+  // Each hub's throttle: its level for its heading, and the agents ready to come back, brought back here (a slot
+  // resumed, a held start run), each told back to its hub.
+  readThrottles(cx) {
+    cx.spawn(async (cx) => {
+      for (const h of hubs().filter((h) => h.online)) {
+        const th = await readThrottle(h.machine);
+        this.throttles[machineKey(h.machine)] = th;
+        for (const r of th?.ready ?? []) {
+          if (r.why === "held" && r.start) {
+            const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
+            if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true }));
+          } else {
+            const space = spaces().find((s) => machineKey(s.machine) === machineKey(h.machine) && slotOf(s.folder) && `${slotOf(s.folder).repo}@${slotOf(s.folder).track}` === r.slot);
+            if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOf(space.folder)));
+          }
+          await broughtBack(h.machine, r.slot);
+        }
+      }
+      cx.notify();
+    });
+  }
+
   keepAll(cx) {
     for (const h of hubs().filter((h) => h.online)) this.keep(cx, h);
   }
@@ -142,7 +171,10 @@ export class PanelView {
     const problems = checksOf(h.machine)?.problems ?? [];
     const errors = problems.filter((p) => p.level === "error").length;
     const setup = !h.online ? null : errors ? "Needs setup" : problems.length ? `${problems.length} note${problems.length > 1 ? "s" : ""}` : null;
+    const th = this.throttles[machineKey(h.machine)];
+    const memory = h.online && THROTTLE_NOTE[th?.level];
     return hubHeader(t, h.machine, [
+      memory && badge(t, memory[0], memory[1], { id: `hub-memory-${machineKey(h.machine)}`, tooltip: th.level === "hard" ? "Working agents are asked to stop at a safe point; new starts are held." : "New starts are held, and idle agents closed, until it's clear." }),
       !h.online && div().flex_none().text_size(11.5).text_color(t.blocked).child("Out of reach"),
       setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine), { size: 11.5 }),
       h.online && iconButton(t, `hub-new-${machineKey(h.machine)}`, "mods/workspace-chrome/plus.svg", `New space on ${machineLabel(h.machine)}`, () => run("space.new", { machine: h.machine ?? "" })),

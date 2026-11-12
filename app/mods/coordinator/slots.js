@@ -10,6 +10,7 @@ import { brief } from "./shared.js";
 import { agentArgv, installCoord, coordJson } from "./install.js";
 import { ready } from "./check.js";
 import { listRepos } from "./repos.js";
+import { admit } from "./hub-throttle.js";
 
 // The slot's worktree for repo $1 on track $2, made when it isn't there; prints its path. A branch that exists
 // is checked out; a new one starts from the latest default branch on origin (fetched now), else from HEAD.
@@ -75,9 +76,12 @@ export async function removeSlot(machine, space, state) {
 }
 
 // An agent in each of an issue's repos' slots on its track; says what happened in each.
-export async function startIssue(machine, development, issue) {
+export async function startIssue(machine, development, issue, { admitted = false } = {}) {
   if (issue.blocked?.length) throw new Error(`${issue.slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`);
   await ready(machine, development);
+  // Held while memory is short on the hub: it starts once it's clear (the panel runs it then).
+  if (!admitted && (await admit(machine, { slot: issue.slug, issue: issue.slug, repos: issue.repos })).held)
+    return `held: memory is short on ${machine ?? "this computer"}, so it starts once it's clear.`;
   if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
   const { base, repos } = await listRepos(machine, development);
   const said = [];

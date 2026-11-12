@@ -100,3 +100,18 @@ test("this machine's own sample is real: some memory available, within its total
   assert.ok(s.available > 0 && s.available <= s.total, `available ${s.available} of ${s.total}`);
   assert.ok(s.swap >= 0);
 });
+
+test("switched off while it's acting, it stops at once: level ok, nothing asked, anything away still comes back", () => {
+  const calls = [];
+  let on = true;
+  const th = new t.Throttle({ level: "hard", asked: { "c@t": { at: 0, address: "t3" } }, away: [{ slot: "a@t", why: "idle", at: 0 }] }, {
+    hc: (...a) => calls.push(a.join(" ")), tell: () => calls.push("tell"), user: () => {}, agents: () => [{ slot: "c@t", address: "t3", status: "working" }],
+    memoryOf: () => 0, sample: () => at(0.1), on: () => on, save: () => {},
+  });
+  on = false;
+  const p = th.tick(10 * t.PAUSE_MS);
+  assert.equal(th.status().level, "ok");
+  assert.deepEqual(th.status().asked, []);
+  assert.ok(!calls.some((c) => c.startsWith("keys") || c === "tell"), "never forces or asks once off");
+  assert.deepEqual(p, { act: "return", slot: "a@t" });
+});

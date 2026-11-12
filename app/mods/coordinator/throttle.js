@@ -120,8 +120,10 @@ export class Throttle {
 
   tick(now = Date.now()) {
     const before = this.s.level;
-    const mark = this.d.on() ? reading(this.d.sample()) : "ok";
-    Object.assign(this.s, level(this.s, mark, now));
+    // Switched off, it holds, closes and asks nothing, at once (anything away still comes back).
+    if (!this.d.on()) {
+      Object.assign(this.s, { level: "ok", streak: { mark: "ok", count: 0 }, below: null, asked: {} });
+    } else Object.assign(this.s, level(this.s, reading(this.d.sample()), now));
     if (this.s.level !== before) {
       this.d.hc("label", "coordinator", `${LABEL.throttle}=${this.s.level}`);
       if (this.s.level !== "ok" && this.d.on()) this.d.user(this.s.level === "hard" ? "Memory is nearly out on this machine: working agents are asked to stop at a safe point, biggest first, and new starts are held." : "Memory is short on this machine: new starts are held, and idle agents are closed, to come back once it's clear.");
