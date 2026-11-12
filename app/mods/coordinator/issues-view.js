@@ -6,10 +6,11 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
-import { openOverlay, notify, layout } from "herdr";
+import { openOverlay, notify } from "herdr";
+import { panelShown } from "./layout.js";
 import { hubs, hubOf } from "./store.js";
 import { machineLabel, changeStamps } from "./hub.js";
-import { hubHeader } from "./ui.js";
+import { hubHeader, panelFrame, link, note, smallButton, badge } from "./ui.js";
 import { startIssue } from "./slots.js";
 import { readHubIssues, lacks, closeIssue, reopenIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
@@ -18,18 +19,6 @@ import { machineKey } from "./machine.js";
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const EVERY_MS = 60_000;
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  for (const c of node?.children ?? []) {
-    const f = find(c, id);
-    if (f) return f;
-  }
-  return null;
-}
-const issuesOpen = () => {
-  const panel = find(layout(), "panel");
-  return Boolean(panel && !panel.hidden && find(layout(), "panel-body")?.active === "issues");
-};
 
 export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
@@ -78,22 +67,6 @@ export class IssuesView {
     });
   }
 
-  button(t, id, text, primary, onClick) {
-    return div().id(id).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium()
-      .bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
-      .hover((s) => s.opacity(0.88))
-      .on_click((_e, cx) => onClick(cx))
-      .child(text);
-  }
-
-  link(t, id, label, onClick) {
-    return div().id(id).text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(onClick).child(label);
-  }
-
-  note(t, text, tone = t.dim) {
-    return div().w_full().min_w(0).px(8).py(6).text_size(12).line_height("17px").text_color(tone).child(text);
-  }
-
   row(t, i) {
     const started = i.state === "held";
     return h_flex().id(`iv-${machineKey(i.machine)}-${i.slug}`).px(8).py(5).gap(9).items_center().rounded(8).cursor_pointer()
@@ -103,8 +76,8 @@ export class IssuesView {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(t.foreground).child(i.title))
         .child(div().truncate().text_size(11).text_color(t.dim).child(`${i.slug}${i.repos.length ? ` · ${i.repos.join(", ")}` : ""}`)))
-      .when(started, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.working).child("Held")))
-      .when(i.state === "closed", (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(i.closed?.how === "landed" ? "Landed" : "Closed")));
+      .when(started, (el) => el.child(badge(t, "Held", "working")))
+      .when(i.state === "closed", (el) => el.child(badge(t, i.closed?.how === "landed" ? "Landed" : "Closed", i.closed?.how === "landed" ? "done" : null)));
   }
 
   list(t) {
@@ -112,8 +85,8 @@ export class IssuesView {
     const all = hubs();
     const several = all.length > 1;
     const out = [];
-    if (all.length === 0) out.push(this.note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
-    else if (this.issues === null) out.push(this.note(t, "Reading issues…"));
+    if (all.length === 0) out.push(note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
+    else if (this.issues === null) out.push(note(t, "Reading issues…"));
     else
       for (const h of all) {
         const mine = this.issues
@@ -123,19 +96,19 @@ export class IssuesView {
         if (several) out.push(hubHeader(t, h.machine, [!h.online && div().text_size(11.5).text_color(t.blocked).child("Out of reach")], { first: out.length === 0 }));
         const error = this.errors[machineKey(h.machine)];
         const missing = lacks(h.machine);
-        if (!h.online) out.push(this.note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
+        if (!h.online) out.push(note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
         else if (missing.length)
           out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
             .child(div().w_full().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(`${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`))
             .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
-        else if (error) out.push(this.note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, t.blocked));
-        else if (mine.length === 0) out.push(this.note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
+        else if (error) out.push(note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, t.blocked));
+        else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
         else out.push(...mine.map((i) => this.row(t, i)));
       }
     return v_flex().flex_1().min_h(0)
       .child(h_flex().px(10).pt(8).pb(4).gap(8).items_center()
         .child(div().flex_1().h(28).px(8).flex().items_center().rounded(7).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(this.filter)))
-        .child(this.link(t, "iv-state", this.closed ? "Open" : "Closed", (_e, cx) => { this.closed = !this.closed; cx.notify(); })))
+        .child(link(t, "iv-state", this.closed ? "Open" : "Closed", (_e, cx) => { this.closed = !this.closed; cx.notify(); })))
       .child(v_flex().id("iv-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(out));
   }
 
@@ -158,10 +131,10 @@ export class IssuesView {
             .child(div().flex_none().text_size(11.5).text_color(t.dim).child(x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status)))))
         .child(i.body.trim() ? TextView.markdown(`iv-body-${machineKey(i.machine)}-${i.slug}`, i.body) : div().text_size(12).text_color(t.dim).child("No description.")))
       .child(h_flex().px(14).py(10).gap(8).items_center().border_t(1).border_color(t.border)
-        .when(i.state !== "closed" && toStart.length > 0, (el) => el.child(this.button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start", true,
-          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })))))
-        .child(this.button(t, "iv-edit", "Edit", false, () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
-        .child(this.button(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue", false,
+        .when(i.state !== "closed" && toStart.length > 0, (el) => el.child(smallButton(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
+          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })), { strong: true })))
+        .child(smallButton(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
+        .child(smallButton(t, "iv-state", i.state === "closed" ? "Reopen" : "Close issue",
           (cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug))))
         .when(Boolean(this.error), (el) => el.child(div().flex_1().min_w(0).text_size(11.5).text_color(t.blocked).child(this.error))));
   }
@@ -178,15 +151,12 @@ export class IssuesView {
   }
 
   render(t, cx) {
-    if (cx) this.freshen(cx, issuesOpen());
+    if (cx) this.freshen(cx, panelShown("issues"));
     const o = this.open;
     const i = o ? (this.issues ?? []).find((x) => machineKey(x.machine) === machineKey(o.machine) && x.slug === o.slug) : null;
-    return v_flex().id("issues").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
-        .when(Boolean(i), (el) => el.child(div().id("iv-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.open = null; this.error = null; cx.notify(); }).child("←")))
-        .child(div().font_semibold().child("Issues"))
-        .child(div().flex_1())
-        .when(hubs().length > 0, (el) => el.child(this.link(t, "iv-new", "New issue", () => openIssueDialog({})))))
-      .child(i ? this.detail(t, i) : this.list(t));
+    return panelFrame(t, "issues", "Issues", i ? this.detail(t, i) : this.list(t), {
+      back: i ? (cx) => { this.open = null; this.error = null; cx.notify(); } : null,
+      right: hubs().length > 0 ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
+    });
   }
 }
