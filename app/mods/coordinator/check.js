@@ -119,6 +119,8 @@ export function ready(machine) {
 export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.8, props: { dialog: "check", hub: key(machine) } });
 
 const busy = new Set();
+// The command last copied, shown as Copied.
+let copied = null;
 
 // Checks a hub again from a click, redrawing the copy that asked.
 export function checkAgain(machine, cx) {
@@ -143,8 +145,13 @@ export function setupGuide(t, machine, { only } = {}) {
         .child(div().mt(5).size(7).flex_none().rounded(4).bg(p.level === "error" ? t.blocked : t.idle ?? t.dim))
         .child(div().flex_1().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(p.say)))
       .child(div().w_full().min_w(0).pl(15).text_size(12).line_height("17px").text_color(t.muted).child(p.fix))
-      .when(Boolean(p.cmd), (el) => el.child(div().ml(15).min_w(0).px(8).py(5).rounded(6).bg(t.background).border_1().border_color(t.border)
-        .font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.foreground).child(p.cmd ?? "")))))
+      .when(Boolean(p.cmd), (el) => el.child(h_flex().ml(15).min_w(0).px(8).py(5).gap(8).items_start().rounded(6).bg(t.background).border_1().border_color(t.border)
+        .child(div().flex_1().min_w(0).font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.foreground).child(p.cmd ?? ""))
+        // Copy, as Herdr's Spaces list copies a machine's login command.
+        .child(div().id(`ck-copy-${id}-${i}`).flex_none().px(5).py(2).rounded(4).text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer()
+          .hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(p.cmd); copied = p.cmd; cx.notify(); })
+          .child(copied === p.cmd ? "Copied" : "Copy"))))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
         .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine, c?.problems?.[0]?.home)).child("Open a shell there"))
