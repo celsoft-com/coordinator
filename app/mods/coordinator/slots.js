@@ -7,7 +7,7 @@
 import { run, openOverlay, spaces, agents } from "herdr";
 import { sh, sameMachine } from "./machine.js";
 import { brief } from "./shared.js";
-import { agentArgv, installCoord } from "./install.js";
+import { agentArgv, installCoord, coordJson } from "./install.js";
 import { ready } from "./check.js";
 import { listRepos } from "./repos.js";
 
@@ -45,6 +45,9 @@ export async function resume(space, slot) {
   await installCoord(space.machine);
   run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(brief(slot.repo, slot.track), true) });
 }
+
+// A slot's record on its machine: stage, landing (an open PR's link while it's watched), properties, badges.
+export const slotRecord = (machine, slot) => coordJson(machine, ["slot", slot]).catch(() => null);
 
 // Coordinator's Remove slot dialog (remove-dialog.js).
 export function remove(space) {

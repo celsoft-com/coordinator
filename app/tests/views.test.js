@@ -168,3 +168,21 @@ test("Remove slot names the slot, what it means for its issue, and what would be
   const text = textOf(dialog.render(theme));
   for (const want of ["Remove coordinator@herdr-mod?", "~/.herdr/worktrees/coordinator/herdr-mod", "issue herdr-mod", "goes back to not started", "2 uncommitted changes", "1 commit on no remote", "Cancel", "Remove", "Esc"]) assert.ok(text.includes(want), want);
 });
+
+test("Remove slot with its PR still open says the PR stays and still lands the slot", async () => {
+  const { RemoveDialog } = await import(join(MOD, "remove-dialog.js"));
+  fake.props = { dialog: "remove", space: "sp1" };
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("--porcelain")) return { code: 0, stdout: "dirty\t0\nunpushed\t0\nmain\t/m\n", stderr: "" };
+    if (args.includes("slot")) return { code: 0, stdout: JSON.stringify({ landing: { state: "pr", url: "https://github.com/o/r/pull/3" } }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ slug: "herdr-mod", title: "The rebuild", slots: [{ repo: "coordinator", status: "working" }] }), stderr: "" };
+  };
+  const cx = fakeCx();
+  const dialog = new RemoveDialog(null, cx);
+  await cx.settle();
+  const text = textOf(dialog.render(theme));
+  assert.ok(text.includes("pull request is still open (https://github.com/o/r/pull/3)"));
+  assert.ok(!text.includes("goes back to not started"));
+});

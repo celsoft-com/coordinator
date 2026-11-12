@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, closeOverlay, props, notify } from "herdr";
 import { slotOf } from "./shared.js";
 import { showIssue } from "./hub-issues.js";
-import { slotState, removeSlot } from "./slots.js";
+import { slotState, removeSlot, slotRecord } from "./slots.js";
 import { dialogHeader, intro, primary, secondary, warning, tilde } from "./ui.js";
 
 
@@ -29,6 +29,7 @@ export class RemoveDialog {
         this.error = String(e?.message ?? e);
       }
       this.issue = this.slot ? await showIssue(machine, this.slot.track) : null;
+      this.record = this.slot ? await slotRecord(machine, `${this.slot.repo}@${this.slot.track}`) : null;
       cx.notify();
     });
   }
@@ -65,6 +66,7 @@ export class RemoveDialog {
     if (!this.issue) return null;
     const mine = this.issue.slots?.find((s) => s.repo === this.slot.repo);
     if (mine?.status === "landed") return `It has landed on issue ${this.issue.slug}, "${this.issue.title}"; that stays.`;
+    if (this.record?.landing?.state === "pr") return `Its pull request is still open (${this.record.landing.url}): removing doesn't close it, and when it merges the slot still counts as landed on issue ${this.issue.slug}.`;
     return `It's a slot of issue ${this.issue.slug}, "${this.issue.title}": the slot goes back to not started, and can be started again from the issue.`;
   }
 
