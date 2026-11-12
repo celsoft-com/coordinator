@@ -81,10 +81,12 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   const view = new SlotView(null, cx);
   await cx.settle();
   const text = textOf(view.render(theme));
-  for (const want of ["herdr-mod", "coordinator", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
+  for (const want of ["coordinator@herdr-mod", "herdr-mod · mini", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
-  assert.ok(text.includes("Started outside Coordinator"));
-  for (const want of ["SECRETS", "API_KEY", "Missing", "Values are written, never shown."]) assert.ok(text.includes(want), want);
+  assert.ok(text.includes("started outside Coordinator"));
+  assert.ok(!text.includes("API_KEY"), "secrets stay folded until shown");
+  find(view.render(theme), "slot-secrets-toggle").handlers.on_click(null, cx);
+  for (const want of ["Secrets", "API_KEY", "Missing", "Values are written, never shown."]) assert.ok(textOf(view.render(theme)).includes(want), want);
   view.secrets.inputs.API_KEY.set_value("s3cret");
   find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
   await cx.settle();

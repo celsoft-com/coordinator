@@ -66,9 +66,9 @@ export class SecretsEditor {
     });
   }
 
-  render(t) {
+  render(t, { heading = true } = {}) {
     const v = this.view;
-    const body = v_flex().w_full().child(sectionHeading(t, "Secrets"));
+    const body = v_flex().w_full().when(heading, (el) => el.child(sectionHeading(t, "Secrets")));
     if (!v) return body.child(note(t, "Reading…"));
     return body
       .when(!v.ignored, (el) => el.child(note(t, "git doesn't ignore .env.secrets here, so nothing is written to it: add it to the repo's .gitignore.", t.blocked)))

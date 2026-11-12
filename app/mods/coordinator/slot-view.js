@@ -3,7 +3,7 @@
 // message its agent; its landing; and the properties and badges anyone set on it.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
 import { slotOf, LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
@@ -11,7 +11,7 @@ import { serverLabels } from "./hub.js";
 import { slotRecord } from "./slots.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { panelFrame, sectionHeading, fact, text, badge, stageBadge, field, smallButton, note } from "./ui.js";
+import { panelFrame, text, badge, stageBadge, smallButton, note, link, panelSection, panelRow, slotGlyph, callout, composer, agentStatus } from "./ui.js";
 
 const WATCH_MS = 500;
 const time = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -27,6 +27,7 @@ export class SlotView {
     this.sending = false;
     this.draft = InputState.new({ placeholder: "Message its agent" });
     this.draft.on("submit", (_e, cx) => this.send(cx));
+    this.draft.on("change", (_e, cx) => cx.notify());
     this.focusedDraft = false;
     this.secrets = new SecretsEditor("slot-secrets");
     this.draft.on("focus", (_e, cx) => { this.focusedDraft = true; cx.notify(); });
@@ -115,59 +116,54 @@ export class SlotView {
 
   landing(t) {
     const l = this.record?.landing;
-    if (!l) return [note(t, "Not landed yet.")];
+    if (!l) return null;
     const [label, tone] = LANDING[l.state] ?? [l.state, "neutral"];
     const target = l.url ?? null;
-    return [
-      fact(t, "State", h_flex().gap(8).items_center().child(badge(t, label, tone))
-        .when(Boolean(l.more), (el) => el.child(text(t, "a piece of the work", t.dim)))),
-      fact(t, l.method === "pr" ? "Pull request" : "Commit", target
-        ? div().id("slot-landing-link").text_size(12.5).text_color(t.accent).cursor_pointer().on_click(() => openLink(target)).child(target.replace(/^https:\/\/github\.com\//, ""))
-        : text(t, l.commit ?? l.note ?? "")),
-      fact(t, "When", text(t, time(l.at), t.muted)),
-    ];
+    return panelRow(t, "slot-landing-link", {
+      glyph: slotGlyph(t, l.state === "landed" ? "landed" : "working"),
+      name: target ? target.replace(/^https:\/\/github\.com\//, "") : l.commit ?? l.note ?? "",
+      detail: [l.more ? "a piece of the work" : null, time(l.at)].filter(Boolean).join(" · "),
+      right: badge(t, label, tone),
+      onClick: target ? () => openLink(target) : null,
+    });
   }
 
   render(t) {
     const c = this.current();
-    const frame = (body, title) =>
-      panelFrame(t, "slot", "Slot", v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(12).child(body), {
-        right: title ? div().min_w(0).truncate().text_size(12).text_color(t.dim).child(title) : null,
-      });
-    if (!c) return frame(note(t, "The focused space isn't a slot: open an agent's space to see its slot."));
+    if (!c) return panelFrame(t, "slot", "Slot", v_flex().p(14).child(note(t, "The focused space isn't a slot: open an agent's space to see its slot.")));
     const a = agents().find((x) => x.space === c.space.id);
     const labels = a ? terminals().find((x) => x.address === a.address)?.labels ?? {} : {};
     const stage = labels[LABEL.stage];
-    const agentState = !a ? "No agent running" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[a.status] ?? a.status;
+    const agentState = !a ? "No agent" : { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle" }[a.status] ?? a.status;
     const r = this.record ?? { properties: [], badges: [] };
-    return frame(
-      v_flex()
-        .child(sectionHeading(t, "Slot"))
-        .child(fact(t, "Track", h_flex().gap(6).items_center().child(svg("mods/workspace-chrome/branch.svg").size(12).text_color(t.foreground)).child(text(t, c.slot.track))))
-        .child(fact(t, "Repo", text(t, c.slot.repo)))
-        .child(fact(t, "Machine", text(t, machineLabel(c.space.machine))))
-        .child(fact(t, "Agent", text(t, agentState, a ? t.foreground : t.dim)))
-        // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
-        .when(Boolean(a) && !labels[LABEL.briefed], (el) => el.child(fact(t, "", h_flex().gap(8).items_center()
-          .child(text(t, "Started outside Coordinator", t.dim))
-          .child(smallButton(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a))))))
-        .child(fact(t, "Stage", stage ? h_flex().child(stageBadge(t, stage)) : text(t, "Not named yet", t.dim), labels[LABEL.stageText] ? text(t, labels[LABEL.stageText], t.muted) : null))
-        .child(div().pt(10).child(sectionHeading(t, "Messages")))
-        .child(v_flex().children(this.messages === null ? [note(t, "Reading messages…")] : this.messages.length ? this.messages.map((m) => this.messageRow(t, m, c.name)) : [note(t, "No messages yet.")]))
-        .child(h_flex().pt(6).gap(8).items_center()
-          .child(field(t, Input.new(this.draft), this.focusedDraft).flex_1())
-          .child(smallButton(t, "slot-send", this.sending ? "Sending…" : "Send", (cx) => this.send(cx))))
-        .when(Boolean(this.error), (el) => el.child(div().pt(6).text_size(12).text_color(t.blocked).child(this.error)))
-        .child(div().pt(10).child(sectionHeading(t, "Landing")))
-        .children(this.landing(t))
-        .child(div().pt(10).child(this.secrets.render(t)))
-        .child(div().pt(10).child(sectionHeading(t, "Properties")))
-        .children(r.properties.length ? r.properties.map((p) => fact(t, p.name, p.link
-          ? div().id(`slot-prop-${p.name}`).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(() => openLink(p.link)).child(p.value)
-          : text(t, p.value))) : [note(t, "None. Anyone sets one with coord slot property.")])
-        .child(div().pt(10).child(sectionHeading(t, "Badges")))
-        .child(r.badges.length ? h_flex().gap(6).flex_wrap().children(r.badges.map((b) => badge(t, b.label, b.tone))) : note(t, "None. Anyone sets one with coord slot badge.")),
-      c.name,
-    );
+    const landing = this.landing(t);
+    const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
+      .child(h_flex().gap(6).items_center()
+        .child(svg("mods/workspace-chrome/branch.svg").size(12).flex_none().text_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`${c.slot.track} · ${machineLabel(c.space.machine)}`)))
+      // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.
+      .when(Boolean(stage) || r.badges.length > 0, (el) => el.child(h_flex().pt(8).gap(6).flex_wrap().items_center()
+        .when(Boolean(stage), (el) => el.child(stageBadge(t, stage ?? "")))
+        .when(Boolean(labels[LABEL.stageText]), (el) => el.child(div().min_w(0).text_size(12).text_color(t.muted).child(labels[LABEL.stageText] ?? "")))
+        .children(r.badges.map((b) => badge(t, b.label, b.tone)))))
+      // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
+      .when(Boolean(a) && !labels[LABEL.briefed], (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it doesn't know how to work here yet.", [
+        smallButton(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a), { strong: true }),
+      ])))
+      .when(Boolean(landing), (el) => el.child(panelSection(t, "Landing")).child(landing))
+      .when(r.properties.length > 0, (el) => el.child(panelSection(t, "Properties"))
+        .children(r.properties.map((p) => panelRow(t, `slot-prop-${p.name}`, { name: p.name, detail: p.value, onClick: p.link ? () => openLink(p.link) : null }))))
+      .child(panelSection(t, "Messages"))
+      .children(this.messages === null ? [note(t, "Reading messages…")] : this.messages.length ? this.messages.map((m) => this.messageRow(t, m, c.name)) : [note(t, a ? "None yet. Yours are typed into its agent." : "None yet. Yours are kept for its next agent, which starts to read them.")])
+      .child(panelSection(t, "Secrets", link(t, "slot-secrets-toggle", this.showSecrets ? "Hide" : "Show", (_e, cx) => { this.showSecrets = !this.showSecrets; cx.notify(); }, { size: 11.5 })))
+      .when(Boolean(this.showSecrets), (el) => el.child(this.secrets.render(t, { heading: false })))
+      .when(Boolean(this.error), (el) => el.child(div().pt(8).text_size(12).text_color(t.blocked).child(this.error)));
+    return panelFrame(t, "slot", c.name, v_flex().flex_1().min_h(0)
+      .child(body)
+      .child(composer(t, "slot-send", this.draft, this.focusedDraft, this.sending ? "Sending…" : "Send", (cx) => this.send(cx), { enabled: Boolean(this.draft.value().trim()) })), {
+      right: h_flex().gap(6).items_center()
+        .when(Boolean(a), (el) => el.child(agentStatus(t, a?.status)))
+        .child(div().text_size(11.5).text_color(a ? t.muted : t.dim).child(agentState)),
+    });
   }
 }
