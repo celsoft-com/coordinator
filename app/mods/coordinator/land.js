@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { dirname } from "node:path";
 import { slotName, slotOf } from "./shared.js";
 import * as issues from "./issues.js";
+import { writeSlot } from "./records.js";
 
 export const STAGE = "coord.stage";
 
@@ -66,10 +67,12 @@ export class Landings {
     if (address) this.hc("send", address, `From coordinator: ${text}`);
   }
 
-  // The slot's landing recorded on its track's issue, which closes once every slot has; says how it stands.
-  record(name, note) {
+  // The slot's landing kept on its record; once landed for good, its issue closes if every slot has. Says how it stands.
+  record(name, landing) {
+    writeSlot(name, { landing: { ...landing, at: new Date().toISOString() } });
+    if (landing.state !== "landed" || landing.more) return null;
     try {
-      const i = issues.landed(name, note);
+      const i = issues.settleLanding(name);
       if (!i) return null;
       return i.state === "closed" ? `${i.slug} is closed: every slot has landed.` : `${i.slug} waits on ${i.slots.filter((s) => s.status !== "landed").map((s) => s.slot).join(", ")}.`;
     } catch (e) {
@@ -97,7 +100,7 @@ export class Landings {
       const commit = git(cwd, "rev-parse", "--short", "HEAD");
       const current = fastForward(checkout, base);
       this.stage(address, "landed");
-      const issue = more ? null : this.record(name, commit);
+      const issue = this.record(name, { method, state: "landed", note: commit, commit, more });
       return { slot: name, method, commit, checkout: current ? "fast-forwarded" : "left as it was", issue };
     }
     if (method !== "pr") throw new Refusal(`.coordinator/settings.json says land "${method}"; it takes "push" or "pr".`);
@@ -113,6 +116,7 @@ export class Landings {
     this.store.landings[name] = { url, address, checkout, base, cwd, more };
     this.store.save();
     this.stage(address, "pr");
+    this.record(name, { method, state: "pr", url, more });
     return { slot: name, method, url };
   }
 
@@ -128,10 +132,11 @@ export class Landings {
       if (state === "MERGED") {
         const current = fastForward(l.checkout, l.base);
         this.stage(l.address, "landed");
-        const issue = l.more ? null : this.record(name, l.url);
+        const issue = this.record(name, { method: "pr", state: "landed", note: l.url, url: l.url, more: l.more });
         this.tell(l.address, `${l.url} merged: ${name} has landed${current ? "" : " (the main checkout wasn't fast-forwarded: it has local changes or isn't on " + l.base + ")"}.${issue ? ` ${issue}` : ""}`);
       } else if (state === "CLOSED") {
         this.stage(l.address, "");
+        this.record(name, { method: "pr", state: "closed", url: l.url, more: l.more });
         this.tell(l.address, `${l.url} was closed without merging; ${name} hasn't landed.`);
       } else continue;
       delete this.store.landings[name];

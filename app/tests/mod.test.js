@@ -1,0 +1,133 @@
+// The mod's own logic under the fake Herdr: hubs, the setup check, repos and worktrees, run with real
+// shells and git in each machine's scratch home.
+import { test, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fake, realExec } from "herdr";
+import { scratch, makeRepo, MOD } from "./helpers.js";
+
+const hub = await import(join(MOD, "hub.js"));
+const machine = await import(join(MOD, "machine.js"));
+const check = await import(join(MOD, "check.js"));
+const slots = await import(join(MOD, "slots.js"));
+
+beforeEach(() => {
+  Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [] });
+});
+
+test("a machine becomes a hub, keeps its settings, and comes back as it was after being switched off", async (t) => {
+  fake.homes = { a: scratch(t), b: scratch(t) };
+  fake.machines = [{ name: "a", layout: "ready" }, { name: "b", layout: "ready" }];
+  assert.deepEqual((await hub.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
+  await hub.switchHub("a", true);
+  await hub.writeHubSettings("a", { development: "~/Dev" });
+  await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't a hub/);
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev" });
+  await hub.switchHub("a", false);
+  assert.equal((await hub.probeMachines())[0].hub, null);
+  await hub.switchHub("a", true);
+  assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev" });
+});
+
+test("commands run with the PATH the user's own shell sets", async (t) => {
+  fake.homes = { m: scratch(t) };
+  fake.exec = (cmd, args, opts) => (args.join(" ").includes("printenv PATH") ? { code: 0, stdout: "/bin/zsh\nnoise from .zshrc\n/opt/tools/bin:/usr/bin:/bin\n", stderr: "" } : realExec(cmd, args, opts));
+  machine.forgetPath("m");
+  const r = await machine.sh("m", 'printf "%s|%s" "$PATH" "$1"', ["two words"]);
+  assert.match(r.stdout, /^\/opt\/tools\/bin:/);
+  assert.match(r.stdout, /\|two words$/);
+  assert.equal((await machine.userShell("m")).shell, "/bin/zsh");
+});
+
+// The check's answers, from what the machine reports.
+async function checkWith(report, claude = null) {
+  fake.exec = (cmd, args) => (args.join(" ").includes("printenv PATH") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: Object.entries(report).map(([k, v]) => `${k}\t${v}`).join("\n"), stderr: "" });
+  fake.knownAgents = async () => (claude === null ? [] : [{ key: "claude", installed: claude }]);
+  machine.forgetPath("m");
+  return check.checkMachine("m", "~/Development");
+}
+const READY = { os: "Darwin", shell: "zsh", brew: "yes", home: "/Users/u", node: "v22.1.0", git: "/usr/bin/git", claude: "/u/.local/bin/claude", hc: "/u/.local/bin/hc", gh: "ok", gh_user: "someone" };
+
+test("a ready machine has nothing to fix and reports its GitHub account", async () => {
+  const p = await checkWith(READY, true);
+  assert.deepEqual(p.map((x) => x.id), []);
+  assert.equal(p.github, "someone");
+});
+
+test("macOS without Homebrew: Homebrew is offered once, with its shellenv, then brew alone", async () => {
+  const p = await checkWith({ ...READY, brew: "", node: "", gh: "" }, true);
+  const node = p.find((x) => x.id === "node");
+  const gh = p.find((x) => x.id === "gh");
+  assert.match(node.cmd, /install\.sh.*brew shellenv.*brew install node/);
+  assert.equal(gh.cmd, "brew install gh");
+  assert.equal(gh.action, "github");
+});
+
+test("Linux and WSL: the package manager's own command, nvm for Node", async () => {
+  const wsl = await checkWith({ ...READY, os: "Linux", brew: "", wsl: "yes", pm: "apt-get", node: "", git: "" }, true);
+  assert.match(wsl.find((x) => x.id === "node").cmd, /nvm install 22/);
+  assert.match(wsl.find((x) => x.id === "node").fix, /WSL packages/);
+  assert.equal(wsl.find((x) => x.id === "git").cmd, "sudo apt-get install -y git");
+  const arch = await checkWith({ ...READY, os: "Linux", brew: "", pm: "pacman", gh: "" }, true);
+  assert.equal(arch.find((x) => x.id === "gh").cmd, "sudo pacman -S --noconfirm github-cli");
+});
+
+test("Claude is as Herdr sees it; installed but off PATH says how to put it on", async () => {
+  assert.equal((await checkWith(READY, false)).find((x) => x.id === "claude")?.cmd, "curl -fsSL https://claude.ai/install.sh | bash");
+  const off = await checkWith({ ...READY, claude: "", claude_at: "/Users/u/.local/bin/claude" }, null);
+  assert.equal(off.find((x) => x.id === "claude").cmd, `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`);
+});
+
+test("gh logged out offers Connect GitHub, no command", async () => {
+  const gh = (await checkWith({ ...READY, gh: "nologin" }, true)).find((x) => x.id === "gh");
+  assert.equal(gh.cmd, null);
+  assert.equal(gh.action, "github");
+});
+
+test("a hub that isn't ready refuses work, naming what it lacks", async () => {
+  await checkWith({ ...READY, node: "" }, true);
+  await check.recheck("m", "~/Development");
+  assert.throws(() => check.ready("m"), /isn't ready: Node isn't installed/);
+});
+
+test("repo names come from org/repo or GitHub URLs", () => {
+  for (const [text, want] of [
+    ["celsoft-com/pages", "celsoft-com/pages"],
+    ["https://github.com/octocat/Hello-World", "octocat/Hello-World"],
+    ["git@github.com:octocat/Hello-World.git", "octocat/Hello-World"],
+    ["https://github.com/a/b/", "a/b"],
+    ["nope", null],
+    ["a/b/c", null],
+  ])
+    assert.equal(slots.repoName(text), want, text);
+});
+
+test("repos are listed from the development folder, empty before there is one", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  fake.exec = null;
+  machine.forgetPath("m");
+  assert.deepEqual((await slots.listRepos("m", "~/Development")).repos, []);
+  makeRepo(home, "demo");
+  const { base, repos } = await slots.listRepos("m", "~/Development");
+  assert.equal(base, join(home, "Development/repos"));
+  assert.deepEqual(repos, ["org/demo"]);
+});
+
+test("starting a slot makes its worktree where Herdr puts them and opens its space with the agent", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  makeRepo(home, "demo");
+  fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
+  machine.forgetPath("m");
+  const { base } = await slots.listRepos("m", "~/Development");
+  // coord's install runs on the machine too: give it the mod's files.
+  fake.appHome = join(MOD, "../..");
+  assert.equal(await slots.startSlot("m", base, "org/demo", "t1"), "started");
+  assert.ok(existsSync(join(home, ".herdr/worktrees/demo/t1/.git")));
+  const [name, args] = fake.runs.at(-1);
+  assert.equal(name, "space.new");
+  assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
+  assert.match(args.argv.join(" "), /claude --append-system-prompt/);
+});

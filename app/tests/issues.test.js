@@ -1,0 +1,89 @@
+// Issues on a hub: a track across repos, each repo a slot with its status, held once one starts,
+// closed when every slot lands (through the real landing code), or by hand.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh } from "./helpers.js";
+
+const land = (home, cwd, more = false) =>
+  node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, () => "").land({ cwd: ${JSON.stringify(cwd)}, address: null, more: ${more} })));`);
+
+test("a machine that isn't a hub refuses issues", (t) => {
+  const home = scratch(t);
+  const r = coord(home, ["issue", "ls"]);
+  assert.equal(r.code, 6);
+  assert.match(r.err, /isn't a hub/);
+});
+
+test("an issue's slots go from not started to working to landed, and it closes when all have landed", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  makeRepo(home, "other");
+  assert.equal(coord(home, ["issue", "new", "t1", "Two repos", "--repos", "demo,other"]).code, 0);
+  let i = json(home, ["issue", "t1"]);
+  assert.equal(i.state, "open");
+  assert.deepEqual(i.slots.map((s) => [s.slot, s.status]), [["demo@t1", "not started"], ["other@t1", "not started"]]);
+
+  const demo = startSlot(home, "demo", "t1");
+  assert.equal(json(home, ["issue", "t1"]).state, "held");
+
+  sh(home, "git commit -q --allow-empty -m work", demo);
+  const first = land(home, demo);
+  assert.equal(first.method, "push");
+  assert.match(first.issue, /t1 waits on other@t1/);
+  i = json(home, ["issue", "t1"]);
+  assert.equal(i.state, "held");
+  assert.equal(i.slots[0].status, "landed");
+  assert.equal(i.slots[0].landed.note, first.commit);
+
+  const refused = coord(home, ["issue", "edit", "t1", "--repos", "other"]);
+  assert.equal(refused.code, 4);
+  assert.match(refused.err, /demo@t1 has started or landed/);
+
+  const other = startSlot(home, "other", "t1");
+  sh(home, "git commit -q --allow-empty -m work", other);
+  assert.match(land(home, other).issue, /t1 is closed: every slot has landed/);
+  i = json(home, ["issue", "t1"]);
+  assert.equal(i.state, "closed");
+  assert.equal(i.closed.how, "landed");
+  assert.deepEqual(json(home, ["issue", "ls"]), []);
+  assert.equal(json(home, ["issue", "ls", "--all"]).length, 1);
+});
+
+test("a piece of the work (--more) doesn't count as the slot landing", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "t2", "One repo", "--repos", "demo"]);
+  const demo = startSlot(home, "demo", "t2");
+  sh(home, "git commit -q --allow-empty -m piece", demo);
+  assert.equal(land(home, demo, true).issue, null);
+  assert.equal(json(home, ["issue", "t2"]).slots[0].status, "working");
+});
+
+test("an issue closes and reopens by hand", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "t3", "By hand"]);
+  assert.equal(json(home, ["issue", "close", "t3", "--note", "not needed"]).closed.note, "not needed");
+  assert.equal(json(home, ["issue", "reopen", "t3"]).state, "open");
+});
+
+test("refusals name what's wrong", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "t4", "Once"]);
+  assert.match(coord(home, ["issue", "new", "t4", "Twice"]).err, /already/);
+  assert.match(coord(home, ["issue", "new", "bad slug", "x"]).err, /slug is its track's name/);
+  assert.match(coord(home, ["issue", "new", "t5", ""]).err, /needs a title/);
+  assert.match(coord(home, ["issue", "nope"]).err, /No issue nope/);
+});
+
+test("inside a slot's worktree, coord issue shows that track's issue", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  coord(home, ["issue", "new", "t6", "Mine", "--repos", "demo"]);
+  const demo = startSlot(home, "demo", "t6");
+  assert.match(coord(home, ["issue"], demo).out, /^t6: Mine, held/);
+});

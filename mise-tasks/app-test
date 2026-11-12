@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Every test of the Herdr app rebuild (app/tests/*.test.js): Node's own runner, Herdr's modules faked"
+set -euo pipefail
+cd "$MISE_PROJECT_ROOT"
+if [ $# -eq 0 ]; then set -- "app/tests/*.test.js"; fi
+exec node --test --test-concurrency=4 --test-reporter=spec --import ./app/tests/fakes/register.js "$@"

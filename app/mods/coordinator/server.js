@@ -12,9 +12,9 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFile
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { slotName, slotOf } from "./shared.js";
+import { parseSlot, slotName, slotOf } from "./shared.js";
 import { Landings, Refusal, STAGE } from "./land.js";
-import * as issues from "./issues.js";
+import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
@@ -79,7 +79,7 @@ function stage({ from, name, text }) {
   if (LANDING_STAGES.includes(name)) throw new Refusal(`${name} is landing's own stage: coord land sets it.`, 4);
   const line = (text ?? "").split("\n")[0].slice(0, 200);
   if (from.address) hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${line}`);
-  issues.setStage(from.slot, { name, text: line || null });
+  writeSlot(from.slot, { stage: { name, text: line || null, at: new Date().toISOString() } });
   return { slot: from.slot, stage: name, text: line || null };
 }
 
@@ -105,6 +105,19 @@ export function serve(path) {
     log,
     land: (p) => landings.land(p),
     stage,
+    slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
+    property: ({ from, slot, name, value, link }) => {
+      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+      if (!name?.trim()) throw new Refusal("A property needs a name.", 2);
+      if (link && !/^https:\/\//.test(link)) throw new Refusal("A property's link is an https URL.", 2);
+      return setProperty(slot, { name: name.trim(), value: value?.trim(), link, by: from.slot ?? "the user" });
+    },
+    badge: ({ from, slot, name, label, tone }) => {
+      if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+      if (!name?.trim()) throw new Refusal("A badge needs a name, which keys it.", 2);
+      if (tone && !TONES.includes(tone)) throw new Refusal(`A badge's tone is ${TONES.join(", ")}.`, 2);
+      return setBadge(slot, { name: name.trim(), label: label?.trim(), tone, by: from.slot ?? "the user" });
+    },
     status: () => ({ landings: landings.store.landings }),
     stop: () => {
       setImmediate(() => process.exit(0));

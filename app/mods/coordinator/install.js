@@ -18,7 +18,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 export async function installCoord(machine) {
@@ -54,4 +54,11 @@ export function agentArgv(brief, resume = false) {
   const start = 'claude --append-system-prompt "$1"';
   const line = resume ? `claude --continue --append-system-prompt "$1" || exec ${start}` : `exec ${start}`;
   return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; ${line}`, "sh", brief];
+}
+
+// coord's JSON answer, or its refusal as an error.
+export async function coordJson(machine, ...args) {
+  const r = await coord(machine, ...args, "--json");
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
+  return JSON.parse(r.stdout);
 }

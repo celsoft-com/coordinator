@@ -7,11 +7,12 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, notify, layout } from "herdr";
-import { hubs, hubOf } from "./settings.js";
+import { hubs, hubOf } from "./store.js";
 import { machineLabel, changeStamps } from "./hub.js";
-import { coordJson } from "./issue-dialog.js";
+import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
-import { checksOf, setupGuide } from "./check.js";
+import { checksOf } from "./check.js";
+import { setupGuide } from "./check-view.js";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const EVERY_MS = 60_000;
@@ -52,7 +53,7 @@ export class IssuesView {
     cx.spawn(async (cx) => {
       const next = [];
       const errors = {};
-      for (const h of hubs().filter((h) => h.online && !this.unready(h))) {
+      for (const h of hubs().filter((h) => h.online && this.unready(h).length === 0)) {
         try {
           for (const i of await coordJson(h.machine, "issue", "ls", "--all")) next.push({ machine: h.machine, ...i });
         } catch (e) {

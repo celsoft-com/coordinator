@@ -1,0 +1,59 @@
+// Scratch homes, repos with a bare origin, and coord or Node code run as a machine whose home that is.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const MOD = join(dirname(fileURLToPath(import.meta.url)), "../mods/coordinator");
+const GIT = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+
+export function scratch(t) {
+  const home = mkdtempSync(join(tmpdir(), "coord-test-"));
+  t?.after?.(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+export const env = (home) => ({ ...process.env, ...GIT, HOME: home });
+
+export function sh(home, script, cwd) {
+  return execFileSync("sh", ["-c", script], { cwd, env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+
+export function makeHub(home) {
+  mkdirSync(join(home, ".local/state/coordinator/hub"), { recursive: true });
+}
+
+// A repo in <home>/Development/repos/org/<name>, cloned from a bare origin whose main lands by `land`.
+export function makeRepo(home, name, land = "push") {
+  const checkout = join(home, "Development/repos/org", name);
+  sh(home, `git init -q --bare "${home}/remotes/${name}.git" && git clone -q "${home}/remotes/${name}.git" "${checkout}" 2>/dev/null`);
+  mkdirSync(join(checkout, ".coordinator"), { recursive: true });
+  writeFileSync(join(checkout, ".coordinator/settings.json"), JSON.stringify({ land }));
+  sh(home, "git add .coordinator && git commit -q -m init && git push -q origin HEAD:main 2>/dev/null && git remote set-head origin main", checkout);
+  return checkout;
+}
+
+// The slot's worktree where Herdr puts it, on branch <track>.
+export function startSlot(home, repo, track) {
+  const path = join(home, ".herdr/worktrees", repo, track);
+  sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${track} "${path}"`);
+  return path;
+}
+
+// coord as an agent or the mod runs it: { code, out, err }.
+export function coord(home, args, cwd) {
+  try {
+    return { code: 0, out: execFileSync("node", [join(MOD, "coord.js"), ...args], { cwd: cwd ?? home, env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }), err: "" };
+  } catch (e) {
+    return { code: e.status, out: e.stdout ?? "", err: e.stderr ?? "" };
+  }
+}
+
+export const json = (home, args, cwd) => JSON.parse(coord(home, [...args, "--json"], cwd).out);
+
+// Runs an ES module snippet with MOD as `mod` (its folder's URL) in a machine with this home; returns its stdout as JSON.
+export function node(home, code) {
+  const out = execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)}; ${code}`], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
+}

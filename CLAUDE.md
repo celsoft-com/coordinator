@@ -10,7 +10,10 @@ On the herdr-mod branch, Coordinator is being rebuilt clean-room in [app/](app) 
 - **Great UX, Herdr's look.** Mods match Herdr's own shipped mods (the sidebar sections, rows, toggles, dialogs), drawn with gpui-kit and the theme's colors.
 - **Local control, a small server per machine.** The mod on the user's machine is the control; each machine agents run on gets `coord` and its server (`coord serve`, a hidden herdr-core terminal started on demand), installed and kept current by the mod. No central server. Everything is JavaScript; machines need Node.
 - **Nothing for the user to do.** The mod installs, updates, and configures what it needs on each machine itself; a change reaches the user's app through Mod sync without them touching anything.
-- **Check before committing.** `mise run app-check` parses every mod file and layout; a broken file synced to the app is a broken mod.
+- **Logic apart from views.** The mod's data and actions are plain modules (`store.js`, `check.js`, `hub.js`, `machine.js`, `slots.js`, `install.js`, `layout.js`); views and dialogs (`*-view.js`, `*-dialog.js`, `main.js`'s panel) only draw and call them. What runs on hubs (`coord.js`, `server.js`, `land.js`, `issues.js`, `records.js`) has no UI at all.
+- **Everything tested.** `mise run app-test` runs [app/tests](app/tests) with Node's own runner: the hub side against real git in scratch homes, the mod's logic and every view under fakes of Herdr's modules (`app/tests/fakes`, loaded with `--import`), each view drawn with realistic state and its text and clicks checked. Write a test with each change; how a view looks is checked in the app.
+- **UI first.** A new UI element is shown first (sample data where the real data isn't there yet, marked Sample) for the user to judge, then wired to its implementation.
+- **Check before committing.** `mise run app-check` parses every mod file and layout, and `mise run app-test` must pass; a broken file synced to the app is a broken mod.
 
 ## Principles
 

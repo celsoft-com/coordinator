@@ -19,6 +19,9 @@ coord log [n]                  the last n messages sent on this machine (default
 coord land [--more]            land this worktree's work: push it, or open its PR and watch it until it merges;
                                that records the slot landed on its issue (--more: a piece of it, not that)
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
+coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
+coord slot property <name> [<value>] [--link <https url>] [--slot <slot>]   set one (no value clears it)
+coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [--slot <slot>]
 coord status                   the landings this machine's server is watching
 coord issue [<slug>]           an issue (default: this slot's track's); issues live on the hub
 coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
@@ -149,6 +152,25 @@ else if (command === "send") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
   console.log(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
+} else if (command === "slot") {
+  const [sub, ...rest] = args;
+  const f = flags(sub === "property" || sub === "badge" ? rest : args);
+  const target = (sub === "property" || sub === "badge" ? f.slot : f.rest[0]) ?? me().slot;
+  if (!target) fail("Name the slot (repo@track): this isn't a slot's worktree.", 2);
+  if (sub === "property") {
+    const [name, ...value] = f.rest;
+    const r = await call("property", { from: me(), slot: target, name, value: value.join(" "), link: f.link });
+    if (!f.json) console.log(`${target}: ${r.properties.map((p) => `${p.name}=${p.value}`).join(", ") || "no properties"}`);
+    else console.log(JSON.stringify(r, null, 2));
+  } else if (sub === "badge") {
+    const [name, ...label] = f.rest;
+    const r = await call("badge", { from: me(), slot: target, name, label: label.join(" "), tone: f.tone });
+    if (!f.json) console.log(`${target}: ${r.badges.map((b) => `${b.label} (${b.tone})`).join(", ") || "no badges"}`);
+    else console.log(JSON.stringify(r, null, 2));
+  } else {
+    const r = await call("slot", { slot: target });
+    console.log(JSON.stringify(r, null, 2));
+  }
 } else if (command === "status") {
   console.log(JSON.stringify(await call("status"), null, 2));
 } else fail(USAGE, command ? 2 : 0);

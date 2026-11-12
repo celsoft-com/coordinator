@@ -5,19 +5,13 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
-import { hubs, hubOf } from "./settings.js";
+import { hubs, hubOf } from "./store.js";
 import { machineLabel } from "./hub.js";
 import { TRACK } from "./shared.js";
-import { coord } from "./install.js";
+import { coordJson } from "./install.js";
 import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
 
 const short = (repo) => repo.split("/").pop();
-
-export async function coordJson(machine, ...args) {
-  const r = await coord(machine, ...args, "--json");
-  if (r.code !== 0) throw new Error(r.stderr.trim() || `coord ${args.join(" ")} failed`);
-  return JSON.parse(r.stdout);
-}
 
 export class IssueDialog {
   constructor(_view, cx) {

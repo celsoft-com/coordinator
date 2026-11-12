@@ -1,0 +1,82 @@
+// Coordinator's place in Herdr's layout: its views in the side panel (beside Files and Changes) and their
+// buttons after the tab bar, put back into a saved layout that lacks them; showing and hiding the views.
+
+import { layout as current, run, shared, setShared } from "herdr";
+
+// The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
+export const SHOW = "coordinator.issue";
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const c of node?.children ?? []) {
+    const f = findNode(c, id);
+    if (f) return f;
+  }
+  return null;
+}
+// Coordinator's views in Herdr's side panel, beside Files and Changes, each opened by its button after the tab bar.
+export const PANELS = [
+  { id: "slot", title: "Slot", icon: "mods/workspace-chrome/branch.svg" },
+  { id: "issues", title: "Issues", icon: "mods/coordinator/issues.svg" },
+];
+export const panelShown = (id) => {
+  const panel = findNode(current(), "panel");
+  return Boolean(panel && !panel.hidden && findNode(current(), "panel-body")?.active === id);
+};
+const BUTTONS_PX = 170;
+const BUTTON_BLOCK = { id: "issues-button", type: "block", size: { px: BUTTONS_PX }, window_drag: true, content: { mod: "coordinator", props: { view: "issues-button" } } };
+
+// The shown coordinator layout given what a saved copy may lack: each view's block in the side panel, and
+// their buttons after Herdr's tab bar. They also join the panels Herdr's tab bar remembers per space.
+export function ensureLayout() {
+  if (shared("layout") !== "coordinator") return;
+  const panels = shared("workspace.panels") ?? ["files", "changes"];
+  const missing = PANELS.map((p) => p.id).filter((id) => !panels.includes(id));
+  if (missing.length) setShared("workspace.panels", [...panels, ...missing]);
+  const tree = JSON.parse(JSON.stringify(current()));
+  let changed = false;
+  const stack = findNode(tree, "panel-body");
+  for (const p of PANELS)
+    if (stack && !stack.children?.some((c) => c.id === p.id)) {
+      stack.children = [...(stack.children ?? []), { id: p.id, type: "block", content: { mod: "coordinator", props: { view: p.id } } }];
+      changed = true;
+    }
+  const buttons = findNode(tree, "issues-button");
+  if (buttons && buttons.size?.px !== BUTTONS_PX) {
+    buttons.size = { px: BUTTONS_PX };
+    changed = true;
+  }
+  if (!buttons) {
+    const parent = (function up(n) {
+      if (n?.children?.some((c) => c.id === "tabs")) return n;
+      for (const c of n?.children ?? []) {
+        const f = up(c);
+        if (f) return f;
+      }
+      return null;
+    })(tree);
+    if (parent) {
+      const i = parent.children.findIndex((c) => c.id === "tabs");
+      const tabs = parent.children[i];
+      parent.children[i] = { id: "tabs-row", type: "row", size: tabs.size ?? { px: 42 }, children: [{ ...tabs, size: { weight: 1 } }, BUTTON_BLOCK] };
+      changed = true;
+    }
+  }
+  if (changed) run("layout.set", { layout: tree });
+}
+
+// Shows a view in the side panel; its button again hides it.
+export function showPanel(id) {
+  ensureLayout();
+  if (panelShown(id)) return run("layout.hide", { id: "panel" });
+  run("layout.select", { stack: "panel-body", child: id });
+  run("layout.show", { id: "panel" });
+}
+
+// Shows the Issues view, at one issue ({ machine, slug }) when given; without one, toggles it.
+export function showIssues(issue) {
+  if (!issue) return showPanel("issues");
+  ensureLayout();
+  setShared(SHOW, { ...issue, at: Date.now() });
+  run("layout.select", { stack: "panel-body", child: "issues" });
+  run("layout.show", { id: "panel" });
+}

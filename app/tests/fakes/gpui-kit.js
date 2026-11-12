@@ -1,0 +1,56 @@
+// A fake of gpui-kit: every element takes any style call and keeps its children, so a test can read the
+// text a view draws (textOf) and press what it can click (press).
+export function el() {
+  const node = { texts: [], kids: [], handlers: {}, _id: null };
+  const proxy = new Proxy(node, {
+    get(target, k) {
+      if (k in target) return target[k];
+      if (k === "child") return (c) => (c == null ? proxy : (typeof c === "object" ? target.kids.push(c) : target.texts.push(String(c)), proxy));
+      if (k === "children") return (list) => {
+        if (!Array.isArray(list)) throw new Error("children() takes an array");
+        for (const c of list) if (c != null) target.kids.push(c);
+        return proxy;
+      };
+      if (k === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
+      if (k === "id") return (v) => ((target._id = v), proxy);
+      if (k === "on_click" || k === "on_hover" || k === "on_key_down") return (fn) => ((target.handlers[k] = fn), proxy);
+      return () => proxy;
+    },
+  });
+  return proxy;
+}
+
+export const div = () => el();
+export const svg = () => el();
+export const image = () => el();
+export class View {}
+
+export function textOf(node) {
+  if (!node) return "";
+  return [...node.texts, ...node.kids.map(textOf)].join(" ");
+}
+
+export function find(node, id) {
+  if (!node) return null;
+  if (node._id === id) return node;
+  for (const k of node.kids) {
+    const f = find(k, id);
+    if (f) return f;
+  }
+  return null;
+}
+
+// A cx good enough for handlers and spawns: timers record, spawns run now and are awaited by settle().
+export function fakeCx() {
+  const pending = [];
+  const cx = {
+    notify() {},
+    stop_propagation() {},
+    write_to_clipboard(t) { cx.clipboard = t; },
+    focus_handle: () => ({ focus() {} }),
+    spawn(fn) { pending.push(Promise.resolve().then(() => fn(cx))); },
+    timer: { every() {}, after(_ms, fn) { pending.push(Promise.resolve().then(() => fn(cx))); } },
+    async settle() { while (pending.length) await pending.shift(); },
+  };
+  return cx;
+}
