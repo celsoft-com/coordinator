@@ -5,9 +5,9 @@
 // panel's loop: a hub missing an account, or holding an older token, is sent it; one this computer signed out of
 // is signed out there too. Its status is shared for Settings and the setup check.
 
-import { exec, appHome, shared, setShared } from "herdr";
+import { exec, hc, appHome, shared, setShared } from "herdr";
 import { coordJson } from "./install.js";
-import { machineKey } from "./machine.js";
+import { machineKey, userShell } from "./machine.js";
 import { COORD_HOME } from "./shared.js";
 
 export const STATUS = "coordinator.github";
@@ -26,9 +26,16 @@ const SEND = `HC=$(command -v hc || echo "$HOME/.local/bin/hc")
 gh auth token --hostname github.com --user "$1" | "$HC" exec -i --on "$2" --timeout 60 -- sh -c "$3" sh "$1"`;
 const RECEIVE = `exec "$HOME/${COORD_HOME}/bin/coord" github receive "$1" --json`;
 
-// The sign-in: gh's browser sign-in here, its words in a file the app reads for the one-time code.
-const SIGN_IN = `GH_BROWSER=true BROWSER=true gh auth login --hostname github.com --web >"$1" 2>&1 </dev/null`;
-const CODE = `i=0; while [ $i -lt 60 ]; do grep -q 'one-time code' "$1" 2>/dev/null && break; sleep 0.25; i=$((i+1)); done; cat "$1" 2>/dev/null`;
+// The sign-in: gh's browser sign-in, run in a hidden herdr-core terminal here (it waits for the user's approval,
+// longer than any exec should, and an exec's children end with it), its words and then its exit in a file ($1),
+// with the user's shell's PATH ($2) so gh is found.
+const SIGN_IN_TERMINAL = "coordinator-github-sign-in";
+const SIGN_IN = `[ -n "$2" ] && PATH="$2:$PATH" && export PATH
+GH_BROWSER=true BROWSER=true gh auth login --hostname github.com --web >"$1" 2>&1 </dev/null
+echo "coord-exit:$?" >>"$1"`;
+// The file once it shows a pattern ($2), or after 20 seconds: short, so one exec never holds up the next.
+const WAIT = `i=0; while [ $i -lt 80 ]; do grep -Eq "$2" "$1" 2>/dev/null && break; sleep 0.25; i=$((i+1)); done; cat "$1" 2>/dev/null`;
+const SIGN_IN_MS = 10 * 60_000;
 
 // { gh, accounts: [{ login, fp }], hubs: { key: { at, error, accounts: { login: { state, error } } } }, signIn } as last seen.
 export const githubStatus = () => shared(STATUS) ?? null;
@@ -103,24 +110,37 @@ export class AccountSync {
 export const accountSync = new AccountSync();
 
 // gh's browser sign-in on this computer: `onCode(code)` once gh gives its one-time code (for the user to paste on
-// GitHub's page), then resolves once they've approved it, or rejects.
+// GitHub's page), then resolves once they've approved it, or rejects. A sign-in still running from before is ended.
 export async function signIn(onCode) {
   const file = `${appHome()}/coordinator/gh-sign-in.txt`;
+  const wait = async (pattern) => (await exec("sh", ["-c", WAIT, "sh", file, pattern], { timeout: 30000 })).stdout;
+  await hc(["kill", SIGN_IN_TERMINAL]).catch(() => null);
+  await hc(["rm", SIGN_IN_TERMINAL]).catch(() => null);
   // Herdr's fs has no rm: a fresh file through the shell, so an old one's code is never read.
   await exec("sh", ["-c", 'mkdir -p "$(dirname "$1")" && rm -f "$1"', "sh", file]);
   publish({ signIn: { state: "starting", code: null } });
-  const done = exec("sh", ["-c", SIGN_IN, "sh", file], { timeout: 600000 });
-  const shown = await exec("sh", ["-c", CODE, "sh", file], { timeout: 30000 });
-  const code = shown.stdout.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/)?.[1];
+  const { path } = await userShell(null);
+  const started = await hc(["run", "--bg", "--no-parent", "--no-notify", "--name", SIGN_IN_TERMINAL, "--", "sh", "-c", SIGN_IN, "sh", file, path ?? ""]);
+  if (started.code !== 0) {
+    publish({ signIn: null });
+    throw new Error(`Couldn't start gh's sign-in: ${(started.stderr || started.stdout).trim()}`);
+  }
+  let text = await wait("one-time code|coord-exit:");
+  const code = text.match(/one-time code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})/)?.[1];
   if (code) {
     publish({ signIn: { state: "waiting", code } });
     onCode(code);
   }
-  const r = await done;
+  const until = Date.now() + SIGN_IN_MS;
+  while (!/coord-exit:/.test(text) && Date.now() < until) text = await wait("coord-exit:");
+  const exit = text.match(/coord-exit:(\d+)/)?.[1];
+  await hc(["rm", SIGN_IN_TERMINAL]).catch(() => null);
   await exec("rm", ["-f", file]);
-  if (r.code !== 0) {
-    publish({ signIn: { state: "failed", code: null } });
-    throw new Error(code ? "GitHub's sign-in wasn't approved in time." : (shown.stdout.trim().split("\n").pop() || "gh's sign-in didn't start."));
+  if (exit !== "0") {
+    await hc(["kill", SIGN_IN_TERMINAL]).catch(() => null);
+    publish({ signIn: null });
+    const said = text.split("\n").filter((l) => l.trim() && !/^coord-exit:|one-time code|Open this URL|clipboard|exit status/.test(l)).pop();
+    throw new Error(exit === undefined ? "GitHub's sign-in wasn't approved within 10 minutes." : said || `gh's sign-in failed (exit ${exit}).`);
   }
   publish({ signIn: null });
 }
