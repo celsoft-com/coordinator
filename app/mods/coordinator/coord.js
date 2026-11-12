@@ -7,13 +7,14 @@ import { connect } from "node:net";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { parseSlot, slotName, slotOf, sender } from "./shared.js";
 import { SOCKET, STATE, codeVersion, serve } from "./server.js";
 import { exclusive, waitWhile } from "./lock.js";
 import { HC } from "./hc.js";
 import * as issues from "./issues.js";
+import * as docs from "./docs.js";
 
 const USAGE = `coord ls                       the agents on this machine, by slot
 coord send <slot|user> "<message>" [--about <issue>]
@@ -22,6 +23,12 @@ coord send <slot|user> "<message>" [--about <issue>]
 coord log [n] [--slot <slot>]  the last n messages on this machine (default 20), or one slot's
 coord land [--more]            land this worktree's work: push it, or open its PR and watch it until it merges;
                                that records the slot landed on its issue (--more: a piece of it, not that)
+coord doc publish <file.html|folder> [--name <name>] [--title "<t>"] [--issue <slug>]
+                               an HTML page into the issue (default: this slot's track's), versioned on the hub
+coord doc ls [--issue <slug>]  the issue's documents
+coord plan <document|url> [--name "<name>"] [--issue <slug>]   record a plan on the issue
+coord plan approve <plan> [--issue <slug>]                     the user's approval; its slots are told
+coord issue leash <slug> gated|free   gated: its agents ask before building and before landing
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -90,13 +97,16 @@ async function ready() {
     execFileSync(HC, ["run", "--bg", "--no-parent", "--no-notify", "--name", NAME, "--", process.execPath, self, "serve", [dirname(HC), dirname(process.execPath), process.env.PATH].join(delimiter)], { stdio: "ignore" });
     await serving();
   }, serving);
-  if ((await request("hello").catch(() => null))?.version !== want) fail("The coordinator server didn't start; `hc read coordinator` shows why.");
+  if ((await request("hello").catch(() => null))?.version !== want) throw new Error("The coordinator server didn't start; `hc read coordinator` shows why.");
 }
 
 async function call(method, params) {
-  await ready();
+  await ready().catch((e) => fail(e.message));
   return request(method, params).catch((e) => fail(e.message, e.refusal ?? 1));
 }
+
+// A call that may go unanswered (the server can't start): null then, never an exit.
+const attempt = (method, params) => ready().then(() => request(method, params)).catch(() => null);
 
 function me() {
   const s = slotOf(process.cwd());
@@ -121,7 +131,8 @@ const split = (text) => (text === undefined ? undefined : text.split(",").map((r
 function printIssue(i, json) {
   if (json) return console.log(JSON.stringify(i, null, 2));
   const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
-  console.log(`${i.slug}: ${i.title}, ${i.state}${closed}`);
+  console.log(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${i.leash ?? "gated"}`);
+  for (const p of i.plans ?? []) console.log(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
   for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
   if (!i.slots.length) console.log("  no repos yet");
   console.log(`\n${i.body.trim() || "(no description)"}`);
@@ -137,6 +148,8 @@ function issue(args) {
       const found = issues.list({ all: Boolean(g.all) });
       if (g.json) return console.log(JSON.stringify(found, null, 2));
       for (const i of found) console.log(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
+    } else if (sub === "leash") {
+      printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
       const d = issues.draft(f.rest.join(" "));
       if (f.json) return console.log(JSON.stringify(d, null, 2));
@@ -180,6 +193,43 @@ else if (command === "send") {
   const r = await call("land", { cwd: process.cwd(), more: args.includes("--more") });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
+} else if (command === "doc") {
+  const [sub, ...rest] = args;
+  const f = flags(rest);
+  const slug = f.issue ?? slotOf(process.cwd())?.track;
+  if (!slug) fail("Name the issue (--issue <slug>): this isn't a slot's worktree.", 2);
+  try {
+    if (sub === "publish") {
+      const path = resolve(f.rest[0] ?? "");
+      const r = docs.publish({ slug, name: f.name ?? docs.docName(path), path, title: f.title, by: me().slot ?? "the user" });
+      console.log(f.json ? JSON.stringify(r, null, 2) : `Published ${r.name} on ${slug}, version ${r.version}. The user opens it from the issue.`);
+    } else if (sub === "ls") {
+      const all = docs.list(slug);
+      if (f.json) console.log(JSON.stringify(all, null, 2));
+      else for (const d of all) console.log(`${d.name}\tversion ${d.versions.at(-1)?.n}\t${d.title}\t${d.folder}`);
+    } else if (sub === "files") console.log(JSON.stringify(docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined), null, 2));
+    else fail(USAGE, 2);
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "plan") {
+  const approving = args[0] === "approve";
+  const f = flags(approving ? args.slice(1) : args);
+  const slug = f.issue ?? slotOf(process.cwd())?.track;
+  if (!slug || !f.rest[0]) fail(USAGE, 2);
+  try {
+    if (approving) {
+      const { issue, plan } = docs.approvePlan({ slug, plan: f.rest[0] });
+      for (const s of issue.slots.filter((s) => s.status === "working"))
+        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `Your plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.` });
+      console.log(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
+    } else {
+      const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });
+      console.log(f.json ? JSON.stringify(issue.plans, null, 2) : `Recorded on ${slug}; the user approves it from the issue.`);
+    }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });

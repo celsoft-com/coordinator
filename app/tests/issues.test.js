@@ -119,7 +119,7 @@ function fakeClaude(home, answers) {
 }
 const draft = (home, bin, text) => {
   try {
-    return { out: JSON.parse(execFileSync("node", [MOD + "/coord.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" })) };
+    return { out: JSON.parse(execFileSync("node", [MOD + "/coord.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" })) };
   } catch (e) {
     return { err: e.stderr };
   }
@@ -176,7 +176,7 @@ const landings = (home, bin, code) =>
     const told = [];
     const l = new Landings(store, { hc: (...a) => { calls.push(a.join(" ")); throw new Error("no running terminal"); }, tell: (slot, text) => told.push(slot + ": " + text), addressOf: () => "t99" });
     ${code}
-  `], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
+  `], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" }).trim().split("\n").pop());
 
 test("a merged PR lands its slot and closes its issue even when the agent's terminal is gone", (t) => {
   const home = scratch(t);
@@ -270,6 +270,6 @@ test("a merged PR's slot hears of it even with no agent running: the message is 
     const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
     l.land({ cwd: ${JSON.stringify(demo)} });
     l.watch();
-    console.log(JSON.stringify(mail.take({ slot: "demo@t11" })));`], { env: { ...env(home), PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+    console.log(JSON.stringify(mail.take({ slot: "demo@t11" })));`], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" });
   assert.match(JSON.parse(out), /From coordinator: https:\/\/github.com\/org\/demo\/pull\/7 merged/);
 });

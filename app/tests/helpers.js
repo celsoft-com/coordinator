@@ -1,6 +1,6 @@
 // Scratch homes, repos with a bare origin, and coord or Node code run as a machine whose home that is.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,17 @@ export function scratch(t) {
   return home;
 }
 
-export const env = (home) => ({ ...process.env, ...GIT, HOME: home });
+// A machine with this home: never the real herdr-core. A stand-in hc that refuses everything comes first on
+// PATH, so nothing a test runs can reach the live one (its server, its terminals).
+export function env(home) {
+  const bin = join(home, ".test-bin");
+  if (!existsSync(join(bin, "hc"))) {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "hc"), "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n");
+    chmodSync(join(bin, "hc"), 0o755);
+  }
+  return { ...process.env, ...GIT, HOME: home, PATH: `${bin}:${process.env.PATH}` };
+}
 
 export function sh(home, script, cwd) {
   return execFileSync("sh", ["-c", script], { cwd, env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

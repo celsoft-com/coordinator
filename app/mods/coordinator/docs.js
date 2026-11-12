@@ -1,0 +1,115 @@
+// Documents and plans on an issue, kept on its hub. A document is an HTML page (a file, or a folder with an
+// index.html) an agent publishes into its issue under a name, kept in numbered versions: a publish replaces the
+// newest until work on the issue lands after it, then adds the next, so each version is the page as one landing
+// left it. A plan is a document (or any link) recorded on the issue, approved by the user; approval records the
+// version it was given to. Folder: issues/<slug>/docs/<name>/: doc.json and one folder per version.
+// Run by Node, never loaded by the mod.
+
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { HUB, show, landedAt, setPlans } from "./issues.js";
+import { Refusal } from "./refusal.js";
+import { announce } from "./records.js";
+
+const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const MAX_BYTES = 64 * 1024 * 1024;
+const folder = (slug, name) => join(HUB, "issues", slug, "docs", name);
+const now = () => new Date().toISOString();
+
+function readDoc(slug, name) {
+  try {
+    return { name, ...JSON.parse(readFileSync(join(folder(slug, name), "doc.json"), "utf8")) };
+  } catch {
+    return null;
+  }
+}
+
+function size(path) {
+  const s = statSync(path);
+  if (!s.isDirectory()) return s.size;
+  return readdirSync(path).reduce((n, f) => n + size(join(path, f)), 0);
+}
+
+// Publishes path (an .html file, or a folder with index.html) as the issue's document `name`; says its version.
+export function publish({ slug, name, path, title, by }) {
+  const issue = show(slug);
+  if (!NAME.test(name ?? "")) throw new Refusal("A document's name is lowercase letters, digits and single dashes, like plan or design-notes.", 2);
+  if (!path || !existsSync(path)) throw new Refusal(`There's nothing at ${path}.`, 2);
+  const isDir = statSync(path).isDirectory();
+  if (isDir ? !existsSync(join(path, "index.html")) : !/\.html?$/i.test(path)) throw new Refusal("Publish an .html file, or a folder with an index.html.", 2);
+  if (size(path) > MAX_BYTES) throw new Refusal("A document is at most 64MB.", 2);
+  const doc = readDoc(slug, name) ?? { title: title ?? name, publisher: by, versions: [] };
+  const newest = doc.versions.at(-1);
+  const landed = landedAt(issue);
+  // A new version once work landed after the newest; else the newest is replaced.
+  const n = newest && !(landed && landed > newest.at) ? newest.n : (newest?.n ?? 0) + 1;
+  const into = join(folder(slug, name), String(n));
+  const staged = `${into}.new`;
+  rmSync(staged, { recursive: true, force: true });
+  mkdirSync(staged, { recursive: true });
+  if (isDir) cpSync(path, staged, { recursive: true, dereference: false, filter: (src) => !statSync(src, { throwIfNoEntry: false })?.isSymbolicLink?.() });
+  else cpSync(path, join(staged, "index.html"));
+  rmSync(into, { recursive: true, force: true });
+  renameSync(staged, into);
+  const version = { n, at: now(), by };
+  doc.versions = [...doc.versions.filter((v) => v.n !== n), version];
+  if (title) doc.title = title;
+  writeFileSync(join(folder(slug, name), "doc.json"), `${JSON.stringify({ ...doc, name: undefined }, null, 2)}\n`);
+  announce();
+  return { slug, name, title: doc.title, version: n, folder: into };
+}
+
+// The issue's documents, each with its versions and the folder of its newest.
+export function list(slug) {
+  show(slug);
+  const root = join(HUB, "issues", slug, "docs");
+  if (!existsSync(root)) return [];
+  return readdirSync(root)
+    .map((name) => readDoc(slug, name))
+    .filter(Boolean)
+    .map((d) => ({ ...d, folder: join(folder(slug, d.name), String(d.versions.at(-1)?.n ?? 1)) }));
+}
+
+// One version's files (paths relative to its folder), for copying to the user's computer.
+export function files(slug, name, n) {
+  const doc = readDoc(slug, name);
+  if (!doc) throw new Refusal(`No document ${name} on ${slug}.`, 3);
+  const v = n ?? doc.versions.at(-1)?.n;
+  const root = join(folder(slug, name), String(v));
+  const out = [];
+  const walk = (dir, rel) => {
+    for (const f of readdirSync(dir)) {
+      const p = join(dir, f);
+      if (statSync(p).isDirectory()) walk(p, rel ? `${rel}/${f}` : f);
+      else out.push(rel ? `${rel}/${f}` : f);
+    }
+  };
+  walk(root, "");
+  return { slug, name, version: v, folder: root, files: out };
+}
+
+// Records a plan on the issue: a document of it (by name) or a link; a known one renamed when named.
+export function recordPlan({ slug, target, name = "Plan", by }) {
+  const issue = show(slug);
+  const isDoc = !/^https?:\/\//.test(target);
+  if (isDoc && !readDoc(slug, target)) throw new Refusal(`No document ${target} on ${slug}: publish it with coord doc publish first, or give a link.`, 3);
+  const plans = [...(issue.plans ?? [])];
+  const at = plans.findIndex((p) => p.target === target);
+  if (at >= 0) plans[at] = { ...plans[at], name };
+  else plans.push({ name, target, doc: isDoc, by, at: now(), approved: null });
+  return setPlans(slug, plans);
+}
+
+// The user approves a plan (by its target or name): recorded with the version it was given to.
+export function approvePlan({ slug, plan }) {
+  const issue = show(slug);
+  const plans = [...(issue.plans ?? [])];
+  const at = plans.findIndex((p) => p.target === plan || p.name === plan);
+  if (at < 0) throw new Refusal(`No plan ${plan} on ${slug}.`, 3);
+  const p = plans[at];
+  const version = p.doc ? readDoc(slug, p.target)?.versions.at(-1)?.n ?? null : null;
+  plans[at] = { ...p, approved: { at: now(), version } };
+  return { issue: setPlans(slug, plans), plan: plans[at] };
+}
+
+export const docName = (path) => basename(path).replace(/\.html?$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

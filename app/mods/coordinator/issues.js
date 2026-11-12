@@ -48,7 +48,7 @@ function view(slug, meta, body) {
   });
   // Held from its first slot's start until it closes; open while none has started.
   const state = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  return { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state, slots, body };
+  return { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], plans: [], leash: "gated", created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state, slots, body };
 }
 
 function read(slug) {
@@ -213,4 +213,22 @@ export function draft(text) {
   }
   const title = titleError(d.title ?? "") ? text.trim().split("\n")[0].slice(0, 120) : d.title.trim();
   return { track, title, type: TYPES.includes(d.type) ? d.type : "task" };
+}
+
+// When work on the issue last landed (its slots' landings), or null.
+export function landedAt(issue) {
+  const times = issue.slots.map((s) => s.landed?.at).filter(Boolean).sort();
+  return times.at(-1) ?? null;
+}
+
+// The issue's plans, replaced (docs.js keeps their rules).
+export function setPlans(slug, plans) {
+  return save({ ...show(slug), plans });
+}
+
+// Gated (its agents ask before building and before landing) or free.
+export const LEASHES = ["gated", "free"];
+export function setLeash(slug, leash) {
+  if (!LEASHES.includes(leash)) throw new Refusal(`A leash is ${LEASHES.join(" or ")}.`, 2);
+  return save({ ...show(slug), leash });
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { MOD } from "./helpers.js";
 
 // Run by Node on hubs, never loaded by the mod (they import node: modules the app doesn't have).
-const NODE_ONLY = ["coord.js", "server.js", "land.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js"];
+const NODE_ONLY = ["coord.js", "server.js", "land.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js"];
 
 for (const f of readdirSync(MOD).filter((f) => f.endsWith(".js") && !NODE_ONLY.includes(f)))
   test(`${f} loads`, async () => {
