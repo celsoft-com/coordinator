@@ -104,3 +104,22 @@ test("the setup dialog lists what a hub lacks with its command and Copy", async 
   assert.equal(cx.clipboard, "brew install node");
   await cx.settle();
 });
+
+test("New issue starts from what it's about, and Draft fills in its track, title and type", async () => {
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  fake.props = { dialog: "issue" };
+  const cx = fakeCx();
+  const dialog = new IssueDialog(null, cx);
+  let tree = dialog.render(theme);
+  for (const want of ["New issue", "What's it about?", "Draft with Claude", "Track", "Title", "Type", "Bug", "Feature", "Task", "Chore", "Repos"]) assert.ok(textOf(tree).includes(want), want);
+  find(tree, "is-draft").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.match(dialog.error, /Say what it's about first/);
+  dialog.body = { value: () => "Make hub headers stand out" };
+  find(dialog.render(theme), "is-draft").handlers.on_click(null, cx);
+  await cx.settle();
+  tree = dialog.render(theme);
+  assert.ok(dialog.slugInput.value());
+  assert.ok(dialog.title.value());
+  assert.ok(textOf(tree).includes("Draft again"));
+});

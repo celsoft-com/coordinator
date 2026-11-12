@@ -32,7 +32,7 @@ const issuesOpen = () => {
 };
 const key = (machine) => machine ?? "";
 
-export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 660, props: { dialog: "issue", ...p } });
+export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "dialog", width: 600, height: 0.85, props: { dialog: "issue", ...p } });
 
 export class IssuesView {
   constructor(_view, cx) {

@@ -12,6 +12,7 @@ import { coordJson } from "./install.js";
 import { listRepos, startIssue, repoName, cloneRepo } from "./slots.js";
 
 const short = (repo) => repo.split("/").pop();
+const TYPES = ["bug", "feature", "task", "chore"];
 
 export class IssueDialog {
   constructor(_view, cx) {
@@ -32,7 +33,9 @@ export class IssueDialog {
     this.filter = InputState.new({ placeholder: "Find a repo, or org/repo to clone" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.body = this.editor("");
-    (this.slug ? this.title : this.slugInput).focus();
+    this.type = "task";
+    this.drafted = null;
+    if (this.slug) this.title.focus();
     if (this.hub) this.load(cx);
   }
 
@@ -77,6 +80,18 @@ export class IssueDialog {
       }
       this.busy = null;
       cx.notify();
+    });
+  }
+
+  // Claude drafts the track name, title and type from what the description says; each stays editable.
+  // MOCKUP: fills in sample values until the look is approved.
+  draft(cx) {
+    this.act(cx, "draft", async () => {
+      if (!this.body.value().trim()) throw new Error("Say what it's about first.");
+      this.slugInput.set_value("sample-track-name");
+      this.title.set_value("Sample title drafted from the description");
+      this.type = "feature";
+      this.drafted = "sample";
     });
   }
 
@@ -131,6 +146,15 @@ export class IssueDialog {
     return div().h(30).px(8).flex().items_center().rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
   }
 
+  types(t) {
+    return h_flex().gap(6).children(TYPES.map((x) =>
+      div().id(`is-type-${x}`).px(10).h(26).flex().items_center().rounded(7).cursor_pointer().text_size(12.5)
+        .bg(this.type === x ? t.selected : t.raised).text_color(this.type === x ? t.foreground : t.muted)
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { this.type = x; cx.notify(); })
+        .child(x.charAt(0).toUpperCase() + x.slice(1))));
+  }
+
   label(t, text) {
     return div().pt(6).text_size(11).font_medium().text_color(t.dim).child(text);
   }
@@ -173,9 +197,20 @@ export class IssueDialog {
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { this.pickHub(h, cx); cx.notify(); })
           .child(machineLabel(h.machine))))))
-      .when(!this.slug, (el) => el.child(this.label(t, "Track")).child(this.field(t, this.slugInput)))
+      // A new issue starts from what it's about; Claude drafts the rest from that.
+      .when(!this.slug, (el) => el
+        .child(this.label(t, "What's it about?"))
+        .child(div().h(110).flex_none().rounded(8).border_1().border_color(t.border).overflow_hidden().child(Editor.new(this.body).size_full()))
+        .child(h_flex().pt(2).gap(10).items_center()
+          .child(this.button(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", !this.drafted, (cx) => this.draft(cx)))
+          .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type."))
+          .when(this.drafted === "sample", (el) => el.child(div().px(5).rounded(4).bg(t.dim + "26").text_size(10).text_color(t.dim).child("Sample"))))
+        .child(this.label(t, "Track"))
+        .child(this.field(t, this.slugInput)))
       .child(this.label(t, "Title"))
       .child(this.field(t, this.title))
+      .child(this.label(t, "Type"))
+      .child(this.types(t))
       .child(this.label(t, "Repos"))
       .child(this.field(t, this.filter))
       .child(
@@ -198,8 +233,9 @@ export class IssueDialog {
               .child(r);
           })),
       )
-      .child(this.label(t, "Description"))
-      .child(div().flex_1().min_h(80).rounded(8).border_1().border_color(t.border).overflow_hidden().child(Editor.new(this.body).size_full()))
+      .when(Boolean(this.slug), (el) => el
+        .child(this.label(t, "Description"))
+        .child(div().flex_1().min_h(80).rounded(8).border_1().border_color(t.border).overflow_hidden().child(Editor.new(this.body).size_full())))
       .child(
         h_flex().pt(8).gap(8).items_center()
           .child(this.button(t, "is-save", this.busy === "save" ? "Saving…" : "Save", false, (cx) => this.act(cx, "save", () => this.save())))
