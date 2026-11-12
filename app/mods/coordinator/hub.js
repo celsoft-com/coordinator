@@ -45,14 +45,17 @@ export async function switchHub(machine, on) {
   if (r.code !== 0) throw new Error(`couldn't switch ${machineLabel(machine)} ${on ? "on" : "off"} as a hub: ${r.stderr.trim()}`);
 }
 
-// The latest issue change each hub's server announced (a label on its coordinator terminal), by machine ("" here).
-export function changeStamps() {
+// What each hub's server last announced (labels on its coordinator terminal: LABEL.changed, inbox, pending),
+// by machine key ("" here): { [key]: labels }.
+export function serverLabels() {
   const out = {};
   for (const t of terminals()) {
     if (t.name !== "coordinator") continue;
     const at = String(t.address ?? "");
-    const machine = at.includes("/") ? at.slice(0, at.indexOf("/")) : "";
-    out[machine] = t.labels?.[LABEL.changed] ?? "";
+    out[at.includes("/") ? at.slice(0, at.indexOf("/")) : ""] = t.labels ?? {};
   }
   return out;
 }
+
+// When each hub's issues last changed, by machine key.
+export const changeStamps = () => Object.fromEntries(Object.entries(serverLabels()).map(([k, l]) => [k, l[LABEL.changed] ?? ""]));

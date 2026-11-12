@@ -25,3 +25,15 @@ test("other moves, and staying put, aren't told", () => {
   assert.deepEqual(r.notes, []);
   assert.deepEqual(stageNotices({ t1: "pr" }, at("pr")).notes, []);
 });
+
+const { newForUser, lastSeenTimes } = await import(join(MOD, "hub-messages.js"));
+const mail = (slot, at, unread = 1) => ({ mini: { inbox: { [slot]: { unread, last: { at, message: "hi" } } } } });
+
+test("the user's messages: none told on the first read, then each newer one, also from a slot new since", () => {
+  assert.deepEqual(newForUser({}, mail("a@t", "1")), []);
+  const seen = lastSeenTimes(mail("a@t", "1"));
+  assert.deepEqual(newForUser(seen, mail("a@t", "1")), []);
+  assert.equal(newForUser(seen, mail("a@t", "2"))[0].slot, "a@t");
+  assert.equal(newForUser(seen, { mini: { inbox: { "b@t": { unread: 1, last: { at: "1", message: "x" } } } } })[0].slot, "b@t");
+  assert.deepEqual(newForUser(seen, mail("a@t", "2", 0)), [], "already seen elsewhere");
+});

@@ -5,8 +5,8 @@
 // use it. The token stays in gh's own store on that machine; Coordinator never
 // sees or keeps it.
 
-import { hc, run, terminals, notify, exec, window } from "herdr";
-import { userShell, machineLabel } from "./machine.js";
+import { hc, run, terminals, notify } from "herdr";
+import { userShell, machineLabel, openLink } from "./machine.js";
 
 const LOGIN = `[ -n "$1" ] && PATH="$1:$PATH" && export PATH
 echo "Connecting GitHub on this machine for Coordinator, through gh."
@@ -48,8 +48,7 @@ function handOver(cx, address, tries = 120) {
       return;
     }
     cx.write_to_clipboard(code);
-    const opener = window()?.platform === "macos" ? "open" : window()?.platform === "windows" ? "explorer.exe" : "xdg-open";
-    await exec(opener, [DEVICE]).catch(() => null);
+    await openLink(DEVICE);
     notify({ title: `GitHub code ${code} copied`, body: `Paste it at ${DEVICE}, open in your browser, then approve. Press Enter in the sign-in terminal if it asks.`, level: "info" });
   });
 }

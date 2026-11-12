@@ -4,7 +4,7 @@
 // program every shell can run. Commands are plain sh with that PATH. Asked again
 // when the machine is checked again.
 
-import { exec } from "herdr";
+import { exec, window } from "herdr";
 
 // A machine as Herdr names it (null: this computer): as a key, compared, and for people.
 export const machineKey = (machine) => machine ?? "";
@@ -43,4 +43,10 @@ export function forgetPath(machine) {
 export async function sh(machine, script, args = [], { timeout = 30000 } = {}) {
   const { path } = await userShell(machine);
   return exec("sh", ["-c", '[ -n "$1" ] && PATH="$1:$PATH" && export PATH; s="$2"; shift 2; exec /bin/sh -c "$s" sh "$@"', "sh", path, script, ...args], { on: machine, timeout });
+}
+
+// Opens a link in the user's browser, on their own computer (exec without a machine runs here).
+export function openLink(url) {
+  const platform = window()?.platform;
+  return exec(platform === "macos" ? "open" : platform === "windows" ? "explorer.exe" : "xdg-open", [url]).catch(() => null);
 }

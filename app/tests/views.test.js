@@ -56,14 +56,51 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
   await cx.settle();
 });
 
-test("the Slot view shows the focused space's slot", () => {
-  const text = textOf(new SlotView().render(theme));
-  for (const want of ["herdr-mod", "coordinator", "Working", "Building", "adding the badge", "got it"]) assert.ok(text.includes(want), want);
+// A hub answering coord: a slot record, its messages, and what a send says.
+function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" } } = {}) {
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("log")) return { code: 0, stdout: JSON.stringify(messages), stderr: "" };
+    if (args.includes("seen")) return { code: 0, stdout: "{}", stderr: "" };
+    if (args.includes("send")) return { code: 0, stdout: JSON.stringify(sent), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ properties: [], badges: [], ...record }), stderr: "" };
+  };
+  return calls;
+}
+
+test("the Slot view shows the focused space's slot: its facts, messages, landing, properties and badges", async () => {
+  const calls = hubAnswers({
+    record: { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-12T00:00:00Z" }, properties: [{ name: "Preview", value: "pr-7.example.com", link: "https://pr-7.example.com" }], badges: [{ label: "Release: Publishing", tone: "info" }] },
+    messages: [{ at: "2026-11-12T00:00:00Z", from: { slot: "coordinator@herdr-mod" }, to: "user", message: "PR is up" }, { at: "2026-11-12T00:01:00Z", from: { slot: "api@herdr-mod" }, to: "coordinator@herdr-mod", about: "herdr-mod", message: "ready?" }],
+  });
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  const text = textOf(view.render(theme));
+  for (const want of ["herdr-mod", "coordinator", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
+  assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
+});
+
+test("the Slot view sends the user's message to its agent, and says when it's kept for the next one", async () => {
+  const calls = hubAnswers({ sent: { state: "queued", at: "2026-11-12T00:02:00Z" } });
+  fake.notes = [];
+  const cx = fakeCx();
+  const view = new SlotView(null, cx);
+  await cx.settle();
+  view.draft.set_value("please rebase");
+  find(view.render(theme), "slot-send").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("send") && c.includes("please rebase")));
+  assert.equal(view.draft.value(), "");
+  assert.match(fake.notes.at(-1).title, /Kept for coordinator@herdr-mod/);
 });
 
 test("the Slot view says when the focused space isn't a slot", () => {
   fake.spaces = [{ ...SPACE, folder: "/Users/u/Development/repos/org/x" }];
-  assert.match(textOf(new SlotView().render(theme)), /isn't a slot/);
+  assert.match(textOf(new SlotView(null, fakeCx()).render(theme)), /isn't a slot/);
 });
 
 test("Issues lists a hub's issues, held first, and opens one with its slots", async () => {

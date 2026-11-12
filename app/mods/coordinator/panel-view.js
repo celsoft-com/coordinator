@@ -9,20 +9,21 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify } from "herdr";
 import { slotOf, LABEL } from "./shared.js";
 import { readHubIssues } from "./hub-issues.js";
+import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
 import { upkeep } from "./upkeep.js";
 import { resume } from "./slots.js";
 import { openRemove } from "./remove-dialog.js";
 import { followSettings, hubs } from "./store.js";
-import { changeStamps } from "./hub.js";
+import { serverLabels } from "./hub.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { ensureLayout, showIssues, openSettings } from "./layout.js";
-import { hubHeader, link, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note } from "./ui.js";
+import { ensureLayout, showIssues, showPanel, openSettings } from "./layout.js";
+import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note } from "./ui.js";
 import { stageNotices } from "./notices.js";
 
 const WATCH_MS = 1000;
-// Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
+// Hubs say when issues change (a label on their server's terminal); this look is for a hub whose server isn't running.
 const ISSUES_MS = 60_000;
 const KEEP_MS = 10 * 60_000;
 
@@ -33,6 +34,9 @@ export class PanelView {
   constructor(_view, cx) {
     ensureLayout();
     this.issues = {};
+    this.mail = {};
+    this.mailSeen = undefined;
+    this.resumed = {};
     this.stages = {};
     this.hovered = null;
     this.checking = new Set();
@@ -46,10 +50,17 @@ export class PanelView {
 
   // What changed since the last look: a hub's issues (read them), a hub never checked (check it), a stage moved on (say so).
   watch(cx) {
-    const stamp = JSON.stringify([hubs().map((h) => [machineKey(h.machine), h.online]), changeStamps()]);
-    if (stamp !== this.stamp) {
-      this.stamp = stamp;
+    const online = hubs().map((h) => [machineKey(h.machine), h.online]);
+    const labels = serverLabels();
+    const issuesStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.changed]])]);
+    if (issuesStamp !== this.issuesStamp) {
+      this.issuesStamp = issuesStamp;
       this.readIssues(cx);
+    }
+    const mailStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.inbox], l[LABEL.pending]])]);
+    if (mailStamp !== this.mailStamp) {
+      this.mailStamp = mailStamp;
+      this.readMail(cx);
     }
     for (const h of hubs()) if (h.online && !checksOf(h.machine)) this.keep(cx, h);
     const { next, notes } = stageNotices(this.stages, this.agentStages());
@@ -82,6 +93,35 @@ export class PanelView {
     });
   }
 
+  // The user's messages (each new one told), and slots whose messages wait for an agent: each brought back,
+  // once per new message, as a message to a slot always did.
+  readMail(cx) {
+    if (this.readingMail) return;
+    this.readingMail = true;
+    cx.spawn(async (cx) => {
+      const mail = await readMail();
+      if (this.mailSeen !== undefined)
+        for (const n of newForUser(this.mailSeen, mail))
+          notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
+      this.mailSeen = lastSeenTimes(mail);
+      this.mail = mail;
+      this.bringBack(mail);
+      this.readingMail = false;
+      cx.notify();
+    });
+  }
+
+  bringBack(mail) {
+    const all = agents();
+    for (const [key, m] of Object.entries(mail))
+      for (const [slotName, count] of Object.entries(m.waiting ?? {})) {
+        const space = spaces().find((s) => machineKey(s.machine) === key && slotOf(s.folder) && `${slotOf(s.folder).repo}@${slotOf(s.folder).track}` === slotName);
+        if (!space || all.some((a) => a.space === space.id) || this.resumed[`${key}|${slotName}`] === count) continue;
+        this.resumed[`${key}|${slotName}`] = count;
+        act(`Couldn't bring ${slotName} back`, () => resume(space, slotOf(space.folder)));
+      }
+  }
+
   keepAll(cx) {
     for (const h of hubs().filter((h) => h.online)) this.keep(cx, h);
   }
@@ -111,12 +151,18 @@ export class PanelView {
 
   slotRow(t, { s, slot, a, repo }, labels) {
     const l = a ? labels.get(a.address) ?? {} : {};
+    const unread = slot ? this.mail[machineKey(s.machine)]?.inbox?.[`${slot.repo}@${slot.track}`]?.unread ?? 0 : 0;
     const hovered = this.hovered === s.id;
     const lastMessage = l[LABEL.message];
     return h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(lastMessage ? 44 : 30).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
       .when(s.active, (el) => el.bg(t.selected))
       .hover((el) => el.bg(t.hover))
-      .on_click(() => (a ? run("pane.focus", { pane: a.pane }) : run("space.select", { id: s.id })))
+      .on_click(() => {
+        if (a) run("pane.focus", { pane: a.pane });
+        else run("space.select", { id: s.id });
+        // Messages for the user are read in the slot's own view.
+        if (unread > 0) showPanel("slot");
+      })
       .on_hover((on, cx) => {
         if (on) this.hovered = s.id;
         else if (this.hovered === s.id) this.hovered = null;
@@ -134,6 +180,7 @@ export class PanelView {
         cx.stop_propagation();
         openRemove(s);
       }, { size: 11 })))
+      .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${s.id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(Boolean(l[LABEL.stage]), (el) => el.child(stageBadge(t, l[LABEL.stage], { id: `stage-${s.id}`, tooltip: l[LABEL.stageText] })))
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
   }
