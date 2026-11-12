@@ -13,12 +13,12 @@ Like Herdr: control on the user's own computer, holding nothing it can't find ag
 | What | Where | Versioned |
 |---|---|---|
 | Shipped code (`coord`, its server, the mods) | This repo. The mod installs it on each machine at `~/.local/share/coordinator`; never edited there. | By us |
-| Repo config (landing, and later profiles and the like) | `.coordinator/settings.json` in each repo | By the repo's owners |
-| A hub's settings (its development folder, later profiles and skills) | That hub: `~/.local/state/coordinator/hub/settings.json` | By the user, if they choose (the hub folder can be a git repo) |
+| Repo config (how it lands, landing scripts) and a team's profiles | `.coordinator/settings.json` and `.coordinator/profiles/<name>.json` in each repo, read from its default branch | By the repo's owners |
+| A hub's settings (its development folder, throttle, repo overrides) and the user's profiles | That hub: `~/.local/state/coordinator/hub/settings.json` and `hub/profiles/<name>.json` | By the user, if they choose (the hub folder can be a git repo) |
 | This computer's own (the sidebar lists, Mod sync's source) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
 | Issues (one folder each, its slug its track) | Its hub: `~/.local/state/coordinator/hub/issues/`, never in a team's repo | As a hub's settings |
 | Worktrees (one per slot, `<repo>@<track>`) | Where Herdr makes them: `~/.herdr/worktrees/<repo>/<track>` on the agents' machine, through Herdr's own worktree dialog | Git |
-| State (messages, landings) | Each machine's server: `~/.local/state/coordinator/` | Never |
+| State (messages, landings, slot records, documents, change summaries) | Each machine's server: `~/.local/state/coordinator/` | Never |
 | Secrets (GitHub logins, SSH keys) | Each machine's own tools (`gh`, ssh); referenced, never copied | Never |
 
 
