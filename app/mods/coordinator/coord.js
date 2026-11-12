@@ -48,6 +48,7 @@ coord paused                   stop for now, as the throttle asked: this agent c
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
+coord profiles save <name> '<json>' | delete <name> | skills   change the user's own; the skill folders here
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -318,6 +319,24 @@ else if (command === "send") {
   const profiles = await import("./profiles.js");
   const f = flags(args);
   try {
+    if (f.rest[0] === "save") {
+      let p;
+      try {
+        p = JSON.parse(f.rest[2] ?? "");
+      } catch {
+        fail("A profile is JSON: an object with on_for, skills, agent, handlers and actions.", 2);
+      }
+      console.log(JSON.stringify(profiles.save(f.rest[1], p), null, 2));
+      process.exit(0);
+    }
+    if (f.rest[0] === "delete") {
+      console.log(JSON.stringify(profiles.save(f.rest[1], null), null, 2));
+      process.exit(0);
+    }
+    if (f.rest[0] === "skills") {
+      console.log(JSON.stringify(profiles.skillFolders(), null, 2));
+      process.exit(0);
+    }
     const repo = f.repo;
     const where = repo ? repoSettings.checkoutOf(repo) : {};
     const list = repo ? profiles.forRepo(repo, where.checkout, where.base) : profiles.own();

@@ -2,7 +2,7 @@
 // every change written at once (no Save), Esc closes. Data and saving are store.js's.
 
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar, Editor, EditorState } from "gpui-base";
 import { machines, closeOverlay, props } from "herdr";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, installSync } from "./store.js";
 import { checksOf } from "./check.js";
@@ -13,11 +13,13 @@ import { machineLabel } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note } from "./ui.js";
 import { listRepos } from "./repos.js";
 import { repoSettingsOf, setRepoSetting } from "./hub-repos.js";
+import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
   { id: "hubs", title: "Hubs", icon: I("server") },
   { id: "repos", title: "Repos", icon: "mods/workspace-chrome/branch.svg" },
+  { id: "profiles", title: "Profiles", icon: I("shield") },
   { id: "sidebar", title: "Sidebar", icon: I("palette") },
   { id: "sync", title: "Mod sync", icon: I("refresh") },
 ];
@@ -265,6 +267,90 @@ export class SettingsDialog {
       .when(Boolean(progress(t, this.busy.repos, this.notes.repos)), (el) => el.child(div().pt(8).child(progress(t, this.busy.repos, this.notes.repos))));
   }
 
+  // Profiles -------------------------------------------------------------
+
+  readProfiles(cx, machine) {
+    this.profilesHub = machine;
+    this.profileList = null;
+    this.openProfile = null;
+    cx.spawn(async (cx) => {
+      try {
+        [this.profileList, this.folders] = await Promise.all([listProfiles(machine), skillFolders(machine)]);
+      } catch (e) {
+        this.profileList = [];
+        this.notes.profiles = { ok: false, message: String(e?.message ?? e) };
+      }
+      cx.notify();
+    });
+  }
+
+  // A profile opened in an editor (made now, never while drawing); a new one starts from the template.
+  pickProfile(cx, p) {
+    if (p && this.openProfile?.name === p.name) {
+      this.openProfile = null;
+      return cx.notify();
+    }
+    const { name, from, ...body } = p ?? { name: "", ...TEMPLATE };
+    this.openProfile = { name, isNew: !p, editor: EditorState.new({ language: "json", value: `${JSON.stringify(body, null, 2)}\n`, font_size: 12.5 }) };
+    if (!p) this.profileName = this.input("", "profile-name", "profile-name", () => {});
+    cx.notify();
+  }
+
+  saveProfile(cx) {
+    const o = this.openProfile;
+    const name = o.isNew ? this.profileName.value().trim() : o.name;
+    let body;
+    try {
+      body = JSON.parse(o.editor.value());
+    } catch {
+      this.notes.profiles = { ok: false, message: "That isn't valid JSON." };
+      return cx.notify();
+    }
+    this.act(cx, "profiles", "Saving…", async () => {
+      this.profileList = await saveProfile(this.profilesHub, name, body);
+      if (o.isNew) this.openProfile = null;
+    }, "Saved: agents started from now on get it.");
+  }
+
+  deleteProfile(cx) {
+    const o = this.openProfile;
+    this.act(cx, "profiles", "Deleting…", async () => {
+      this.profileList = await deleteProfile(this.profilesHub, o.name);
+      this.openProfile = null;
+    }, `Deleted ${o.name}.`);
+  }
+
+  profileEditor(t) {
+    const o = this.openProfile;
+    return v_flex().pl(17).pb(12).gap(8)
+      .when(o.isNew, (el) => el.child(h_flex().gap(12).items_center()
+        .child(div().w(90).flex_none().text_size(13).text_color(t.foreground).child("Name"))
+        .child(field(t, Input.new(this.profileName), this.focused === "profile-name").w(240))))
+      .child(div().h(260).flex_none().rounded(8).border_1().border_color(t.input ?? t.border).bg(t.background).overflow_hidden().child(Editor.new(o.editor).size_full()))
+      .child(h_flex().gap(8)
+        .child(smallButton(t, "st-profile-save", "Save", (cx) => this.saveProfile(cx), { strong: true }))
+        .when(!o.isNew, (el) => el.child(smallButton(t, "st-profile-delete", "Delete", (cx) => this.deleteProfile(cx)))));
+  }
+
+  profiles(t) {
+    const online = hubs().filter((h) => h.online);
+    const machine = this.profilesHub !== undefined ? this.profilesHub : online[0]?.machine;
+    const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} folder${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ");
+    return v_flex().w_full()
+      .child(sectionHeading(t, "Profiles"))
+      .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), and actions that start work. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
+      .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-ph", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readProfiles(cx, v || null)))))
+      .children((this.profileList ?? []).map((p) => v_flex().border_b(1).border_color(t.border)
+        .child(listRow(t, `st-profile-${p.name}`, { icon: I("shield"), name: p.name, detail: what(p), selected: this.openProfile?.name === p.name, onClick: (cx) => this.pickProfile(cx, p) }))
+        .when(this.openProfile?.name === p.name && !this.openProfile.isNew, (el) => el.child(this.profileEditor(t)))))
+      .when(this.profileList?.length === 0, (el) => el.child(note(t, "No profiles of yours on this hub yet.")))
+      .child(h_flex().pt(10).child(smallButton(t, "st-profile-new", "New profile", (cx) => this.pickProfile(cx, null))))
+      .when(Boolean(this.openProfile?.isNew), (el) => el.child(div().pt(8).child(this.profileEditor(t))))
+      .when((this.folders ?? []).length > 0, (el) => el.child(div().pt(14).child(sectionHeading(t, "Skill folders here")))
+        .children(this.folders.map((f) => settingRow(t, f.folder, f.skills.join(", ") || "none yet", null))))
+      .when(Boolean(progress(t, this.busy.profiles, this.notes.profiles)), (el) => el.child(div().pt(8).child(progress(t, this.busy.profiles, this.notes.profiles))));
+  }
+
   // Sidebar ---------------------------------------------------------------
 
   sidebar(t) {
@@ -305,6 +391,7 @@ export class SettingsDialog {
           .on_click((_e, cx) => {
             this.section = x.id;
             if (x.id === "repos" && this.repoList === undefined) this.readRepos(cx, hubs().find((h) => h.online)?.machine ?? null);
+            if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
             this.handle.focus();
             cx.notify();
           })
@@ -321,7 +408,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "repos" ? this.repos(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "repos" ? this.repos(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }

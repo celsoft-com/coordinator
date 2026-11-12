@@ -15,6 +15,7 @@ import { hubHeader, panelFrame, link, note, smallButton, badge, sectionHeading, 
 import { startIssue } from "./slots.js";
 import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
+import { actionsFor, runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
@@ -167,7 +168,7 @@ export class IssuesView {
     if (this.docsKey === k) return;
     this.docsKey = k;
     cx.spawn(async (cx) => {
-      this.docs = await listDocs(i.machine, i.slug);
+      [this.docs, this.actions] = await Promise.all([listDocs(i.machine, i.slug), i.repos.length ? actionsFor(i.machine, i.repos) : []]);
       cx.notify();
     });
   }
@@ -184,6 +185,12 @@ export class IssuesView {
       .child(v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(10)
         .child(div().text_size(14).font_semibold().text_color(t.foreground).child(i.title))
         .child(div().pt(2).pb(8).text_size(11.5).text_color(t.dim).child(`Track ${i.slug}${where} · ${state} · ${i.type ?? "task"}${i.closed?.note && i.closed.how !== "landed" ? ` · ${i.closed.note}` : ""}`))
+        .when((this.actions ?? []).length > 0 && i.state !== "closed", (el) => el
+          .child(sectionHeading(t, "Actions"))
+          .child(h_flex().pb(10).gap(8).flex_wrap().children(this.actions.map((a, n) => smallButton(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
+            await runAction(i.machine, hub?.development ?? "~/Development", i, a);
+            notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
+          }))))))
         .child(sectionHeading(t, "Slots"))
         .children(i.slots.length ? i.slots.map((x) => fact(t, x.repo, h_flex().gap(8).items_center()
           .child(badge(t, ...SLOT[x.status]))

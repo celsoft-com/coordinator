@@ -306,3 +306,58 @@ test("Settings, Repos: a hub's repos, each opened to how it lands, set there", a
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repo set demo --pre-land scripts/check.mjs")));
 });
+
+test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
+  const calls = [];
+  const mine = { name: "mine", from: "yours", on_for: ["*"], skills: { "~/.claude/skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] };
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("skills")) return { code: 0, stdout: JSON.stringify([{ folder: "~/.claude/skills", skills: ["code-review", "plan"] }]), stderr: "" };
+    return { code: 0, stdout: JSON.stringify([mine]), stderr: "" };
+  };
+  fake.props = { dialog: "settings" };
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  find(dialog.render(theme), "st-s-profiles").handlers.on_click(null, cx);
+  await cx.settle();
+  let text = textOf(dialog.render(theme));
+  for (const want of ["PROFILES", "mine", "every repo · skills from 1 folder · 1 action", "New profile", "SKILL FOLDERS HERE", "code-review, plan"]) assert.ok(text.includes(want), want);
+  find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
+  dialog.openProfile.editor = { value: () => JSON.stringify({ on_for: ["demo"] }) };
+  find(dialog.render(theme), "st-profile-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes('profiles save mine {"on_for":["demo"]}')));
+  find(dialog.render(theme), "st-profile-new").handlers.on_click(null, cx);
+  assert.ok(dialog.openProfile.isNew);
+  dialog.profileName.set_value("release");
+  find(dialog.render(theme), "st-profile-save").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("profiles save release") && c.includes("agent_started")));
+});
+
+test("an issue's actions, from the profiles on for its repos, give its slots the action's task", async () => {
+  const issue = { slug: "t5", title: "Fifth", state: "held", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t5", status: "working" }], body: "" };
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
+    if (args.includes("--combined")) return { code: 0, stdout: JSON.stringify({ actions: [{ label: "Review", task: "Review the work.", profile: "mine" }] }), stderr: "" };
+    if (args.includes("send")) return { code: 0, stdout: JSON.stringify({ state: "delivered", at: "x" }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify([issue]), stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  await cx.settle();
+  view.open = { machine: "mini", slug: "t5" };
+  view.watch(cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  assert.ok(textOf(tree).includes("ACTIONS"));
+  find(tree, "iv-action-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("send demo@t5 Review: Review the work.")));
+});

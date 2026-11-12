@@ -172,3 +172,11 @@ export function handlersFor(slot, event) {
     return "";
   }
 }
+
+// The folders of skills on this machine to choose from: Claude's own, npx skills', and any a profile names;
+// [{ folder, skills: [names] }].
+export function skillFolders() {
+  const named = own().flatMap((p) => Object.keys(p.skills ?? {}));
+  const folders = [...new Set(["~/.claude/skills", "~/.agents/skills", ...named])];
+  return folders.map((folder) => ({ folder, skills: Object.keys(skillsIn(folder)).sort() })).filter((f) => f.skills.length || named.includes(f.folder));
+}
