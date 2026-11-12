@@ -185,13 +185,14 @@ export function programIcon(t, program) {
 
 // A track heading its slots, as a space heads its worktrees in Herdr's list: its branch in full color, its
 // issue's title under it; clickable when it has one.
-export function trackHeader(t, id, track, title, onClick) {
+export function trackHeader(t, id, track, title, onClick, right = []) {
   return h_flex().id(id).px(8).mt(4).py(5).flex_none().items_center().gap(9).rounded(8)
     .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => onClick()))
     .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.foreground))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().font_semibold().text_color(t.foreground).child(track))
-      .when(Boolean(title), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(title))));
+      .when(Boolean(title), (el) => el.child(div().truncate().text_size(11.5).text_color(t.muted).child(title))))
+    .children(right.filter(Boolean));
 }
 
 // A small, dim group label in a list (spaces that aren't slots).

@@ -40,8 +40,15 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   const cx = fakeCx();
   view.init({}, cx);
   const text = textOf(view.render(cx));
-  for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator", "Building", "← coordinator@testing: got it", "Settings"]) assert.ok(text.includes(want), want);
+  for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator", "building: adding the badge", "Settings"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
   await cx.settle();
+  // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
+  view.shown.issues = { mini: [{ slug: "herdr-mod", title: "The rebuild", state: "held", plans: [{ name: "Plan", approved: null }], slots: [{ repo: "coordinator", status: "working" }, { repo: "api", status: "not started" }] }] };
+  const tree = view.render(cx);
+  for (const want of ["The rebuild", "Plan waits", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
+  find(tree, "ns-mini-herdr-mod-api").handlers.on_hover(true, cx);
+  assert.ok(find(view.render(cx), "start-ns-mini-herdr-mod-api"), "Start on hover");
 });
 
 test("a hub that needs setup says so in the panel, and the note opens the setup guide", async () => {

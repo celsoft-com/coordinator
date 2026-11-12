@@ -20,7 +20,7 @@ import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showPanel, openSettings } from "./layout.js";
-import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note } from "./ui.js";
+import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note, slotGlyph } from "./ui.js";
 import { stageNotices } from "./notices.js";
 import { syncer } from "./sync.js";
 import { settings } from "./store.js";
@@ -29,6 +29,8 @@ const WATCH_MS = 1000;
 // Hubs say when issues change (a label on their server's terminal); this look is for a hub whose server isn't running.
 const ISSUES_MS = 60_000;
 const KEEP_MS = 10 * 60_000;
+// Landing's own stages, shown as a badge; an agent's own word goes on its row's second line.
+const LANDING_STAGES = ["landing", "pr", "landed"];
 const SYNC_MS = 2000;
 
 // Runs a slot action, telling the user when it fails.
@@ -200,8 +202,11 @@ export class PanelView {
     const l = a ? labels.get(a.address) ?? {} : {};
     const unread = slot ? this.mail[machineKey(s.machine)]?.inbox?.[`${slot.repo}@${slot.track}`]?.unread ?? 0 : 0;
     const hovered = this.hovered === s.id;
-    const lastMessage = l[LABEL.message];
-    return h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(lastMessage ? 44 : 30).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
+    // Its second line: what its agent says it's doing, else the latest message.
+    const stage = l[LABEL.stage];
+    const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${l[LABEL.stageText] ? `: ${l[LABEL.stageText]}` : ""}` : null;
+    const second = doing ?? l[LABEL.message];
+    return h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(second ? 44 : 30).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
       .when(s.active, (el) => el.bg(t.selected))
       .hover((el) => el.bg(t.hover))
       .on_click(() => {
@@ -218,7 +223,7 @@ export class PanelView {
       .child(programIcon(t, a?.program))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
-        .when(Boolean(lastMessage), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(lastMessage))))
+        .when(Boolean(second), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(second))))
       .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot));
@@ -228,8 +233,27 @@ export class PanelView {
         openRemove(s);
       }, { size: 11 })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${s.id}`, tooltip: "Messages for you: open its Slot view" })))
-      .when(Boolean(l[LABEL.stage]), (el) => el.child(stageBadge(t, l[LABEL.stage], { id: `stage-${s.id}`, tooltip: l[LABEL.stageText] })))
+      .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${s.id}` })))
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
+  }
+
+  // A repo on a started issue whose slot isn't started yet: dim, with Start on hover.
+  unstartedRow(t, h, issue, repo) {
+    const id = `ns-${machineKey(h.machine)}-${issue.slug}-${repo}`;
+    return h_flex().id(id).pl(31).pr(8).h(30).flex_none().rounded(8).items_center().gap(9)
+      .hover((el) => el.bg(t.hover))
+      .on_hover((on, cx) => {
+        if (on) this.hovered = id;
+        else if (this.hovered === id) this.hovered = null;
+        cx.notify();
+      })
+      .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(repo))
+      .when(this.hovered === id, (el) => el.child(link(t, `start-${id}`, "Start", (_e, cx) => {
+        cx.stop_propagation();
+        act(`Couldn't start ${repo}@${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: [repo] }));
+      }, { size: 11 })))
+      .when(this.hovered !== id, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("not started")));
   }
 
   // A hub's spaces as the panel lists them: its started tracks, each with its slots, then the rest.
@@ -249,10 +273,24 @@ export class PanelView {
     for (const x of list) {
       if (x.track !== last) {
         const issue = x.track && issues.get(x.track);
-        rows.push(x.track === null ? groupLabel(t, "Other") : trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null));
+        if (x.track === null) rows.push(groupLabel(t, "Other"));
+        else {
+          const waits = issue && issue.state !== "closed" && (issue.plans ?? []).some((p) => !p.approved);
+          const landed = issue ? issue.slots.filter((y) => y.status === "landed").length : 0;
+          rows.push(trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null, [
+            waits && badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open the issue" }),
+            !waits && issue && issue.slots.length > 1 && div().flex_none().text_size(11).text_color(t.dim).child(`${landed}/${issue.slots.length}`),
+          ]));
+        }
       }
       last = x.track;
       rows.push(this.slotRow(t, x, labels));
+      // After a track's last space, its issue's repos not started yet, to start from here.
+      const next = list[list.indexOf(x) + 1];
+      const issue = x.track && issues.get(x.track);
+      if (issue && next?.track !== x.track)
+        for (const y of issue.slots.filter((y) => y.status === "not started" && !list.some((z) => z.track === x.track && z.repo === y.repo)))
+          rows.push(this.unstartedRow(t, h, issue, y.repo));
     }
     return rows;
   }
