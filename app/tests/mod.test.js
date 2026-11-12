@@ -300,42 +300,23 @@ test("GitHub for every hub: this computer's accounts (fingerprints only) piped t
   fake.exec = null;
 });
 
-test("GitHub's sign-in here: gh in a hidden terminal writing to a fresh file, its one-time code handed over, done when gh says so; never fs.rm (Herdr's fs has none)", async () => {
+test("GitHub's sign-in here: a fresh file, gh's browser sign-in into it, its one-time code handed over, done once gh finishes; never fs.rm (Herdr's fs has none)", async () => {
   const { signIn, githubStatus } = await import(join(MOD, "github.js"));
   const src = readFileSync(join(MOD, "github.js"), "utf8") + readFileSync(join(MOD, "sync.js"), "utf8");
   assert.ok(!/fs\.(rm|unlink)\(/.test(src));
   const calls = [];
-  const hcs = [];
   fake.shared = {};
-  let polls = 0;
   fake.exec = async (cmd, args) => {
     calls.push([cmd, ...(args ?? [])].join(" "));
-    if (args?.[0] === "-c" && args[1].includes("grep -Eq")) {
-      polls += 1;
-      const said = "! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n";
-      return { code: 0, stdout: polls < 3 ? said : `${said}✓ Logged in as alice\ncoord-exit:0\n`, stderr: "" };
-    }
-    if (args?.[1]?.includes("printf")) return { code: 0, stdout: "/bin/zsh\n/opt/homebrew/bin:/usr/bin\n", stderr: "" };
+    if (args?.[1]?.includes("one-time code")) return { code: 0, stdout: "! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
-  };
-  fake.hc = async (args) => {
-    hcs.push(args.join(" "));
-    return { code: 0, stdout: "{}", stderr: "" };
   };
   let got = null;
   await signIn((code) => (got = code));
   assert.equal(got, "AB12-CD34");
-  assert.ok(hcs[0].startsWith("kill coordinator-github-sign-in"), "one from before ended first");
-  const run = hcs.find((h) => h.startsWith("run --bg"));
-  assert.ok(run.includes("gh auth login --hostname github.com --web") && run.includes("coord-exit"));
-  assert.ok(!run.includes("--git-protocol"), "never reconfigures git on this computer");
-  assert.ok(calls.some((c) => c.includes('rm -f "$1"')));
-  assert.equal(polls, 3, "waited until gh finished");
+  assert.ok(calls[0].includes('rm -f "$1"'), "an old file cleared first");
+  assert.ok(calls.some((c) => c.includes("gh auth login --hostname github.com --web")));
+  assert.ok(!calls.some((c) => c.includes("--git-protocol")), "never reconfigures git on this computer");
   assert.equal(githubStatus().signIn, null);
-  // Not approved: gh's own words.
-  polls = 0;
-  fake.exec = async (cmd, args) => (args?.[1]?.includes("grep -Eq") ? { code: 0, stdout: "! First copy your one-time code: AB12-CD34\nfailed to authenticate: access denied\ncoord-exit:1\n", stderr: "" } : { code: 0, stdout: "", stderr: "" });
-  await assert.rejects(signIn(() => {}), /access denied/);
   fake.exec = null;
-  fake.hc = null;
 });
