@@ -5,7 +5,8 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, shared, setShared, openOverlay, props, knownAgents, settings as appSettings } from "herdr";
+import { run, shared, setShared, openOverlay, props, knownAgents, notify, settings as appSettings } from "herdr";
+import { connectGitHub } from "./github.js";
 import { sh, forgetPath } from "./machine.js";
 import { hubOf } from "./settings.js";
 
@@ -29,7 +30,7 @@ printf 'claude\\t%s\\n' "$(found claude)"
 for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude"; do [ -x "$c" ] && { printf 'claude_at\\t%s\\n' "$c"; break; }; done
 printf 'hc\\t%s\\n' "$(found hc || { [ -x "$HOME/.local/bin/hc" ] && echo "$HOME/.local/bin/hc"; })"
 if command -v gh >/dev/null 2>&1; then
-  if gh auth status >/dev/null 2>&1; then printf 'gh\\tok\\n'; else printf 'gh\\tnologin\\n'; fi
+  if gh auth status --hostname github.com >/dev/null 2>&1; then printf 'gh\\tok\\n'; printf 'gh_user\\t%s\\n' "$(gh auth status --hostname github.com 2>&1 | sed -n 's/.*account \\([^ ]*\\).*/\\1/p' | head -n 1)"; else printf 'gh\\tnologin\\n'; fi
 else printf 'gh\\t\\n'; fi`;
 
 // Homebrew's installer, then its shellenv so brew works in the same shell (it isn't on PATH yet on Apple silicon).
@@ -83,11 +84,15 @@ export async function checkMachine(machine, development) {
   if (!v.hc)
     out.push({ id: "hc", level: "error", say: "herdr-core isn't set up there; agents' terminals run in it, and Herdr installs it when it connects to a machine.", fix: "In Herdr's Settings, Machines, remove the machine and add it again.", cmd: null });
   if (!v.gh)
-    out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Cloning repos and landing by pull request use it.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}, then log in:` : "Install it (cli.github.com), then log in with gh auth login.", cmd: p.cmd ? `${p.cmd} && gh auth login` : null }; })() });
+    out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Coordinator connects to GitHub through it, to clone private repos, push agents' branches and open pull requests.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}, then connect GitHub here:` : "Install it (cli.github.com), then connect GitHub here.", cmd: p.cmd, action: "github" }; })() });
   else if (v.gh === "nologin")
-    out.push({ id: "gh", level: "warn", say: "gh isn't logged in to GitHub. Cloning private repos and landing by pull request need it.", fix: "Log in, in a shell there:", cmd: "gh auth login" });
-  return out.map((p) => ({ ...p, home: v.home }));
+    out.push({ id: "gh", level: "warn", say: "GitHub isn't connected on this hub yet. Agents need it to push their work and open pull requests, and private repos need it to clone.", fix: "Connect it: you enter a code on GitHub's site from any device; the sign-in stays in gh on that machine.", cmd: null, action: "github" });
+  out.github = v.gh === "ok" ? v.gh_user || "connected" : null;
+  return out;
 }
+
+// The GitHub account a hub is connected as, from its latest check (null: not connected, or not checked).
+export const githubOf = (machine) => checksOf(machine)?.github ?? null;
 
 // A shell on the machine, in a space of its own, to run what a check says.
 export function openShell(machine) {
@@ -110,7 +115,7 @@ export async function recheck(machine, development) {
   } catch (e) {
     problems = [{ id: "reach", level: "error", say: `Couldn't check it: ${e?.message ?? e}`, fix: "Check it's connected in Herdr's Settings, Machines." }];
   }
-  setShared(CHECKS, { ...(shared(CHECKS) ?? {}), [key(machine)]: { problems, at: Date.now() } });
+  setShared(CHECKS, { ...(shared(CHECKS) ?? {}), [key(machine)]: { problems: [...problems], github: problems.github ?? null, at: Date.now() } });
   return problems;
 }
 
@@ -155,7 +160,11 @@ export function setupGuide(t, machine, { only } = {}) {
         .child(div().id(`ck-copy-${id}-${i}`).flex_none().px(5).py(2).rounded(4).text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer()
           .hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(p.cmd); copied = p.cmd; cx.notify(); })
-          .child(copied === p.cmd ? "Copied" : "Copy"))))))
+          .child(copied === p.cmd ? "Copied" : "Copy"))))
+      .when(p.action === "github", (el) => el.child(h_flex().pl(15).child(div().id(`ck-gh-${id}-${i}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium()
+        .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.88))
+        .on_click((_e, cx) => { connectGitHub(machine).catch((e) => notify({ title: "Couldn't connect GitHub", body: String(e?.message ?? e), level: "error" })); cx.notify(); })
+        .child("Connect GitHub"))))))
     .child(h_flex().pt(2).gap(8).items_center()
       .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
         .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine)).child("Open a shell there"))

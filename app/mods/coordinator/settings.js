@@ -8,6 +8,8 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props, watchFolder } from "herdr";
 import * as fs from "fs/promises";
 import { sh } from "./machine.js";
+import { checksOf } from "./check.js";
+import { connectGitHub } from "./github.js";
 import { probeMachines, writeHubSettings, switchHub, machineLabel } from "./hub.js";
 
 const KEY = "coordinator.settings";
@@ -209,6 +211,19 @@ export class SettingsDialog {
     return div().w(width).h(30).px(8).flex().items_center().rounded(7).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
   }
 
+  // The hub's GitHub connection (through gh there), with Connect or Reconnect.
+  githubRow(t, machine) {
+    const c = checksOf(machine);
+    const gh = c?.problems?.find((p) => p.id === "gh");
+    const state = !c ? "not checked yet" : c.github ? `signed in as ${c.github}` : gh && /installed/.test(gh.say) ? "gh isn't installed there (see its Needs setup)" : "not connected";
+    return h_flex().pb(10).gap(10).items_center()
+      .child(div().flex_1().min_w(0).text_size(12).text_color(c?.github ? t.dim : t.muted).child(`GitHub: ${state}`))
+      .when(Boolean(c) && !(gh && /installed/.test(gh.say)), (el) => el.child(div().id(`st-gh-${machine ?? "local"}`).text_size(12).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground))
+        .on_click(() => connectGitHub(machine).catch((e) => { this.error = String(e?.message ?? e); }))
+        .child(c?.github ? "Reconnect" : "Connect")));
+  }
+
   hubRow(t, r) {
     const about = !r.ready
       ? r.was ? "A hub, out of reach now: its agents and issues show again when it's back." : "Out of reach now."
@@ -221,9 +236,10 @@ export class SettingsDialog {
           .child(div().text_size(13.5).text_color(t.foreground).child(machineLabel(r.machine)))
           .when(Boolean(about), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.dim).child(about))))
         .child(this.switch(t, `st-h-${r.machine ?? "local"}`, r.on, () => (r.on = !r.on), r.ready)))
-      .when(r.on && r.ready, (el) => el.child(h_flex().pb(10).gap(10).items_center()
+      .when(r.on && r.ready, (el) => el.child(h_flex().pb(6).gap(10).items_center()
         .child(div().flex_1().text_size(12).text_color(t.dim).child("Development folder, with repos/<org>/<repo>"))
-        .child(this.field(t, r.dev))));
+        .child(this.field(t, r.dev))))
+      .when(r.was && r.ready, (el) => el.child(this.githubRow(t, r.machine)));
   }
 
   render(t) {
