@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, sh } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, node } from "./helpers.js";
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 
@@ -27,7 +27,7 @@ test("secrets: names and states, never values; set and added only where git igno
   assert.equal(sh(home, ". ./.env.secrets && printf %s \"$DB_URL\"", checkout), "postgres://u:p w@h/db");
 
   const wt = startSlot(home, "demo", "t1");
-  sh(home, `node --input-type=module -e 'const { seed } = await import("${join(process.cwd(), "mods/coordinator/secrets.js")}"); seed(${JSON.stringify(wt)}, ${JSON.stringify(checkout)});'`);
+  node(home, `const { seed } = await import(mod + "/secrets.js"); seed(${JSON.stringify(wt)}, ${JSON.stringify(checkout)});`);
   assert.equal(readFileSync(join(wt, ".env.secrets"), "utf8"), readFileSync(join(checkout, ".env.secrets"), "utf8"));
   const added = coord(home, ["secrets", "add", "STRIPE_KEY"], wt);
   assert.match(added.out, /Added STRIPE_KEY/);
