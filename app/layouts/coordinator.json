@@ -76,17 +76,6 @@
               "content": {
                 "mod": "coordinator"
               }
-            },
-            {
-              "id": "mod-sync",
-              "type": "block",
-              "size": {
-                "px": 150
-              },
-              "min": 60,
-              "content": {
-                "mod": "mod-sync"
-              }
             }
           ]
         },

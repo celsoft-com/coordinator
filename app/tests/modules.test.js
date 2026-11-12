@@ -13,6 +13,4 @@ for (const f of readdirSync(MOD).filter((f) => f.endsWith(".js") && !NODE_ONLY.i
     assert.ok(await import(join(MOD, f)));
   });
 
-test("mod-sync loads", async () => {
-  assert.ok(await import(join(MOD, "../mod-sync/main.js")));
-});
+

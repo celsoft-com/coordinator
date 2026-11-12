@@ -1,11 +1,11 @@
 // Coordinator's settings store (no UI; Settings is settings-dialog.js). This computer's own (the sidebar lists, Mod sync's source)
 // are a file beside Herdr's settings.json (coordinator/settings.json); each hub's
 // (its development folder) are on the hub (hub.js). Shared state carries both,
-// and the hubs as last seen, so every mod (mod-sync included) sees a change at once.
+// and the hubs as last seen, so every view sees a change at once.
 
 import { readTextFile, appHome, machines, run, shared, setShared, layout, watchFolder } from "herdr";
 import * as fs from "fs/promises";
-import { sh, sameMachine } from "./machine.js";
+import { sameMachine } from "./machine.js";
 import { probeMachines } from "./hub.js";
 import { findNode } from "./layout.js";
 import { parseJson } from "./shared.js";
@@ -13,8 +13,6 @@ import { parseJson } from "./shared.js";
 const KEY = "coordinator.settings";
 const DEFAULTS = { spaces: false, agents: false, sync: { machine: null, folder: "" }, hubs: [] };
 const LOCAL = ["spaces", "agents", "sync"];
-// mod-sync's own files, installed from the sync folder so it can update itself from then on.
-const SYNC_FILES = ["main.js", "mod.json"];
 
 // { spaces, agents, sync, hubs: [{ machine, development, online }] }
 export function settings() {
@@ -31,19 +29,6 @@ export function applyPanels(s = settings()) {
   for (const id of ["spaces", "agents"]) {
     const node = findNode(layout(), id);
     if (node && Boolean(node.hidden) === s[id]) run(s[id] ? "layout.show" : "layout.hide", { id });
-  }
-}
-
-// Copies mod-sync from the sync folder into this app, where it then keeps itself current.
-export async function installSync(sync) {
-  const r = await sh(sync.machine, 'd="$1"; case "$d" in "~"/*) d="$HOME/${d#"~/"}";; esac; cd "$d/mod-sync" && pwd', [sync.folder]);
-  if (r.code !== 0) throw new Error(`no mod-sync folder in ${sync.folder} on ${sync.machine}`);
-  const from = r.stdout.trim();
-  const to = `${appHome()}/mods/mod-sync`;
-  await fs.mkdir(to, { recursive: true });
-  for (const f of SYNC_FILES) {
-    const text = await readTextFile(`${from}/${f}`, { on: sync.machine });
-    if (text !== null && (await readTextFile(`${to}/${f}`).catch(() => null)) !== text) await fs.writeFile(`${to}/${f}`, text);
   }
 }
 

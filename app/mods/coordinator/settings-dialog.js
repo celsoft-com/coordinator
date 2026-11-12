@@ -4,7 +4,8 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, Editor, EditorState } from "gpui-base";
 import { machines, closeOverlay, props } from "herdr";
-import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, installSync } from "./store.js";
+import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
+import { syncer, syncStatus } from "./sync.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { connectGitHub } from "./github.js";
@@ -110,7 +111,6 @@ export class SettingsDialog {
     const sync = { ...settings().sync, folder: this.folder.value().trim() };
     if (JSON.stringify(sync) === JSON.stringify(settings().sync)) return;
     this.act(cx, "sync", "Saving…", async () => {
-      if (sync.machine && sync.folder) await installSync(sync);
       await this.saveLocal({ sync });
     }, sync.machine && sync.folder ? "Syncing from there." : null);
   }
@@ -368,9 +368,7 @@ export class SettingsDialog {
     const s = settings();
     const others = machines().filter((m) => m.name);
     const pickMachine = (name) => (_e, cx) => this.act(cx, "sync", "Saving…", async () => {
-      const sync = { ...s.sync, machine: name };
-      if (sync.folder) await installSync(sync);
-      await this.saveLocal({ sync });
+      await this.saveLocal({ sync: { ...s.sync, machine: name } });
     });
     return v_flex().w_full()
       .child(sectionHeading(t, "Mod sync"))
@@ -378,7 +376,24 @@ export class SettingsDialog {
       .child(settingRow(t, "Machine", others.length ? null : "None yet; add one in Herdr's Settings, Machines.",
         segmented(t, "st-sm", others.map((m) => [m.name, m.name]), s.sync.machine, (name, cx) => pickMachine(name)(null, cx))))
       .child(settingRow(t, "Folder of mods", "On that machine; ~/ allowed.", field(t, Input.new(this.folder), this.focused === "sync").w(240)))
+      .when(Boolean(s.sync.machine && s.sync.folder), (el) => el.child(this.syncState(t, syncStatus())))
       .when(Boolean(progress(t, this.busy.sync, this.notes.sync)), (el) => el.child(div().pt(8).child(progress(t, this.busy.sync, this.notes.sync))));
+  }
+
+  // Each mod there, and when it last changed here; the last sync's error, if it failed.
+  syncState(t, st) {
+    const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+    const mods = Object.entries(st?.mods ?? {}).sort(([a], [b]) => a.localeCompare(b));
+    return v_flex().w_full().pt(14)
+      .child(sectionHeading(t, "Synced"))
+      .when(Boolean(st?.error), (el) => el.child(note(t, st.error, t.blocked)))
+      .children(mods.map(([mod, at]) => settingRow(t, mod === "=layouts" ? "layouts" : mod, at ? `changed ${time(at)}` : "unchanged since this app started syncing", null)))
+      .child(h_flex().pt(8).gap(12).items_center()
+        .child(smallButton(t, "st-sync-now", "Sync now", (cx) => this.act(cx, "sync", "Syncing…", async () => {
+          const r = await syncer.tick(settings().sync);
+          if (r?.error) throw new Error(r.error);
+        }, "Synced.")))
+        .when(Boolean(st?.at), (el) => el.child(div().text_size(12).text_color(t.dim).child(`Last synced ${time(st.at)}`))));
   }
 
   render(t) {

@@ -228,3 +228,28 @@ test("coord's shim finds node through the login shell when a bare terminal's PAT
   const out = execFileSync(shim, ["hi"], { env: { PATH: "/usr/bin:/bin", SHELL: login, HOME: dir }, encoding: "utf8" });
   assert.equal(out.trim(), "ran hi");
 });
+
+test("Mod sync mirrors each mod and the layouts from the folder there, removes what's gone, and retires the old mod", async () => {
+  const { Syncer, syncStatus } = await import(join(MOD, "sync.js"));
+  const dev = scratch();
+  const app = scratch();
+  const put = (path, text) => execFileSync("sh", ["-c", `mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1"`, "sh", join(dev, path), text]);
+  put("app/mods/one/main.js", "export default 1;");
+  put("app/mods/one/extra.svg", "<svg/>");
+  put("app/layouts/main.json", "{}");
+  execFileSync("mkdir", ["-p", join(app, "mods/mod-sync")]);
+  Object.assign(fake, { appHome: app, homes: { dev }, layout: { id: "root", children: [{ id: "coordinator" }] } });
+  const s = new Syncer();
+  const st = await s.tick({ machine: "dev", folder: "~/app/mods" });
+  assert.equal(st.error, null);
+  assert.equal(readFileSync(join(app, "mods/one/main.js"), "utf8"), "export default 1;");
+  assert.equal(readFileSync(join(app, "layouts/main.json"), "utf8"), "{}");
+  assert.deepEqual(Object.keys(st.mods).sort(), ["=layouts", "one"]);
+  assert.ok(!existsSync(join(app, "mods/mod-sync")));
+  execFileSync("rm", [join(dev, "app/mods/one/extra.svg")]);
+  await s.tick({ machine: "dev", folder: "~/app/mods" });
+  assert.ok(!existsSync(join(app, "mods/one/extra.svg")));
+  const bad = await new Syncer().tick({ machine: "dev", folder: "~/nowhere" });
+  assert.match(bad.error, /no folder/);
+  assert.equal(syncStatus().from, "dev:~/nowhere");
+});

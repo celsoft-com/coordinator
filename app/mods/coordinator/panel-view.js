@@ -22,11 +22,14 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showPanel, openSettings } from "./layout.js";
 import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, sidebarHeader, note } from "./ui.js";
 import { stageNotices } from "./notices.js";
+import { syncer } from "./sync.js";
+import { settings } from "./store.js";
 
 const WATCH_MS = 1000;
 // Hubs say when issues change (a label on their server's terminal); this look is for a hub whose server isn't running.
 const ISSUES_MS = 60_000;
 const KEEP_MS = 10 * 60_000;
+const SYNC_MS = 2000;
 
 // Runs a slot action, telling the user when it fails.
 const act = (title, work) => work().catch((e) => notify({ title, body: String(e?.message ?? e), level: "error" }));
@@ -46,6 +49,8 @@ export class PanelView {
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
     cx.timer.every(KEEP_MS, (cx) => this.keepAll(cx));
+    // Mod sync, when this app develops these mods from another machine.
+    cx.timer.every(SYNC_MS, () => syncer.tick(settings().sync));
     this.watch(cx);
     this.keepAll(cx);
   }
