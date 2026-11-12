@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, shared, setShared, openOverlay, props, settings as appSettings } from "herdr";
-import { sh } from "./machine.js";
+import { sh, forgetPath } from "./machine.js";
 import { hubOf } from "./settings.js";
 
 const NODE_MIN = 18;
@@ -105,6 +105,7 @@ export function checksOf(machine) {
 }
 
 export async function recheck(machine, development) {
+  forgetPath(machine);
   let problems;
   try {
     problems = await checkMachine(machine, development);
