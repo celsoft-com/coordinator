@@ -5,8 +5,10 @@ import { readTextFile, appHome } from "herdr";
 import { sh, machineLabel } from "./machine.js";
 import { COORD_HOME } from "./shared.js";
 
-// Run from the user's shell (an agent's terminal, or machine.js), so node is found as they'd find it.
-const SHIM = `#!/bin/sh
+// Run from the user's shell (machine.js) or a bare terminal (an agent's tab); in a bare one, node is looked for
+// on the PATH the user's login shell gives (where version managers such as mise put it).
+export const SHIM = `#!/bin/sh
+command -v node >/dev/null 2>&1 || PATH="$("\${SHELL:-/bin/sh}" -lic 'printf "\\ncoord-path:%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^coord-path://p'):$PATH"
 command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and your shell there finds none. Install it, then try again." >&2; exit 127; }
 exec node "$(dirname "$0")/../coord.js" "$@"
 `;

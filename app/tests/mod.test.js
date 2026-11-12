@@ -13,6 +13,7 @@ const machine = await import(join(MOD, "machine.js"));
 const check = await import(join(MOD, "check.js"));
 const slots = await import(join(MOD, "slots.js"));
 const repoMod = await import(join(MOD, "repos.js"));
+const install = await import(join(MOD, "install.js"));
 
 beforeEach(() => {
   Object.assign(fake, { exec: null, runs: [], notes: [], shared: {}, knownAgents: null, spaces: [], agents: [] });
@@ -211,4 +212,19 @@ test("opening a document copies that version's files from the hub into the app's
   assert.equal(readFileSync(join(into, "index.html"), "utf8"), "<p>plan</p>\n");
   assert.equal(readFileSync(join(into, "css/a.css"), "utf8"), "p{}\n");
   assert.deepEqual(opened, [`file://${into}/index.html`]);
+});
+
+test("coord's shim finds node through the login shell when a bare terminal's PATH has none", () => {
+  const { SHIM } = install;
+  const dir = scratch();
+  const node = join(dir, "nodebin");
+  execFileSync("mkdir", ["-p", node, join(dir, "bin")]);
+  execFileSync("ln", ["-s", process.execPath, join(node, "node")]);
+  const login = join(dir, "loginsh");
+  execFileSync("sh", ["-c", `printf '#!/bin/sh\\necho noise from rc files\\nPATH="${node}:$PATH" exec /bin/sh "$@"\\n' > ${login} && chmod +x ${login}`]);
+  const shim = join(dir, "bin", "coord");
+  execFileSync("sh", ["-c", `cat > ${shim} && chmod +x ${shim}`], { input: SHIM });
+  execFileSync("sh", ["-c", `printf 'console.log("ran", process.argv[2])' > ${join(dir, "coord.js")}`]);
+  const out = execFileSync(shim, ["hi"], { env: { PATH: "/usr/bin:/bin", SHELL: login, HOME: dir }, encoding: "utf8" });
+  assert.equal(out.trim(), "ran hi");
 });
