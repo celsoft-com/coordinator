@@ -5,7 +5,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, shared, setShared, openOverlay, props } from "herdr";
+import { exec, run, shared, setShared, openOverlay, props, settings as appSettings } from "herdr";
 import { hubOf } from "./settings.js";
 
 const NODE_MIN = 18;
@@ -19,6 +19,10 @@ fi
 PATH="$PATH:$HOME/.local/bin"
 first() { command -v "$1" >/dev/null 2>&1 && "$@" 2>/dev/null | head -n 1; }
 printf 'os\\t%s\\n' "$(uname -s)"
+printf 'brew\\t%s\\n' "$(command -v brew >/dev/null 2>&1 || [ -x /opt/homebrew/bin/brew ] || [ -x /usr/local/bin/brew ]; [ $? = 0 ] && echo yes)"
+pm=; for m in apt-get dnf pacman zypper apk; do command -v $m >/dev/null 2>&1 && { pm=$m; break; }; done
+printf 'pm\\t%s\\n' "$pm"
+printf 'wsl\\t%s\\n' "$(grep -qi microsoft /proc/version 2>/dev/null && echo yes)"
 printf 'home\\t%s\\n' "$HOME"
 printf 'node\\t%s\\n' "$(first node --version)"
 printf 'git\\t%s\\n' "$(first git --version)"
@@ -30,30 +34,55 @@ else printf 'gh\\t\\n'; fi
 printf 'dev\\t%s\\n' "$dev"
 if [ -d "$dev/repos" ]; then printf 'repos\\t%s\\n' "$(ls -d "$dev"/repos/*/*/.git 2>/dev/null | wc -l | tr -d ' ')"; else printf 'repos\\tnone\\n'; fi`;
 
-function install(os, mac, linux) {
-  return os === "Darwin" ? mac : linux;
-}
+// Homebrew's installer, then its shellenv so brew works in the same shell (it isn't on PATH yet on Apple silicon).
+const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"';
 
-// [{ id, level: "error" | "warn", say, fix }] for the machine; empty when it's ready.
+// [{ id, level: "error" | "warn", say, fix, cmd? }] for the machine, empty when it's ready: what's wrong,
+// what to do, and the exact command to run there when there is one.
 export async function checkMachine(machine, development) {
   const r = await exec("sh", ["-c", CHECK, "sh", development], { on: machine, timeout: 30000 });
-  if (r.code !== 0) return [{ id: "reach", level: "error", say: `Couldn't check it: ${r.stderr.trim() || `exit ${r.code}`}`, fix: "Check it's connected in Herdr's Settings, Machines." }];
+  if (r.code !== 0)
+    return [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${r.stderr.trim() || `exit ${r.code}`}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
   const v = Object.fromEntries(r.stdout.split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("\t")), l.slice(l.indexOf("\t") + 1)]));
-  const os = v.os;
+  const mac = v.os === "Darwin";
+  const where = mac ? "macOS" : v.wsl ? "WSL" : "Linux";
+  // The way to install a package there: Homebrew on macOS, else the Linux (or WSL) package manager found.
+  const PM = { "apt-get": ["apt", "sudo apt-get install -y"], dnf: ["dnf", "sudo dnf install -y"], pacman: ["pacman", "sudo pacman -S --noconfirm"], zypper: ["zypper", "sudo zypper install -y"], apk: ["apk", "sudo apk add"] };
+  // Homebrew is offered once, with the first thing that needs it; later commands assume it's there.
+  let brew = Boolean(v.brew);
+  const pkg = (names) => {
+    if (mac && brew) return { fix: "Install it with Homebrew, in a shell there:", cmd: `brew install ${names.brew}` };
+    if (mac) {
+      brew = true;
+      return { fix: "Install Homebrew, then it, in a shell there:", cmd: `${BREW_INSTALL} && brew install ${names.brew}` };
+    }
+    const pm = PM[v.pm];
+    const name = names[v.pm === "apt-get" ? "apt" : v.pm] ?? names.linux;
+    return pm && name ? { fix: `Install it with ${pm[0]}, in a shell there:`, cmd: `${pm[1]} ${name}` } : { fix: `Install it with this ${where} machine's package manager.`, cmd: null };
+  };
+  // Distros' Node is often too old; nvm installs a current one on Linux and WSL alike.
+  const NVM = 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash && export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm install 22';
+  const node = (newer) => (mac ? pkg({ brew: "node" }) : { fix: `Install ${newer ? "a newer one" : "it"} with nvm, in a shell there (${where} packages are often too old):`, cmd: NVM });
   const out = [];
   const major = Number((v.node ?? "").replace(/^v/, "").split(".")[0]);
   if (!v.node)
-    out.push({ id: "node", level: "error", say: "No Node: coord and its server run on Node.", fix: install(os, `Install Node ${NODE_MIN} or newer: brew install node (or mise, nvm).`, `Install Node ${NODE_MIN} or newer with your package manager, mise or nvm (nodejs.org).`) });
+    out.push({ id: "node", level: "error", say: `Node isn't installed. Coordinator runs a small Node program there (coord), so this comes first; it needs Node ${NODE_MIN} or newer.`, ...node() });
   else if (!(major >= NODE_MIN))
-    out.push({ id: "node", level: "error", say: `Node ${v.node} is too old: coord needs ${NODE_MIN} or newer.`, fix: install(os, "Update it: brew upgrade node (or mise, nvm).", "Update it with your package manager, mise or nvm.") });
-  if (!v.git) out.push({ id: "git", level: "error", say: "No git: slots are git worktrees.", fix: install(os, "Install the command line tools: xcode-select --install", "Install git with your package manager, such as sudo apt install git.") });
+    out.push({ id: "node", level: "error", say: `Node ${v.node} is too old: coord needs ${NODE_MIN} or newer.`, ...(mac && v.brew ? { fix: "Update it with Homebrew, in a shell there:", cmd: "brew upgrade node" } : mac ? { fix: `Update it to ${NODE_MIN} or newer however it was installed (mise, nvm, the installer).`, cmd: null } : node(true)) });
+  if (!v.git)
+    out.push({ id: "git", level: "error", say: "git isn't installed; every agent works in a git worktree.", ...(mac ? { fix: "Install Apple's command line tools, in a shell there (a window asks to confirm):", cmd: "xcode-select --install" } : pkg({ linux: "git" })) });
   if (!v.claude)
-    out.push({ id: "claude", level: "error", say: "No Claude Code: every agent runs claude.", fix: "Install it (see docs.anthropic.com/claude-code), then run claude once there to log in." });
-  if (!v.hc) out.push({ id: "hc", level: "error", say: "No herdr-core (hc): agents' terminals run in it.", fix: "Reconnect the machine in Herdr's Settings, Machines, which sets it up." });
-  if (!v.gh) out.push({ id: "gh", level: "warn", say: "No gh: needed only for repos that land by PR.", fix: install(os, "brew install gh, then gh auth login", "Install gh (cli.github.com), then gh auth login") });
-  else if (v.gh === "nologin") out.push({ id: "gh", level: "warn", say: "gh isn't logged in: needed only for repos that land by PR.", fix: "gh auth login" });
-  if (v.repos === "none") out.push({ id: "repos", level: "error", say: `No repos folder in ${v.dev}: issues' repos are found in ${v.dev}/repos/<org>/<repo>.`, fix: `Make it and clone repos there (mkdir -p ${v.dev}/repos), or set this hub's development folder in Settings.` });
-  else if (v.repos === "0") out.push({ id: "repos", level: "error", say: `No repos in ${v.dev}/repos yet.`, fix: `Clone them as ${v.dev}/repos/<org>/<repo>, such as gh repo clone <org>/<repo> ${v.dev}/repos/<org>/<repo>` });
+    out.push({ id: "claude", level: "error", say: "Claude Code isn't installed; every agent runs it.", fix: "Install it in a shell there, then run claude once to log in:", cmd: "curl -fsSL https://claude.ai/install.sh | bash" });
+  if (!v.hc)
+    out.push({ id: "hc", level: "error", say: "herdr-core isn't set up there; agents' terminals run in it, and Herdr installs it when it connects to a machine.", fix: "In Herdr's Settings, Machines, remove the machine and add it again.", cmd: null });
+  if (!v.gh)
+    out.push({ id: "gh", level: "warn", say: "GitHub's gh isn't installed. Only repos that land by pull request need it.", ...(() => { const p = pkg({ brew: "gh", apt: "gh", dnf: "gh", pacman: "github-cli", zypper: "gh", apk: "github-cli" }); return { fix: p.cmd ? `${p.fix.replace(/:$/, "")}, then log in:` : "Install it (cli.github.com), then log in with gh auth login.", cmd: p.cmd ? `${p.cmd} && gh auth login` : null }; })() });
+  else if (v.gh === "nologin")
+    out.push({ id: "gh", level: "warn", say: "gh isn't logged in to GitHub. Only repos that land by pull request need it.", fix: "Log in, in a shell there:", cmd: "gh auth login" });
+  if (v.repos === "none")
+    out.push({ id: "repos", level: "error", say: `There's no repos folder in ${development}. An issue's repos are found as ${development}/repos/<org>/<repo>.`, fix: "Make it and clone the repos you'll work on into it, in a shell there (or set another development folder for this hub in Settings):", cmd: `mkdir -p ${development}/repos && gh repo clone <org>/<repo> ${development}/repos/<org>/<repo>` });
+  else if (v.repos === "0")
+    out.push({ id: "repos", level: "error", say: `${development}/repos has no repos yet. An issue's repos are found as ${development}/repos/<org>/<repo>.`, fix: "Clone the repos you'll work on into it, in a shell there:", cmd: `gh repo clone <org>/<repo> ${development}/repos/<org>/<repo>` });
   return out.map((p) => ({ ...p, home: v.home }));
 }
 
@@ -89,44 +118,56 @@ export function ready(machine) {
 
 export const openCheck = (machine) => openOverlay({ mod: "coordinator", kind: "dialog", width: 520, height: 460, props: { dialog: "check", hub: key(machine) } });
 
-// What a hub lacks and how to fix each, with a shell there and Check again.
+const busy = new Set();
+
+// Checks a hub again from a click, redrawing the copy that asked.
+export function checkAgain(machine, cx) {
+  if (busy.has(key(machine))) return;
+  busy.add(key(machine));
+  cx.notify();
+  cx.spawn(async (cx) => {
+    await recheck(machine, hubOf(machine)?.development ?? "~/Development");
+    busy.delete(key(machine));
+    cx.notify();
+  });
+}
+
+// What a hub lacks, each with what to do and the command to run there, then Open a shell there and Check again.
+export function setupGuide(t, machine, { only } = {}) {
+  const c = checksOf(machine);
+  const problems = (c?.problems ?? []).filter((p) => !only || only(p));
+  const id = key(machine) || "local";
+  return v_flex().gap(6)
+    .children(problems.map((p, i) => v_flex().id(`ck-${id}-${i}`).p(10).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border)
+      .child(h_flex().gap(8).items_start()
+        .child(div().mt(5).size(7).flex_none().rounded(4).bg(p.level === "error" ? t.blocked : t.idle ?? t.dim))
+        .child(div().flex_1().text_size(12.5).line_height("18px").text_color(t.foreground).child(p.say)))
+      .child(div().pl(15).text_size(12).line_height("17px").text_color(t.muted).child(p.fix))
+      .when(Boolean(p.cmd), (el) => el.child(div().ml(15).px(8).py(5).rounded(6).bg(t.background).border_1().border_color(t.border)
+        .font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.foreground).child(p.cmd ?? "")))))
+    .child(h_flex().pt(2).gap(8).items_center()
+      .child(div().id(`ck-shell-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.raised).text_color(t.foreground)
+        .hover((s) => s.opacity(0.88)).on_click(() => openShell(machine, c?.problems?.[0]?.home)).child("Open a shell there"))
+      .child(div().id(`ck-again-${id}`).h(26).px(10).flex().items_center().rounded(7).cursor_pointer().text_size(12).font_medium().bg(t.solid).text_color(t.solid_foreground)
+        .hover((s) => s.opacity(0.88)).on_click((_e, cx) => checkAgain(machine, cx)).child(busy.has(key(machine)) ? "Checking…" : "Check again"))
+      .child(div().flex_1())
+      .when(Boolean(c), (el) => el.child(div().text_size(11).text_color(t.dim).child(`Checked ${new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))));
+}
+
+// What a hub lacks and how to fix each, as a dialog.
 export class CheckDialog {
   constructor(_view, cx) {
     this.machine = props()?.hub || null;
-    this.busy = false;
-    this.again(cx);
-  }
-
-  again(cx) {
-    if (this.busy) return;
-    this.busy = true;
-    cx.spawn(async (cx) => {
-      await recheck(this.machine, hubOf(this.machine)?.development ?? "~/Development");
-      this.busy = false;
-      cx.notify();
-    });
+    checkAgain(this.machine, cx);
   }
 
   render(t) {
     const c = checksOf(this.machine);
     const problems = c?.problems ?? [];
-    const name = this.machine ?? "This computer";
     return v_flex().size_full().p(18).gap(8).bg(t.popover).text_size(13)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(`Setting up ${name}`))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(`Setting up ${this.machine ?? "this computer"}`))
       .child(div().text_size(12).line_height("17px").text_color(t.dim).child(
-        !c ? "Checking…" : problems.length === 0 ? "Everything a hub needs is there." : "Run these there, in a shell on it, then check again. Coordinator installs its own coord; these are yours."))
-      .child(v_flex().id("ck-list").flex_1().min_h(0).overflow_y_scrollbar().gap(6)
-        .children(problems.map((p, i) => v_flex().id(`ck-${i}`).p(10).gap(4).rounded(8).bg(t.surface).border_1().border_color(t.border)
-          .child(h_flex().gap(8).items_center()
-            .child(div().size(7).flex_none().rounded(4).bg(p.level === "error" ? t.blocked : t.idle ?? t.dim))
-            .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(p.say)))
-          .child(div().pl(15).text_size(12).line_height("17px").text_color(t.muted).child(p.fix)))))
-      .child(h_flex().pt(6).gap(8).items_center()
-        .child(div().id("ck-shell").h(28).px(12).flex().items_center().rounded(7).cursor_pointer().text_size(12.5).font_medium().bg(t.raised).text_color(t.foreground)
-          .hover((s) => s.opacity(0.88)).on_click(() => openShell(this.machine, problems[0]?.home)).child("Open a shell there"))
-        .child(div().id("ck-again").h(28).px(12).flex().items_center().rounded(7).cursor_pointer().text_size(12.5).font_medium().bg(t.solid).text_color(t.solid_foreground)
-          .hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.again(cx)).child(this.busy ? "Checking…" : "Check again"))
-        .child(div().flex_1())
-        .when(Boolean(c), (el) => el.child(div().text_size(11).text_color(t.dim).child(`Checked ${new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`))));
+        !c ? "Checking…" : problems.length === 0 ? "Everything a hub needs is there." : "Run each command in a shell there, then check again. Coordinator puts its own coord on the machine; these are the tools it needs."))
+      .child(v_flex().id("ck-list").flex_1().min_h(0).overflow_y_scrollbar().child(setupGuide(t, this.machine)));
   }
 }
