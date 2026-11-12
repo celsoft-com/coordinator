@@ -524,7 +524,7 @@ test("Settings, GitHub: who acts for each org on the hub, opened and set there",
 test("Repos panel: the hub's one list, a repo added by URL, one opened to how it lands, set there, and removed", async () => {
   const { ReposView } = await import(join(MOD, "repos-view.js"));
   const calls = [];
-  let list = ["org/demo"];
+  let list = ["org/demo", "Acme/tools"];
   const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -542,6 +542,7 @@ test("Repos panel: the hub's one list, a repo added by URL, one opened to how it
   await cx.settle();
   let text = textOf(view.render(theme));
   assert.ok(text.includes("demo") && text.includes("The repos the hub works with"));
+  assert.ok(text.indexOf("Acme") < text.indexOf("tools") && text.indexOf("tools") < text.indexOf("org") && text.indexOf("org") < text.indexOf("demo"), "grouped by org, orgs in order");
   assert.ok(!calls.some((c) => c.includes('cd "$d/repos"')), "never read from a machine's clones");
   view.draft.set_value("https://github.com/org/api");
   find(view.render(theme), "rv-add").handlers.on_click(null, cx);
