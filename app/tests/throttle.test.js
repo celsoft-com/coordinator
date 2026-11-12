@@ -115,3 +115,9 @@ test("switched off while it's acting, it stops at once: level ok, nothing asked,
   assert.ok(!calls.some((c) => c.startsWith("keys") || c === "tell"), "never forces or asks once off");
   assert.deepEqual(p, { act: "return", slot: "a@t" });
 });
+
+test("a hub's server counts only its own machine's terminals, never those of machines its herdr-core reaches", async () => {
+  const { ownTerminal } = await import(join(MOD, "server.js"));
+  assert.equal(ownTerminal({ address: "t7" }), true);
+  assert.equal(ownTerminal({ address: "seans-mac-mini/t2" }), false);
+});

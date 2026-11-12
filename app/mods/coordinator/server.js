@@ -37,6 +37,10 @@ export function codeVersion() {
 }
 
 
+// This machine's own terminals only: herdr-core also lists those of the machines it reaches (machine/t7), and a
+// hub's server acts on its own machine alone, never another's agents.
+export const ownTerminal = (t) => !String(t.address ?? "").includes("/");
+
 const readJson = (file) => {
   try {
     return JSON.parse(readFileSync(file, "utf8"));
@@ -59,7 +63,7 @@ function store() {
 // Live terminals whose program reports an agent status, in a slot's worktree.
 function agents() {
   return JSON.parse(hc("ls", "--json"))
-    .terminals.filter((t) => t.status)
+    .terminals.filter((t) => t.status && ownTerminal(t))
     .map((t) => ({ address: t.address, status: t.status, ...slotOf(t.cwd) }))
     .filter((a) => a.repo)
     .map((a) => ({ ...a, slot: slotName(a.repo, a.track) }));
@@ -110,7 +114,7 @@ export function serve(path) {
     // Every agent in a slot with its status, idle since, and pid: from herdr-core's full listing.
     agents: () =>
       JSON.parse(hc()).terminals
-        .filter((t) => t.status && slotOf(t.cwd))
+        .filter((t) => t.status && ownTerminal(t) && slotOf(t.cwd))
         .map((t) => ({ slot: slotName(slotOf(t.cwd).repo, slotOf(t.cwd).track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, pid: t.pid })),
     memoryOf: (pid) => treeMemory().of(pid),
     sample,
