@@ -4,20 +4,29 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { machines, closeOverlay, props } from "herdr";
-import { settings, hubOf, load, writeLocal, publish, applyPanels, installSync } from "./store.js";
+import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, installSync } from "./store.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { connectGitHub } from "./github.js";
 import { writeHubSettings, switchHub } from "./hub.js";
 import { machineLabel } from "./machine.js";
-import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented } from "./ui.js";
+import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note } from "./ui.js";
+import { listRepos } from "./repos.js";
+import { repoSettingsOf, setRepoSetting } from "./hub-repos.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
-  { id: "hubs", title: "Hubs", icon: "server" },
-  { id: "sidebar", title: "Sidebar", icon: "palette" },
-  { id: "sync", title: "Mod sync", icon: "refresh" },
+  { id: "hubs", title: "Hubs", icon: I("server") },
+  { id: "repos", title: "Repos", icon: "mods/workspace-chrome/branch.svg" },
+  { id: "sidebar", title: "Sidebar", icon: I("palette") },
+  { id: "sync", title: "Mod sync", icon: I("refresh") },
 ];
+const SCRIPTS = [
+  ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
+  ["during_land", "During landing", "Runs in the main checkout every few minutes while its PR is open."],
+  ["post_land", "After landing", "Runs in the main checkout once the work is on the default branch."],
+];
+const FROM = { yours: "Yours", repo: "The repo's", default: "Default" };
 
 export class SettingsDialog {
   constructor(_view, cx) {
@@ -154,6 +163,100 @@ export class SettingsDialog {
       .children(machines().map((m) => this.hubRow(t, m)));
   }
 
+  // Repos ----------------------------------------------------------------
+
+  // The repos on the chosen hub, read when Repos opens or the hub changes.
+  readRepos(cx, machine) {
+    this.reposHub = machine;
+    this.repoList = null;
+    this.openRepo = null;
+    cx.spawn(async (cx) => {
+      const hub = hubOf(machine);
+      try {
+        this.repoList = (await listRepos(machine, hub?.development ?? "~/Development")).repos;
+      } catch (e) {
+        this.repoList = [];
+        this.notes.repos = { ok: false, message: String(e?.message ?? e) };
+      }
+      cx.notify();
+    });
+  }
+
+  // A repo's settings, opened: read, with a field for each script made now (never while drawing).
+  pickRepo(cx, repo) {
+    if (this.openRepo?.repo === repo) {
+      this.openRepo = null;
+      return cx.notify();
+    }
+    const machine = this.reposHub;
+    const name = repo.split("/").pop();
+    this.openRepo = { repo, name, settings: null, inputs: {} };
+    for (const [key] of [...SCRIPTS, ["during_every"]])
+      this.openRepo.inputs[key] = this.input("", key === "during_every" ? "2" : "path/in/the/repo", `repo-${key}`, (cx) => this.saveRepo(cx, key));
+    cx.spawn(async (cx) => {
+      try {
+        const settings = await repoSettingsOf(machine, name);
+        if (this.openRepo?.repo !== repo) return;
+        this.openRepo.settings = settings;
+        for (const [key, input] of Object.entries(this.openRepo.inputs)) input.set_value(settings.from[key] === "default" ? "" : String(settings[key] ?? ""));
+      } catch (e) {
+        this.notes.repos = { ok: false, message: String(e?.message ?? e) };
+      }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  saveRepo(cx, key, value) {
+    const r = this.openRepo;
+    if (!r?.settings) return;
+    const v = value !== undefined ? value : r.inputs[key].value().trim() || null;
+    const now = r.settings.from[key] === "yours" ? r.settings[key] : null;
+    if (value === undefined && String(v ?? "") === String(now ?? "")) return;
+    this.act(cx, "repos", "Saving…", async () => {
+      await setRepoSetting(this.reposHub, r.name, key, key === "during_every" && v !== null ? Number(v) : v);
+      const fresh = await repoSettingsOf(this.reposHub, r.name);
+      if (this.openRepo === r) r.settings = fresh;
+    }, "Saved.");
+  }
+
+  repoDetail(t, r) {
+    const s = r.settings;
+    if (!s) return div().pl(17).pb(10).child(note(t, "Reading…"));
+    const land = s.from.land === "yours" ? s.land : "repo";
+    return v_flex().pl(17).pb(12).gap(8)
+      .child(h_flex().gap(12).items_center()
+        .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Lands by"))
+        .child(segmented(t, "st-land", [["repo", `Repo's (${s.from.land === "yours" ? "" : s.land})`.replace(" ()", "")], ["push", "Push"], ["pr", "PR"]], land,
+          (v, cx) => this.saveRepo(cx, "land", v === "repo" ? null : v))))
+      .child(div().text_size(12).text_color(t.dim).child(s.land === "push" ? "Its work is pushed to the default branch." : "Its work opens a pull request, watched until it merges."))
+      .children(SCRIPTS.map(([key, title, about]) => v_flex().gap(4)
+        .child(h_flex().gap(12).items_center()
+          .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child(title))
+          .child(field(t, Input.new(r.inputs[key]), this.focused === `repo-${key}`).flex_1())
+          .child(div().w(80).flex_none().text_size(11.5).text_color(t.dim).child(s[key] ? FROM[s.from[key]] : "")))
+        .child(div().pl(142).text_size(12).text_color(t.dim).child(about))))
+      .child(h_flex().gap(12).items_center()
+        .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Every (minutes)"))
+        .child(field(t, Input.new(r.inputs.during_every), this.focused === "repo-during_every").w(80))
+        .child(div().text_size(11.5).text_color(t.dim).child(`While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every].toLowerCase()}`)));
+  }
+
+  repos(t) {
+    const online = hubs().filter((h) => h.online);
+    const machine = this.reposHub !== undefined ? this.reposHub : online[0]?.machine;
+    return v_flex().w_full()
+      .child(sectionHeading(t, "Repos"))
+      .child(about(t, "How each repo on a hub lands for you. Your choices are kept on the hub, over the repo's own .coordinator/settings.json, so nothing is committed to a team's repo. Scripts are paths in the repo, run from its default branch."))
+      .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-rh", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readRepos(cx, v || null)))))
+      .when(online.length === 0, (el) => el.child(note(t, "No hub is in reach.")))
+      .when(Boolean(this.repoList?.length === 0), (el) => el.child(note(t, "No repos on this hub yet: they're cloned as issues need them.")))
+      .children((this.repoList ?? []).map((repo) => v_flex().border_b(1).border_color(t.border)
+        .child(listRow(t, `st-repo-${repo}`, { icon: "mods/workspace-chrome/branch.svg", name: repo.split("/").pop(), detail: repo, selected: this.openRepo?.repo === repo, onClick: (cx) => this.pickRepo(cx, repo) }))
+        .when(this.openRepo?.repo === repo, (el) => el.child(this.repoDetail(t, this.openRepo)))))
+      .when(Boolean(progress(t, this.busy.repos, this.notes.repos)), (el) => el.child(div().pt(8).child(progress(t, this.busy.repos, this.notes.repos))));
+  }
+
   // Sidebar ---------------------------------------------------------------
 
   sidebar(t) {
@@ -191,8 +294,13 @@ export class SettingsDialog {
         const on = x.id === this.section;
         return h_flex().id(`st-s-${x.id}`).gap(10).px(10).py(7).items_center().rounded(7).cursor_pointer()
           .bg(on ? t.raised : "#00000000").hover((st) => st.bg(t.raised))
-          .on_click((_e, cx) => { this.section = x.id; this.handle.focus(); cx.notify(); })
-          .child(svg(I(x.icon)).size(15).text_color(on ? t.accent : t.dim))
+          .on_click((_e, cx) => {
+            this.section = x.id;
+            if (x.id === "repos" && this.repoList === undefined) this.readRepos(cx, hubs().find((h) => h.online)?.machine ?? null);
+            this.handle.focus();
+            cx.notify();
+          })
+          .child(svg(x.icon).size(15).text_color(on ? t.accent : t.dim))
           .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(x.title));
       }));
     return h_flex().id("co-settings").track_focus(this.handle).size_full().min_h(0).items_start().bg(t.popover)
@@ -205,7 +313,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "repos" ? this.repos(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }

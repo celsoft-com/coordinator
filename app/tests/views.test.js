@@ -276,3 +276,33 @@ test("an issue's comments, links, what it waits on, and its order are shown and 
   await cx.settle();
   for (const want of ["issue comment t3 now faster", "issue block t3 second", "issue link t3 Spec https://x.example.com/spec", "issue move t3 top"]) assert.ok(calls.some((c) => c.includes(want)), want);
 });
+
+test("Settings, Repos: a hub's repos, each opened to how it lands, set there", async () => {
+  const calls = [];
+  const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("cd \"$d/repos\"")) return { code: 0, stdout: "/u/Development/repos\norg/demo\n", stderr: "" };
+    return { code: 0, stdout: JSON.stringify(settingsNow), stderr: "" };
+  };
+  fake.props = { dialog: "settings", section: "hubs" };
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  find(dialog.render(theme), "st-s-repos").handlers.on_click(null, cx);
+  await cx.settle();
+  let text = textOf(dialog.render(theme));
+  for (const want of ["REPOS", "demo", "org/demo"]) assert.ok(text.includes(want), want);
+  find(dialog.render(theme), "st-repo-org/demo").handlers.on_click(null, cx);
+  await cx.settle();
+  text = textOf(dialog.render(theme));
+  for (const want of ["Lands by", "Repo's (pr)", "Push", "PR", "Before landing", "During landing", "After landing", "Every (minutes)"]) assert.ok(text.includes(want), want);
+  find(dialog.render(theme), "st-land-push").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repo set demo --land push")));
+  dialog.openRepo.inputs.pre_land.set_value("scripts/check.mjs");
+  dialog.saveRepo(cx, "pre_land");
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("repo set demo --pre-land scripts/check.mjs")));
+});
