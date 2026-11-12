@@ -5,8 +5,9 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props, watchFolder } from "herdr";
+import { readTextFile, appHome, machines, run, shared, setShared, layout, closeOverlay, props, watchFolder } from "herdr";
 import * as fs from "fs/promises";
+import { sh } from "./machine.js";
 import { probeMachines, writeHubSettings, switchHub, machineLabel } from "./hub.js";
 
 const KEY = "coordinator.settings";
@@ -44,7 +45,7 @@ export function applyPanels(s = settings()) {
 
 // Copies mod-sync from the sync folder into this app, where it then keeps itself current.
 async function installSync(sync) {
-  const r = await exec("sh", ["-c", 'd="$1"; case "$d" in "~"/*) d="$HOME/${d#"~/"}";; esac; cd "$d/mod-sync" && pwd', "sh", sync.folder], { on: sync.machine });
+  const r = await sh(sync.machine, 'd="$1"; case "$d" in "~"/*) d="$HOME/${d#"~/"}";; esac; cd "$d/mod-sync" && pwd', [sync.folder]);
   if (r.code !== 0) throw new Error(`no mod-sync folder in ${sync.folder} on ${sync.machine}`);
   const from = r.stdout.trim();
   const to = `${appHome()}/mods/mod-sync`;

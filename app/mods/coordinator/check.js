@@ -5,16 +5,14 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, shared, setShared, openOverlay, props, settings as appSettings } from "herdr";
+import { run, shared, setShared, openOverlay, props, settings as appSettings } from "herdr";
+import { sh } from "./machine.js";
 import { hubOf } from "./settings.js";
 
 const NODE_MIN = 18;
 
-// One "name<TAB>value" line each. PATH as coord gets it: the login shell's when node isn't on it.
+// One "name<TAB>value" line each, run in the user's shell (machine.js), so tools are found as they'd find them.
 const CHECK = `dev="$1"; case "$dev" in "~") dev="$HOME";; "~/"*) dev="$HOME/\${dev#"~/"}";; esac
-# Agents start in the user's login shell, so tools count as there when that shell's PATH finds them.
-login=$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)
-[ -n "$login" ] && PATH="$login:$PATH"
 found() { command -v "$1" 2>/dev/null; }
 ver() { command -v "$1" >/dev/null 2>&1 && "$@" 2>/dev/null | head -n 1; }
 printf 'os\\t%s\\n' "$(uname -s)"
@@ -42,7 +40,7 @@ const BREW_INSTALL = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.c
 // [{ id, level: "error" | "warn", say, fix, cmd? }] for the machine, empty when it's ready: what's wrong,
 // what to do, and the exact command to run there when there is one.
 export async function checkMachine(machine, development) {
-  const r = await exec("sh", ["-c", CHECK, "sh", development], { on: machine, timeout: 30000 });
+  const r = await sh(machine, CHECK, [development]);
   if (r.code !== 0)
     return [{ id: "reach", level: "error", say: `Coordinator couldn't run a check there (${r.stderr.trim() || `exit ${r.code}`}).`, fix: "Make sure the machine is connected in Herdr's Settings, Machines, then check again." }];
   const v = Object.fromEntries(r.stdout.split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("\t")), l.slice(l.indexOf("\t") + 1)]));
@@ -76,7 +74,7 @@ export async function checkMachine(machine, development) {
   const rc = v.shell === "zsh" ? "~/.zshrc" : v.shell === "bash" ? (mac ? "~/.bash_profile" : "~/.bashrc") : v.shell === "fish" ? null : "~/.profile";
   if (!v.claude && v.claude_at) {
     const dir = v.claude_at.replace(/\/claude$/, "").replace(v.home, "$HOME");
-    out.push({ id: "claude", level: "error", say: `Claude Code is installed (${v.claude_at.replace(v.home, "~")}), but your shell there can't find it, and agents start in your shell.`,
+    out.push({ id: "claude", level: "error", say: `Claude Code is installed (${v.claude_at.replace(v.home, "~")}), but your shell there doesn't have its folder on PATH, so agents couldn't start it.`,
       ...(rc ? { fix: `Put its folder on your PATH in ${rc}, in a shell there, then open a new shell:`, cmd: `echo 'export PATH="${dir}:$PATH"' >> ${rc}` } : { fix: `Put its folder on your PATH, in a shell there, then open a new shell:`, cmd: `fish_add_path ${dir}` }) });
   } else if (!v.claude)
     out.push({ id: "claude", level: "error", say: "Claude Code isn't installed; every agent runs it.", fix: "Install it in a shell there, then open a new shell and run claude once to log in:", cmd: "curl -fsSL https://claude.ai/install.sh | bash" });

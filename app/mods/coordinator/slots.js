@@ -4,7 +4,8 @@
 // branch checked out if it exists, else new from the checkout's HEAD), and its
 // space opened there, so Herdr nests it under the repo's.
 
-import { exec, run, openOverlay, spaces, agents } from "herdr";
+import { run, openOverlay, spaces, agents } from "herdr";
+import { sh } from "./machine.js";
 import { brief } from "./shared.js";
 import { agentArgv, installCoord } from "./install.js";
 import { ready } from "./check.js";
@@ -26,7 +27,7 @@ else git -C "$repo" worktree add -q -b "$branch" "$path" HEAD >&2; fi && echo "$
 
 // { base, repos: ["org/repo", ...] } on a machine, from its development folder.
 export async function listRepos(machine, development) {
-  const r = await exec("sh", ["-c", REPOS, "sh", development], { on: machine });
+  const r = await sh(machine, REPOS, [development]);
   if (r.code !== 0) throw new Error(`${r.stderr.trim()} (the development folder is in Settings)`);
   const [base, ...repos] = r.stdout.split("\n").filter(Boolean);
   return { base, repos };
@@ -39,7 +40,7 @@ const same = (a, b) => (a ?? null) === (b ?? null);
 export async function startSlot(machine, base, repo, track) {
   await installCoord(machine);
   const name = repo.split("/").pop();
-  const r = await exec("sh", ["-c", WORKTREE, "sh", `${base}/${repo}`, track], { on: machine, timeout: 60000 });
+  const r = await sh(machine, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
   if (r.code !== 0) throw new Error(`couldn't make ${name}@${track}'s worktree: ${r.stderr.trim()}`);
   const folder = r.stdout.trim();
   const space = spaces().find((s) => same(s.machine, machine) && s.folder?.replace(/\/$/, "") === folder);

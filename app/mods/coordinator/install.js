@@ -1,17 +1,13 @@
 // Puts coord on a machine, at ~/<COORD_HOME>, matching this mod's copy; files
 // already the same are left alone. Agents get its bin/ on their PATH at launch.
 
-import { exec, readTextFile, appHome } from "herdr";
+import { readTextFile, appHome } from "herdr";
+import { sh } from "./machine.js";
 import { COORD_HOME } from "./shared.js";
 
-// Herdr's exec runs with a thin PATH; when node isn't on it, the user's own shell's PATH is taken
-// (Node from mise, nvm or Homebrew, and git, gh and hc for the server).
+// Run from the user's shell (an agent's terminal, or machine.js), so node is found as they'd find it.
 const SHIM = `#!/bin/sh
-if ! command -v node >/dev/null 2>&1; then
-  p=$("\${SHELL:-/bin/sh}" -lic 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)
-  [ -n "$p" ] && PATH="$p:$PATH" && export PATH
-fi
-command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and found none (on PATH or in your login shell). Install it, then try again." >&2; exit 127; }
+command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and your shell there finds none. Install it, then try again." >&2; exit 127; }
 exec node "$(dirname "$0")/../coord.js" "$@"
 `;
 
@@ -28,14 +24,14 @@ async function files() {
 export async function installCoord(machine) {
   for (const [name, text] of await files()) {
     if (text === null) throw new Error(`the mod has no ${name}`);
-    const r = await exec("sh", ["-c", WRITE, "sh", `${COORD_HOME}/${name}`, text], { on: machine });
+    const r = await sh(machine, WRITE, [`${COORD_HOME}/${name}`, text]);
     if (r.code !== 0) throw new Error(`couldn't install coord on ${machine}: ${r.stderr.trim()}`);
   }
 }
 
 const MISSING = 200;
 const runCoord = (machine, args) =>
-  exec("sh", ["-c", `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, "sh", ...args], { on: machine, timeout: 60000 });
+  sh(machine, `c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] || exit ${MISSING}; exec "$c" "$@"`, args, { timeout: 60000 });
 
 // Runs coord on a machine with its arguments, installing it there first when it isn't yet.
 export async function coord(machine, ...args) {

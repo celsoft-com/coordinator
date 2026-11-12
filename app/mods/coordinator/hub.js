@@ -4,11 +4,12 @@
 // the same hubs. Switched off, the folder is kept as hub.off-<time> and comes
 // back when the hub is switched on again.
 
-import { exec, machines, terminals } from "herdr";
+import { machines, terminals } from "herdr";
+import { sh as onMachine } from "./machine.js";
 
 const HUB = ".local/state/coordinator/hub";
 
-const sh = (machine, script, ...args) => exec("sh", ["-c", script, "sh", ...args], { on: machine, timeout: 20000 });
+const sh = (machine, script, ...args) => onMachine(machine, script, args, { timeout: 20000 });
 
 export const machineLabel = (machine) => machine ?? "this computer";
 
