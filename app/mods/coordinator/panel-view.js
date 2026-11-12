@@ -8,7 +8,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify } from "herdr";
 import { slotOf, LABEL } from "./shared.js";
-import { readHubIssues } from "./hub-issues.js";
+import { readHubIssues, lacks } from "./hub-issues.js";
 import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue } from "./slots.js";
@@ -96,9 +96,19 @@ export class PanelView {
     if (this.reading) return;
     this.reading = true;
     cx.spawn(async (cx) => {
-      const { issues } = await readHubIssues();
+      const { issues, errors } = await readHubIssues();
       const next = {};
       for (const i of issues) (next[machineKey(i.machine)] ??= []).push(i);
+      // A plan newly waiting for the user is told once; those waiting when a hub's issues are first read aren't.
+      this.plansSeen ??= {};
+      for (const h of hubs().filter((h) => h.online && !errors[machineKey(h.machine)] && lacks(h.machine).length === 0)) {
+        const key = machineKey(h.machine);
+        const waiting = (next[key] ?? []).filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
+        if (this.plansSeen[key])
+          for (const [k, i, p] of waiting)
+            if (!this.plansSeen[key].has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
+        this.plansSeen[key] = new Set(waiting.map(([k]) => k));
+      }
       if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
         this.issues = next;
         cx.notify();

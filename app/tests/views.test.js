@@ -396,3 +396,23 @@ test("an issue's actions, from the profiles on for its repos, give its slots the
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("send demo@t5 Review: Review the work.")));
 });
+
+test("a plan newly waiting for the user is told once, never one waiting when the app started", async () => {
+  const issue = (plans) => [{ slug: "t1", title: "One", state: "held", repos: ["demo"], slots: [], plans }];
+  let now = issue([{ name: "Old plan", approved: null }]);
+  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify(args.includes("ls") ? now : {}), stderr: "" });
+  fake.notes = [];
+  const view = new Coordinator();
+  const cx = fakeCx();
+  view.init({}, cx);
+  await cx.settle();
+  view.shown.readIssues(cx);
+  await cx.settle();
+  assert.ok(!fake.notes.some((n) => /waits for you/.test(n.title)));
+  now = issue([{ name: "Old plan", approved: null }, { name: "Phase 2", approved: null }]);
+  view.shown.readIssues(cx);
+  await cx.settle();
+  view.shown.readIssues(cx);
+  await cx.settle();
+  assert.deepEqual(fake.notes.filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
+});
