@@ -210,3 +210,23 @@ test("a push that fails takes the slot's stage off Landing", (t) => {
   assert.match(r.error, /push failed/);
   assert.deepEqual(r.calls.filter((c) => c.startsWith("label")), ["label t99 coord.stage=landing", "label t99 coord.stage="]);
 });
+
+test("an edit made while the issue closes never reopens it", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "t10", "Racing"]);
+  const r = node(home, `
+    const issues = await import(mod + "/issues.js");
+    const stale = issues.show("t10");
+    issues.close("t10", { how: "landed", note: "abc" });
+    const fs = await import("node:fs");
+    // An edit that read the issue before it closed, saving now:
+    const { update } = issues;
+    const before = JSON.parse(fs.readFileSync(process.env.HOME + "/.local/state/coordinator/hub/issues/t10/issue.json", "utf8")).state;
+    issues.update("t10", { title: "Renamed" });
+    console.log(JSON.stringify({ before, after: issues.show("t10") }));`);
+  assert.equal(r.before, "closed");
+  assert.equal(r.after.state, "closed");
+  assert.equal(r.after.title, "Renamed");
+  assert.equal(r.after.closed.how, "landed");
+});

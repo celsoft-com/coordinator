@@ -29,7 +29,7 @@ function hub() {
 }
 
 function slugOk(slug) {
-  if (!TRACK.test(slug ?? "")) throw new Refusal("An issue's slug is its track's name: letters, digits, dot, dash and underscore.", 2);
+  if (!TRACK.test(slug ?? "")) throw new Refusal("An issue is named by its track: lowercase letters, digits and single dashes, like fix-login.", 2);
 }
 
 const folder = (slug) => join(ROOT, slug);
@@ -65,11 +65,20 @@ function read(slug) {
   }
 }
 
-// Saves what's kept (never the state worked out from the slots), then announces the change.
-function save(issue) {
+// Saves what's kept (never the state worked out from the slots), then announces the change. Only closing and
+// reopening change whether it's closed: any other save keeps what's on disk as it writes, so an edit made while
+// its last slot lands never reopens it.
+function save(issue, { changesState = false } = {}) {
   const { slug, body, slots, state, record, ...meta } = issue;
+  let kept = { state: state === "closed" ? "closed" : "open", closed: meta.closed ?? null };
+  if (!changesState) {
+    try {
+      const disk = JSON.parse(readFileSync(join(folder(slug), "issue.json"), "utf8"));
+      kept = { state: disk.state === "closed" ? "closed" : "open", closed: disk.closed ?? null };
+    } catch {}
+  }
   mkdirSync(folder(slug), { recursive: true });
-  writeFileSync(join(folder(slug), "issue.json"), `${JSON.stringify({ ...meta, state: state === "closed" ? "closed" : "open", updated: now() }, null, 2)}\n`);
+  writeFileSync(join(folder(slug), "issue.json"), `${JSON.stringify({ ...meta, ...kept, updated: now() }, null, 2)}\n`);
   writeFileSync(join(folder(slug), "body.md"), body ?? "");
   announce();
   return read(slug);
@@ -134,13 +143,13 @@ export function update(slug, change) {
 export function close(slug, { how = "closed", note = null } = {}) {
   const issue = show(slug);
   if (issue.state === "closed") return issue;
-  return save({ ...issue, state: "closed", closed: { at: now(), how, note } });
+  return save({ ...issue, state: "closed", closed: { at: now(), how, note } }, { changesState: true });
 }
 
 export function reopen(slug) {
   const issue = show(slug);
   if (issue.state !== "closed") return issue;
-  return save({ ...issue, state: "open", closed: null });
+  return save({ ...issue, state: "open", closed: null }, { changesState: true });
 }
 
 // After a slot's landing (recorded on its slot record): its issue closes once every slot has landed.
