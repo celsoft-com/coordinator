@@ -88,9 +88,9 @@ const STAGE_NAME = /^[a-z][a-z0-9_]{0,23}$/;
 
 // An agent names its slot's stage, shown live on its terminal (every Herdr client sees it) and kept on its issue.
 function stage({ from, name, text }) {
-  if (!from.slot) throw new Refusal("Run coord stage in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
+  if (!from.slot) throw new Refusal("A stage is a slot's: name it (--slot repo@track), or send stage on the bus.", 2);
   if (!STAGE_NAME.test(name ?? "")) throw new Refusal("A stage is one lowercase word or snake_case, at most 24 characters, such as planning or building.", 2);
-  if (LANDING_STAGES.includes(name)) throw new Refusal(`${name} is landing's own stage: coord land sets it.`, 4);
+  if (LANDING_STAGES.includes(name)) throw new Refusal(`${name} is landing's own stage: land sets it.`, 4);
   const line = (text ?? "").split("\n")[0].slice(0, 200);
   if (from.address) hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${line}`);
   writeSlot(from.slot, { stage: { name, text: line || null, at: new Date().toISOString() } });
@@ -99,6 +99,9 @@ function stage({ from, name, text }) {
 
 
 
+
+// A request from a slot (on the bus) with its agent's terminal, found among `agents()`, so labels reach it.
+export const addressed = (from, agents) => (from?.slot && !from.address ? { ...from, address: agents().find((a) => a.slot === from.slot)?.address ?? null } : from);
 
 // path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
 export function serve(path) {
@@ -154,6 +157,7 @@ export function serve(path) {
       reading = false;
     }
   };
+  const withAddress = (from) => addressed(from, agents);
   const landings = new Landings(store(), {
     hc,
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
@@ -167,7 +171,8 @@ export function serve(path) {
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
-    send: (p) => mail.send(p),
+    // A request on the bus names its slot, not its terminal: the slot's agent's is found here, so its labels show.
+    send: (p) => mail.send({ ...p, from: withAddress(p.from) }),
     log: (p) => mail.log(p),
     take: (p) => mail.take(p),
     peek: (p) => mail.peek(p),
@@ -184,7 +189,7 @@ export function serve(path) {
         throw e;
       }
     },
-    stage,
+    stage: (p) => stage({ ...p, from: withAddress(p.from) }),
     changes: (p) => {
       const { checkout, base } = p.from ? checkoutOf(p.repo) : {};
       return history.read(p.repo, { ...p, checkout, base });

@@ -336,7 +336,7 @@ export function give(ask, development) {
       continue;
     }
     try {
-      ask(["github", "receive", login, "--json"], token);
+      ask(["github", "receive", login, "--json", "--dev", development], token);
       accounts[login] = { state: "ok" };
     } catch (e) {
       accounts[login] = { state: "failed", error: String(e?.message ?? e) };
@@ -344,7 +344,7 @@ export function give(ask, development) {
   }
   for (const login of (there.received ?? []).filter((l) => !mine.includes(l))) ask(["github", "forget", login, "--json"]);
   const orgMap = Object.fromEntries(Object.entries(orgs(development)).filter(([, o]) => o.login).map(([org, o]) => [org, { login: o.login, name: o.name, email: o.email }]));
-  ask(["github", "orgs-receive", "--json"], JSON.stringify(orgMap));
+  ask(["github", "orgs-receive", "--json", "--dev", development], JSON.stringify(orgMap));
   return { at: new Date().toISOString(), error: null, accounts };
 }
 

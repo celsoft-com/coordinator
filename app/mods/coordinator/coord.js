@@ -201,7 +201,7 @@ const attempt = async (method, params) => {
 function me() {
   if (io().as()) return { slot: io().as(), address: null };
   const s = slotOf(cwd());
-  return { slot: s ? slotName(s.repo, s.track) : null, address: process.env.HC_TERMINAL_ID ?? null };
+  return { slot: s ? slotName(s.repo, s.track) : null, address: io() === PROCESS ? process.env.HC_TERMINAL_ID ?? null : null };
 }
 
 // Flags (--name value, --all) out of the arguments, the rest kept in order.
@@ -478,7 +478,8 @@ else if (command === "send") {
   const accounts = await import("./accounts.js");
   const f = flags(args);
   const [sub, org] = f.rest;
-  const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
+  // The development folder: the hub's setting, or on a machine the one the hub hands over (--dev).
+  const dev = f.dev || (JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development");
   try {
     if (sub === "set") {
       const r = accounts.setOrg(org, f.forget ? null : { login: f.login, name: f.name, email: f.email, ssh: f.ssh });

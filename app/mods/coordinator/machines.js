@@ -154,19 +154,20 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
     try {
       return execFileSync(process.execPath, [join(HERE, "coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
     } catch (e) {
-      throw new Error(String(e.stderr || e.message).trim().split("\n").pop());
+      throw Object.assign(new Error(String(e.stderr || e.message).trim()), { code: e.status ?? 1 });
     }
   }
   try {
     makeCurrent(name);
     return run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], input);
   } catch (e) {
+    // coord's own refusal, whole (a failed script's output is what says why); herdr-core's refusal is JSON.
     const said = String(e.stderr || e.stdout || e.message).trim();
-    let message = said.split("\n").pop();
+    let message = said;
     try {
       message = JSON.parse(said).error?.message ?? message;
     } catch {}
-    throw new Error(message);
+    throw Object.assign(new Error(message), { code: e.status ?? 1 });
   }
 }
 

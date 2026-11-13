@@ -93,7 +93,7 @@ export async function answer(args, input, as = null, methods = null) {
 export function runCoord(args, input, env = {}) {
   return new Promise((resolve) => {
     // From the home folder, so no slot is worked out from where the server happens to run.
-    const child = execFile(process.execPath, [COORD, ...args], { cwd: homedir(), env: { ...process.env, COORD_AS_SLOT: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
+    const child = execFile(process.execPath, [COORD, ...args], { cwd: homedir(), env: { ...process.env, COORD_AS_SLOT: "", HC_TERMINAL_ID: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
       resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr }));
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();

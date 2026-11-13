@@ -51,6 +51,16 @@ test("a machine is added with its host keys trusted for its host, and gets coord
   assert.equal(readFileSync(join(there, "steps.js"), "utf8"), readFileSync(join(MOD, "steps.js"), "utf8"), step.err);
 });
 
+test("a refusal on a machine reaches the hub whole, with its code", (t) => {
+  const home = hubHome(t);
+  coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
+  const r = node(home, `
+    const { coordOn } = await import(mod + "/machines.js");
+    try { coordOn("box", ["no-such-command"]); } catch (e) { console.log(JSON.stringify({ message: e.message, code: e.code })); }`);
+  assert.equal(r.code, 2);
+  assert.ok(r.message.split("\n").length > 3, "every line, not the last alone");
+});
+
 test("a machine herdr-core can't reach is refused with ssh's reason, and nothing is added", (t) => {
   const home = hubHome(t);
   const r = coord(home, ["machine", "add", "box", "u@box"], home, KEYS);

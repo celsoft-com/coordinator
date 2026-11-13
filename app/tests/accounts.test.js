@@ -125,6 +125,7 @@ test("the hub gives its accounts to a machine: tokens on stdin, only what differ
   assert.deepEqual(first.r.accounts, { alice: { state: "ok" }, "alice-work": { state: "ok" } });
   assert.deepEqual(first.sent.filter((s) => s.args[1] === "receive").map((s) => [s.args[2], s.input]), [["alice", "a token"], ["alice-work", "a token"]]);
   assert.ok(first.sent.every((s) => !s.args.join(" ").includes("tok-")), "tokens never in arguments");
+  assert.ok(first.sent.filter((s) => s.args[1] === "receive" || s.args[1] === "orgs-receive").every((s) => s.args.includes("--dev")), "the hub's development folder handed over");
   const there = json(machine, ["github", "accounts"]);
   assert.deepEqual(there.received, ["alice", "alice-work"]);
   assert.deepEqual(json(machine, ["github"]).orgs.org, { login: "alice-work", name: "Alice W", email: "a@work.example", from: "hub" }, "no SSH: git signs in through coord");

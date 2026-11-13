@@ -174,7 +174,7 @@ export const on = (machine) =>
     try {
       return JSON.parse(coordOn(machine, ["step", step], 600, JSON.stringify(p)));
     } catch (e) {
-      throw new Refusal(`On ${machine}: ${e.message}`);
+      throw new Refusal(`On ${machine}: ${e.message}`, typeof e.code === "number" ? e.code : 1);
     }
   }]));
 

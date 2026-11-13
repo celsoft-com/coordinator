@@ -113,3 +113,11 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
   assert.equal(r.slow.code, 0, "a slow command in a process of its own");
   assert.deepEqual(r.quick, [true, false, false, false]);
 });
+
+test("a request on the bus reaches its slot's agent's terminal: its stage and messages label it", async () => {
+  const { addressed } = await import(join(MOD, "server.js"));
+  const agents = () => [{ slot: "api@fix", address: "box/t4" }];
+  assert.deepEqual(addressed({ slot: "api@fix", address: null }, agents), { slot: "api@fix", address: "box/t4" });
+  assert.deepEqual(addressed({ slot: "web@fix", address: null }, agents), { slot: "web@fix", address: null }, "no agent: no terminal");
+  assert.deepEqual(addressed({ name: "the user" }, agents), { name: "the user" });
+});
