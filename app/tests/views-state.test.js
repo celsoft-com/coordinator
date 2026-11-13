@@ -12,21 +12,24 @@ const ACTIONS = new Set([
   "draftIssue", "createIssue", "editIssue", "closeIssue", "reopenIssue", "approvePlan", "setLeash", "setLead", "answerFollower", "openDoc", "pairBrowser",
   "addLink", "removeLink", "addComment", "blockOn", "unblockOn", "moveIssue", "bringUnder", "release", "sendToSlot", "markSeen", "saveProfile", "deleteProfile",
   "runAction", "setGithubOrg", "setRepoSetting", "addRepo", "removeRepo", "setSecrets", "addSkills", "removeSkills", "admit", "broughtBack",
-  "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub",
+  "startSignIn", "signOut", "writeHubSettings", "switchHub", "shutDownHub", "takeOn", "deleteWorktree",
 ]);
 // Reads of what isn't the hub's State, each for a reason.
 const READS = {
   secretsOf: "a slot's secrets' names, on its machine",
   skillsOf: "the shipped groups and each machine's installs, on the machines",
   checkSignIn: "a GitHub sign-in while it's in progress",
+  looseWorktrees: "the hub's repos' worktrees with no space open, on the machines",
+  whatIs: "what a space's folder is, by git on its machine",
+  worktreeState: "what deleting a worktree would lose, on its machine",
   probeMachines: "which machines run a hub, before one is chosen",
   serverLabels: "Herdr's live labels on the hub's terminal",
   changeStamps: "Herdr's live labels on the hub's terminal",
 };
 // Plain helpers that reach nothing.
-const PURE = new Set(["lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "hubState", "hubStatus", "follow", "followHub"]);
+const PURE = new Set(["lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "takeOnRefusal", "hubState", "hubStatus", "follow", "followHub"]);
 // The modules that reach the hub; and what no view may take from anywhere: the hub's API or a machine's shell.
-const REACHING = ["hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js"];
+const REACHING = ["hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js", "worktrees.js"];
 const NEVER = new Set(["coord", "coordJson", "hubGet", "sh"]);
 
 const views = readdirSync(MOD).filter((f) => /-(view|dialog)\.js$/.test(f) || ["profile-form.js", "main.js"].includes(f));

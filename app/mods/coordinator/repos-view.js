@@ -3,20 +3,17 @@
 
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { shared, notify } from "herdr";
+import { shared } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { hubState, follow } from "./hub-state.js";
 import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
-import { openStart, openTakeOn } from "./start-dialog.js";
-import { iconButton, badge } from "./ui-controls.js";
+import { openStart, openTakeOn, openDeleteWorktree } from "./start-dialog.js";
+import { looseWorktrees } from "./worktrees.js";
+import { agentMachines } from "./slots.js";
+import { iconButton } from "./ui-controls.js";
 import { panelFrame, note, failure, rowButtons, panelSection, panelRow, slotGlyph } from "./ui.js";
 
-// SAMPLE: worktrees of a repo with no space open on them (no terminal, no Claude), as the hub would find them on the
-// machines agents run on. A worktree open as a space is in the panel on the left, under Other.
-const LOOSE = [
-  { track: "old-experiment", machine: "2026-mac-mini" },
-  { track: "spike-cache", machine: "seans-mac-mini" },
-];
+const LOOSE_MS = 30_000;
 
 const short = (repo) => repo.split("/").pop();
 // [[org, [org/repo]]], orgs and repos in order, case aside.
@@ -33,7 +30,22 @@ export class ReposView {
   constructor(_view, cx) {
     this.error = null;
     this.hovered = null;
+    // The hub's repos' worktrees with no space open, on each machine agents run on: read now and every 30 seconds.
+    this.loose = [];
     follow(cx);
+    this.readLoose(cx);
+    cx.timer.every(LOOSE_MS, (cx) => this.readLoose(cx));
+  }
+
+  readLoose(cx) {
+    const hub = this.hub();
+    if (!hub || this.reading || !this.repos) return;
+    this.reading = true;
+    cx.spawn(async (cx) => {
+      this.loose = await looseWorktrees(agentMachines(hub), hub.development ?? "~/Development", this.repos).catch(() => this.loose);
+      this.reading = false;
+      cx.notify();
+    });
   }
 
   // The hub's repos as this copy's State has them, or null before it has State.
@@ -61,26 +73,25 @@ export class ReposView {
     }).relative().on_hover(this.hovering(r));
   }
 
-  // A worktree of the repo with no space open on it: its track and machine; on hover, Take it on (a slot, with no
-  // agent until Resume) or Delete (the worktree and its branch).
-  loose(t, r, w) {
-    const id = `${r}|${w.track}`;
-    return panelRow(t, `rv-loose-${r}-${w.track}`, {
+  // A worktree of the repo with no space open on it: its branch and machine; on hover, Take it on (a slot, with no
+  // agent until Resume) or Delete (the worktree and its branch, after saying what would be lost).
+  looseRow(t, r, w) {
+    const id = `${w.machine}|${w.path}`;
+    const key = `${short(r)}-${w.branch ?? w.path.split("/").pop()}`;
+    return panelRow(t, `rv-loose-${key}`, {
       glyph: slotGlyph(t, "not started"),
-      name: w.track,
-      detail: `${w.machine} · not a slot`,
-      right: this.hovered === id
-        ? rowButtons(t, [
-          [`rv-take-${r}-${w.track}`, "mods/coordinator/take.svg", "Take it on as a slot", () => openTakeOn({ repo: r, track: w.track, machine: w.machine, claude: false, folder: `~/.herdr/worktrees/${short(r)}/${w.track}` })],
-          [`rv-delete-${r}-${w.track}`, "mods/coordinator/trash.svg", "Delete the worktree and its branch", () => notify({ title: "Sample", body: `Delete would remove the worktree ${w.track} on ${w.machine} and its branch, after asking.`, level: "info" })],
-        ])
-        : badge(t, "Sample", "warning"),
+      name: w.branch ?? w.path.split("/").pop(),
+      detail: `${w.machine ?? "this computer"} · not a slot`,
+      right: this.hovered === id ? rowButtons(t, [
+        [`rv-take-${key}`, "mods/coordinator/take.svg", "Take it on as a slot", () => openTakeOn({ worktree: w })],
+        [`rv-delete-${key}`, "mods/coordinator/trash.svg", "Delete the worktree and its branch", () => openDeleteWorktree(w)],
+      ]) : null,
     }).relative().on_hover(this.hovering(id));
   }
 
+  // Each repo, then its worktrees with no space open.
   repoRows(t, repos) {
-    // SAMPLE: the first repo shows worktrees that aren't slots.
-    return repos.flatMap((r) => [this.row(t, r), ...(r === this.repos?.[0] ? LOOSE.map((w) => this.loose(t, r, w)) : [])]);
+    return repos.flatMap((r) => [this.row(t, r), ...this.loose.filter((w) => w.repo === r).map((w) => this.looseRow(t, r, w))]);
   }
 
   render(t) {

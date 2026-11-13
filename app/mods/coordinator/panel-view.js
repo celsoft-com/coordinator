@@ -221,10 +221,10 @@ export class PanelView {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));
       })))
-      // A space that isn't a slot is taken on as one from here (SAMPLE: the dialog doesn't act yet).
+      // A space that isn't a slot is taken on as one from here: its dialog says whether it can be, and why not.
       .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
         cx.stop_propagation();
-        openTakeOn({ folder: placeOf(s), machine: s.machine ?? "this computer", claude: Boolean(a), track: s.name });
+        openTakeOn({ space: s.id });
       })))
       // A space that isn't a slot opens in Zed from here; a slot's Zed and Remove are in its Slot view, away from clicks
       // meant for the row.

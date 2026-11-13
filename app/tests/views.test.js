@@ -1055,3 +1055,45 @@ test("Actions: on a slot, the action's task told to its agent; on a repo, Start 
   await hubWith({ repos: ["org/coordinator"], profiles: {} });
   assert.ok(!find(new SlotView(null, fakeCx()).render(theme), "slot-action-0") && !find(new RepoDialog(null, fakeCx()).render(theme), "rd-action-0"), "no actions, no row");
 });
+
+test("Repos lists each repo's worktrees with no space under it; Take it on and Delete say what they'll do, or why not, before their button", async () => {
+  const { ReposView } = await import(join(MOD, "repos-view.js"));
+  const { StartDialog } = await import(join(MOD, "start-dialog.js"));
+  await hubWith({ repos: ["org/demo", "org/coordinator"] });
+  const kept = fake.shared["coordinator.settings"];
+  fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: ["box"] })) };
+  fake.exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("worktree list --porcelain")) return { code: 0, stdout: opts?.on === "box" ? "org/demo\t/u/elsewhere/spike\tspike\norg/gone\t/u/x\tx\n" : "", stderr: "" };
+    if (a.includes("rev-parse --show-toplevel")) return { code: 0, stdout: "org/demo\t/u/Development/repos/org/demo\tmain\tmain\n", stderr: "" };
+    if (a.includes("status --porcelain")) return { code: 0, stdout: "dirty\t2\nunpushed\t1\nmain\t/u/Development/repos/org/demo\n", stderr: "" };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
+  try {
+    const cx = fakeCx();
+    const view = new ReposView(null, cx);
+    await cx.settle();
+    const text = textOf(view.render(theme));
+    assert.ok(text.includes("spike") && text.includes("box · not a slot"), "under its repo");
+    assert.ok(!text.includes("org/gone"), "only the hub's repos");
+    fake.props = { dialog: "start", mode: "adopt", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" } };
+    let d = new StartDialog(null, fakeCx());
+    assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box becomes demo@spike, with an issue of the same name\. It moves to ~\/\.herdr\/worktrees\/demo\/spike and opens as its space, with no agent until you Resume it\./);
+    fake.spaces = [{ id: "sp-main", machine: "box", folder: "/u/Development/repos/org/demo" }];
+    fake.props = { dialog: "start", mode: "adopt", space: "sp-main" };
+    const dcx = fakeCx();
+    d = new StartDialog(null, dcx);
+    await dcx.settle();
+    assert.match(textOf(d.render(theme)), /is demo's main checkout: a slot has a worktree of its own\. Start an agent on demo from Repos instead\./);
+    fake.props = { dialog: "start", mode: "delete", worktree: { machine: "box", repo: "org/demo", path: "/u/elsewhere/spike", branch: "spike" } };
+    const xcx = fakeCx();
+    d = new StartDialog(null, xcx);
+    await xcx.settle();
+    assert.match(textOf(d.render(theme)), /\/u\/elsewhere\/spike on box, and its branch spike\. 2 uncommitted files and 1 commit on no remote will be lost\./);
+  } finally {
+    fake.shared["coordinator.settings"] = kept;
+    fake.spaces = [SPACE];
+    fake.exec = null;
+  }
+});

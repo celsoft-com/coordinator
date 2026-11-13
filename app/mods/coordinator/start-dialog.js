@@ -1,25 +1,28 @@
-// Start an agent on one of the hub's repos, on a track of its own (its issue made with it, for its plans and
-// landing); or take on what's already there as a slot (a worktree, with or without a Claude running in it).
-// SAMPLE: drawn for the user to judge; nothing here acts yet.
+// Starting an agent on one of the hub's repos, on a track of its own (its issue made with it, for its plans and
+// landing); taking on what's already there as a slot (a worktree with no space, from Repos, or a space that isn't a
+// slot, from the panel); and deleting a worktree with no space. Each says what it will do before the button.
 
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme, notify, settings as appSettings } from "herdr";
+import { closeOverlay, openOverlay, props, theme, notify, run, spaces, agents, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { trackError } from "./shared.js";
-import { agentMachines, presetMachine, startIssue } from "./slots.js";
+import { agentMachines, presetMachine, startIssue, placeOf } from "./slots.js";
 import { createIssue, editIssue } from "./hub-issues.js";
 import { issueOf } from "./derive.js";
 import { hubState, follow } from "./hub-state.js";
-import { words, button, field, box, segmented, badge } from "./ui-controls.js";
+import { machineLabel } from "./machine.js";
+import { takeOn, takeOnRefusal, whatIs, worktreeState, deleteWorktree } from "./worktrees.js";
+import { words, button, field, box, segmented } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, warning } from "./ui.js";
 
 const short = (repo) => repo.split("/").pop();
+const open = (props, height) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height, props: { dialog: "start", ...props } });
 
 // `action`: one of the repo's actions, its task given as the first task and its track named for it.
-export const openStart = (repo, action = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "start", mode: "start", repo, ...(action ? { task: action.task, track: action.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") } : {}) } });
-export const openTakeOn = (found) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.6, props: { dialog: "start", mode: "adopt", ...found } });
-
-const SAMPLE = () => notify({ title: "Sample", body: "Not wired yet: this is how it would look.", level: "info" });
+export const openStart = (repo, action = null) => open({ mode: "start", repo, ...(action ? { task: action.task, track: action.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") } : {}) }, 0.7);
+// A worktree with no space ({ machine, repo, path, branch }), or a space that isn't a slot ({ space: its id }).
+export const openTakeOn = (target) => open({ mode: "adopt", ...target }, 300);
+export const openDeleteWorktree = (worktree) => open({ mode: "delete", worktree }, 280);
 
 export class StartDialog {
   constructor(_view, cx) {
@@ -27,16 +30,13 @@ export class StartDialog {
     const p = props() ?? {};
     this.mode = p.mode ?? "start";
     this.hub = chosenHub();
-    this.on = p.machine ?? presetMachine(this.hub);
+    this.on = presetMachine(this.hub);
     this.repo = p.repo ?? null;
-    // Taking on: where it is, and whether a Claude runs there.
-    this.folder = p.folder ?? null;
-    this.claude = Boolean(p.claude);
-    // Taking on: its repo and track as the worktree names them (~/.herdr/worktrees/<repo>/<track>), or as given.
-    const named = /\/worktrees\/([^/]+)\/([^/]+)\/?$/.exec(this.folder ?? "");
-    this.repo ??= named ? (hubState()?.repos ?? []).find((r) => short(r) === named[1]) ?? null : null;
-    this.trackName = p.track && p.mode === "adopt" && p.repo ? p.track : named?.[2] ?? null;
-    this.known = this.mode === "adopt" && Boolean(this.repo && this.trackName);
+    this.worktree = p.worktree ?? null;
+    this.space = p.space ? spaces().find((s) => s.id === p.space) ?? null : null;
+    this.state = null;
+    this.error = null;
+    this.busy = false;
     this.track = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
     this.track.on("change", (_e, cx) => cx.notify());
     const th = theme();
@@ -46,12 +46,15 @@ export class StartDialog {
     this.track.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });
     this.handle = cx.focus_handle();
     this.handle.focus();
-  }
-
-  // Its issue, when its track has one; else one is made, named for the track.
-  get issueNote() {
-    const i = hubState()?.issues?.[this.trackName];
-    return i ? `, on issue ${this.trackName} (${i.title})` : `, with an issue of the same name`;
+    // A space's folder, read with git on its machine (false: not in a git repo); what deleting a worktree would lose.
+    if (this.space) cx.spawn(async (cx) => {
+      this.worktree = (await whatIs(this.space.machine ?? null, placeOf(this.space)).catch(() => null)) ?? false;
+      cx.notify();
+    });
+    if (this.mode === "delete") cx.spawn(async (cx) => {
+      this.state = await worktreeState(this.worktree).catch((e) => ({ error: String(e?.message ?? e) }));
+      cx.notify();
+    });
   }
 
   close() {
@@ -78,7 +81,7 @@ export class StartDialog {
   }
 
   // An agent on the repo, on the track typed: its issue made with it (named for the track, titled by its first task)
-  // or the repo brought onto the track's issue; the first task kept for the agent, which starts with it.
+  // or the repo brought onto the track's issue; the first task handed to its start, which it begins with.
   async start() {
     const track = this.track.value().trim();
     const wrong = trackError(track);
@@ -94,24 +97,71 @@ export class StartDialog {
     return `${repo}@${track}: ${said}`;
   }
 
+  // Why what's to be taken on can't be, or null when it can; undefined while its folder is still being read.
+  get refusal() {
+    const w = this.worktree;
+    if (w === null) return undefined;
+    if (w === false) return `${placeOf(this.space)} isn't in a git repo: only a worktree of one of the hub's repos can be a slot.`;
+    if (w.main) return `${w.path} is ${short(w.repo)}'s main checkout: a slot has a worktree of its own. Start an agent on ${short(w.repo)} from Repos instead.`;
+    if (!(hubState()?.repos ?? []).includes(w.repo)) return `${w.repo} isn't on the hub's list of repos: add it in Repos first.`;
+    if (this.space && agents().some((a) => a.space === this.space.id))
+      return "A program is running in it: end it first. Its worktree moves into the slot's place, and a Claude there couldn't carry its conversation over.";
+    return takeOnRefusal(w);
+  }
+
+  // The worktree taken on: a space on it closed first (it moves), then it becomes its repo's slot.
+  async adopt() {
+    if (this.refusal) throw new Error(this.refusal);
+    if (this.space) run("space.close", { id: this.space.id, confirmed: true });
+    const slot = await takeOn(this.hub?.machine ?? null, this.worktree, hubState()?.issues ?? {});
+    return `${slot} taken on: Resume starts its agent.`;
+  }
+
+  // What taking on does, or why it can't.
+  adoptWords() {
+    const w = this.worktree;
+    if (w === null) return `Reading ${placeOf(this.space)} on ${machineLabel(this.space?.machine ?? null)}…`;
+    if (this.refusal) return this.refusal;
+    const name = short(w.repo);
+    const issue = hubState()?.issues?.[w.branch];
+    return `${w.path} on ${machineLabel(w.machine)} becomes ${name}@${w.branch}${issue ? `, on issue ${w.branch} (${issue.title})` : ", with an issue of the same name"}. It moves to ~/.herdr/worktrees/${name}/${w.branch} and opens as its space, with no agent until you Resume it.`;
+  }
+
+  // What deleting does, and what would be lost.
+  deleteWords() {
+    const w = this.worktree;
+    const s = this.state;
+    const lost = !s ? "Looking at what it holds…"
+      : s.error ? s.error
+      : s.gone ? "It's gone already."
+      : s.dirty || s.unpushed ? `${[s.dirty ? `${s.dirty} uncommitted file${s.dirty > 1 ? "s" : ""}` : null, s.unpushed ? `${s.unpushed} commit${s.unpushed > 1 ? "s" : ""} on no remote` : null].filter(Boolean).join(" and ")} will be lost.`
+      : "Nothing in it is unsaved or unpushed.";
+    return `${w.path} on ${machineLabel(w.machine)}, and its branch ${w.branch ?? "(none)"}. ${lost}`;
+  }
+
   render(t) {
-    const start = this.mode === "start";
+    const mode = this.mode;
     const typed = this.track.value().trim();
     const wrong = typed ? trackError(typed) : null;
     const taken = typed && hubState()?.issues?.[typed];
+    const title = { start: `Start an agent in ${short(this.repo ?? "")}`, adopt: "Take it on as a slot", delete: "Delete the worktree" }[mode];
+    const said = mode === "start" ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
+      : mode === "adopt" ? this.adoptWords() : this.deleteWords();
+    const can = mode === "start" || (mode === "adopt" ? this.refusal === null : Boolean(this.state && !this.state.error));
+    const work = mode === "start" ? () => this.start() : mode === "adopt" ? () => this.adopt() : async () => {
+      await deleteWorktree(this.worktree, this.state);
+      return `Deleted ${this.worktree.path}.`;
+    };
+    const named = this.busy ? { start: "Starting…", adopt: "Taking it on…", delete: "Deleting…" }[mode] : { start: "Start", adopt: "Take it on", delete: "Delete" }[mode];
     return dialogFrame(v_flex().id("start").track_focus(this.handle).size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, start ? `Start an agent in ${short(this.repo ?? "")}` : "Take it on as a slot", () => this.close(), start ? null : badge(t, "Sample", "warning")))
-      .child(intro(t, start
-        ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
-        : this.known
-          ? `${short(this.repo)}'s worktree on ${this.trackName}, on ${this.on}, becomes its slot ${short(this.repo)}@${this.trackName}${this.issueNote}. ${this.claude ? "Its Claude restarts as the slot's agent, carrying on its conversation, with the bus and its profiles." : "It has no agent until you Resume it."}`
-          : `${this.folder} on ${this.on}: its repo and branch are read from git there, and it becomes that repo's slot on the branch's track. A folder that isn't a worktree of one of the hub's repos can't be taken on, and says so.`))
-      .when(start, (el) => el.child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(dialogHeader(t, title, () => this.close()))
+      .child(intro(t, said))
+      .when(mode === "start", (el) => el.child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(label(t, "Track"))
         .child(field(t, Input.new(this.track), this.focused === "track"))
         .when(Boolean(wrong), (el) => el.child(warning(t, wrong)))
@@ -122,10 +172,10 @@ export class StartDialog {
         .child(agentMachines(this.hub).length
           ? segmented(t, "sd-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
           : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))))
-      .when(!start, (el) => el.child(v_flex().flex_1()))
+      .when(mode !== "start", (el) => el.child(v_flex().flex_1()))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
         .child(button(t, "sd-cancel", "Cancel", () => this.close(), { size: "dialog" }))
-        .child(button(t, "sd-go", this.busy ? (start ? "Starting…" : "Taking it on…") : start ? "Start" : "Take it on", (cx) => (start ? this.go(cx, () => this.start()) : SAMPLE()), { size: "dialog", kind: "primary" })));
+        .child(button(t, "sd-go", named, (cx) => this.go(cx, work), { size: "dialog", kind: "primary", disabled: !can })));
   }
 }

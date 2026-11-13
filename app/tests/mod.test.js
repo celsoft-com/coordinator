@@ -683,3 +683,43 @@ test("the mod's copy of State: loaded once, kept current from the hub's Events, 
   assert.equal(hs.hubState().seen["x@fix"], "4", "Events gone from the log: State loaded again");
   assert.ok(changes >= 4);
 });
+
+test("worktrees with no space: found on the machines, taken on as a slot (moved into place, its issue made, its space opened), or deleted with what it would lose said first", async (t) => {
+  // Its real path, as git reports it (the system's temp folder is behind a link on macOS).
+  const home = realpathSync(scratch(t));
+  fake.homes = { m: home };
+  const checkout = makeRepo(home, "demo");
+  agentHub(home);
+  fake.appHome = join(MOD, "../..");
+  machine.forgetPath("m");
+  const wt = await import(join(MOD, "worktrees.js"));
+  const git = (args, cwd = checkout) => execFileSync("git", args, { cwd, env: env(home), encoding: "utf8" });
+  git(["worktree", "add", "-q", "-b", "spike", join(home, "elsewhere/spike")]);
+  git(["worktree", "add", "-q", "-b", "open-one", join(home, ".herdr/worktrees/demo/open-one")]);
+  git(["worktree", "add", "-q", "-b", "Bad_Name", join(home, "elsewhere/bad")]);
+  git(["worktree", "add", "-q", "--detach", join(home, "elsewhere/detached")]);
+  fake.spaces = [{ id: "sp-open", machine: "m", folder: join(home, ".herdr/worktrees/demo/open-one") }];
+  fake.exec = null;
+  const loose = await wt.looseWorktrees(["m"], "~/Development", ["org/demo"]);
+  assert.deepEqual(loose.map((w) => [w.repo, w.path.replace(home, "~"), w.branch]).sort(), [["org/demo", "~/elsewhere/bad", "Bad_Name"], ["org/demo", "~/elsewhere/detached", null], ["org/demo", "~/elsewhere/spike", "spike"]], "every worktree but the main checkout and one open as a space");
+  assert.deepEqual(await wt.looseWorktrees(["m"], "~/Development", ["org/other"]), [], "only the hub's repos");
+  assert.match(wt.takeOnRefusal(loose.find((w) => !w.branch)), /no branch checked out/);
+  assert.match(wt.takeOnRefusal(loose.find((w) => w.branch === "Bad_Name")), /Its branch Bad_Name can't be a track/);
+  fake.runs = [];
+  const spike = loose.find((w) => w.branch === "spike");
+  assert.equal(await wt.takeOn("m", spike, {}), "demo@spike");
+  assert.ok(existsSync(join(home, ".herdr/worktrees/demo/spike/.git")) && !existsSync(join(home, "elsewhere/spike")), "moved into the slot's place");
+  assert.deepEqual(fake.runs.at(-1), ["space.new", { folder: join(home, ".herdr/worktrees/demo/spike"), machine: "m" }], "its space, with no agent");
+  assert.deepEqual(JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "spike", "--json"], { env: env(home), encoding: "utf8" })).repos, ["demo"], "its issue, made for the track");
+  const bad = loose.find((w) => w.branch === "Bad_Name");
+  writeFileSync(join(bad.path, "notes.txt"), "unsaved");
+  const state = await wt.worktreeState(bad);
+  assert.deepEqual([state.dirty, state.unpushed], [1, 0]);
+  await wt.deleteWorktree(bad, state);
+  assert.ok(!existsSync(bad.path), "the worktree gone");
+  assert.equal(git(["branch", "--list", "Bad_Name"]).trim(), "", "and its branch");
+  assert.deepEqual(await wt.whatIs("m", checkout), { machine: "m", repo: "org/demo", path: checkout, branch: "main", main: true }, "a main checkout says so");
+  assert.equal((await wt.whatIs("m", join(home, ".herdr/worktrees/demo/spike"))).branch, "spike");
+  assert.equal(await wt.whatIs("m", home), null, "not a git repo");
+  fake.spaces = [];
+});
