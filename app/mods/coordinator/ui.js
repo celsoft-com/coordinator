@@ -140,8 +140,9 @@ export const tabBarButton = (t, id, path, title, on, onClick) => button(t, id, t
 
 // A button on a list row's right end, drawn over the row so the row keeps its size.
 export const rowButton = (t, id, path, title, onClick) => div().absolute().right(1).top(1).child(button(t, id, title, onClick, { kind: "quiet", icon: path, stop: true }));
-// Several, side by side: [id, icon path or null, title, onClick].
-export const rowButtons = (t, items) => div().absolute().right(1).top(1).child(h_flex().gap(4).children(items.map(([id, path, title, onClick]) => button(t, id, title, onClick, { kind: "quiet", ...(path ? { icon: path } : {}), stop: true }))));
+// A row's buttons on hover, in its own line (its detail cut short to make room, never drawn under them):
+// [id, icon path or null, title, onClick].
+export const rowButtons = (t, items) => h_flex().flex_none().gap(4).children(items.map(([id, path, title, onClick]) => button(t, id, title, onClick, { kind: "quiet", ...(path ? { icon: path } : {}), stop: true })));
 
 // A sidebar section's header, as Herdr's own: its name, dim, and links on the right.
 export const sidebarHeader = (t, title, right) =>

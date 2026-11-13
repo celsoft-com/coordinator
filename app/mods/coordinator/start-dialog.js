@@ -29,7 +29,12 @@ export class StartDialog {
     // Taking on: where it is, and whether a Claude runs there.
     this.folder = p.folder ?? null;
     this.claude = Boolean(p.claude);
-    this.track = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
+    // Taking on: its repo and track as the worktree names them (~/.herdr/worktrees/<repo>/<track>), or as given.
+    const named = /\/worktrees\/([^/]+)\/([^/]+)\/?$/.exec(this.folder ?? "");
+    this.repo ??= named ? (hubState()?.repos ?? []).find((r) => short(r) === named[1]) ?? null : null;
+    this.trackName = p.track && p.mode === "adopt" && p.repo ? p.track : named?.[2] ?? null;
+    this.known = this.mode === "adopt" && Boolean(this.repo && this.trackName);
+    this.track = InputState.new({ value: p.mode === "start" ? "" : p.track ?? "", placeholder: "track-name" });
     this.track.on("change", (_e, cx) => cx.notify());
     const th = theme();
     this.task = EditorState.new({ language: "markdown", value: "", font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: th.ansi5, string: th.ansi2, comment: th.dim } });
@@ -40,8 +45,10 @@ export class StartDialog {
     this.handle.focus();
   }
 
-  get repos() {
-    return hubState()?.repos ?? [];
+  // Its issue, when its track has one; else one is made, named for the track.
+  get issueNote() {
+    const i = hubState()?.issues?.[this.trackName];
+    return i ? `, on issue ${this.trackName} (${i.title})` : `, with an issue of the same name`;
   }
 
   close() {
@@ -62,24 +69,21 @@ export class StartDialog {
       .child(dialogHeader(t, start ? `Start an agent in ${short(this.repo ?? "")}` : "Take it on as a slot", () => this.close(), badge(t, "Sample", "warning")))
       .child(intro(t, start
         ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
-        : this.claude
-          ? `${this.folder} on ${this.on}: its Claude restarts as the slot's agent, carrying on its conversation, with the bus and its profiles.`
-          : `${this.folder} on ${this.on}: it becomes a slot with no agent yet; Resume starts one there.`))
-      .child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
-        .when(!start, (el) => el
-          .child(label(t, "Repo"))
-          .child(h_flex().flex_wrap().child(segmented(t, "sd-repo", this.repos.slice(0, 6).map((r) => [r, short(r)]), this.repo, (v, cx) => { this.repo = v; cx.notify(); }))))
+        : this.known
+          ? `${short(this.repo)}'s worktree on ${this.trackName}, on ${this.on}, becomes its slot ${short(this.repo)}@${this.trackName}${this.issueNote}. ${this.claude ? "Its Claude restarts as the slot's agent, carrying on its conversation, with the bus and its profiles." : "It has no agent until you Resume it."}`
+          : `${this.folder} on ${this.on}: its repo and branch are read from git there, and it becomes that repo's slot on the branch's track. A folder that isn't a worktree of one of the hub's repos can't be taken on, and says so.`))
+      .when(start, (el) => el.child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
         .child(label(t, "Track"))
         .child(field(t, Input.new(this.track), this.focused === "track"))
         .when(Boolean(wrong), (el) => el.child(warning(t, wrong)))
         .when(!wrong && Boolean(taken), (el) => el.child(words(t, `On issue ${typed}: ${taken?.title ?? ""}.`, { size: "small", tone: "dim" })))
-        .when(start, (el) => el
-          .child(label(t, "First task"))
-          .child(box(t, Editor.new(this.task).size_full()).h(110).flex_none())
-          .child(label(t, "Runs on"))
-          .child(agentMachines(this.hub).length
-            ? segmented(t, "sd-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
-            : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))))
+        .child(label(t, "First task"))
+        .child(box(t, Editor.new(this.task).size_full()).h(110).flex_none())
+        .child(label(t, "Runs on"))
+        .child(agentMachines(this.hub).length
+          ? segmented(t, "sd-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
+          : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))))
+      .when(!start, (el) => el.child(v_flex().flex_1()))
       .child(h_flex().pt(14).gap(8).items_center()
         .child(words(t, "", { grow: true, size: "small" }))
         .child(button(t, "sd-cancel", "Cancel", () => this.close(), { size: "dialog" }))
