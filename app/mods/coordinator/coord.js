@@ -590,7 +590,8 @@ else if (command === "send") {
   // before stops working.
   const pages = await import("./pages.js");
   try {
-    print(JSON.stringify(pages.newCode()));
+    // --unless-paired: no code when a browser is paired already (opening a document needs none then).
+    print(JSON.stringify(args.includes("--unless-paired") ? (pages.anyPaired() ? { paired: true } : pages.newCode()) : pages.newCode()));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);

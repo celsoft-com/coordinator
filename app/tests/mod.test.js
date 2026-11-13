@@ -283,14 +283,21 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   };
   const hubIssues = await import(join(MOD, "hub-issues.js"));
   fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), api: { m: API("m") } };
-  const url = await hubIssues.openDoc("m", "fix-login", "plan");
-  const old = await hubIssues.openDoc("m", "fix-login", "plan", 1);
+  const first = await hubIssues.openDoc("m", "fix-login", "plan");
+  const url = first.url;
+  assert.match(first.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/, "no browser paired yet: a code to type");
+  assert.deepEqual(hubIssues.pairingNote(first), { title: "Pair this browser", body: `Type ${first.code} on the page that opened. It works once, for 10 minutes.`, level: "info" });
+  writeFileSync(join(home, ".local/state/coordinator/hub/browsers.json"), JSON.stringify([{ sha256: "x", paired: "now" }]));
+  const later = await hubIssues.openDoc("m", "fix-login", "plan", 1);
+  const old = later.url;
+  assert.equal(later.code, undefined, "a browser paired: no code");
+  assert.equal(hubIssues.pairingNote(later), null);
   const paired = await hubIssues.pairBrowser("m");
   assert.equal(url, "http://m.hub.test/docs/fix-login/plan/", "live on the hub, never copied");
   assert.ok(old.endsWith("/docs/fix-login/plan/v1/"));
   assert.match(paired.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   assert.deepEqual(opened, [url, old, url.replace("fix-login/plan/", "")], "the hub's pairing page opened to type it");
-  assert.ok(!opened.some((o) => o.includes(paired.code)), "the code never in a link");
+  assert.ok(!opened.some((o) => o.includes(paired.code) || o.includes(first.code)), "the code never in a link");
 });
 
 test("coord's shim finds node through the login shell when a bare terminal's PATH has none", () => {

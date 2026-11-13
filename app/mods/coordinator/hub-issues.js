@@ -54,13 +54,18 @@ export const setLead = (machine, slug, repo) => coordJson(machine, ["issue", "le
 // The user's answer to the lead's ask to bring a repo on (yes adds it, following the lead); says the issue after.
 export const answerFollower = (machine, slug, repo, yes) => coordJson(machine, ["issue", "follower-answer", slug, repo, yes ? "yes" : "no"]);
 
-// Opens a version of a document (the newest when none is given) in the user's browser, live on the hub (a browser
-// not yet paired is asked for a code first). Says its address.
+// Opens a version of a document (the newest when none is given) in the user's browser, live on the hub: { url },
+// with the code to type there ({ code, minutes }) while no browser has been paired yet.
 export async function openDoc(machine, slug, name, version) {
+  const pairing = await coordJson(machine, ["hub", "pair", "--unless-paired"]);
   const url = `${await hubUrl(machine)}/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
   await openLink(url);
-  return url;
+  return { url, ...(pairing.code ? { code: pairing.code, minutes: pairing.minutes } : {}) };
 }
+
+// What to tell the user about a document just opened: the code to pair the browser with, or nothing.
+export const pairingNote = (opened) =>
+  opened?.code ? { title: "Pair this browser", body: `Type ${opened.code} on the page that opened. It works once, for ${opened.minutes} minutes.`, level: "info" } : null;
 
 // A code to pair the user's browser with the hub's pages, and the hub's pairing page opened to type it: { code, minutes }.
 export async function pairBrowser(machine) {

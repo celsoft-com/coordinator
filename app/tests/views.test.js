@@ -265,6 +265,23 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("plan approve Rebuild plan --issue herdr-mod")));
+  // A plan that's a document, opened while no browser is paired: the code to type comes with it.
+  hubAnswers({ issue: { slug: "herdr-mod", state: "held", slots: [], plans: [{ name: "Doc plan", target: "doc-plan", doc: true, by: "coordinator@herdr-mod", approved: null }] } });
+  const answer = fake.exec;
+  const opened = [];
+  fake.exec = async (cmd, args, opts) => {
+    if (cmd === "open" || cmd === "xdg-open") return opened.push(args[0]), { code: 0, stdout: "", stderr: "" };
+    return (args ?? []).join(" ").includes("hub pair --unless-paired") ? { code: 0, stdout: JSON.stringify({ code: "ABCD-2345", minutes: 10 }), stderr: "" } : answer(cmd, args, opts);
+  };
+  fake.notes = [];
+  const docs = new SlotView(null, cx);
+  await cx.settle();
+  find(docs.render(theme), "slot-plan-open-0").handlers.on_click(null, cx);
+  for (let n = 0; n < 100 && !fake.notes.length; n++) await new Promise((r) => setTimeout(r, 10));
+  fake.exec = answer;
+  assert.equal(docs.error, null);
+  assert.deepEqual(opened, ["http://mini.hub.test/docs/herdr-mod/doc-plan/"]);
+  assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "Type ABCD-2345 on the page that opened. It works once, for 10 minutes.", level: "info" });
 });
 
 test("the Slot view says when the focused space isn't a slot", () => {

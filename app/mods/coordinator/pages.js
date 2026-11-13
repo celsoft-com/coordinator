@@ -45,6 +45,9 @@ export function pair(typed, now = Date.now()) {
   return secret;
 }
 
+// Whether any browser has been paired with the hub.
+export const anyPaired = () => readJson("browsers.json", []).length > 0;
+
 // Whether a request's cookies hold a paired browser's secret.
 export function paired(cookieHeader) {
   const secret = /(?:^|;\s*)coord_browser=([0-9a-f]{64})/.exec(cookieHeader ?? "")?.[1];

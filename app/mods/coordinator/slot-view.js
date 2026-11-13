@@ -13,7 +13,7 @@ import { openRemove } from "./remove-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { slotMessages, sendToSlot, markSeen } from "./hub-messages.js";
-import { showIssue, approvePlan, openDoc } from "./hub-issues.js";
+import { showIssue, approvePlan, openDoc, pairingNote } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
@@ -80,7 +80,7 @@ export class SlotView {
     const machine = c.space.machine ?? null;
     const slug = c.slot.track;
     const mine = (this.issue?.plans ?? []).filter((p) => p.by === c.name);
-    const open = (p) => (p.doc ? () => openDoc(machine, slug, p.target).catch((e) => this.fail(e)) : () => openLink(p.target));
+    const open = (p) => (p.doc ? () => openDoc(machine, slug, p.target).then((o) => pairingNote(o) && notify(pairingNote(o)), (e) => this.fail(e)) : () => openLink(p.target));
     const approve = (p) => (cx) => {
       if (this.approving) return;
       this.approving = p.name;
