@@ -26,11 +26,10 @@ export class SkillsSettings {
     this.busy = null;
     this.done = null;
     this.focused = false;
-    // What's being added: an npx skills source, or a plugin from a marketplace; each its own fields.
+    // What's being added: an npx skills source, or a plugin from a marketplace (plugin@org/repo); a field each.
     this.kind = "npx";
     this.draft = this.input("sk-source", "org/repo, or its GitHub URL");
-    this.plugin = this.input("sk-plugin", "plugin name, such as widgetco");
-    this.market = this.input("sk-market", "marketplace repo, such as Widgetco/widgetco-skills");
+    this.plugin = this.input("sk-plugin", "plugin@org/marketplace-repo, such as widgetco@Widgetco/widgetco-skills");
     cx.timer.every(POLL_MS, (cx) => {
       if (this.installing()) this.read(cx);
     });
@@ -54,8 +53,7 @@ export class SkillsSettings {
   typed() {
     if (this.kind === "npx") return this.draft.value().trim();
     const p = this.plugin.value().trim();
-    const m = this.market.value().trim();
-    return p && m ? `${p}@${m}` : "";
+    return /^[^@\s]+@[^@\s/]+\/[^@\s/]+$/.test(p) ? p : "";
   }
 
   installing() {
@@ -109,7 +107,7 @@ export class SkillsSettings {
     if (!source) return;
     this.act(cx, `Adding ${source}…`, async () => {
       await addSkills(this.hub().machine, source);
-      for (const s of [this.draft, this.plugin, this.market]) s.set_value("");
+      for (const s of [this.draft, this.plugin]) s.set_value("");
     }, `${source} is installing on every machine.`);
   }
 
@@ -143,11 +141,11 @@ export class SkillsSettings {
       .child(segmented(t, "sk-kind", [["npx", "npx skills source"], ["plugin", "Plugin from a marketplace"]], this.kind, (v, cx) => { this.kind = v; cx.notify(); }))
       .child(div().pt(8).text_size(11.5).line_height("16px").text_color(t.dim).child(this.kind === "npx"
         ? "A repo of skills, as npx skills add takes it: seanodell/common-skills, mattpocock/skills."
-        : "A Claude Code plugin: its name, and the GitHub repo of the marketplace it's in."))
+        : "A Claude Code plugin: its name, @, and the GitHub repo of the marketplace it's in."))
       .child(h_flex().pt(8).gap(8).items_center()
         .children(this.kind === "npx"
           ? [div().flex_1().min_w(0).child(field(t, Input.new(this.draft), this.focused === "sk-source"))]
-          : [div().w(200).flex_none().child(field(t, Input.new(this.plugin), this.focused === "sk-plugin")), div().flex_none().text_color(t.dim).child("@"), div().flex_1().min_w(0).child(field(t, Input.new(this.market), this.focused === "sk-market"))])
+          : [div().flex_1().min_w(0).child(field(t, Input.new(this.plugin), this.focused === "sk-plugin"))])
         .child(smallButton(t, "sk-add", "Install everywhere", (cx) => this.add(cx), { strong: Boolean(this.typed()) })))
       .child(div().pt(8).text_size(11.5).text_color(t.dim).child("Each machine runs, now and when it's switched on later:"))
       .children(commands(this.kind, this.typed()).map((c, n) => div().id(`sk-cmd-${n}`).pt(2).font_family(appSettings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted).child(c)))

@@ -626,13 +626,12 @@ test("Settings, Skills, its Skills tab: what ships with Coordinator, each instal
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("skills add mattpocock/skills")));
   find(dialog.render(theme), "sk-kind-plugin").handlers.on_click(null, cx);
-  v.plugin.set_value("seanodell-personal");
-  v.market.set_value("seanodell/personal-skills");
+  v.plugin.set_value("seanodell-personal@seanodell/personal-skills");
   const shown = textOf(dialog.render(theme));
   assert.ok(shown.includes("claude plugin marketplace add seanodell/personal-skills") && shown.includes("claude plugin install seanodell-personal@"));
   find(dialog.render(theme), "sk-add").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("skills add seanodell-personal@seanodell/personal-skills")), "a plugin's two fields, as the hub takes them");
+  assert.ok(calls.some((c) => c.includes("skills add seanodell-personal@seanodell/personal-skills")), "a plugin pasted whole, as the hub takes it");
   find(dialog.render(theme), "sk-remove-widgetco@Widgetco/widgetco-skills").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("skills rm widgetco@Widgetco/widgetco-skills")));
