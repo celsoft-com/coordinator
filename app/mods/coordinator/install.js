@@ -97,6 +97,20 @@ const currentOn = (machine) => {
   return current.get(key);
 };
 
+// A GET from the hub's API as the user ({ url, token }; connecting first, and once more when the token's refused):
+// its JSON, or an error when the hub can't answer.
+export async function hubGet(machine, path, { again = true } = {}) {
+  if (!apiOf(machine)) await connectApi(machine);
+  const api = apiOf(machine);
+  const res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
+  if (res.status === 401 && again) {
+    await connectApi(machine);
+    return hubGet(machine, path, { again: false });
+  }
+  if (!res.ok) throw new Error(`the hub's API answered ${res.status}`);
+  return res.json();
+}
+
 // The hub's web address, as this computer reaches it, its API connected first if it isn't yet.
 export async function hubUrl(machine) {
   if (!apiOf(machine)) await connectApi(machine);

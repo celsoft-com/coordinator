@@ -565,3 +565,51 @@ test("a start asks the throttle of the machine it's going to", async () => {
   assert.ok(calls.some((c) => c.includes("throttle admit fix --issue fix --repos api --on box")), calls.join("\n"));
   fake.exec = null;
 });
+
+test("the mod's copy of State: loaded once, kept current from the hub's Events, behind but kept while the hub can't answer, and caught up after", async (t) => {
+  const hs = await import(join(MOD, "hub-state.js"));
+  const { apply, empty } = await import(join(MOD, "state.js"));
+  fake.appHome = scratch(t);
+  fake.shared["coordinator.settings"] = { hubs: [{ machine: "mini", online: true }] };
+  let hubSide = empty();
+  const log = [];
+  const append = (e) => {
+    const ev = { at: "t", ...e, seq: hubSide.seq + 1 };
+    hubSide = apply(hubSide, ev);
+    log.push(ev);
+  };
+  append({ type: "message.seen", slot: "api@fix", at: "1" });
+  let down = false;
+  let gone = false;
+  const asked = [];
+  const get = async (_m, path) => {
+    asked.push(path);
+    if (down) throw new Error("out of reach");
+    if (path === "/state") return { seq: hubSide.seq, state: hubSide };
+    const after = Number(path.split("=")[1]);
+    return { events: gone ? null : log.filter((e) => e.seq > after) };
+  };
+  let changes = 0;
+  const step = () => hs.followHub(() => changes++, { get, wait: async () => {}, forever: false });
+  await step();
+  assert.deepEqual(hs.hubState().seen, { "api@fix": "1" }, "loaded");
+  assert.deepEqual(asked, ["/state", "/events?after=1"]);
+  append({ type: "message.seen", slot: "web@fix", at: "2" });
+  await step();
+  assert.equal(hs.hubState().seen["web@fix"], "2", "an Event applied");
+  assert.ok(!asked.slice(2).includes("/state"), "never asked for State again while current");
+  down = true;
+  await step();
+  assert.deepEqual([hs.hubStatus().behind, hs.hubState().seen["web@fix"]], [true, "2"], "the hub away: behind, still drawing what it has");
+  down = false;
+  append({ type: "message.seen", slot: "db@fix", at: "3" });
+  await step();
+  assert.deepEqual([hs.hubStatus().behind, hs.hubState().seen["db@fix"]], [false, "3"], "caught up");
+  gone = true;
+  append({ type: "message.seen", slot: "x@fix", at: "4" });
+  await step();
+  await step();
+  gone = false;
+  assert.equal(hs.hubState().seen["x@fix"], "4", "Events gone from the log: State loaded again");
+  assert.ok(changes >= 4);
+});
