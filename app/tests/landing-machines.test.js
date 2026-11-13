@@ -2,10 +2,10 @@
 // (coord step <name> there), and keeps the record, the issue, the history and the PR it watches.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, sh, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD } from "./helpers.js";
 
 // Landings on the hub, the slot recorded on machine "mini", whose steps run here (the same disk) and are logged.
 const onMini = (home, code, bin) =>
@@ -125,4 +125,31 @@ test("off the hub, coord does its local work and never starts a server; an agent
   const log = readFileSync(join(home, "hc.log"), "utf8");
   assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing coord\.briefed=1$/m);
   assert.ok(!/^run /m.test(log), "no server started");
+});
+
+test("coord land lands in a process of its own, never the hub's server, and the watcher settles PRs the same way; the store they share keeps every change", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  const demo = startSlot(home, "demo", "t11");
+  sh(home, "git commit -q --allow-empty -m 'Do it'", demo);
+  // No server runs: a landing needs none.
+  const r = coord(home, ["land", "--summary", "Does it"], demo);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^Landed demo@t11 at \w+/);
+  assert.equal(JSON.parse(readFileSync(join(home, ".local/state/coordinator/slots/demo/t11.json"), "utf8")).landing.state, "landed");
+  // The watcher, a process of its own, settles a merged PR and lets it go.
+  const bin = join(home, "gh-bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in "pr view https://"*) echo '{"state":"MERGED","title":"x","mergeCommit":{"oid":"abcdef1"}}' ;; *) exit 1 ;; esac\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+  const state = join(home, ".local/state/coordinator/state.json");
+  writeFileSync(state, JSON.stringify({ landings: { "demo@t11": { url: "https://github.com/o/demo/pull/9", machine: null, checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo" } }, stuck: {} }));
+  execFileSync("node", [join(MOD, "coord.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
+  assert.deepEqual(JSON.parse(readFileSync(state, "utf8")).landings, {}, "settled and let go");
+  // Two processes changing the shared store at once lose nothing.
+  const file = join(home, ".local/state/coordinator/state.json");
+  const many = (who) => `const { fileStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = fileStore(${JSON.stringify(file)}); for (let i = 0; i < 25; i++) s.put("landings", "${who}" + i, { i });`;
+  await Promise.all(["a", "b"].map((who) => new Promise((done, fail) => execFile("node", ["--input-type=module", "-e", many(who)], (e) => (e ? fail(e) : done())))));
+  assert.equal(Object.keys(JSON.parse(readFileSync(file, "utf8")).landings).length, 50);
 });

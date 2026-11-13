@@ -4,7 +4,9 @@
 // or closes. The slot's stage is a label on its agent's terminal (coord.stage),
 // which every Herdr client sees live. Run by Node, never loaded by the mod.
 
+import { readFileSync, writeFileSync } from "node:fs";
 import { slotName, slotOf, parseSlot, LABEL } from "./shared.js";
+import { lockedSync } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
 import { readSlot, writeSlot } from "./records.js";
@@ -16,13 +18,49 @@ import { machineOf, stepsOn } from "./steps.js";
 const STAGE = LABEL.stage;
 
 
-// store: the landings being watched, kept across restarts; hc: herdr-core's command; tell(slot, text): a message
+// The landings being watched and the checkouts stuck after one: { landings, stuck }, read with get() and changed
+// one entry at a time with put(kind, key, value or undefined). fileStore keeps them in a file several processes
+// share (a landing, the watcher), each change a locked read-modify-write so none undoes another's; memoryStore
+// keeps a plain object ({ landings, stuck, save() }).
+export function fileStore(file) {
+  const read = () => {
+    try {
+      const d = JSON.parse(readFileSync(file, "utf8"));
+      return { landings: d.landings ?? {}, stuck: d.stuck ?? {} };
+    } catch {
+      return { landings: {}, stuck: {} };
+    }
+  };
+  return {
+    get: read,
+    put: (kind, key, value) =>
+      lockedSync(`${file}.lock`, () => {
+        const d = read();
+        if (value === undefined) delete d[kind][key];
+        else d[kind][key] = value;
+        writeFileSync(file, `${JSON.stringify(d, null, 2)}\n`);
+      }),
+  };
+}
+export function memoryStore(o) {
+  o.landings ??= {};
+  o.stuck ??= {};
+  return {
+    get: () => o,
+    put: (kind, key, value) => {
+      if (value === undefined) delete o[kind][key];
+      else o[kind][key] = value;
+      o.save?.();
+    },
+  };
+}
+
+// store: the landings being watched, kept across restarts (fileStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done.
 export class Landings {
   constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn }) {
-    this.store = store;
-    this.store.stuck ??= {};
+    this.store = store.put ? store : memoryStore(store);
     this.hc = hc;
     this.tellSlot = tell;
     this.addressOf = addressOf;
@@ -36,17 +74,16 @@ export class Landings {
     const key = machine ? `${machine}:${checkout}` : checkout;
     const why = this.stepsFor(machine).fastForward({ checkout, base });
     const where = machine ? ` on ${machine}` : "";
+    const stuck = this.store.get().stuck;
     if (!why) {
-      if (this.store.stuck[key]) {
-        delete this.store.stuck[key];
-        this.store.save();
+      if (stuck[key]) {
+        this.store.put("stuck", key, undefined);
         this.tell("user", `${checkout}${where} is current again with origin/${base}.`);
       }
       return true;
     }
-    if (!this.store.stuck[key]) {
-      this.store.stuck[key] = { machine, checkout, base, why, since: new Date().toISOString(), slot: name };
-      this.store.save();
+    if (!stuck[key]) {
+      this.store.put("stuck", key, { machine, checkout, base, why, since: new Date().toISOString(), slot: name });
       this.tell("user", `${checkout}${where} couldn't be brought up to origin/${base} after ${name} landed: ${why}. It's retried each minute.`);
     }
     return false;
@@ -125,8 +162,7 @@ export class Landings {
       this.after(machine, name, w.post_land, w.checkout);
       return { slot: name, method: "push", commit: w.commit, checkout: current ? "fast-forwarded" : "left as it was", issue, change, then: more ? "" : handlersFor(name, "landed").trim() };
     }
-    this.store.landings[name] = { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told: {}, repo: slot.repo, summary: summary ? { title, summary, built, challenges } : null };
-    this.store.save();
+    this.store.put("landings", name, { url: w.url, machine, checkout: w.checkout, base: w.base, cwd: w.cwd, more, told: {}, repo: slot.repo, summary: summary ? { title, summary, built, challenges } : null });
     this.stage(name, "pr");
     this.record(name, { method: "pr", state: "pr", url: w.url, more });
     return { slot: name, method: "pr", url: w.url };
@@ -135,12 +171,13 @@ export class Landings {
   // One look at every open landing PR (one that fails to settle is tried again next time, never stopping the
   // rest), and every stuck checkout retried.
   watch() {
-    for (const [key, s] of Object.entries(this.store.stuck)) {
+    const { stuck, landings } = this.store.get();
+    for (const [key, s] of Object.entries(stuck)) {
       try {
         this.keepCurrent(s.machine ?? null, s.checkout ?? key, s.base, s.slot);
       } catch {}
     }
-    for (const [name, l] of Object.entries(this.store.landings)) {
+    for (const [name, l] of Object.entries(landings)) {
       try {
         this.settle(name, l);
       } catch (e) {
@@ -178,14 +215,10 @@ export class Landings {
         const r = at.script({ path: settings.during_land, root: l.checkout, cwd: l.checkout, slot: name, phase: "during" });
         next = { ...next, during: { at: new Date().toISOString(), ok: r.ok, output: r.output } };
       }
-      if (next !== l) {
-        this.store.landings[name] = next;
-        this.store.save();
-      }
+      if (next !== l) this.store.put("landings", name, next);
       return;
     }
-    delete this.store.landings[name];
-    this.store.save();
+    this.store.put("landings", name, undefined);
   }
 
 }

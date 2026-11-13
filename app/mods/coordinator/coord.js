@@ -20,6 +20,7 @@ import * as issues from "./issues.js";
 import * as docs from "./docs.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
+import { Refusal } from "./refusal.js";
 
 const USAGE = `coord: the hub's commands (for the user and the mod), each machine's local work (for the hub), and an agent's
 start. Agents use their bus tool, never coord. In a slot's worktree, a command's slot defaults to that one.
@@ -327,9 +328,49 @@ else if (command === "send") {
   const here = slotOf(cwd());
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
   if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
-  const r = await call("land", io().as() ? { ...p, slot: io().as() } : { ...p, cwd: cwd() });
+  // Landed here, in this process of its own (never in the hub's server, which a long landing would hold up); the
+  // server is asked only for quick things: the agents there are, and messages to send.
+  const { Landings, fileStore } = await import("./land.js");
+  const { changes } = await import("./changes.js");
+  const told = [];
+  const agents = (await attempt("ls")) ?? [];
+  const landings = new Landings(fileStore(join(STATE, "state.json")), {
+    hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
+    tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
+    addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
+    history: changes(STATE),
+  });
+  const asked = io().as() ? { ...p, slot: io().as() } : { ...p, cwd: cwd() };
+  let r;
+  try {
+    r = landings.land(asked);
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    // A refusal carries what the slot's profiles tell it then.
+    const s = asked.slot ? parseSlot(asked.slot) : slotOf(asked.cwd);
+    await Promise.all(told);
+    fail(`${e.message}${e instanceof Refusal && s ? handlersFor(slotName(s.repo, s.track), "land_refused") : ""}`, typeof e.code === "number" ? e.code : 1);
+  }
+  await Promise.all(told);
   if (r.method === "push") print(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
   else print(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
+} else if (command === "landings" && args[0] === "watch") {
+  // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
+  // server starts it each minute; one still running when the next is due lets it go).
+  const { Landings, fileStore } = await import("./land.js");
+  const { changes } = await import("./changes.js");
+  const { exclusive } = await import("./lock.js");
+  const told = [];
+  await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
+    const agents = (await attempt("ls")) ?? [];
+    new Landings(fileStore(join(STATE, "state.json")), {
+      hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
+      tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
+      addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
+      history: changes(STATE),
+    }).watch();
+    await Promise.all(told);
+  }, async () => {});
 } else if (command === "step") {
   // On a slot's machine, for the hub: one step of its local work (steps.js), its JSON in on stdin and out on stdout.
   const { here } = await import("./steps.js");

@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
-import { Landings } from "./land.js";
+import { fileStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
@@ -57,16 +57,7 @@ const readJson = (file) => {
   }
 };
 
-// What survives a restart: the landings being watched.
-function store() {
-  let data = {};
-  try {
-    data = JSON.parse(readFileSync(STORE, "utf8"));
-  } catch {}
-  const s = { landings: data.landings ?? {}, stuck: data.stuck ?? {} };
-  s.save = () => writeFileSync(STORE, `${JSON.stringify({ landings: s.landings, stuck: s.stuck }, null, 2)}\n`);
-  return s;
-}
+// What survives a restart, the landings being watched, is in STORE (land.js fileStore).
 
 // On the hub, a terminal on a machine agents run on (machine/t7): its agents are the hub's to deliver to.
 const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
@@ -159,12 +150,7 @@ export function serve(path) {
     }
   };
   const withAddress = (from) => addressed(from, agents);
-  const landings = new Landings(store(), {
-    hc,
-    tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
-    addressOf: (slot) => agents().find((a) => a.slot === slot)?.address ?? null,
-    history,
-  });
+  const landingStore = fileStore(STORE);
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const fresh = () => !existsSync(join(HERE, ".installing")) && codeVersion() === version;
@@ -180,23 +166,13 @@ export function serve(path) {
     waiting: () => mail.waiting(),
     inbox: () => mail.inbox(),
     seen: (p) => mail.markSeen(p),
-    // A refusal carries what the slot's profiles tell it then.
-    land: (p) => {
-      try {
-        return landings.land(p);
-      } catch (e) {
-        const s = p.slot ? parseSlot(p.slot) : slotOf(p.cwd);
-        if (e instanceof Refusal && s) e.message += handlersFor(slotName(s.repo, s.track), "land_refused");
-        throw e;
-      }
-    },
     stage: (p) => stage({ ...p, from: withAddress(p.from) }),
     changes: (p) => {
       const { checkout, base } = p.from ? checkoutOf(p.repo) : {};
       return history.read(p.repo, { ...p, checkout, base });
     },
-    status: () => ({ landings: landings.store.landings, stuck: landings.store.stuck }),
-    slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
+    status: () => landingStore.get(),
+    slot: ({ slot }) => ({ ...readSlot(slot), watching: landingStore.get().landings[slot] ?? null }),
     throttle: () => throttle.status(),
     admit: (p) => throttle.admit(p),
     paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
@@ -248,13 +224,8 @@ export function serve(path) {
     });
   });
   server.listen(SOCKET, () => console.log(`coord serving on ${SOCKET} (${version})`));
-  const watch = () => {
-    try {
-      landings.watch();
-    } catch (e) {
-      console.error(`watching landings: ${e.message}`);
-    }
-  };
+  // Landings watched from a process of its own (coord landings watch), never in this one.
+  const watch = () => spawn(process.execPath, [join(HERE, "coord.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(watch, WATCH_MS);
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.

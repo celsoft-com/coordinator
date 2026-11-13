@@ -40,3 +40,32 @@ export async function waitWhile(path, { stale = 60000, max = 20000 } = {}) {
     await sleep(100);
   }
 }
+
+// Runs `work` holding the lock, waiting (without an event loop: briefly) while another process holds it; a lock
+// older than `stale` ms is from a process that died and is taken over. Says what `work` returns.
+export function lockedSync(path, work, { stale = 30000, max = 30000 } = {}) {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let waited = 0; ; waited += 20) {
+    try {
+      mkdirSync(path);
+      break;
+    } catch {
+      let age = 0;
+      try {
+        age = Date.now() - statSync(path).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (age >= stale || waited >= max) {
+        rmSync(path, { recursive: true, force: true });
+        continue;
+      }
+      Atomics.wait(pause, 0, 0, 20);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmSync(path, { recursive: true, force: true });
+  }
+}
