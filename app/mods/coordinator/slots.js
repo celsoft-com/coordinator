@@ -84,8 +84,9 @@ export async function adopt(space, slot, agent, hub = chosenHub()?.machine ?? nu
   await installCoord(space.machine);
   const repo = (await reposOf(hub)).find((r) => r.split("/").pop() === slot.repo);
   if (!repo) throw new Error(`${slot.repo} isn't on the hub's list of repos: add it in Repos.`);
-  const { session } = await coordJson(hub, ["adopt", agent.address.split("/").pop(), "--slot", `${slot.repo}@${slot.track}`, "--repo", repo, "--on", space.machine], { timeout: 180000 });
-  run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(true, session) });
+  const { session, folder } = await coordJson(hub, ["adopt", agent.address.split("/").pop(), "--slot", `${slot.repo}@${slot.track}`, "--repo", repo, "--on", space.machine], { timeout: 180000 });
+  // In the slot's worktree on its machine, as the machine says: a space opened with + is at home.
+  run("tab.new", { space: space.id, folder, argv: agentArgv(true, session) });
   run("tab.close", { id: agent.tab });
 }
 

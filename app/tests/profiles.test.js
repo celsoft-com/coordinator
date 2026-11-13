@@ -135,12 +135,13 @@ case "$1" in
   *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
 esac
 `);
-  assert.equal(coord(home, ["session", "t7"]).out.trim(), "abc-123");
-  assert.match(coord(home, ["session", "t8"]).err, /t8 isn't running Claude/);
-  assert.match(coord(home, ["session", "t9"]).err, /t9 isn't a terminal here/);
+  assert.deepEqual(JSON.parse(coord(home, ["session", "t7", "--slot", "demo@t4"]).out), { session: "abc-123", folder: demo });
+  assert.match(coord(home, ["session", "t8", "--slot", "demo@t4"]).err, /t8 isn't running Claude/);
+  assert.match(coord(home, ["session", "t9", "--slot", "demo@t4"]).err, /t9 isn't a terminal here/);
+  assert.match(coord(home, ["session", "t7", "--slot", "demo@nope"]).err, /demo@nope has no worktree here/);
   const r = coord(home, ["adopt", "t7", "--slot", "demo@t4", "--repo", "org/demo", "--on", "m"]);
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual(JSON.parse(r.out), { slot: "demo@t4", machine: "m", session: "abc-123" });
+  assert.deepEqual(JSON.parse(r.out), { slot: "demo@t4", machine: "m", session: "abc-123", folder: demo });
   const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t4/launch.json"), "utf8"));
   assert.equal(launch.token.length, 64, "prepared as any start, with a token of its own");
   assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@track> --repo <org\/repo> --on <machine>/);

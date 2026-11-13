@@ -77,7 +77,9 @@ coord secrets add <NAME> --slot <slot> [--worktree]   a secret a slot's work nee
 coord adopt <address> --slot <repo@track> --repo <org/repo> --on <machine>
                                take on a Claude started in a slot's space outside Coordinator: the slot prepared
                                there, and the session to carry on as its agent
-coord session <address>        the Claude session running in that terminal on this machine
+coord session <address> --slot <repo@track>
+                               the Claude session running in that terminal on this machine, and the slot's
+                               worktree here
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
 coord profiles save <name> '<json>' | delete <name>   change the user's own
@@ -685,22 +687,27 @@ else if (command === "send") {
   if (!parseSlot(f.slot)) fail(`${f.slot} isn't a slot (repo@track).`, 2);
   try {
     const machines = await import("./machines.js");
-    const session = machines.coordOn(f.on, ["session", address], 60).trim();
+    const { session, folder } = JSON.parse(machines.coordOn(f.on, ["session", address, "--slot", f.slot], 60));
     const start = await import("./start.js");
     const api = await import("./api.js");
     const first = (await attempt("peek", { slot: f.slot })) ?? "";
     start.prepare({ slot: f.slot, full: f.repo, on: f.on, first, hub: api.reach() });
     if (first) await attempt("take", { slot: f.slot });
-    print(JSON.stringify({ slot: f.slot, machine: f.on, session }));
+    print(JSON.stringify({ slot: f.slot, machine: f.on, session, folder }));
   } catch (e) {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "session") {
   // On a machine: the Claude session running in terminal <address> here, by Claude's own record of each process
-  // (~/.claude/sessions/<pid>.json), the one whose process is in that terminal.
-  const address = args[0];
-  if (!address) fail("coord session <address>", 2);
+  // (~/.claude/sessions/<pid>.json), the one whose process is in that terminal, and the slot's worktree here, where
+  // its agent carries it on: { session, folder }.
+  const f = flags(args);
+  const address = f.rest[0];
+  const slot = parseSlot(f.slot ?? "");
+  if (!address || !slot) fail("coord session <address> --slot <repo@track>", 2);
+  const folder = join(homedir(), ".herdr", "worktrees", slot.repo, slot.track);
+  if (!existsSync(folder)) fail(`${f.slot} has no worktree here (${folder}).`, 3);
   // hc get, not ls: only it gives the terminal's process.
   let term = null;
   try {
@@ -710,7 +717,7 @@ else if (command === "send") {
   const { sessionIn } = await import("./launch.js");
   const id = sessionIn(term.pid);
   if (!id) fail(`${address} isn't running Claude.`, 3);
-  print(id);
+  print(JSON.stringify({ session: id, folder }));
 } else if (command === "remind") {
   // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
   const slot = slotOf(cwd());
