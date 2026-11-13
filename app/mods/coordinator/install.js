@@ -117,14 +117,14 @@ export async function keepCurrent(machine) {
 }
 
 // The argv Herdr runs in a slot's tab: coord's own start for its agent, which works out its brief, profiles,
-// skills and first prompt on the hub; resuming continues the worktree's latest conversation, or starts afresh.
-export function agentArgv(resume = false) {
-  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(resume ? ["--resume"] : [])];
+// skills and first prompt on the hub; resuming continues the worktree's latest conversation (or `session`, a
+// Claude taken on), or starts afresh.
+export function agentArgv(resume = false, session = null) {
+  return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
 }
 
-// Whether an agent's terminal knows how to work here: Coordinator started it (its argv runs coord, as every
-// start since the first did), or it was taken on since (labelled briefed).
-export const briefed = (term) => Boolean(term?.labels?.[LABEL.briefed]) || (term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`));
+// Whether an agent's terminal is Coordinator's, with everything an agent gets: its argv runs coord's start.
+export const briefed = (term) => (term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`));
 
 // coord's JSON answer, or its refusal as an error.
 export async function coordJson(machine, args, options) {

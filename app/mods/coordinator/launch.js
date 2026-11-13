@@ -1,11 +1,12 @@
 // An agent's start in its slot, on the slot's machine, from the launch file the hub prepared there: the brief and
 // its profiles' agent_started handlers as its system prompt, a plugin per skill group its profiles pick, its
 // profiles' setup as Claude's flags, Coordinator's MCP server (the Port) beside the user's own, and the messages
-// kept for its slot as its first prompt. Run by Node, never loaded by the mod.
+// kept for its slot as its first prompt; or a Claude taken on, carrying on its own session the same way. Run by Node, never loaded by the mod.
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "./shared.js";
 import { leadBrief } from "./issues.js";
@@ -31,15 +32,41 @@ function repoOf(cwd) {
 // here on the hub), its profiles' agent_started handlers.
 const startPrompt = (slot, given, lead = leadBrief(slot.track, slot.repo)) => [brief(slot.repo, slot.track), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
 
-// What a Claude started in a slot outside Coordinator is told to take it on: what an agent's start says, and that
-// its bus tool (and its profiles' skills and setup) come only with a start from Coordinator.
-export function adoption(slot, cwd) {
-  const { checkout, base } = repoOf(cwd);
-  const given = combine(forRepo(slot.repo, checkout, base));
-  return `Coordinator is taking you on as this slot's agent. ${startPrompt(slot, given)}\n\nYou were started outside Coordinator, so you don't have its bus tool yet: it comes when the user starts this slot's agent from Coordinator (Resume). Until then, tell the user here what you'd send on the bus.`;
+// Claude's own record of its running sessions: { pid, sessionId } per process.
+const SESSIONS = () => join(homedir(), ".claude", "sessions");
+const running = () => {
+  try {
+    return readdirSync(SESSIONS()).filter((f) => /^\d+\.json$/.test(f)).map((f) => JSON.parse(readFileSync(join(SESSIONS(), f), "utf8"))).filter((r) => {
+      try {
+        process.kill(r.pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return [];
+  }
+};
+
+// The Claude session whose process runs under process `root` (a terminal's), or null.
+export function sessionIn(root) {
+  const parent = new Map(execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number)));
+  const under = (pid) => {
+    for (let p = pid, n = 0; p && n < 64; p = parent.get(p), n++) if (p === root) return true;
+    return false;
+  };
+  return running().find((r) => under(r.pid))?.sessionId ?? null;
 }
 
-// Claude's arguments for an agent in `slot` (from cwd), resuming or not, with `first` as its first prompt.
+// Waits (up to `seconds`) until no process here runs Claude session `id`, as when a taken-on Claude's old tab closes.
+function whenFree(id, seconds = 20) {
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let n = 0; n < seconds * 4 && running().some((r) => r.sessionId === id); n++) Atomics.wait(wait, 0, 0, 250);
+}
+
+// Claude's arguments for an agent in `slot` (from cwd), resuming (true: its last conversation here; a session id:
+// that one) or not, with `first` as its first prompt.
 // An agent sees only what Coordinator gives it, as the old coordinator's did: no user-level settings, skills or
 // plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
 // own that keep commits and PRs unattributed.
@@ -66,7 +93,7 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
   const mcp = join(dir, "mcp.json");
   writeFileSync(mcp, `${JSON.stringify({ mcpServers: handed ? { bus: { command: process.execPath, args: [fileURLToPath(new URL("./port.js", import.meta.url)), launchFile(state, slot.repo, slot.track)] } } : {} }, null, 2)}\n`);
   const args = [
-    ...(resume ? ["--continue"] : []),
+    ...(typeof resume === "string" ? ["--resume", resume] : resume ? ["--continue"] : []),
     "--setting-sources", "project,local",
     "--settings", settings,
     "--mcp-config", mcp,
@@ -88,6 +115,7 @@ export function launch(opts) {
   try {
     apply(checkout, dirname(dirname(dirname(checkout))));
   } catch {}
+  if (typeof opts.resume === "string") whenFree(opts.resume);
   const run = (resume) => spawnSync("claude", launchArgs({ ...opts, resume }).args, { stdio: "inherit", cwd: opts.cwd });
   let r = run(opts.resume);
   if (opts.resume && r.status !== 0) r = run(false);

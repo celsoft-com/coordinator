@@ -74,7 +74,10 @@ coord git-credential get        git's helper for GitHub: the org's account, from
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> --slot <slot> [--worktree]   a secret a slot's work needs, added empty to the repo's file here and
                                the slot's worktree on its machine (--worktree: only there), for the user to fill
-coord adopt <address> [--slot repo@track]  take on a Claude started in a slot outside Coordinator: it's told what an agent here is told
+coord adopt <address> --slot <repo@track> --repo <org/repo> --on <machine>
+                               take on a Claude started in a slot's space outside Coordinator: the slot prepared
+                               there, and the session to carry on as its agent
+coord session <address>        the Claude session running in that terminal on this machine
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
 coord profiles save <name> '<json>' | delete <name>   change the user's own
@@ -505,7 +508,7 @@ else if (command === "send") {
   if (process.env.HC_TERMINAL_ID) {
     const stage = handed?.stage ?? { name: "", text: "" };
     try {
-      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.briefed}=1`], { stdio: "ignore" });
+      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`], { stdio: "ignore" });
     } catch {}
   }
   // Every start and resume is prepared by the hub first, which leaves it.
@@ -513,7 +516,8 @@ else if (command === "send") {
   const first = handed.first ?? "";
   if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
   const { launch } = await import("./launch.js");
-  process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: args.includes("--resume"), first, handed }));
+  const f = flags(args);
+  process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: f.session || Boolean(f.resume), first, handed }));
 } else if (command === "github") {
   // GitHub by org on this hub: gh's accounts, and which acts for each org with its commit name, email and SSH.
   const accounts = await import("./accounts.js");
@@ -672,22 +676,37 @@ else if (command === "send") {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "adopt") {
-  // A Claude started in a slot's worktree outside Coordinator, told what an agent here is told, and marked so.
+  // On the hub: a Claude started in a slot's space outside Coordinator (terminal <address> on machine --on), taken
+  // on. The hub prepares the slot there as for any start and answers the Claude session to carry on, which the mod
+  // brings back in the slot's space as its agent, with everything an agent started here gets.
   const f = flags(args);
   const address = f.rest[0];
-  if (!address) fail(USAGE, 2);
+  if (!address || !f.slot || !f.repo || !f.on) fail("coord adopt <address> --slot <repo@track> --repo <org/repo> --on <machine>", 2);
+  if (!parseSlot(f.slot)) fail(`${f.slot} isn't a slot (repo@track).`, 2);
+  try {
+    const machines = await import("./machines.js");
+    const session = machines.coordOn(f.on, ["session", address], 60).trim();
+    const start = await import("./start.js");
+    const api = await import("./api.js");
+    const first = (await attempt("peek", { slot: f.slot })) ?? "";
+    start.prepare({ slot: f.slot, full: f.repo, on: f.on, first, hub: api.reach() });
+    if (first) await attempt("take", { slot: f.slot });
+    print(JSON.stringify({ slot: f.slot, machine: f.on, session }));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "session") {
+  // On a machine: the Claude session running in terminal <address> here, by Claude's own record of each process
+  // (~/.claude/sessions/<pid>.json), the one whose process is in that terminal.
+  const address = args[0];
+  if (!address) fail("coord session <address>", 2);
   const term = JSON.parse(execFileSync(HC, ["ls", "--json"], { encoding: "utf8" })).terminals.find((t) => t.address === address);
   if (!term) fail(`${address} isn't a terminal here.`, 3);
-  // The slot as the user's app knows it, from the space the agent is in: herdr-core's cwd is the folder the terminal
-  // started in, which needn't be the worktree.
-  const named = f.slot ? parseSlot(f.slot) : null;
-  if (f.slot && !named) fail(`${f.slot} isn't a slot (repo@track).`, 2);
-  const slot = named ?? slotOf(term.cwd);
-  if (!slot) fail(`${address} isn't a terminal in a slot's worktree here.`, 3);
-  const { adoption } = await import("./launch.js");
-  execFileSync(HC, ["send", address, adoption(slot, join(homedir(), ".herdr", "worktrees", slot.repo, slot.track))], { stdio: "ignore" });
-  execFileSync(HC, ["label", address, `${LABEL.briefed}=1`], { stdio: "ignore" });
-  print(f.json ? JSON.stringify({ slot: slotName(slot.repo, slot.track), address }) : `Told ${address} it's ${slotName(slot.repo, slot.track)}'s agent.`);
+  const { sessionIn } = await import("./launch.js");
+  const id = sessionIn(term.pid);
+  if (!id) fail(`${address} isn't running Claude.`, 3);
+  print(id);
 } else if (command === "remind") {
   // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
   const slot = slotOf(cwd());

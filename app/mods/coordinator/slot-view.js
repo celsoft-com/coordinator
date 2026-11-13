@@ -8,11 +8,11 @@ import { focused, spaces, agents, terminals, notify } from "herdr";
 import { LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { serverLabels } from "./hub.js";
-import { slotRecord, slotOfSpace, placeOf } from "./slots.js";
+import { slotRecord, slotOfSpace, placeOf, adopt } from "./slots.js";
 import { openRemove } from "./remove-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
-import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
+import { slotMessages, sendToSlot, markSeen } from "./hub-messages.js";
 import { showIssue, approvePlan, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
@@ -111,15 +111,15 @@ export class SlotView {
     this.error = String(e?.message ?? e);
   }
 
-  // Tells a hand-started Claude it's the slot's agent, as an agent started here is told.
+  // A hand-started Claude taken on: its conversation carries on in a new tab as the slot's agent.
   adopt(cx, c, a) {
     if (this.adopting) return;
     this.adopting = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await adoptAgent(c.space.machine ?? null, a.address, c.name);
-        notify({ title: `${c.name} taken on`, body: "Its agent was told how to work here. Profiles' skills and setup come with its next start.", level: "info" });
+        await adopt(c.space, c.slot, a);
+        notify({ title: `${c.name} taken on`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
@@ -200,8 +200,8 @@ export class SlotView {
         .when(Boolean(labels[LABEL.stageText]), (el) => el.child(words(t, labels[LABEL.stageText] ?? "", { size: "small", tone: "muted" })))
         .children(r.badges.map((b) => badge(t, b.label, b.tone)))))
       // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
-      .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it doesn't know how to work here yet.", [
-        button(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
+      .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it has no bus, profiles' skills or setup. Taking it on restarts it as the slot's agent, carrying on its conversation.", [
+        button(t, "slot-adopt", this.adopting ? "Taking it on…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
       ])))
       .children(plans.waiting)
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))

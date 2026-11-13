@@ -4,7 +4,7 @@
 // The labels coord sets on herdr-core terminals, which every Herdr client sees live: on an agent's terminal its
 // slot's stage, what it's doing, and its latest message; on a hub's server terminal (named coordinator) when its
 // issues or slots, the user's messages, or the messages kept for slots with no agent last changed.
-export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", ready: "coord.throttle_ready", briefed: "coord.briefed" };
+export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", ready: "coord.throttle_ready" };
 
 // Where coord is installed on each machine, under its home.
 export const COORD_HOME = ".local/share/coordinator";

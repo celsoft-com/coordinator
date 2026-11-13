@@ -115,37 +115,37 @@ test("reminders: the agent's plugin runs coord remind as each turn starts, which
   assert.match(coord(home, ["profiles"]).err, /each reminder has every/);
 });
 
-test("coord adopt tells a Claude started in a slot outside Coordinator what an agent here is told, and marks it", (t) => {
+test("coord adopt prepares a hand-started Claude's slot and answers its session, which coord agent carries on", (t) => {
   const home = scratch(t);
   makeHub(home);
+  writeFileSync(join(home, ".local/state/coordinator/hub/settings.json"), JSON.stringify({ self: "m", machines: ["m"] }));
   makeRepo(home, "demo");
-  profile(home, "mine", { on_for: ["*"], handlers: { agent_started: ["Be brief."] } });
   const demo = startSlot(home, "demo", "t4");
   env(home);
+  // Claude's own record of the session running in terminal t7 (this test's process stands in for it).
+  mkdirSync(join(home, ".claude/sessions"), { recursive: true });
+  writeFileSync(join(home, ".claude/sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "abc-123" }));
   writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh
 case "$1" in
-  ls) printf '{"terminals":[{"address":"t7","cwd":"${demo}","status":"idle"}]}' ;;
+  ls) printf '{"terminals":[{"address":"t7","pid":${process.pid},"cwd":"${home}"},{"address":"t8","pid":999999,"cwd":"${home}"}]}' ;;
   *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
 esac
 `);
-  const r = coord(home, ["adopt", "t7"]);
+  assert.equal(coord(home, ["session", "t7"]).out.trim(), "abc-123");
+  assert.match(coord(home, ["session", "t8"]).err, /t8 isn't running Claude/);
+  assert.match(coord(home, ["session", "t9"]).err, /t9 isn't a terminal here/);
+  const r = coord(home, ["adopt", "t7", "--slot", "demo@t4", "--repo", "org/demo", "--on", "m"]);
   assert.equal(r.code, 0, r.err);
-  const log = readFileSync(join(home, "hc.log"), "utf8");
-  assert.match(log, /^send t7 Coordinator is taking you on as this slot's agent\. You are the agent for demo on track t4/);
-  assert.match(log, /Be brief\./);
-  assert.match(log, /you don't have its bus tool yet: it comes when the user starts this slot's agent from Coordinator/);
-  assert.match(log, /label t7 coord\.briefed=1/);
-  assert.match(coord(home, ["adopt", "t9"]).err, /t9 isn't a terminal here/);
-  // herdr-core's folder is where a terminal started, so the app names the slot from its space.
-  writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh
-case "$1" in
-  ls) printf '{"terminals":[{"address":"t8","cwd":"${home}","status":"idle"}]}' ;;
-  *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
-esac
-`);
-  assert.match(coord(home, ["adopt", "t8"]).err, /t8 isn't a terminal in a slot's worktree/);
-  assert.equal(coord(home, ["adopt", "t8", "--slot", "demo@t4"]).code, 0);
-  assert.match(readFileSync(join(home, "hc.log"), "utf8"), /^send t8 Coordinator is taking you on as this slot's agent\. You are the agent for demo on track t4/m);
+  assert.deepEqual(JSON.parse(r.out), { slot: "demo@t4", machine: "m", session: "abc-123" });
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t4/launch.json"), "utf8"));
+  assert.equal(launch.token.length, 64, "prepared as any start, with a token of its own");
+  assert.match(coord(home, ["adopt", "t7"]).err, /--slot <repo@track> --repo <org\/repo> --on <machine>/);
+  // coord agent carries that session on, with everything an agent gets.
+  const args = node(home, `
+    const { launchArgs } = await import(mod + "/launch.js");
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t4" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator", resume: "abc-123", handed: ${JSON.stringify(launch)} })));`).args;
+  assert.deepEqual(args.slice(0, 2), ["--resume", "abc-123"]);
+  assert.ok(args.includes("--mcp-config") && args.includes("--setting-sources"));
 });
 
 test("a profile's on_for: * every repo, org/* an org's, org/repo one, a bare name its repo of any org", async () => {

@@ -163,6 +163,8 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
     if (args.includes("plan")) return { code: 0, stdout: "{}", stderr: "" };
     if (args.includes("issue")) return issue ? { code: 0, stdout: JSON.stringify(issue), stderr: "" } : { code: 3, stdout: "", stderr: "no issue" };
     if (args.includes("seen")) return { code: 0, stdout: "{}", stderr: "" };
+    if (args.includes("repos")) return { code: 0, stdout: JSON.stringify({ repos: ["org/coordinator"] }), stderr: "" };
+    if (args.includes("adopt")) return { code: 0, stdout: JSON.stringify({ session: "s1" }), stderr: "" };
     if (args.includes("send")) return { code: 0, stdout: JSON.stringify(sent), stderr: "" };
     if (args.includes("secrets")) return { code: 0, stdout: JSON.stringify({ ignored: true, keys: [{ name: "API_KEY", declared: true, state: args.includes("set") ? "filled" : "missing" }] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ properties: [], badges: [], ...record }), stderr: "" };
@@ -198,7 +200,10 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   assert.ok(textOf(view.render(theme)).includes("Saved API_KEY."));
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod")), "the slot named, since herdr-core's folder is where the terminal started");
+  assert.equal(view.error, null);
+  assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod --repo org/coordinator --on mini")), "the slot named, since herdr-core's folder is where the terminal started");
+  const [opened, closed] = fake.runs.slice(-2);
+  assert.deepEqual([opened[0], opened[1].argv.slice(-2), closed[0]], ["tab.new", ["--session", "s1"], "tab.close"], "its conversation carried on as the slot's agent, its old tab closed");
   // An error belongs to the slot it happened on: moving to another slot clears it.
   view.error = "t2 isn't a terminal here.";
   fake.spaces = [...fake.spaces, { ...fake.spaces[0], id: "other", folder: "/Users/u/.herdr/worktrees/api/fix", name: "fix" }];

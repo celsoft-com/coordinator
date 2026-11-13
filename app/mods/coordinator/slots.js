@@ -76,6 +76,19 @@ export async function resume(space, slot, hub = chosenHub()?.machine ?? null) {
   run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(true) });
 }
 
+// A Claude started in a slot's space outside Coordinator (`agent`, as Herdr lists it), taken on: the hub prepares
+// the slot on its machine as for any start, then the same conversation carries on in a new tab as the slot's agent,
+// with everything one started here gets (the bus, its profiles' skills and setup), and its old tab closes (the new
+// one waits for it).
+export async function adopt(space, slot, agent, hub = chosenHub()?.machine ?? null) {
+  await installCoord(space.machine);
+  const repo = (await reposOf(hub)).find((r) => r.split("/").pop() === slot.repo);
+  if (!repo) throw new Error(`${slot.repo} isn't on the hub's list of repos: add it in Repos.`);
+  const { session } = await coordJson(hub, ["adopt", agent.address.split("/").pop(), "--slot", `${slot.repo}@${slot.track}`, "--repo", repo, "--on", space.machine], { timeout: 180000 });
+  run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(true, session) });
+  run("tab.close", { id: agent.tab });
+}
+
 // A slot's record on its machine: stage, landing (an open PR's link while it's watched), properties, badges.
 export const slotRecord = (machine, slot) => coordJson(machine, ["slot", slot]).catch(() => null);
 
