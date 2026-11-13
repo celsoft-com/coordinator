@@ -89,3 +89,27 @@ test("the Port speaks MCP: one tool, send, described with the hub's catalog; a c
   assert.deepEqual(seen.at(-1), { auth: "Bearer agent-token", type: "message", body: { to: "user", text: "hi" } });
   assert.ok(!child.spawnargs.join(" ").includes("agent-token"), "the token never on its command line");
 });
+
+test("the hub's server answers quick requests itself, as the asking slot, reaching its own methods directly; slow ones run in a process of their own", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "api@fix": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); const made = a.newToken();
+    const seen = [];
+    const methods = { send: (p) => { seen.push(p); return { state: "queued", at: "now" }; }, log: () => [] };
+    const s = a.listen(() => {}, () => true, () => methods);
+    const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const user = (args, input) => fetch(made.url + "/coord", { method: "POST", headers: { authorization: "Bearer " + made.token }, body: JSON.stringify({ args, input }) }).then((r) => r.json());
+    const msg = await bus({ type: "message", body: { to: "user", text: "Done." } });
+    const two = await Promise.all([bus({ type: "message", body: { to: "web@fix", text: "one" } }), user(["send", "api@fix", "two"])]);
+    const slow = await user(["github", "accounts", "--json"]);
+    s.forEach((x) => x.close());
+    console.log(JSON.stringify({ msg, two, seen, slow, quick: [a.quick(["send"]), a.quick(["issue", "draft"]), a.quick(["land"]), a.quick(["slot", "prepare"])] }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.msg.code, 0, r.msg.stderr);
+  assert.match(r.msg.stdout, /has no agent running|Sent to the user/);
+  assert.deepEqual(r.seen.map((p) => [p.from.slot, p.to, p.message]), [["api@fix", "user", "Done."], ["api@fix", "web@fix", "one"], [null, "api@fix", "two"]], "each request as its own slot, even at once");
+  assert.equal(r.slow.code, 0, "a slow command in a process of its own");
+  assert.deepEqual(r.quick, [true, false, false, false]);
+});

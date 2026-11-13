@@ -64,7 +64,28 @@ export function allowed(header) {
   return timingSafeEqual(Buffer.from(want, "hex"), sha(got));
 }
 
-// One coord command run here for the API: { code, stdout, stderr }.
+// The commands the hub's server answers itself: quick, and only this machine's own files and herdr-core. The
+// rest (landing, reaching machines, gh, Claude drafting an issue, installing skills) run in a process of their
+// own, so a slow one never holds up the server.
+const QUICK = new Set(["send", "log", "inbox", "seen", "ls", "issue", "doc", "plan", "stage", "slot", "changes", "profiles", "repo", "repos", "throttle", "status", "paused"]);
+export const quick = (args) =>
+  QUICK.has(args[0]) &&
+  !(args[0] === "issue" && args[1] === "draft") &&
+  !(args[0] === "slot" && ["prepare", "receive"].includes(args[1])) &&
+  !(args[0] === "repo" && args[1] === "set") &&
+  !(args[0] === "repos" && args[1] === "add");
+
+// One coord command for the API: { code, stdout, stderr }. A quick one is answered here, in this server, with its
+// own `methods`; the rest run in a process of their own.
+export async function answer(args, input, as = null, methods = null) {
+  if (methods && quick(args)) {
+    const { runHere } = await import("./coord.js");
+    return runHere(args, { input, as, methods });
+  }
+  return runCoord(args, input, as ? { COORD_AS_SLOT: as } : {});
+}
+
+// One coord command run in a process of its own: { code, stdout, stderr }.
 export function runCoord(args, input, env = {}) {
   return new Promise((resolve) => {
     const child = execFile(process.execPath, [COORD, ...args], { env: { ...process.env, COORD_AS_SLOT: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
@@ -78,20 +99,20 @@ export function runCoord(args, input, env = {}) {
 // `current()` says whether coord's files are still this server's code: once they're not (the mod installed new
 // ones), a call is answered 503 and a server of the new code started, from a process of its own, since stopping
 // this one ends everything it started.
-export function listen(log = () => {}, current = () => true) {
+export function listen(log = () => {}, current = () => true, methods = () => null) {
   const k = kept();
   if (!k) return null;
   let restarting = false;
   const handle = (req, res) => {
-    const answer = (status, body) => {
+    const reply = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return answer(404, { error: "POST /coord or /bus" });
+    if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return reply(404, { error: "POST /coord or /bus" });
     // /bus: an agent, known by its own token (start.js), acting as its slot alone; /coord: the user's mod.
     const agent = req.url === "/bus" ? slotOfToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1]) : null;
-    if (req.url === "/bus" && !agent) return answer(401, { error: "not an agent's token" });
-    if (req.url === "/coord" && !allowed(req.headers.authorization)) return answer(401, { error: "not the user's token" });
+    if (req.url === "/bus" && !agent) return reply(401, { error: "not an agent's token" });
+    if (req.url === "/coord" && !allowed(req.headers.authorization)) return reply(401, { error: "not the user's token" });
     if (!current()) {
       if (!restarting) {
         restarting = true;
@@ -99,7 +120,7 @@ export function listen(log = () => {}, current = () => true) {
         child.on("exit", () => { restarting = false; });
         child.unref();
       }
-      return answer(503, { error: "restarting on new code" });
+      return reply(503, { error: "restarting on new code" });
     }
     let body = "";
     req.on("data", (c) => {
@@ -111,14 +132,14 @@ export function listen(log = () => {}, current = () => true) {
       try {
         call = JSON.parse(body);
       } catch {
-        return answer(400, { error: "not JSON" });
+        return reply(400, { error: "not JSON" });
       }
       if (agent) {
-        if (call.type === "catalog") return answer(200, { code: 0, stdout: JSON.stringify(catalog()), stderr: "" });
-        return answer(200, await ask(agent, call.type, call.body, (args, env) => runCoord(args, undefined, env)));
+        if (call.type === "catalog") return reply(200, { code: 0, stdout: JSON.stringify(catalog()), stderr: "" });
+        return reply(200, await ask(agent, call.type, call.body, (args, env) => answer(args, undefined, env.COORD_AS_SLOT, methods())));
       }
-      if (!Array.isArray(call.args) || !call.args.every((a) => typeof a === "string")) return answer(400, { error: "args is a list of strings" });
-      answer(200, await runCoord(call.args, call.input));
+      if (!Array.isArray(call.args) || !call.args.every((a) => typeof a === "string")) return reply(400, { error: "args is a list of strings" });
+      reply(200, await answer(call.args, call.input, null, methods()));
     });
   };
   const servers = [...new Set([address(), "127.0.0.1"])].map((host) =>

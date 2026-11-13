@@ -143,7 +143,7 @@ export function serve(path) {
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const fresh = () => !existsSync(join(HERE, ".installing")) && codeVersion() === version;
-  let api_ = api.listen((m) => console.error(m), fresh);
+  let api_ = api.listen((m) => console.error(m), fresh, () => methods);
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
@@ -191,7 +191,7 @@ export function serve(path) {
     // GitHub's sign-in, run here by gh as this server's child, so it outlives the call that started it.
     // The hub's API, listening once the hub has a token (coord hub token asks after making one).
     listenApi: () => {
-      api_ ??= api.listen((m) => console.error(m), fresh);
+      api_ ??= api.listen((m) => console.error(m), fresh, () => methods);
       return { listening: Boolean(api_) };
     },
     githubSignIn: () => startSignIn(),

@@ -1,9 +1,12 @@
-// coord: the client agents and the mod run on a machine to reach its
-// coordinator server, which it starts (or restarts, when the server runs older
-// code) through herdr-core. Installed and kept current by the Coordinator mod.
-// Run by Node, never loaded by the mod.
+// coord: the command on every machine, kept current by the hub. Run as a command (by the hub on a machine, by
+// the user), it does its work there; on the hub, its server runs the quick ones itself (main), each request's
+// output, input and slot its own, and reaches its own server's methods directly. Run by Node, never loaded by the
+// mod.
 
 import { connect } from "node:net";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { format } from "node:util";
+import { realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -94,9 +97,22 @@ const NAME = "coordinator";
 // Present while the mod writes coord's files here (install.js).
 const INSTALLING = join(dirname(fileURLToPath(import.meta.url)), ".installing");
 
+// Where a run writes, reads and acts: this process (run as a command), or one request the hub's server answers
+// itself (runHere), each its own even when several run at once.
+class Exit extends Error {
+  constructor(code) {
+    super(`exit ${code}`);
+    this.exitCode = code;
+  }
+}
+const context = new AsyncLocalStorage();
+const PROCESS = { out: (t) => process.stdout.write(t), err: (t) => process.stderr.write(t), input: () => readFileSync(0, "utf8"), as: () => process.env.COORD_AS_SLOT || null, methods: null };
+const io = () => context.getStore() ?? PROCESS;
+const print = (...a) => io().out(`${format(...a)}\n`);
+
 function fail(message, code = 1) {
-  process.stderr.write(`${message}\n`);
-  process.exit(code);
+  io().err(`${message}\n`);
+  throw new Exit(code);
 }
 
 function request(method, params) {
@@ -147,17 +163,35 @@ async function ready() {
 }
 
 async function call(method, params) {
+  const here = io().methods;
+  if (here) {
+    try {
+      return await here[method](params);
+    } catch (e) {
+      return fail(e.message, typeof e.code === "number" ? e.code : 1);
+    }
+  }
   await ready().catch((e) => fail(e.message));
   return request(method, params).catch((e) => fail(e.message, e.refusal ?? 1));
 }
 
 // A call that may go unanswered (the server can't start): null then, never an exit.
-const attempt = (method, params) => ready().then(() => request(method, params)).catch(() => null);
+const attempt = async (method, params) => {
+  const here = io().methods;
+  if (here) {
+    try {
+      return await here[method](params);
+    } catch {
+      return null;
+    }
+  }
+  return ready().then(() => request(method, params)).catch(() => null);
+};
 
 // Who's running this: an agent the hub's API knows by its token runs as its slot (COORD_AS_SLOT, set by the API
 // alone); else the slot of the worktree it's run in.
 function me() {
-  if (process.env.COORD_AS_SLOT) return { slot: process.env.COORD_AS_SLOT, address: null };
+  if (io().as()) return { slot: io().as(), address: null };
   const s = slotOf(process.cwd());
   return { slot: s ? slotName(s.repo, s.track) : null, address: process.env.HC_TERMINAL_ID ?? null };
 }
@@ -178,17 +212,17 @@ function flags(args) {
 const split = (text) => (text === undefined ? undefined : text.split(",").map((r) => r.trim()).filter(Boolean));
 
 function printIssue(i, json) {
-  if (json) return console.log(JSON.stringify(i, null, 2));
+  if (json) return print(JSON.stringify(i, null, 2));
   const closed = i.closed ? ` (${i.closed.how}${i.closed.note ? `: ${i.closed.note}` : ""})` : "";
-  console.log(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${i.leash ?? "gated"}`);
-  if (i.blocked?.length) console.log(`  waits on ${i.blocked.join(", ")}`);
-  for (const l of i.links ?? []) console.log(`  ${l.label}: ${l.url}`);
-  for (const c of i.comments ?? []) console.log(`  ${c.by}, ${c.at}: ${c.text}`);
-  for (const p of i.plans ?? []) console.log(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
-  for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
-  for (const r of i.follower_requests ?? []) console.log(`  ${r.by} asks to bring ${r.repo} on, following it`);
-  if (!i.slots.length) console.log("  no repos yet");
-  console.log(`\n${i.body.trim() || "(no description)"}`);
+  print(`${i.slug}: ${i.title}, ${i.state}${closed} · ${i.type ?? "task"} · ${i.leash ?? "gated"}`);
+  if (i.blocked?.length) print(`  waits on ${i.blocked.join(", ")}`);
+  for (const l of i.links ?? []) print(`  ${l.label}: ${l.url}`);
+  for (const c of i.comments ?? []) print(`  ${c.by}, ${c.at}: ${c.text}`);
+  for (const p of i.plans ?? []) print(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
+  for (const s of i.slots) print(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
+  for (const r of i.follower_requests ?? []) print(`  ${r.by} asks to bring ${r.repo} on, following it`);
+  if (!i.slots.length) print("  no repos yet");
+  print(`\n${i.body.trim() || "(no description)"}`);
 }
 
 async function issue(args) {
@@ -199,8 +233,8 @@ async function issue(args) {
     if (sub === "ls") {
       const g = flags(args);
       const found = issues.list({ all: Boolean(g.all) });
-      if (g.json) return console.log(JSON.stringify(found, null, 2));
-      for (const i of found) console.log(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
+      if (g.json) return print(JSON.stringify(found, null, 2));
+      for (const i of found) print(`${i.slug}\t${i.state}\t${i.title}\t${i.slots.map((s) => `${s.repo}: ${s.status}`).join(", ")}`);
     } else if (sub === "link") {
       printIssue(issues.link(slug, { label: title, url: f.rest[2] ?? f.url, by: me().slot ?? "the user", remove: Boolean(f.remove) }), f.json);
     } else if (sub === "comment") {
@@ -239,8 +273,8 @@ async function issue(args) {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
       const d = issues.draft(f.rest.join(" "));
-      if (f.json) return console.log(JSON.stringify(d, null, 2));
-      console.log(`${d.track}\t${d.type}\t${d.title}`);
+      if (f.json) return print(JSON.stringify(d, null, 2));
+      print(`${d.track}\t${d.type}\t${d.title}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task" }), f.json);
     else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type }), f.json);
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
@@ -252,47 +286,51 @@ async function issue(args) {
       printIssue(issues.show(named), g.json);
     }
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 }
 
-const [command, ...args] = process.argv.slice(2);
+// One run of coord: its command and arguments.
+export async function main(argv) {
+const [command, ...args] = argv;
 if (command === "issue") await issue(args);
 else if (command === "serve") serve(args[0]);
-else if (command === "ls") for (const a of await call("ls")) console.log(`${a.slot}\t${a.address}\t${a.status}`);
+else if (command === "ls") for (const a of await call("ls")) print(`${a.slot}\t${a.address}\t${a.status}`);
 else if (command === "send") {
   const f = flags(args);
   const [to, ...words] = f.rest;
   if (!to || !words.length) fail(USAGE, 2);
   const m = await call("send", { from: me(), to, message: words.join(" "), about: f.about ?? null });
-  if (f.json) console.log(JSON.stringify(m, null, 2));
-  else console.log(m.state === "delivered" ? `Sent to ${to} (${m.address}).` : m.state === "queued" ? `${to} has no agent running: kept for its next one.` : `Sent to the user.`);
+  if (f.json) print(JSON.stringify(m, null, 2));
+  else print(m.state === "delivered" ? `Sent to ${to} (${m.address}).` : m.state === "queued" ? `${to} has no agent running: kept for its next one.` : `Sent to the user.`);
 } else if (command === "log") {
   const f = flags(args);
   const found = await call("log", { limit: Number(f.rest[0]) || 20, slot: f.slot ?? null });
-  if (f.json) console.log(JSON.stringify(found, null, 2));
-  else for (const m of found) console.log(`${m.at}  ${sender(m.from)} -> ${m.to}${m.about ? ` (about ${m.about})` : ""}: ${m.message}`);
+  if (f.json) print(JSON.stringify(found, null, 2));
+  else for (const m of found) print(`${m.at}  ${sender(m.from)} -> ${m.to}${m.about ? ` (about ${m.about})` : ""}: ${m.message}`);
 } else if (command === "inbox") {
-  console.log(JSON.stringify({ inbox: await call("inbox"), waiting: await call("waiting") }, null, 2));
+  print(JSON.stringify({ inbox: await call("inbox"), waiting: await call("waiting") }, null, 2));
 } else if (command === "seen") {
-  console.log(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
+  print(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
   const f = flags(args);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
   const here = slotOf(process.cwd());
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
   if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
-  const r = await call("land", process.env.COORD_AS_SLOT ? { ...p, slot: process.env.COORD_AS_SLOT } : { ...p, cwd: process.cwd() });
-  if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
-  else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
+  const r = await call("land", io().as() ? { ...p, slot: io().as() } : { ...p, cwd: process.cwd() });
+  if (r.method === "push") print(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
+  else print(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "step") {
   // On a slot's machine, for the hub: one step of its local work (steps.js), its JSON in on stdin and out on stdout.
   const { here } = await import("./steps.js");
   const step = Object.hasOwn(here, args[0] ?? "") ? here[args[0]] : null;
   if (!step) fail(`There's no step ${args[0]}; there are ${Object.keys(here).join(", ")}.`, 2);
   try {
-    console.log(JSON.stringify(step(JSON.parse(readFileSync(0, "utf8"))) ?? null));
+    print(JSON.stringify(step(JSON.parse(io().input())) ?? null));
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "doc") {
@@ -304,14 +342,15 @@ else if (command === "send") {
     if (sub === "publish") {
       const path = resolve(f.rest[0] ?? "");
       const r = docs.publish({ slug, name: f.name ?? docs.docName(path), path, title: f.title, by: me().slot ?? "the user" });
-      console.log(f.json ? JSON.stringify(r, null, 2) : `Published ${r.name} on ${slug}, version ${r.version}. The user opens it from the issue.`);
+      print(f.json ? JSON.stringify(r, null, 2) : `Published ${r.name} on ${slug}, version ${r.version}. The user opens it from the issue.`);
     } else if (sub === "ls") {
       const all = docs.list(slug);
-      if (f.json) console.log(JSON.stringify(all, null, 2));
-      else for (const d of all) console.log(`${d.name}\tversion ${d.versions.at(-1)?.n}\t${d.title}\t${d.folder}`);
-    } else if (sub === "files") console.log(JSON.stringify(docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined), null, 2));
+      if (f.json) print(JSON.stringify(all, null, 2));
+      else for (const d of all) print(`${d.name}\tversion ${d.versions.at(-1)?.n}\t${d.title}\t${d.folder}`);
+    } else if (sub === "files") print(JSON.stringify(docs.files(slug, f.rest[0], f.version ? Number(f.version) : undefined), null, 2));
     else fail(USAGE, 2);
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "plan") {
@@ -323,12 +362,13 @@ else if (command === "send") {
     if (approving) {
       const { plan, tell } = docs.approvePlan({ slug, plan: f.rest[0] });
       if (tell) await attempt("send", { from: { name: "the user" }, to: tell, about: slug, message: `${plan.by === tell ? "Your" : "The"} plan "${plan.name}" on ${slug} is approved${plan.approved.version ? ` (version ${plan.approved.version})` : ""}: build it.${handlersFor(tell, "plan_approved")}` });
-      console.log(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
+      print(f.json ? JSON.stringify(plan, null, 2) : `Approved ${plan.name} on ${slug}.`);
     } else {
       const issue = docs.recordPlan({ slug, target: f.rest[0], name: f.name ?? "Plan", by: me().slot ?? "the user" });
-      console.log(f.json ? JSON.stringify(issue.plans, null, 2) : `Recorded on ${slug}; the user approves it from the issue.`);
+      print(f.json ? JSON.stringify(issue.plans, null, 2) : `Recorded on ${slug}; the user approves it from the issue.`);
     }
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "repo") {
@@ -344,45 +384,47 @@ else if (command === "send") {
     }
     const { checkout, base } = repoSettings.checkoutOf(repo);
     const e = repoSettings.effective(repo, checkout, base);
-    if (f.json) console.log(JSON.stringify({ repo, checkout, base, ...e }, null, 2));
-    else for (const k of Object.keys(repoSettings.SETTINGS)) console.log(`${k}\t${e[k] ?? "(none)"}\t${e.from[k]}`);
+    if (f.json) print(JSON.stringify({ repo, checkout, base, ...e }, null, 2));
+    else for (const k of Object.keys(repoSettings.SETTINGS)) print(`${k}\t${e[k] ?? "(none)"}\t${e.from[k]}`);
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "paused") {
   await call("paused", { from: me() });
-  console.log("Paused: this agent closes now, and comes back once memory is clear.");
+  print("Paused: this agent closes now, and comes back once memory is clear.");
 } else if (command === "throttle") {
   const [sub, ...rest] = args;
   const f = flags(rest);
   const r = sub === "admit" ? await call("admit", { slot: f.rest[0], issue: f.issue ?? null, repos: (f.repos ?? "").split(",").filter(Boolean) })
     : sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
     : await call("throttle");
-  console.log(JSON.stringify(r, null, 2));
+  print(JSON.stringify(r, null, 2));
 } else if (command === "push" || command === "pr") {
   // The slot's branch pushed, or a work PR opened, on the slot's machine; a work PR recorded on the slot here.
   const { pushSlot, workPr } = await import("./land.js");
   const f = flags(args);
   const here = slotOf(process.cwd());
-  const slot = process.env.COORD_AS_SLOT || f.slot || (here && slotName(here.repo, here.track));
+  const slot = io().as() || f.slot || (here && slotName(here.repo, here.track));
   if (!slot) fail(`Name the slot (--slot repo@track), or run coord ${command} in its worktree.`, 2);
   try {
     if (command === "push") {
       const r = pushSlot(slot);
-      console.log(`Pushed ${r.branch} at ${r.commit}.`);
+      print(`Pushed ${r.branch} at ${r.commit}.`);
     } else {
       const r = workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head });
-      console.log(`${r.url}: a work PR, not a landing; it isn't watched.`);
+      print(`${r.url}: a work PR, not a landing; it isn't watched.`);
     }
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "changes") {
   const f = flags(args);
   if (!f.rest[0]) fail(USAGE, 2);
   const found = await call("changes", { repo: f.rest[0], before: f.before ? Number(f.before) : undefined, from: f.from, to: f.to });
-  if (f.json) console.log(JSON.stringify(found, null, 2));
-  else for (const c of found) console.log(`#${c.n} ${c.at.slice(0, 10)} ${c.slot} ${c.commit ?? ""} ${c.title}\n   ${c.summary}${c.built ? `\n   built: ${c.built}` : ""}${c.challenges ? `\n   challenges: ${c.challenges}` : ""}`);
+  if (f.json) print(JSON.stringify(found, null, 2));
+  else for (const c of found) print(`#${c.n} ${c.at.slice(0, 10)} ${c.slot} ${c.commit ?? ""} ${c.title}\n   ${c.summary}${c.built ? `\n   built: ${c.built}` : ""}${c.challenges ? `\n   challenges: ${c.challenges}` : ""}`);
 } else if (command === "agent") {
   // The agent's own start in its slot (what Herdr runs in its tab): everything it's given worked out here.
   const slot = slotOf(process.cwd());
@@ -407,46 +449,47 @@ else if (command === "send") {
   try {
     if (sub === "set") {
       const r = accounts.setOrg(org, f.forget ? null : { login: f.login, name: f.name, email: f.email, ssh: f.ssh });
-      console.log(f.json ? JSON.stringify(r) : `Set ${org}.`);
+      print(f.json ? JSON.stringify(r) : `Set ${org}.`);
     } else if (sub === "accounts") {
       const r = accounts.signedIn();
-      console.log(f.json ? JSON.stringify(r) : r.accounts.map((a) => `${a.login}${a.active ? " (active)" : ""}${r.received.includes(a.login) ? ", from the app" : ""}`).join("\n") || "No accounts.");
+      print(f.json ? JSON.stringify(r) : r.accounts.map((a) => `${a.login}${a.active ? " (active)" : ""}${r.received.includes(a.login) ? ", from the app" : ""}`).join("\n") || "No accounts.");
     } else if (sub === "sign-in") {
       const r = await call("githubSignIn", {});
-      console.log(f.json ? JSON.stringify(r) : `Paste ${r.code} at ${r.url}, then approve.`);
+      print(f.json ? JSON.stringify(r) : `Paste ${r.code} at ${r.url}, then approve.`);
     } else if (sub === "sign-in-status") {
       const r = await call("githubSignInStatus", {});
-      console.log(f.json ? JSON.stringify(r) : r ? `${r.state}${r.login ? `: ${r.login}` : ""}${r.error ? `: ${r.error}` : ""}` : "No sign-in started.");
+      print(f.json ? JSON.stringify(r) : r ? `${r.state}${r.login ? `: ${r.login}` : ""}${r.error ? `: ${r.error}` : ""}` : "No sign-in started.");
     } else if (sub === "receive") {
-      const r = accounts.receive(org, readFileSync(0, "utf8"), dev);
-      console.log(f.json ? JSON.stringify(r) : `Signed in as ${r.login}.`);
+      const r = accounts.receive(org, io().input(), dev);
+      print(f.json ? JSON.stringify(r) : `Signed in as ${r.login}.`);
     } else if (sub === "orgs-receive") {
-      const r = accounts.receiveOrgs(readFileSync(0, "utf8"), dev);
-      console.log(f.json ? JSON.stringify(r) : `Orgs: ${r.orgs.join(", ") || "none"}.`);
+      const r = accounts.receiveOrgs(io().input(), dev);
+      print(f.json ? JSON.stringify(r) : `Orgs: ${r.orgs.join(", ") || "none"}.`);
     } else if (sub === "give") {
       // On the hub: its accounts given to one machine (named), else every machine agents run on but its own.
       if (!existsSync(issues.HUB)) fail("This machine isn't the hub.", 6);
       const machines = await import("./machines.js");
       const names = org ? [org] : machines.agentMachines().filter((m) => !machines.isSelf(m));
       const r = accounts.giveAll(names, machines.coordOn, dev);
-      console.log(f.json ? JSON.stringify(r) : Object.entries(r).map(([m, x]) => `${m}: ${x.error ?? Object.entries(x.accounts).map(([l, a]) => `${l} ${a.state}`).join(", ")}`).join("\n") || "No machines to give to.");
+      print(f.json ? JSON.stringify(r) : Object.entries(r).map(([m, x]) => `${m}: ${x.error ?? Object.entries(x.accounts).map(([l, a]) => `${l} ${a.state}`).join(", ")}`).join("\n") || "No machines to give to.");
     } else if (sub === "given") {
-      console.log(JSON.stringify(accounts.givenOut()));
+      print(JSON.stringify(accounts.givenOut()));
     } else if (sub === "forget") {
       const r = accounts.forget(org);
-      console.log(f.json ? JSON.stringify(r) : `Signed out ${r.login}.`);
+      print(f.json ? JSON.stringify(r) : `Signed out ${r.login}.`);
     } else if (sub === "clone") {
       const to = accounts.clone(org, dev);
-      console.log(f.json ? JSON.stringify({ checkout: to }) : `Cloned into ${to}.`);
+      print(f.json ? JSON.stringify({ checkout: to }) : `Cloned into ${to}.`);
     } else if (sub === "apply") {
       const r = accounts.apply(repoSettings.checkoutOf(org).checkout, dev);
-      console.log(f.json ? JSON.stringify(r) : r.length ? `Set ${r.join(", ")}.` : "Nothing missing.");
+      print(f.json ? JSON.stringify(r) : r.length ? `Set ${r.join(", ")}.` : "Nothing missing.");
     } else {
       const r = { accounts: accounts.ghAccounts(), orgs: accounts.orgs(dev) };
-      if (f.json) console.log(JSON.stringify(r, null, 2));
-      else for (const [o, v] of Object.entries(r.orgs)) console.log(`${o}\t${v.login ?? "-"}\t${v.email ?? "-"}\t${v.from}`);
+      if (f.json) print(JSON.stringify(r, null, 2));
+      else for (const [o, v] of Object.entries(r.orgs)) print(`${o}\t${v.login ?? "-"}\t${v.email ?? "-"}\t${v.from}`);
     }
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "hub" && args[0] === "token") {
@@ -455,8 +498,9 @@ else if (command === "send") {
   try {
     const r = api.newToken();
     await call("listenApi", {});
-    console.log(JSON.stringify(r));
+    print(JSON.stringify(r));
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "repos") {
@@ -465,14 +509,15 @@ else if (command === "send") {
   const [sub, name] = f.rest;
   try {
     const r = sub === "add" ? repos.add(name) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
-    console.log(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
+    print(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "hub" && args[0] === "key") {
   const { hubKey } = await import("./machines.js");
   const key = hubKey();
-  console.log(args.includes("--json") ? JSON.stringify({ key }) : key);
+  print(args.includes("--json") ? JSON.stringify({ key }) : key);
 } else if (command === "machine") {
   // The machines under this hub (machines.js).
   const machines = await import("./machines.js");
@@ -482,7 +527,7 @@ else if (command === "send") {
     let r;
     if (sub === "add") {
       if (!name || !target) fail(USAGE, 2);
-      r = machines.add(name, target, readFileSync(0, "utf8"));
+      r = machines.add(name, target, io().input());
       // The hub's GitHub accounts go with it, so its agents can clone, push and open PRs from the start.
       const { giveAll } = await import("./accounts.js");
       const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
@@ -494,8 +539,9 @@ else if (command === "send") {
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
     else if (sub === "rm") r = name ? machines.remove(name) : fail(USAGE, 2);
     else r = { machines: machines.list() };
-    console.log(JSON.stringify(r, null, f.json ? 2 : 0));
+    print(JSON.stringify(r, null, f.json ? 2 : 0));
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "git-credential") {
@@ -503,7 +549,7 @@ else if (command === "send") {
   if (args[0] === "get") {
     const accounts = await import("./accounts.js");
     const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
-    process.stdout.write(accounts.credential(readFileSync(0, "utf8"), dev, process.cwd()));
+    io().out(accounts.credential(io().input(), dev, process.cwd()));
   }
 } else if (command === "secrets") {
   // A repo's .env.secrets (its main checkout here), or a slot's (its worktree, on the slot's machine): names and
@@ -514,14 +560,14 @@ else if (command === "send") {
   const f = flags(args);
   const [sub, ...rest] = f.rest;
   const here = slotOf(process.cwd());
-  const mine = process.env.COORD_AS_SLOT || f.slot || (here && slotName(here.repo, here.track)) || null;
+  const mine = io().as() || f.slot || (here && slotName(here.repo, here.track)) || null;
   const repoDir = (repo) => repoSettings.checkoutOf(repo).checkout;
   try {
     if (sub === "set") {
       const target = rest[0];
-      const values = JSON.parse(readFileSync(0, "utf8") || "{}");
+      const values = JSON.parse(io().input() || "{}");
       const v = parseSlot(target) ? stepsOn(machineOf(target)).setSecrets({ name: target, values }) : secrets.set(repoDir(target), values);
-      console.log(f.json ? JSON.stringify(v, null, 2) : "Saved.");
+      print(f.json ? JSON.stringify(v, null, 2) : "Saved.");
     } else if (sub === "add") {
       const name = rest[0];
       if (!mine) fail("Name the slot (--slot repo@track).", 2);
@@ -535,18 +581,19 @@ else if (command === "send") {
       }
       added = stepsOn(machineOf(mine)).addSecret({ name: mine, secret: name }).added || added;
       if (added) await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs ${name} in its .env.secrets: give it a value (Coordinator, the slot or its repo, Secrets).` });
-      console.log(added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already.`);
+      print(added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already.`);
     } else {
       const target = sub ?? mine;
       if (!target) fail("Name a repo or a slot (repo@track), or run it in a slot's worktree.", 2);
       const v = parseSlot(target) ? stepsOn(machineOf(target)).secrets({ name: target }) : secrets.view(repoDir(target));
-      if (f.json) console.log(JSON.stringify(v, null, 2));
+      if (f.json) print(JSON.stringify(v, null, 2));
       else {
-        if (!v.ignored) console.log("git doesn't ignore .env.secrets here, so nothing is written to it.");
-        for (const k of v.keys) console.log(`${k.name}\t${k.state}${k.declared ? "" : "\t(not in secrets.tmpl)"}`);
+        if (!v.ignored) print("git doesn't ignore .env.secrets here, so nothing is written to it.");
+        for (const k of v.keys) print(`${k.name}\t${k.state}${k.declared ? "" : "\t(not in secrets.tmpl)"}`);
       }
     }
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "adopt") {
@@ -565,14 +612,14 @@ else if (command === "send") {
   const { adoption } = await import("./launch.js");
   execFileSync(HC, ["send", address, adoption(slot, join(homedir(), ".herdr", "worktrees", slot.repo, slot.track))], { stdio: "ignore" });
   execFileSync(HC, ["label", address, `${LABEL.briefed}=1`], { stdio: "ignore" });
-  console.log(f.json ? JSON.stringify({ slot: slotName(slot.repo, slot.track), address }) : `Told ${address} it's ${slotName(slot.repo, slot.track)}'s agent.`);
+  print(f.json ? JSON.stringify({ slot: slotName(slot.repo, slot.track), address }) : `Told ${address} it's ${slotName(slot.repo, slot.track)}'s agent.`);
 } else if (command === "remind") {
   // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
   const slot = slotOf(process.cwd());
   if (slot) {
     const { remind } = await import("./profiles.js");
     const text = remind(join(STATE, "launch", slot.repo, slot.track));
-    if (text) console.log(text);
+    if (text) print(text);
   }
 } else if (command === "profiles") {
   const profiles = await import("./profiles.js");
@@ -585,41 +632,43 @@ else if (command === "send") {
       } catch {
         fail("A profile is JSON: an object with on_for, skills, agent, handlers and actions.", 2);
       }
-      console.log(JSON.stringify(profiles.save(f.rest[1], p), null, 2));
-      process.exit(0);
+      print(JSON.stringify(profiles.save(f.rest[1], p), null, 2));
+      throw new Exit(0);
     }
     if (f.rest[0] === "delete") {
-      console.log(JSON.stringify(profiles.save(f.rest[1], null), null, 2));
-      process.exit(0);
+      print(JSON.stringify(profiles.save(f.rest[1], null), null, 2));
+      throw new Exit(0);
     }
     const repo = f.repo;
     const where = repo ? repoSettings.checkoutOf(repo) : {};
     const list = repo ? profiles.forRepo(repo, where.checkout, where.base) : profiles.own();
-    console.log(JSON.stringify(f.combined ? profiles.combine(list) : list, null, 2));
+    print(JSON.stringify(f.combined ? profiles.combine(list) : list, null, 2));
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "skills") {
   const skills = await import("./skills.js");
   const [sub, arg] = args.filter((a) => a !== "--json");
   try {
-    if (!sub) console.log(JSON.stringify(skills.view(), null, 2));
-    else if (sub === "add") console.log(JSON.stringify(skills.add(arg), null, 2));
-    else if (sub === "rm") console.log(JSON.stringify(skills.remove(arg), null, 2));
+    if (!sub) print(JSON.stringify(skills.view(), null, 2));
+    else if (sub === "add") print(JSON.stringify(skills.add(arg), null, 2));
+    else if (sub === "rm") print(JSON.stringify(skills.remove(arg), null, 2));
     else if (sub === "sync") await skills.sync();
     else if (sub === "sync-soon") skills.syncSoon();
     else if (sub === "install-here") skills.installHere(JSON.parse(arg));
     else if (sub === "uninstall-here") skills.uninstallHere(JSON.parse(arg));
     else if (sub === "uninstall-everywhere") skills.uninstallEverywhere(JSON.parse(arg));
-    else if (sub === "groups") console.log(JSON.stringify(skills.groups().map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((k) => k.name) })), null, 2));
+    else if (sub === "groups") print(JSON.stringify(skills.groups().map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((k) => k.name) })), null, 2));
     else fail(USAGE, 2);
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "stage") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
-  console.log(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
+  print(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
 } else if (command === "slot" && (args[0] === "prepare" || args[0] === "receive")) {
   // prepare (on the hub): a slot's start handed to the machine the user picked. receive (on that machine): its
   // launch file kept, read from stdin.
@@ -628,7 +677,7 @@ else if (command === "send") {
   const slot = f.rest[0];
   if (!slot) fail(USAGE, 2);
   try {
-    if (args[0] === "receive") console.log(JSON.stringify(start.receive(STATE, slot, readFileSync(0, "utf8"))));
+    if (args[0] === "receive") print(JSON.stringify(start.receive(STATE, slot, io().input())));
     else {
       if (!f.repo || !f.on) fail("coord slot prepare <slot> --repo <org/repo> --on <machine>", 2);
       const api = await import("./api.js");
@@ -636,9 +685,10 @@ else if (command === "send") {
       const first = (await attempt("peek", { slot })) ?? "";
       const r = start.prepare({ slot, full: f.repo, on: f.on, first, hub: api.reach() });
       if (first) await attempt("take", { slot });
-      console.log(JSON.stringify(r, null, 2));
+      print(JSON.stringify(r, null, 2));
     }
   } catch (e) {
+    if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
 } else if (command === "slot") {
@@ -648,24 +698,50 @@ else if (command === "send") {
   const target = (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@track): this isn't a slot's worktree.", 2);
   if (sub === "take") {
-    process.stdout.write((await call("take", { slot: target })) ?? "");
+    io().out((await call("take", { slot: target })) ?? "");
   } else if (sub === "relabel") {
     const r = await call("relabel", { from: me() });
-    if (f.json) console.log(JSON.stringify(r, null, 2));
+    if (f.json) print(JSON.stringify(r, null, 2));
   } else if (sub === "property") {
     const [name, ...value] = f.rest;
     const r = await call("property", { from: me(), slot: target, name, value: value.join(" "), link: f.link });
-    if (!f.json) console.log(`${target}: ${r.properties.map((p) => `${p.name}=${p.value}`).join(", ") || "no properties"}`);
-    else console.log(JSON.stringify(r, null, 2));
+    if (!f.json) print(`${target}: ${r.properties.map((p) => `${p.name}=${p.value}`).join(", ") || "no properties"}`);
+    else print(JSON.stringify(r, null, 2));
   } else if (sub === "badge") {
     const [name, ...label] = f.rest;
     const r = await call("badge", { from: me(), slot: target, name, label: label.join(" "), tone: f.tone });
-    if (!f.json) console.log(`${target}: ${r.badges.map((b) => `${b.label} (${b.tone})`).join(", ") || "no badges"}`);
-    else console.log(JSON.stringify(r, null, 2));
+    if (!f.json) print(`${target}: ${r.badges.map((b) => `${b.label} (${b.tone})`).join(", ") || "no badges"}`);
+    else print(JSON.stringify(r, null, 2));
   } else {
     const r = await call("slot", { slot: target });
-    console.log(JSON.stringify(r, null, 2));
+    print(JSON.stringify(r, null, 2));
   }
 } else if (command === "status") {
-  console.log(JSON.stringify(await call("status"), null, 2));
+  print(JSON.stringify(await call("status"), null, 2));
 } else fail(USAGE, command ? 2 : 0);
+}
+
+// A command the hub's server answers itself: { code, stdout, stderr }. `as`: the slot an agent's request runs as;
+// `methods`: the server's own, called directly.
+export async function runHere(argv, { input, as = null, methods }) {
+  let stdout = "";
+  let stderr = "";
+  const run = { out: (t) => (stdout += t), err: (t) => (stderr += t), input: () => input ?? "", as: () => as, methods };
+  try {
+    await context.run(run, () => main(argv));
+    return { code: 0, stdout, stderr };
+  } catch (e) {
+    if (e instanceof Exit) return { code: e.exitCode, stdout, stderr };
+    return { code: 1, stdout, stderr: `${stderr}${e?.message ?? e}\n` };
+  }
+}
+
+// Run as a command.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await main(process.argv.slice(2));
+  } catch (e) {
+    if (e instanceof Exit) process.exit(e.exitCode);
+    throw e;
+  }
+}
