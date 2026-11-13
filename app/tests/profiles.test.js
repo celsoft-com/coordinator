@@ -144,7 +144,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
   assert.equal(r.log.filter((m) => m.reminder).length, 3, "each recorded in the slot's messages");
 });
 
-test("an agent's start has no hook of Coordinator's: no plugin of its own, and no coord remind", (t) => {
+test("an agent's start has no hook of Coordinator's, and coord remind, still run by older agents' hooks, quietly succeeds", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -154,7 +154,9 @@ test("an agent's start has no hook of Coordinator's: no plugin of its own, and n
     const { launchArgs } = await import(mod + "/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
   assert.ok(!r.args.some((a) => /plugins\/coordinator$/.test(a)), "no hooks plugin");
-  assert.notEqual(coord(home, ["remind"], demo).code, 0);
+  // An agent started before then still runs coord remind from its hook as each prompt is sent: it must succeed
+  // quietly, since a hook failing with 2 refuses the prompt.
+  assert.deepEqual(coord(home, ["remind"], demo), { code: 0, out: "", err: "" });
   profile(home, "bad", { reminders: [{ every: 0, text: "x" }] });
   assert.match(coord(home, ["profiles"]).err, /each reminder has every/);
 });

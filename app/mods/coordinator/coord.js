@@ -718,6 +718,9 @@ else if (command === "send") {
   const id = sessionIn(term.pid);
   if (!id) fail(`${address} isn't running Claude.`, 3);
   print(JSON.stringify({ session: id, folder }));
+} else if (command === "remind") {
+  // Agents started before reminders moved to the hub still run this from their hook as each prompt is sent: it says
+  // nothing and succeeds, since a hook that fails with 2 refuses every prompt.
 } else if (command === "profiles") {
   const profiles = await import("./profiles.js");
   const f = flags(args);
