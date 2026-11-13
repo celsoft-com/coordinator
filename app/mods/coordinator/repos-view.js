@@ -3,18 +3,19 @@
 
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { shared } from "herdr";
+import { shared, notify } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { hubState, follow } from "./hub-state.js";
 import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
 import { openStart, openTakeOn } from "./start-dialog.js";
-import { iconButton, link, badge } from "./ui-controls.js";
-import { panelFrame, note, failure, rowButton, panelSection, panelRow, slotGlyph } from "./ui.js";
+import { iconButton, badge } from "./ui-controls.js";
+import { panelFrame, note, failure, rowButtons, panelSection, panelRow, slotGlyph } from "./ui.js";
 
-// SAMPLE: worktrees of a repo that aren't slots, as the hub would find them on the machines agents run on.
+// SAMPLE: worktrees of a repo with no space open on them (no terminal, no Claude), as the hub would find them on the
+// machines agents run on. A worktree open as a space is in the panel on the left, under Other.
 const LOOSE = [
-  { track: "old-experiment", machine: "2026-mac-mini", claude: false },
-  { track: "spike-cache", machine: "seans-mac-mini", claude: true },
+  { track: "old-experiment", machine: "2026-mac-mini" },
+  { track: "spike-cache", machine: "seans-mac-mini" },
 ];
 
 const short = (repo) => repo.split("/").pop();
@@ -56,18 +57,24 @@ export class ReposView {
   row(t, r) {
     return panelRow(t, `rv-repo-${r}`, {
       name: short(r),
-      right: this.hovered === r ? [link(t, `rv-start-${r}`, "Start", () => openStart(r)), rowButton(t, `rv-gear-${r}`, "mods/coordinator/gear.svg", "Configure", () => openRepoDialog(r))] : null,
+      right: this.hovered === r ? rowButtons(t, [[`rv-start-${r}`, "mods/workspace-chrome/plus.svg", "Start", () => openStart(r)], [`rv-gear-${r}`, "mods/coordinator/gear.svg", "Configure", () => openRepoDialog(r)]]) : null,
     }).relative().on_hover(this.hovering(r));
   }
 
-  // A worktree of the repo that isn't a slot: its track, machine and whether a Claude runs there; Take it on, on hover.
+  // A worktree of the repo with no space open on it: its track and machine; on hover, Take it on (a slot, with no
+  // agent until Resume) or Delete (the worktree and its branch).
   loose(t, r, w) {
     const id = `${r}|${w.track}`;
     return panelRow(t, `rv-loose-${r}-${w.track}`, {
-      glyph: slotGlyph(t, w.claude ? "working" : "not started"),
+      glyph: slotGlyph(t, "not started"),
       name: w.track,
-      detail: `${w.machine} · ${w.claude ? "Claude running, not a slot" : "not a slot"}`,
-      right: this.hovered === id ? link(t, `rv-take-${r}-${w.track}`, "Take it on", () => openTakeOn({ repo: r, track: w.track, machine: w.machine, claude: w.claude, folder: `~/.herdr/worktrees/${short(r)}/${w.track}` })) : badge(t, "Sample", "warning"),
+      detail: `${w.machine} · not a slot`,
+      right: this.hovered === id
+        ? rowButtons(t, [
+          [`rv-take-${r}-${w.track}`, null, "Take it on", () => openTakeOn({ repo: r, track: w.track, machine: w.machine, claude: false, folder: `~/.herdr/worktrees/${short(r)}/${w.track}` })],
+          [`rv-delete-${r}-${w.track}`, null, "Delete", () => notify({ title: "Sample", body: `Delete would remove the worktree ${w.track} on ${w.machine} and its branch, after asking.`, level: "info" })],
+        ])
+        : badge(t, "Sample", "warning"),
     }).relative().on_hover(this.hovering(id));
   }
 
