@@ -205,6 +205,26 @@ esac
   assert.match(ran, /--mcp-config /);
 });
 
+test("resuming a slot whose space was opened at home opens its agent's tab in the slot's worktree, where its start runs", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  makeRepo(home, "demo");
+  agentHub(home);
+  machine.forgetPath("m");
+  execFileSync("node", [join(MOD, "coord.js"), "repos", "add", "org/demo"], { env: env(home) });
+  const worktree = join(home, ".herdr/worktrees/demo/t6");
+  execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t6", worktree], { env: env(home) });
+  fake.appHome = join(MOD, "../..");
+  await slots.resume({ id: "sp2", machine: "m", folder: home }, { repo: "demo", track: "t6" }, "m");
+  const [opened, args] = fake.runs.at(-1);
+  assert.deepEqual([opened, args.space, args.folder], ["tab.new", "sp2", worktree]);
+  writeFileSync(join(home, ".test-bin/claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
+  chmodSync(join(home, ".test-bin/claude"), 0o755);
+  const code = await new Promise((resolve) => spawn(args.argv[0], args.argv.slice(1), { cwd: args.folder, env: { ...env(home), PATH: `${join(home, ".local/share/coordinator/bin")}:${env(home).PATH}` }, stdio: "ignore" }).on("exit", resolve));
+  assert.equal(code, 0, "coord agent started there");
+  assert.match(readFileSync(join(home, "claude.args"), "utf8"), /^--continue .*--mcp-config /);
+});
+
 test("removing a slot says what would be lost, closes its space, and deletes its worktree, keeping the branch", async (t) => {
   const home = scratch(t);
   fake.homes = { m: home };

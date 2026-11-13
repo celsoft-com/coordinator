@@ -114,6 +114,21 @@ test("the hub's server answers quick requests itself, as the asking slot, reachi
   assert.deepEqual(r.quick, [true, false, false, false]);
 });
 
+test("the hub knows a terminal's slot by the label its agent's start gave it, else by the worktree it started in", async () => {
+  const { inSlots } = await import(join(MOD, "server.js"));
+  // As hc with no command lists them: cwd is where a terminal started, status an object.
+  const terminals = [
+    { address: "t51", cwd: "/Users/u", labels: { "coord.slot": "coordinator@herdr-mod" }, status: { app: "claude-code", state: "working" }, status_ms: 5 },
+    { address: "box/t37", cwd: "/Users/u/.herdr/worktrees/dotfiles/setup", labels: {}, status: { app: "claude-code", state: "done" } },
+    { address: "t4y", cwd: "/Users/u", labels: {}, status: { app: "claude-code", state: "idle" } },
+    { address: "t4t", cwd: "/Users/u/.herdr/worktrees/api/fix", labels: {}, status: null },
+  ];
+  assert.deepEqual(inSlots(terminals), [
+    { repo: "coordinator", track: "herdr-mod", slot: "coordinator@herdr-mod", address: "t51", status: "working", idleSince: 5 },
+    { repo: "dotfiles", track: "setup", slot: "dotfiles@setup", address: "box/t37", status: "done", idleSince: null },
+  ], "a Claude at home with no label is no slot's; a terminal with no agent is none");
+});
+
 test("a request on the bus reaches its slot's agent's terminal: its stage and messages label it", async () => {
   const { addressed } = await import(join(MOD, "server.js"));
   const agents = () => [{ slot: "api@fix", address: "box/t4" }];

@@ -510,7 +510,7 @@ else if (command === "send") {
   if (process.env.HC_TERMINAL_ID) {
     const stage = handed?.stage ?? { name: "", text: "" };
     try {
-      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`], { stdio: "ignore" });
+      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.slot}=${slotName(slot.repo, slot.track)}`], { stdio: "ignore" });
     } catch {}
   }
   // Every start and resume is prepared by the hub first, which leaves it.

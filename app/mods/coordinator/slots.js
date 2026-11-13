@@ -44,8 +44,9 @@ export const presetMachine = (hub) => {
 
 // The hub prepares the slot on its machine (start.js: its launch file, token, secrets, kept messages), then the
 // slot's space is opened there: only Herdr's app makes spaces, so the hub never starts the agent itself.
+// Answers the slot's worktree on its machine, as the machine names it.
 async function prepare(hub, on, repo, track) {
-  await coordJson(hub, ["slot", "prepare", `${repo.split("/").pop()}@${track}`, "--repo", repo, "--on", on], { timeout: 180000 });
+  return coordJson(hub, ["slot", "prepare", `${repo.split("/").pop()}@${track}`, "--repo", repo, "--on", on], { timeout: 180000 });
 }
 
 // An agent in the slot of repo (org/repo under base) on track, on machine `on`: its space opened, or a tab added
@@ -72,8 +73,9 @@ export async function resume(space, slot, hub = chosenHub()?.machine ?? null) {
   await installCoord(space.machine);
   const repo = (await reposOf(hub)).find((r) => r.split("/").pop() === slot.repo);
   if (!repo) throw new Error(`${slot.repo} isn't on the hub's list of repos: add it in Repos.`);
-  await prepare(hub, space.machine, repo, slot.track);
-  run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(true) });
+  // In the slot's worktree, as its machine names it: a space opened with + is at home.
+  const { folder } = await prepare(hub, space.machine, repo, slot.track);
+  run("tab.new", { space: space.id, folder, argv: agentArgv(true) });
 }
 
 // A Claude started in a slot's space outside Coordinator (`agent`, as Herdr lists it), taken on: the hub prepares

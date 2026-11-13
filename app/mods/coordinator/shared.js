@@ -4,7 +4,7 @@
 // The labels coord sets on herdr-core terminals, which every Herdr client sees live: on an agent's terminal its
 // slot's stage, what it's doing, and its latest message; on a hub's server terminal (named coordinator) when its
 // issues or slots, the user's messages, or the messages kept for slots with no agent last changed.
-export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", ready: "coord.throttle_ready" };
+export const LABEL = { stage: "coord.stage", stageText: "coord.stage_text", message: "coord.msg", changed: "coord.issues", inbox: "coord.inbox", pending: "coord.pending", throttle: "coord.throttle", ready: "coord.throttle_ready", slot: "coord.slot" };
 
 // Where coord is installed on each machine, under its home.
 export const COORD_HOME = ".local/share/coordinator";
@@ -48,6 +48,10 @@ export function slotOf(path) {
   const m = (path ?? "").match(/\/\.herdr\/worktrees\/([^/]+)\/([^/]+)\/?$/);
   return m ? { repo: m[1], track: m[2] } : null;
 }
+
+// The slot a terminal's agent drives: the slot its own start labelled it with (coord agent), else the worktree it
+// started in (herdr-core's cwd is the folder a terminal started in).
+export const slotOfTerminal = (t) => parseSlot(t?.labels?.[LABEL.slot] ?? "") ?? slotOf(t?.cwd);
 
 export const brief = (repo, track) => `You are the agent for ${repo} on track ${track}, in its worktree on branch ${track}. Your slot is ${slotName(repo, track)}.
 Other agents each drive a slot, <repo>@<track>: one repo's worktree on one track, on whichever machine the user picked for it.

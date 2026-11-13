@@ -62,8 +62,8 @@ export function prepare({ slot, full, on, first = "", hub = null }) {
     // Its stage as the hub keeps it, shown on its terminal again at start.
     stage: keptStage(readSlot(slot)),
   };
-  machines.coordOn(on, ["slot", "receive", slot], 120, JSON.stringify(launch));
-  return { slot, machine: on };
+  const { folder } = JSON.parse(machines.coordOn(on, ["slot", "receive", slot], 120, JSON.stringify(launch)));
+  return { slot, machine: on, folder };
 }
 
 // The slot a token belongs to, or null.
@@ -82,7 +82,7 @@ export function receive(state, slot, text) {
   mkdirSync(join(state, "launch", s.repo, s.track), { recursive: true, mode: 0o700 });
   writeFileSync(f, JSON.stringify(launch), { mode: 0o600 });
   chmodSync(f, 0o600);
-  return { slot, kept: true };
+  return { slot, kept: true, folder: join(homedir(), ".herdr", "worktrees", s.repo, s.track) };
 }
 
 // On the machine: the slot's launch file, or null when the hub hasn't prepared it.

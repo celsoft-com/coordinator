@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
+import { parseSlot, slotName, slotOfTerminal, sender, LABEL } from "./shared.js";
 import { fileStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
@@ -62,16 +62,17 @@ const readJson = (file) => {
 // On the hub, a terminal on a machine agents run on (machine/t7): its agents are the hub's to deliver to.
 const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
 
-// Live terminals whose program reports an agent status, in a slot's worktree: this machine's own, and on the hub,
-// those on every machine agents run on.
-function agents() {
-  return JSON.parse(hc("ls", "--json"))
-    .terminals.filter((t) => t.status && (ownTerminal(t) || onAgentMachine(t)))
-    .map((t) => ({ address: t.address, status: t.status, ...slotOf(t.cwd) }))
-    .filter((a) => a.repo)
-    .map((a) => ({ ...a, slot: slotName(a.repo, a.track) }));
-}
+// The agents in slots among herdr-core's terminals, as hc with no command lists them (with their labels, which
+// ls --json leaves out): each terminal whose program reports a status and whose slot its own start labelled, or
+// that started in a slot's worktree.
+export const inSlots = (terminals) =>
+  terminals.filter((t) => t.status && slotOfTerminal(t)).map((t) => {
+    const s = slotOfTerminal(t);
+    return { ...s, slot: slotName(s.repo, s.track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null };
+  });
 
+// This machine's own agents, and on the hub, those on every machine agents run on.
+const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)));
 
 // The stages landing sets; agents name any other.
 const LANDING_STAGES = ["landing", "pr", "landed"];
@@ -120,9 +121,7 @@ export function serve(path) {
     user: (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }),
     // Every agent in a slot, on every machine herdr-core reaches, with its status, idle since, and machine.
     agents: () =>
-      JSON.parse(hc()).terminals
-        .filter((t) => t.status && slotOf(t.cwd))
-        .map((t) => ({ slot: slotName(slotOf(t.cwd).repo, slotOf(t.cwd).track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, machine: machineOfTerminal(t) })),
+      inSlots(JSON.parse(hc()).terminals).map((a) => ({ ...a, machine: machineOfTerminal(a) })),
     readings: () => readings,
     // Switched off in the hub's settings ("throttle": false), it holds and closes nothing.
     on: () => readJson(join(HUB, "settings.json"))?.throttle !== false,
@@ -136,7 +135,7 @@ export function serve(path) {
       const terminals = JSON.parse(hc()).terminals;
       const self = selfName();
       // The hub's own computer, when agents run on it.
-      if (agentMachines().includes(self) || terminals.some((t) => ownTerminal(t) && t.status && slotOf(t.cwd))) readings[self] = stats(terminals);
+      if (agentMachines().includes(self) || terminals.some((t) => ownTerminal(t) && t.status && slotOfTerminal(t))) readings[self] = stats(terminals);
       else delete readings[self];
       // Every machine at once, so one asleep or out of reach delays none of the others.
       await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {

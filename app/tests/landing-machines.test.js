@@ -123,7 +123,7 @@ test("off the hub, coord does its local work and never starts a server; an agent
   writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", track: "t10" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x", stage: { name: "building", text: "the thing" } }));
   const r = execFileSync("node", [join(MOD, "coord.js"), "agent"], { cwd: demo, env: { ...env(home), HC_TERMINAL_ID: "t5" }, encoding: "utf8" });
   const log = readFileSync(join(home, "hc.log"), "utf8");
-  assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing$/m);
+  assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing coord\.slot=demo@t10$/m);
   assert.ok(!/^run /m.test(log), "no server started");
 });
 

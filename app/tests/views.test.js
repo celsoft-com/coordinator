@@ -184,9 +184,16 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   for (const want of ["coordinator@herdr-mod", "herdr-mod · mini", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
   assert.ok(text.includes("started outside Coordinator"));
-  // One Coordinator started knows how to work here, whichever version started it (its argv runs coord).
-  fake.terminals = [{ address: "mini/t2", labels: LABELS, argv: ["sh", "-c", 'PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@"', "sh"] }];
+  // One Coordinator started is labelled with its slot by its own start.
+  const COORD_START = ["sh", "-c", 'PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@"', "sh"];
+  fake.terminals = [{ address: "mini/t2", labels: { ...LABELS, "coord.slot": "coordinator@herdr-mod" }, argv: COORD_START, cwd: "/Users/u" }];
   assert.ok(!textOf(view.render(theme)).includes("started outside Coordinator"));
+  // Started before that label, in its worktree: Coordinator's too.
+  fake.terminals = [{ address: "mini/t2", labels: LABELS, argv: COORD_START, cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod" }];
+  assert.ok(!textOf(view.render(theme)).includes("started outside Coordinator"));
+  // Coordinator's start failed (a tab opened at home), and Claude was started there by hand: taken on again.
+  fake.terminals = [{ address: "mini/t2", labels: LABELS, argv: COORD_START, cwd: "/Users/u" }];
+  assert.ok(textOf(view.render(theme)).includes("started outside Coordinator"));
   fake.terminals = [{ address: "mini/t2", labels: LABELS }];
   assert.ok(!text.includes("API_KEY"), "secrets stay folded until shown");
   find(view.render(theme), "slot-secrets-toggle").handlers.on_click(null, cx);

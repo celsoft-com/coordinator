@@ -4,7 +4,7 @@
 import { readTextFile, appHome } from "herdr";
 import { sh, machineLabel, machineKey } from "./machine.js";
 import { settings, hubOf, writeLocal, publish } from "./store.js";
-import { COORD_HOME, LABEL, SHIM } from "./shared.js";
+import { COORD_HOME, LABEL, SHIM, slotOf } from "./shared.js";
 
 export { SHIM };
 
@@ -123,8 +123,10 @@ export function agentArgv(resume = false, session = null) {
   return ["sh", "-c", `PATH="$HOME/${COORD_HOME}/bin:$PATH"; exec coord agent "$@"`, "sh", ...(session ? ["--session", session] : resume ? ["--resume"] : [])];
 }
 
-// Whether an agent's terminal is Coordinator's, with everything an agent gets: its argv runs coord's start.
-export const briefed = (term) => (term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`));
+// Whether an agent's terminal is Coordinator's, with everything an agent gets: its own start labelled it with its
+// slot; or, started before that label, its argv runs coord's start and it started in a slot's worktree (where that
+// start can run).
+export const briefed = (term) => Boolean(term?.labels?.[LABEL.slot]) || ((term?.argv ?? []).some((x) => String(x).includes(`${COORD_HOME}/bin`)) && Boolean(slotOf(term?.cwd)));
 
 // coord's JSON answer, or its refusal as an error.
 export async function coordJson(machine, args, options) {
