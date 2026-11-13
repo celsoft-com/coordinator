@@ -128,7 +128,17 @@ esac
   assert.match(log, /Be brief\./);
   assert.match(log, /\.local\/share\/coordinator\/bin\/coord/);
   assert.match(log, /label t7 coord\.briefed=1/);
-  assert.match(coord(home, ["adopt", "t9"]).err, /t9 isn't a terminal in a slot's worktree/);
+  assert.match(coord(home, ["adopt", "t9"]).err, /t9 isn't a terminal here/);
+  // herdr-core's folder is where a terminal started, so the app names the slot from its space.
+  writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh
+case "$1" in
+  ls) printf '{"terminals":[{"address":"t8","cwd":"${home}","status":"idle"}]}' ;;
+  *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
+esac
+`);
+  assert.match(coord(home, ["adopt", "t8"]).err, /t8 isn't a terminal in a slot's worktree/);
+  assert.equal(coord(home, ["adopt", "t8", "--slot", "demo@t4"]).code, 0);
+  assert.match(readFileSync(join(home, "hc.log"), "utf8"), /^send t8 Coordinator is taking you on as this slot's agent\. You are the agent for demo on track t4/m);
 });
 
 test("a profile's on_for: * every repo, org/* an org's, org/repo one, a bare name its repo of any org", async () => {

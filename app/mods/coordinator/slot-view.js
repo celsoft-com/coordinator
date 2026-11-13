@@ -54,6 +54,9 @@ export class SlotView {
     const key = c ? JSON.stringify([c.space.id, server[LABEL.changed], server[LABEL.inbox], server[LABEL.pending], this.sent]) : null;
     if (key === this.key) return;
     this.key = key;
+    // An error is about the slot it happened on.
+    if (c?.name !== this.errorOn) this.error = null;
+    this.errorOn = c?.name ?? null;
     if (!c) return cx.notify();
     const machine = c.space.machine ?? null;
     // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
@@ -112,7 +115,7 @@ export class SlotView {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await adoptAgent(c.space.machine ?? null, a.address);
+        await adoptAgent(c.space.machine ?? null, a.address, c.name);
         notify({ title: `${c.name} taken on`, body: "Its agent was told how to work here. Profiles' skills and setup come with its next start.", level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);

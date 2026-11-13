@@ -63,7 +63,7 @@ coord git-credential get        git's helper for GitHub: the org's account, from
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
 coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
                                only) for the user to fill; the file's values reach your commands, never ask for them
-coord adopt <address>          take on a Claude started in a slot's worktree outside Coordinator: it's told what an agent here is told
+coord adopt <address> [--slot repo@track]  take on a Claude started in a slot outside Coordinator: it's told what an agent here is told
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
 coord profiles save <name> '<json>' | delete <name>   change the user's own
@@ -505,10 +505,15 @@ else if (command === "send") {
   const address = f.rest[0];
   if (!address) fail(USAGE, 2);
   const term = JSON.parse(execFileSync(HC, ["ls", "--json"], { encoding: "utf8" })).terminals.find((t) => t.address === address);
-  const slot = term && slotOf(term.cwd);
+  if (!term) fail(`${address} isn't a terminal here.`, 3);
+  // The slot as the user's app knows it, from the space the agent is in: herdr-core's cwd is the folder the terminal
+  // started in, which needn't be the worktree.
+  const named = f.slot ? parseSlot(f.slot) : null;
+  if (f.slot && !named) fail(`${f.slot} isn't a slot (repo@track).`, 2);
+  const slot = named ?? slotOf(term.cwd);
   if (!slot) fail(`${address} isn't a terminal in a slot's worktree here.`, 3);
   const { adoption } = await import("./launch.js");
-  execFileSync(HC, ["send", address, adoption(slot, term.cwd)], { stdio: "ignore" });
+  execFileSync(HC, ["send", address, adoption(slot, join(homedir(), ".herdr", "worktrees", slot.repo, slot.track))], { stdio: "ignore" });
   execFileSync(HC, ["label", address, `${LABEL.briefed}=1`], { stdio: "ignore" });
   console.log(f.json ? JSON.stringify({ slot: slotName(slot.repo, slot.track), address }) : `Told ${address} it's ${slotName(slot.repo, slot.track)}'s agent.`);
 } else if (command === "remind") {

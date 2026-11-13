@@ -190,7 +190,16 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   assert.ok(textOf(view.render(theme)).includes("Saved API_KEY."));
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("adopt t2")));
+  assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod")), "the slot named, since herdr-core's folder is where the terminal started");
+  // An error belongs to the slot it happened on: moving to another slot clears it.
+  view.error = "t2 isn't a terminal here.";
+  fake.spaces = [...fake.spaces, { ...fake.spaces[0], id: "other", folder: "/Users/u/.herdr/worktrees/api/fix", name: "fix" }];
+  const was = fake.focused;
+  fake.focused = { ...was, space: "other" };
+  view.watch(cx);
+  await cx.settle();
+  assert.ok(!textOf(view.render(theme)).includes("isn't a terminal"));
+  fake.focused = was;
 });
 
 test("the Slot view sends the user's message to its agent, and says when it's kept for the next one", async () => {
