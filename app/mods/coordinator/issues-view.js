@@ -7,20 +7,19 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
-import { panelShown, SHOW } from "./layout.js";
+import { SHOW } from "./layout.js";
 import { hub as chosenHub, hubOf, hubs } from "./store.js";
-import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
-import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { hubState, hubStatus, follow } from "./hub-state.js";
+import { issuesOf, docsOf } from "./derive.js";
+import { lacks, closeIssue, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { actionsFor, runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
 import { words, icon, button, link, field, inputField, segmented, badge, surface } from "./ui-controls.js";
 import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
-// Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
-const EVERY_MS = 60_000;
 const WATCH_MS = 500;
 
 
@@ -28,8 +27,6 @@ export const openIssueDialog = (p) => openOverlay({ mod: "coordinator", kind: "d
 
 export class IssuesView {
   constructor(_view, cx) {
-    this.issues = null; // [{ machine, ...issue }]
-    this.errors = {}; // by hub
     this.open = null; // { machine, slug }
     this.closed = false;
     this.error = null;
@@ -50,23 +47,20 @@ export class IssuesView {
     this.linkLabel = input("link-label", "Label, such as Ticket", (cx) => this.addLink(cx));
     this.linkUrl = input("link-url", "https://", (cx) => this.addLink(cx));
     this.waitInput = input("wait", "Another issue's track", (cx) => this.waitOn(cx));
-    cx.timer.every(EVERY_MS, (cx) => this.read(cx));
+    follow(cx);
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
-    this.read(cx);
   }
 
-  read(cx) {
-    if (this.reading) return;
-    this.reading = true;
-    cx.spawn(async (cx) => {
-      const { issues, errors } = await readHubIssues();
-      if (JSON.stringify([issues, errors]) !== JSON.stringify([this.issues, this.errors])) {
-        this.issues = issues;
-        this.errors = errors;
-        cx.notify();
-      }
-      this.reading = false;
-    });
+  // The hub's issues as this copy's State has them ([{ machine, ...issue }]), or null before it has State.
+  get issues() {
+    const h = hubs()[0];
+    return h && hubState() ? issuesOf(hubState(), { all: true }).map((i) => ({ machine: h.machine, ...i })) : null;
+  }
+
+  // The documents of the issue shown, from State.
+  get docs() {
+    const i = this.shownIssue();
+    return i && hubState() ? docsOf(hubState(), i.slug) : [];
   }
 
   act(cx, label, work) {
@@ -81,7 +75,6 @@ export class IssuesView {
         this.error = String(e?.message ?? e);
       }
       this.busy = null;
-      this.read(cx);
       cx.notify();
     });
   }
@@ -127,14 +120,13 @@ export class IssuesView {
           .filter((i) => machineKey(i.machine) === machineKey(h.machine))
           .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
-        const error = this.errors[machineKey(h.machine)];
         const missing = lacks(h.machine);
-        if (!h.online) out.push(note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
-        else if (missing.length)
+        // Out of reach or behind, it keeps showing what it last had, saying so.
+        if (!h.online || hubStatus().behind) out.push(note(t, `${machineLabel(h.machine)} isn't answering; these are its issues as last heard.`));
+        if (h.online && missing.length)
           out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
             .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))
             .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
-        else if (error) out.push(note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, "blocked"));
         else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
         else out.push(...mine.map((i) => this.row(t, i)));
       }
@@ -179,13 +171,13 @@ export class IssuesView {
     });
   }
 
-  // An issue's documents, read when it's opened (and again when its hub says something changed).
-  readDocs(cx, i) {
-    const k = `${machineKey(i.machine)}|${i.slug}|${this.seen ?? ""}`;
-    if (this.docsKey === k) return;
-    this.docsKey = k;
+  // An issue's actions (from its repos' profiles, the repos' own read from git), read when it's opened.
+  readActions(cx, i) {
+    const k = `${machineKey(i.machine)}|${i.slug}|${i.repos.join(",")}`;
+    if (this.actionsKey === k) return;
+    this.actionsKey = k;
     cx.spawn(async (cx) => {
-      [this.docs, this.actions] = await Promise.all([listDocs(i.machine, i.slug), i.repos.length ? actionsFor(i.machine, i.repos) : []]);
+      this.actions = i.repos.length ? await actionsFor(i.machine, i.repos) : [];
       cx.notify();
     });
   }
@@ -310,17 +302,6 @@ export class IssuesView {
   }
 
 
-  // Reads at once when the hubs change (one switched on, back in reach, set up, its issues changed) or the view is opened again.
-  freshen(cx, shown) {
-    const stamps = changeStamps();
-    const now = JSON.stringify(hubs().map((h) => [machineKey(h.machine), h.online, lacks(h.machine).length, stamps[machineKey(h.machine)] ?? ""]));
-    if (now !== this.seen || (shown && !this.shown)) {
-      this.seen = now;
-      this.read(cx);
-    }
-    this.shown = shown;
-  }
-
   // What changed since the last look: an issue asked to be shown (from a track's heading), the hubs, or the view
   // opened again; each read at once.
   watch(cx) {
@@ -330,9 +311,8 @@ export class IssuesView {
       this.open = { machine: asked.machine ?? null, slug: asked.slug };
       cx.notify();
     }
-    this.freshen(cx, panelShown("issues"));
     const i = this.shownIssue();
-    if (i) this.readDocs(cx, i);
+    if (i) this.readActions(cx, i);
   }
 
   shownIssue() {

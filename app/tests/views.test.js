@@ -155,6 +155,24 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
 // Inputs sent with coord calls (values never in arguments), as hubAnswers' fake hub saw them.
 const inputs = [];
 let hubSeq = 0;
+
+// The hub's State holding these issues, as Issues and the panel show them (each a view: its slots' status worked
+// out from their records), with documents by issue.
+function useIssues(issues, docs = {}) {
+  const slots = {};
+  const kept = {};
+  for (const i of issues) {
+    const { slug, slots: ss = [], state, blocked, ...meta } = i;
+    for (const x of ss) {
+      if (x.status === "not started") continue;
+      slots[`${x.repo}@${slug}`] = { machine: x.machine ?? "mini", properties: [], badges: [], ...(x.status === "landed" ? { landing: { state: "landed", note: x.landed?.note ?? null, at: "t" } } : {}) };
+    }
+    const lead = ss.find((x) => x.lead)?.repo;
+    kept[slug] = { ...meta, ...(lead ? { lead } : {}), ...(state === "closed" ? { state: "closed" } : {}), body: meta.body ?? "" };
+  }
+  fake.hubState = { seq: ++hubSeq, imported: [], messages: [], pending: {}, seen: {}, slots, issues: kept, docs, changes: {}, hub: {} };
+  fake.hubEvents = [];
+}
 function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
   const calls = [];
   // The hub's State, as it would hold these: the focused slot's record and messages, and its issue.
@@ -313,6 +331,7 @@ test("the Slot view says when the focused space isn't a slot", () => {
 
 test("a lead's ask for a follower shows on its issue with Approve and Decline; Decline answers no", async () => {
   const issues = [{ slug: "t3", title: "Led", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t3", status: "working", lead: true, machine: "box" }], follower_requests: [{ repo: "web", by: "demo@t3" }], body: "" }];
+  useIssues(issues);
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -344,6 +363,7 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
     { slug: "t2", title: "Later", state: "open", repos: [], slots: [], body: "" },
   ];
   const docs = [{ name: "plan", title: "The plan", versions: [{ n: 2 }] }];
+  useIssues(issues, { t1: { plan: { title: "The plan", versions: [{ n: 2 }] } } });
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -624,6 +644,7 @@ test("Remove slot with its PR still open says the PR stays and still lands the s
 test("an issue's comments, links, what it waits on, and its order are shown and changed from its view", async () => {
   const issue = { slug: "t3", title: "Third", state: "open", repos: [], slots: [], body: "",
     blocked_by: ["first"], blocked: ["first"], links: [{ label: "Ticket", url: "https://x.example.com/9" }], comments: [{ by: "the user", at: "2026-11-12T00:00:00Z", text: "go slow" }] };
+  useIssues([issue]);
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -858,6 +879,7 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
 
 test("an issue's actions, from the profiles on for its repos, give its slots the action's task", async () => {
   const issue = { slug: "t5", title: "Fifth", state: "held", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t5", status: "working" }], body: "" };
+  useIssues([issue]);
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
