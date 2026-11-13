@@ -6,7 +6,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, closeOverlay, openOverlay, props, notify } from "herdr";
 import { showIssue } from "./hub-issues.js";
 import { slotState, removeSlot, slotRecord, placeOf, slotOfSpace } from "./slots.js";
-import { dialogHeader, intro, primary, secondary, warning, tilde } from "./ui.js";
+import { words, button } from "./ui-controls.js";
+import { tilde, dialogFrame, dialogHeader, intro, warning } from "./ui.js";
 
 
 // Opens Remove slot for a slot's space.
@@ -77,7 +78,7 @@ export class RemoveDialog {
     const losses = s && !s.gone
       ? [s.dirty && `It has ${s.dirty} uncommitted change${s.dirty > 1 ? "s" : ""}: they will be lost.`, s.unpushed && `It has ${s.unpushed} commit${s.unpushed > 1 ? "s" : ""} on no remote: they stay on the branch, but only on this machine.`].filter(Boolean)
       : [];
-    return v_flex().id("remove").track_focus(this.handle).size_full().min_h(0).p(18).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+    return dialogFrame(v_flex().id("remove").track_focus(this.handle).size_full().min_h(0).p(18).gap(10), t)
       .on_key_down((e, cx) => {
         if (e.key === "escape") this.close();
         else if (e.key === "enter") this.remove(cx);
@@ -86,13 +87,13 @@ export class RemoveDialog {
       })
       .child(dialogHeader(t, `Remove ${this.name()}?`, () => this.close()))
       .child(intro(t, !this.space ? "This space is gone already." : `Closes its space and deletes its worktree, ${tilde(placeOf(this.space))}. Its branch, ${this.slot?.track ?? "its branch"}, stays.`))
-      .when(Boolean(this.issueLine()), (el) => el.child(div().text_size(12.8).line_height("19px").text_color(t.muted).child(this.issueLine())))
+      .when(Boolean(this.issueLine()), (el) => el.child(words(t, this.issueLine(), { size: "intro", tone: "muted" })))
       .children(losses.map((l) => warning(t, l)))
-      .when(!s && !this.error && Boolean(this.space), (el) => el.child(div().text_size(12).text_color(t.dim).child("Checking for uncommitted work…")))
+      .when(!s && !this.error && Boolean(this.space), (el) => el.child(words(t, "Checking for uncommitted work…", { size: "small", tone: "dim" })))
       .child(div().flex_1())
       .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
-        .child(secondary(t, "rm-cancel", "Cancel", () => this.close()))
-        .child(primary(t, "rm-remove", this.busy ? "Removing…" : "Remove", (cx) => this.remove(cx), { disabled: !s || this.busy })));
+        .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
+        .child(button(t, "rm-cancel", "Cancel", () => this.close(), { size: "dialog" }))
+        .child(button(t, "rm-remove", this.busy ? "Removing…" : "Remove", (cx) => this.remove(cx), { size: "dialog", kind: "primary", disabled: !s || this.busy })));
   }
 }

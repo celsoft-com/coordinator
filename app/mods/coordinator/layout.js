@@ -3,6 +3,7 @@
 
 import { layout as current, run, shared, setShared, openOverlay } from "herdr";
 import { h_flex } from "gpui-base";
+import { surface } from "./ui-controls.js";
 import { tabBarButton } from "./ui.js";
 
 // The Issues view sits in Herdr's side panel, beside Files and Changes; showing an issue there goes through shared state.
@@ -108,7 +109,7 @@ export class PanelButtons {
   }
 
   render(t) {
-    return h_flex().size_full().pr(10).gap(3).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+    return surface(h_flex().size_full().pr(10).gap(3).items_center().justify_end(), t, "tabbar")
       .children(PANELS.map((p) => tabBarButton(t, `panel-${p.id}`, p.icon, p.title, panelShown(p.id), () => showPanel(p.id))));
   }
 }

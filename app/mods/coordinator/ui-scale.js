@@ -1,0 +1,42 @@
+// The UI's first layer: every measure the mod draws with, taken from Herdr's own mods, and nothing else. Drawing
+// is ui-controls.js (built from these alone), then ui.js (built from controls); views only lay those out.
+
+// Text sizes, by use.
+export const TYPE = {
+  display: 20, // a code to read off the screen
+  title: 15, // a dialog's title
+  nav: 13.5, // a settings section in its list
+  heading: 14, // a setting's name
+  body: 13, // a dialog's and panel's text
+  intro: 12.8, // what a dialog is for
+  text: 12.5, // a paragraph or a message
+  small: 12, // a note, a detail
+  meta: 11.5, // a section label, a time, a status word
+  tiny: 11, // a count, a key hint
+  badge: 10.5,
+};
+
+// Line heights for text that wraps, by size.
+export const LINE = { intro: "19px", text: "18px", small: "17px", meta: "16px" };
+
+// Buttons, in Herdr's two sizes: a dialog's (confirm, machine-add) and a panel's or row's (machine-add's Add,
+// the tab bar's buttons).
+export const BUTTON = {
+  dialog: { h: 34, px: 14, radius: 8, type: "text", icon: 14 },
+  panel: { h: 26, px: 10, radius: 7, type: "small", icon: 13 },
+};
+
+// Corner rounding, by what's rounded.
+export const RADIUS = { frame: 10, card: 8, row: 7, chip: 12, badge: 5, key: 5 };
+
+// Fields and rows.
+export const FIELD = { dialog: { h: 34, px: 10, radius: 8, type: "body" }, panel: { h: 28, px: 8, radius: 7, type: "text" } };
+export const ROW = { panel: 28, list: 40, slot: 30, slotTwoLines: 44 };
+
+export const ICON = { row: 16, list: 15, header: 14, small: 12, tiny: 11 };
+
+// Hover: a filled control fades, an outlined or quiet one takes the hover color.
+export const FADE = 0.88;
+
+// Text colors by name, from the theme: what each tone means.
+export const TONES = ["foreground", "muted", "dim", "blocked", "accent", "done", "working"];

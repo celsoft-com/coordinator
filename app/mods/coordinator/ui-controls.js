@@ -1,0 +1,192 @@
+// The UI's second layer: the controls every view and piece is made of, each drawn from ui-scale.js's measures
+// alone, so one kind of thing looks and behaves the same everywhere. Only drawing: no data, no actions.
+
+import { div, svg } from "gpui-kit";
+import { h_flex, Input } from "gpui-base";
+import { settings as appSettings } from "herdr";
+import { TYPE, LINE, BUTTON, RADIUS, FIELD, ICON, FADE } from "./ui-scale.js";
+
+const MONO = () => appSettings().font_family ?? "JetBrains Mono";
+
+// Text: `size` a TYPE name, `tone` a theme color's name; wraps unless `truncate`, at its line height when it does.
+export function words(t, s, { size = "text", tone = "foreground", weight, truncate = false, mono = false, grow = false, fixed = false, width } = {}) {
+  return div().min_w(0).text_size(TYPE[size]).text_color(t[tone] ?? t.foreground)
+    .when(Boolean(LINE[size]) && !truncate, (el) => el.line_height(LINE[size]))
+    .when(weight === "medium", (el) => el.font_medium())
+    .when(weight === "bold", (el) => el.font_semibold())
+    .when(mono, (el) => el.font_family(MONO()))
+    .when(truncate, (el) => el.truncate())
+    .when(grow, (el) => el.flex_1())
+    .when(fixed, (el) => el.flex_none())
+    .when(width !== undefined, (el) => el.w(width).flex_none())
+    .child(s);
+}
+
+// An icon: `size` an ICON name, in a tone.
+export const icon = (t, path, { size = "small", tone = "muted" } = {}) => svg(path).size(ICON[size]).flex_none().text_color(t[tone] ?? t.muted);
+
+// A button: `size` dialog or panel; `kind` primary (the one main action, filled), secondary (outlined) or quiet
+// (no frame until hovered, as the tab bar's); `selected` holds a quiet one highlighted.
+export function button(t, id, label, onClick, { size = "panel", kind = "secondary", icon: path, disabled = false, selected = false, stop = false } = {}) {
+  const m = BUTTON[size];
+  return h_flex().id(id).h(m.h).px(m.px).gap(6).flex_none().items_center().rounded(m.radius).text_size(TYPE[m.type])
+    .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground).font_medium())
+    .when(kind === "secondary", (el) => el.border_1().border_color(t.input ?? t.border).bg(t.raised).text_color(t.foreground))
+    .when(kind === "quiet", (el) => el.bg(selected ? t.selected : "#00000000").text_color(selected ? t.foreground : t.muted))
+    .when(disabled, (el) => el.opacity(0.4))
+    .when(!disabled, (el) => el.cursor_pointer()
+      .hover((s) => (kind === "primary" ? s.opacity(FADE) : s.bg(t.hover).text_color(t.foreground)))
+      .on_click((_e, cx) => {
+        if (stop) cx.stop_propagation();
+        onClick(cx);
+      }))
+    .when(Boolean(path), (el) => el.child(svg(path).size(m.icon).flex_none()))
+    .child(label);
+}
+
+// A quiet link in text: a header's action, a choice beside a list.
+export const link = (t, id, label, onClick) =>
+  div().id(id).flex_none().text_size(TYPE.meta).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+    .on_click((e, cx) => {
+      cx?.stop_propagation?.();
+      onClick(e, cx);
+    })
+    .child(label);
+
+// A small icon alone, as Herdr's + on a machine's heading.
+export const iconButton = (t, id, path, tooltip, onClick) =>
+  div().id(id).flex_none().p(4).rounded(RADIUS.badge).cursor_pointer().text_color(t.muted).tooltip(tooltip)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      onClick(cx);
+    })
+    .child(svg(path).size(ICON.tiny));
+
+// Esc, which closes a dialog.
+export const escKey = (t, onClose) =>
+  div().id("dlg-esc").px(6).py(2).rounded(RADIUS.key).text_size(TYPE.tiny).text_color(t.dim).cursor_pointer()
+    .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => onClose()).child("Esc");
+
+// Copy beside a command; Copied once it has.
+export const copyButton = (t, id, value, copied, onCopied) =>
+  button(t, id, copied ? "Copied" : "Copy", (cx) => {
+    cx.write_to_clipboard(value);
+    onCopied(value);
+    cx.notify();
+  }, { stop: true });
+
+// A text field, `size` dialog or panel: the accent border while it has focus.
+export const field = (t, input, focused, { size = "dialog" } = {}) => {
+  const m = FIELD[size];
+  return input.h(m.h).px(m.px).gap(6).items_center().rounded(m.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_size(TYPE[m.type]).text_color(t.foreground);
+};
+
+// A field from an input state, drawn here (the filter above a list, a form's line).
+export const inputField = (t, id, state, { size = "panel", focused = false } = {}) => {
+  const m = FIELD[size];
+  return div().id(id).flex_1().min_w(0).h(m.h).px(m.px).flex().items_center().rounded(m.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).text_size(TYPE[m.type]).text_color(t.foreground)
+    .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .child(Input.new(state).h_full());
+};
+
+// A box around an editor (a description), as a field.
+export const box = (t, editor, focused = false) => div().rounded(FIELD.dialog.radius).border_1().border_color(focused ? t.accent : t.input ?? t.border).bg(t.background).overflow_hidden().child(editor);
+
+// An on/off switch.
+export const toggle = (t, id, on, onClick, enabled = true) =>
+  div().id(id).w(36).h(20).rounded(10).p(2).flex().bg(on ? t.accent : t.hover)
+    .when(enabled, (el) => el.cursor_pointer().on_click(onClick))
+    .when(!enabled, (el) => el.opacity(0.5))
+    .when(on, (el) => el.justify_end())
+    .child(div().w(16).h(16).rounded(8).bg(on ? t.accent_foreground : t.muted));
+
+// One of a few choices, as Settings' Appearance: [[value, label], ...]. Only as wide as its choices.
+export function segmented(t, id, choices, current, onPick) {
+  return h_flex().child(h_flex().flex_none().p(2).gap(2).rounded(RADIUS.card).border_1().border_color(t.border).bg(t.background)
+    .children(choices.map(([value, label]) =>
+      div().id(`${id}-${value}`).px(12).py(4).rounded(RADIUS.row - 1).text_size(TYPE.body).cursor_pointer()
+        .when(current === value, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
+        .when(current !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+        .on_click((_e, cx) => onPick(value, cx))
+        .child(label))));
+}
+
+// A choice that's on or off among several, as a pill.
+export const chip = (t, id, label, on, onClick) =>
+  div().id(id).flex_none().px(9).h(24).flex().items_center().rounded(RADIUS.chip).text_size(TYPE.small).cursor_pointer()
+    .when(on, (el) => el.bg(t.accent + "26").border_1().border_color(t.accent).text_color(t.foreground))
+    .when(!on, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+    .on_click((_e, cx) => onClick(cx))
+    .child(label);
+
+// Tabs across the top of a section: [[id, label, count?]], the chosen one underlined in the accent.
+export const tabs = (t, id, items, current, onPick) =>
+  h_flex().w_full().gap(18).mb(12).border_b(1).border_color(t.border)
+    .children(items.map(([value, label, count]) => {
+      const on = value === current;
+      return h_flex().id(`${id}-${value}`).gap(6).pb(8).items_center().cursor_pointer().border_b(2).border_color(on ? t.accent : "#00000000")
+        .on_click((_e, cx) => onPick(value, cx))
+        .child(div().text_size(TYPE.body).text_color(on ? t.foreground : t.muted).child(label))
+        .when(count !== undefined, (el) => el.child(div().text_size(TYPE.meta).text_color(t.dim).child(String(count))));
+    }));
+
+// Badge tones, as agents name them, in the theme's colors; none is neutral.
+const TONE = { neutral: null, info: "working", success: "done", warning: "ansi3", danger: "blocked" };
+
+// A badge: a short label in a tone.
+export function badge(t, label, tone, { id, tooltip } = {}) {
+  const color = TONE[tone ?? "neutral"] ?? null;
+  return div().when(Boolean(id), (el) => el.id(id)).flex_none().px(6).h(18).rounded(RADIUS.badge).bg((color ? t[color] : t.dim) + "26").text_size(TYPE.badge).font_semibold().text_color(color ? t[color] : t.muted).flex().items_center()
+    .when(Boolean(tooltip), (el) => el.tooltip(tooltip))
+    .child(label);
+}
+
+// A dot: a status as a small circle, filled or a ring.
+export const dot = (t, tone, { ring = false } = {}) =>
+  div().size(7).flex_none().rounded(4).when(ring, (el) => el.border(1.5).border_color(t[tone] ?? t.dim)).when(!ring, (el) => el.bg(t[tone] ?? t.dim));
+
+// A spinner, in the working color.
+export const spinner = (t, size = "small") => svg("mods/workspace-chrome/spinner.svg").size(ICON[size]).flex_none().text_color(t.working).spin(900);
+
+// A surface: what a container looks like, given to an element the caller lays out. `frame` a panel or view,
+// `dialog` a dialog's body, `chrome` the sidebar, `card` a raised box, `inset` a box sunk into the background (a
+// command), `band` a hub's heading, `warn` and `info` something waiting on the user, `row` a list's row (hover
+// when it has `onClick`, highlighted when `selected`), `line` a row that's a list's divided line.
+export function surface(el, t, kind, { selected = false, onClick, hover = Boolean(onClick) } = {}) {
+  switch (kind) {
+    case "frame":
+      return el.rounded(RADIUS.frame).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(TYPE.body);
+    case "dialog":
+      return el.bg(t.popover).text_color(t.foreground).text_size(TYPE.body);
+    case "chrome":
+      return el.bg(t.chrome).border_t(1).border_color(t.border).text_size(TYPE.body);
+    case "tabbar":
+      return el.bg(t.chrome).border_b(1).border_color(t.border);
+    case "card":
+      return el.rounded(RADIUS.card).bg(t.raised).border_1().border_color(t.border);
+    case "inset":
+      return el.rounded(RADIUS.row - 1).bg(t.background).border_1().border_color(t.border);
+    case "band":
+      return el.rounded(RADIUS.row).bg(t.raised).border_1().border_color(t.border);
+    case "warn":
+      return el.rounded(RADIUS.card).bg(t.ansi3 + "1f").border_1().border_color(t.ansi3 + "55");
+    case "info":
+      return el.rounded(RADIUS.card).bg(t.accent + "1a").border_1().border_color(t.accent + "55");
+    case "line":
+      return el.border_b(1).border_color(t.border);
+    case "divider":
+      return el.border_r(1).border_color(t.border);
+    case "bar":
+      return el.border_b(1).border_color(t.border);
+    case "foot":
+      return el.border_t(1).border_color(t.border);
+    case "row":
+      return el.rounded(RADIUS.row)
+        .when(selected, (e) => e.bg(t.selected))
+        .when(hover, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+        .when(Boolean(onClick), (e) => e.on_click((ev, cx) => onClick(cx, ev)));
+    default:
+      throw new Error(`No surface ${kind}.`);
+  }
+}

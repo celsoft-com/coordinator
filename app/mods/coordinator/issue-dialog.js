@@ -2,17 +2,18 @@
 // several), its slug (its track, set once), title, repos and description; Save writes it with coord issue, Start puts an agent
 // on its track in each of its repos, Close and Reopen change its state.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hubs, hubOf } from "./store.js";
 import { machineLabel } from "./machine.js";
-import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
 import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine } from "./slots.js";
 import { repoName } from "./repos.js";
 import { reposOf, addRepo } from "./hub-repos.js";
+import { words, button, field, box, segmented, badge } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
 
 const short = (repo) => repo.split("/").pop();
 const TYPES = ["bug", "feature", "task", "chore"];
@@ -174,10 +175,6 @@ export class IssueDialog {
     this.issue = await (next === "closed" ? closeIssue : reopenIssue)(this.machine, this.slug);
   }
 
-  field(t, state) {
-    return div().h(30).px(8).flex().items_center().rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(state));
-  }
-
   close() {
     closeOverlay(props().overlay);
   }
@@ -189,7 +186,7 @@ export class IssueDialog {
     // Typed org/repo (or a GitHub URL) not on the hub's list yet: offered to add.
     const wanted = repoName(this.filter.value());
     const cloneable = this.hub && this.repos !== null && wanted && !repos.some((r) => r.toLowerCase() === wanted.toLowerCase()) ? wanted : null;
-    const note = (text) => div().px(10).py(8).text_size(12.5).text_color(t.dim).child(text);
+    const note = (text) => div().px(10).py(8).child(words(t, text, { tone: "dim" }));
     if (!this.hub) return [note("Pick its hub first.")];
     if (this.repos === null) return [note(this.error ? "Couldn't read its repos." : "Reading repos…")];
     const rows = shown.map((r) => {
@@ -210,14 +207,14 @@ export class IssueDialog {
     const online = hubs().filter((h) => h.online);
     const trackWrong = !this.slug && this.slugInput.value() ? trackError(this.slugInput.value()) : null;
     const titleWrong = this.title.value() ? titleError(this.title.value()) : null;
-    return v_flex().id("issue").track_focus(this.handle).size_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground).text_size(13)
+    return dialogFrame(v_flex().id("issue").track_focus(this.handle).size_full().min_h(0).p(18), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
         this.close();
       })
       .child(dialogHeader(t, this.slug ? this.issue?.title ?? this.slug : "New issue", () => this.close(),
-        closed ? div().px(6).h(18).rounded(5).bg(t.dim + "26").text_size(10.5).font_semibold().text_color(t.dim).flex().items_center().child("Closed") : null))
+        closed ? badge(t, "Closed", "neutral") : null))
       .child(intro(t,
         hubs().length === 0 ? "No hub yet: switch on a machine as a hub in Coordinator's Settings."
         : this.slug ? `Track ${this.slug} on ${machineLabel(this.machine)}. Start puts an agent on it in each repo not started yet.`
@@ -232,8 +229,8 @@ export class IssueDialog {
           .child(label(t, "What's it about?"))
           .child(box(t, Editor.new(this.body).size_full()).h(110).flex_none())
           .child(h_flex().pt(8).gap(10).items_center()
-            .child(secondary(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", (cx) => this.draft(cx)))
-            .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child(this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type.")))
+            .child(button(t, "is-draft", this.busy === "draft" ? "Drafting…" : this.drafted ? "Draft again" : "Draft with Claude", (cx) => this.draft(cx), { size: "dialog" }))
+            .child(words(t, this.drafted ? "Claude's draft: change anything below." : "Claude names its track and title, and picks its type.", { grow: true, size: "small", tone: "dim" })))
           .child(label(t, "Track"))
           .child(field(t, Input.new(this.slugInput), this.focused === "track"))
           .when(Boolean(trackWrong), (el) => el.child(warning(t, trackWrong))))
@@ -245,21 +242,21 @@ export class IssueDialog {
         .child(label(t, "Agents"))
         .child(h_flex().gap(12).items_center()
           .child(segmented(t, "is-leash", [["gated", "Gated"], ["free", "Free"]], this.leash, (v, cx) => { this.leash = v; cx.notify(); }))
-          .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child(this.leash === "gated" ? "They plan first and wait for your approval, and ask before landing." : "They plan as they see fit, and land when done.")))
+          .child(words(t, this.leash === "gated" ? "They plan first and wait for your approval, and ask before landing." : "They plan as they see fit, and land when done.", { grow: true, size: "small", tone: "dim" })))
         .child(label(t, "Repos"))
         .child(field(t, Input.new(this.filter), this.focused === "repos"))
         .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))
         .child(label(t, "Runs on"))
         .child(agentMachines(this.hub).length
           ? segmented(t, "is-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
-          : div().text_size(12).text_color(t.blocked).child("No machine runs agents yet: switch one on in Settings, Hub, Machines."))
+          : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))
         .when(Boolean(this.slug), (el) => el
           .child(label(t, "Description"))
           .child(box(t, Editor.new(this.body).size_full()).h(160).flex_none())))
       .child(h_flex().pt(14).gap(8).items_center()
-        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
-        .when(Boolean(this.issue), (el) => el.child(secondary(t, "is-state", closed ? "Reopen" : "Close issue", (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")))))
-        .child(secondary(t, "is-save", this.busy === "save" ? "Saving…" : "Save", (cx) => this.act(cx, "save", () => this.save())))
-        .when(!closed, (el) => el.child(primary(t, "is-start", this.busy === "start" ? "Starting…" : "Start", (cx) => this.act(cx, "start", () => this.start())))));
+        .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
+        .when(Boolean(this.issue), (el) => el.child(button(t, "is-state", closed ? "Reopen" : "Close issue", (cx) => this.act(cx, "state", () => this.state(closed ? "open" : "closed")), { size: "dialog" })))
+        .child(button(t, "is-save", this.busy === "save" ? "Saving…" : "Save", (cx) => this.act(cx, "save", () => this.save()), { size: "dialog" }))
+        .when(!closed, (el) => el.child(button(t, "is-start", this.busy === "start" ? "Starting…" : "Start", (cx) => this.act(cx, "start", () => this.start()), { size: "dialog", kind: "primary" }))));
   }
 }

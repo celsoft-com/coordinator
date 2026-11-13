@@ -7,7 +7,8 @@ import { shared } from "herdr";
 import { hubs } from "./store.js";
 import { reposOf } from "./hub-repos.js";
 import { openRepoDialog, openAddRepo, REPOS_CHANGED } from "./repo-dialog.js";
-import { panelFrame, panelSection, panelRow, note, text, rowButton, iconButton } from "./ui.js";
+import { iconButton } from "./ui-controls.js";
+import { panelFrame, note, failure, rowButton, panelSection, panelRow } from "./ui.js";
 
 const EVERY_MS = 60_000;
 const CHANGED_MS = 1000;
@@ -76,7 +77,7 @@ export class ReposView {
       .children(this.repos === null ? [note(t, hub.online ? "Reading…" : "The hub is out of reach.")]
         : this.repos.length ? byOrg(this.repos).flatMap(([org, repos]) => [panelSection(t, org), ...repos.map((r) => this.row(t, r))])
         : [note(t, "None yet: add one with +.")])
-      .when(Boolean(this.error), (el) => el.child(div().pt(8).child(text(t, this.error, t.blocked))));
+      .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
     return panelFrame(t, "repos", "Repos", body, { right: iconButton(t, "rv-add", "mods/workspace-chrome/plus.svg", "Add a repo", () => openAddRepo()) });
   }
 }

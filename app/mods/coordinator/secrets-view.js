@@ -5,7 +5,8 @@ import { div } from "gpui-kit";
 import { settings as appSettings } from "herdr";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { secretsOf, setSecrets } from "./hub-secrets.js";
-import { sectionHeading, badge, field, smallButton, note, progress } from "./ui.js";
+import { words, button, field, badge } from "./ui-controls.js";
+import { sectionHeading, progress, note } from "./ui.js";
 
 const STATE = { filled: ["Filled", "success"], empty: ["Empty", "warning"], missing: ["Missing", "danger"] };
 
@@ -71,15 +72,15 @@ export class SecretsEditor {
     const body = v_flex().w_full().when(heading, (el) => el.child(sectionHeading(t, "Secrets")));
     if (!v) return body.child(note(t, "Reading…"));
     return body
-      .when(!v.ignored, (el) => el.child(note(t, "git doesn't ignore .env.secrets here, so nothing is written to it: add it to the repo's .gitignore.", t.blocked)))
+      .when(!v.ignored, (el) => el.child(note(t, "git doesn't ignore .env.secrets here, so nothing is written to it: add it to the repo's .gitignore.", "blocked")))
       .when(v.ignored && !v.keys.length, (el) => el.child(note(t, "None yet. Agents add the names their work needs (coord secrets add), and secrets.tmpl names a repo's.")))
       .children(v.keys.map((k) => h_flex().w_full().py(4).gap(10).items_center()
-        .child(div().w(170).flex_none().min_w(0).truncate().font_family(appSettings().font_family ?? "JetBrains Mono").text_size(12).text_color(t.foreground).child(k.name))
+        .child(words(t, k.name, { width: 170, fixed: true, truncate: true, mono: true, size: "small" }))
         .child(div().w(70).flex_none().child(badge(t, ...STATE[k.state])))
         .child(field(t, Input.new(this.inputs[k.name]), this.focused === k.name).flex_1())))
       .when(v.ignored && v.keys.length > 0, (el) => el.child(h_flex().pt(6).gap(10).items_center()
-        .child(smallButton(t, `${this.id}-save`, "Save", (cx) => this.save(cx), { strong: true }))
-        .child(div().text_size(11.5).text_color(t.dim).child("Values are written, never shown."))))
+        .child(button(t, `${this.id}-save`, "Save", (cx) => this.save(cx), { kind: "primary" }))
+        .child(words(t, "Values are written, never shown.", { size: "meta", tone: "dim" }))))
       .when(Boolean(progress(t, this.busy, this.done)), (el) => el.child(div().pt(6).child(progress(t, this.busy, this.done))));
   }
 }

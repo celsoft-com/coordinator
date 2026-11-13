@@ -4,19 +4,20 @@
 // Edit and Close. An issue's track exists only once it's started: Start makes
 // its slots on its hub, one per repo.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
 import { panelShown, SHOW } from "./layout.js";
 import { hubs, hubOf } from "./store.js";
 import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
-import { hubHeader, panelFrame, link, note, smallButton, badge, text, field, panelSection, panelRow, slotGlyph, callout, composer, segmented } from "./ui.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
 import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, answerFollower, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { actionsFor, runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
+import { words, icon, button, link, field, inputField, segmented, badge, surface } from "./ui-controls.js";
+import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 // Hubs say when issues change (changeStamps); this look is for a hub whose server isn't running.
 const EVERY_MS = 60_000;
@@ -91,23 +92,22 @@ export class IssuesView {
     const hovered = this.hoveredRow === id;
     const waits = i.state !== "closed" && (i.plans ?? []).some((p) => !p.approved);
     const landed = i.slots.filter((x) => x.status === "landed").length;
-    return h_flex().id(id).px(8).py(5).gap(9).items_center().rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
+    return surface(h_flex().id(id).px(8).py(5).gap(9).items_center(), t, "row", { hover: true })
       .on_hover((on, cx) => {
         if (on) this.hoveredRow = id;
         else if (this.hoveredRow === id) this.hoveredRow = null;
         cx.notify();
       })
       .on_click((_e, cx) => { this.open = { machine: i.machine, slug: i.slug }; this.error = null; cx.notify(); })
-      .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(started ? t.foreground : t.dim))
+      .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: started ? "foreground" : "dim" }))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_color(t.foreground).child(i.title))
-        .child(div().truncate().text_size(11).text_color(t.dim).child([i.slug, i.repos.join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "))))
+        .child(words(t, i.title, { size: "body", truncate: true }))
+        .child(words(t, [i.slug, i.repos.join(", "), started && i.slots.length ? `${landed}/${i.slots.length} landed` : null].filter(Boolean).join(" · "), { truncate: true, size: "tiny", tone: "dim" })))
       // Its place among the open ones, on hover: the order they're started in.
       .when(hovered && i.state === "open", (el) => el.children(["top", "up", "down"].map((w) => link(t, `iv-move-${i.slug}-${w}`, w === "top" ? "Top" : w === "up" ? "Up" : "Down", (_e, cx) => {
         cx.stop_propagation();
         this.act(cx, "move", () => moveIssue(i.machine, i.slug, w));
-      }, { size: 11 }))))
+      }))))
       .when(waits, (el) => el.child(badge(t, "Plan waits", "warning", { tooltip: "A plan waits for your approval" })))
       .when(!waits && (i.blocked ?? []).length > 0, (el) => el.child(badge(t, "Blocked", "warning", { tooltip: `Waits on ${(i.blocked ?? []).join(", ")}` })))
       .when(!waits && started, (el) => el.child(badge(t, "Held", "info")))
@@ -127,21 +127,21 @@ export class IssuesView {
           .filter((i) => machineKey(i.machine) === machineKey(h.machine))
           .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
-        if (several) out.push(hubHeader(t, h.machine, [!h.online && div().text_size(11.5).text_color(t.blocked).child("Out of reach")], { first: out.length === 0 }));
+        if (several) out.push(hubHeader(t, h.machine, [!h.online && words(t, "Out of reach", { size: "meta", tone: "blocked" })], { first: out.length === 0 }));
         const error = this.errors[machineKey(h.machine)];
         const missing = lacks(h.machine);
         if (!h.online) out.push(note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
         else if (missing.length)
           out.push(v_flex().w_full().min_w(0).px(8).py(6).gap(8)
-            .child(div().w_full().min_w(0).text_size(12.5).line_height("18px").text_color(t.foreground).child(`${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`))
+            .child(div().w_full().child(words(t, `${machineLabel(h.machine)} isn't set up yet, so its issues can't be read. Do this there first:`)))
             .child(setupGuide(t, h.machine, { only: (p) => p.id === "node" || p.id === "reach" })));
-        else if (error) out.push(note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, t.blocked));
+        else if (error) out.push(note(t, `Couldn't read ${machineLabel(h.machine)}'s issues: ${error}`, "blocked"));
         else if (mine.length === 0) out.push(note(t, q ? "No issue matches." : this.closed ? "No closed issues." : "No open issues. New issue makes one."));
         else out.push(...mine.map((i) => this.row(t, i)));
       }
     return v_flex().flex_1().min_h(0)
       .child(h_flex().px(10).pt(8).pb(4).gap(8).items_center()
-        .child(div().flex_1().h(28).px(8).flex().items_center().rounded(7).bg(t.surface).border_1().border_color(t.border).text_size(12.5).child(Input.new(this.filter)))
+        .child(inputField(t, "iv-filter", this.filter))
         .child(link(t, "iv-state", this.closed ? "Open" : "Closed", (_e, cx) => { this.closed = !this.closed; cx.notify(); })))
       .child(v_flex().id("iv-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(out));
   }
@@ -216,41 +216,41 @@ export class IssuesView {
     const leash = i.leash ?? "gated";
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
-      .child(div().text_size(11.5).text_color(t.dim).child(meta))
+      .child(words(t, meta, { size: "meta", tone: "dim" }))
       // What waits on the user comes first: a plan to approve, then what blocks the issue.
       .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `${p.name} waits for your approval.`, [
-        smallButton(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
-        smallButton(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.machine, i.slug, p.name)), { strong: true }),
+        button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
+        button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.machine, i.slug, p.name)), { kind: "primary" }),
       ])) : [])
       // A lead's ask to bring another repo on, its slot following the lead on the lead's machine.
       .children(live ? (i.follower_requests ?? []).map((r, n) => callout(t, `iv-follow-${n}`, `${r.by} asks to bring ${r.repo} onto it, following its lead.`, [
-        smallButton(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(i.machine, i.slug, r.repo, false))),
-        smallButton(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
+        button(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(i.machine, i.slug, r.repo, false))),
+        button(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
           const after = await answerFollower(i.machine, i.slug, r.repo, true);
           const leadOn = after.slots.find((x) => x.lead)?.machine ?? null;
           notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub) }), level: "info" });
-        }), { strong: true }),
+        }), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(live && (toStart.length > 0 || (this.actions ?? []).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
-        .when(toStart.length > 0, (el) => el.child(smallButton(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
-          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }, { on: this.on ?? presetMachine(hub) }), level: "info" })), { strong: true })))
+        .when(toStart.length > 0, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
+          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }, { on: this.on ?? presetMachine(hub) }), level: "info" })), { kind: "primary" })))
         .when(toStart.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), this.on ?? presetMachine(hub), (v, cx) => { this.on = v; cx.notify(); })))
-        .children((this.actions ?? []).map((a, n) => smallButton(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
+        .children((this.actions ?? []).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(i.machine, hub?.development ?? "~/Development", i, a);
           notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
         }))))))
-      .when(Boolean(this.error), (el) => el.child(div().pt(8).text_size(12).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(failure(t, this.error)))
 
-      .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.machine, i.slug, leash === "gated" ? "free" : "gated")), { size: 11.5 }) : null))
-      .when(live, (el) => el.child(div().px(2).pb(4).text_size(11.5).text_color(t.dim).child(leash === "gated" ? "Gated: agents plan first and wait for your approval, and ask before landing." : "Free: agents plan as they see fit, and land when done.")))
+      .child(panelSection(t, "Slots", live ? link(t, "iv-leash", leash === "gated" ? "Gated" : "Free", (_e, cx) => this.act(cx, "leash", () => setLeash(i.machine, i.slug, leash === "gated" ? "free" : "gated"))) : null))
+      .when(live, (el) => el.child(div().px(2).pb(4).child(words(t, leash === "gated" ? "Gated: agents plan first and wait for your approval, and ask before landing." : "Free: agents plan as they see fit, and land when done.", { size: "meta", tone: "dim" }))))
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.repo}`, {
         glyph: slotGlyph(t, x.status),
         name: x.repo,
         detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.machine].filter(Boolean).join(" · "),
         right: [
           x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the issue's other slots, and can bring another repo onto it." }),
-          live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.machine, i.slug, x.lead ? null : x.repo)); }, { size: 11 }),
+          live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.machine, i.slug, x.lead ? null : x.repo)); }),
         ],
         onClick: x.status !== "not started" ? () => this.goTo(i, x.repo) : null,
       })) : [note(t, "No repos yet: Edit adds them.")])
@@ -259,52 +259,48 @@ export class IssuesView {
 
       .when((i.plans ?? []).length > 0 || docs.length > 0, (el) => el.child(panelSection(t, "Documents"))
         .children((i.plans ?? []).map((p, n) => panelRow(t, `iv-plan-${n}`, {
-          glyph: svg("mods/files/file.svg").size(12).text_color(t.muted),
+          glyph: fileGlyph(t),
           name: p.name,
           detail: "plan",
           right: badge(t, p.approved ? `Approved${p.approved.version ? ` · v${p.approved.version}` : ""}` : "Waiting for you", p.approved ? "success" : "warning"),
           onClick: openPlan(p),
         })))
         .children(docs.filter((d) => !(i.plans ?? []).some((p) => p.doc && p.target === d.name)).map((d, n) => panelRow(t, `iv-doc-open-${n}`, {
-          glyph: svg("mods/files/file.svg").size(12).text_color(t.muted),
+          glyph: fileGlyph(t),
           name: d.title,
           detail: `version ${d.versions.at(-1)?.n ?? 1}`,
           onClick: open(d.name),
         }))))
 
-      .child(panelSection(t, "Links", link(t, "iv-link-new", this.adding === "link" ? "Cancel" : "Add link", (_e, cx) => { this.adding = this.adding === "link" ? null : "link"; cx.notify(); }, { size: 11.5 })))
+      .child(panelSection(t, "Links", link(t, "iv-link-new", this.adding === "link" ? "Cancel" : "Add link", (_e, cx) => { this.adding = this.adding === "link" ? null : "link"; cx.notify(); })))
       .children((i.links ?? []).map((l, n) => panelRow(t, `iv-link-${n}`, {
-        glyph: svg("mods/workspace-chrome/chevron-right.svg").size(11).text_color(t.muted),
+        glyph: icon(t, "mods/workspace-chrome/chevron-right.svg", { size: "tiny" }),
         name: l.label,
         detail: l.url,
-        right: link(t, `iv-link-drop-${n}`, "Remove", (_e, cx) => { cx.stop_propagation(); this.act(cx, "link", () => removeLink(i.machine, i.slug, l.url)); }, { size: 11 }),
+        right: link(t, `iv-link-drop-${n}`, "Remove", (_e, cx) => { cx.stop_propagation(); this.act(cx, "link", () => removeLink(i.machine, i.slug, l.url)); }),
         onClick: () => openLink(l.url),
       })))
       .when(!(i.links ?? []).length && this.adding !== "link", (el) => el.child(note(t, "None: a ticket or a page about it goes here.")))
       .when(this.adding === "link", (el) => el.child(h_flex().pt(4).gap(8).items_center()
         .child(field(t, Input.new(this.linkLabel), this.focused === "link-label").w(120))
         .child(field(t, Input.new(this.linkUrl), this.focused === "link-url").flex_1())
-        .child(smallButton(t, "iv-link-add", "Add", (cx) => this.addLink(cx)))))
+        .child(button(t, "iv-link-add", "Add", (cx) => this.addLink(cx)))))
 
-      .child(panelSection(t, "Waits on", link(t, "iv-wait-new", this.adding === "wait" ? "Cancel" : "Wait on…", (_e, cx) => { this.adding = this.adding === "wait" ? null : "wait"; cx.notify(); }, { size: 11.5 })))
+      .child(panelSection(t, "Waits on", link(t, "iv-wait-new", this.adding === "wait" ? "Cancel" : "Wait on…", (_e, cx) => { this.adding = this.adding === "wait" ? null : "wait"; cx.notify(); })))
       .children((i.blocked_by ?? []).map((d, n) => panelRow(t, `iv-wait-${n}`, {
         glyph: slotGlyph(t, blocked.includes(d) ? "working" : "landed"),
         name: d,
         detail: blocked.includes(d) ? "not landed yet" : "landed",
-        right: link(t, `iv-unblock-${n}`, "Drop", (_e, cx) => this.act(cx, "unblock", () => unblockOn(i.machine, i.slug, d)), { size: 11 }),
+        right: link(t, `iv-unblock-${n}`, "Drop", (_e, cx) => this.act(cx, "unblock", () => unblockOn(i.machine, i.slug, d))),
       })))
       .when(!(i.blocked_by ?? []).length && this.adding !== "wait", (el) => el.child(note(t, "Nothing: it can start any time.")))
       .when(this.adding === "wait", (el) => el.child(h_flex().pt(4).gap(8).items_center()
         .child(field(t, Input.new(this.waitInput), this.focused === "wait").flex_1())
-        .child(smallButton(t, "iv-wait", "Wait on", (cx) => this.waitOn(cx)))))
+        .child(button(t, "iv-wait", "Wait on", (cx) => this.waitOn(cx)))))
 
       .child(panelSection(t, "Comments"))
       .when(!(i.comments ?? []).length, (el) => el.child(note(t, "None yet. Yours are told to its working agents.")))
-      .children((i.comments ?? []).map((c) => v_flex().w_full().min_w(0).px(2).py(5).gap(2)
-        .child(h_flex().gap(8)
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.muted).child(c.by === "the user" ? "You" : c.by))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(when(c.at))))
-        .child(text(t, c.text))));
+      .children((i.comments ?? []).map((c) => messageRow(t, c.by === "the user" ? "You" : c.by, when(c.at), c.text)));
 
     return v_flex().flex_1().min_h(0)
       .child(body)
@@ -350,8 +346,8 @@ export class IssuesView {
       right: i
         ? h_flex().gap(10).items_center()
           .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
-          .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug }), { size: 11.5 }))
-          .child(link(t, "iv-state", i.state === "closed" ? "Reopen" : "Close", (_e, cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug)), { size: 11.5 }))
+          .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
+          .child(link(t, "iv-state", i.state === "closed" ? "Reopen" : "Close", (_e, cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug))))
         : hubs().length > 0 ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
     });
   }

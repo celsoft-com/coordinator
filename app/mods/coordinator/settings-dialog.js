@@ -1,7 +1,7 @@
 // Coordinator's Settings, drawn and behaving as Herdr's own: sections on the left,
 // every change written at once (no Save), Esc closes. Data and saving are store.js's.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { machines, spaces, agents, closeOverlay, props, settings as appSettings } from "herdr";
 import { slotOfSpace } from "./slots.js";
@@ -12,13 +12,14 @@ import { openCheck } from "./check-view.js";
 import { githubStatus, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
-import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
 import { githubOf, setGithubOrg, reposOf } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
 import { SkillsSettings } from "./skills-view.js";
+import { words, button, link, field, toggle, segmented, surface } from "./ui-controls.js";
+import { dialogFrame, listRow, sectionHeading, about, settingRow, progress, navItem, note } from "./ui.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
@@ -118,22 +119,22 @@ export class SettingsDialog {
     const was = hubs()[0] ?? null;
     const back = settings().running.some((m) => sameMachine(m, machine));
     const key = machineKey(machine);
-    const cancel = smallButton(t, "st-hub-cancel", "Cancel", (cx) => { this.pending = null; cx.notify(); });
-    return v_flex().w_full().gap(10).mt(10).p(14).rounded(8).border_1().border_color(t.border).bg(t.raised)
-      .child(div().text_size(14).text_color(t.foreground).child(was ? `Move the hub to ${machineLabel(machine)}?` : `Set up ${machineLabel(machine)} as the hub?`))
-      .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(back
+    const cancel = button(t, "st-hub-cancel", "Cancel", (cx) => { this.pending = null; cx.notify(); });
+    return surface(v_flex().w_full().gap(10).mt(10).p(14), t, "card")
+      .child(words(t, was ? `Move the hub to ${machineLabel(machine)}?` : `Set up ${machineLabel(machine)} as the hub?`, { size: "heading" }))
+      .child(words(t, back
         ? `It's running a hub already: its issues, plans and settings become Coordinator's.`
-        : `It keeps your issues, plans, settings and logins, and runs every agent. It starts empty, or as it was if it was a hub before.`))
+        : `It keeps your issues, plans, settings and logins, and runs every agent. It starts empty, or as it was if it was a hub before.`, { tone: "dim" }))
       .when(!back && Boolean(this.devs[key]), (el) => el.child(h_flex().gap(12).items_center()
-        .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child("Development folder"))
+        .child(words(t, "Development folder", { width: 130, fixed: true, size: "body" }))
         .child(field(t, Input.new(this.devs[key]), this.focused === `dev-${key}`).flex_1())))
-      .when(Boolean(was), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(
-        `${machineLabel(was.machine)} is the hub now. Shut it down to keep one hub: its server stops and its issues and settings are kept there, switched off. Left running, it carries on apart from Coordinator.`)))
+      .when(Boolean(was), (el) => el.child(words(t, 
+        `${machineLabel(was.machine)} is the hub now. Shut it down to keep one hub: its server stops and its issues and settings are kept there, switched off. Left running, it carries on apart from Coordinator.`, { tone: "dim" })))
       .child(h_flex().gap(8).pt(4)
-        .when(!was, (el) => el.child(smallButton(t, "st-hub-setup", "Set up", (cx) => this.setUpHub(cx, machine), { strong: true })))
+        .when(!was, (el) => el.child(button(t, "st-hub-setup", "Set up", (cx) => this.setUpHub(cx, machine), { kind: "primary" })))
         .when(Boolean(was), (el) => el
-          .child(smallButton(t, "st-hub-move", `Shut down ${machineLabel(was?.machine)}`, (cx) => this.setUpHub(cx, machine, { shutDown: true }), { strong: true }))
-          .child(smallButton(t, "st-hub-leave", "Leave it running", (cx) => this.setUpHub(cx, machine))))
+          .child(button(t, "st-hub-move", `Shut down ${machineLabel(was?.machine)}`, (cx) => this.setUpHub(cx, machine, { shutDown: true }), { kind: "primary" }))
+          .child(button(t, "st-hub-leave", "Leave it running", (cx) => this.setUpHub(cx, machine))))
         .child(cancel));
   }
 
@@ -143,7 +144,7 @@ export class SettingsDialog {
     if (!running.length) return null;
     return v_flex().w_full().pt(6)
       .children(running.map((m) => settingRow(t, machineLabel(m), "Still running a hub, apart from Coordinator.",
-        smallButton(t, `st-hub-down-${machineKey(m)}`, "Shut down", (cx) => this.act(cx, "hub", "Shutting it down…", async () => {
+        button(t, `st-hub-down-${machineKey(m)}`, "Shut down", (cx) => this.act(cx, "hub", "Shutting it down…", async () => {
           await shutDownHub(m);
           await load();
         }, `${machineLabel(m)} is shut down; its issues and settings are kept there.`)))));
@@ -180,7 +181,7 @@ export class SettingsDialog {
     const ghMissing = gh && /installed/.test(gh.say);
     const state = !hub.online ? "Out of reach now." : !c ? "Checking…" : errors.length ? "Needs setup." : "Ready.";
     return v_flex().w_full()
-      .child(settingRow(t, "Status", state, hub.online && errors.length ? smallButton(t, `st-setup-${id}`, "Set up", () => openCheck(machine)) : null))
+      .child(settingRow(t, "Status", state, hub.online && errors.length ? button(t, `st-setup-${id}`, "Set up", () => openCheck(machine)) : null))
       .when(hub.online, (el) => el
         .child(settingRow(t, "Development folder", "Its repos are cloned into repos/<org>/<repo> there, as they're needed.",
           this.devs[machineKey(machine)] ? field(t, Input.new(this.devs[machineKey(machine)]), this.focused === `dev-${machineKey(machine)}`).w(240) : null))
@@ -190,7 +191,7 @@ export class SettingsDialog {
             await load();
           }))))
         .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(),
-          link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 }))));
+          link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }))));
   }
 
   // Every other machine in the user's Herdr, each switched on for the hub to run agents there, with how it was
@@ -282,13 +283,13 @@ export class SettingsDialog {
   orgDetail(t, o) {
     const accounts = this.orgInfo?.accounts ?? [];
     const row = (title, control) => h_flex().gap(12).items_center()
-      .child(div().w(130).flex_none().text_size(13).text_color(t.foreground).child(title))
+      .child(words(t, title, { width: 130, fixed: true, size: "body" }))
       .child(control);
     return v_flex().pl(17).pb(12).gap(8)
-      .child(row("Account", accounts.length ? segmented(t, "st-org-login", accounts.map((a) => [a, a]), o.login, (v, cx) => { o.login = v; cx.notify(); }) : div().text_size(12).text_color(t.dim).child("gh has no account there yet: sign in in Settings, GitHub.")))
+      .child(row("Account", accounts.length ? segmented(t, "st-org-login", accounts.map((a) => [a, a]), o.login, (v, cx) => { o.login = v; cx.notify(); }) : words(t, "gh has no account there yet: sign in in Settings, GitHub.", { size: "small", tone: "dim" })))
       .child(row("Commit name", field(t, Input.new(o.name), this.focused === "org-name").flex_1()))
       .child(row("Commit email", field(t, Input.new(o.email), this.focused === "org-email").flex_1()))
-      .child(h_flex().pl(142).child(smallButton(t, "st-org-save", "Save", (cx) => this.saveOrg(cx), { strong: true })));
+      .child(h_flex().pl(142).child(button(t, "st-org-save", "Save", (cx) => this.saveOrg(cx), { kind: "primary" })));
   }
 
   // Who acts for each org: learned from its repos, or the user's choice; one opened to change it.
@@ -297,7 +298,7 @@ export class SettingsDialog {
     if (!orgs.length) return null;
     return v_flex().w_full().pt(18)
       .child(sectionHeading(t, "GitHub by org"))
-      .children(orgs.map(([org, o]) => v_flex().border_b(1).border_color(t.border)
+      .children(orgs.map(([org, o]) => surface(v_flex(), t, "line")
         .child(listRow(t, `st-org-${org}`, { icon: "mods/workspace-chrome/branch.svg", name: org, detail: [o.login ?? "gh's active account", o.email, o.from === "yours" ? "yours" : "from its repos"].filter(Boolean).join(" · "), selected: this.openOrg?.org === org, onClick: (cx) => this.pickOrg(cx, org) }))
         .when(this.openOrg?.org === org, (el) => el.child(this.orgDetail(t, this.openOrg)))));
   }
@@ -359,12 +360,12 @@ export class SettingsDialog {
     const o = this.openProfile;
     return v_flex().pl(17).pb(12).gap(8)
       .when(o.isNew, (el) => el.child(h_flex().gap(12).items_center()
-        .child(div().w(90).flex_none().text_size(13).text_color(t.foreground).child("Name"))
+        .child(words(t, "Name", { width: 90, fixed: true, size: "body" }))
         .child(field(t, Input.new(this.profileName), this.focused === "profile-name").w(240))))
       .child(o.form.render(t, "st-pf"))
       .child(h_flex().gap(8)
-        .child(smallButton(t, "st-profile-save", "Save", (cx) => this.saveProfile(cx), { strong: true }))
-        .when(!o.isNew, (el) => el.child(smallButton(t, "st-profile-delete", "Delete", (cx) => this.deleteProfile(cx)))));
+        .child(button(t, "st-profile-save", "Save", (cx) => this.saveProfile(cx), { kind: "primary" }))
+        .when(!o.isNew, (el) => el.child(button(t, "st-profile-delete", "Delete", (cx) => this.deleteProfile(cx)))));
   }
 
   skillsSection(t) {
@@ -379,11 +380,11 @@ export class SettingsDialog {
       .child(sectionHeading(t, "Profiles"))
       .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), actions that start work, and reminders every so many turns. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
       .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-ph", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readProfiles(cx, v || null)))))
-      .children((this.profileList ?? []).map((p) => v_flex().border_b(1).border_color(t.border)
+      .children((this.profileList ?? []).map((p) => surface(v_flex(), t, "line")
         .child(listRow(t, `st-profile-${p.name}`, { icon: I("shield"), name: p.name, detail: what(p), selected: this.openProfile?.name === p.name, onClick: (cx) => this.pickProfile(cx, p) }))
         .when(this.openProfile?.name === p.name && !this.openProfile.isNew, (el) => el.child(this.profileEditor(t)))))
       .when(this.profileList?.length === 0, (el) => el.child(note(t, "No profiles of yours on this hub yet.")))
-      .child(h_flex().pt(10).child(smallButton(t, "st-profile-new", "New profile", (cx) => this.pickProfile(cx, null))))
+      .child(h_flex().pt(10).child(button(t, "st-profile-new", "New profile", (cx) => this.pickProfile(cx, null))))
       .when(Boolean(this.openProfile?.isNew), (el) => el.child(div().pt(8).child(this.profileEditor(t))))
       .when(Boolean(progress(t, this.busy.profiles, this.notes.profiles)), (el) => el.child(div().pt(8).child(progress(t, this.busy.profiles, this.notes.profiles))));
   }
@@ -425,23 +426,23 @@ export class SettingsDialog {
     return v_flex().w_full()
       .child(sectionHeading(t, "GitHub"))
       .child(about(t, `Your GitHub accounts, kept by gh on the hub${hub ? `, ${machineLabel(hub.machine)}` : ""}, so agents can clone, push and open pull requests, each org's repos as the account GitHub by org picks. Coordinator never sees or keeps them.`))
-      .when(Boolean(g?.error), (el) => el.child(div().pb(8).text_size(12.5).text_color(t.blocked).child(g.error)))
-      .when(Boolean(wait), (el) => el.child(v_flex().w_full().mb(12).p(12).gap(8).rounded(8).bg(t.accent + "1a").border_1().border_color(t.accent + "55")
-        .child(div().text_size(13).text_color(t.foreground).child("Paste this code on GitHub's page, then approve:"))
+      .when(Boolean(g?.error), (el) => el.child(div().pb(8).child(words(t, g.error, { tone: "blocked" }))))
+      .when(Boolean(wait), (el) => el.child(surface(v_flex().w_full().mb(12).p(12).gap(8), t, "info")
+        .child(words(t, "Paste this code on GitHub's page, then approve:", { size: "body" }))
         .child(h_flex().gap(12).items_center()
-          .child(div().font_family(appSettings().font_family ?? "JetBrains Mono").text_size(20).font_semibold().text_color(t.foreground).child(wait ?? ""))
-          .child(smallButton(t, "st-gh-copy", "Copy", (cx) => cx.write_to_clipboard(wait)))
-          .child(smallButton(t, "st-gh-open", "Open GitHub", () => openLink(DEVICE))))
-        .child(div().text_size(12).text_color(t.muted).child("It's on your clipboard, and GitHub's page is open in your browser. This finishes by itself once you approve."))))
+          .child(words(t, wait ?? "", { mono: true, size: "display", weight: "bold" }))
+          .child(button(t, "st-gh-copy", "Copy", (cx) => cx.write_to_clipboard(wait)))
+          .child(button(t, "st-gh-open", "Open GitHub", () => openLink(DEVICE))))
+        .child(words(t, "It's on your clipboard, and GitHub's page is open in your browser. This finishes by itself once you approve.", { size: "small", tone: "muted" }))))
       .children(accounts.map((a) => listRow(t, `st-gh-acct-${a.login}`, {
         icon: "mods/coordinator/github.svg",
         name: a.login,
-        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(hub.machine, a.login), `Signed out ${a.login}.`), { size: 12 }),
+        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(hub.machine, a.login), `Signed out ${a.login}.`)),
       })))
       .when(!hub?.online, (el) => el.child(note(t, hub ? "The hub is out of reach." : "No hub yet: pick one in Settings, Hub.")))
       .when(Boolean(hub?.online) && !accounts.length && !wait, (el) => el.child(note(t, "Not signed in yet.")))
       .when(Boolean(hub?.online), (el) => el.child(h_flex().pt(10).gap(8)
-        .child(smallButton(t, "st-gh-signin", accounts.length ? "Add another account" : "Sign in to GitHub", start, { strong: !accounts.length }))))
+        .child(button(t, "st-gh-signin", accounts.length ? "Add another account" : "Sign in to GitHub", start, { kind: !accounts.length ? "primary" : "secondary" }))))
       .when(Boolean(progress(t, this.busy.github, this.notes.github)), (el) => el.child(div().pt(8).child(progress(t, this.busy.github, this.notes.github))))
       .when(Boolean(this.orgs(t)), (el) => el.child(this.orgs(t)));
   }
@@ -481,24 +482,22 @@ export class SettingsDialog {
     const mods = Object.entries(st?.mods ?? {}).sort(([a], [b]) => a.localeCompare(b));
     return v_flex().w_full().pt(14)
       .child(sectionHeading(t, "Synced"))
-      .when(Boolean(st?.error), (el) => el.child(note(t, st.error, t.blocked)))
+      .when(Boolean(st?.error), (el) => el.child(note(t, st.error, "blocked")))
       .children(mods.map(([mod, at]) => settingRow(t, mod === "=layouts" ? "layouts" : mod, at ? `changed ${time(at)}` : "unchanged since this app started syncing", null)))
       .child(h_flex().pt(8).gap(12).items_center()
-        .child(smallButton(t, "st-sync-now", "Sync now", (cx) => this.act(cx, "sync", "Syncing…", async () => {
+        .child(button(t, "st-sync-now", "Sync now", (cx) => this.act(cx, "sync", "Syncing…", async () => {
           const r = await syncer.tick(settings().sync);
           if (r?.error) throw new Error(r.error);
         }, "Synced.")))
-        .when(Boolean(st?.at), (el) => el.child(div().text_size(12).text_color(t.dim).child(`Last synced ${time(st.at)}`))));
+        .when(Boolean(st?.at), (el) => el.child(words(t, `Last synced ${time(st.at)}`, { size: "small", tone: "dim" }))));
   }
 
   render(t) {
-    const nav = v_flex().flex_none().w(190).p(10).gap(2).border_r(1).border_color(t.border)
-      .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Coordinator"))
+    const nav = surface(v_flex().flex_none().w(190).p(10).gap(2), t, "divider")
+      .child(div().px(10).pt(6).pb(12).child(words(t, "Coordinator", { size: "title", weight: "bold" })))
       .children(SECTIONS.map((x) => {
         const on = x.id === this.section;
-        return h_flex().id(`st-s-${x.id}`).gap(10).px(10).py(7).items_center().rounded(7).cursor_pointer()
-          .bg(on ? t.raised : "#00000000").hover((st) => st.bg(t.raised))
-          .on_click((_e, cx) => {
+        return navItem(t, `st-s-${x.id}`, x.icon, x.title, on, (cx) => {
             this.section = x.id;
             if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
             if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
@@ -507,11 +506,9 @@ export class SettingsDialog {
             if (x.id === "skills") this.skillsView.read(cx);
             this.handle.focus();
             cx.notify();
-          })
-          .child(svg(x.icon).size(15).text_color(on ? t.accent : t.dim))
-          .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(x.title));
+          });
       }));
-    return h_flex().id("co-settings").track_focus(this.handle).size_full().min_h(0).items_start().bg(t.popover)
+    return dialogFrame(h_flex().id("co-settings").track_focus(this.handle).size_full().min_h(0).items_start(), t)
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
           cx.stop_propagation();

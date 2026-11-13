@@ -4,8 +4,9 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { EVENTS } from "./hub-profiles.js";
-import { field, box, segmented, smallButton, link, chip, note } from "./ui.js";
 import { onFor } from "./shared.js";
+import { words, button, link, field, box, segmented, chip } from "./ui-controls.js";
+import { note } from "./ui.js";
 
 const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
 const PERMISSIONS = [["", "Default"], ["auto", "Auto"], ["acceptEdits", "Accept edits"], ["plan", "Plan"]];
@@ -74,11 +75,10 @@ export class ProfileForm {
   // How many of the hub's repos each pattern of its On for takes in, as they're typed; one that takes in none in red.
   matches(t) {
     const patterns = this.onFor.value().split(",").map((r) => r.trim()).filter(Boolean);
-    if (!patterns.length) return div().text_size(11.5).text_color(t.dim).child("On for no repo yet.");
+    if (!patterns.length) return words(t, "On for no repo yet.", { size: "meta", tone: "dim" });
     return v_flex().gap(2).children(patterns.map((p, n) => {
       const hit = this.repos.filter((r) => onFor([p], r)).length;
-      return div().id(`pf-match-${n}`).text_size(11.5).text_color(hit ? t.dim : t.blocked)
-        .child(`${p} (${hit}/${this.repos.length})`);
+      return div().id(`pf-match-${n}`).child(words(t, `${p} (${hit}/${this.repos.length})`, { size: "meta", tone: hit ? "dim" : "blocked" }));
     }));
   }
 
@@ -120,11 +120,11 @@ export class ProfileForm {
   render(t, id) {
     const row = (title, control, about) => v_flex().gap(4)
       .child(h_flex().gap(12).items_start()
-        .child(div().w(120).pt(6).flex_none().text_size(13).text_color(t.foreground).child(title))
+        .child(div().pt(6).child(words(t, title, { width: 120, fixed: true, size: "body" })))
         .child(div().flex_1().min_w(0).child(control)))
-      .when(Boolean(about), (el) => el.child(div().pl(132).text_size(11.5).line_height("16px").text_color(t.dim).child(about)));
+      .when(Boolean(about), (el) => el.child(div().pl(132).child(words(t, about, { size: "meta", tone: "dim" }))));
     const f = (state, fid) => field(t, Input.new(state), this.focused === fid);
-    const toJson = link(t, `${id}-json`, this.json ? "Edit as a form" : "Edit as JSON", (_e, cx) => this.toggleJson(cx), { size: 11.5 });
+    const toJson = link(t, `${id}-json`, this.json ? "Edit as a form" : "Edit as JSON", (_e, cx) => this.toggleJson(cx));
     if (this.json) return v_flex().gap(8).child(h_flex().justify_end().child(toJson)).child(box(t, Editor.new(this.editor).size_full()).h(260).flex_none());
     return v_flex().gap(12)
       .child(h_flex().justify_end().child(toJson))
@@ -137,7 +137,7 @@ export class ProfileForm {
       .child(row("Skills", v_flex().gap(8).children(this.groups.length ? this.groups.filter((g) => g.name !== "default").map((g) => {
         const pick = this.skills[g.name];
         return v_flex().gap(4)
-          .child(div().text_size(11.5).text_color(t.dim).child(g.title))
+          .child(words(t, g.title, { size: "meta", tone: "dim" }))
           .child(h_flex().gap(6).flex_wrap()
             .child(chip(t, `${id}-sk-${g.name}-all`, "All", pick === "all", (cx) => this.toggleSkill(g.name, null, cx)))
             .children(g.skills.map((s) => chip(t, `${id}-sk-${g.name}-${s}`, s, pick === "all" || (pick ?? []).includes(s), (cx) => this.toggleSkill(g.name, s, cx)))));
@@ -145,21 +145,21 @@ export class ProfileForm {
       .children(EVENTS.map(([e, title, about]) => row(title, box(t, Editor.new(this.handlers[e]).size_full()).h(64).flex_none(), about)))
       .child(row("Actions", v_flex().gap(6)
         .children(this.actions.map((a, n) => h_flex().gap(8).items_center()
-          .child(div().flex_none().text_size(12.5).font_medium().text_color(t.foreground).child(a.label))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(a.task))
-          .child(link(t, `${id}-action-drop-${n}`, "Remove", (_e, cx) => { this.actions.splice(n, 1); cx.notify(); }, { size: 11 }))))
+          .child(words(t, a.label, { fixed: true, weight: "medium" }))
+          .child(words(t, a.task, { grow: true, truncate: true, size: "small", tone: "dim" }))
+          .child(link(t, `${id}-action-drop-${n}`, "Remove", (_e, cx) => { this.actions.splice(n, 1); cx.notify(); }))))
         .child(h_flex().gap(8).items_center()
           .child(f(this.newAction.label, "pf-al").w(130))
           .child(f(this.newAction.task, "pf-at").flex_1())
-          .child(smallButton(t, `${id}-action-add`, "Add", (cx) => this.addAction(cx)))), "Buttons on its issues that start their slots with the task."))
+          .child(button(t, `${id}-action-add`, "Add", (cx) => this.addAction(cx)))), "Buttons on its issues that start their slots with the task."))
       .child(row("Reminders", v_flex().gap(6)
         .children(this.reminders.map((r, n) => h_flex().gap(8).items_center()
-          .child(div().flex_none().text_size(12).text_color(t.dim).child(`Every ${r.every} turns`))
-          .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(r.text))
-          .child(link(t, `${id}-reminder-drop-${n}`, "Remove", (_e, cx) => { this.reminders.splice(n, 1); cx.notify(); }, { size: 11 }))))
+          .child(words(t, `Every ${r.every} turns`, { fixed: true, size: "small", tone: "dim" }))
+          .child(words(t, r.text, { grow: true, truncate: true }))
+          .child(link(t, `${id}-reminder-drop-${n}`, "Remove", (_e, cx) => { this.reminders.splice(n, 1); cx.notify(); }))))
         .child(h_flex().gap(8).items_center()
           .child(f(this.newReminder.every, "pf-re").w(60))
           .child(f(this.newReminder.text, "pf-rt").flex_1())
-          .child(smallButton(t, `${id}-reminder-add`, "Add", (cx) => this.addReminder(cx)))), "Given to its agents every so many turns, as they start one; never wakes them."));
+          .child(button(t, `${id}-reminder-add`, "Add", (cx) => this.addReminder(cx)))), "Given to its agents every so many turns, as they start one; never wakes them."));
   }
 }

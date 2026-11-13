@@ -4,7 +4,7 @@
 // live, and from each hub's issues, read when a hub says they changed. A watch loop does what drawing mustn't:
 // reading, keeping hubs working, and telling the user when a stage moves on.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify, focused } from "herdr";
 import { LABEL } from "./shared.js";
@@ -19,11 +19,13 @@ import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
-import { hubHeader, link, badge, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, iconButton, tabBarButton, sidebarHeader, note, slotGlyph } from "./ui.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { accountSync } from "./github.js";
 import { settings } from "./store.js";
+import { ROW } from "./ui-scale.js";
+import { words, link, iconButton, badge, surface } from "./ui-controls.js";
+import { hubHeader, note, stageBadge, agentStatus, programIcon, trackHeader, groupLabel, tabBarButton, sidebarHeader, slotGlyph } from "./ui.js";
 
 const WATCH_MS = 1000;
 // Hubs say when issues change (a label on their server's terminal); this look is for a hub whose server isn't running.
@@ -204,8 +206,8 @@ export class PanelView {
     const memory = h.online && THROTTLE_NOTE[th?.level];
     return hubHeader(t, h.machine, [
       memory && badge(t, memory[0], memory[1], { id: `hub-memory-${machineKey(h.machine)}`, tooltip: th.level === "hard" ? "Working agents are asked to stop at a safe point; new starts are held." : "New starts are held, and idle agents closed, until it's clear." }),
-      !h.online && div().flex_none().text_size(11.5).text_color(t.blocked).child("Out of reach"),
-      setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine), { size: 11.5 }),
+      !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
+      setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine)),
       h.online && iconButton(t, `hub-new-${machineKey(h.machine)}`, "mods/workspace-chrome/plus.svg", `New space on ${machineLabel(h.machine)}`, () => run("space.new", { machine: h.machine ?? "" })),
     ], { first });
   }
@@ -219,9 +221,7 @@ export class PanelView {
     const stage = l[LABEL.stage];
     const doing = stage && !LANDING_STAGES.includes(stage) ? `${stage.replace(/_/g, " ")}${l[LABEL.stageText] ? `: ${l[LABEL.stageText]}` : ""}` : null;
     const second = doing ?? l[LABEL.message];
-    return h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(second ? 44 : 30).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
-      .when(s.active, (el) => el.bg(t.selected))
-      .hover((el) => el.bg(t.hover))
+    return surface(h_flex().id(`s-${s.id}`).pl(slot ? 31 : 8).pr(8).h(second ? ROW.slotTwoLines : ROW.slot).flex_none().items_center().gap(9), t, "row", { selected: s.active, hover: true })
       .on_click(() => {
         if (a) run("pane.focus", { pane: a.pane });
         else run("space.select", { id: s.id });
@@ -236,21 +236,21 @@ export class PanelView {
       .child(programIcon(t, a?.program))
       .child(v_flex().flex_1().min_w(0)
         .child(h_flex().gap(6).min_w(0)
-          .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+          .child(words(t, repo, { size: "body", truncate: true, tone: s.active || (s.status && s.status !== "idle") ? "foreground" : "muted" }))
           // Its machine, when agents run on more than one.
-          .when(many && Boolean(slot), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(machineLabel(s.machine)))))
-        .when(Boolean(second), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(second))))
+          .when(many && Boolean(slot), (el) => el.child(words(t, machineLabel(s.machine), { fixed: true, size: "tiny", tone: "dim" }))))
+        .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
       .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));
-      }, { size: 11 })))
+      })))
       // A space that isn't a slot opens in Zed from here; a slot's Zed and Remove are in its Slot view, away from clicks
       // meant for the row.
       .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
         cx.stop_propagation();
         const cwd = s.active ? focused()?.cwd : null;
         act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || placeOf(s)));
-      }, { size: 11 })))
+      })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${s.id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${s.id}` })))
       .when(Boolean(s.status), (el) => el.child(agentStatus(t, s.status)));
@@ -259,20 +259,19 @@ export class PanelView {
   // A repo on a started issue whose slot isn't started yet: dim, with Start on hover.
   unstartedRow(t, h, issue, repo) {
     const id = `ns-${machineKey(h.machine)}-${issue.slug}-${repo}`;
-    return h_flex().id(id).pl(31).pr(8).h(30).flex_none().rounded(8).items_center().gap(9)
-      .hover((el) => el.bg(t.hover))
+    return surface(h_flex().id(id).pl(31).pr(8).h(ROW.slot).flex_none().items_center().gap(9), t, "row", { hover: true })
       .on_hover((on, cx) => {
         if (on) this.hovered = id;
         else if (this.hovered === id) this.hovered = null;
         cx.notify();
       })
       .child(div().w(16).flex_none().flex().justify_center().child(slotGlyph(t, "not started")))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(repo))
+      .child(words(t, repo, { size: "body", grow: true, truncate: true, tone: "dim" }))
       .when(this.hovered === id, (el) => el.child(link(t, `start-${id}`, "Start", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't start ${repo}@${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: [repo] }));
-      }, { size: 11 })))
-      .when(this.hovered !== id, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("not started")));
+      })))
+      .when(this.hovered !== id, (el) => el.child(words(t, "not started", { fixed: true, size: "tiny", tone: "dim" })));
   }
 
   // A hub's spaces as the panel lists them: its started tracks, each with its slots, then the rest.
@@ -301,7 +300,7 @@ export class PanelView {
           const landed = issue ? issue.slots.filter((y) => y.status === "landed").length : 0;
           rows.push(trackHeader(t, `tr-${machineKey(h.machine)}-${x.track}`, x.track, issue?.title, issue ? () => showIssues({ machine: h.machine, slug: x.track }) : null, [
             waits && badge(t, "Plan waits", "warning", { id: `tr-waits-${x.track}`, tooltip: "A plan waits for your approval: open the issue" }),
-            !waits && issue && issue.slots.length > 1 && div().flex_none().text_size(11).text_color(t.dim).child(`${landed}/${issue.slots.length}`),
+            !waits && issue && issue.slots.length > 1 && words(t, `${landed}/${issue.slots.length}`, { fixed: true, size: "tiny", tone: "dim" }),
           ]));
         }
       }
@@ -320,7 +319,7 @@ export class PanelView {
   render(t) {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
-    return v_flex().size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_size(13)
+    return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings())]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));

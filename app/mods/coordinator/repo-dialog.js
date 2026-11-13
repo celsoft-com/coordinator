@@ -8,7 +8,8 @@ import { hubs } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, removeRepo, repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { dialogHeader, intro, label, note, link, segmented, field, panelRow, primary, secondary, toggle } from "./ui.js";
+import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, note, panelRow } from "./ui.js";
 
 const SCRIPTS = [
   ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
@@ -106,7 +107,7 @@ export class RepoDialog {
     const titled = (title, control, about, first = false) => v_flex().w_full()
       .child(label(t, title, { first }))
       .child(control)
-      .when(Boolean(about), (el) => el.child(div().pt(4).text_size(11.5).line_height("16px").text_color(t.dim).child(about)));
+      .when(Boolean(about), (el) => el.child(div().pt(4).child(words(t, about, { size: "meta", tone: "dim" }))));
     return v_flex().w_full()
       .child(titled("Lands by", segmented(t, "rd-land", [["repo", s.from.land === "yours" ? "Repo's" : `Repo's (${s.land})`], ["push", "Push"], ["pr", "PR"]], land, (v, cx) => this.save(cx, "land", v === "repo" ? null : v)),
         s.land === "push" ? "Its work is pushed to the default branch." : "Its work opens a pull request, watched until it merges.", true))
@@ -125,16 +126,16 @@ export class RepoDialog {
   }
 
   render(t) {
-    return v_flex().id("repo").track_focus(this.handle).size_full().min_w(0).p(18).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+    return dialogFrame(v_flex().id("repo").track_focus(this.handle).size_full().min_w(0).p(18).gap(10), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, this.name, () => this.close(), this.busy ? div().text_size(11.5).text_color(t.dim).child(this.busy) : null))
+      .child(dialogHeader(t, this.name, () => this.close(), this.busy ? words(t, this.busy, { size: "meta", tone: "dim" }) : null))
       .child(intro(t, `${this.repo}: how its work lands, its secrets, and what has landed. Kept on the hub.`))
       .child(v_flex().id("rd-body").w_full().flex_1().min_h(0).overflow_y_scrollbar().child(this.body(t)))
-      .when(Boolean(this.error && this.settings), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.error)));
+      .when(Boolean(this.error && this.settings), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })));
   }
 }
 
@@ -180,7 +181,7 @@ export class AddRepoDialog {
 
   render(t) {
     const typed = Boolean(this.draft.value().trim());
-    return v_flex().id("repo-add").size_full().min_h(0).p(18).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+    return dialogFrame(v_flex().id("repo-add").size_full().min_h(0).p(18).gap(10), t)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         cx.stop_propagation();
@@ -191,8 +192,8 @@ export class AddRepoDialog {
       .child(field(t, Input.new(this.draft), this.focused))
       .child(div().flex_1())
       .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
-        .child(secondary(t, "ra-cancel", "Cancel", () => this.close()))
-        .child(primary(t, "ra-add", this.busy ? "Adding…" : "Add", (cx) => this.add(cx), { disabled: !typed || this.busy })));
+        .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
+        .child(button(t, "ra-cancel", "Cancel", () => this.close(), { size: "dialog" }))
+        .child(button(t, "ra-add", this.busy ? "Adding…" : "Add", (cx) => this.add(cx), { size: "dialog", kind: "primary", disabled: !typed || this.busy })));
   }
 }

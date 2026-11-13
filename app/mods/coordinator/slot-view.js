@@ -2,7 +2,7 @@
 // track, repo, machine, agent and stage; its messages (the user's marked seen while it shows) with a box to
 // message its agent; its landing; and the properties and badges anyone set on it.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
 import { LABEL, sender } from "./shared.js";
@@ -15,7 +15,8 @@ import { briefed } from "./install.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
 import { showIssue, approvePlan, openDoc } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { panelFrame, text, badge, stageBadge, smallButton, note, link, panelSection, panelRow, slotGlyph, callout, composer, agentStatus } from "./ui.js";
+import { words, icon, button, link, badge } from "./ui-controls.js";
+import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
 
 const WATCH_MS = 500;
 const time = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -93,11 +94,11 @@ export class SlotView {
     const live = this.issue?.state !== "closed";
     return {
       waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `${p.name} waits for your approval.`, [
-        smallButton(t, `slot-plan-open-${n}`, "Open", open(p)),
-        smallButton(t, `slot-plan-approve-${n}`, this.approving === p.name ? "Approving…" : "Approve", approve(p), { strong: true }),
+        button(t, `slot-plan-open-${n}`, "Open", open(p)),
+        button(t, `slot-plan-approve-${n}`, this.approving === p.name ? "Approving…" : "Approve", approve(p), { kind: "primary" }),
       ])) : [],
       rows: mine.map((p, n) => panelRow(t, `slot-plan-${n}`, {
-        glyph: svg("mods/files/file.svg").size(12).text_color(t.muted),
+        glyph: fileGlyph(t),
         name: p.name,
         detail: "plan",
         right: badge(t, p.approved ? `Approved${p.approved.version ? ` · v${p.approved.version}` : ""}` : "Waiting for you", p.approved ? "success" : "warning"),
@@ -151,12 +152,10 @@ export class SlotView {
   messageRow(t, m, mine) {
     const out = m.from?.slot === mine;
     const who = out ? `To ${m.to === "user" ? "you" : m.to}` : `From ${sender(m.from) === "the user" ? "you" : sender(m.from)}`;
-    return v_flex().w_full().min_w(0).py(5).gap(2)
-      .child(h_flex().gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(m.to === "user" ? t.foreground : t.muted).child(who + (m.about ? ` · about ${m.about}` : "")))
-        .when(m.state === "queued", (el) => el.child(badge(t, "Waiting", "warning", { tooltip: "Kept for its next agent" })))
-        .child(div().flex_none().text_size(11).text_color(t.dim).child(time(m.at))))
-      .child(text(t, m.message));
+    return messageRow(t, who + (m.about ? ` · about ${m.about}` : ""), time(m.at), m.message, {
+      strong: m.to === "user",
+      extra: m.state === "queued" ? badge(t, "Waiting", "warning", { tooltip: "Kept for its next agent" }) : null,
+    });
   }
 
   landing(t) {
@@ -186,23 +185,23 @@ export class SlotView {
     const plans = this.plans(t, c);
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       .child(h_flex().gap(6).items_center()
-        .child(svg("mods/workspace-chrome/branch.svg").size(12).flex_none().text_color(t.dim))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`${c.slot.track} · ${machineLabel(c.space.machine)}`)))
+        .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
+        .child(words(t, `${c.slot.track} · ${machineLabel(c.space.machine)}`, { grow: true, truncate: true, size: "meta", tone: "dim" })))
       // Its buttons: Zed on its machine (where its focused terminal is, else its worktree), and Remove.
       .child(h_flex().pt(8).gap(6).items_center()
-        .when(Boolean(placeOf(c.space)), (el) => el.child(smallButton(t, "slot-zed", "Zed", () => {
+        .when(Boolean(placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => notify({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
-        .child(smallButton(t, "slot-remove", "Remove", () => openRemove(c.space))))
+        .child(button(t, "slot-remove", "Remove", () => openRemove(c.space))))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.
       .when(Boolean(stage) || r.badges.length > 0, (el) => el.child(h_flex().pt(8).gap(6).flex_wrap().items_center()
         .when(Boolean(stage), (el) => el.child(stageBadge(t, stage ?? "")))
-        .when(Boolean(labels[LABEL.stageText]), (el) => el.child(div().min_w(0).text_size(12).text_color(t.muted).child(labels[LABEL.stageText] ?? "")))
+        .when(Boolean(labels[LABEL.stageText]), (el) => el.child(words(t, labels[LABEL.stageText] ?? "", { size: "small", tone: "muted" })))
         .children(r.badges.map((b) => badge(t, b.label, b.tone)))))
       // A Claude started here by hand (Herdr's + menu) works as the slot's agent, but knows nothing of Coordinator until told.
       .when(Boolean(a) && !briefed(term), (el) => el.child(callout(t, "slot-adopted", "Its agent was started outside Coordinator, so it doesn't know how to work here yet.", [
-        smallButton(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a), { strong: true }),
+        button(t, "slot-adopt", this.adopting ? "Telling it…" : "Take it on", (cx) => this.adopt(cx, c, a), { kind: "primary" }),
       ])))
       .children(plans.waiting)
       .when(plans.rows.length > 0, (el) => el.child(panelSection(t, "Plans")).children(plans.rows))
@@ -211,15 +210,15 @@ export class SlotView {
         .children(r.properties.map((p) => panelRow(t, `slot-prop-${p.name}`, { name: p.name, detail: p.value, onClick: p.link ? () => openLink(p.link) : null }))))
       .child(panelSection(t, "Messages"))
       .children(this.messages === null ? [note(t, "Reading messages…")] : this.messages.length ? this.messages.map((m) => this.messageRow(t, m, c.name)) : [note(t, a ? "None yet. Yours are typed into its agent." : "None yet. Yours are kept for its next agent, which starts to read them.")])
-      .child(panelSection(t, "Secrets", link(t, "slot-secrets-toggle", this.showSecrets ? "Hide" : "Show", (_e, cx) => { this.showSecrets = !this.showSecrets; cx.notify(); }, { size: 11.5 })))
+      .child(panelSection(t, "Secrets", link(t, "slot-secrets-toggle", this.showSecrets ? "Hide" : "Show", (_e, cx) => { this.showSecrets = !this.showSecrets; cx.notify(); })))
       .when(Boolean(this.showSecrets), (el) => el.child(this.secrets.render(t, { heading: false })))
-      .when(Boolean(this.error), (el) => el.child(div().pt(8).text_size(12).text_color(t.blocked).child(this.error)));
+      .when(Boolean(this.error), (el) => el.child(failure(t, this.error)));
     return panelFrame(t, "slot", c.name, v_flex().flex_1().min_h(0)
       .child(body)
       .child(composer(t, "slot-send", this.draft, this.focusedDraft, this.sending ? "Sending…" : "Send", (cx) => this.send(cx), { enabled: Boolean(this.draft.value().trim()) })), {
       right: h_flex().gap(6).items_center()
         .when(Boolean(a), (el) => el.child(agentStatus(t, a?.status)))
-        .child(div().text_size(11.5).text_color(a ? t.muted : t.dim).child(agentState)),
+        .child(words(t, agentState, { size: "meta", tone: a ? "muted" : "dim" })),
     });
   }
 }
