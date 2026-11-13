@@ -12,6 +12,7 @@ import { basename, join } from "node:path";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
+import { hubLog, hubState } from "./hub-log.js";
 import { checkoutOf } from "./repo-settings.js";
 import { byName } from "./repo-list.js";
 import { onFor } from "./shared.js";
@@ -56,11 +57,10 @@ const read = (file, where) => {
 
 // The user's profiles on this hub: [{ name, from: "yours", ... }].
 export function own() {
-  const dir = join(HUB, "profiles");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))
-    .map((f) => ({ name: f.slice(0, -5), from: "yours", ...check(read(join(dir, f), `profiles/${f}`), `Your profile ${f.slice(0, -5)}`) }));
+  const kept = hubState().profiles ?? {};
+  return Object.keys(kept)
+    .sort()
+    .map((name) => ({ name, from: "yours", ...check(kept[name], `Your profile ${name}`) }));
 }
 
 // A repo's own profiles, from its default branch: [{ name, from: "repo", ... }].
@@ -153,13 +153,11 @@ export function setupFlags(agent) {
 export function save(name, profile) {
   if (!NAME.test(name ?? "")) throw new Refusal("A profile's name is lowercase letters, digits and single dashes.", 2);
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub.", 6);
-  const file = join(HUB, "profiles", `${name}.json`);
-  if (profile === null) rmSync(file, { force: true });
+  if (profile === null) hubLog().append({ type: "profile.saved", name, profile: null });
   else {
     const { name: _n, from: _f, ...kept } = profile;
     check(kept, `Profile ${name}`);
-    mkdirSync(join(HUB, "profiles"), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`);
+    hubLog().append({ type: "profile.saved", name, profile: kept });
   }
   announce();
   return own();

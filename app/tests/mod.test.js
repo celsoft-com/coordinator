@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile } from "./helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -141,8 +141,7 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   makeRepo(home, "demo");
   agentHub(home);
   writeFileSync(join(home, "Development/repos/org/demo/.env.secrets"), "TOKEN=abc\n");
-  mkdirSync(join(home, ".local/state/coordinator/hub/profiles"), { recursive: true });
-  writeFileSync(join(home, ".local/state/coordinator/hub/profiles/all.json"), JSON.stringify({ on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }] }));
+  keepProfile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }] });
   fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
   machine.forgetPath("m");
   const { base } = await repoMod.listRepos("m", "~/Development");

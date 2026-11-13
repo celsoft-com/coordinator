@@ -6,7 +6,7 @@
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {} });
 
 // The areas whose files from before the log are in State (State made before imports were recorded had messages).
 export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
@@ -46,6 +46,17 @@ const EVENTS = {
       else hub[k] = v;
     }
     return { ...s, hub };
+  },
+  // The hub's list of repos, whole.
+  "repos.set": (s, { repos }) => ({ ...s, repos }),
+  // The user's own settings for a repo, whole ({} for none).
+  "repo.settings": (s, { repo, settings }) => ({ ...s, repoSettings: { ...(s.repoSettings ?? {}), [repo]: settings } }),
+  // One of the user's profiles saved, or taken out (null).
+  "profile.saved": (s, { name, profile }) => {
+    const profiles = { ...(s.profiles ?? {}) };
+    if (profile === null) delete profiles[name];
+    else profiles[name] = profile;
+    return { ...s, profiles };
   },
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),

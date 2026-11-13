@@ -170,3 +170,6 @@ export const slotRecord = (home, slot) => node(home, `const { readSlot } = await
 
 // Some of the hub's settings changed, as the hub changes them (an Event on its log).
 export const setHub = (home, change) => node(home, `const { setHubSettings } = await import(mod + "/hub-settings.js"); console.log(JSON.stringify(setHubSettings(${JSON.stringify(change)})));`);
+
+// One of the user's profiles kept on the hub as given (an Event on its log, unchecked, so a broken one can be kept).
+export const keepProfile = (home, name, profile) => node(home, `const { hubLog } = await import(mod + "/hub-log.js"); hubLog().append({ type: "profile.saved", name: ${JSON.stringify(name)}, profile: ${JSON.stringify(profile)} }); console.log("{}");`);

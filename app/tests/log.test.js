@@ -18,7 +18,7 @@ test("an Event applies once and in order: one already in is skipped, one after a
   assert.equal(apply(one, sent(1, "user", "hi")), one, "already in: State unchanged");
   assert.throws(() => apply(one, sent(3, "user", "late")), (e) => e.gap === true);
   assert.throws(() => apply(one, { seq: 2, type: "nothing.known" }), (e) => e.unknown === true);
-  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {} }, "applying never changes the State it's given");
+  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {} }, "applying never changes the State it's given");
 });
 
 test("the log: each Event on disk before it counts; a restart replays it to the same State; saved State drops older Events", async (t) => {
@@ -55,6 +55,11 @@ test("each area's files from before the log come in once: what waited still wait
   writeFileSync(join(dir, "changes/api.jsonl"), `${JSON.stringify({ n: 1, summary: "first" })}\n`);
   mkdirSync(join(dir, "hub/issues/fix/docs/plan"), { recursive: true });
   writeFileSync(join(dir, "hub/settings.json"), JSON.stringify({ development: "~/Dev", machines: ["box"] }));
+  writeFileSync(join(dir, "hub/repos.json"), JSON.stringify({ repos: ["org/api"] }));
+  mkdirSync(join(dir, "hub/repos"), { recursive: true });
+  writeFileSync(join(dir, "hub/repos/api.json"), JSON.stringify({ land: "push" }));
+  mkdirSync(join(dir, "hub/profiles"), { recursive: true });
+  writeFileSync(join(dir, "hub/profiles/all.json"), JSON.stringify({ on_for: ["*"] }));
   writeFileSync(join(dir, "hub/issues/fix/docs/plan/doc.json"), JSON.stringify({ title: "Plan", versions: [{ n: 1, at: "4" }] }));
   const r = node(home, `
     const { hubLog } = await import(mod + "/hub-log.js");
@@ -62,7 +67,7 @@ test("each area's files from before the log come in once: what waited still wait
     const dir = process.env.HOME + "/state/log";
     const log = hubLog(dir);
     const m = messages({ log, agents: () => [], hc: () => "" });
-    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan, hub: log.state().hub };
+    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan, hub: log.state().hub, repos: log.state().repos, repoSettings: log.state().repoSettings, profiles: log.state().profiles };
     m.take({ slot: "api@fix" });
     const { openLog } = await import(mod + "/log.js");
     const again = openLog(dir);
@@ -73,6 +78,7 @@ test("each area's files from before the log come in once: what waited still wait
   assert.deepEqual(r.before.changes, [{ n: 1, summary: "first" }], "a repo's Change Summaries came in");
   assert.equal(r.before.doc.title, "Plan", "a document's record came in");
   assert.deepEqual(r.before.hub, { development: "~/Dev", machines: ["box"] }, "the hub's settings came in");
+  assert.deepEqual([r.before.repos, r.before.repoSettings, r.before.profiles], [["org/api"], { api: { land: "push" } }, { all: { on_for: ["*"] } }], "the repos, the user's settings for them, and the user's profiles came in");
   assert.deepEqual(r.after, {}, "taken stays taken");
   const { IMPORTS } = await import(join(MOD, "imports.js"));
   assert.deepEqual(r.imported, Object.keys(IMPORTS));
@@ -130,7 +136,7 @@ test("several processes append at once: one log, every Event numbered once in on
 });
 
 test("areas on the log write no files of their own: State changes only by Events", () => {
-  for (const f of ["records.js", "messages.js", "state.js", "issues.js", "changes.js", "hub-settings.js"]) {
+  for (const f of ["records.js", "messages.js", "state.js", "issues.js", "changes.js", "hub-settings.js", "repo-list.js"]) {
     const src = readFileSync(join(MOD, f), "utf8");
     assert.ok(!/\b(writeFileSync|appendFileSync|writeFile|appendFile|rmSync|renameSync|mkdirSync)\b/.test(src), `${f} writes files`);
   }

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readlinkSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, node, sh, env, MOD, setHub } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, node, sh, env, MOD, setHub, keepProfile } from "./helpers.js";
 
 // Skills installed for Claude as npx skills puts them: in ~/.claude/skills, the source in ~/.agents/.skill-lock.json;
 // they're the group me-my-skills.
@@ -20,8 +20,7 @@ function skills(home) {
 }
 
 function profile(home, name, p) {
-  mkdirSync(join(home, ".local/state/coordinator/hub/profiles"), { recursive: true });
-  writeFileSync(join(home, ".local/state/coordinator/hub/profiles", `${name}.json`), JSON.stringify(p));
+  keepProfile(home, name, p);
 }
 
 test("profiles on for a repo: the repo's own first, then the user's on for it; combined, skills add up and the later setup wins", (t) => {

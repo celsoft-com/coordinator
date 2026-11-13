@@ -9,6 +9,7 @@ import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
 import { development } from "./hub-settings.js";
+import { hubLog, hubState } from "./hub-log.js";
 
 // Every setting: its default, and what it takes.
 export const SETTINGS = {
@@ -20,7 +21,6 @@ export const SETTINGS = {
   during_every: { default: 2, check: (v) => (Number.isInteger(v) && v >= 1 && v <= 60) || "during_every is minutes, 1 to 60" },
 };
 const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default]));
-const file = (repo) => join(HUB, "repos", `${repo}.json`);
 
 const parse = (text, where) => {
   if (!text) return {};
@@ -32,9 +32,7 @@ const parse = (text, where) => {
 };
 
 // The user's own settings for a repo on this hub ({} when none, or when this machine isn't a hub).
-export function own(repo) {
-  return existsSync(file(repo)) ? parse(readFileSync(file(repo), "utf8"), file(repo)) : {};
-}
+export const own = (repo) => hubState().repoSettings?.[repo] ?? {};
 
 // The repo's own settings, from its default branch (checkout: its main checkout).
 export function theirs(checkout, base) {
@@ -61,8 +59,11 @@ export function effective(repo, checkout, base, mine = own(repo)) {
 }
 
 // Sets (or, with null in `clear`, removes) the user's own settings for a repo on this hub.
-export function set(repo, change) {
+export const set = (repo, change) => {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub.", 6);
+  return hubLog().locked(() => set_(repo, change));
+};
+function set_(repo, change) {
   const next = { ...own(repo) };
   for (const [k, v] of Object.entries(change)) {
     if (!(k in SETTINGS)) throw new Refusal(`There's no repo setting ${k}; there are ${Object.keys(SETTINGS).join(", ")}.`, 2);
@@ -74,8 +75,7 @@ export function set(repo, change) {
       next[k] = v;
     }
   }
-  mkdirSync(join(HUB, "repos"), { recursive: true });
-  writeFileSync(file(repo), `${JSON.stringify(next, null, 2)}\n`);
+  hubLog().append({ type: "repo.settings", repo, settings: next });
   announce();
   return next;
 }
