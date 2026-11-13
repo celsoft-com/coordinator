@@ -1,9 +1,9 @@
 // Messages on the hub: between slots, from the user, and to the user. Each is delivered into the receiving agent's
-// terminal (hc send), or kept for the slot's next agent when none is running (given to it as its first prompt),
-// and recorded in messages.jsonl. Messages to the user are kept as unread on their sender's slot until the user
-// has seen that slot. Run by Node, never loaded by the mod.
+// terminal (hc send), or kept for the slot's next agent when none is running (given to it as its first prompt).
+// Every change is an Event on the hub's log (log.js), and what's read is the hub's State (state.js). Messages to
+// the user are unread on their sender's slot until the user has seen that slot. Run by Node, never loaded by the mod.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseSlot, sender, LABEL } from "./shared.js";
@@ -15,7 +15,7 @@ export const USER = "user";
 const WORKTREES = join(homedir(), ".herdr/worktrees");
 const line = (text) => text.split("\n")[0].slice(0, 200);
 
-// state: the server's folder; agents(): the live agents by slot; hc(...args): herdr-core's command.
+// log: the hub's log (log.js); agents(): the live agents by slot; hc(...args): herdr-core's command.
 // deliver(address, text, failed, { only, sent }): types a message into an agent's terminal (hc send, which waits
 // while the user has an unfinished draft there; `only`: only while its status is that), calling sent() once it
 // has and failed() if it couldn't; the hub's server gives one that never waits.
@@ -29,24 +29,7 @@ const typeIn = (hc) => (address, text, failed, { only, sent } = {}) => {
   sent?.();
 };
 
-export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
-  const LOG = join(state, "messages.jsonl");
-  const SEEN = join(state, "seen.json");
-  const pending = (slot) => join(state, "pending", ...slot.split("@")) + ".jsonl";
-  const readLines = (file) => {
-    try {
-      return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-    } catch {
-      return [];
-    }
-  };
-  const seen = () => {
-    try {
-      return JSON.parse(readFileSync(SEEN, "utf8"));
-    } catch {
-      return {};
-    }
-  };
+export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   const tryHc = (...args) => {
     try {
       hc(...args);
@@ -61,6 +44,7 @@ export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
     }
   };
   const signed = (m) => `From ${sender(m.from)}${m.from.address ? ` (${m.from.address})` : ""}${m.about ? `, about ${m.about}` : ""}: ${m.message}`;
+  const state = () => log.state();
 
   // Sends a message to a slot or the user; says how it went (delivered, queued for the slot's next agent, or kept for the user).
   function send({ from, to, message, about = null }) {
@@ -70,6 +54,7 @@ export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
     const m = { at: new Date().toISOString(), from, to, about, message };
     if (to === USER) {
       m.state = "kept";
+      log.append({ type: "message.sent", message: m });
       tryHc("label", "coordinator", `${LABEL.inbox}=${Date.now()}`);
     } else {
       const found = agents().filter((a) => a.slot === to);
@@ -77,10 +62,10 @@ export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
       if (found.length === 1) {
         m.address = found[0].address;
         m.state = "delivered";
+        log.append({ type: "message.sent", message: m });
         // Not delivered after all (its agent ended meanwhile): kept for the slot's next agent instead.
         deliver(m.address, signed(m), () => {
-          mkdirSync(dirname(pending(to)), { recursive: true });
-          appendFileSync(pending(to), `${JSON.stringify({ ...m, state: "queued" })}\n`);
+          log.append({ type: "message.undelivered", to, at: m.at });
           tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
         });
         tryHc("label", m.address, `${LABEL.message}=← ${sender(from)}: ${line(message)}`);
@@ -90,14 +75,11 @@ export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
         // Or a slot the hub prepared on a machine agents run on (its record names the machine).
         if (!existsSync(join(WORKTREES, slot.repo, slot.track)) && !onIssue(slot) && !readSlot(to).machine) throw new Refusal(`There's no slot ${to} (no worktree at ~/.herdr/worktrees/${slot.repo}/${slot.track}, no machine it was started on, and ${slot.repo} isn't on an open issue ${slot.track}).`, 3);
         m.state = "queued";
-        mkdirSync(dirname(pending(to)), { recursive: true });
-        appendFileSync(pending(to), `${JSON.stringify(m)}\n`);
+        log.append({ type: "message.sent", message: m });
         tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
       }
     }
     if (from.address) tryHc("label", from.address, `${LABEL.message}=→ ${to}: ${line(message)}`);
-    mkdirSync(state, { recursive: true });
-    appendFileSync(LOG, `${JSON.stringify(m)}\n`);
     return m;
   }
 
@@ -108,51 +90,47 @@ export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
     deliver(address, signed(m), () => done(false), {
       only: "working",
       sent: () => {
-        mkdirSync(state, { recursive: true });
-        appendFileSync(LOG, `${JSON.stringify(m)}\n`);
+        log.append({ type: "message.sent", message: m });
         done(true);
       },
     });
   }
 
+  // The messages kept for a slot's next agent.
+  const kept = (slot) => {
+    const ats = new Set(state().pending[slot] ?? []);
+    return state().messages.filter((m) => m.to === slot && ats.has(m.at));
+  };
+
   // The last `limit` messages, or those to or from one slot. One kept for a slot's next agent that it has since
   // been given (no longer waiting) says so: "given".
-  function log({ limit = 20, slot = null } = {}) {
-    const all = readLines(LOG);
-    const waits = (m) => readLines(pending(m.to)).some((p) => p.at === m.at && p.message === m.message);
+  function log_({ limit = 20, slot = null } = {}) {
+    const all = state().messages;
+    const waits = (m) => (state().pending[m.to] ?? []).includes(m.at);
     return (slot ? all.filter((m) => m.to === slot || m.from?.slot === slot) : all).slice(-limit).map((m) => (m.state === "queued" && !waits(m) ? { ...m, state: "given" } : m));
   }
 
   // Messages kept for a slot's next agent, as the text its agent starts with ("" when none wait), left kept.
   function peek({ slot }) {
-    const waiting = readLines(pending(slot));
+    const waiting = kept(slot);
     return waiting.length ? `Messages came for this slot while no agent was running here:\n\n${waiting.map(signed).join("\n\n")}` : "";
   }
 
   // Messages kept for a slot's next agent, taken: the text its agent starts with, or "" when none wait.
   function take({ slot }) {
     const text = peek({ slot });
-    rmSync(pending(slot), { force: true });
+    if (state().pending[slot]) log.append({ type: "message.taken", slot });
     return text;
   }
 
   // Slots with messages waiting for their next agent: { slot: count }.
-  function waiting() {
-    const out = {};
-    const root = join(state, "pending");
-    if (!existsSync(root)) return out;
-    for (const m of readLines(LOG).filter((m) => m.state === "queued")) {
-      const n = readLines(pending(m.to)).length;
-      if (n) out[m.to] = n;
-    }
-    return out;
-  }
+  const waiting = () => Object.fromEntries(Object.entries(state().pending).filter(([, ats]) => ats.length).map(([slot, ats]) => [slot, ats.length]));
 
   // The user's messages, by the slot that sent them: { slot: { unread, last } } (unread: since the user last saw it).
   function inbox() {
-    const s = seen();
+    const s = state().seen;
     const out = {};
-    for (const m of readLines(LOG).filter((m) => m.to === USER)) {
+    for (const m of state().messages.filter((m) => m.to === USER)) {
       const slot = m.from?.slot ?? "";
       const e = (out[slot] ??= { unread: 0, last: null });
       e.last = m;
@@ -163,13 +141,37 @@ export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
 
   // The user has seen a slot's messages.
   function markSeen({ slot }) {
-    const s = seen();
-    s[slot] = new Date().toISOString();
-    mkdirSync(state, { recursive: true });
-    writeFileSync(SEEN, `${JSON.stringify(s, null, 2)}\n`);
+    const at = new Date().toISOString();
+    log.append({ type: "message.seen", slot, at });
     tryHc("label", "coordinator", `${LABEL.inbox}=${Date.now()}`);
-    return { slot, seen: s[slot] };
+    return { slot, seen: at };
   }
 
-  return { peek, send, remind, log, take, waiting, inbox, markSeen };
+  return { peek, send, remind, log: log_, take, waiting, inbox, markSeen };
+}
+
+// The messages as they were kept before the hub's log (messages.jsonl, pending/, seen.json in `dir`), as State's
+// part for them, to seed the log the first time.
+export function seedMessages(dir) {
+  const lines = (file) => {
+    try {
+      return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    } catch {
+      return [];
+    }
+  };
+  const messages = lines(join(dir, "messages.jsonl"));
+  const pending = {};
+  const root = join(dir, "pending");
+  if (existsSync(root))
+    for (const repo of readdirSync(root))
+      for (const f of readdirSync(join(root, repo)).filter((f) => f.endsWith(".jsonl"))) {
+        const ats = lines(join(root, repo, f)).map((m) => m.at);
+        if (ats.length) pending[`${repo}@${f.slice(0, -6)}`] = ats;
+      }
+  let seen = {};
+  try {
+    seen = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8"));
+  } catch {}
+  return { messages: messages.slice(-5000), pending, seen };
 }

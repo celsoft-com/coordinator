@@ -122,7 +122,7 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
       when.push(term.turn);
     };
     const when = [];
-    const mail = messages({ state, agents: () => [], hc });
+    const mail = messages({ log: (await import(mod + "/log.js")).openLog(state + "/log"), agents: () => [], hc });
     const at = (turn, state_) => {
       term = { ...term, turn, status: { state: state_ } };
       remindAll(mail, (done) => done(JSON.stringify({ terminals: [term] })), state, tracker);

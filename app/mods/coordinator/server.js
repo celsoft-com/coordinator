@@ -17,7 +17,9 @@ import { fileStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
-import { messages, sendArgs } from "./messages.js";
+import { messages, sendArgs, seedMessages } from "./messages.js";
+import { openLog } from "./log.js";
+import { empty } from "./state.js";
 import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc, HC } from "./hc.js";
@@ -162,7 +164,9 @@ export function serve(path) {
       if (!only) console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
       failed();
     });
-  const mail = messages({ state: STATE, agents, hc, deliver });
+  // The hub's State, changed only by Events on its log (log.js); seeded the first time from the files kept before it.
+  const hubLog = openLog(join(STATE, "log"), { seed: () => ({ ...empty(), ...seedMessages(STATE) }) });
+  const mail = messages({ log: hubLog, agents, hc, deliver });
   const history = changes(STATE);
   const THROTTLE = join(STATE, "throttle.json");
   // Each machine's memory and its agents', read every 20 seconds (the hub's own computer here, the rest with coord
@@ -218,6 +222,9 @@ export function serve(path) {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
     // A request on the bus names its slot, not its terminal: the slot's agent's is found here, so its labels show.
+    // The hub's State, and the Events after a number (waiting a while for one), for the mod's own copy.
+    hubState: () => ({ seq: hubLog.state().seq, state: hubLog.state() }),
+    events: ({ after, wait = true }) => (wait ? hubLog.wait(after) : hubLog.after(after)),
     send: (p) => mail.send({ ...p, from: withAddress(p.from) }),
     log: (p) => mail.log(p),
     take: (p) => mail.take(p),

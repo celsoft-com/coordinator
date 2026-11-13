@@ -267,7 +267,7 @@ test("a merged PR's slot hears of it even with no agent running: the message is 
   const out = execFileSync("node", ["--input-type=module", "-e", `
     const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
     const { messages } = await import(${JSON.stringify(MOD + "/messages.js")});
-    const mail = messages({ state: process.env.HOME + "/state", agents: () => [], hc: () => "" });
+    const mail = messages({ log: (await import(${JSON.stringify(MOD + "/log.js")})).openLog(process.env.HOME + "/state/log"), agents: () => [], hc: () => "" });
     const l = new Landings({ landings: {}, save() {} }, { hc: () => "", tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }), addressOf: () => null });
     l.land({ cwd: ${JSON.stringify(demo)} });
     l.watch();
@@ -356,7 +356,7 @@ test("a lead: set on one of the issue's repos, told in each slot's brief; a mess
     const { leadBrief } = await import(mod + "/issues.js");
     const { messages } = await import(mod + "/messages.js");
     const a = launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state" }).args;
-    const m = messages({ state: process.env.HOME + "/state", agents: () => [], hc: () => "" });
+    const m = messages({ log: (await import(mod + "/log.js")).openLog(process.env.HOME + "/state/log"), agents: () => [], hc: () => "" });
     const sent = m.send({ from: { slot: "demo@t9" }, to: "api@t9", message: "Add the endpoint." });
     let refused = null;
     try { m.send({ from: { slot: "demo@t9" }, to: "web@t9", message: "x" }); } catch (e) { refused = e.message; }

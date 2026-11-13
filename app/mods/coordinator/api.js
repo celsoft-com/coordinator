@@ -153,6 +153,17 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
     // The user's browser: documents for a paired one, the pairing page for any other.
     if (req.method === "GET" && req.url.startsWith("/docs/")) return page(req, res);
     if (req.method === "POST" && req.url === "/pair") return pairing(req, res);
+    // The hub's State for the user's mod, and the Events after a number (waiting up to 25 seconds for one): the
+    // mod keeps its own copy from them. Events gone from the log answer null: load State again.
+    if (req.method === "GET" && (req.url === "/state" || req.url.startsWith("/events?"))) {
+      if (!allowed(req.headers.authorization)) return reply(401, { error: "not the user's token" });
+      const m = methods();
+      if (!m?.hubState) return reply(503, { error: "the hub's server isn't serving State" });
+      if (req.url === "/state") return reply(200, m.hubState());
+      const after = Number(new URL(req.url, "http://hub").searchParams.get("after"));
+      if (!Number.isInteger(after) || after < 0) return reply(400, { error: "events?after=<a number>" });
+      return Promise.resolve(m.events({ after })).then((events) => reply(200, { events }));
+    }
     if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return reply(404, { error: "POST /coord or /bus" });
     // /bus: an agent, known by its own token (start.js), acting as its slot alone; /coord: the user's mod.
     const agent = req.url === "/bus" ? slotOfToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1]) : null;
