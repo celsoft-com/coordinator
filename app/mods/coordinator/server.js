@@ -27,6 +27,8 @@ import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "./machines.js";
 import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
 import { step, said } from "./reminders.js";
+import { turnTracker } from "./turns.js";
+import { createInterface } from "node:readline";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
@@ -79,8 +81,19 @@ const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTermina
 // time per slot; read without holding the server up. The counts are kept in reminding.json, by slot, so changing
 // them never touches the slot's record (whose every change refreshes the user's panel).
 const REMIND_MS = 10_000;
+// Every agent's turns as they end and begin, from herdr-core's live events, followed again should they stop.
+const tracker = turnTracker();
+function followTurns() {
+  const child = spawn(HC, ["events", "--json"], { stdio: ["ignore", "pipe", "ignore"] });
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    try {
+      for (const t of JSON.parse(line).terminals ?? []) tracker.update(t);
+    } catch {}
+  });
+  child.on("exit", () => setTimeout(followTurns, 5000).unref?.());
+}
 const reminding = new Set();
-export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), state = STATE) {
+export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), state = STATE, turns = tracker) {
   const FILE = join(state, "reminding.json");
   const counts = () => readJson(FILE) ?? {};
   const keep = (slot, c) => {
@@ -101,7 +114,7 @@ export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "u
       const rec = readSlot(a.slot);
       if (!rec.reminders?.length) continue;
       const was = counts()[a.slot] ?? null;
-      const c = step(was, a, rec.reminders);
+      const c = step(was, a, rec.reminders, (turn) => turns.startedAtOnce(a.address, turn));
       if (JSON.stringify(c) !== JSON.stringify(was)) keep(a.slot, c);
       if (!c.due.length || a.status !== "working" || reminding.has(a.slot)) continue;
       const r = c.due[0];
@@ -109,7 +122,8 @@ export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "u
       mail.remind({ to: a.slot, address: a.address, text: said(r) }, (sent) => {
         reminding.delete(a.slot);
         const now = counts()[a.slot];
-        if (sent && now) keep(a.slot, { ...now, due: now.due.filter((d) => d.text !== r.text) });
+        // Typed in during this turn: should it start the next one itself, that turn isn't counted.
+        if (sent && now) keep(a.slot, { ...now, due: now.due.filter((d) => d.text !== r.text), typedIn: a.turn });
       });
     }
   });
@@ -282,6 +296,7 @@ export function serve(path) {
   setTimeout(giveGithub, 30_000).unref?.();
   setInterval(readMachines, READ_MS);
   readMachines();
+  followTurns();
   setInterval(() => remindAll(mail), REMIND_MS);
   watch();
 }

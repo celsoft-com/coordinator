@@ -108,6 +108,8 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
     const { writeSlot } = await import(mod + "/records.js");
     const { remindAll } = await import(mod + "/server.js");
     const { messages } = await import(mod + "/messages.js");
+    const { turnTracker } = await import(mod + "/turns.js");
+    const tracker = turnTracker();
     const state = process.env.HOME + "/st";
     const rs = remindersFor("demo", "org/demo");
     writeSlot("demo@t9", { reminders: rs });
@@ -117,11 +119,13 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
     const hc = (...a) => {
       if (a[1] === "--if" && term.status.state !== a[2]) throw new Error("t5 is idle, not working");
       typed.push(a.join(" "));
+      when.push(term.turn);
     };
+    const when = [];
     const mail = messages({ state, agents: () => [], hc });
     const at = (turn, state_) => {
       term = { ...term, turn, status: { state: state_ } };
-      remindAll(mail, (done) => done(JSON.stringify({ terminals: [term] })), state);
+      remindAll(mail, (done) => done(JSON.stringify({ terminals: [term] })), state, tracker);
     };
     const n = () => typed.length;
     at(3, "working");
@@ -135,12 +139,18 @@ test("reminders: the hub counts each agent's turns from herdr-core and sends tho
     at(14, "working");
     at(14, "working");
     const absorbed = n();
-    for (let x = 15; x <= 23; x++) at(x, "working");
-    console.log(JSON.stringify({ rs, nine, whileIdle, tenth, absorbed, typed, log: mail.log({ slot: "demo@t9" }) }));`);
+    // Typed in at the very end of turn 14, it started turn 15 itself the moment 14 ended (herdr-core's events):
+    // turn 15 isn't counted.
+    tracker.update({ address: "t5", turn: 14, status: { state: "working" }, status_ms: 1000 });
+    tracker.update({ address: "t5", turn: 14, status: { state: "done" }, status_ms: 2000 });
+    tracker.update({ address: "t5", turn: 15, status: { state: "working" }, status_ms: 2200 });
+    for (let x = 15; x <= 24; x++) at(x, "working");
+    console.log(JSON.stringify({ rs, nine, whileIdle, tenth, absorbed, typed, when, log: mail.log({ slot: "demo@t9" }) }));`);
   assert.deepEqual(r.rs, [{ every: 10, text: "Be succinct.", profiles: ["all"] }, { every: 15, text: "Check the plan.", profiles: ["all", "test"] }], "the same reminder from two profiles once");
   assert.deepEqual([r.nine, r.whileIdle, r.tenth, r.absorbed], [0, 0, 1, 1], "due at its 10th turn, held while idle, sent once it works; a reminder never counts as a turn");
   assert.equal(r.typed[0], "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct.");
-  assert.deepEqual(r.typed.slice(1), ["send --if working t5 From the user: Reminder (your all, test profiles, every 15 turns): Check the plan.", "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct."], "15 turns, then 20");
+  assert.deepEqual(r.typed.slice(1), ["send --if working t5 From the user: Reminder (your all, test profiles, every 15 turns): Check the plan.", "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct."], "15 turns, then 20, the turn the reminder started not among them");
+  assert.deepEqual(r.when, [14, 19, 24], "each at the turn its count reached, one later for the uncounted turn");
   assert.equal(r.log.filter((m) => m.reminder).length, 3, "each recorded in the slot's messages");
 });
 
@@ -225,4 +235,19 @@ test("on a machine that isn't the hub, an agent starts from the launch file alon
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["me-my-skills"], "its repo's Default skills turned off, as handed over");
   assert.ok(!existsSync(join(home, ".local/state/coordinator/hub")), "no hub here");
+});
+
+test("a turn that begins the moment the one before ends was started by a queued message; one a person starts later wasn't", async () => {
+  const { turnTracker } = await import(join(MOD, "turns.js"));
+  const t = turnTracker();
+  const at = (turn, state, ms) => t.update({ address: "t5", turn, status: { state }, status_ms: ms });
+  at(3, "working", 0);
+  at(3, "done", 1000);
+  at(4, "working", 1300);
+  at(4, "idle", 5000);
+  at(5, "working", 9000);
+  at(6, "working", 9500);
+  assert.equal(t.startedAtOnce("t5", 4), true, "at once after turn 3 ended");
+  assert.equal(t.startedAtOnce("t5", 5), false, "a person's reply, seconds later");
+  assert.equal(t.startedAtOnce("t5", 6), true, "never stopped working between them");
 });
