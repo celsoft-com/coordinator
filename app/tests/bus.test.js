@@ -237,3 +237,37 @@ test("an agent changes an issue on the bus as the user would: edits it, links it
   assert.deepEqual(issue.links.map((l) => [l.label, l.url, l.by]), [["Ticket", "https://example.com/T-1", "coordinator@fix-login"]], "linked as the agent's slot");
   assert.deepEqual(JSON.parse(r.docs.stdout), []);
 });
+
+test("the user's console: MCP over HTTP at /mcp with the user's token alone, its one tool acting as the user, approvals and answers included", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "demo@t1": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t1", "One", "--repos", "demo"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub-run.js"), "plan", "https://example.com/plan", "--name", "Plan", "--issue", "t1"], { env: env(home) });
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const mcp = (token, msg) => fetch(made.url + "/mcp", { method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(msg) }).then(async (r) => ({ status: r.status, body: r.status === 202 ? null : await r.json() }));
+    const call = (type, body) => mcp(made.token, { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "send", arguments: { type, body } } });
+    const out = {};
+    out.init = await mcp(made.token, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+    out.note = await mcp(made.token, { jsonrpc: "2.0", method: "notifications/initialized" });
+    out.list = await mcp(made.token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    out.approve = await call("approve", { slug: "t1", plan: "Plan" });
+    out.noSlug = await call("issue", {});
+    out.stage = await call("stage", { name: "building" });
+    out.agent = await mcp("agent-token", { jsonrpc: "2.0", id: 3, method: "tools/list" });
+    out.get = (await fetch(made.url + "/mcp", { headers: { authorization: "Bearer " + made.token } })).status;
+    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.init.body.result.serverInfo.name, "bus");
+  assert.equal(r.note.status, 202, "a notification gets no answer");
+  const tool = r.list.body.result.tools[0];
+  assert.equal(tool.name, "send");
+  assert.ok(["approve", "follower", "read", "issues"].every((x) => tool.inputSchema.properties.type.enum.includes(x)) && !tool.inputSchema.properties.type.enum.includes("land"), "the user's types, not a slot's own work");
+  assert.ok(!r.approve.body.result.isError, r.approve.body.result.content[0].text);
+  assert.match(r.approve.body.result.content[0].text, /"approved"/);
+  assert.match(r.noSlug.body.result.content[0].text, /issue needs slug/);
+  assert.match(r.stage.body.result.content[0].text, /There's no type stage/);
+  assert.equal(r.agent.status, 401, "an agent's token isn't the user's");
+  assert.equal(r.get, 405);
+});

@@ -23,28 +23,49 @@ async function ask(type, body) {
   }
 }
 
-// The tool, described with the hub's catalog of types, read once at start.
+// The one tool, `send`, described with a catalog of types ([{ type, about, body }]); `what`: what the caller does with
+// it, in a line.
+export function sendTool(types, what = "Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines.") {
+  const listed = types.map((t) => `- ${t.type}: ${t.about} Body: ${JSON.stringify(t.body.properties)}${t.body.required.length ? `, required ${t.body.required.join(", ")}` : ""}.`).join("\n");
+  return {
+    name: "send",
+    description: `${what} One request, typed:\n${listed || "(the hub can't be reached now; try again)"}`,
+    inputSchema: { type: "object", properties: { type: { type: "string", enum: types.length ? types.map((t) => t.type) : undefined }, body: { type: "object" } }, required: ["type"] },
+  };
+}
+
+// The answer to one MCP message (JSON-RPC), or null for a notification: `describe()` gives the tool, `ask(type, body)`
+// runs a request ({ code, stdout, stderr }).
+export async function mcpAnswer(msg, { describe, ask }) {
+  const { id, method, params } = msg ?? {};
+  if (id === undefined) return null;
+  const reply = (result) => ({ jsonrpc: "2.0", id, result });
+  const error = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+  if (method === "initialize") return reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "bus", version: "1.0.0" } });
+  if (method === "ping") return reply({});
+  if (method === "tools/list") return reply({ tools: [await describe()] });
+  if (method !== "tools/call") return error(-32601, `No method ${method}.`);
+  if (params?.name !== "send") return error(-32602, `There's one tool, send; not ${params?.name}.`);
+  const r = await ask(params.arguments?.type, params.arguments?.body ?? {});
+  const text = [r.stdout?.trim(), r.stderr?.trim()].filter(Boolean).join("\n") || (r.code === 0 ? "Done." : "It failed, saying nothing.");
+  return reply({ content: [{ type: "text", text }], isError: r.code !== 0 });
+}
+
+// The agent's tool, described with the hub's catalog of types, read once at start.
 async function tool() {
   const r = await ask("catalog");
   let types = [];
   try {
     types = JSON.parse(r.stdout);
   } catch {}
-  const listed = types.map((t) => `- ${t.type}: ${t.about} Body: ${JSON.stringify(t.body.properties)}${t.body.required.length ? `, required ${t.body.required.join(", ")}` : ""}.`).join("\n");
-  return {
-    name: "send",
-    description: `Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. One request, typed:\n${listed || "(the hub can't be reached now; try again)"}`,
-    inputSchema: { type: "object", properties: { type: { type: "string", enum: types.length ? types.map((t) => t.type) : undefined }, body: { type: "object" } }, required: ["type"] },
-  };
+  return sendTool(types);
 }
-
-const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
-const error = (id, code, message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } })}\n`);
 
 // Serves MCP on stdin and stdout for the agent whose launch file is at `file`.
 export async function serve(file, input = process.stdin) {
   launch = JSON.parse(readFileSync(file, "utf8"));
   let described = null;
+  const describe = async () => (described ??= await tool());
   for await (const line of createInterface({ input })) {
     let msg;
     try {
@@ -52,18 +73,8 @@ export async function serve(file, input = process.stdin) {
     } catch {
       continue;
     }
-    const { id, method, params } = msg;
-    if (id === undefined) continue;
-    if (method === "initialize") reply(id, { protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "bus", version: "1.0.0" } });
-    else if (method === "ping") reply(id, {});
-    else if (method === "tools/list") reply(id, { tools: [(described ??= await tool())] });
-    else if (method !== "tools/call") error(id, -32601, `No method ${method}.`);
-    else if (params?.name !== "send") error(id, -32602, `There's one tool, send; not ${params?.name}.`);
-    else {
-      const r = await ask(params.arguments?.type, params.arguments?.body ?? {});
-      const text = [r.stdout?.trim(), r.stderr?.trim()].filter(Boolean).join("\n") || (r.code === 0 ? "Done." : "It failed, saying nothing.");
-      reply(id, { content: [{ type: "text", text }], isError: r.code !== 0 });
-    }
+    const answer = await mcpAnswer(msg, { describe, ask });
+    if (answer) process.stdout.write(`${JSON.stringify(answer)}\n`);
   }
 }
 

@@ -23,6 +23,7 @@ import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
 import { openTakeOn } from "./start-dialog.js";
+import { openConsole } from "./console.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface } from "./ui-controls.js";
@@ -303,8 +304,8 @@ export class PanelView {
     const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
-        // SAMPLE: the console, your own Claude on the bus as you, opened or focused here.
-        tabBarButton(t, "co-console", "mods/coordinator/console.svg", "Console", false, () => notify({ title: "Sample", body: "The console would open here: your own Claude, on the bus as you, kept running on the hub.", level: "info" })),
+        // The console: the user's own Claude on this computer, on the bus as them; opened, or focused when it runs.
+        tabBarButton(t, "co-console", "mods/coordinator/console.svg", "Console", false, () => act("Couldn't open the console", () => openConsole())),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))

@@ -245,13 +245,62 @@ export const OFF_BUS = {
   "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the mod's start",
 };
 
-// The catalog an agent is shown: each type, when to use it, and its body.
-export const catalog = () => Object.entries(TYPES).map(([type, t]) => ({ type, about: t.about, body: { type: "object", properties: t.body, required: t.required ?? [] } }));
+// What the user's console does as the user (console.js): the agents' types that aren't a slot's own work, each
+// naming the issue or slot an agent's would default to its own; the user's own approvals and answers; and reading
+// any slot's messages, or the latest of all.
+const asUser = (name, required = []) => ({ ...TYPES[name], required: [...new Set([...(TYPES[name].required ?? []), ...required])] });
+export const USER_TYPES = {
+  message: TYPES.message,
+  read: {
+    about: "The latest messages: a slot's (to or from it), or all of them.",
+    body: { slot: str("repo@track (optional)"), limit: int("how many (default 20)") },
+    args: (b) => ["log", String(b.limit ?? 20), ...(b.slot ? ["--slot", b.slot] : [])],
+  },
+  issue: asUser("issue", ["slug"]),
+  issues: TYPES.issues,
+  open: asUser("open", ["repos"]),
+  comment: asUser("comment", ["slug"]),
+  edit: asUser("edit", ["slug"]),
+  close: asUser("close", ["slug"]),
+  link: asUser("link", ["slug"]),
+  block: asUser("block", ["slug"]),
+  move: TYPES.move,
+  lead: asUser("lead", ["slug"]),
+  leash: asUser("leash", ["slug"]),
+  draft: TYPES.draft,
+  approve: {
+    about: "The user's approval of a plan on an issue: its slots are told to build it.",
+    body: { slug: str("the issue"), plan: str("the plan's name") },
+    required: ["slug", "plan"],
+    args: (b) => ["plan", "approve", b.plan, "--issue", b.slug, "--json"],
+  },
+  follower: {
+    about: "A repo brought onto an issue to follow its lead, at once; or the user's answer (yes or no) to its lead's asking for it.",
+    body: { slug: str("the issue"), repo: str("the repo"), answer: str("yes or no, to the lead's asking (optional)") },
+    required: ["slug", "repo"],
+    args: (b) => (b.answer ? ["issue", "follower-answer", b.slug, b.repo, b.answer, "--json"] : ["issue", "follower", b.slug, b.repo, "--json"]),
+  },
+  docs: asUser("docs", ["slug"]),
+  slot: asUser("slot", ["slot"]),
+  agents: TYPES.agents,
+  repos: TYPES.repos,
+  repo: TYPES.repo,
+  profiles: TYPES.profiles,
+  skills: TYPES.skills,
+  throttle: TYPES.throttle,
+  machines: TYPES.machines,
+  hub: TYPES.hub,
+  github: TYPES.github,
+  changes: TYPES.changes,
+};
+
+// The catalog a caller is shown: each type, when to use it, and its body.
+export const catalog = (types = TYPES) => Object.entries(types).map(([type, t]) => ({ type, about: t.about, body: { type: "object", properties: t.body, required: t.required ?? [] } }));
 
 // What's wrong with a request, or null.
-function wrong(type, body) {
-  const t = TYPES[type];
-  if (!t) return `There's no type ${type}; there are ${Object.keys(TYPES).join(", ")}.`;
+function wrong(type, body, types = TYPES) {
+  const t = types[type];
+  if (!t) return `There's no type ${type}; there are ${Object.keys(types).join(", ")}.`;
   if (body !== undefined && (typeof body !== "object" || body === null || Array.isArray(body))) return "body is an object.";
   for (const k of t.required ?? []) if (body?.[k] === undefined || body[k] === "") return `${type} needs ${k}.`;
   if (t.one && t.one.filter((k) => body?.[k] !== undefined && body[k] !== "").length !== 1) return `${type} needs one of ${t.one.join(" or ")}.`;
@@ -286,4 +335,11 @@ export async function handle(slot, type, body, run) {
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// One request from the user's console: run as the user by `run(args, env)`, answered as { code, stdout, stderr }.
+export async function handleUser(type, body, run) {
+  const bad = wrong(type, body, USER_TYPES);
+  if (bad) return { code: 2, stdout: "", stderr: bad };
+  return run(USER_TYPES[type].args(body ?? {}, null, undefined, null), {});
 }

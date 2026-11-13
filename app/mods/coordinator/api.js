@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { slotOfToken } from "./start.js";
-import { catalog, handle as ask } from "./bus.js";
+import { catalog, handle as ask, handleUser, USER_TYPES } from "./bus.js";
+import { mcpAnswer, sendTool } from "./port.js";
 import * as pages from "./pages.js";
 
 const FILE = () => join(HUB, "api.json");
@@ -177,6 +178,35 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
       const after = Number(new URL(req.url, "http://hub").searchParams.get("after"));
       if (!Number.isInteger(after) || after < 0) return reply(400, { error: "events?after=<a number>" });
       return Promise.resolve(m.events({ after })).then((events) => reply(200, { events }));
+    }
+    // The user's console: MCP over HTTP with the user's token, its one tool asking as the user (bus.js USER_TYPES).
+    if (req.url === "/mcp") {
+      if (req.method !== "POST") return reply(405, { error: "POST JSON-RPC to /mcp" });
+      if (!allowed(req.headers.authorization)) return reply(401, { error: "not the user's token" });
+      if (stale()) return;
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+        if (body.length > BODY_MAX) req.destroy();
+      });
+      req.on("end", async () => {
+        let msg;
+        try {
+          msg = JSON.parse(body);
+        } catch {
+          return reply(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Not JSON." } });
+        }
+        const answered = await mcpAnswer(msg, {
+          describe: () => sendTool(catalog(USER_TYPES), "Everything you do with Coordinator, as the user: messages, issues, plans and approvals, followers, slots, repos and their settings, profiles, skills, the throttle, machines."),
+          ask: (type, body) => handleUser(type, body, (args) => answer(args, undefined, null, methods())),
+        });
+        if (!answered) {
+          res.writeHead(202);
+          return res.end();
+        }
+        reply(200, answered);
+      });
+      return;
     }
     if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return reply(404, { error: "POST /coord or /bus" });
     // /bus: an agent, known by its own token (start.js), acting as its slot alone; /coord: the user's mod.

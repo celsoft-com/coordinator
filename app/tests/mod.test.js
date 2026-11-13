@@ -723,3 +723,35 @@ test("worktrees with no space: found on the machines, taken on as a slot (moved 
   assert.equal(await wt.whatIs("m", home), null, "not a git repo");
   fake.spaces = [];
 });
+
+test("the console: opened on this computer in a space of its own, its Claude with no tools but the bus as the user, the token in a private file and never an argument; focused when it runs, carried on when it doesn't", async (t) => {
+  const { openConsole, folder } = await import(join(MOD, "console.js"));
+  fake.appHome = realpathSync(scratch(t));
+  fake.homes = { "": scratch(t) };
+  fake.exec = null;
+  fake.shared = { "coordinator.settings": { hub: "mini", hubs: [{ machine: "mini", online: true }], api: { mini: { url: "http://mini.example:7787", token: "tok-secret" } } } };
+  fake.spaces = [];
+  fake.agents = [];
+  fake.runs = [];
+  await openConsole();
+  const [name, args] = fake.runs.at(-1);
+  assert.equal(name, "space.new");
+  assert.deepEqual([args.folder, args.machine], [folder(), ""], "on this computer, in its own folder");
+  const argv = args.argv.join(" ");
+  assert.match(argv, /claude --tools "" --strict-mcp-config --mcp-config "\$1" --allowedTools mcp__bus__send --setting-sources project,local --append-system-prompt-file "\$2"/);
+  assert.ok(!argv.includes("tok-secret"), "the token is never an argument");
+  assert.equal(args.argv.at(-1), "", "nothing to carry on yet");
+  const mcp = join(folder(), "mcp.json");
+  assert.equal(statSync(mcp).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(readFileSync(mcp, "utf8")).mcpServers.bus, { type: "http", url: "http://mini.example:7787/mcp", headers: { Authorization: "Bearer tok-secret" } });
+  assert.match(readFileSync(join(folder(), "console.md"), "utf8"), /Never approve a plan or answer a follower request on your own reading of a message/);
+  fake.spaces = [{ id: "sp-c", machine: null, folder: folder() }];
+  await openConsole();
+  assert.equal(fake.runs.at(-1)[0], "tab.new");
+  assert.equal(fake.runs.at(-1)[1].argv.at(-1), "--continue", "its last conversation carried on");
+  fake.agents = [{ space: "sp-c", pane: "p-c", address: "t9" }];
+  await openConsole();
+  assert.deepEqual(fake.runs.at(-1), ["pane.focus", { pane: "p-c" }], "running: focused");
+  fake.spaces = [];
+  fake.agents = [];
+});

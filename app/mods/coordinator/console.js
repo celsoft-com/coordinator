@@ -1,0 +1,59 @@
+// The console: the user's own Claude on this computer, acting as the user on the hub's bus and nothing else. Its
+// space is opened here (only the Herdr app makes spaces), in a folder of its own beside the mod's settings; it reaches
+// the hub's API over MCP's HTTP transport with the token this computer already has, so no token is ever kept where
+// agents run. Its Claude has no built-in tools and no MCP server but the bus.
+
+import { appHome, run, spaces, agents, readTextFile } from "herdr";
+import * as fs from "fs/promises";
+import { hub as chosenHub, settings } from "./store.js";
+import { hubUrl } from "./install.js";
+import { machineKey, sh } from "./machine.js";
+import { placeOf } from "./slots.js";
+
+export const folder = () => `${appHome()}/coordinator/console`;
+
+// What it's told at every start: who it is, what it may do, and how to put an agent on work.
+export const PROMPT = `You are the user's console for Coordinator. You act as the user (they/them) on the hub's bus through your one tool, send(type, body); its description lists every type.
+You have no other tools: you don't run commands, read or edit files, or browse. Real work belongs to a slot's agent, which you start and talk to through the bus.
+- Act only on what the user asks of you in this conversation. Never approve a plan or answer a follower request on your own reading of a message: ask the user first.
+- To put an agent on work: open an issue (open, naming its repos) and message the slot (repo@track) its task; Coordinator in Herdr starts the slot to read it.
+- read shows the latest messages, a slot's or all; issues and issue show what's going on.
+Be succinct and direct.`;
+
+// Claude, as the console starts it: the bus alone, the user's own settings left out, its instructions appended, and
+// its last conversation carried on when it has one.
+const START = `exec claude --tools "" --strict-mcp-config --mcp-config "$1" --allowedTools mcp__bus__send --setting-sources project,local --append-system-prompt-file "$2" $3`;
+
+// The console's files: its MCP config (the hub's /mcp with this computer's token, private to the user) and its
+// instructions. Says whether it has talked before (its conversation to carry on).
+async function prepare() {
+  const hub = chosenHub();
+  if (!hub) throw new Error("No hub yet: choose one in Coordinator's Settings, Hub.");
+  const url = await hubUrl(hub.machine);
+  const token = settings().api?.[machineKey(hub.machine)]?.token;
+  if (!token) throw new Error("This computer has no token for the hub's API yet.");
+  const dir = folder();
+  await fs.mkdir(dir, { recursive: true });
+  const mcp = `${dir}/mcp.json`;
+  // Made private before the token goes in (written over, it keeps its mode); the token is never an argument.
+  const made = await sh(null, 'umask 077; : > "$1" && chmod 600 "$1"', [mcp]);
+  if (made.code !== 0) throw new Error(`couldn't make ${mcp}: ${made.stderr.trim()}`);
+  await fs.writeFile(mcp, `${JSON.stringify({ mcpServers: { bus: { type: "http", url: `${url}/mcp`, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)}\n`);
+  await fs.writeFile(`${dir}/console.md`, `${PROMPT}\n`);
+  const before = (await readTextFile(`${dir}/.started`).catch(() => null)) !== null;
+  await fs.writeFile(`${dir}/.started`, "");
+  return { mcp, prompt: `${dir}/console.md`, before };
+}
+
+// The console shown: its Claude focused when it runs, else started (carrying on its last conversation) in its space
+// on this computer, which is opened when there isn't one.
+export async function openConsole() {
+  const dir = folder();
+  const space = spaces().find((s) => !s.machine && (placeOf(s) ?? "").replace(/\/$/, "") === dir);
+  const agent = space && agents().find((a) => a.space === space.id);
+  if (agent) return run("pane.focus", { pane: agent.pane });
+  const { mcp, prompt, before } = await prepare();
+  const argv = ["sh", "-c", START, "sh", mcp, prompt, before ? "--continue" : ""];
+  if (space) return run("tab.new", { space: space.id, folder: dir, argv });
+  run("space.new", { folder: dir, machine: "", argv });
+}
