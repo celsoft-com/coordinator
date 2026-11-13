@@ -601,7 +601,7 @@ const SKILLS = {
   ],
 };
 
-test("Settings, Skills, its Skills tab: what ships with Coordinator, each install and how every machine has it, Install everywhere and Remove", async () => {
+test("Settings, Skills: what ships with Coordinator, each install and how every machine has it, Install everywhere and Remove", async () => {
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -616,7 +616,7 @@ test("Settings, Skills, its Skills tab: what ships with Coordinator, each instal
   const dialog = new SettingsDialog(null, cx);
   await cx.settle();
   const text = textOf(dialog.render(theme));
-  for (const want of ["SKILLS", "Skills", "Profiles", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills · 2 skills · group seanodell-common-skills", "seans-mac-mini: installing…", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude: not signed in", "Install everywhere"]) assert.ok(text.includes(want), want);
+  for (const want of ["SKILLS", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills · 2 skills · group seanodell-common-skills", "seans-mac-mini: installing…", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude: not signed in", "Install everywhere"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("Sample"));
   assert.ok(text.includes("plugin widgetco from Widgetco/widgetco-skills"));
   const v = dialog.skillsView;
@@ -640,14 +640,11 @@ test("Settings, Skills, its Skills tab: what ships with Coordinator, each instal
   find(dialog.render(theme), "st-s-hubs").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-s-skills").handlers.on_click(null, cx);
   await cx.settle();
-  find(dialog.render(theme), "st-sk-tab-profiles").handlers.on_click(null, cx);
-  find(dialog.render(theme), "st-sk-tab-skills").handlers.on_click(null, cx);
-  await cx.settle();
-  assert.equal(calls.filter((c) => c.endsWith(" skills --json")).length, before + 2, "read each time Skills is shown");
+  assert.equal(calls.filter((c) => c.endsWith(" skills --json")).length, before + 1, "read each time Skills is shown");
   fake.exec = null;
 });
 
-test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
+test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
   const calls = [];
   const mine = { name: "mine", from: "yours", on_for: ["*"], skills: { "mattpocock-skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] };
   fake.exec = async (_cmd, args) => {
@@ -661,11 +658,10 @@ test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an 
   fake.props = { dialog: "settings" };
   const cx = fakeCx();
   const dialog = new SettingsDialog(null, cx);
-  find(dialog.render(theme), "st-s-skills").handlers.on_click(null, cx);
-  find(dialog.render(theme), "st-sk-tab-profiles").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-s-profiles").handlers.on_click(null, cx);
   await cx.settle();
   let text = textOf(dialog.render(theme));
-  for (const want of ["SKILLS", "Profiles", "mine", "every repo · skills from 1 group · 1 action", "New profile"]) assert.ok(text.includes(want), want);
+  for (const want of ["PROFILES", "mine", "every repo · skills from 1 group · 1 action", "New profile"]) assert.ok(text.includes(want), want);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   text = textOf(dialog.render(theme));
   for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Extra, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);

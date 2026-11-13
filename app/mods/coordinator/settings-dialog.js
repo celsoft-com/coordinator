@@ -11,7 +11,7 @@ import { openCheck } from "./check-view.js";
 import { githubStatus, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
-import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link, tabs } from "./ui.js";
+import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
 import { githubOf, setGithubOrg, reposOf } from "./hub-repos.js";
@@ -24,6 +24,7 @@ const SECTIONS = [
   { id: "hubs", title: "Hub", icon: I("server") },
   { id: "github", title: "GitHub", icon: "mods/coordinator/github.svg" },
   { id: "skills", title: "Skills", icon: "mods/coordinator/skills.svg" },
+  { id: "profiles", title: "Profiles", icon: I("shield") },
   { id: "sidebar", title: "Sidebar", icon: I("palette") },
   { id: "sync", title: "Mod sync", icon: I("refresh") },
 ];
@@ -31,9 +32,7 @@ const SECTIONS = [
 export class SettingsDialog {
   constructor(_view, cx) {
     this.handle = cx.focus_handle();
-    // Profiles are a tab of Skills, as the old page had them.
-    this.skillsTab = props()?.section === "profiles" ? "profiles" : "skills";
-    this.section = props()?.section === "profiles" ? "skills" : SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hubs";
+    this.section = SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hubs";
     this.busy = {}; // by row id: what it's doing
     this.notes = {}; // by row id: { ok, message }
     this.devs = {}; // by hub: its development folder input
@@ -45,7 +44,7 @@ export class SettingsDialog {
     // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
     cx.timer.every(2000, (cx) => this.pollSignIn(cx));
     if (this.section === "github") this.readOrgs(cx);
-    if (this.section === "skills") this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
+    if (this.section === "profiles") this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
     this.handle.focus();
   }
 
@@ -356,12 +355,8 @@ export class SettingsDialog {
         .when(!o.isNew, (el) => el.child(smallButton(t, "st-profile-delete", "Delete", (cx) => this.deleteProfile(cx)))));
   }
 
-  // Skills, with its two tabs: the skill groups, and the profiles that pick from them.
   skillsSection(t) {
-    return v_flex().w_full()
-      .child(sectionHeading(t, "Skills"))
-      .child(tabs(t, "st-sk-tab", [["skills", "Skills", this.skillsView.count()], ["profiles", "Profiles", this.profileList?.length]], this.skillsTab, (v, cx) => { this.skillsTab = v; if (v === "skills") this.skillsView.read(cx); cx.notify(); }))
-      .child(this.skillsTab === "profiles" ? this.profiles(t) : this.skillsView.render(t));
+    return v_flex().w_full().child(sectionHeading(t, "Skills")).child(this.skillsView.render(t));
   }
 
   profiles(t) {
@@ -369,6 +364,7 @@ export class SettingsDialog {
     const machine = this.profilesHub !== undefined ? this.profilesHub : online[0]?.machine;
     const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} group${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null, (p.reminders ?? []).length ? "reminders" : null].filter(Boolean).join(" · ");
     return v_flex().w_full()
+      .child(sectionHeading(t, "Profiles"))
       .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), actions that start work, and reminders every so many turns. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
       .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-ph", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readProfiles(cx, v || null)))))
       .children((this.profileList ?? []).map((p) => v_flex().border_b(1).border_color(t.border)
@@ -493,7 +489,7 @@ export class SettingsDialog {
           .on_click((_e, cx) => {
             this.section = x.id;
             if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
-            if (x.id === "skills" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
+            if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
             // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
             // fixed) is never shown stale.
             if (x.id === "skills") this.skillsView.read(cx);
@@ -513,7 +509,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "github" ? this.github(t) : this.section === "skills" ? this.skillsSection(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "github" ? this.github(t) : this.section === "skills" ? this.skillsSection(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }
