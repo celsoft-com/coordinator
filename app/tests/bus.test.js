@@ -30,6 +30,30 @@ test("a request runs as the asking slot alone, typed: wrong types and bodies ref
   assert.ok(["message", "read", "stage", "issue", "plan", "doc"].every((x) => r.types.includes(x)));
 });
 
+test("an agent opens an issue on the bus: on the hub, in its own repo unless it names others", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@herdr-mod": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const bus = (body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const mine = await bus({ type: "open", body: { slug: "hub-one-loop", title: "One hub in the mod", body: "panel-view still loops over hubs." } });
+    const theirs = await bus({ type: "open", body: { slug: "fix-login", title: "Fix login", repos: "api, web", type: "bug" } });
+    const again = await bus({ type: "open", body: { slug: "hub-one-loop", title: "Again" } });
+    const bad = await bus({ type: "open", body: { slug: "Not A Branch", title: "x" } });
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ mine, theirs, again, bad }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.mine.code, 0, r.mine.stderr);
+  const mine = JSON.parse(r.mine.stdout);
+  assert.deepEqual([mine.track ?? mine.slug, mine.title, mine.repos, mine.type, mine.state, mine.body], ["hub-one-loop", "One hub in the mod", ["coordinator"], "task", "open", "panel-view still loops over hubs."]);
+  const theirs = JSON.parse(r.theirs.stdout);
+  assert.deepEqual([theirs.repos, theirs.type], [["api", "web"], "bug"]);
+  assert.match(r.again.stderr, /There's an issue hub-one-loop already/);
+  assert.notEqual(r.bad.code, 0);
+  const listed = JSON.parse(execFileSync("node", [join(MOD, "coord.js"), "issue", "ls", "--json"], { env: env(home), encoding: "utf8" }));
+  assert.ok(JSON.stringify(listed).includes("hub-one-loop"), "on the hub's list, for the user to start");
+});
+
 test("the hub's API answers an agent only by its own token, as its slot; the user's token isn't an agent's", async (t) => {
   const home = scratch(t);
   makeHub(home);

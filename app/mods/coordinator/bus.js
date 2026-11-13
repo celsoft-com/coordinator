@@ -41,6 +41,12 @@ export const TYPES = {
     body: {},
     args: () => ["issue", "ls", "--json"],
   },
+  open: {
+    about: "Opens a new issue on the hub, for work you found that isn't yours to do now; the user starts it from Coordinator's Issues. Its slug names its track (a branch name, such as fix-login); its repos default to yours.",
+    body: { slug: str("its track: a branch name"), title: str("one line"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional; default: yours)"), type: str("bug, feature, task or chore (optional; default: task)") },
+    required: ["slug", "title"],
+    args: (b, me) => ["issue", "new", b.slug, b.title, "--body", b.body ?? "", "--repos", b.repos ?? parseSlot(me).repo, "--type", b.type ?? "task", "--json"],
+  },
   comment: {
     about: "A comment on an issue (default: your track's).",
     body: { slug: str("the issue (optional)"), text: str("the comment") },
