@@ -350,7 +350,12 @@ export function giveAll(machines, coordOn, development) {
       out[name] = { at: new Date().toISOString(), error: String(e?.message ?? e).trim().split("\n").pop(), accounts: {} };
     }
   }
-  hubLog().append({ type: "github.given", given: out });
+  // Recorded only for machines where it went differently from last time (when it went aside): checked every 10
+  // minutes, it mostly goes the same.
+  const was = hubLog().state().given ?? {};
+  const same = (a, b) => JSON.stringify({ ...a, at: null }) === JSON.stringify({ ...b, at: null });
+  const changed = Object.fromEntries(Object.entries(out).filter(([name, g]) => !was[name] || !same(was[name], g)));
+  if (Object.keys(changed).length) hubLog().append({ type: "github.given", given: changed });
   return out;
 }
 

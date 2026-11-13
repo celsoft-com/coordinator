@@ -137,3 +137,22 @@ test("the hub gives its accounts to a machine: tokens on stdin, only what differ
   give();
   assert.deepEqual(json(machine, ["github", "accounts"]).accounts.map((a) => a.login), ["alice-work"]);
 });
+
+test("how giving accounts to machines went is recorded only when it went differently from last time", (t) => {
+  const hub = scratch(t);
+  makeHub(hub);
+  const r = node(hub, `
+    const { giveAll } = await import(mod + "/accounts.js");
+    const { hubLog } = await import(mod + "/hub-log.js");
+    const count = () => hubLog().after(0).filter((e) => e.type === "github.given").length;
+    let why = "unreachable";
+    const coordOn = () => { throw new Error(why); };
+    giveAll(["box"], coordOn, "~/Development");
+    const first = count();
+    giveAll(["box"], coordOn, "~/Development");
+    const again = count();
+    why = "gh isn't signed in";
+    giveAll(["box"], coordOn, "~/Development");
+    console.log(JSON.stringify({ first, again, changed: count(), error: hubLog().state().given.box.error }));`);
+  assert.deepEqual([r.first, r.again, r.changed, r.error], [1, 1, 2, "gh isn't signed in"]);
+});
