@@ -304,7 +304,7 @@ export class PanelView {
     return surface(v_flex().size_full().min_h(0), t, "chrome")
       .child(sidebarHeader(t, "Coordinator", [
         // SAMPLE: the console, your own Claude on the bus as you, opened or focused here.
-        tabBarButton(t, "co-console", "mods/coordinator/console.svg", "Console (sample): your own Claude on the bus", false, () => notify({ title: "Sample", body: "The console would open here: your own Claude, on the bus as you, kept running on the hub.", level: "info" })),
+        tabBarButton(t, "co-console", "mods/coordinator/console.svg", "Console", false, () => notify({ title: "Sample", body: "The console would open here: your own Claude, on the bus as you, kept running on the hub.", level: "info" })),
         tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
       ]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
