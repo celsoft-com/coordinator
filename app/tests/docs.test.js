@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, coord, json, node, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, MOD } from "./helpers.js";
 
 function hubWithIssue(t) {
   const home = scratch(t);
@@ -73,4 +73,27 @@ test("an approved plan is told to the slot that made it, never the whole track; 
   assert.equal(approvalFor(issue, { by: "api@t1" }), "api@t1");
   assert.equal(approvalFor(issue, { by: "the user" }), "web@t1");
   assert.equal(approvalFor({ slots: [{ repo: "api", slot: "api@t1" }] }, { by: "the user" }), null);
+});
+
+test("an agent publishes a page from a folder on its own machine: the hub reads it there and keeps it as a version", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  const demo = startSlot(home, "demo", "t9");
+  coord(home, ["issue", "new", "t9", "Do it", "--repos", "demo"]);
+  mkdirSync(join(demo, "stage/screens"), { recursive: true });
+  writeFileSync(join(demo, "stage/index.html"), "<h1>Plan</h1>");
+  writeFileSync(join(demo, "stage/plan.json"), "{}");
+  writeFileSync(join(demo, "stage/screens/a.png"), Buffer.from([1, 2, 3]));
+  const r = node(home, `
+    const bus = await import(mod + "/bus.js");
+    const { runHere } = await import(mod + "/coord.js");
+    const out = await bus.handle("demo@t9", "doc", { path: "stage", name: "the-plan", title: "The plan" }, (args, env) => runHere(args, { as: env.COORD_AS_SLOT, methods: {} }));
+    const both = await bus.handle("demo@t9", "doc", { path: "stage", html: "<p>x</p>" }, async () => ({ code: 0 }));
+    const files = (await runHere(["doc", "files", "the-plan", "--issue", "t9"], { methods: {} })).stdout;
+    console.log(JSON.stringify({ out, both, files: JSON.parse(files) }));`);
+  assert.equal(r.out.code, 0, r.out.stderr);
+  assert.match(r.out.stdout, /Published the-plan on t9, version 1/);
+  assert.match(r.both.stderr, /needs one of html or path/);
+  assert.deepEqual(r.files.files.map((f) => f.path ?? f).sort(), ["index.html", "plan.json", "screens/a.png"]);
 });

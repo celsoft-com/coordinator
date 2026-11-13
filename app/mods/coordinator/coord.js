@@ -346,8 +346,28 @@ else if (command === "send") {
   if (!slug) fail("Name the issue (--issue <slug>): this isn't a slot's worktree.", 2);
   try {
     if (sub === "publish") {
-      const path = resolve(f.rest[0] ?? "");
-      const r = docs.publish({ slug, name: f.name ?? docs.docName(path), path, title: f.title, by: me().slot ?? "the user" });
+      let path = resolve(f.rest[0] ?? "");
+      let tmp = null;
+      // A page on the slot's own machine (an agent's doc with a path): read there, published here.
+      if (f["from-slot"]) {
+        const { stepsOn, machineOf } = await import("./steps.js");
+        const { mkdtempSync, writeFileSync: write, mkdirSync: mkdir } = await import("node:fs");
+        const { tmpdir } = await import("node:os");
+        const tree = stepsOn(machineOf(f["from-slot"])).readTree({ name: f["from-slot"], path: f.rest[0] });
+        tmp = mkdtempSync(join(tmpdir(), "coord-doc-"));
+        path = join(tmp, tree.name);
+        for (const x of tree.files) {
+          const to = tree.kind === "file" ? path : join(path, x.rel);
+          mkdir(dirname(to), { recursive: true });
+          write(to, Buffer.from(x.b64, "base64"));
+        }
+      }
+      let r;
+      try {
+        r = docs.publish({ slug, name: f.name ?? docs.docName(path), path, title: f.title, by: me().slot ?? "the user" });
+      } finally {
+        if (tmp) (await import("node:fs")).rmSync(tmp, { recursive: true, force: true });
+      }
       print(f.json ? JSON.stringify(r, null, 2) : `Published ${r.name} on ${slug}, version ${r.version}. The user opens it from the issue.`);
     } else if (sub === "ls") {
       const all = docs.list(slug);

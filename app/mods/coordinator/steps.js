@@ -4,9 +4,11 @@
 // keeps every record. Run by Node on the hub and on each machine, never loaded by the mod.
 
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+
+const TREE_MAX = 20 * 1024 * 1024;
 import { parseSlot } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
@@ -128,6 +130,32 @@ export const here = {
   secrets: ({ name }) => secrets.view(worktree(parseSlot(name))),
   // Values set in the slot's worktree's .env.secrets ({ NAME: value }, from the hub's input, never an argument).
   setSecrets: ({ name, values }) => secrets.set(worktree(parseSlot(name)), values),
+  // A file or folder on this machine (a path in the slot's worktree, or an absolute one), read for the hub to
+  // publish: [{ rel, b64 }], at most 20 MB in all.
+  readTree({ name, path }) {
+    const root = resolve(worktree(parseSlot(name)), path ?? "");
+    if (!existsSync(root)) throw new Refusal(`There's nothing at ${path} on this machine.`, 2);
+    const out = [];
+    let total = 0;
+    const add = (file, rel) => {
+      const data = readFileSync(file);
+      total += data.length;
+      if (total > TREE_MAX) throw new Refusal(`${path} is over ${TREE_MAX / 1024 / 1024} MB.`, 2);
+      out.push({ rel, b64: data.toString("base64") });
+    };
+    if (statSync(root).isFile()) add(root, basename(root));
+    else {
+      const walk = (dir, rel) => {
+        for (const e of readdirSync(dir, { withFileTypes: true })) {
+          if (e.name.startsWith(".")) continue;
+          if (e.isDirectory()) walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name);
+          else if (e.isFile()) add(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name);
+        }
+      };
+      walk(root, "");
+    }
+    return { kind: statSync(root).isFile() ? "file" : "folder", name: basename(root), files: out };
+  },
   // A name added, empty, to the slot's worktree's .env.secrets; says whether it was new.
   addSecret: ({ name, secret }) => ({ added: secrets.add(worktree(parseSlot(name)), secret) }),
   // The repo's settings that apply there, for watching a PR (null when they can't be read).

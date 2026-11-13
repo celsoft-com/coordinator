@@ -48,11 +48,11 @@ export const TYPES = {
     args: (b, _me, track) => ["issue", "comment", b.slug ?? track, b.text],
   },
   doc: {
-    about: "An HTML page published into your issue, versioned on the hub; a plan links to one.",
-    body: { html: str("the page's HTML"), name: str("its name within the issue (optional)"), title: str("its title (optional)") },
-    required: ["html"],
-    file: (b) => ["page.html", b.html],
-    args: (b, _me, track, file) => ["doc", "publish", file, "--issue", track, ...(b.name ? ["--name", b.name] : []), ...(b.title ? ["--title", b.title] : [])],
+    about: "An HTML page published into your issue, versioned on the hub; a plan links to one. Give its HTML, or the path of a file or folder (a folder holds index.html and what it loads: plan.json, screens/, mockups/) on your machine, in your worktree or absolute.",
+    body: { html: str("the page's HTML (or give path)"), path: str("a file or folder on your machine (or give html)"), name: str("its name within the issue (optional)"), title: str("its title (optional)") },
+    one: ["html", "path"],
+    file: (b) => (b.html !== undefined ? ["page.html", b.html] : null),
+    args: (b, me, track, file) => ["doc", "publish", file ?? b.path, "--issue", track, ...(file ? [] : ["--from-slot", me]), ...(b.name ? ["--name", b.name] : []), ...(b.title ? ["--title", b.title] : [])],
   },
   plan: {
     about: "Records a plan on your issue: a document you published (its name) or a URL. Gated work waits for the user's approval.",
@@ -128,6 +128,7 @@ function wrong(type, body) {
   if (!t) return `There's no type ${type}; there are ${Object.keys(TYPES).join(", ")}.`;
   if (body !== undefined && (typeof body !== "object" || body === null || Array.isArray(body))) return "body is an object.";
   for (const k of t.required ?? []) if (body?.[k] === undefined || body[k] === "") return `${type} needs ${k}.`;
+  if (t.one && t.one.filter((k) => body?.[k] !== undefined && body[k] !== "").length !== 1) return `${type} needs one of ${t.one.join(" or ")}.`;
   for (const [k, v] of Object.entries(body ?? {})) {
     const s = t.body[k];
     if (!s) return `${type} takes ${Object.keys(t.body).join(", ") || "nothing"}; not ${k}.`;
@@ -147,8 +148,9 @@ export async function handle(slot, type, body, run) {
   const { track } = parseSlot(slot);
   let dir = null;
   let file = null;
-  if (t.file) {
-    const [name, text] = t.file(body);
+  const made = t.file?.(body ?? {});
+  if (made) {
+    const [name, text] = made;
     dir = mkdtempSync(join(tmpdir(), "coord-bus-"));
     file = join(dir, name);
     writeFileSync(file, text, { mode: 0o600 });

@@ -283,22 +283,24 @@ unplaced, in the shell's comment list.
    in the session's scratch directory. It prints the `PAGE` and `PLAN` paths.
 2. **Write** the plan into `plan.json`, then run Check before publishing.
 3. **Publish as a document** on the bus: put each screenshot under `screens/` and each mockup under
-   `mockups/` in the stage folder, beside `index.html` and `plan.json`, and send `doc_publish` with
-   the issue, a name for this plan (`store-design`), its title, and `path` the stage folder. The
-   reply gives the link and the folder the version was kept in. The renderer reads `plan.json` beside
-   it, and the coordinator frames the page under a live header of the issue and its approval.
+   `mockups/` in the stage folder, beside `index.html` and `plan.json`, and send `doc` with a name
+   for this plan (`store-design`), its title, and `path` the stage folder; it goes into your
+   issue, a new version each time until your work lands. The renderer reads `plan.json` beside it;
+   the user opens it from the issue in Coordinator.
    **Off the bus, publish an artifact** with the Artifact tool: `file_path` the `PAGE` path, `files`
    `{"plan.json": "<PLAN path>"}` plus each screenshot as `"screens/<name>.png": "<its path>"`
    and each mockup as `"mockups/<name>.html": "<its path>"`,
    and on the first publish only `capabilities` `{"comments": {"customAnchors": true}}` and
    `icon` `checklist`.
-4. **Link:** give the user the link; for an artifact, also say Done, tell Claude sends the comments
+4. **Link:** for an artifact, give the user the link, and say Done, tell Claude sends the comments
    to you.
-5. **Record and ask:** record the link and ask for approval as the `plan` skill says.
+5. **Record and ask:** on the bus, send `plan` with the document's name to record it, then
+   `message` the user that it waits for their approval, which reaches you as a message; elsewhere,
+   record the link and ask for approval as the `plan` skill says.
 6. **Another plan:** stage a fresh folder and publish under a new name (a document) or without
    `url` (an artifact), so a new plan gets its own link.
-7. **Later sessions:** to revise a document, copy the `folder` that `issues` lists for it into a
-   fresh stage folder, revise `plan.json`, and publish under the same name. To revise an artifact
+7. **Later sessions:** to revise a document, keep its stage folder in your worktree (git ignores
+   it there or you remove it before landing), revise `plan.json`, and publish under the same name. To revise an artifact
    after `/clear` or a resume, read the artifact, fetch
    `plan.json` with `path: "plan.json"`, stage into a fresh folder, put the fetched `plan.json`
    there, and publish with the artifact's `url`.

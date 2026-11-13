@@ -55,7 +55,7 @@ Committing never pushes.
 
 ### Pushing
 
-An agent on the coordinator bus never pushes; its `bus-work` skill says what it does instead.
+An agent Coordinator started never pushes itself: it lands with `land` on its bus tool (`send`), and sends `push` to push its branch without landing.
 
 Offer a push when the work is ready to share, or when the user asks for one. Even when
 the user says "push" in chat, show the summary and ask; the prompt exists so they see what
