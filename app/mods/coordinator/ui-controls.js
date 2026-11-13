@@ -29,13 +29,13 @@ export const icon = (t, path, { size = "small", tone = "muted" } = {}) => svg(pa
 // (no frame until hovered, as the tab bar's); `selected` holds a quiet one highlighted.
 export function button(t, id, label, onClick, { size = "panel", kind = "secondary", icon: path, disabled = false, selected = false, stop = false } = {}) {
   const m = BUTTON[size];
-  return h_flex().id(id).h(m.h).px(m.px).gap(6).flex_none().items_center().rounded(m.radius).text_size(TYPE[m.type])
+  return h_flex().id(id).h(m.h).px(m.px).gap(m.gap).flex_none().items_center().rounded(m.radius).text_size(TYPE[m.type])
     .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground).font_medium())
     .when(kind === "secondary", (el) => el.border_1().border_color(t.input ?? t.border).bg(t.raised).text_color(t.foreground))
-    .when(kind === "quiet", (el) => el.bg(selected ? t.selected : "#00000000").text_color(selected ? t.foreground : t.muted))
+    .when(kind === "quiet", (el) => el.bg(selected ? t.selected : t.chrome).text_color(selected ? t.foreground : t.muted))
     .when(disabled, (el) => el.opacity(0.4))
     .when(!disabled, (el) => el.cursor_pointer()
-      .hover((s) => (kind === "primary" ? s.opacity(FADE) : s.bg(t.hover).text_color(t.foreground)))
+      .hover((s) => (kind === "primary" ? s.opacity(FADE) : s.bg(t.hover)))
       .on_click((_e, cx) => {
         if (stop) cx.stop_propagation();
         onClick(cx);

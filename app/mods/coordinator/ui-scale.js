@@ -19,11 +19,11 @@ export const TYPE = {
 // Line heights for text that wraps, by size.
 export const LINE = { intro: "19px", text: "18px", small: "17px", meta: "16px" };
 
-// Buttons, in Herdr's two sizes: a dialog's (confirm, machine-add) and a panel's or row's (machine-add's Add,
-// the tab bar's buttons).
+// Buttons, in Herdr's two sizes: a dialog's (confirm, machine-add) and a panel's or row's (the tab bar's Files and
+// Changes, exactly).
 export const BUTTON = {
-  dialog: { h: 34, px: 14, radius: 8, type: "text", icon: 14 },
-  panel: { h: 26, px: 10, radius: 7, type: "small", icon: 13 },
+  dialog: { h: 34, px: 14, gap: 6, radius: 8, type: "text", icon: 14 },
+  panel: { h: 26, px: 8, gap: 5, radius: 6, type: "small", icon: 14 },
 };
 
 // Corner rounding, by what's rounded.
