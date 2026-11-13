@@ -50,7 +50,10 @@ export function fakeCx() {
     write_to_clipboard(t) { cx.clipboard = t; },
     focus_handle: () => ({ focus() {} }),
     spawn(fn) { pending.push(Promise.resolve().then(() => fn(cx))); },
-    timer: { every() {}, after(_ms, fn) { pending.push(Promise.resolve().then(() => fn(cx))); } },
+    timers: [],
+    timer: { every(_ms, fn) { cx.timers.push(fn); }, after(_ms, fn) { pending.push(Promise.resolve().then(() => fn(cx))); } },
+    // Each timer's next tick, as the app's would.
+    tick() { for (const fn of cx.timers) fn(cx); },
     async settle() { while (pending.length) await pending.shift(); },
   };
   return cx;

@@ -167,6 +167,45 @@ async function stepHub() {
   await followHub(() => {}, { forever: false, wait: async () => {} });
 }
 
+test("every open view keeps up with the hub's State on its own timer, one request at a time between them, so each redraws when it changes", async () => {
+  const { follow, hubState } = await import(join(MOD, "hub-state.js"));
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {} };
+  fake.hubEvents = [];
+  let flying = 0;
+  let most = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    most = Math.max(most, ++flying);
+    await new Promise((r) => setTimeout(r, 5));
+    try {
+      return await real(url, init);
+    } finally {
+      flying--;
+    }
+  };
+  try {
+    const views = [fakeCx(), fakeCx()];
+    const drawn = [0, 0];
+    views.forEach((cx, i) => (cx.notify = () => drawn[i]++));
+    const tick = async () => {
+      for (const cx of views) cx.tick();
+      for (const cx of views) await cx.settle();
+    };
+    for (const cx of views) follow(cx);
+    for (const cx of views) await cx.settle();
+    await tick();
+    const before = [...drawn];
+    hubEvent({ type: "message.seen", slot: "x@t", at: "9" });
+    await tick();
+    await tick();
+    assert.equal(hubState().seen["x@t"], "9");
+    assert.ok(drawn[0] > before[0] && drawn[1] > before[1], `both views redrew: ${drawn} after ${before}`);
+    assert.equal(most, 1, "never two requests to the hub at once");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 // The hub's State holding these issues, as Issues and the panel show them (each a view: its slots' status worked
 // out from their records), with documents by issue.
 function useIssues(issues, docs = {}) {

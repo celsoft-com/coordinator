@@ -16,6 +16,7 @@ const file = () => `${appHome()}/coordinator/hub-state.json`;
 
 // What a copy holds: { key: the hub's machine key, seq, state, at: when it last heard from the hub, behind }.
 let held = null;
+let kept = 0;
 
 // The hub's State as this copy has it, or null before it has any.
 export const hubState = () => held?.state ?? null;
@@ -31,32 +32,42 @@ async function keep() {
   await fs.rename(`${file()}.tmp`, file());
 }
 
-// Keeps this copy following the chosen hub from a view: one request at a time (the hub answers when it has an
-// Event, or after a while with none), on the view's own timer; cx.notify() whenever State or how current it is
-// changes, after `changed()` when given.
-let following = false;
+// Keeps the mod's copy following the chosen hub from a view, every view on its own timer: one request to the hub at a
+// time across all of them (the hub answers when it has an Event, or after a while with none), and each view, at its
+// next tick (the one that asked, as its answer comes), told of a change it hasn't seen: `changed()` when given, then
+// cx.notify(). A request that never ends (its view closed under it) stops holding the others back after a while.
+const STUCK_MS = 60_000;
+let asking = 0;
+let version = 0;
+const ask = (cx, told) => {
+  if (asking && Date.now() - asking < STUCK_MS) return;
+  const mine = (asking = Date.now());
+  cx.spawn(async () => {
+    await followHub(() => version++, { forever: false, wait: async () => {} }).catch(() => null);
+    if (asking === mine) asking = 0;
+    told();
+  });
+};
 export function follow(cx, changed) {
-  let busy = false;
-  const once = () => {
-    if (busy) return;
-    busy = true;
-    cx.spawn(async (cx) => {
-      await followHub(() => {
-        changed?.();
-        cx.notify();
-      }, { forever: false, wait: async () => {} }).catch(() => null);
-      busy = false;
-    });
+  let seen = version;
+  // The view that asked is told as its answer comes; the rest at their next tick.
+  const tell = () => {
+    if (seen === version) return;
+    seen = version;
+    changed?.();
+    cx.notify();
   };
-  once();
-  if (!following) cx.timer.every(1000, () => once());
-  following = true;
+  const tick = () => {
+    ask(cx, tell);
+    tell();
+  };
+  ask(cx, tell);
+  cx.timer.every(1000, tick);
 }
 
 // Follows the chosen hub: `changed()` whenever State or how current it is changes. One step (forever false) or for
 // as long as this copy runs. `wait(ms)` and `get` are the test's hooks; the app's are a timer and the hub's API.
 export function followHub(changed, { wait = (ms) => new Promise((r) => setTimeout(r, ms)), get = hubGet, forever = true } = {}) {
-  let kept = 0;
   const step = async () => {
     const h = hub();
     if (!h) return wait(RETRY_MS);

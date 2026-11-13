@@ -85,11 +85,8 @@ async function callApi(machine, args, timeout, input, again = true, waited = fal
   return res.json();
 }
 
-// Runs coord with its arguments (within timeout ms): on a hub, through its API (connecting first when this computer
-// has no token for it), given input on its stdin; on another machine, through Herdr, installing coord there first
-// when it isn't yet.
-// The first call to a hub after the mod loads waits for coord there to be this mod's, so a command the mod just
-// gained is never sent to an older coord.
+// The first call to a hub after the mod loads (a coord command or a GET) waits for coord there to be this mod's, so
+// the hub never serves the mod from older code.
 const current = new Map();
 const currentOn = (machine) => {
   const key = machineKey(machine);
@@ -100,6 +97,7 @@ const currentOn = (machine) => {
 // A GET from the hub's API as the user ({ url, token }; connecting first, and once more when the token's refused):
 // its JSON, or an error when the hub can't answer.
 export async function hubGet(machine, path, { again = true } = {}) {
+  await currentOn(machine);
   if (!apiOf(machine)) await connectApi(machine);
   const api = apiOf(machine);
   const res = await fetch(`${api.url}${path}`, { headers: { authorization: `Bearer ${api.token}` } });
@@ -117,6 +115,9 @@ export async function hubUrl(machine) {
   return apiOf(machine).url;
 }
 
+// Runs coord with its arguments (within timeout ms): on a hub, through its API (connecting first when this computer
+// has no token for it), given input on its stdin; on another machine, through Herdr, installing coord there first
+// when it isn't yet.
 export async function coord(machine, args, { timeout = 60000, input } = {}) {
   if (hubOf(machine)) {
     await currentOn(machine);

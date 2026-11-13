@@ -466,6 +466,34 @@ test("the first call to a hub after the mod loads puts this mod's coord there be
   }
 });
 
+test("following the hub's State first puts this mod's coord there, so the hub never serves the mod from older code", async () => {
+  const { hubGet } = await import(join(MOD, "install.js"));
+  const real = globalThis.fetch;
+  const order = [];
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "follows", development: "~/Development", online: true }], api: { follows: { url: "http://follows:7787", token: "t" } } } };
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  fake.exec = async (cmd, args) => {
+    const a = (args ?? []).join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("mkdir -p") && a.includes("coordinator/derive.js")) order.push("write derive.js");
+    if (a.includes("cmp -s")) return { code: a.includes("mkdir -p") ? 0 : 1, stdout: "", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  globalThis.fetch = async (url) => {
+    order.push(`get ${new URL(url).pathname}`);
+    return { ok: true, status: 200, json: async () => ({ seq: 0, state: {} }) };
+  };
+  try {
+    await hubGet("follows", "/state");
+    await hubGet("follows", "/state");
+    assert.deepEqual(order, ["write derive.js", "get /state", "get /state"], "once per load, before the first");
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+  }
+});
+
 test("a hub whose server isn't answering is waited for: coord's status run there through Herdr starts it, then the call goes through", async () => {
   const { coord } = await import(join(MOD, "install.js"));
   const real = globalThis.fetch;

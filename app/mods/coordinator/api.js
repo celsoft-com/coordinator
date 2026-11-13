@@ -150,6 +150,18 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    // coord's files aren't this server's code any more: answered 503 (true) and a server of the new code started.
+    const stale = () => {
+      if (current()) return false;
+      if (!restarting) {
+        restarting = true;
+        const child = spawn(process.execPath, [COORD, "status"], { detached: true, stdio: "ignore" });
+        child.on("exit", () => { restarting = false; });
+        child.unref();
+      }
+      reply(503, { error: "restarting on new code" });
+      return true;
+    };
     // The user's browser: documents for a paired one, the pairing page for any other.
     if (req.method === "GET" && req.url.startsWith("/docs/")) return page(req, res);
     if (req.method === "POST" && req.url === "/pair") return pairing(req, res);
@@ -157,6 +169,7 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
     // mod keeps its own copy from them. Events gone from the log answer null: load State again.
     if (req.method === "GET" && (req.url === "/state" || req.url.startsWith("/events?"))) {
       if (!allowed(req.headers.authorization)) return reply(401, { error: "not the user's token" });
+      if (stale()) return;
       const m = methods();
       if (!m?.hubState) return reply(503, { error: "the hub's server isn't serving State" });
       if (req.url === "/state") return reply(200, m.hubState());
@@ -169,15 +182,7 @@ export function listen(log = () => {}, current = () => true, methods = () => nul
     const agent = req.url === "/bus" ? slotOfToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1]) : null;
     if (req.url === "/bus" && !agent) return reply(401, { error: "not an agent's token" });
     if (req.url === "/coord" && !allowed(req.headers.authorization)) return reply(401, { error: "not the user's token" });
-    if (!current()) {
-      if (!restarting) {
-        restarting = true;
-        const child = spawn(process.execPath, [COORD, "status"], { detached: true, stdio: "ignore" });
-        child.on("exit", () => { restarting = false; });
-        child.unref();
-      }
-      return reply(503, { error: "restarting on new code" });
-    }
+    if (stale()) return;
     let body = "";
     req.on("data", (c) => {
       body += c;
