@@ -3,14 +3,15 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { closeOverlay, openOverlay, props, setShared, notify } from "herdr";
+import { closeOverlay, openOverlay, props, setShared } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, removeRepo, setRepoSetting } from "./hub-repos.js";
 import { repoSettingsOf, actionsOf } from "./derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { words, button, link, field, toggle, segmented, badge } from "./ui-controls.js";
+import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
+import { openStart } from "./start-dialog.js";
 import { dialogFrame, dialogHeader, intro, label, note, panelRow } from "./ui.js";
 
 const SCRIPTS = [
@@ -139,14 +140,13 @@ export class RepoDialog {
       .child(h_flex().pt(16).child(link(t, "rd-remove", "Remove from the hub's list", (_e, cx) => this.remove(cx))));
   }
 
-  // Its actions (from the profiles on for it), each starting an agent on a track of its own told the action's task.
-  // SAMPLE: shown with sample actions when it has none; pressing one doesn't act yet.
+  // Its actions (from the profiles on for it): each opens Start an agent on it, given the action's task and a track
+  // named for it, to start as is or change first.
   actionsRow(t) {
-    const real = hubState() ? actionsOf(hubState(), [this.name]) : [];
-    const shown = real.length ? real : [{ label: "Review" }, { label: "Release" }];
+    const actions = hubState() ? actionsOf(hubState(), [this.name]) : [];
+    if (!actions.length) return null;
     return h_flex().gap(8).items_center().flex_wrap()
-      .children(shown.map((a, n) => button(t, `rd-action-${n}`, a.label, () => notify({ title: "Sample", body: `${a.label} would start an agent on ${this.name}, on a track of its own, told: ${a.task ?? "the action's task"}.`, level: "info" }))))
-      .child(badge(t, "Sample", "warning"));
+      .children(actions.map((a, n) => button(t, `rd-action-${n}`, a.label, () => openStart(this.repo, a))));
   }
 
   render(t) {
@@ -158,7 +158,7 @@ export class RepoDialog {
       })
       .child(dialogHeader(t, this.name, () => this.close(), this.busy ? words(t, this.busy, { size: "meta", tone: "dim" }) : null))
       .child(intro(t, `${this.repo}: how its work lands, its secrets, and what has landed. Kept on the hub.`))
-      .child(this.actionsRow(t))
+      .when(Boolean(this.actionsRow(t)), (el) => el.child(this.actionsRow(t)))
       .child(v_flex().id("rd-body").w_full().flex_1().min_h(0).overflow_y_scrollbar().child(this.body(t)))
       .when(Boolean(this.error && this.settings), (el) => el.child(words(t, this.error, { size: "small", tone: "blocked" })));
   }

@@ -1030,3 +1030,28 @@ test("Start an agent on a repo: its issue made for the track, titled by its firs
   // No machine runs agents in this test: the start is refused, said in the dialog, which stays open.
   assert.match(dialog.error, /No machine runs agents yet/);
 });
+
+test("Actions: on a slot, the action's task told to its agent; on a repo, Start an agent given its task and a track named for it; none, no row", async () => {
+  const { RepoDialog } = await import(join(MOD, "repo-dialog.js"));
+  const actions = { mine: { on_for: ["*"], actions: [{ label: "Cut Release", task: "Cut a release." }] } };
+  await hubWith({ repos: ["org/coordinator"], profiles: actions });
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ state: "delivered", at: "x" }), stderr: "" };
+  };
+  const cx = fakeCx();
+  const slot = new SlotView(null, cx);
+  find(slot.render(theme), "slot-action-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("send coordinator@herdr-mod Cut Release: Cut a release.")));
+  fake.props = { dialog: "repo", repo: "org/coordinator" };
+  fake.overlays = [];
+  const repo = new RepoDialog(null, fakeCx());
+  find(repo.render(theme), "rd-action-0").handlers.on_click(null, cx);
+  assert.deepEqual(fake.overlays.at(-1).props, { dialog: "start", mode: "start", repo: "org/coordinator", task: "Cut a release.", track: "cut-release" });
+  await hubWith({ repos: ["org/coordinator"], profiles: {} });
+  assert.ok(!find(new SlotView(null, fakeCx()).render(theme), "slot-action-0") && !find(new RepoDialog(null, fakeCx()).render(theme), "rd-action-0"), "no actions, no row");
+});

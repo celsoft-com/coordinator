@@ -15,7 +15,8 @@ import { dialogFrame, dialogHeader, intro, label, warning } from "./ui.js";
 
 const short = (repo) => repo.split("/").pop();
 
-export const openStart = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "start", mode: "start", repo } });
+// `action`: one of the repo's actions, its task given as the first task and its track named for it.
+export const openStart = (repo, action = null) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "start", mode: "start", repo, ...(action ? { task: action.task, track: action.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") } : {}) } });
 export const openTakeOn = (found) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.6, props: { dialog: "start", mode: "adopt", ...found } });
 
 const SAMPLE = () => notify({ title: "Sample", body: "Not wired yet: this is how it would look.", level: "info" });
@@ -36,10 +37,10 @@ export class StartDialog {
     this.repo ??= named ? (hubState()?.repos ?? []).find((r) => short(r) === named[1]) ?? null : null;
     this.trackName = p.track && p.mode === "adopt" && p.repo ? p.track : named?.[2] ?? null;
     this.known = this.mode === "adopt" && Boolean(this.repo && this.trackName);
-    this.track = InputState.new({ value: p.mode === "start" ? "" : p.track ?? "", placeholder: "track-name" });
+    this.track = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
     this.track.on("change", (_e, cx) => cx.notify());
     const th = theme();
-    this.task = EditorState.new({ language: "markdown", value: "", font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: th.ansi5, string: th.ansi2, comment: th.dim } });
+    this.task = EditorState.new({ language: "markdown", value: p.task ?? "", font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: th.ansi5, string: th.ansi2, comment: th.dim } });
     this.focused = null;
     this.track.on("focus", (_e, cx) => { this.focused = "track"; cx.notify(); });
     this.track.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });

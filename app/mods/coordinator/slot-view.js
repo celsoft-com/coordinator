@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
 import { LABEL, sender } from "./shared.js";
+import { hub as chosenHub } from "./store.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { slotOfSpace, placeOf, adopt } from "./slots.js";
 import { hubState, follow } from "./hub-state.js";
@@ -119,11 +120,29 @@ export class SlotView {
   }
 
   actionsRow(t, c) {
-    const real = hubState() ? actionsOf(hubState(), [c.slot.repo]) : [];
-    const shown = real.length ? real : [{ label: "Review" }, { label: "Release" }];
+    const actions = hubState() ? actionsOf(hubState(), [c.slot.repo]) : [];
+    if (!actions.length) return null;
     return h_flex().pt(8).gap(6).items_center().flex_wrap()
-      .children(shown.map((x, n) => button(t, `slot-action-${n}`, x.label, () => notify({ title: "Sample", body: `${x.label} would tell ${c.name}'s agent: ${x.task ?? "the action's task"}.`, level: "info" }))))
-      .child(badge(t, "Sample", "warning"));
+      .children(actions.map((x, n) => button(t, `slot-action-${n}`, this.acting === x.label ? `${x.label}…` : x.label, (cx) => this.runAction(cx, c, x))));
+  }
+
+  // An action's task told to the slot's agent; with none running, kept for it, and the panel brings its agent back
+  // (as for any message kept for a slot), starting with it.
+  runAction(cx, c, action) {
+    if (this.acting) return;
+    this.acting = action.label;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const machine = chosenHub()?.machine ?? null;
+        await sendToSlot(machine, c.name, `${action.label}: ${action.task}`);
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.acting = null;
+      cx.notify();
+    });
   }
 
   fail(e) {
@@ -216,9 +235,8 @@ export class SlotView {
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => notify({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
         })))
         .child(button(t, "slot-remove", "Remove", () => openRemove(c.space))))
-      // Its actions (from the profiles on for its repo), each telling its agent the action's task (starting one when
-      // it has none). SAMPLE: sample actions when it has none; pressing one doesn't act yet.
-      .child(this.actionsRow(t, c))
+      // Its actions (from the profiles on for its repo), each telling its agent the action's task.
+      .when(Boolean(this.actionsRow(t, c)), (el) => el.child(this.actionsRow(t, c)))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.
       .when(Boolean(stage) || r.badges.length > 0, (el) => el.child(h_flex().pt(8).gap(6).flex_wrap().items_center()
         .when(Boolean(stage), (el) => el.child(stageBadge(t, stage ?? "")))
