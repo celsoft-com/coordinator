@@ -127,7 +127,11 @@ test("coord adopt prepares a hand-started Claude's slot and answers its session,
   writeFileSync(join(home, ".claude/sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "abc-123" }));
   writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh
 case "$1" in
-  ls) printf '{"terminals":[{"address":"t7","pid":${process.pid},"cwd":"${home}"},{"address":"t8","pid":999999,"cwd":"${home}"}]}' ;;
+  get) case "$2" in
+    t7) printf '{"address":"t7","pid":${process.pid}}' ;;
+    t8) printf '{"address":"t8","pid":999999}' ;;
+    *) echo '{"error":{"message":"no terminal"}}' >&2; exit 1 ;;
+  esac ;;
   *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
 esac
 `);

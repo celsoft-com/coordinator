@@ -701,8 +701,12 @@ else if (command === "send") {
   // (~/.claude/sessions/<pid>.json), the one whose process is in that terminal.
   const address = args[0];
   if (!address) fail("coord session <address>", 2);
-  const term = JSON.parse(execFileSync(HC, ["ls", "--json"], { encoding: "utf8" })).terminals.find((t) => t.address === address);
-  if (!term) fail(`${address} isn't a terminal here.`, 3);
+  // hc get, not ls: only it gives the terminal's process.
+  let term = null;
+  try {
+    term = JSON.parse(execFileSync(HC, ["get", address, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  } catch {}
+  if (!term?.pid) fail(`${address} isn't a terminal here.`, 3);
   const { sessionIn } = await import("./launch.js");
   const id = sessionIn(term.pid);
   if (!id) fail(`${address} isn't running Claude.`, 3);
