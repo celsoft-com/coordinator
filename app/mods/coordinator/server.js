@@ -114,11 +114,8 @@ export function serve(path) {
   const readings = {};
   const machineOfTerminal = (t) => (String(t.address).includes("/") ? String(t.address).split("/")[0] : selfName());
   const throttle = new Throttles(readJson(THROTTLE) ?? {}, {
-    hc: (...a) => {
-      try {
-        hc(...a);
-      } catch {}
-    },
+    // On its own, never waiting here (closing an agent waits while the user has a draft in its terminal).
+    hc: (...a) => execFile(HC, a, () => {}),
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
     user: (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }),
     // Every agent in a slot, on every machine herdr-core reaches, with its status, idle since, and machine.
