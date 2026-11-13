@@ -2,7 +2,7 @@
 // it counts, and replayed to the same State.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { scratch, makeHub, env, node, MOD } from "./helpers.js";
@@ -158,4 +158,51 @@ test("an issue changed by several processes at once keeps every change: each rea
   const comments = node(home, `const i = await import(mod + "/issues.js"); console.log(JSON.stringify(i.show("busy").comments.map((c) => c.text)));`);
   assert.equal(comments.length, 30, "no comment lost");
   assert.equal(new Set(comments).size, 30);
+});
+
+test("no hub module names a file State was kept in before the log, except the one that brings them in", () => {
+  const OLD = [/"messages\.jsonl"/, /"seen\.json"/, /"issue\.json"/, /"body\.md"/, /"doc\.json"/, /"repos\.json"/, /"skills\.json"/, /"skills-status\.json"/, /"throttle\.json"/, /"github-given\.json"/, /\(HUB, "settings\.json"\)/, /"slots"\)/, /"changes", `/, /\(STATE, "state\.json"\)/];
+  for (const f of readdirSync(MOD).filter((f) => f.endsWith(".js") && f !== "imports.js")) {
+    const src = readFileSync(join(MOD, f), "utf8");
+    for (const re of OLD) assert.ok(!re.test(src), `${f} names ${re}`);
+  }
+});
+
+test("replaying the log from nothing gives the State the hub holds, whatever kinds of Event made it", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const r = node(home, `
+    const { hubLog } = await import(mod + "/hub-log.js");
+    const { messages } = await import(mod + "/messages.js");
+    const issues = await import(mod + "/issues.js");
+    const records = await import(mod + "/records.js");
+    const { setHubSettings } = await import(mod + "/hub-settings.js");
+    const repoList = await import(mod + "/repo-list.js");
+    const profiles = await import(mod + "/profiles.js");
+    const { changes } = await import(mod + "/changes.js");
+    const { logStore } = await import(mod + "/land.js");
+    const log = hubLog();
+    const m = messages({ log, agents: () => [], hc: () => "" });
+    m.send({ from: { slot: "api@fix" }, to: "user", message: "hi" });
+    m.markSeen({ slot: "api@fix" });
+    issues.create({ slug: "fix", title: "Fix it", repos: ["api"] });
+    issues.comment("fix", { text: "noted", by: "user" });
+    records.writeSlot("api@fix", { machine: "box" });
+    records.setProperty("api@fix", { name: "PR", value: "7" });
+    records.setBadge("api@fix", { name: "b", label: "Busy", tone: "info" });
+    setHubSettings({ development: "~/Dev" });
+    repoList.add("org/api");
+    profiles.save("mine", { on_for: ["*"] });
+    changes().add("api", { summary: "done" });
+    logStore().put("landings", "api@fix", { url: "u" });
+    log.append({ type: "throttle.saved", throttle: { box: { level: "ok" } } });
+    log.append({ type: "github.given", given: { box: { at: "now" } } });
+    const fs = await import("node:fs");
+    const { apply, empty } = await import(mod + "/state.js");
+    const dir = process.env.HOME + "/.local/state/coordinator/log";
+    const saved = JSON.parse(fs.readFileSync(dir + "/state.json", "utf8"));
+    const replayed = fs.readFileSync(dir + "/events.jsonl", "utf8").trim().split("\\n").map((l) => JSON.parse(l)).reduce(apply, saved);
+    console.log(JSON.stringify({ same: JSON.stringify(replayed) === JSON.stringify(log.state()), kinds: [...new Set(log.after(0).map((e) => e.type))].length }));`);
+  assert.equal(r.same, true);
+  assert.ok(r.kinds >= 12, "made by every kind of change");
 });

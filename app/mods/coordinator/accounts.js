@@ -12,12 +12,12 @@ import { homedir } from "node:os";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { hubSettings, setHubSettings } from "./hub-settings.js";
+import { hubLog, hubState } from "./hub-log.js";
 
 // On a machine: what the hub gave it (the accounts it sent, which account acts for each org), kept beside the hub's
 // folder, never in it, so a machine never looks like a hub.
 const GIVEN = () => join(dirname(HUB), "github.json");
 // On the hub: how giving to each machine last went.
-const GIVEN_OUT = () => join(HUB, "github-given.json");
 const KEYS = { login: "github.user", name: "user.name", email: "user.email", ssh: "core.sshCommand" };
 
 const config = (dir, key) => {
@@ -350,16 +350,9 @@ export function giveAll(machines, coordOn, development) {
       out[name] = { at: new Date().toISOString(), error: String(e?.message ?? e).trim().split("\n").pop(), accounts: {} };
     }
   }
-  mkdirSync(HUB, { recursive: true });
-  writeFileSync(GIVEN_OUT(), `${JSON.stringify({ ...givenOut(), ...out }, null, 2)}\n`);
+  hubLog().append({ type: "github.given", given: out });
   return out;
 }
 
 // On the hub: how giving to each machine last went.
-export function givenOut() {
-  try {
-    return JSON.parse(readFileSync(GIVEN_OUT(), "utf8"));
-  } catch {
-    return {};
-  }
-}
+export const givenOut = () => hubState().given ?? {};
