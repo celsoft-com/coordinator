@@ -8,9 +8,13 @@ import { fileURLToPath } from "node:url";
 export const MOD = join(dirname(fileURLToPath(import.meta.url)), "../mods/coordinator");
 const GIT = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 
+// A home of its own in the system's temp folder, removed after its test (`t`), else when the run ends.
+const unowned = [];
+process.on("exit", () => unowned.forEach((home) => rmSync(home, { recursive: true, force: true })));
 export function scratch(t) {
   const home = mkdtempSync(join(tmpdir(), "coord-test-"));
-  t?.after?.(() => rmSync(home, { recursive: true, force: true }));
+  if (t?.after) t.after(() => rmSync(home, { recursive: true, force: true }));
+  else unowned.push(home);
   return home;
 }
 
