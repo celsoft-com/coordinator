@@ -1,7 +1,7 @@
 // GitHub by org: learned from an org's repos, set by the user, written where a repo lacks it; gh acts as its account.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, chmodSync, readFileSync } from "node:fs";
+import { writeFileSync, chmodSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, makeHub, makeRepo, coord, json, sh, node, env } from "./helpers.js";
 
@@ -58,7 +58,7 @@ else if (cmd === "auth logout") { delete s.accounts[user]; if (s.active === user
   chmodSync(join(home, ".test-bin/gh"), 0o755);
 }
 
-test("an account piped in from the app is given to gh (only on input, only its fingerprint printed), the active one kept; git then signs in through coord, by org, over HTTPS", (t) => {
+test("an account piped in from the hub is given to gh (only on input, only its fingerprint printed), the active one kept; git then signs in through coord, by org, over HTTPS", (t) => {
   const home = scratch(t);
   makeHub(home);
   statefulGh(home, { alice: "tok-alice" }, "alice");
@@ -82,7 +82,7 @@ test("an account piped in from the app is given to gh (only on input, only its f
   assert.equal(coord(home, ["git-credential", "get"], home, "protocol=https\nhost=github.com\npath=org/demo.git\n\n").out, "username=alice-work\npassword=tok-alice-work\n");
   assert.equal(coord(home, ["git-credential", "get"], home, "protocol=https\nhost=github.com\npath=else/x.git\n\n").out, "username=alice\npassword=tok-alice\n");
   assert.equal(coord(home, ["git-credential", "get"], home, "protocol=https\nhost=gitlab.com\npath=org/demo.git\n\n").out, "");
-  // A token that isn't the login's is refused; one the app no longer has is signed out.
+  // A token that isn't the login's is refused; one the hub no longer has is signed out.
   assert.notEqual(coord(home, ["github", "receive", "bob", "--json"], home, "tok-alice-work-v2\n").code, 0);
   assert.equal(coord(home, ["github", "forget", "alice-work"]).code, 0);
   const after = json(home, ["github", "accounts"]);
@@ -105,4 +105,34 @@ test("GitHub's sign-in on a hub: gh's browser sign-in started here, its code at 
   assert.equal(r.after.login, "web-user");
   assert.equal(r.accounts.accounts.find((a) => a.active).login, "alice", "the active account stays");
   assert.ok(r.accounts.accounts.some((a) => a.login === "web-user"));
+});
+
+test("the hub gives its accounts to a machine: tokens on stdin, only what differs, with which account acts for each org; one signed out on the hub is signed out there; the machine never looks like a hub", (t) => {
+  const hub = scratch(t);
+  const machine = scratch(t);
+  makeHub(hub);
+  statefulGh(hub, { alice: "tok-alice", "alice-work": "tok-alice-work" }, "alice");
+  statefulGh(machine, {}, null);
+  coord(hub, ["github", "set", "org", "--login", "alice-work", "--name", "Alice W", "--email", "a@work.example", "--ssh", "ssh -i ~/.ssh/work"]);
+  const give = () => node(hub, `
+    const { execFileSync } = await import("node:child_process");
+    const { give } = await import(mod + "/accounts.js");
+    const sent = [];
+    const ask = (args, input) => { sent.push({ args, input: input === undefined ? null : input.startsWith("tok-") ? "a token" : "orgs" }); return execFileSync("node", [mod + "/coord.js", ...args], { env: ${JSON.stringify(env(machine))}, input, encoding: "utf8" }); };
+    const r = give(ask, "~/Development");
+    console.log(JSON.stringify({ r, sent }));`);
+  const first = give();
+  assert.deepEqual(first.r.accounts, { alice: { state: "ok" }, "alice-work": { state: "ok" } });
+  assert.deepEqual(first.sent.filter((s) => s.args[1] === "receive").map((s) => [s.args[2], s.input]), [["alice", "a token"], ["alice-work", "a token"]]);
+  assert.ok(first.sent.every((s) => !s.args.join(" ").includes("tok-")), "tokens never in arguments");
+  const there = json(machine, ["github", "accounts"]);
+  assert.deepEqual(there.received, ["alice", "alice-work"]);
+  assert.deepEqual(json(machine, ["github"]).orgs.org, { login: "alice-work", name: "Alice W", email: "a@work.example", from: "hub" }, "no SSH: git signs in through coord");
+  assert.equal(coord(machine, ["git-credential", "get"], machine, "protocol=https\nhost=github.com\npath=org/demo.git\n\n").out, "username=alice-work\npassword=tok-alice-work\n");
+  assert.ok(!existsSync(join(machine, ".local/state/coordinator/hub")), "a machine never looks like a hub");
+  // Again: nothing to send; then one signed out on the hub is signed out there.
+  assert.deepEqual(give().sent.filter((s) => s.args[1] === "receive"), []);
+  statefulGh(hub, { "alice-work": "tok-alice-work" }, "alice-work");
+  give();
+  assert.deepEqual(json(machine, ["github", "accounts"]).accounts.map((a) => a.login), ["alice-work"]);
 });

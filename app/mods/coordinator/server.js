@@ -6,7 +6,7 @@
 // Run by Node, never loaded by the mod.
 
 import { createServer } from "node:net";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -31,6 +31,7 @@ export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
 const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
+const GIVE_MS = 10 * 60_000;
 const STAGE_TEXT = LABEL.stageText;
 const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -230,6 +231,14 @@ export function serve(path) {
     }
   };
   setInterval(watch, WATCH_MS);
+  // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
+  // out), from a process of its own, since reaching machines takes a while.
+  const giveGithub = () => {
+    if (!existsSync(HUB)) return;
+    spawn(process.execPath, [join(HERE, "coord.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
+  };
+  setInterval(giveGithub, GIVE_MS);
+  setTimeout(giveGithub, 30_000).unref?.();
   setInterval(() => {
     try {
       throttle.tick();

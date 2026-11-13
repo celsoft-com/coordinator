@@ -437,7 +437,12 @@ export class SettingsDialog {
       .children(accounts.map((a) => listRow(t, `st-gh-acct-${a.login}`, {
         icon: "mods/coordinator/github.svg",
         name: a.login,
-        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(hub.machine, a.login), `Signed out ${a.login}.`)),
+        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(hub.machine, a.login, hubs()), `Signed out ${a.login}.`)),
+      })))
+      // Each machine agents run on, given these accounts by the hub.
+      .when(accounts.length > 0, (el) => el.children(Object.entries(g?.machines ?? {}).map(([m, x]) => {
+        const failed = Object.entries(x.accounts ?? {}).filter(([, a]) => a.state === "failed");
+        return note(t, x.error ? `${m}: couldn't give it your accounts: ${x.error}` : failed.length ? `${m}: ${failed.map(([l, a]) => `${l} failed: ${a.error}`).join("; ")}` : `${m} has your accounts.`, x.error || failed.length ? "blocked" : "dim");
       })))
       .when(!hub?.online, (el) => el.child(note(t, hub ? "The hub is out of reach." : "No hub yet: pick one in Settings, Hub.")))
       .when(Boolean(hub?.online) && !accounts.length && !wait, (el) => el.child(note(t, "Not signed in yet.")))

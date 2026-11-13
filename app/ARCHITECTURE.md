@@ -60,5 +60,5 @@ Each step works on its own and is committed as it's done; the rest of the rebuil
 2. **Machines under the hub** (done): the hub adds each machine to its own herdr-core and keeps `coord` current there.
 3. **Agents on any machine** (done): the user picks the machine; the hub prepares the slot there (worktree, secrets, launch file, token); the mod opens its space running the agent, which reaches the hub over MCP with its own token.
 4. **Landing and PR watching** (done): the hub lands every slot, asking the slot's machine for each git step (`coord landing <step>`), and watches PRs from the hub; an agent lands with `land` on the bus or `coord land`, which asks the hub with its token. gh on a machine needs step 5's logins.
-5. **The user's logins,** sent by the hub to every machine.
+5. **The user's logins** (done): the hub gives every gh account, and which acts for each org, to every machine agents run on (`coord github give`), on a timer, when a machine is added, and after a sign-in or sign-out.
 6. **Moving a slot** from one machine to another.

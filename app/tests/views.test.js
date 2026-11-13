@@ -406,7 +406,7 @@ test("Settings, Hub: a machine still running a hub that isn't the chosen one is 
 test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; nothing to send anywhere", async () => {
   fake.props = { dialog: "settings", section: "github" };
   fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" }, api: { mini: API("mini") } };
-  fake.shared["coordinator.github"] = { home: "mini", accounts: [{ login: "someone", fp: "a" }, { login: "someone-work", fp: "b" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } } }, signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
+  fake.shared["coordinator.github"] = { accounts: [{ login: "someone", fp: "a" }, { login: "someone-work", fp: "b" }], machines: { box: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } }, other: { at: 0, error: "out of reach", accounts: {} } }, signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
   const calls = [];
   fake.exec = async (cmd, args) => {
     calls.push([cmd, ...(args ?? [])].join(" "));
@@ -415,11 +415,12 @@ test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; no
   const cx = fakeCx();
   const view = new SettingsDialog(null, cx);
   const text = textOf(view.render(theme));
-  for (const want of ["GitHub", "kept by gh on the hub, mini", "someone", "AB12-CD34", "Paste this code", "Add another account"]) assert.ok(text.includes(want), want);
+  for (const want of ["GitHub", "kept by gh on the hub, mini", "someone", "AB12-CD34", "Paste this code", "Add another account", "box has your accounts.", "other: couldn't give it your accounts: out of reach"]) assert.ok(text.includes(want), want);
   for (const gone of ["Send to hubs", "every hub"]) assert.ok(!text.includes(gone), gone);
   find(view.render(theme), "st-gh-out-someone").handlers.on_click(null, cx);
   await cx.settle();
-  assert.ok(calls.some((c) => c.includes("github forget someone")), "signed out at the home");
+  assert.ok(calls.some((c) => c.includes("github forget someone")), "signed out on the hub");
+  assert.ok(calls.some((c) => c.includes("github give")), "and on its machines");
   fake.exec = null;
 });
 

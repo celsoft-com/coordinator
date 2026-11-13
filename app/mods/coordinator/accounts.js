@@ -13,6 +13,11 @@ import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 
 const SETTINGS = () => join(HUB, "settings.json");
+// On a machine: what the hub gave it (the accounts it sent, which account acts for each org), kept beside the hub's
+// folder, never in it, so a machine never looks like a hub.
+const GIVEN = () => join(dirname(HUB), "github.json");
+// On the hub: how giving to each machine last went.
+const GIVEN_OUT = () => join(HUB, "github-given.json");
 const KEYS = { login: "github.user", name: "user.name", email: "user.email", ssh: "core.sshCommand" };
 
 const config = (dir, key) => {
@@ -55,6 +60,7 @@ export function orgs(development) {
         for (const [k, key] of Object.entries(KEYS)) learned[k] ??= config(join(root, org, repo), key) ?? undefined;
       out[org] = { ...learned, from: "repos" };
     }
+  for (const [org, theirs] of Object.entries(given().orgs ?? {})) out[org] = { ...(out[org] ?? {}), ...theirs, from: "hub" };
   for (const [org, mine] of Object.entries(hubSettings().orgs ?? {})) out[org] = { ...(out[org] ?? {}), ...mine, from: "yours" };
   return out;
 }
@@ -122,10 +128,11 @@ export function clone(repo, development) {
 }
 
 
-// Accounts sent from the user's computer --------------------------------------------------------------------------
-// The user signs in to gh once, on the computer the app runs on; the app pipes each account's token to every hub
-// (into coord github receive's input, never an argument). Here a token is only ever read from gh's output or
-// this command's input, and only its fingerprint is ever printed.
+// Accounts the hub gives its machines -------------------------------------------------------------------------------
+// The user signs in to gh once, on the hub (Settings, GitHub); the hub gives each account to every machine agents
+// run on, its token piped into coord github receive's input there (never an argument), with which account acts
+// for each org. A token is only ever read from gh's output or this command's input, and only its fingerprint is
+// ever printed.
 
 const HOST = ["--hostname", "github.com"];
 const gh = (args, input) => execFileSync("gh", args, { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
@@ -156,13 +163,19 @@ function status() {
   return list;
 }
 
-const received = () => hubSettings().github_received ?? [];
-function setReceived(list) {
-  const s = hubSettings();
-  s.github_received = [...new Set(list)].sort();
-  mkdirSync(HUB, { recursive: true });
-  writeFileSync(SETTINGS(), `${JSON.stringify(s, null, 2)}\n`);
+function given() {
+  try {
+    return JSON.parse(readFileSync(GIVEN(), "utf8"));
+  } catch {
+    return {};
+  }
 }
+function setGiven(change) {
+  mkdirSync(dirname(GIVEN()), { recursive: true });
+  writeFileSync(GIVEN(), `${JSON.stringify({ ...given(), ...change }, null, 2)}\n`, { mode: 0o600 });
+}
+const received = () => given().received ?? [];
+const setReceived = (list) => setGiven({ received: [...new Set(list)].sort() });
 
 // gh's accounts here with their fingerprints, and which of them the user's computer sent.
 export function signedIn() {
@@ -295,3 +308,67 @@ export function startSignIn() {
 
 // The sign-in's state: { state: waiting | done | failed, code, login, error }, or null when none was started.
 export const signInStatus = () => (signing ? { state: signing.state, code: signing.code, login: signing.login, error: signing.error } : null);
+
+// On a machine: which account acts for each org, from the hub ({ org: { login, name, email } }), kept here; git
+// then signs in through coord, and the org's repos here fetch over HTTPS.
+export function receiveOrgs(text, development) {
+  const map = JSON.parse(text);
+  const clean = Object.fromEntries(Object.entries(map ?? {}).filter(([org]) => /^[A-Za-z0-9._-]+$/.test(org)).map(([org, o]) => [org, Object.fromEntries(Object.entries(o ?? {}).filter(([k, v]) => ["login", "name", "email"].includes(k) && typeof v === "string" && v))]));
+  setGiven({ orgs: clean });
+  useCoordForGit();
+  httpsRemotes(development);
+  return { orgs: Object.keys(clean) };
+}
+
+// On the hub: one machine given the hub's accounts (each sent only when its fingerprint there differs), signed out
+// of those the hub no longer has, and told which account acts for each org (no SSH: git there signs in through
+// coord over HTTPS). `ask(args, input)` runs coord there. Says how each account went.
+export function give(ask, development) {
+  const there = JSON.parse(ask(["github", "accounts", "--json"]));
+  const fps = new Map((there.accounts ?? []).map((a) => [a.login, a.fp]));
+  const mine = status().map((a) => a.login);
+  const accounts = {};
+  for (const login of mine) {
+    const token = tokenOf(login);
+    if (!token) continue;
+    if (fps.get(login) === fingerprint(token)) {
+      accounts[login] = { state: "ok" };
+      continue;
+    }
+    try {
+      ask(["github", "receive", login, "--json"], token);
+      accounts[login] = { state: "ok" };
+    } catch (e) {
+      accounts[login] = { state: "failed", error: String(e?.message ?? e) };
+    }
+  }
+  for (const login of (there.received ?? []).filter((l) => !mine.includes(l))) ask(["github", "forget", login, "--json"]);
+  const orgMap = Object.fromEntries(Object.entries(orgs(development)).filter(([, o]) => o.login).map(([org, o]) => [org, { login: o.login, name: o.name, email: o.email }]));
+  ask(["github", "orgs-receive", "--json"], JSON.stringify(orgMap));
+  return { at: new Date().toISOString(), error: null, accounts };
+}
+
+// On the hub: every machine agents run on (but the hub's own computer, whose gh is the hub's) given the hub's
+// accounts; how each went kept for Settings. `coordOn(name, args, seconds, input)` runs coord there.
+export function giveAll(machines, coordOn, development) {
+  const out = {};
+  for (const name of machines) {
+    try {
+      out[name] = give((args, input) => coordOn(name, args, 120, input), development);
+    } catch (e) {
+      out[name] = { at: new Date().toISOString(), error: String(e?.message ?? e).trim().split("\n").pop(), accounts: {} };
+    }
+  }
+  mkdirSync(HUB, { recursive: true });
+  writeFileSync(GIVEN_OUT(), `${JSON.stringify({ ...givenOut(), ...out }, null, 2)}\n`);
+  return out;
+}
+
+// On the hub: how giving to each machine last went.
+export function givenOut() {
+  try {
+    return JSON.parse(readFileSync(GIVEN_OUT(), "utf8"));
+  } catch {
+    return {};
+  }
+}

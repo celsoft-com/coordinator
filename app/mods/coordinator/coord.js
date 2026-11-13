@@ -53,7 +53,9 @@ coord paused                   stop for now, as the throttle asked: this agent c
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
 coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
                                which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
-coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the app pipes in, given to gh; one signed out
+coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the hub pipes in, given to gh; one signed out
+coord github give [<machine>] | given | orgs-receive   the hub's accounts and orgs given to its machines (one, or all), how
+                               that last went, and (on a machine) which account acts for each org, piped in by the hub
 coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
 coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
 coord hub key                   the hub's public SSH key, which the user's mod adds to each machine under the hub
@@ -427,6 +429,18 @@ else if (command === "send") {
     } else if (sub === "receive") {
       const r = accounts.receive(org, readFileSync(0, "utf8"), dev);
       console.log(f.json ? JSON.stringify(r) : `Signed in as ${r.login}.`);
+    } else if (sub === "orgs-receive") {
+      const r = accounts.receiveOrgs(readFileSync(0, "utf8"), dev);
+      console.log(f.json ? JSON.stringify(r) : `Orgs: ${r.orgs.join(", ") || "none"}.`);
+    } else if (sub === "give") {
+      // On the hub: its accounts given to one machine (named), else every machine agents run on but its own.
+      if (!existsSync(issues.HUB)) fail("This machine isn't the hub.", 6);
+      const machines = await import("./machines.js");
+      const names = org ? [org] : machines.agentMachines().filter((m) => !machines.isSelf(m));
+      const r = accounts.giveAll(names, machines.coordOn, dev);
+      console.log(f.json ? JSON.stringify(r) : Object.entries(r).map(([m, x]) => `${m}: ${x.error ?? Object.entries(x.accounts).map(([l, a]) => `${l} ${a.state}`).join(", ")}`).join("\n") || "No machines to give to.");
+    } else if (sub === "given") {
+      console.log(JSON.stringify(accounts.givenOut()));
     } else if (sub === "forget") {
       const r = accounts.forget(org);
       console.log(f.json ? JSON.stringify(r) : `Signed out ${r.login}.`);
@@ -478,6 +492,14 @@ else if (command === "send") {
     if (sub === "add") {
       if (!name || !target) fail(USAGE, 2);
       r = machines.add(name, target, readFileSync(0, "utf8"));
+      // The hub's GitHub accounts go with it, so its agents can clone, push and open PRs from the start.
+      const { giveAll } = await import("./accounts.js");
+      const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
+      try {
+        r = { ...r, github: giveAll([name], machines.coordOn, dev)[name] };
+      } catch (e) {
+        r = { ...r, github: { error: e.message } };
+      }
     } else if (sub === "update") r = name ? { [name]: machines.update(name) } : machines.updateAll();
     else if (sub === "rm") r = name ? machines.remove(name) : fail(USAGE, 2);
     else r = { machines: machines.list() };
