@@ -608,6 +608,7 @@ test("Settings, Skills, its Skills tab: what ships with Coordinator, each instal
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.endsWith(" skills --json")) return { code: 0, stdout: JSON.stringify(SKILLS), stderr: "" };
+    if (a.endsWith(" profiles --json")) return { code: 0, stdout: "[]", stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   };
   fake.props = { dialog: "settings", section: "skills" };
@@ -635,6 +636,15 @@ test("Settings, Skills, its Skills tab: what ships with Coordinator, each instal
   find(dialog.render(theme), "sk-remove-widgetco@Widgetco/widgetco-skills").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("skills rm widgetco@Widgetco/widgetco-skills")));
+  // Shown again after something changed meanwhile: read again, never stale.
+  const before = calls.filter((c) => c.endsWith(" skills --json")).length;
+  find(dialog.render(theme), "st-s-hubs").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-s-skills").handlers.on_click(null, cx);
+  await cx.settle();
+  find(dialog.render(theme), "st-sk-tab-profiles").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-sk-tab-skills").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(calls.filter((c) => c.endsWith(" skills --json")).length, before + 2, "read each time Skills is shown");
   fake.exec = null;
 });
 

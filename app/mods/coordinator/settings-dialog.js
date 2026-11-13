@@ -360,7 +360,7 @@ export class SettingsDialog {
   skillsSection(t) {
     return v_flex().w_full()
       .child(sectionHeading(t, "Skills"))
-      .child(tabs(t, "st-sk-tab", [["skills", "Skills", this.skillsView.count()], ["profiles", "Profiles", this.profileList?.length]], this.skillsTab, (v, cx) => { this.skillsTab = v; cx.notify(); }))
+      .child(tabs(t, "st-sk-tab", [["skills", "Skills", this.skillsView.count()], ["profiles", "Profiles", this.profileList?.length]], this.skillsTab, (v, cx) => { this.skillsTab = v; if (v === "skills") this.skillsView.read(cx); cx.notify(); }))
       .child(this.skillsTab === "profiles" ? this.profiles(t) : this.skillsView.render(t));
   }
 
@@ -494,6 +494,9 @@ export class SettingsDialog {
             this.section = x.id;
             if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
             if (x.id === "skills" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
+            // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
+            // fixed) is never shown stale.
+            if (x.id === "skills") this.skillsView.read(cx);
             this.handle.focus();
             cx.notify();
           })
