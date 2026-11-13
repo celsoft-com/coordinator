@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { scratch, makeHub, env, node, MOD } from "./helpers.js";
 
@@ -89,4 +89,23 @@ test("the hub's API serves State and the Events after a number to the user's tok
   assert.deepEqual(r.next.body.events.map((e) => [e.seq, e.slot]), [[2, "web@fix"]], "the request waited for the next Event");
   assert.deepEqual(r.old.body.events.map((e) => e.seq), [1, 2]);
   assert.equal(r.nobody, 401);
+});
+
+test("several processes append at once: one log, every Event numbered once in one order, and a reader sees them all", async (t) => {
+  const dir = join(scratch(t), "log");
+  const reader = openLog(dir);
+  const waited = reader.wait(0, 20000);
+  const writer = (n) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", `const { openLog } = await import(${JSON.stringify(join(MOD, "log.js"))});
+        const log = openLog(${JSON.stringify(dir)});
+        for (let i = 0; i < 25; i++) log.append({ type: "message.seen", slot: "w${n}@fix", at: String(i) });`]);
+      child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`writer ${n} exited ${code}`))));
+    });
+  await Promise.all([0, 1, 2, 3].map(writer));
+  const seqs = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).seq);
+  assert.deepEqual(seqs, Array.from({ length: 100 }, (_, i) => i + 1), "1 to 100, each once, in order");
+  assert.equal(reader.state().seq, 100, "a process opened before them sees every Event");
+  assert.ok((await waited).length > 0, "and its waiters hear of them");
+  assert.deepEqual(Object.keys(openLog(dir).state().seen).sort(), ["w0@fix", "w1@fix", "w2@fix", "w3@fix"]);
 });

@@ -1,79 +1,151 @@
-// The Hub's log of Events: the only way its State changes. Only the Hub's server holds it. Each Event is numbered,
-// written to disk and flushed before it's applied or answered, so a crash loses nothing confirmed; now and then
-// State is saved at its number and the Events before it dropped, and a restart loads it and replays the rest.
-// Run by Node on the Hub, never loaded by the mod.
+// The Hub's log of Events: the only way its State changes. Any process on the Hub (its server, `coord land`, the
+// PR watcher, a start being prepared) appends to it under one lock: it reads the Events it hasn't seen, numbers its
+// own next, writes it to disk and flushes before applying it, so every Event has one place in one order and a crash
+// loses nothing confirmed. Now and then State is saved at its number and the log starts afresh; a process that
+// finds the log replaced loads the saved State and goes on from there. Run by Node on the Hub, never loaded by the mod.
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, watch, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { apply, empty } from "./state.js";
+import { lockedSync } from "./lock.js";
 
 const SAVE_EVERY = 500;
 
-// The log in `dir`. `seed()` gives State the first time, when there's neither saved State nor a log.
+// The log in `dir`. `seed()` gives State the very first time, when there's neither saved State nor a log.
 export function openLog(dir, { seed = empty } = {}) {
   mkdirSync(dir, { recursive: true });
   const SAVED = join(dir, "state.json");
   const LOG = join(dir, "events.jsonl");
-  let state = existsSync(SAVED) ? JSON.parse(readFileSync(SAVED, "utf8")) : existsSync(LOG) ? empty() : seed();
+  const LOCK = join(dir, ".lock");
+  let state = empty();
+  let offset = 0;
+  let file = null;
   const since = [];
-  if (existsSync(LOG))
-    for (const line of readFileSync(LOG, "utf8").split("\n")) {
+  const waiting = new Set();
+
+  const inode = () => (existsSync(LOG) ? statSync(LOG).ino : null);
+  function reload() {
+    state = existsSync(SAVED) ? JSON.parse(readFileSync(SAVED, "utf8")) : empty();
+    offset = 0;
+    file = inode();
+    since.length = 0;
+  }
+  // The Events other processes appended since this one last looked, applied; a replaced log (saved over) reloads.
+  function catchUp() {
+    if (inode() !== file) reload();
+    if (!existsSync(LOG)) return;
+    const size = statSync(LOG).size;
+    if (size <= offset) return;
+    const fd = openSync(LOG, "r");
+    const buf = Buffer.alloc(size - offset);
+    try {
+      readSync(fd, buf, 0, buf.length, offset);
+    } finally {
+      closeSync(fd);
+    }
+    const text = buf.toString("utf8");
+    const whole = text.lastIndexOf("\n") + 1;
+    for (const line of text.slice(0, whole).split("\n")) {
       if (!line.trim()) continue;
       const e = JSON.parse(line);
       if (e.seq <= state.seq) continue;
       state = apply(state, e);
       since.push(e);
     }
-  const waiting = new Set();
+    offset += Buffer.byteLength(text.slice(0, whole));
+  }
+  const tell = () => {
+    for (const w of [...waiting]) w();
+  };
 
   function save() {
     writeFileSync(`${SAVED}.tmp`, JSON.stringify(state));
     renameSync(`${SAVED}.tmp`, SAVED);
-    writeFileSync(LOG, "");
+    writeFileSync(`${LOG}.tmp`, "");
+    renameSync(`${LOG}.tmp`, LOG);
+    offset = 0;
+    file = inode();
     since.length = 0;
   }
-  // A log new to State kept from before it (seed): saved at once, so the seed is never made twice.
-  if (!existsSync(SAVED)) save();
 
-  // One Event ({ type, ...its fields }) appended: numbered, on disk, then applied. Says it as appended.
-  function append(event) {
-    const e = { ...event, seq: state.seq + 1, at: event.at ?? new Date().toISOString() };
-    const next = apply(state, e);
-    const fd = openSync(LOG, "a");
-    try {
-      writeSync(fd, `${JSON.stringify(e)}\n`);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+  lockedSync(LOCK, () => {
+    // The very first time, State is seeded (from what was kept before the log) and saved at once, so never twice.
+    if (!existsSync(SAVED) && !existsSync(LOG)) {
+      state = seed();
+      save();
     }
-    state = next;
-    since.push(e);
-    for (const w of [...waiting]) w();
-    if (since.length >= SAVE_EVERY) save();
+    reload();
+    catchUp();
+  });
+
+  // One Event ({ type, ...its fields }) appended: numbered after every Event before it, on disk, then applied.
+  // Says it as appended; refuses one State can't take, writing nothing.
+  function append(event) {
+    const e = lockedSync(LOCK, () => {
+      catchUp();
+      const e = { ...event, seq: state.seq + 1, at: event.at ?? new Date().toISOString() };
+      const next = apply(state, e);
+      const line = `${JSON.stringify(e)}\n`;
+      const fd = openSync(LOG, "a");
+      try {
+        writeSync(fd, line);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      if (file === null) file = inode();
+      offset += Buffer.byteLength(line);
+      state = next;
+      since.push(e);
+      if (since.length >= SAVE_EVERY) save();
+      return e;
+    });
+    tell();
     return e;
   }
 
   // The Events after `n`, or null when they're gone (saved over): the asker loads State again.
   function after(n) {
+    catchUp();
     if (n >= state.seq) return [];
     const first = since[0]?.seq ?? state.seq + 1;
     return n + 1 < first ? null : since.filter((e) => e.seq > n);
   }
 
-  // The same, waiting up to `ms` for one when there are none yet.
+  // The same, waiting up to `ms` for one when there are none yet (another process's Events are seen within a second).
   function wait(n, ms = 25_000) {
     const now = after(n);
     if (now === null || now.length) return Promise.resolve(now);
     return new Promise((resolve) => {
-      const done = () => {
-        waiting.delete(done);
-        clearTimeout(timer);
-        resolve(after(n));
+      const check = () => {
+        const got = after(n);
+        if (got === null || got.length) done(got);
       };
-      const timer = setTimeout(done, ms);
-      waiting.add(done);
+      const done = (got) => {
+        waiting.delete(check);
+        clearTimeout(timer);
+        clearInterval(poll);
+        resolve(got);
+      };
+      const timer = setTimeout(() => done(after(n)), ms);
+      const poll = setInterval(check, 1000);
+      waiting.add(check);
     });
   }
 
-  return { state: () => state, append, after, wait, save };
+  // State as of every Event appended by any process.
+  const current = () => {
+    catchUp();
+    return state;
+  };
+
+  // For a long-lived process (the hub's server): another process's Event tells its waiters at once.
+  function follow() {
+    try {
+      const w = watch(dir, () => tell());
+      w.unref?.();
+    } catch {}
+  }
+
+  return { state: current, append, after, wait, save: () => lockedSync(LOCK, () => (catchUp(), save())), follow };
 }

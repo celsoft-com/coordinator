@@ -166,6 +166,8 @@ export function serve(path) {
     });
   // The hub's State, changed only by Events on its log (log.js); seeded the first time from the files kept before it.
   const hubLog = openLog(join(STATE, "log"), { seed: () => ({ ...empty(), ...seedMessages(STATE) }) });
+  // Events other processes append (coord land, the PR watcher) reach the mod's waiting requests at once.
+  hubLog.follow();
   const mail = messages({ log: hubLog, agents, hc, deliver });
   const history = changes(STATE);
   const THROTTLE = join(STATE, "throttle.json");
