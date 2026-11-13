@@ -391,3 +391,15 @@ test("the hub's API: coord hub token makes a token (kept only as a hash), and a 
   assert.equal(answer.wrong.status, 401);
   assert.equal(answer.old.status, 401, "a new token ends the one before");
 });
+
+test("the hub's API on code that's no longer coord's files answers 503, so the mod waits for the new server", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  const e = { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port };
+  const answer = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen(() => {}, () => false);
+    const r = await fetch(made.url + "/coord", { method: "POST", headers: { authorization: "Bearer " + made.token }, body: JSON.stringify({ args: ["issue", "ls"] }) });
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ status: r.status }));`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(answer.status, 503);
+});

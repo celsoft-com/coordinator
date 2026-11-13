@@ -8,7 +8,7 @@
 import { createServer } from "node:net";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -136,7 +136,8 @@ export function serve(path) {
   });
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
-  let api_ = api.listen((m) => console.error(m));
+  const fresh = () => !existsSync(join(HERE, ".installing")) && codeVersion() === version;
+  let api_ = api.listen((m) => console.error(m), fresh);
   const methods = {
     hello: () => ({ version, pid: process.pid }),
     ls: () => agents(),
@@ -185,7 +186,7 @@ export function serve(path) {
     // GitHub's sign-in, run here by gh as this server's child, so it outlives the call that started it.
     // The hub's API, listening once the hub has a token (coord hub token asks after making one).
     listenApi: () => {
-      api_ ??= api.listen((m) => console.error(m));
+      api_ ??= api.listen((m) => console.error(m), fresh);
       return { listening: Boolean(api_) };
     },
     githubSignIn: () => startSignIn(),

@@ -66,20 +66,28 @@ async function connectApi(machine) {
 }
 
 // One coord command on the hub through its API: { code, stdout, stderr }. A refused token (another computer took a
-// new one) gets this computer a new one, once.
-async function callApi(machine, args, timeout, input, again = true) {
+// new one) gets this computer a new one, once. A server restarting on new code (503) or not running at all is
+// waited for by running coord's status there through Herdr, which returns once a server of its code serves; then
+// the call is tried again, once.
+async function callApi(machine, args, timeout, input, again = true, waited = false) {
   const api = apiOf(machine);
-  let res;
+  let res = null;
+  let error = null;
   try {
     res = await fetch(`${api.url}/coord`, { method: "POST", headers: { authorization: `Bearer ${api.token}`, "content-type": "application/json" }, body: JSON.stringify({ args, input }) });
   } catch (e) {
-    return { code: 1, stdout: "", stderr: `couldn't reach the hub's API at ${api.url}: ${e?.message ?? e}` };
+    error = e;
   }
-  if (res.status === 401 && again) {
+  if (res?.status === 401 && again) {
     await connectApi(machine);
-    return callApi(machine, args, timeout, input, false);
+    return callApi(machine, args, timeout, input, false, waited);
   }
-  if (!res.ok) return { code: 1, stdout: "", stderr: `the hub's API answered ${res.status}` };
+  if ((error || res?.status === 503) && !waited) {
+    await runCoord(machine, ["status"], 60000);
+    return callApi(machine, args, timeout, input, again, true);
+  }
+  if (error) return { code: 1, stdout: "", stderr: `couldn't reach the hub's API at ${api.url}: ${error?.message ?? error}` };
+  if (!res.ok) return { code: 1, stdout: "", stderr: res.status === 503 ? "the hub's server is restarting on new code; try again" : `the hub's API answered ${res.status}` };
   return res.json();
 }
 

@@ -3,7 +3,7 @@
 // that asked, and the one before stops working. A call runs one coord command here, as the user, and answers its
 // output and exit code. Run by Node, never loaded by the mod.
 
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -67,9 +67,13 @@ export function runCoord(args, input) {
 }
 
 // The API's HTTP server, on the hub's tailnet address and this machine, when the hub has a token; else null.
-export function listen(log = () => {}) {
+// `current()` says whether coord's files are still this server's code: once they're not (the mod installed new
+// ones), a call is answered 503 and a server of the new code started, from a process of its own, since stopping
+// this one ends everything it started.
+export function listen(log = () => {}, current = () => true) {
   const k = kept();
   if (!k) return null;
+  let restarting = false;
   const handle = (req, res) => {
     const answer = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -77,6 +81,15 @@ export function listen(log = () => {}) {
     };
     if (req.method !== "POST" || req.url !== "/coord") return answer(404, { error: "POST /coord" });
     if (!allowed(req.headers.authorization)) return answer(401, { error: "not the user's token" });
+    if (!current()) {
+      if (!restarting) {
+        restarting = true;
+        const child = spawn(process.execPath, [COORD, "status"], { detached: true, stdio: "ignore" });
+        child.on("exit", () => { restarting = false; });
+        child.unref();
+      }
+      return answer(503, { error: "restarting on new code" });
+    }
     let body = "";
     req.on("data", (c) => {
       body += c;

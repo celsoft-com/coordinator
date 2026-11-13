@@ -391,6 +391,36 @@ test("the first call to a hub after the mod loads puts this mod's coord there be
   }
 });
 
+test("a hub whose server isn't answering is waited for: coord's status run there through Herdr starts it, then the call goes through", async () => {
+  const { coord } = await import(join(MOD, "install.js"));
+  const real = globalThis.fetch;
+  const order = [];
+  fake.shared = { "coordinator.settings": { hubs: [{ machine: "down", development: "~/Development", online: true }], api: { down: { url: "http://down:7787", token: "t" } } } };
+  fake.coordCurrent = ["down"];
+  fake.appHome = scratch();
+  execFileSync("ln", ["-s", join(MOD, ".."), join(fake.appHome, "mods")]);
+  let up = false;
+  fake.exec = async (cmd, args) => {
+    const a = (args ?? []).join(" ");
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.endsWith(" status")) { order.push("status through Herdr"); up = true; }
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  globalThis.fetch = async (_url, init) => {
+    order.push(`api ${up ? "up" : "down"}`);
+    if (!up) throw new Error("connection refused");
+    return { ok: true, status: 200, json: async () => ({ code: 0, stdout: "fine", stderr: "" }) };
+  };
+  try {
+    assert.equal((await coord("down", ["repos"])).stdout, "fine");
+    assert.deepEqual(order, ["api down", "status through Herdr", "api up"]);
+  } finally {
+    globalThis.fetch = real;
+    fake.exec = null;
+    fake.coordCurrent = [];
+  }
+});
+
 test("machines the user switched on are brought under the hub: the hub's key added there, its host keys given to the hub; one switched off is released", async () => {
   const { bringUnder, release } = await import(join(MOD, "hub-machines.js"));
   const real = globalThis.fetch;
