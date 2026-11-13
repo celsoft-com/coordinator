@@ -4,9 +4,6 @@
 
 import { coordJson } from "./install.js";
 
-// { level (the worst), away, ready, asked, machines: { name: { level, ... } } }, or null when the hub can't answer.
-export const readThrottle = (machine) => coordJson(machine, ["throttle"]).catch(() => null);
-
 // Asks the hub before starting on machine `start.on`: { held } (held: it starts there once memory is clear).
 export const admit = (machine, start) => coordJson(machine, ["throttle", "admit", start.slot, ...(start.issue ? ["--issue", start.issue] : []), ...(start.repos?.length ? ["--repos", start.repos.join(",")] : []), ...(start.on ? ["--on", start.on] : [])]).catch(() => ({ held: false }));
 

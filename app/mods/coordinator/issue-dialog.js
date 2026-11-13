@@ -2,16 +2,18 @@
 // hub, Start puts an agent on its track in each of its repos on the machine picked, Close and Reopen change its
 // state.
 
+import { hubState, follow } from "./hub-state.js";
+import { issueOf } from "./derive.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { trackError, titleError } from "./shared.js";
-import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
+import { draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
 import { startIssue, agentMachines, presetMachine } from "./slots.js";
 import { repoName } from "./repos.js";
-import { reposOf, addRepo } from "./hub-repos.js";
+import { addRepo } from "./hub-repos.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, listRow, warning } from "./ui.js";
 
@@ -20,6 +22,7 @@ const TYPES = ["bug", "feature", "task", "chore"];
 
 export class IssueDialog {
   constructor(_view, cx) {
+    follow(cx, () => this.fill?.());
     const p = props() ?? {};
     // The hub keeps it; where its slots run is picked below.
     this.hub = chosenHub();
@@ -29,7 +32,6 @@ export class IssueDialog {
     this.slug = p.slug ?? null;
     this.issue = null;
     this.chosen = new Set(p.repos ?? []);
-    this.repos = null;
     this.error = null;
     this.busy = null;
     this.slugInput = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
@@ -54,33 +56,34 @@ export class IssueDialog {
     else this.handle.focus();
     if (this.hub) this.load(cx);
   }
+  // The hub's repos from State, or null before this copy has State.
+  get repos() {
+    return hubState()?.repos ?? null;
+  }
+
 
   editor(value) {
     const t = theme();
     return EditorState.new({ language: "markdown", value, font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim } });
   }
 
+  // The issue being edited, from this copy's State: set into the form once State has it.
   load(cx) {
-    cx.spawn(async (cx) => {
-      try {
-        const [listed, issue] = await Promise.all([
-          reposOf(this.machine),
-          this.slug ? showIssue(this.machine, this.slug) : null,
-        ]);
-        this.repos = listed;
-        if (issue) {
-          this.issue = issue;
-          this.title.set_value(issue.title);
-          this.type = issue.type ?? "task";
-          this.leash = issue.leash ?? "gated";
-          this.chosen = new Set(issue.repos);
-          this.body = this.editor(issue.body);
-        }
-      } catch (e) {
-        this.error = String(e?.message ?? e);
-      }
+    const fill = () => {
+      if (this.loaded || !this.slug || !hubState()) return;
+      const issue = issueOf(hubState(), this.slug);
+      if (!issue) return;
+      this.loaded = true;
+      this.issue = issue;
+      this.title.set_value(issue.title);
+      this.type = issue.type ?? "task";
+      this.leash = issue.leash ?? "gated";
+      this.chosen = new Set(issue.repos);
+      this.body = this.editor(issue.body);
       cx.notify();
-    });
+    };
+    this.fill = fill;
+    fill();
   }
 
   // Runs one action, showing what it's doing and any refusal in the dialog.
@@ -153,7 +156,6 @@ export class IssueDialog {
   clone(cx, repo) {
     this.act(cx, "clone", async () => {
       await addRepo(this.machine, repo);
-      this.repos = await reposOf(this.machine);
       this.chosen.add(short(repo));
       this.filter.set_value("");
     });

@@ -4,8 +4,9 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, closeOverlay, openOverlay, props, notify } from "herdr";
-import { showIssue } from "./hub-issues.js";
-import { slotState, removeSlot, slotRecord, placeOf, slotOfSpace } from "./slots.js";
+import { hubState, follow } from "./hub-state.js";
+import { issueOf, slotRecordOf } from "./derive.js";
+import { slotState, removeSlot, placeOf, slotOfSpace } from "./slots.js";
 import { words, button } from "./ui-controls.js";
 import { tilde, dialogFrame, dialogHeader, intro, warning } from "./ui.js";
 
@@ -19,7 +20,6 @@ export class RemoveDialog {
     this.space = spaces().find((s) => s.id === props()?.space) ?? null;
     this.slot = this.space ? slotOfSpace(this.space) : null;
     this.state = null;
-    this.issue = undefined;
     this.error = null;
     this.busy = false;
     this.handle.focus();
@@ -31,10 +31,17 @@ export class RemoveDialog {
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
-      this.issue = this.slot ? await showIssue(machine, this.slot.track) : null;
-      this.record = this.slot ? await slotRecord(machine, `${this.slot.repo}@${this.slot.track}`) : null;
       cx.notify();
     });
+    follow(cx);
+  }
+
+  // The slot's issue and record, from this copy's State.
+  get issue() {
+    return this.slot && hubState() ? issueOf(hubState(), this.slot.track) : null;
+  }
+  get record() {
+    return this.slot && hubState() ? slotRecordOf(hubState(), `${this.slot.repo}@${this.slot.track}`) : null;
   }
 
   close() {
@@ -65,7 +72,7 @@ export class RemoveDialog {
 
   // What it means for its issue: back to not started, or nothing (it landed, or there's none).
   issueLine() {
-    if (this.issue === undefined) return "Looking at its issue…";
+    if (!hubState()) return "Looking at its issue…";
     if (!this.issue) return null;
     const mine = this.issue.slots?.find((s) => s.repo === this.slot.repo);
     if (mine?.status === "landed") return `It has landed on issue ${this.issue.slug}, "${this.issue.title}"; that stays.`;

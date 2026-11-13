@@ -6,7 +6,8 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
-import { addRepo, removeRepo, repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
+import { addRepo, removeRepo, repoSettingsOf, setRepoSetting } from "./hub-repos.js";
+import { hubState, follow } from "./hub-state.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, note, panelRow } from "./ui.js";
@@ -25,11 +26,11 @@ export const openRepoDialog = (repo) => openOverlay({ mod: "coordinator", kind: 
 
 export class RepoDialog {
   constructor(_view, cx) {
+    follow(cx);
     this.repo = props()?.repo ?? "";
     this.name = this.repo.split("/").pop();
     this.machine = chosenHub()?.machine ?? null;
     this.settings = null;
-    this.changes = null;
     this.error = null;
     this.busy = null;
     this.focused = null;
@@ -41,9 +42,8 @@ export class RepoDialog {
     for (const [key] of [...SCRIPTS, ["during_every"]]) this.inputs[key] = this.input(`rd-${key}`, key === "during_every" ? "2" : "path/in/the/repo", (cx) => this.save(cx, key));
     cx.spawn(async (cx) => {
       try {
-        const [settings, changes] = await Promise.all([repoSettingsOf(this.machine, this.name), changesOf(this.machine, this.name).catch(() => [])]);
+        const settings = await repoSettingsOf(this.machine, this.name);
         this.settings = settings;
-        this.changes = changes;
         for (const [key, input] of Object.entries(this.inputs)) input.set_value(settings.from[key] === "default" ? "" : String(settings[key] ?? ""));
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -51,6 +51,11 @@ export class RepoDialog {
       cx.notify();
     });
   }
+  // The repo's Change Summaries from State, newest first.
+  get changes() {
+    return [...(hubState()?.changes?.[this.name] ?? [])].reverse();
+  }
+
 
   input(id, placeholder, submit) {
     const s = InputState.new({ placeholder });

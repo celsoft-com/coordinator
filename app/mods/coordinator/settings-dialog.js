@@ -14,8 +14,9 @@ import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
-import { githubOf, setGithubOrg, reposOf } from "./hub-repos.js";
-import { listProfiles, saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
+import { githubOf, setGithubOrg } from "./hub-repos.js";
+import { saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
+import { hubState, follow } from "./hub-state.js";
 import { pairBrowser } from "./hub-issues.js";
 import { ProfileForm } from "./profile-form.js";
 import { SkillsSettings } from "./skills-view.js";
@@ -34,6 +35,7 @@ const SECTIONS = [
 
 export class SettingsDialog {
   constructor(_view, cx) {
+    follow(cx);
     this.handle = cx.focus_handle();
     this.section = SECTIONS.some((x) => x.id === props()?.section) ? props().section : "hubs";
     this.busy = {}; // by row id: what it's doing
@@ -50,6 +52,15 @@ export class SettingsDialog {
     if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
     this.handle.focus();
   }
+  // The user's profiles and the hub's repos, from this copy's State (null before it has State).
+  get profileList() {
+    const kept = hubState()?.profiles;
+    return kept ? Object.keys(kept).sort().map((name) => ({ name, from: "yours", ...kept[name] })) : null;
+  }
+  get repos() {
+    return hubState()?.repos ?? null;
+  }
+
 
   close() {
     closeOverlay(props().overlay);
@@ -313,17 +324,8 @@ export class SettingsDialog {
 
   readProfiles(cx, machine) {
     this.profilesHub = machine;
-    this.profileList = null;
     this.openProfile = null;
-    cx.spawn(async (cx) => {
-      try {
-        [this.profileList, this.repos] = await Promise.all([listProfiles(machine), reposOf(machine).catch(() => [])]);
-      } catch (e) {
-        this.profileList = [];
-        this.notes.profiles = { ok: false, message: String(e?.message ?? e) };
-      }
-      cx.notify();
-    });
+    cx.notify();
   }
 
   // A profile opened in an editor (made now, never while drawing); a new one starts from the template.
@@ -349,7 +351,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     this.act(cx, "profiles", "Saving…", async () => {
-      this.profileList = await saveProfile(this.profilesHub, name, body);
+      await saveProfile(this.profilesHub, name, body);
       if (o.isNew) this.openProfile = null;
     }, "Saved: agents started from now on get it.");
   }
@@ -357,7 +359,7 @@ export class SettingsDialog {
   deleteProfile(cx) {
     const o = this.openProfile;
     this.act(cx, "profiles", "Deleting…", async () => {
-      this.profileList = await deleteProfile(this.profilesHub, o.name);
+      await deleteProfile(this.profilesHub, o.name);
       this.openProfile = null;
     }, `Deleted ${o.name}.`);
   }
@@ -508,7 +510,7 @@ export class SettingsDialog {
         return navItem(t, `st-s-${x.id}`, x.icon, x.title, on, (cx) => {
             this.section = x.id;
             if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
-            if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
+            if (x.id === "profiles" && this.profilesHub === undefined) this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
             // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
             // fixed) is never shown stale.
             if (x.id === "skills") this.skillsView.read(cx);

@@ -136,3 +136,6 @@ export async function ready(machine, development) {
   const errors = (checksOf(machine)?.problems ?? []).filter((p) => p.level === "error");
   if (errors.length) throw new Error(`${machine ?? "This computer"} isn't ready: ${errors.map((p) => p.say).join(" ")} Its heading in Coordinator says what to do.`);
 }
+
+// Herdr's worktrees folder trusted in Claude's settings on the machine (the user's click is the answer).
+export const trustWorktrees = (machine) => sh(machine, TRUST);

@@ -7,9 +7,6 @@ export const repoSettingsOf = (machine, repo) => coordJson(machine, ["repo", rep
 
 const FLAG = { defaults: "--defaults", land: "--land", pre_land: "--pre-land", post_land: "--post-land", during_land: "--during-land", during_every: "--during-every" };
 
-// A repo's latest Change Summaries on a hub, newest first: [{ n, at, slot, commit, title, summary, link }].
-export const changesOf = (machine, repo) => coordJson(machine, ["changes", repo, "--json"]);
-
 // GitHub by org on a hub: { accounts: [login], orgs: { org: { login, name, email, ssh, from: "repos" | "yours" } } }.
 export const githubOf = (machine) => coordJson(machine, ["github"]);
 

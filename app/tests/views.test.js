@@ -54,7 +54,7 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
   await cx.settle();
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
-  fake.hubState = { seq: ++hubSeq, imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
   const { followHub } = await import(join(MOD, "hub-state.js"));
   await followHub(() => {}, { forever: false, wait: async () => {} });
   const tree = view.render(cx);
@@ -156,6 +156,17 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
 const inputs = [];
 let hubSeq = 0;
 
+// An Event on the test's hub (after its State and any Events before), as the hub's log would serve it.
+function hubEvent(e) {
+  const last = fake.hubEvents.at(-1)?.seq ?? fake.hubState.seq;
+  fake.hubEvents.push({ at: "t", ...e, seq: last + 1 });
+}
+// This copy of the mod catching up with the test's hub.
+async function stepHub() {
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  await followHub(() => {}, { forever: false, wait: async () => {} });
+}
+
 // The hub's State holding these issues, as Issues and the panel show them (each a view: its slots' status worked
 // out from their records), with documents by issue.
 function useIssues(issues, docs = {}) {
@@ -170,14 +181,14 @@ function useIssues(issues, docs = {}) {
     const lead = ss.find((x) => x.lead)?.repo;
     kept[slug] = { ...meta, ...(lead ? { lead } : {}), ...(state === "closed" ? { state: "closed" } : {}), body: meta.body ?? "" };
   }
-  fake.hubState = { seq: ++hubSeq, imported: [], messages: [], pending: {}, seen: {}, slots, issues: kept, docs, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots, issues: kept, docs, changes: {}, hub: {} };
   fake.hubEvents = [];
 }
 function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
   const calls = [];
   // The hub's State, as it would hold these: the focused slot's record and messages, and its issue.
   const { slots: _s, state: kept, ...meta } = issue ?? {};
-  fake.hubState = { seq: ++hubSeq, imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
@@ -610,6 +621,7 @@ test("Start with no repos picked says so and saves nothing; Save closes the dial
 test("Remove slot names the slot, what it means for its issue, and what would be lost", async () => {
   const { RemoveDialog } = await import(join(MOD, "remove-dialog.js"));
   fake.props = { dialog: "remove", space: "sp1" };
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", state: "held", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
@@ -626,6 +638,8 @@ test("Remove slot names the slot, what it means for its issue, and what would be
 test("Remove slot with its PR still open says the PR stays and still lands the slot", async () => {
   const { RemoveDialog } = await import(join(MOD, "remove-dialog.js"));
   fake.props = { dialog: "remove", space: "sp1" };
+  useIssues([{ slug: "herdr-mod", title: "The rebuild", state: "held", repos: ["coordinator"], slots: [{ repo: "coordinator", status: "working" }] }]);
+  fake.hubState.slots["coordinator@herdr-mod"].landing = { state: "pr", url: "https://github.com/o/r/pull/3" };
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
@@ -709,6 +723,8 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   const { ReposView } = await import(join(MOD, "repos-view.js"));
   const calls = [];
   let list = ["org/demo", "Acme/tools"];
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: { demo: [{ n: 3, at: "2026-11-12T04:42:00Z", slot: "demo@hello", commit: "366b764", title: "Add HELLO.md", summary: "A greeting", link: "https://github.com/org/demo/pull/1" }] }, hub: {}, repos: list };
+  fake.hubEvents = [];
   const settingsNow = { land: "pr", pre_land: null, post_land: null, during_land: null, during_every: 2, from: { land: "repo", pre_land: "default", post_land: "default", during_land: "default", during_every: "default" } };
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
@@ -737,9 +753,8 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   find(adding.render(theme), "ra-add").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repos add https://github.com/org/api")));
-  view.changed = null;
-  view.read(cx);
-  await cx.settle();
+  hubEvent({ type: "repos.set", repos: list });
+  await stepHub();
   assert.ok(find(view.render(theme), "rv-repo-org/api"), "listed once added");
 
   assert.ok(!find(view.render(theme), "rv-gear-org/demo"), "no gear until hovered");
@@ -763,9 +778,8 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   find(dialog.render(theme), "rd-remove").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repos rm org/demo")));
-  view.changed = null;
-  view.read(cx);
-  await cx.settle();
+  hubEvent({ type: "repos.set", repos: list });
+  await stepHub();
   assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "the list read again, without it");
 });
 
@@ -829,6 +843,8 @@ test("Settings, Skills: what ships with Coordinator, each install and how every 
 test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
   const calls = [];
   const mine = { name: "mine", from: "yours", on_for: ["*"], skills: { "mattpocock-skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: ["org/api", "org/web", "other/demo"], profiles: { mine: { on_for: ["*"], skills: { "mattpocock-skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] } } };
+  fake.hubEvents = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     calls.push(a);
@@ -905,7 +921,7 @@ test("an issue's actions, from the profiles on for its repos, give its slots the
 
 test("a plan newly waiting for the user is told once, never one waiting when the app started", async () => {
   const kept = (plans) => ({ title: "One", repos: ["demo"], plans, body: "" });
-  fake.hubState = { seq: ++hubSeq, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Old plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Old plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
   fake.hubEvents = [];
   fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
   fake.notes = [];
@@ -921,4 +937,18 @@ test("a plan newly waiting for the user is told once, never one waiting when the
   await step();
   await step();
   assert.deepEqual(fake.notes.filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
+});
+
+test("an issue opened to edit fills in from State as soon as this copy has it", async () => {
+  useIssues([{ slug: "t9", title: "Ninth", state: "open", type: "bug", leash: "free", repos: ["demo"], slots: [], body: "What it's about." }]);
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  fake.props = { dialog: "issue", slug: "t9", machine: "mini" };
+  fake.exec = async (_cmd, args) => ({ code: 0, stdout: args.join(" ").includes("printenv") ? "/bin/zsh\n/usr/bin\n" : "{}", stderr: "" });
+  const cx = fakeCx();
+  const dialog = new IssueDialog(null, cx);
+  await cx.settle();
+  await stepHub();
+  assert.equal(dialog.title.value(), "Ninth");
+  assert.deepEqual([dialog.type, dialog.leash, [...dialog.chosen]], ["bug", "free", ["demo"]]);
+  fake.props = {};
 });

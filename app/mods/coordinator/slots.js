@@ -92,9 +92,6 @@ export async function adopt(space, slot, agent, hub = chosenHub()?.machine ?? nu
   run("tab.close", { id: agent.tab });
 }
 
-// A slot's record on its machine: stage, landing (an open PR's link while it's watched), properties, badges.
-export const slotRecord = (machine, slot) => coordJson(machine, ["slot", slot]).catch(() => null);
-
 // What removing a slot's worktree ($1) would lose: uncommitted files, commits on no remote, and its repo's
 // main checkout (which git removes it from). One "name<TAB>value" line each.
 const SLOT_STATE = `cd "$1" 2>/dev/null || { echo "gone"; exit 0; }

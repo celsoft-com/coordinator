@@ -4,7 +4,6 @@ import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";
 import { sendToSlot } from "./hub-messages.js";
 
-export const listProfiles = (machine) => coordJson(machine, ["profiles"]);
 export const saveProfile = (machine, name, profile) => coordJson(machine, ["profiles", "save", name, JSON.stringify(profile)]);
 export const deleteProfile = (machine, name) => coordJson(machine, ["profiles", "delete", name]);
 

@@ -4,8 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { openOverlay, closeOverlay, props } from "herdr";
 import { hubOf } from "./store.js";
-import { checksOf, recheck, openShell, TRUST } from "./check.js";
-import { sh } from "./machine.js";
+import { checksOf, recheck, openShell, trustWorktrees as trust } from "./check.js";
 import { openSettings } from "./layout.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { words, button, copyButton } from "./ui-controls.js";
@@ -33,7 +32,7 @@ export function checkAgain(machine, cx) {
 // Herdr's worktrees folder trusted in Claude's settings there (the user's click is the answer), then checked again.
 function trustWorktrees(machine, cx) {
   cx.spawn(async (cx) => {
-    await sh(machine, TRUST);
+    await trust(machine);
     checkAgain(machine, cx);
   });
 }

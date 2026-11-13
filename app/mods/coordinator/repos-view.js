@@ -5,13 +5,11 @@ import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { shared } from "herdr";
 import { hub as chosenHub } from "./store.js";
-import { reposOf } from "./hub-repos.js";
-import { openRepoDialog, openAddRepo, REPOS_CHANGED } from "./repo-dialog.js";
+import { hubState, follow } from "./hub-state.js";
+import { openRepoDialog, openAddRepo } from "./repo-dialog.js";
 import { iconButton } from "./ui-controls.js";
 import { panelFrame, note, failure, rowButton, panelSection, panelRow } from "./ui.js";
 
-const EVERY_MS = 60_000;
-const CHANGED_MS = 1000;
 const short = (repo) => repo.split("/").pop();
 // [[org, [org/repo]]], orgs and repos in order, case aside.
 const byOrg = (repos) => {
@@ -25,38 +23,18 @@ const byOrg = (repos) => {
 
 export class ReposView {
   constructor(_view, cx) {
-    this.repos = null;
     this.error = null;
     this.hovered = null;
-    this.changed = shared(REPOS_CHANGED) ?? null;
-    cx.timer.every(EVERY_MS, (cx) => this.read(cx));
-    // A repo added or removed in a dialog: read again at once.
-    cx.timer.every(CHANGED_MS, (cx) => {
-      const now = shared(REPOS_CHANGED) ?? null;
-      if (now === this.changed) return;
-      this.changed = now;
-      this.read(cx);
-    });
-    this.read(cx);
+    follow(cx);
+  }
+
+  // The hub's repos as this copy's State has them, or null before it has State.
+  get repos() {
+    return hubState()?.repos ?? null;
   }
 
   hub() {
     return chosenHub();
-  }
-
-  read(cx) {
-    const hub = this.hub();
-    if (!hub?.online) return;
-    cx.spawn(async (cx) => {
-      try {
-        const repos = await reposOf(hub.machine);
-        this.error = null;
-        if (JSON.stringify(repos) !== JSON.stringify(this.repos)) this.repos = repos;
-      } catch (e) {
-        this.error = String(e?.message ?? e);
-      }
-      cx.notify();
-    });
   }
 
   row(t, r) {

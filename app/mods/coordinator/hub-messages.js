@@ -6,20 +6,6 @@ import { coordJson } from "./install.js";
 import { lacks } from "./hub-issues.js";
 import { machineKey } from "./machine.js";
 
-// { [machine key]: { inbox: { slot: { unread, last } }, waiting: { slot: count } } } from the hub, when it can answer.
-export async function readMail() {
-  const out = {};
-  for (const h of hubs().filter((h) => h.online && lacks(h.machine).length === 0)) {
-    try {
-      out[machineKey(h.machine)] = await coordJson(h.machine, ["inbox"]);
-    } catch {}
-  }
-  return out;
-}
-
-// A slot's last messages, to it and from it, oldest first.
-export const slotMessages = (machine, slot, limit = 30) => coordJson(machine, ["log", String(limit), "--slot", slot]);
-
 // The user's message to a slot's agent: delivered, or kept for its next agent.
 export const sendToSlot = (machine, slot, text) => coordJson(machine, ["send", slot, text]);
 
