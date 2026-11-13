@@ -137,9 +137,18 @@ export function update(name) {
   return { changed: changed.map((f) => f.path) };
 }
 
-// coord run on a machine under the hub (herdr-core allows it at most 600 seconds): its output, or an error saying
-// what went wrong, herdr-core's own message when it refused.
+// coord run on a machine under the hub (herdr-core allows it at most 600 seconds), its coord made the hub's first:
+// its output, or an error saying what went wrong, herdr-core's own message when it refused.
 // `input` is given on its stdin (how anything secret reaches a machine: never on a command line).
+// Machines whose coord this process has made the hub's, so it's checked once per process (a server restarts on
+// new code, so it checks again then).
+const current = new Set();
+function makeCurrent(name) {
+  if (current.has(name)) return;
+  update(name);
+  current.add(name);
+}
+
 export function coordOn(name, args, timeoutSeconds = 600, input) {
   if (isSelf(name)) {
     try {
@@ -149,6 +158,7 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
     }
   }
   try {
+    makeCurrent(name);
     return run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], input);
   } catch (e) {
     const said = String(e.stderr || e.stdout || e.message).trim();
@@ -162,6 +172,11 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
 
 // coordOn without holding up the hub's server while the machine answers: its stdout.
 export function coordOnAsync(name, args, timeoutSeconds = 60) {
+  try {
+    makeCurrent(name);
+  } catch (e) {
+    return Promise.reject(new Error(String(e.stderr || e.message).trim().split("\n").pop()));
+  }
   return new Promise((resolve, reject) =>
     execFile(HC, ["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
       e ? reject(new Error(String(stderr || e.message).trim().split("\n").pop())) : resolve(stdout)));

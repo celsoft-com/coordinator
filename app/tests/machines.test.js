@@ -44,6 +44,11 @@ test("a machine is added with its host keys trusted for its host, and gets coord
   // A file changed there is put back; only it.
   writeFileSync(join(there, "shared.js"), "changed");
   assert.deepEqual(json(home, ["machine", "update"]), { box: { changed: ["shared.js"] } });
+
+  // Before the hub runs coord there, it makes it the hub's: an older copy never runs a step it doesn't have.
+  writeFileSync(join(there, "steps.js"), "export const here = {};\n");
+  const step = coord(home, ["github", "give", "box", "--json"]);
+  assert.equal(readFileSync(join(there, "steps.js"), "utf8"), readFileSync(join(MOD, "steps.js"), "utf8"), step.err);
 });
 
 test("a machine herdr-core can't reach is refused with ssh's reason, and nothing is added", (t) => {

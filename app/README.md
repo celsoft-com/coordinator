@@ -1,26 +1,34 @@
 # Coordinator on the Herdr app
 
-A clean-room rebuild of Coordinator as Herdr app mods, built one small piece at a time. Nothing here uses the old code in `src/`.
+A clean-room rebuild of Coordinator as Herdr app mods. Nothing here uses the old code in `src/`.
 
-- `mods/`: the mods, one folder each, as they go into the app's `~/.config/herdr-app/mods/`.
+- `mods/coordinator/`: the mod, as it goes into the app's `~/.config/herdr-app/mods/`, and `coord`, the command it installs on the hub and every machine.
 - `layouts/coordinator.json`: Herdr's main layout with Coordinator in the sidebar.
-- Mod sync (`mods/coordinator/sync.js`, set in Coordinator's Settings): mirrors `mods/` and `layouts/` from the machine you develop on into the app, so a save there hot-reloads the mod in the app.
+- `tests/`: every test (`mise run app-test`); `mise run app-check` parses every file and checks the shipped skills bundle.
+- [ARCHITECTURE.md](ARCHITECTURE.md): the design and its build steps.
+
+## How it fits together
+
+1. **The mod** is the user's view, in the Herdr app on any computer. It holds nothing but its own settings: it reaches the hub through the hub's API and opens every slot's space in Herdr.
+2. **The hub** is one machine the user chooses in Settings, Hub. It holds everything (issues, messages, slot records, documents, profiles, repos, skills, the user's GitHub accounts) and its server (`coord serve`) runs everything: the API, landings and the PRs they open, the throttle, and giving the user's accounts to machines.
+3. **Machines** are where agents run: those the user switches on in Settings, Hub, Machines, the hub's own computer listed like any other. The hub reaches each through its own herdr-core (with the hub's SSH key) and keeps `coord` there current. A machine has no server: the hub runs `coord` there for each piece of local work (`coord step <name>`: a landing's git work, pushing a branch, a work PR, a worktree's secrets; `coord stats` for the throttle; `coord slot receive` for a launch file).
+4. **Agents** each work in one slot (`repo@track`), on the machine the user picked. Each has one MCP server, the Port, with one tool, `send(type, body)`, beside the user's own MCP servers; every type is a request the hub answers as that slot alone, known by the agent's own token. The hub delivers messages to agents through herdr-core (`hc send`).
 
 ## Where things live
 
-Like Herdr: control on the user's own computer, holding nothing it can't find again; the work and its state on each machine it runs on; the user's work on **hubs**, the machines they switch on as hubs in Coordinator's Settings. Each hub is its own world (its agents, issues and settings); nothing passes between hubs. A machine is a hub while its hub folder is there, so every computer with Herdr sees the same hubs; switched off, the folder is kept and comes back when it's switched on again.
-
 | What | Where | Versioned |
 |---|---|---|
-| Shipped code (`coord`, its server, the mods) | This repo. The mod installs it on each machine at `~/.local/share/coordinator`; never edited there. | By us |
+| Shipped code (`coord`, the server, the mod) | This repo. The mod installs it on the hub, which installs it on each machine, at `~/.local/share/coordinator`; never edited there. | By us |
 | Repo config (how it lands, landing scripts) and a team's profiles | `.coordinator/settings.json` and `.coordinator/profiles/<name>.json` in each repo, read from its default branch | By the repo's owners |
-| A hub's settings (its development folder, throttle, repo overrides) and the user's profiles | That hub: `~/.local/state/coordinator/hub/settings.json` and `hub/profiles/<name>.json` | By the user, if they choose (the hub folder can be a git repo) |
-| This computer's own (the sidebar lists, Mod sync's source) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
-| Issues (one folder each, its slug its track) | Its hub: `~/.local/state/coordinator/hub/issues/`, never in a team's repo | As a hub's settings |
-| Worktrees (one per slot, `<repo>@<track>`) | Where Herdr makes them: `~/.herdr/worktrees/<repo>/<track>` on the agents' machine, through Herdr's own worktree dialog | Git |
-| State (messages, landings, slot records, documents, change summaries) | Each machine's server: `~/.local/state/coordinator/` | Never |
-| Secrets (GitHub logins, SSH keys) | Each machine's own tools (`gh`, ssh); referenced, never copied | Never |
-
+| The hub's settings (development folder, machines, throttle, GitHub by org), the user's profiles, the repos list, the skill installs, the user's own settings per repo | The hub, `~/.local/state/coordinator/hub/`: `settings.json`, `profiles/`, `repos.json`, `skills.json`, `repos/<repo>.json` | By the user, if they choose (the folder can be a git repo) |
+| Issues, with their plans and documents | The hub: `hub/issues/<slug>/`, never in a team's repo | As the hub's settings |
+| Messages, slot records, Change Summaries, landings being watched, throttles | The hub: `~/.local/state/coordinator/` (`messages.jsonl`, `slots/`, `changes/`, `state.json`, `throttle.json`) | Never |
+| Tokens | The hub keeps only hashes: the user's (`hub/api.json`, the mod keeps the token on its computer) and each agent's (`hub/agents.json`, the token itself only in the slot's launch file on its machine, mode 600) | Never |
+| Worktrees (one per slot) | `~/.herdr/worktrees/<repo>/<track>` on the slot's machine, where Herdr's own worktree mod puts them | Git |
+| A slot's launch file | Its machine: `~/.local/state/coordinator/launch/<repo>/<track>/launch.json`, written by the hub at each start and resume | Never |
+| Secrets | A repo's `.env.secrets` in the hub's clone, copied into each slot's worktree on its machine; values only ever written, never read back out | Never |
+| GitHub accounts | gh on the hub, signed in from Settings, GitHub; given by the hub to each machine's gh (what a machine got is in its `~/.local/state/coordinator/github.json`) | Never |
+| This computer's own (sidebar lists, Mod sync, the chosen hub and its API token) | `~/.config/herdr-app/coordinator/settings.json`, beside Herdr's own `settings.json` | Never |
 
 ## Developing on another machine
 
@@ -34,5 +42,5 @@ The app runs on your own computer; the code lives on the machine you develop on,
    herdr-app do layout.switch '{"name":"coordinator"}'
    ```
 
-2. In Coordinator's Settings, under Mod sync, pick the machine and type the folder of mods there (`<checkout>/app/mods`, `~/` allowed), then Save.
-3. Every mod and layout lands in the app and reloads within two seconds of a save, Coordinator itself included. Run `herdr-app check ~/.config/herdr-app/mods/<name>` after a change.
+2. In Coordinator's Settings, under Mod sync, pick the machine and type the folder of mods there (`<checkout>/app/mods`, `~/` allowed).
+3. Every mod and layout lands in the app and reloads within two seconds of a save, Coordinator itself included; the next call to the hub installs the new `coord` there, its server restarts on it, and the hub brings every machine's `coord` up to date before it next runs there. Run `herdr-app check ~/.config/herdr-app/mods/<name>` after a change.
