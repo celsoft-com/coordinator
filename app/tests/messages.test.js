@@ -29,8 +29,12 @@ test("a message to a slot with no agent is kept and taken by its next agent", (t
     const a = m.send({ from: { slot: "demo@t1", address: "t5" }, to: "api@t1", message: "your turn" });
     const b = m.send({ from: { slot: null }, to: "api@t1", message: "and mine" });
     const waiting = m.waiting();
+    const before = m.log({ slot: "api@t1" }).map((x) => x.state);
     const first = m.take({ slot: "api@t1" });
-    console.log(JSON.stringify({ a: a.state, b: b.state, waiting, first, again: m.take({ slot: "api@t1" }), after: m.waiting() }));`);
+    const given = m.log({ slot: "api@t1" }).map((x) => x.state);
+    console.log(JSON.stringify({ a: a.state, b: b.state, waiting, first, again: m.take({ slot: "api@t1" }), after: m.waiting(), before, given }));`);
+  assert.deepEqual(r.before, ["queued", "queued"], "waiting until its next agent starts");
+  assert.deepEqual(r.given, ["given", "given"], "given to its next agent: no longer waiting");
   assert.deepEqual([r.a, r.b], ["queued", "queued"]);
   assert.deepEqual(r.waiting, { "api@t1": 2 });
   assert.match(r.first, /while no agent was running here:\n\nFrom demo@t1 \(t5\): your turn\n\nFrom the user: and mine$/);

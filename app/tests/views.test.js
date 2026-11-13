@@ -175,7 +175,7 @@ function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", a
 test("the Slot view shows the focused space's slot: its facts, messages, landing, properties and badges", async () => {
   const calls = hubAnswers({
     record: { landing: { method: "pr", state: "pr", url: "https://github.com/org/coordinator/pull/7", at: "2026-11-12T00:00:00Z" }, properties: [{ name: "Preview", value: "pr-7.example.com", link: "https://pr-7.example.com" }], badges: [{ label: "Release: Publishing", tone: "info" }] },
-    messages: [{ at: "2026-11-12T00:00:00Z", from: { slot: "coordinator@herdr-mod" }, to: "user", message: "PR is up" }, { at: "2026-11-12T00:01:00Z", from: { slot: "api@herdr-mod" }, to: "coordinator@herdr-mod", about: "herdr-mod", message: "ready?" }],
+    messages: [{ at: "2026-11-11T00:00:00Z", from: { name: "the user" }, to: "coordinator@herdr-mod", message: "Review it", state: "given" }, { at: "2026-11-12T00:00:00Z", from: { slot: "coordinator@herdr-mod" }, to: "user", message: "PR is up" }, { at: "2026-11-12T00:01:00Z", from: { slot: "api@herdr-mod" }, to: "coordinator@herdr-mod", about: "herdr-mod", message: "ready?" }],
   });
   const cx = fakeCx();
   const view = new SlotView(null, cx);
@@ -185,6 +185,7 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   assert.equal(holding(view.render(theme), "Building").color, theme.working, "the agent's own stage in the info color, to stand out");
   for (const want of ["coordinator@herdr-mod", "herdr-mod · mini", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
+  assert.ok(text.includes("Review it") && !text.includes("Waiting"), "a message given to its agent no longer waits");
   assert.ok(text.includes("started outside Coordinator"));
   // One Coordinator started is labelled with its slot by its own start.
   const COORD_START = ["sh", "-c", 'PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@"', "sh"];

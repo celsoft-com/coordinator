@@ -90,10 +90,12 @@ export function messages({ state, agents, hc, deliver = (address, text) => hc("s
     return m;
   }
 
-  // The last `limit` messages, or those to or from one slot.
+  // The last `limit` messages, or those to or from one slot. One kept for a slot's next agent that it has since
+  // been given (no longer waiting) says so: "given".
   function log({ limit = 20, slot = null } = {}) {
     const all = readLines(LOG);
-    return (slot ? all.filter((m) => m.to === slot || m.from?.slot === slot) : all).slice(-limit);
+    const waits = (m) => readLines(pending(m.to)).some((p) => p.at === m.at && p.message === m.message);
+    return (slot ? all.filter((m) => m.to === slot || m.from?.slot === slot) : all).slice(-limit).map((m) => (m.state === "queued" && !waits(m) ? { ...m, state: "given" } : m));
   }
 
   // Messages kept for a slot's next agent, as the text its agent starts with ("" when none wait), left kept.
