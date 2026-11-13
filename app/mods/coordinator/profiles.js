@@ -90,7 +90,7 @@ export function forRepo(repo, checkout, base, { mine, full: given } = {}) {
 }
 
 // What the profiles give an agent together: { skills: { folder: "all" | [names] }, agent: { setup }, handlers:
-// { event: [texts] }, actions: [{ label, task, profile }], reminders: [{ every, text }] }. Later profiles' setup
+// { event: [texts] }, actions: [{ label, task, profile }], reminders: [{ every, text, profile }] }. Later profiles' setup
 // wins; the rest add up.
 export function combine(profiles, { defaults = true } = {}) {
   const out = { skills: defaults ? { default: "all" } : {}, agent: {}, handlers: {}, actions: [], reminders: [] };
@@ -102,15 +102,15 @@ export function combine(profiles, { defaults = true } = {}) {
     Object.assign(out.agent, p.agent ?? {});
     for (const [e, texts] of Object.entries(p.handlers ?? {})) out.handlers[e] = [...(out.handlers[e] ?? []), ...texts];
     for (const a of p.actions ?? []) out.actions.push({ ...a, profile: p.name });
-    out.reminders.push(...(p.reminders ?? []));
+    out.reminders.push(...(p.reminders ?? []).map((r) => ({ ...r, profile: p.name })));
   }
   return out;
 }
 
 // The plugins of an agent's skills, written fresh at `into`: one per group its profiles pick from (named for the
-// group, so a skill is group:skill), each skill linked where Claude has it on this machine, and one of Coordinator's
-// own for its hooks. Says the plugins' folders, and the skills picked but missing here (group:skill).
-export function buildPlugins(skills, into, hooks = null) {
+// group, so a skill is group:skill), each skill linked where Claude has it on this machine. Says the plugins'
+// folders, and the skills picked but missing here (group:skill).
+export function buildPlugins(skills, into) {
   rmSync(into, { recursive: true, force: true });
   const have = Object.fromEntries(groups().map((g) => [g.name, g]));
   const plugins = [];
@@ -135,11 +135,6 @@ export function buildPlugins(skills, into, hooks = null) {
         symlinkSync(k.path, join(dir, "skills", k.name));
       } catch {}
     }
-  }
-  if (hooks) {
-    const dir = plugin("coordinator", "Coordinator's hooks for this agent");
-    mkdirSync(join(dir, "hooks"), { recursive: true });
-    writeFileSync(join(dir, "hooks", "hooks.json"), `${JSON.stringify({ hooks }, null, 2)}\n`);
   }
   return { plugins, missing };
 }
@@ -181,25 +176,4 @@ export function handlersFor(slot, event) {
   } catch {
     return "";
   }
-}
-
-// Reminders: an agent's profiles' texts, each given every so many of its turns as context on its prompt (a
-// hook in its plugin runs coord remind as each turn starts), so they never wake it or pile up. Its own are
-// kept at its start in its launch folder, with its turn count.
-export function keepReminders(dir, reminders) {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "reminders.json"), `${JSON.stringify({ reminders, turns: 0 }, null, 2)}\n`);
-}
-
-// One more turn begun: the reminders due on it, as one text ("" when none).
-export function remind(dir) {
-  let kept;
-  try {
-    kept = JSON.parse(readFileSync(join(dir, "reminders.json"), "utf8"));
-  } catch {
-    return "";
-  }
-  kept.turns += 1;
-  writeFileSync(join(dir, "reminders.json"), `${JSON.stringify(kept, null, 2)}\n`);
-  return kept.reminders.filter((r) => kept.turns % r.every === 0).map((r) => r.text).join("\n\n");
 }

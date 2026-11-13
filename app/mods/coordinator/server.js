@@ -17,7 +17,7 @@ import { fileStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
-import { messages } from "./messages.js";
+import { messages, sendArgs } from "./messages.js";
 import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc, HC } from "./hc.js";
@@ -26,6 +26,7 @@ import { startSignIn, signInStatus } from "./accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "./machines.js";
 import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
+import { step, said } from "./reminders.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
@@ -68,11 +69,51 @@ const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String
 export const inSlots = (terminals) =>
   terminals.filter((t) => t.status && slotOfTerminal(t)).map((t) => {
     const s = slotOfTerminal(t);
-    return { ...s, slot: slotName(s.repo, s.track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null };
+    return { ...s, slot: slotName(s.repo, s.track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, turn: t.turn ?? 0 };
   });
 
 // This machine's own agents, and on the hub, those on every machine agents run on.
 const agents = () => inSlots(JSON.parse(hc()).terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)));
+
+// Reminders: each agent's turns counted from herdr-core, and those due sent while it works (reminders.js), one at a
+// time per slot; read without holding the server up. The counts are kept in reminding.json, by slot, so changing
+// them never touches the slot's record (whose every change refreshes the user's panel).
+const REMIND_MS = 10_000;
+const reminding = new Set();
+export function remindAll(mail, list = (done) => execFile(HC, [], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? null : out)), state = STATE) {
+  const FILE = join(state, "reminding.json");
+  const counts = () => readJson(FILE) ?? {};
+  const keep = (slot, c) => {
+    const all = counts();
+    all[slot] = c;
+    mkdirSync(state, { recursive: true });
+    writeFileSync(FILE, `${JSON.stringify(all, null, 2)}\n`);
+  };
+  list((out) => {
+    if (!out) return;
+    let terminals;
+    try {
+      terminals = JSON.parse(out).terminals;
+    } catch {
+      return;
+    }
+    for (const a of inSlots(terminals.filter((t) => ownTerminal(t) || onAgentMachine(t)))) {
+      const rec = readSlot(a.slot);
+      if (!rec.reminders?.length) continue;
+      const was = counts()[a.slot] ?? null;
+      const c = step(was, a, rec.reminders);
+      if (JSON.stringify(c) !== JSON.stringify(was)) keep(a.slot, c);
+      if (!c.due.length || a.status !== "working" || reminding.has(a.slot)) continue;
+      const r = c.due[0];
+      reminding.add(a.slot);
+      mail.remind({ to: a.slot, address: a.address, text: said(r) }, (sent) => {
+        reminding.delete(a.slot);
+        const now = counts()[a.slot];
+        if (sent && now) keep(a.slot, { ...now, due: now.due.filter((d) => d.text !== r.text) });
+      });
+    }
+  });
+}
 
 // The stages landing sets; agents name any other.
 const LANDING_STAGES = ["landing", "pr", "landed"];
@@ -101,10 +142,10 @@ export function serve(path) {
   mkdirSync(STATE, { recursive: true });
   // Delivery never holds this server up: hc send waits while the user has an unfinished draft in the agent's
   // terminal, so it runs on its own.
-  const deliver = (address, text, failed) =>
-    execFile(HC, ["send", address, text], { encoding: "utf8" }, (e, _out, err) => {
-      if (!e) return;
-      console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
+  const deliver = (address, text, failed, { only, sent } = {}) =>
+    execFile(HC, sendArgs(address, text, only), { encoding: "utf8" }, (e, _out, err) => {
+      if (!e) return sent?.();
+      if (!only) console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
       failed();
     });
   const mail = messages({ state: STATE, agents, hc, deliver });
@@ -241,5 +282,6 @@ export function serve(path) {
   setTimeout(giveGithub, 30_000).unref?.();
   setInterval(readMachines, READ_MS);
   readMachines();
+  setInterval(() => remindAll(mail), REMIND_MS);
   watch();
 }

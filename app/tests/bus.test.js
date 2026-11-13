@@ -142,14 +142,14 @@ test("the hub knows a terminal's slot by the label its agent's start gave it, el
   const { inSlots } = await import(join(MOD, "server.js"));
   // As hc with no command lists them: cwd is where a terminal started, status an object.
   const terminals = [
-    { address: "t51", cwd: "/Users/u", labels: { "coord.slot": "coordinator@herdr-mod" }, status: { app: "claude-code", state: "working" }, status_ms: 5 },
-    { address: "box/t37", cwd: "/Users/u/.herdr/worktrees/dotfiles/setup", labels: {}, status: { app: "claude-code", state: "done" } },
+    { address: "t51", cwd: "/Users/u", labels: { "coord.slot": "coordinator@herdr-mod" }, status: { app: "claude-code", state: "working" }, status_ms: 5, turn: 19 },
+    { address: "box/t37", cwd: "/Users/u/.herdr/worktrees/dotfiles/setup", labels: {}, status: { app: "claude-code", state: "done" }, turn: 6 },
     { address: "t4y", cwd: "/Users/u", labels: {}, status: { app: "claude-code", state: "idle" } },
     { address: "t4t", cwd: "/Users/u/.herdr/worktrees/api/fix", labels: {}, status: null },
   ];
   assert.deepEqual(inSlots(terminals), [
-    { repo: "coordinator", track: "herdr-mod", slot: "coordinator@herdr-mod", address: "t51", status: "working", idleSince: 5 },
-    { repo: "dotfiles", track: "setup", slot: "dotfiles@setup", address: "box/t37", status: "done", idleSince: null },
+    { repo: "coordinator", track: "herdr-mod", slot: "coordinator@herdr-mod", address: "t51", status: "working", idleSince: 5, turn: 19 },
+    { repo: "dotfiles", track: "setup", slot: "dotfiles@setup", address: "box/t37", status: "done", idleSince: null, turn: 6 },
   ], "a Claude at home with no label is no slot's; a terminal with no agent is none");
 });
 

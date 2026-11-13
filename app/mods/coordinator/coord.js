@@ -718,14 +718,6 @@ else if (command === "send") {
   const id = sessionIn(term.pid);
   if (!id) fail(`${address} isn't running Claude.`, 3);
   print(JSON.stringify({ session: id, folder }));
-} else if (command === "remind") {
-  // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
-  const slot = slotOf(cwd());
-  if (slot) {
-    const { remind } = await import("./profiles.js");
-    const text = remind(join(STATE, "launch", slot.repo, slot.track));
-    if (text) print(text);
-  }
 } else if (command === "profiles") {
   const profiles = await import("./profiles.js");
   const f = flags(args);

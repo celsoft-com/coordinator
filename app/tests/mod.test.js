@@ -140,6 +140,8 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   makeRepo(home, "demo");
   agentHub(home);
   writeFileSync(join(home, "Development/repos/org/demo/.env.secrets"), "TOKEN=abc\n");
+  mkdirSync(join(home, ".local/state/coordinator/hub/profiles"), { recursive: true });
+  writeFileSync(join(home, ".local/state/coordinator/hub/profiles/all.json"), JSON.stringify({ on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }] }));
   fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
   machine.forgetPath("m");
   const { base } = await repoMod.listRepos("m", "~/Development");
@@ -161,6 +163,8 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
   assert.equal(args.argv.join(" "), 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh');
+  const record = JSON.parse(readFileSync(join(home, ".local/state/coordinator/slots/demo/t1.json"), "utf8"));
+  assert.deepEqual(record.reminders, [{ every: 10, text: "Be succinct.", profiles: ["all"] }], "the hub keeps the reminders its profiles give, to send");
 });
 
 test("Take it on: a Claude started by hand in a space opened at home carries its session on as the slot's agent, in its worktree, once the old one ends", async (t) => {

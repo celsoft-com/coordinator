@@ -12,7 +12,7 @@ import { brief, slotName, COORD_HOME } from "./shared.js";
 import { leadBrief } from "./issues.js";
 import { seed, give } from "./secrets.js";
 import { apply } from "./accounts.js";
-import { forRepo, combine, buildPlugins, setupFlags, keepReminders } from "./profiles.js";
+import { forRepo, combine, buildPlugins, setupFlags } from "./profiles.js";
 import { effective } from "./repo-settings.js";
 import { launchFile } from "./start.js";
 import { fileURLToPath } from "node:url";
@@ -83,9 +83,7 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
   const given = combine(forRepo(slot.repo, checkout, base, handed ? { mine: handed.mine ?? [], full: handed.full } : {}), { defaults });
   const prompt = handed ? startPrompt(slot, given, handed.lead ?? "") : startPrompt(slot, given);
   const dir = join(state, "launch", slot.repo, slot.track);
-  keepReminders(dir, given.reminders);
-  const hooks = given.reminders.length ? { UserPromptSubmit: [{ hooks: [{ type: "command", command: `"${process.execPath}" "${fileURLToPath(new URL("./coord.js", import.meta.url))}" remind` }] }] } : null;
-  const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"), hooks);
+  const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"));
   const settings = join(dir, "settings.json");
   writeFileSync(settings, `${JSON.stringify(SETTINGS, null, 2)}\n`);
   // Coordinator's one MCP server, the Port (port.js), reading the hub's address and its token from its launch file,

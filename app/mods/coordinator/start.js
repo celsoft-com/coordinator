@@ -16,6 +16,8 @@ import * as profiles from "./profiles.js";
 import * as repoSettings from "./repo-settings.js";
 import * as machines from "./machines.js";
 import { FILE as SECRETS } from "./secrets.js";
+import { gather } from "./reminders.js";
+import { execFileSync } from "node:child_process";
 
 const TOKENS = () => join(HUB, "agents.json");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
@@ -30,11 +32,24 @@ const readJson = (file, or) => {
 // Where a slot's launch file is on its machine.
 export const launchFile = (state, repo, track) => join(state, "launch", repo, track, "launch.json");
 
-// The repo's secrets as the hub has them (its own clone's .env.secrets, under its development folder), or null.
+// The hub's own clone of a repo, under its development folder.
+const cloneOf = (full) => join((readJson(join(HUB, "settings.json"), {}).development ?? "~/Development").replace(/^~(?=$|\/)/, homedir()), "repos", full);
+
+// The repo's secrets as the hub has them (its own clone's .env.secrets), or null.
 function secretsOf(full) {
-  const dev = (readJson(join(HUB, "settings.json"), {}).development ?? "~/Development").replace(/^~(?=$|\/)/, homedir());
-  const f = join(dev, "repos", full, SECRETS);
+  const f = join(cloneOf(full), SECRETS);
   return existsSync(f) ? readFileSync(f, "utf8") : null;
+}
+
+// The reminders the slot's profiles give its agent (the user's, and the repo's own from its default branch where the
+// hub has a clone), each text and pace once (reminders.js), which the hub's server sends.
+export function remindersFor(repo, full) {
+  const checkout = cloneOf(full);
+  let base = "main";
+  try {
+    base = execFileSync("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().replace(/^origin\//, "");
+  } catch {}
+  return gather(profiles.combine(profiles.forRepo(repo, existsSync(checkout) ? checkout : null, base, { full })).reminders);
 }
 
 // The slot prepared on machine `on`: its machine recorded, a new agent token (the one before stops working), and
@@ -48,7 +63,7 @@ export function prepare({ slot, full, on, first = "", hub = null }) {
   const tokens = readJson(TOKENS(), {});
   tokens[slot] = sha(token);
   writeFileSync(TOKENS(), `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
-  writeSlot(slot, { machine: on });
+  writeSlot(slot, { machine: on, reminders: remindersFor(s.repo, full) });
   const launch = {
     slot: s,
     full,

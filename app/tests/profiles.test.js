@@ -97,20 +97,64 @@ test("coord agent runs Claude in the slot's terminal; a resume with nothing to c
   assert.deepEqual(log, ["--continue", "--setting-sources"]);
 });
 
-test("reminders: the agent's plugin runs coord remind as each turn starts, which gives each reminder every so many turns", (t) => {
+test("reminders: the hub counts each agent's turns from herdr-core and sends those due, from the user, only while it works, so a reminder never counts as a turn", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
-  profile(home, "mine", { on_for: ["*"], reminders: [{ every: 2, text: "Commit as you go." }, { every: 3, text: "Check the plan." }] });
+  profile(home, "all", { on_for: ["*"], reminders: [{ every: 10, text: "Be succinct." }, { every: 15, text: "Check the plan." }] });
+  profile(home, "test", { on_for: ["*"], reminders: [{ every: 15, text: "Check the plan." }] });
+  const r = node(home, `
+    const { remindersFor } = await import(mod + "/start.js");
+    const { writeSlot } = await import(mod + "/records.js");
+    const { remindAll } = await import(mod + "/server.js");
+    const { messages } = await import(mod + "/messages.js");
+    const state = process.env.HOME + "/st";
+    const rs = remindersFor("demo", "org/demo");
+    writeSlot("demo@t9", { reminders: rs });
+    // Its terminal as hc lists it: labelled with its slot by its start, its turn as herdr-core counts.
+    let term = { address: "t5", cwd: process.env.HOME, labels: { "coord.slot": "demo@t9" }, status: { state: "working" }, turn: 3 };
+    const typed = [];
+    const hc = (...a) => {
+      if (a[1] === "--if" && term.status.state !== a[2]) throw new Error("t5 is idle, not working");
+      typed.push(a.join(" "));
+    };
+    const mail = messages({ state, agents: () => [], hc });
+    const at = (turn, state_) => {
+      term = { ...term, turn, status: { state: state_ } };
+      remindAll(mail, (done) => done(JSON.stringify({ terminals: [term] })), state);
+    };
+    const n = () => typed.length;
+    at(3, "working");
+    for (let x = 4; x <= 12; x++) at(x, "working");
+    const nine = n();
+    at(13, "idle");
+    const whileIdle = n();
+    at(14, "working");
+    const tenth = n();
+    // Typed in while it works, the reminder joins that turn: herdr-core's count stays, and nothing more is due.
+    at(14, "working");
+    at(14, "working");
+    const absorbed = n();
+    for (let x = 15; x <= 23; x++) at(x, "working");
+    console.log(JSON.stringify({ rs, nine, whileIdle, tenth, absorbed, typed, log: mail.log({ slot: "demo@t9" }) }));`);
+  assert.deepEqual(r.rs, [{ every: 10, text: "Be succinct.", profiles: ["all"] }, { every: 15, text: "Check the plan.", profiles: ["all", "test"] }], "the same reminder from two profiles once");
+  assert.deepEqual([r.nine, r.whileIdle, r.tenth, r.absorbed], [0, 0, 1, 1], "due at its 10th turn, held while idle, sent once it works; a reminder never counts as a turn");
+  assert.equal(r.typed[0], "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct.");
+  assert.deepEqual(r.typed.slice(1), ["send --if working t5 From the user: Reminder (your all, test profiles, every 15 turns): Check the plan.", "send --if working t5 From the user: Reminder (your all profile, every 10 turns): Be succinct."], "15 turns, then 20");
+  assert.equal(r.log.filter((m) => m.reminder).length, 3, "each recorded in the slot's messages");
+});
+
+test("an agent's start has no hook of Coordinator's: no plugin of its own, and no coord remind", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  makeRepo(home, "demo");
+  profile(home, "mine", { on_for: ["*"], reminders: [{ every: 2, text: "Commit as you go." }] });
   const demo = startSlot(home, "demo", "t3");
   const r = node(home, `
     const { launchArgs } = await import(mod + "/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
-  const plugin = r.args[r.args.lastIndexOf("--plugin-dir") + 1];
-  const hook = JSON.parse(readFileSync(join(plugin, "hooks/hooks.json"), "utf8")).hooks.UserPromptSubmit[0].hooks[0].command;
-  assert.match(hook, /coord\.js" remind$/);
-  const turns = [1, 2, 3, 4, 5, 6].map(() => coord(home, ["remind"], demo).out.trim());
-  assert.deepEqual(turns, ["", "Commit as you go.", "Check the plan.", "Commit as you go.", "", "Commit as you go.\n\nCheck the plan."]);
+  assert.ok(!r.args.some((a) => /plugins\/coordinator$/.test(a)), "no hooks plugin");
+  assert.notEqual(coord(home, ["remind"], demo).code, 0);
   profile(home, "bad", { reminders: [{ every: 0, text: "x" }] });
   assert.match(coord(home, ["profiles"]).err, /each reminder has every/);
 });

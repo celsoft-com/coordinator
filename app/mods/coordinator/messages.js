@@ -16,9 +16,20 @@ const WORKTREES = join(homedir(), ".herdr/worktrees");
 const line = (text) => text.split("\n")[0].slice(0, 200);
 
 // state: the server's folder; agents(): the live agents by slot; hc(...args): herdr-core's command.
-// deliver(address, text, failed): types a message into an agent's terminal (hc send, which waits while the user
-// has an unfinished draft there); the hub's server gives one that never waits, calling failed() if it couldn't.
-export function messages({ state, agents, hc, deliver = (address, text) => hc("send", address, text) }) {
+// deliver(address, text, failed, { only, sent }): types a message into an agent's terminal (hc send, which waits
+// while the user has an unfinished draft there; `only`: only while its status is that), calling sent() once it
+// has and failed() if it couldn't; the hub's server gives one that never waits.
+export const sendArgs = (address, text, only) => ["send", ...(only ? ["--if", only] : []), address, text];
+const typeIn = (hc) => (address, text, failed, { only, sent } = {}) => {
+  try {
+    hc(...sendArgs(address, text, only));
+  } catch {
+    return failed();
+  }
+  sent?.();
+};
+
+export function messages({ state, agents, hc, deliver = typeIn(hc) }) {
   const LOG = join(state, "messages.jsonl");
   const SEEN = join(state, "seen.json");
   const pending = (slot) => join(state, "pending", ...slot.split("@")) + ".jsonl";
@@ -90,6 +101,20 @@ export function messages({ state, agents, hc, deliver = (address, text) => hc("s
     return m;
   }
 
+  // A reminder from the user to a slot's agent (at `address`), typed in only while it works, so it joins the turn
+  // it's in and never starts one; recorded once it's in. done(true) then, done(false) when it wasn't working.
+  function remind({ to, address, text }, done) {
+    const m = { at: new Date().toISOString(), from: { slot: null, address: null }, to, about: null, message: text, address, state: "delivered", reminder: true };
+    deliver(address, signed(m), () => done(false), {
+      only: "working",
+      sent: () => {
+        mkdirSync(state, { recursive: true });
+        appendFileSync(LOG, `${JSON.stringify(m)}\n`);
+        done(true);
+      },
+    });
+  }
+
   // The last `limit` messages, or those to or from one slot. One kept for a slot's next agent that it has since
   // been given (no longer waiting) says so: "given".
   function log({ limit = 20, slot = null } = {}) {
@@ -146,5 +171,5 @@ export function messages({ state, agents, hc, deliver = (address, text) => hc("s
     return { slot, seen: s[slot] };
   }
 
-  return { peek, send, log, take, waiting, inbox, markSeen };
+  return { peek, send, remind, log, take, waiting, inbox, markSeen };
 }
