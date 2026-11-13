@@ -53,7 +53,8 @@ coord repo <repo>              how it lands here: each setting, and whether it's
 coord repo set <repo> [--defaults on|off] [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
-coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
+coord throttle [--json]        the throttles on the hub: the worst level, each machine's, and the agents away and ready to come back
+coord stats                    this machine's memory and each of its agents', for the hub's throttle
 coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
                                which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
 coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the hub pipes in, given to gh; one signed out
@@ -401,7 +402,7 @@ else if (command === "send") {
 } else if (command === "throttle") {
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const r = sub === "admit" ? await call("admit", { slot: f.rest[0], issue: f.issue ?? null, repos: (f.repos ?? "").split(",").filter(Boolean) })
+  const r = sub === "admit" ? await call("admit", { slot: f.rest[0], issue: f.issue ?? null, repos: (f.repos ?? "").split(",").filter(Boolean), on: f.on ?? null })
     : sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
     : await call("throttle");
   print(JSON.stringify(r, null, 2));
@@ -727,6 +728,10 @@ else if (command === "send") {
     const r = await call("slot", { slot: target });
     print(JSON.stringify(r, null, 2));
   }
+} else if (command === "stats") {
+  // This machine's memory and each of its agents', for the hub's throttle.
+  const { stats } = await import("./throttle.js");
+  print(JSON.stringify(stats(JSON.parse(execFileSync(HC, ["ls", "--json"], { encoding: "utf8" })).terminals)));
 } else if (command === "status") {
   print(JSON.stringify(await call("status"), null, 2));
 } else fail(USAGE, command ? 2 : 0);

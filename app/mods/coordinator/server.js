@@ -18,13 +18,13 @@ import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { messages } from "./messages.js";
-import { Throttle, sample, treeMemory } from "./throttle.js";
+import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { startSignIn, signInStatus } from "./accounts.js";
 import * as api from "./api.js";
-import { agentMachines } from "./machines.js";
+import { agentMachines, coordOnAsync, isSelf, selfName } from "./machines.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
@@ -32,6 +32,7 @@ export const SOCKET = join(STATE, "coord.sock");
 const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
 const GIVE_MS = 10 * 60_000;
+const READ_MS = 20_000;
 const STAGE_TEXT = LABEL.stageText;
 const STAGE = LABEL.stage;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -115,7 +116,11 @@ export function serve(path) {
   const mail = messages({ state: STATE, agents, hc });
   const history = changes(STATE);
   const THROTTLE = join(STATE, "throttle.json");
-  const throttle = new Throttle(readJson(THROTTLE) ?? {}, {
+  // Each machine's memory and its agents', read every 20 seconds (the hub's own computer here, the rest with coord
+  // stats there, never holding the server up); a machine out of reach has no reading, and its level holds.
+  const readings = {};
+  const machineOfTerminal = (t) => (String(t.address).includes("/") ? String(t.address).split("/")[0] : selfName());
+  const throttle = new Throttles(readJson(THROTTLE) ?? {}, {
     hc: (...a) => {
       try {
         hc(...a);
@@ -123,17 +128,41 @@ export function serve(path) {
     },
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
     user: (message) => mail.send({ from: { name: "coordinator" }, to: "user", message }),
-    // Every agent in a slot with its status, idle since, and pid: from herdr-core's full listing.
+    // Every agent in a slot, on every machine herdr-core reaches, with its status, idle since, and machine.
     agents: () =>
       JSON.parse(hc()).terminals
-        .filter((t) => t.status && ownTerminal(t) && slotOf(t.cwd))
-        .map((t) => ({ slot: slotName(slotOf(t.cwd).repo, slotOf(t.cwd).track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, pid: t.pid })),
-    memoryOf: (pid) => treeMemory().of(pid),
-    sample,
+        .filter((t) => t.status && slotOf(t.cwd))
+        .map((t) => ({ slot: slotName(slotOf(t.cwd).repo, slotOf(t.cwd).track), address: t.address, status: t.status?.state ?? t.status, idleSince: t.status_ms ?? null, machine: machineOfTerminal(t) })),
+    readings: () => readings,
     // Switched off in the hub's settings ("throttle": false), it holds and closes nothing.
     on: () => readJson(join(HUB, "settings.json"))?.throttle !== false,
-    save: (state) => writeFileSync(THROTTLE, `${JSON.stringify(state, null, 2)}\n`),
+    save: (all) => writeFileSync(THROTTLE, `${JSON.stringify(all, null, 2)}\n`),
   });
+  let reading = false;
+  const readMachines = async () => {
+    if (reading) return;
+    reading = true;
+    try {
+      const terminals = JSON.parse(hc()).terminals;
+      const self = selfName();
+      // The hub's own computer, when agents run on it.
+      if (agentMachines().includes(self) || terminals.some((t) => ownTerminal(t) && t.status && slotOf(t.cwd))) readings[self] = stats(terminals);
+      else delete readings[self];
+      for (const m of agentMachines().filter((m) => !isSelf(m))) {
+        try {
+          const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
+          readings[m] = { sample: r.sample, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
+        } catch {
+          delete readings[m];
+        }
+      }
+      throttle.tick();
+    } catch (e) {
+      console.error(`throttle: ${e.message}`);
+    } finally {
+      reading = false;
+    }
+  };
   const landings = new Landings(store(), {
     hc,
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
@@ -239,12 +268,7 @@ export function serve(path) {
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();
-  setInterval(() => {
-    try {
-      throttle.tick();
-    } catch (e) {
-      console.error(`throttle: ${e.message}`);
-    }
-  }, 5000);
+  setInterval(readMachines, READ_MS);
+  readMachines();
   watch();
 }

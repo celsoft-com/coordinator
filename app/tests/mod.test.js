@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi } from "./helpers.js";
 import { execFileSync } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -470,4 +470,19 @@ test("a start's machine: one of those agents run on, preset to the last picked, 
   assert.equal(slots.presetMachine({ machines: ["box", "far"], last_machine: "far" }), "far");
   assert.equal(slots.presetMachine({ machines: ["box", "far"], last_machine: "gone" }), "box", "a last pick switched off since isn't preset");
   assert.equal(slots.presetMachine({ machines: [] }), null);
+});
+
+test("a start asks the throttle of the machine it's going to", async () => {
+  const { admit } = await import(join(MOD, "hub-throttle.js"));
+  fakeHubApi(fake);
+  const calls = [];
+  fake.shared["coordinator.settings"] = { hub: "mini", hubs: [{ machine: "mini" }], api: { mini: API("mini") } };
+  fake.exec = async (cmd, args) => {
+    calls.push((args ?? []).join(" "));
+    return { code: 0, stdout: JSON.stringify({ held: true, level: "soft" }), stderr: "" };
+  };
+  const r = await admit("mini", { slot: "fix", issue: "fix", repos: ["api"], on: "box" });
+  assert.equal(r.held, true);
+  assert.ok(calls.some((c) => c.includes("throttle admit fix --issue fix --repos api --on box")), calls.join("\n"));
+  fake.exec = null;
 });

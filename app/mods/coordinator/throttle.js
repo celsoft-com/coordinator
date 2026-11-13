@@ -1,7 +1,9 @@
-// The throttle on a hub: when memory runs short it holds new starts and closes idle agents; when it nearly runs
-// out it asks working agents to stop at a safe point (biggest first) and closes them after a while; once it eases
-// off, paused agents come back one a minute, then held starts. The rules are pure functions over samples and the
-// throttle's state (tested as such); the server samples and acts. Run by Node, never loaded by the mod.
+// The throttle, one per machine agents run on, kept by the hub: when a machine's memory runs short it holds new
+// starts there and closes idle agents there; when it nearly runs out it asks working agents there to stop at a
+// safe point (biggest first) and closes them after a while; once it eases off, paused agents come back one a
+// minute, then held starts. The rules are pure functions over samples and the throttle's state (tested as such);
+// each machine samples itself (coord stats), the hub's server reads every machine and acts. Run by Node, never
+// loaded by the mod.
 
 import { execFileSync } from "node:child_process";
 import { freemem, totalmem } from "node:os";
@@ -106,12 +108,14 @@ export function treeMemory() {
   return { of: total };
 }
 
-// The throttle as a hub's server runs it: a tick every 5 seconds. deps: { hc, tell(slot, text), user(text),
-// agents() → [{ slot, address, status, idleSince, pid }], memoryOf(pid), sample(), on(), save(state) }.
+// One machine's throttle (`where`: its name in what the user is told). deps: { hc, tell(slot, text), user(text),
+// agents() → [{ slot, address, status, idleSince, memory }], sample() (null when there's no reading yet), on(),
+// save(state) }.
 export class Throttle {
-  constructor(state, deps) {
+  constructor(state, deps, where = "this machine") {
     this.s = { level: "ok", asked: {}, away: [], ready: [], ...state };
     this.d = deps;
+    this.where = where;
   }
 
   status() {
@@ -121,15 +125,15 @@ export class Throttle {
   tick(now = Date.now()) {
     const before = this.s.level;
     // Switched off, it holds, closes and asks nothing, at once (anything away still comes back).
+    const sampled = this.d.sample();
     if (!this.d.on()) {
       Object.assign(this.s, { level: "ok", streak: { mark: "ok", count: 0 }, below: null, asked: {} });
-    } else Object.assign(this.s, level(this.s, reading(this.d.sample()), now));
+    } else if (sampled) Object.assign(this.s, level(this.s, reading(sampled), now));
     if (this.s.level !== before) {
-      this.d.hc("label", "coordinator", `${LABEL.throttle}=${this.s.level}`);
-      if (this.s.level !== "ok" && this.d.on()) this.d.user(this.s.level === "hard" ? "Memory is nearly out on this machine: working agents are asked to stop at a safe point, biggest first, and new starts are held." : "Memory is short on this machine: new starts are held, and idle agents are closed, to come back once it's clear.");
-      if (this.s.level === "ok" && before !== "ok") this.d.user("Memory is clear again on this machine: closed agents come back one a minute, then held starts.");
+      if (this.s.level !== "ok" && this.d.on()) this.d.user(this.s.level === "hard" ? `Memory is nearly out on ${this.where}: working agents there are asked to stop at a safe point, biggest first, and new starts there are held.` : `Memory is short on ${this.where}: new starts there are held, and idle agents there are closed, to come back once it's clear.`);
+      if (this.s.level === "ok" && before !== "ok") this.d.user(`Memory is clear again on ${this.where}: closed agents come back one a minute, then held starts.`);
     }
-    const agents = this.d.agents().map((a) => ({ ...a, memory: a.pid ? this.d.memoryOf(a.pid) : 0 }));
+    const agents = this.d.agents().map((a) => ({ ...a, memory: a.memory ?? 0 }));
     const p = plan(this.s, agents, now);
     if (p.act === "close" || p.act === "force") {
       if (p.act === "force") this.d.hc("keys", p.address, "esc");
@@ -138,13 +142,13 @@ export class Throttle {
       this.s.away = [...this.s.away.filter((x) => x.slot !== p.slot), { slot: p.slot, why: p.act === "force" ? "paused" : "idle", at: now }];
     } else if (p.act === "ask") {
       this.s.asked[p.slot] = { at: now, address: p.address };
-      this.d.tell(p.slot, "Memory is nearly out on this machine: stop at a safe point, commit what you can, then send paused. You'll be brought back once it's clear, and carry on from here.");
+      this.d.tell(p.slot, `Memory is nearly out on ${this.where}: stop at a safe point, commit what you can, then send paused. You'll be brought back once it's clear, and carry on from here.`);
     } else if (p.act === "return") {
       const back = this.s.away.find((x) => x.slot === p.slot);
       this.s.away = this.s.away.filter((x) => x.slot !== p.slot);
       this.s.ready = [...this.s.ready, back];
       this.s.lastReturn = now;
-      this.d.hc("label", "coordinator", `${LABEL.ready}=${now}`);
+      this.d.ready?.(now);
     }
     if (p.act !== "none") {
       if (p.act !== "return") this.s.last = now;
@@ -162,7 +166,7 @@ export class Throttle {
     return this.status();
   }
 
-  // A start asked for on this hub: held while memory is short (to start once it's clear), else let through.
+  // A start asked for on this machine: held while memory is short (to start once it's clear), else let through.
   admit(start) {
     if (this.s.level === "ok" || !this.d.on()) return { held: false };
     this.s.away = [...this.s.away, { slot: start.slot, why: "held", at: Date.now(), start }];
@@ -176,4 +180,89 @@ export class Throttle {
     this.d.save(this.s);
     return this.status();
   }
+}
+
+const RANKED = ["ok", "soft", "hard"];
+
+// Every machine's throttle, as the hub's server keeps them: one per machine agents run on ("" for the hub's own
+// computer before it's one of them). deps: { hc, tell, user, agents() → [{ slot, address, status, idleSince,
+// machine }], readings() → { machine: { sample, memory: { address: bytes } } }, on(), save(all) }.
+export class Throttles {
+  constructor(saved, deps) {
+    // A throttle kept before there was one per machine is the hub's own computer's.
+    const machines = saved?.machines ?? (saved && Object.keys(saved).length ? { "": saved } : {});
+    this.d = deps;
+    this.all = {};
+    for (const [name, state] of Object.entries(machines)) this.all[name] = this.make(name, state);
+    this.level = this.worst();
+  }
+
+  make(name, state = {}) {
+    const d = this.d;
+    return new Throttle(state, {
+      hc: d.hc,
+      tell: d.tell,
+      user: d.user,
+      on: d.on,
+      sample: () => d.readings()[name]?.sample ?? null,
+      agents: () => d.agents().filter((a) => (a.machine ?? "") === name).map((a) => ({ ...a, memory: d.readings()[name]?.memory?.[a.address] ?? 0 })),
+      save: () => d.save(this.saved()),
+      ready: (now) => d.hc("label", "coordinator", `${LABEL.ready}=${now}`),
+    }, name || "this machine");
+  }
+
+  of(name) {
+    return (this.all[name ?? ""] ??= this.make(name ?? ""));
+  }
+
+  saved() {
+    return { machines: Object.fromEntries(Object.entries(this.all).map(([k, t]) => [k, t.s])) };
+  }
+
+  worst() {
+    return Object.values(this.all).reduce((w, t) => (RANKED.indexOf(t.s.level) > RANKED.indexOf(w) ? t.s.level : w), "ok");
+  }
+
+  // Each machine with a reading ticked; the worst level shown on the server's terminal, which the mod watches.
+  tick(now = Date.now()) {
+    const out = {};
+    for (const name of Object.keys(this.d.readings())) out[name] = this.of(name).tick(now);
+    const worst = this.worst();
+    if (worst !== this.level) {
+      this.level = worst;
+      this.d.hc("label", "coordinator", `${LABEL.throttle}=${worst}`);
+    }
+    return out;
+  }
+
+  // The worst level, everything away and ready on every machine, and each machine's own.
+  status() {
+    const each = Object.fromEntries(Object.entries(this.all).map(([k, t]) => [k, t.status()]));
+    const list = Object.values(each);
+    return { level: this.worst(), away: list.flatMap((x) => x.away), ready: list.flatMap((x) => x.ready), asked: list.flatMap((x) => x.asked), machines: each };
+  }
+
+  // A start asked for on machine `on`.
+  admit(start) {
+    return this.of(start.on ?? "").admit(start);
+  }
+
+  // An asked agent stopping on its own, on whichever machine asked it.
+  paused(slot, address) {
+    const at = Object.values(this.all).find((t) => t.s.asked[slot]) ?? this.of(this.d.agents().find((a) => a.slot === slot)?.machine ?? "");
+    at.paused(slot, address);
+    return this.status();
+  }
+
+  done(slot) {
+    for (const t of Object.values(this.all)) if (t.s.ready.some((x) => x.slot === slot)) t.done(slot);
+    return this.status();
+  }
+}
+
+// This machine's reading for the hub (coord stats): its memory now, and each of its agents' (by its terminal's
+// address here, summed over the agent's process tree). terminals: herdr-core's own here, [{ address, pid }].
+export function stats(terminals) {
+  const tree = treeMemory();
+  return { sample: sample(), memory: Object.fromEntries(terminals.filter((t) => t.pid && !String(t.address).includes("/")).map((t) => [t.address, tree.of(t.pid)])) };
 }

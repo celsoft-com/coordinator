@@ -37,6 +37,12 @@ const LANDING_STAGES = ["landing", "pr", "landed"];
 const GITHUB_MS = 60_000;
 
 // Runs a slot action, telling the user when it fails.
+// Which machines are short of memory, and what that means there.
+const memoryTip = (th) => {
+  const short = Object.entries(th?.machines ?? {}).filter(([, m]) => m.level !== "ok");
+  const where = short.length ? short.map(([name, m]) => `${name || "the hub"} (${m.level === "hard" ? "nearly out" : "short"})`).join(", ") : "a machine";
+  return th?.level === "hard" ? `Memory is nearly out on ${where}: working agents there are asked to stop at a safe point; new starts there are held.` : `Memory is short on ${where}: new starts there are held, and idle agents closed, until it's clear.`;
+};
 const act = (title, work) => work().catch((e) => notify({ title, body: String(e?.message ?? e), level: "error" }));
 
 export class PanelView {
@@ -170,7 +176,7 @@ export class PanelView {
         for (const r of th?.ready ?? []) {
           if (r.why === "held" && r.start) {
             const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
-            if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true }));
+            if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true, on: r.start.on ?? null }));
           } else {
             const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
             if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space), h.machine));
@@ -197,7 +203,8 @@ export class PanelView {
     });
   }
 
-  // Its band: out of reach or setup notes, and a new space there, as Herdr's own machine heading has.
+  // Its band: out of reach or setup notes, the worst memory level on the machines agents run on (which machine in
+  // its tooltip), and a new space there, as Herdr's own machine heading has.
   hubHeading(t, h, first) {
     const problems = checksOf(h.machine)?.problems ?? [];
     const errors = problems.filter((p) => p.level === "error").length;
@@ -205,7 +212,7 @@ export class PanelView {
     const th = this.throttles[machineKey(h.machine)];
     const memory = h.online && THROTTLE_NOTE[th?.level];
     return hubHeader(t, h.machine, [
-      memory && badge(t, memory[0], memory[1], { id: `hub-memory-${machineKey(h.machine)}`, tooltip: th.level === "hard" ? "Working agents are asked to stop at a safe point; new starts are held." : "New starts are held, and idle agents closed, until it's clear." }),
+      memory && badge(t, memory[0], memory[1], { id: `hub-memory-${machineKey(h.machine)}`, tooltip: memoryTip(th) }),
       !h.online && words(t, "Out of reach", { fixed: true, size: "meta", tone: "blocked" }),
       setup && link(t, `hub-check-${machineKey(h.machine)}`, setup, () => openCheck(h.machine)),
       h.online && iconButton(t, `hub-new-${machineKey(h.machine)}`, "mods/workspace-chrome/plus.svg", `New space on ${machineLabel(h.machine)}`, () => run("space.new", { machine: h.machine ?? "" })),

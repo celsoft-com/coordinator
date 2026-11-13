@@ -60,33 +60,48 @@ test("easing off: paused agents come back first, one a minute; closed ones and h
   assert.equal(t.plan({ level: "hard", away }, [], 100000).act, "none");
 });
 
-test("the throttle closes an idle agent through herdr-core, asks a working one by message, and holds starts while short", () => {
+test("each machine has its own throttle: one short of memory closes its idle agent, asks its working one, and holds starts there, while starts on another go ahead", () => {
   const calls = [];
   const told = [];
-  let mem = at(8);
-  const th = new t.Throttle({}, {
-    hc: (...a) => calls.push(a.join(" ")), tell: (slot, text) => told.push(slot), user: (text) => told.push("user: " + text),
-    agents: () => [{ slot: "a@t", address: "t1", status: "idle", idleSince: 1 }, { slot: "c@t", address: "t3", status: "working", pid: 7 }],
-    memoryOf: () => GB, sample: () => mem, on: () => true, save: () => {},
+  const readings = { box: { sample: at(8), memory: { "box/t3": GB } }, other: { sample: at(8), memory: {} } };
+  const saved = [];
+  const th = new t.Throttles({}, {
+    hc: (...a) => calls.push(a.join(" ")), tell: (slot, text) => told.push(slot + ": " + text), user: (text) => told.push("user: " + text),
+    agents: () => [{ slot: "a@t", address: "box/t1", status: "idle", idleSince: 1, machine: "box" }, { slot: "c@t", address: "box/t3", status: "working", machine: "box" }, { slot: "d@t", address: "t9", status: "idle", idleSince: 0, machine: "other" }],
+    readings: () => readings, on: () => true, save: (all) => saved.push(all),
   });
-  assert.deepEqual(th.admit({ slot: "n@t" }), { held: false });
-  mem = at(0.5);
+  assert.deepEqual(th.admit({ slot: "n@t", on: "box" }), { held: false });
+  readings.box.sample = at(0.5);
   th.tick(0);
   th.tick(5000);
   assert.equal(th.status().level, "hard");
-  assert.ok(calls.includes("label coordinator coord.throttle=hard"));
-  assert.match(told.find((x) => x.startsWith("user:")), /nearly out/);
-  assert.ok(calls.includes("send t1 /exit"), "the idle one closed first");
-  assert.deepEqual(th.admit({ slot: "n@t", issue: "n" }).held, true);
+  assert.equal(th.status().machines.box.level, "hard");
+  assert.equal(th.status().machines.other.level, "ok");
+  assert.ok(calls.includes("label coordinator coord.throttle=hard"), "the worst level, for the mod");
+  assert.match(told.find((x) => x.startsWith("user:")), /nearly out on box/);
+  assert.ok(calls.includes("send box/t1 /exit"), "box's idle one closed first");
+  assert.ok(!calls.includes("send t9 /exit"), "never another machine's");
+  assert.equal(th.admit({ slot: "n@t", issue: "n", on: "box" }).held, true);
+  assert.equal(th.admit({ slot: "m@t", issue: "m", on: "other" }).held, false);
   th.tick(5000 + t.PACE_MS);
-  assert.ok(told.includes("c@t"), "the working one asked");
-  th.paused("c@t", "t3");
+  assert.ok(told.some((x) => x.startsWith("c@t: Memory is nearly out on box")), "box's working one asked");
+  th.paused("c@t", "box/t3");
   assert.deepEqual(th.status().away.map((x) => [x.slot, x.why]), [["a@t", "idle"], ["n@t", "held"], ["c@t", "paused"]]);
+  assert.ok(saved.at(-1).machines.box, "kept per machine");
+  // A throttle kept before there was one per machine is the hub's own computer's.
+  assert.equal(new t.Throttles({ level: "soft", asked: {}, away: [], ready: [] }, { readings: () => ({}), agents: () => [] }).status().machines[""].level, "soft");
+});
+
+test("coord stats: this machine's memory, and each of its own agents' by terminal", () => {
+  const r = t.stats([{ address: "t1", pid: process.pid }, { address: "far/t2", pid: process.pid }, { address: "t3" }]);
+  assert.ok(r.sample.total > 0);
+  assert.deepEqual(Object.keys(r.memory), ["t1"]);
+  assert.ok(r.memory.t1 > 0);
 });
 
 test("switched off, the throttle holds and closes nothing", () => {
   const calls = [];
-  const th = new t.Throttle({}, { hc: (...a) => calls.push(a.join(" ")), tell: () => {}, user: () => {}, agents: () => [{ slot: "a@t", address: "t1", status: "idle" }], memoryOf: () => 0, sample: () => at(0.1), on: () => false, save: () => {} });
+  const th = new t.Throttle({}, { hc: (...a) => calls.push(a.join(" ")), tell: () => {}, user: () => {}, agents: () => [{ slot: "a@t", address: "t1", status: "idle" }], sample: () => at(0.1), on: () => false, save: () => {} });
   th.tick(0);
   th.tick(5000);
   assert.equal(th.status().level, "ok");
@@ -106,7 +121,7 @@ test("switched off while it's acting, it stops at once: level ok, nothing asked,
   let on = true;
   const th = new t.Throttle({ level: "hard", asked: { "c@t": { at: 0, address: "t3" } }, away: [{ slot: "a@t", why: "idle", at: 0 }] }, {
     hc: (...a) => calls.push(a.join(" ")), tell: () => calls.push("tell"), user: () => {}, agents: () => [{ slot: "c@t", address: "t3", status: "working" }],
-    memoryOf: () => 0, sample: () => at(0.1), on: () => on, save: () => {},
+    sample: () => at(0.1), on: () => on, save: () => {},
   });
   on = false;
   const p = th.tick(10 * t.PAUSE_MS);

@@ -116,9 +116,9 @@ export async function startIssue(hubMachine, development, issue, { admitted = fa
   if (!agentMachines(hub).includes(on)) throw new Error(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`);
   if (picked && picked !== hub?.last_machine) await writeHubSettings(hubMachine, { last_machine: picked });
   await ready(on, development);
-  // Held while memory is short on the hub: it starts once it's clear (the panel runs it then).
-  if (!admitted && (await admit(hubMachine, { slot: issue.slug, issue: issue.slug, repos: issue.repos })).held)
-    return `held: memory is short, so it starts once it's clear.`;
+  // Held while memory is short on the machine it's going to: it starts there once it's clear (the panel runs it then).
+  if (!admitted && (await admit(hubMachine, { slot: issue.slug, issue: issue.slug, repos: issue.repos, on })).held)
+    return `held: memory is short on ${on}, so it starts there once it's clear.`;
   if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
   // The hub's list says which repo each name is; it's cloned on the machine, when it isn't there yet.
   const listed = await reposOf(hubMachine);

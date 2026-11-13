@@ -2,7 +2,7 @@
 // given by the user's mod, never trusted blind), and coord kept there exactly as the hub has it.
 // Run by Node on the hub, never loaded by the mod.
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -45,6 +45,9 @@ export const agentMachines = () => settings().machines ?? [];
 // Whether a machine is the hub's own computer (its name in the user's Herdr, as the mod tells the hub): reached
 // directly, never through herdr-core or SSH.
 export const isSelf = (name) => (settings().self ?? null) === name;
+
+// The hub's own computer's name among the machines ("" until the mod has told the hub).
+export const selfName = () => settings().self ?? "";
 
 // The machines in the hub's herdr-core: [{ name, target, via }].
 export const list = () => JSON.parse(run(["machine", "ls", "--json"])).machines ?? [];
@@ -155,6 +158,13 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
     } catch {}
     throw new Error(message);
   }
+}
+
+// coordOn without holding up the hub's server while the machine answers: its stdout.
+export function coordOnAsync(name, args, timeoutSeconds = 60) {
+  return new Promise((resolve, reject) =>
+    execFile(HC, ["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
+      e ? reject(new Error(String(stderr || e.message).trim().split("\n").pop())) : resolve(stdout)));
 }
 
 // coord made current on every machine under the hub: { [name]: { changed } | { error } }.
