@@ -9,7 +9,7 @@ import { slotName, slotOf, parseSlot, LABEL } from "./shared.js";
 import { lockedSync } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
-import { readSlot, writeSlot } from "./records.js";
+import { readSlot, writeSlot, addWorkPr } from "./records.js";
 import { own } from "./repo-settings.js";
 import { isSelf } from "./machines.js";
 import { handlersFor } from "./profiles.js";
@@ -257,6 +257,6 @@ export const pushSlot = (name, stepsFor = stepsOn) => ({ slot: name, ...stepsFor
 // A work PR opened on the slot's machine, recorded on the slot here, never watched.
 export function workPr(name, { head, base, title, body }, stepsFor = stepsOn) {
   const r = stepsFor(machineOf(name)).workPr({ name, head, base, title, body });
-  writeSlot(name, (rec) => ({ workPrs: [...(rec.workPrs ?? []).filter((p) => p.url !== r.url), { url: r.url, head: r.head, base: r.base, title, at: new Date().toISOString() }] }));
+  addWorkPr(name, { url: r.url, head: r.head, base: r.base, title });
   return { slot: name, url: r.url };
 }

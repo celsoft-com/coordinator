@@ -1,0 +1,46 @@
+// What each area kept in files before the hub's log, read once to bring it in (hub-log.js): State's part for it.
+// Run by Node on the hub, never loaded by the mod.
+
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const lines = (file) => {
+  try {
+    return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+};
+const json = (file, or) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return or;
+  }
+};
+const files = (dir, ext) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(ext)) : []);
+const dirs = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : []);
+
+// `dir`: the hub's state folder (~/.local/state/coordinator).
+export const IMPORTS = {
+  // messages.jsonl, pending/<repo>/<track>.jsonl (kept for a slot's next agent), seen.json.
+  messages: (dir) => {
+    const pending = {};
+    for (const repo of dirs(join(dir, "pending")))
+      for (const f of files(join(dir, "pending", repo), ".jsonl")) {
+        const ats = lines(join(dir, "pending", repo, f)).map((m) => m.at);
+        if (ats.length) pending[`${repo}@${f.slice(0, -6)}`] = ats;
+      }
+    return { messages: lines(join(dir, "messages.jsonl")).slice(-5000), pending, seen: json(join(dir, "seen.json"), {}) };
+  },
+  // slots/<repo>/<track>.json.
+  slots: (dir) => {
+    const slots = {};
+    for (const repo of dirs(join(dir, "slots")))
+      for (const f of files(join(dir, "slots", repo), ".json")) {
+        const r = json(join(dir, "slots", repo, f), null);
+        if (r) slots[`${repo}@${f.slice(0, -5)}`] = r;
+      }
+    return { slots };
+  },
+};

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD, slotRecord } from "./helpers.js";
 
 // Landings on the hub, the slot recorded on machine "mini", whose steps run here (the same disk) and are logged.
 const onMini = (home, code, bin) =>
@@ -137,7 +137,7 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   const r = coord(home, ["land", "--summary", "Does it"], demo);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^Landed demo@t11 at \w+/);
-  assert.equal(JSON.parse(readFileSync(join(home, ".local/state/coordinator/slots/demo/t11.json"), "utf8")).landing.state, "landed");
+  assert.equal(slotRecord(home, "demo@t11").landing.state, "landed");
   // The watcher, a process of its own, settles a merged PR and lets it go.
   const bin = join(home, "gh-bin");
   mkdirSync(bin, { recursive: true });

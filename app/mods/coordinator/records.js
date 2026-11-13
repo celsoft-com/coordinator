@@ -1,16 +1,13 @@
-// Slot records: what each slot keeps on the hub beyond any one agent, at
-// ~/.local/state/coordinator/slots/<repo>/<track>.json: the machine it runs on, its stage (as its agent
+// Slot records: what each slot keeps on the hub beyond any one agent, in the hub's State (changed only by Events on
+// its log): the machine it runs on, its stage (as its agent
 // named it), its landing (method, state, PR or commit), its work PRs, and its own properties
 // (name, value, link) and badges (label, tone), set by anyone. Its issue reads
 // its status from here. Run by Node, never loaded by the mod.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { hc } from "./hc.js";
+import { hubLog } from "./hub-log.js";
 import { parseSlot, LABEL } from "./shared.js";
 
-const ROOT = join(homedir(), ".local/state/coordinator/slots");
 export const TONES = ["neutral", "info", "success", "warning", "danger"];
 
 // Every Herdr client sees terminals' labels live: a change bumps one on the hub's server terminal,
@@ -21,52 +18,39 @@ export function announce() {
   } catch {}
 }
 
-const file = (slot) => {
-  const s = parseSlot(slot);
-  return s ? join(ROOT, s.repo, `${s.track}.json`) : null;
-};
-
+// A slot's record, as the hub's State keeps it (state.js).
 export function readSlot(slot) {
-  const f = file(slot);
-  let r = {};
-  try {
-    if (f) r = JSON.parse(readFileSync(f, "utf8"));
-  } catch {}
+  const r = hubLog().state().slots?.[slot] ?? {};
   return { slot, stage: null, landing: null, properties: [], badges: [], ...r };
 }
 
-// Merges a change into the slot's record (a function gets the record and returns the change).
-export function writeSlot(slot, change) {
-  const f = file(slot);
-  if (!f) return null;
-  const now = readSlot(slot);
-  const next = { ...now, ...(typeof change === "function" ? change(now) : change), slot, updated: new Date().toISOString() };
-  mkdirSync(dirname(f), { recursive: true });
-  writeFileSync(f, `${JSON.stringify(next, null, 2)}\n`);
+// Sets fields of the slot's record (machine, stage, landing, reminders), the rest kept: an Event on the hub's log.
+export function writeSlot(slot, fields) {
+  if (!parseSlot(slot)) return null;
+  hubLog().append({ type: "slot.set", slot, fields });
   announce();
-  return next;
+  return readSlot(slot);
+}
+
+// A work PR the slot opened, kept on its record by its link.
+export function addWorkPr(slot, pr) {
+  hubLog().append({ type: "slot.workPr", slot, pr });
+  announce();
+  return readSlot(slot);
 }
 
 // A property by name, replaced in place; no value clears it.
 export function setProperty(slot, { name, value, link, by }) {
-  return writeSlot(slot, (r) => {
-    const rest = r.properties.filter((p) => p.name !== name);
-    if (!value) return { properties: rest };
-    const at = r.properties.findIndex((p) => p.name === name);
-    const p = { name, value, ...(link ? { link } : {}), by: by ?? null, at: new Date().toISOString() };
-    return { properties: at >= 0 ? r.properties.map((x, i) => (i === at ? p : x)) : [...rest, p] };
-  });
+  hubLog().append({ type: "slot.property", slot, name, value: value || null, link: link || null, by: by ?? null });
+  announce();
+  return readSlot(slot);
 }
 
 // A badge by name (never shown), with its label and tone, replaced in place; no label clears it.
 export function setBadge(slot, { name, label, tone = "neutral", by }) {
-  return writeSlot(slot, (r) => {
-    const rest = r.badges.filter((b) => b.name !== name);
-    if (!label) return { badges: rest };
-    const at = r.badges.findIndex((b) => b.name === name);
-    const b = { name, label, tone, by: by ?? null, at: new Date().toISOString() };
-    return { badges: at >= 0 ? r.badges.map((x, i) => (i === at ? b : x)) : [...rest, b] };
-  });
+  hubLog().append({ type: "slot.badge", slot, name, label: label || null, tone, by: by ?? null });
+  announce();
+  return readSlot(slot);
 }
 
 // The stage a slot shows: its landing's (landing, pr, landed) when that's newer than what its agent last named,

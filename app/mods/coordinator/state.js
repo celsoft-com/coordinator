@@ -6,7 +6,21 @@
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, messages: [], pending: {}, seen: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {} });
+
+// The areas whose files from before the log are in State (State made before imports were recorded had messages).
+export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
+
+// A slot's record, as State keeps it.
+const slotOf = (s, slot) => s.slots?.[slot] ?? {};
+const withSlot = (s, slot, record) => ({ ...s, slots: { ...(s.slots ?? {}), [slot]: { ...record, updated: record.updated } } });
+// A named item in a list (a property, a badge, a work PR), replaced in place, added at the end, or taken out (null).
+const named = (list = [], key, value, item) => {
+  const rest = list.filter((x) => x[key] !== value);
+  if (!item) return rest;
+  const at = list.findIndex((x) => x[key] === value);
+  return at >= 0 ? list.map((x, i) => (i === at ? item : x)) : [...rest, item];
+};
 
 const without = (o, k) => {
   const out = { ...o };
@@ -16,6 +30,16 @@ const without = (o, k) => {
 
 // What each kind of Event does to State.
 const EVENTS = {
+  // An area's files from before the log, brought in once: a second import of the same area changes nothing.
+  "area.imported": (s, { area, data }) => (importedOf(s).includes(area) ? s : { ...s, ...data, imported: [...importedOf(s), area] }),
+  // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
+  "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),
+  // A slot's property by name: replaced in place, or taken out with no value.
+  "slot.property": (s, { slot, name, value, link, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, properties: named(slotOf(s, slot).properties, "name", name, value ? { name, value, ...(link ? { link } : {}), by: by ?? null, at } : null) }),
+  // A slot's badge by name: replaced in place, or taken out with no label.
+  "slot.badge": (s, { slot, name, label, tone, by, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, badges: named(slotOf(s, slot).badges, "name", name, label ? { name, label, tone, by: by ?? null, at } : null) }),
+  // A work PR the slot opened, by its link, replaced in place.
+  "slot.workPr": (s, { slot, pr, at }) => withSlot(s, slot, { ...slotOf(s, slot), slot, updated: at, workPrs: named(slotOf(s, slot).workPrs, "url", pr.url, { ...pr, at }) }),
   // A message sent; one for a slot with no agent is also kept for its next agent (pending, by when it was sent).
   "message.sent": (s, { message }) => ({
     ...s,

@@ -17,9 +17,8 @@ import { fileStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
-import { messages, sendArgs, seedMessages } from "./messages.js";
-import { openLog } from "./log.js";
-import { empty } from "./state.js";
+import { messages, sendArgs } from "./messages.js";
+import { hubLog as openHubLog } from "./hub-log.js";
 import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc, HC } from "./hc.js";
@@ -165,7 +164,7 @@ export function serve(path) {
       failed();
     });
   // The hub's State, changed only by Events on its log (log.js); seeded the first time from the files kept before it.
-  const hubLog = openLog(join(STATE, "log"), { seed: () => ({ ...empty(), ...seedMessages(STATE) }) });
+  const hubLog = openHubLog(join(STATE, "log"));
   // Events other processes append (coord land, the PR watcher) reach the mod's waiting requests at once.
   hubLog.follow();
   const mail = messages({ log: hubLog, agents, hc, deliver });

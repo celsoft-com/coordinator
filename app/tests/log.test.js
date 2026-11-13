@@ -18,7 +18,7 @@ test("an Event applies once and in order: one already in is skipped, one after a
   assert.equal(apply(one, sent(1, "user", "hi")), one, "already in: State unchanged");
   assert.throws(() => apply(one, sent(3, "user", "late")), (e) => e.gap === true);
   assert.throws(() => apply(one, { seq: 2, type: "nothing.known" }), (e) => e.unknown === true);
-  assert.deepEqual(empty(), { seq: 0, messages: [], pending: {}, seen: {} }, "applying never changes the State it's given");
+  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {} }, "applying never changes the State it's given");
 });
 
 test("the log: each Event on disk before it counts; a restart replays it to the same State; saved State drops older Events", async (t) => {
@@ -42,28 +42,38 @@ test("the log: each Event on disk before it counts; a restart replays it to the 
   assert.deepEqual(openLog(dir).state(), log.state(), "a refused Event is never written");
 });
 
-test("the first time, State is seeded from the messages kept before the log, once", (t) => {
+test("each area's files from before the log come in once: what waited still waits, and taken stays taken", (t) => {
   const home = scratch(t);
   const dir = join(home, "state");
   mkdirSync(join(dir, "pending/api"), { recursive: true });
+  mkdirSync(join(dir, "slots/api"), { recursive: true });
   writeFileSync(join(dir, "messages.jsonl"), `${JSON.stringify({ at: "1", from: { slot: "web@fix" }, to: "api@fix", message: "your turn", state: "queued" })}\n${JSON.stringify({ at: "2", from: { slot: "api@fix" }, to: "user", message: "done", state: "kept" })}\n`);
   writeFileSync(join(dir, "pending/api/fix.jsonl"), `${JSON.stringify({ at: "1" })}\n`);
   writeFileSync(join(dir, "seen.json"), JSON.stringify({ "api@fix": "0" }));
+  writeFileSync(join(dir, "slots/api/fix.json"), JSON.stringify({ machine: "box", stage: { name: "building", text: "it", at: "3" }, properties: [], badges: [] }));
   const r = node(home, `
-    const { openLog } = await import(mod + "/log.js");
-    const { messages, seedMessages } = await import(mod + "/messages.js");
-    const { empty } = await import(mod + "/state.js");
-    const dir = process.env.HOME + "/state";
-    const seed = () => ({ ...empty(), ...seedMessages(dir) });
-    const log = openLog(dir + "/log", { seed });
+    const { hubLog } = await import(mod + "/hub-log.js");
+    const { messages } = await import(mod + "/messages.js");
+    const dir = process.env.HOME + "/state/log";
+    const log = hubLog(dir);
     const m = messages({ log, agents: () => [], hc: () => "" });
-    const before = { waiting: m.waiting(), inbox: m.inbox() };
+    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"] };
     m.take({ slot: "api@fix" });
-    const again = openLog(dir + "/log", { seed });
-    console.log(JSON.stringify({ before, after: messages({ log: again, agents: () => [], hc: () => "" }).waiting() }));`);
+    const { openLog } = await import(mod + "/log.js");
+    const again = openLog(dir);
+    console.log(JSON.stringify({ before, after: messages({ log: again, agents: () => [], hc: () => "" }).waiting(), imported: again.state().imported, imports: again.after(0).filter((e) => e.type === "area.imported").length }));`);
   assert.deepEqual(r.before.waiting, { "api@fix": 1 }, "what waited for a next agent still does");
   assert.equal(r.before.inbox["api@fix"].unread, 1);
-  assert.deepEqual(r.after, {}, "seeded once: taken stays taken");
+  assert.equal(r.before.slot.machine, "box", "a slot's record came in");
+  assert.deepEqual(r.after, {}, "taken stays taken");
+  assert.deepEqual(r.imported, ["messages", "slots"]);
+  assert.equal(r.imports, 2, "each area once");
+});
+
+test("an area already in State isn't brought in again, even by two processes at once", () => {
+  const twice = apply(apply(empty(), { seq: 1, type: "area.imported", area: "slots", data: { slots: { "a@b": { machine: "x" } } } }), { seq: 2, type: "area.imported", area: "slots", data: { slots: {} } });
+  assert.deepEqual(twice.slots, { "a@b": { machine: "x" } });
+  assert.deepEqual(apply({ ...empty(), imported: undefined, messages: [{ at: "1" }], seq: 5 }, { seq: 6, type: "area.imported", area: "messages", data: { messages: [] } }).messages, [{ at: "1" }], "State made before imports were recorded already had its messages");
 });
 
 test("the hub's API serves State and the Events after a number to the user's token only, waiting for the next one", async (t) => {
@@ -108,4 +118,11 @@ test("several processes append at once: one log, every Event numbered once in on
   assert.equal(reader.state().seq, 100, "a process opened before them sees every Event");
   assert.ok((await waited).length > 0, "and its waiters hear of them");
   assert.deepEqual(Object.keys(openLog(dir).state().seen).sort(), ["w0@fix", "w1@fix", "w2@fix", "w3@fix"]);
+});
+
+test("areas on the log write no files of their own: State changes only by Events", () => {
+  for (const f of ["records.js", "messages.js", "state.js"]) {
+    const src = readFileSync(join(MOD, f), "utf8");
+    assert.ok(!/\b(writeFileSync|appendFileSync|writeFile|appendFile|rmSync|renameSync|mkdirSync)\b/.test(src), `${f} writes files`);
+  }
 });

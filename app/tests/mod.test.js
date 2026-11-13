@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord } from "./helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -163,7 +163,7 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
   assert.equal(args.argv.join(" "), 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh');
-  const record = JSON.parse(readFileSync(join(home, ".local/state/coordinator/slots/demo/t1.json"), "utf8"));
+  const record = slotRecord(home, "demo@t1");
   assert.deepEqual(record.reminders, [{ every: 10, text: "Be succinct.", profiles: ["all"] }], "the hub keeps the reminders its profiles give, to send");
 });
 

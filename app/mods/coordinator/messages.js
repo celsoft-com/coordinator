@@ -3,7 +3,7 @@
 // Every change is an Event on the hub's log (log.js), and what's read is the hub's State (state.js). Messages to
 // the user are unread on their sender's slot until the user has seen that slot. Run by Node, never loaded by the mod.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseSlot, sender, LABEL } from "./shared.js";
@@ -148,30 +148,4 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   }
 
   return { peek, send, remind, log: log_, take, waiting, inbox, markSeen };
-}
-
-// The messages as they were kept before the hub's log (messages.jsonl, pending/, seen.json in `dir`), as State's
-// part for them, to seed the log the first time.
-export function seedMessages(dir) {
-  const lines = (file) => {
-    try {
-      return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-    } catch {
-      return [];
-    }
-  };
-  const messages = lines(join(dir, "messages.jsonl"));
-  const pending = {};
-  const root = join(dir, "pending");
-  if (existsSync(root))
-    for (const repo of readdirSync(root))
-      for (const f of readdirSync(join(root, repo)).filter((f) => f.endsWith(".jsonl"))) {
-        const ats = lines(join(root, repo, f)).map((m) => m.at);
-        if (ats.length) pending[`${repo}@${f.slice(0, -6)}`] = ats;
-      }
-  let seen = {};
-  try {
-    seen = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8"));
-  } catch {}
-  return { messages: messages.slice(-5000), pending, seen };
 }
