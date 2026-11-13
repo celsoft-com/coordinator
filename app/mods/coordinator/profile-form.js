@@ -78,7 +78,7 @@ export class ProfileForm {
     return v_flex().gap(2).children(patterns.map((p, n) => {
       const hit = this.repos.filter((r) => onFor([p], r)).length;
       return div().id(`pf-match-${n}`).text_size(11.5).text_color(hit ? t.dim : t.blocked)
-        .child(`${p}: ${hit ? `${hit} of the hub's ${this.repos.length} repos` : "none of the hub's repos"}`);
+        .child(`${p} (${hit}/${this.repos.length})`);
     }));
   }
 
