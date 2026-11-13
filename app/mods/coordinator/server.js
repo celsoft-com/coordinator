@@ -25,7 +25,7 @@ import { Refusal } from "./refusal.js";
 import { startSignIn, signInStatus } from "./accounts.js";
 import * as api from "./api.js";
 import { agentMachines, coordOnAsync, isSelf, selfName } from "./machines.js";
-import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
+import { writeSlot, readSlot, setProperty, setBadge, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
