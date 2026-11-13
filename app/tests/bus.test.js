@@ -50,7 +50,7 @@ test("an agent opens an issue on the bus: on the hub, in its own repo unless it 
   assert.deepEqual([theirs.repos, theirs.type], [["api", "web"], "bug"]);
   assert.match(r.again.stderr, /There's an issue hub-one-loop already/);
   assert.notEqual(r.bad.code, 0);
-  const listed = JSON.parse(execFileSync("node", [join(MOD, "coord.js"), "issue", "ls", "--json"], { env: env(home), encoding: "utf8" }));
+  const listed = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "ls", "--json"], { env: env(home), encoding: "utf8" }));
   assert.ok(JSON.stringify(listed).includes("hub-one-loop"), "on the hub's list, for the user to start");
 });
 
@@ -159,4 +159,19 @@ test("a request on the bus reaches its slot's agent's terminal: its stage and me
   assert.deepEqual(addressed({ slot: "api@fix", address: null }, agents), { slot: "api@fix", address: "box/t4" });
   assert.deepEqual(addressed({ slot: "web@fix", address: null }, agents), { slot: "web@fix", address: null }, "no agent: no terminal");
   assert.deepEqual(addressed({ name: "the user" }, agents), { name: "the user" });
+});
+
+test("coord does only system work: a hub command run as coord is refused, pointing an agent to its bus tool; the hub runs them itself", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  let refused;
+  try {
+    execFileSync("node", [join(MOD, "coord.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (e) {
+    refused = e;
+  }
+  assert.equal(refused?.status, 2, "refused");
+  assert.match(refused.stderr, /coord issue new isn't a coord command: coord does only a machine's system work\. Agents: use your bus tool, send\(type, body\)/);
+  assert.equal(execFileSync("node", [join(MOD, "coord.js"), "remind"], { env: env(home), encoding: "utf8" }), "", "system work runs");
+  assert.match(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8" }), /t1: A thing/, "the hub's own process runs any command");
 });

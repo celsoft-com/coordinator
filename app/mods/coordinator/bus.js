@@ -85,7 +85,7 @@ export const TYPES = {
     args: (b, _me, track) => ["issue", "follower", track, b.repo],
   },
   land: {
-    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean and on top of the default branch (rebase if it says so), then pushes it there or opens its PR and watches it, records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. Same as coord land in your shell.",
+    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean and on top of the default branch (rebase if it says so), then pushes it there or opens its PR and watches it, records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history.",
     body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
     required: ["summary"],
     args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : [])],

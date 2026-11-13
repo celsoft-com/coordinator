@@ -290,13 +290,13 @@ export function serve(path) {
   });
   server.listen(SOCKET, () => console.log(`coord serving on ${SOCKET} (${version})`));
   // Landings watched from a process of its own (coord landings watch), never in this one.
-  const watch = () => spawn(process.execPath, [join(HERE, "coord.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  const watch = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(watch, WATCH_MS);
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {
     if (!existsSync(HUB)) return;
-    spawn(process.execPath, [join(HERE, "coord.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
+    spawn(process.execPath, [join(HERE, "hub-run.js"), "github", "give", "--json"], { detached: true, stdio: "ignore" }).unref();
   };
   setInterval(giveGithub, GIVE_MS);
   setTimeout(giveGithub, 30_000).unref?.();

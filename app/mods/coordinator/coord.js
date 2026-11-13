@@ -22,88 +22,25 @@ import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { Refusal } from "./refusal.js";
 
-const USAGE = `coord: the hub's commands (for the user and the mod), each machine's local work (for the hub), and an agent's
-start. Agents use their bus tool, never coord. In a slot's worktree, a command's slot defaults to that one.
+const USAGE = `coord: a machine's system work, for the hub and the Herdr app. Everything else is the hub's: the user's
+Coordinator in Herdr, and an agent's bus tool, send(type, body), whose types are listed at its start.
 
-coord ls                       the agents on this machine, by slot
-coord send <slot|user> "<message>" [--about <issue>]
-                               a message to that slot's agent (repo@track), kept for its next agent when none
-                               is running; or to the user, who sees it in Coordinator
-coord log [n] [--slot <slot>]  the last n messages on this machine (default 20), or one slot's
-coord land [--more] [--title "<t>"] --summary "<one line>" [--built "<what>"] [--challenges "<what was hard>"]
-                               land this worktree's work: push it, or open its PR (its description from the
-                               summary) and watch it until it merges; that records the slot landed on its issue
-                               (--more: a piece of it), and its summary in the repo's history (coord changes)
-coord push [--slot <slot>]     push a slot's branch under its own name, on its machine, landing nothing
-coord step <name>              on a slot's machine, for the hub: one step of its local work (steps.js; JSON on stdin and stdout)
-coord pr --title "<t>" [--body "<b>"] [--base <branch>] [--head <branch>]
-                               a PR that's part of the work (a preview, a bootstrap), never a landing: not watched
-coord changes <repo> [--before <n>] [--from <commit> [--to <commit>]]   the repo's landings, newest first
-coord doc publish <file.html|folder> [--name <name>] [--title "<t>"] [--issue <slug>]
-                               an HTML page into the issue (default: this slot's track's), versioned on the hub
-coord doc ls [--issue <slug>]  the issue's documents
-coord plan <document|url> [--name "<name>"] [--issue <slug>]   record a plan on the issue
-coord plan approve <plan> [--issue <slug>]                     the user's approval; its slots are told
-coord issue lead <slug> <repo>|none   the repo whose slot leads the issue's others; each started slot is told
-coord issue follower <slug> <repo>   a repo brought onto the issue to follow its lead (from its lead's agent: asked of the user)
-coord issue follower-answer <slug> <repo> yes|no   the user's answer to the lead's request
-coord issue leash <slug> gated|free   gated: its agents ask before building and before landing
-coord issue link <slug> "<label>" <url> [--remove]   a link to its work elsewhere (its ticket, a page)
-coord issue comment <slug> "<text>"   a comment (the user's are also told to its working slots)
-coord issue block|unblock <slug> <other>   it waits until the other has landed
-coord issue move <slug> top|up|down        its place among the open issues
-coord repos [add <org/repo|url> | rm <repo>]   the hub's list of repos it works with
-coord repo <repo>              how it lands here: each setting, and whether it's yours, the repo's, or the default
-coord repo set <repo> [--defaults on|off] [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
-                      [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
-coord paused                   (the bus's paused) a slot's agent stopping as the throttle asked: it closes, and comes back once memory is clear
-coord throttle [--json]        the throttles on the hub: the worst level, each machine's, and the agents away and ready to come back
+coord serve                    the hub's server (started by status)
+coord status                   the hub's server running on this code, started when it isn't
 coord stats                    this machine's memory and each of its agents', for the hub's throttle
-coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
-                               which gh account acts for each org, with its commit name, email and SSH (learned from its repos)
-coord github accounts | receive <login> | forget <login>   gh's accounts here (fingerprints only); one the hub pipes in, given to gh; one signed out
-coord github give [<machine>] | given | orgs-receive   the hub's accounts and orgs given to its machines (one, or all), how
-                               that last went, and (on a machine) which account acts for each org, piped in by the hub
-coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
-coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
-coord hub settings [--set <json>]  the hub's own settings; --set changes some, keeping the rest
-coord hub pair                  a code to pair the user's browser with this hub's pages, good once for 10 minutes
-coord hub key                   the hub's public SSH key, which the user's mod adds to each machine under the hub
-coord machine ls | add <name> <target> | update [<name>] | rm <name>
-                               the machines under this hub: added to its herdr-core (their host keys piped in), coord
-                               kept there exactly as here
-coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
-coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
-coord secrets add <NAME> --slot <slot> [--worktree]   a secret a slot's work needs, added empty to the repo's file here and
-                               the slot's worktree on its machine (--worktree: only there), for the user to fill
-coord adopt <address> --slot <repo@track> --repo <org/repo> --on <machine>
-                               take on a Claude started in a slot's space outside Coordinator: the slot prepared
-                               there, and the session to carry on as its agent
-coord session <address> --slot <repo@track>
-                               the Claude session running in that terminal on this machine, and the slot's
-                               worktree here
-coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
-coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
-coord profiles save <name> '<json>' | delete <name>   change the user's own
-coord slot prepare <slot> --repo <org/repo> --on <machine>
-                               a slot's start handed to a machine agents run on (the mod then opens its space there)
-coord skills [add <source> | rm <source> | sync | sync-soon | groups]
-                               the hub's skill installs, applied to it and every machine under it: an npx skills
-                               source (org/repo) or a plugin (plugin@org/marketplace-repo); groups: what profiles pick from
-coord stage <name> ["<text>"]  (the bus's stage) a slot's stage (planning, building, or a word of its own), with what it's doing
-coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
-coord slot take                the messages kept for this slot, taken (each agent's start begins with them)
-coord slot property <name> [<value>] [--link <https url>] [--slot <slot>]   set one (no value clears it)
-coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [--slot <slot>]
-coord status                   the landings the hub's server is watching
-coord issue [<slug>]           an issue (default: this slot's track's); issues live on the hub
-coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
-coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b] [--type bug|feature|task|chore]
-                               a new issue; its slug is its track, each repo a slot on it
-coord issue draft "<what it's about>"   Claude drafts a new issue's track (one not taken here), title and type
-coord issue edit <slug> [--title "<t>"] [--body "<text>"] [--repos a,b] [--type <type>]
-coord issue close|reopen <slug> [--note "<why>"]   by hand; it closes by itself once every slot has landed
-Add --json for JSON.`;
+coord step <name>              on a slot's machine, for the hub: one step of its local work (steps.js; JSON on stdin and stdout)
+coord slot receive <slot>      a slot's start handed to this machine by the hub (its launch file on stdin)
+coord agent [--resume] [--session <id>]   start this slot's agent here (what Herdr runs in its tab), from its launch file
+coord session <address> --slot <repo@track>   the Claude session running in that terminal here, and the slot's worktree
+coord skills install-here|uninstall-here '<install>'   one of the hub's skill installs, applied on this machine
+coord github accounts | receive <login> | forget <login> | orgs-receive | clone <org/repo>
+                               gh's accounts here (fingerprints only), one the hub pipes in or signed out, which account
+                               acts for each org, and a repo cloned here as its org's account
+coord git-credential get        git's helper for GitHub: the org's account, from gh
+coord hub token                 a new token for the user's mod to reach this hub's API (printed once, as JSON with its url)
+coord hub key                   the hub's public SSH key
+coord hub settings [--set <json>]  this machine's hub settings, if it's the hub (how the mod finds and sets up the hub)
+coord remind                   nothing (agents' hooks from before the hub sent reminders still run it)`;
 const NAME = "coordinator";
 // Present while the mod writes coord's files here (install.js).
 const INSTALLING = join(dirname(fileURLToPath(import.meta.url)), ".installing");
@@ -307,9 +244,17 @@ async function issue(args) {
   }
 }
 
-// One run of coord: its command and arguments.
-export async function main(argv) {
+// What coord does as a command: a machine's system work. Every other command is the hub's, run only by its server
+// (for the user's mod through its API, for an agent through the bus) or a process the server starts (hub-run.js).
+const SYSTEM = { serve: null, status: null, stats: null, step: null, agent: null, session: null, remind: null, "git-credential": null, slot: ["receive"], hub: ["token", "key", "settings"], github: ["accounts", "receive", "forget", "orgs-receive", "clone"], skills: ["install-here", "uninstall-here"] };
+export const system = ([command, sub]) => Object.hasOwn(SYSTEM, command) && (SYSTEM[command] === null || SYSTEM[command].includes(sub));
+const NOT_HERE = (command) => `coord ${command ?? ""} isn't a coord command: coord does only a machine's system work. Agents: use your bus tool, send(type, body) (its types were listed at your start; send type "catalog" lists them again). The user: Coordinator in Herdr.\n\n${USAGE}`;
+
+// One run of coord: its command and arguments. `hub`: the hub's server (or a process it started) running it, so any
+// command; else only system work.
+export async function main(argv, { hub = false } = {}) {
 const [command, ...args] = argv;
+if (!hub && !system(argv)) fail(command ? NOT_HERE(argv.slice(0, 2).join(" ")) : USAGE, command ? 2 : 0);
 if (command === "issue") await issue(args);
 else if (command === "serve") serve(args[0]);
 else if (command === "ls") for (const a of await call("ls")) print(`${a.slot}\t${a.address}\t${a.status}`);
@@ -852,7 +797,7 @@ export async function runHere(argv, { input, as = null, methods }) {
   let stderr = "";
   const run = { out: (t) => (stdout += t), err: (t) => (stderr += t), input: () => input ?? "", as: () => as, methods };
   try {
-    await context.run(run, () => main(argv));
+    await context.run(run, () => main(argv, { hub: true }));
     return { code: 0, stdout, stderr };
   } catch (e) {
     if (e instanceof Exit) return { code: e.exitCode, stdout, stderr };
@@ -860,12 +805,15 @@ export async function runHere(argv, { input, as = null, methods }) {
   }
 }
 
-// Run as a command.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Runs as a process: coord itself (system work only), or the hub's own (hub-run.js, any command).
+export async function runProcess(argv, options) {
   try {
-    await main(process.argv.slice(2));
+    await main(argv, options);
   } catch (e) {
     if (e instanceof Exit) process.exit(e.exitCode);
     throw e;
   }
 }
+
+// Run as a command.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await runProcess(process.argv.slice(2));

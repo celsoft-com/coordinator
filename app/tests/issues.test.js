@@ -120,7 +120,7 @@ function fakeClaude(home, answers) {
 }
 const draft = (home, bin, text) => {
   try {
-    return { out: JSON.parse(execFileSync("node", [MOD + "/coord.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" })) };
+    return { out: JSON.parse(execFileSync("node", [MOD + "/hub-run.js", "issue", "draft", text, "--json"], { env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" })) };
   } catch (e) {
     return { err: e.stderr };
   }

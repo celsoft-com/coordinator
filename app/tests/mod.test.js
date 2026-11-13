@@ -130,9 +130,14 @@ test("repos are listed from the development folder, empty before there is one", 
 });
 
 // A machine that runs agents and is also the hub's own computer (switched on in Settings, Hub, Machines).
+// The mod reaches it as it reaches any hub: through its API, here the tests' stand-in, which runs each command as the
+// hub does.
 function agentHub(home) {
   makeHub(home);
   setHub(home, { self: "m", machines: ["m"] });
+  fakeHubApi(fake);
+  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
+  fake.coordCurrent = ["m"];
 }
 
 test("starting a slot makes its worktree on its machine, has the hub prepare it there, and opens its space with the agent", async (t) => {
@@ -173,7 +178,7 @@ test("Take it on: a Claude started by hand in a space opened at home carries its
   makeRepo(home, "demo");
   agentHub(home);
   machine.forgetPath("m");
-  execFileSync("node", [join(MOD, "coord.js"), "repos", "add", "org/demo"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
   const worktree = join(home, ".herdr/worktrees/demo/t5");
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t5", worktree], { env: env(home) });
   // The hand-started Claude: a process under terminal t7's, with Claude's own record of its session.
@@ -215,7 +220,7 @@ test("resuming a slot whose space was opened at home opens its agent's tab in th
   makeRepo(home, "demo");
   agentHub(home);
   machine.forgetPath("m");
-  execFileSync("node", [join(MOD, "coord.js"), "repos", "add", "org/demo"], { env: env(home) });
+  execFileSync("node", [join(MOD, "hub-run.js"), "repos", "add", "org/demo"], { env: env(home) });
   const worktree = join(home, ".herdr/worktrees/demo/t6");
   execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t6", worktree], { env: env(home) });
   fake.appHome = join(MOD, "../..");
@@ -270,7 +275,7 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   fake.appHome = app;
   machine.forgetPath("m");
   execFileSync("sh", ["-c", `mkdir -p "${home}/.local/state/coordinator/hub" "${home}/site/css" && echo '<p>plan</p>' > "${home}/site/index.html" && echo 'p{}' > "${home}/site/css/a.css"`]);
-  const coordJs = join(MOD, "coord.js");
+  const coordJs = join(MOD, "hub-run.js");
   execFileSync("node", [coordJs, "issue", "new", "fix-login", "Fix login"], { env: env(home) });
   execFileSync("node", [coordJs, "doc", "publish", join(home, "site"), "--name", "plan", "--issue", "fix-login"], { env: env(home) });
   // The mod installs coord on the hub from its own folder: this checkout's.
@@ -282,7 +287,8 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
     return realExec(cmd, args, opts);
   };
   const hubIssues = await import(join(MOD, "hub-issues.js"));
-  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), api: { m: API("m") } };
+  fakeHubApi(fake);
+  fake.shared["coordinator.settings"] = { ...(fake.shared["coordinator.settings"] ?? {}), hubs: [{ machine: "m", development: "~/Development", online: true }], api: { m: API("m") } };
   const first = await hubIssues.openDoc("m", "fix-login", "plan");
   const url = first.url;
   assert.match(first.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/, "no browser paired yet: a code to type");

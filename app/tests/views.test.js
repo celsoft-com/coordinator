@@ -498,7 +498,8 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   fake.appHome = scratch();
   const calls = [];
   fake.exec = async (cmd, args, opts) => {
-    const a = [cmd, ...(args ?? [])].join(" ");
+    // What was run (the stand-in API's runner, hub-run.js, left out: it's in every call to the hub).
+    const a = [cmd, ...(args ?? [])].filter((x) => !String(x).endsWith("hub-run.js")).join(" ");
     calls.push([opts?.on ?? null, a]);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.includes("hub settings")) return { code: 0, stdout: "{}", stderr: "" };

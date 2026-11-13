@@ -145,7 +145,7 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   chmodSync(join(bin, "gh"), 0o755);
   const watched = () => node(home, `const { logStore } = await import(mod + "/land.js"); console.log(JSON.stringify(logStore().get().landings));`);
   node(home, `const { logStore } = await import(mod + "/land.js"); logStore().put("landings", "demo@t11", ${JSON.stringify({ url: "https://github.com/o/demo/pull/9", machine: null, checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo" })}); console.log("{}");`);
-  execFileSync("node", [join(MOD, "coord.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
+  execFileSync("node", [join(MOD, "hub-run.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
   assert.deepEqual(watched(), {}, "settled and let go");
   // Two processes changing the shared store at once lose nothing.
   const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "${who}" + i, { i });`;

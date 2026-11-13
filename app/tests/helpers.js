@@ -109,7 +109,7 @@ export function startSlot(home, repo, track) {
 // coord as an agent or the mod runs it: { code, out, err }.
 export function coord(home, args, cwd, input) {
   try {
-    return { code: 0, out: execFileSync("node", [join(MOD, "coord.js"), ...args], { cwd: cwd ?? home, env: env(home), encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }), err: "" };
+    return { code: 0, out: execFileSync("node", [join(MOD, "hub-run.js"), ...args], { cwd: cwd ?? home, env: env(home), encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] }), err: "" };
   } catch (e) {
     return { code: e.status, out: e.stdout ?? "", err: e.stderr ?? "" };
   }
@@ -143,7 +143,8 @@ export function fakeHubApi(fake) {
     const m = /^http:\/\/([^/]+)\.hub\.test\/coord$/.exec(String(url));
     if (!m) return real(url, init);
     const { args, input } = JSON.parse(init.body);
-    const r = await (fake.exec ?? (async () => ({ code: 1, stdout: "", stderr: "no exec" })))("sh", ["-c", "coord", "sh", "", "", ...args], { on: m[1] === "local" ? null : m[1], input });
+    // Run as the hub runs its commands (hub-run.js, any command), on that machine, unless the test answers.
+    const r = await (fake.exec ?? (await import("herdr")).realExec)("sh", ["-c", 'exec node "$0" "$@"', join(MOD, "hub-run.js"), ...args], { on: m[1] === "local" ? null : m[1], input });
     return { ok: true, status: 200, json: async () => r };
   };
 }

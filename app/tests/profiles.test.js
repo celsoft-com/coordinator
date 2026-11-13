@@ -32,9 +32,9 @@ test("profiles on for a repo: the repo's own first, then the user's on for it; c
   sh(home, "git add .coordinator && git commit -q -m profiles && git push -q", checkout);
   profile(home, "mine", { on_for: ["*"], skills: { "me-my-skills": ["plan"] }, agent: { model: "opus", effort: "high" }, handlers: { agent_started: ["Be brief."] }, actions: [{ label: "Release", task: "Cut a release." }] });
   profile(home, "other", { on_for: ["api"], skills: { "me-my-skills": "all" } });
-  const r = JSON.parse(execFileSync("node", [join(MOD, "coord.js"), "profiles", "--repo", "demo"], { env: env(home), encoding: "utf8" }));
+  const r = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "profiles", "--repo", "demo"], { env: env(home), encoding: "utf8" }));
   assert.deepEqual(r.map((p) => [p.name, p.from]), [["team", "repo"], ["mine", "yours"]]);
-  const c = JSON.parse(execFileSync("node", [join(MOD, "coord.js"), "profiles", "--repo", "demo", "--combined"], { env: env(home), encoding: "utf8" }));
+  const c = JSON.parse(execFileSync("node", [join(MOD, "hub-run.js"), "profiles", "--repo", "demo", "--combined"], { env: env(home), encoding: "utf8" }));
   assert.deepEqual(c.skills, { default: "all", "me-my-skills": ["review", "plan"] }, "Default first, for every repo");
   assert.deepEqual(c.agent, { model: "opus", effort: "high" });
   assert.deepEqual(c.handlers, { landed: ["Tell the team channel."], agent_started: ["Be brief."] });
