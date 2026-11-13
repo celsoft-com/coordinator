@@ -14,8 +14,8 @@ import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link, tabs } from "./ui.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
-import { githubOf, setGithubOrg } from "./hub-repos.js";
-import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
+import { githubOf, setGithubOrg, reposOf } from "./hub-repos.js";
+import { listProfiles, saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
 import { SkillsSettings, SAMPLE_GROUPS } from "./skills-view.js";
 
@@ -299,7 +299,7 @@ export class SettingsDialog {
     this.openProfile = null;
     cx.spawn(async (cx) => {
       try {
-        [this.profileList, this.folders] = await Promise.all([listProfiles(machine), skillFolders(machine)]);
+        [this.profileList, this.repos] = await Promise.all([listProfiles(machine), reposOf(machine).catch(() => [])]);
       } catch (e) {
         this.profileList = [];
         this.notes.profiles = { ok: false, message: String(e?.message ?? e) };
@@ -315,7 +315,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     const { name, from, ...body } = p ?? { name: "", ...TEMPLATE };
-    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, SAMPLE_GROUPS, undefined, { sample: true }) };
+    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, SAMPLE_GROUPS, undefined, { sample: true, repos: this.repos ?? [] }) };
     if (!p) this.profileName = this.input("", "profile-name", "profile-name", () => {});
     cx.notify();
   }

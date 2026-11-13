@@ -4,7 +4,8 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { EVENTS } from "./hub-profiles.js";
-import { field, box, segmented, smallButton, link, chip, note } from "./ui.js";
+import { field, box, segmented, smallButton, link, chip, note, badge } from "./ui.js";
+import { onFor } from "./shared.js";
 
 const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
 const PERMISSIONS = [["", "Default"], ["auto", "Auto"], ["acceptEdits", "Accept edits"], ["plan", "Plan"]];
@@ -13,8 +14,10 @@ const EFFORTS = [["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high",
 export class ProfileForm {
   // body: the profile as saved (without its name); groups: [{ name, title, skills }] to pick from, `sample` while
   // they're sample data; onFocus(id): which field has focus.
-  constructor(body, groups, onFocus, { sample = false } = {}) {
+  // repos: the hub's list (org/repo), to show which an On for takes in.
+  constructor(body, groups, onFocus, { sample = false, repos = [] } = {}) {
     this.groups = groups ?? [];
+    this.repos = repos;
     this.sampleGroups = sample;
     this.onFocus = onFocus;
     this.json = false;
@@ -30,7 +33,8 @@ export class ProfileForm {
 
   load(body) {
     this.extra = Object.fromEntries(Object.entries(body).filter(([k]) => !["on_for", "skills", "agent", "handlers", "actions", "reminders"].includes(k)));
-    this.onFor = this.input((body.on_for ?? []).join(", "), "* for every repo, or repo names", "pf-on");
+    this.onFor = this.input((body.on_for ?? []).join(", "), "org/repo, org/*, or *", "pf-on");
+    this.onFor.on("change", (_e, cx) => cx.notify());
     this.agent = { ...(body.agent ?? {}) };
     this.skills = JSON.parse(JSON.stringify(body.skills ?? {}));
     this.handlers = Object.fromEntries(EVENTS.map(([e]) => [e, EditorState.new({ language: "markdown", value: (body.handlers?.[e] ?? []).join("\n\n"), font_size: 12.5 })]));
@@ -66,6 +70,17 @@ export class ProfileForm {
       this.json = true;
     }
     cx.notify();
+  }
+
+  // The hub's repos its On for takes in, listed as they're typed.
+  matches(t) {
+    const patterns = this.onFor.value().split(",").map((r) => r.trim()).filter(Boolean);
+    const hit = this.repos.filter((r) => onFor(patterns, r));
+    if (!patterns.length) return div().text_size(11.5).text_color(t.dim).child("On for no repo yet.");
+    if (!hit.length) return div().text_size(11.5).text_color(t.blocked).child("Matches none of the hub's repos.");
+    return v_flex().gap(4)
+      .child(div().text_size(11.5).text_color(t.dim).child(`Matches ${hit.length} of the hub's ${this.repos.length} repos:`))
+      .child(h_flex().gap(6).flex_wrap().children(hit.map((r) => badge(t, r))));
   }
 
   toggleSkill(group, name, cx) {
@@ -114,7 +129,9 @@ export class ProfileForm {
     if (this.json) return v_flex().gap(8).child(h_flex().justify_end().child(toJson)).child(box(t, Editor.new(this.editor).size_full()).h(260).flex_none());
     return v_flex().gap(12)
       .child(h_flex().justify_end().child(toJson))
-      .child(row("On for", f(this.onFor, "pf-on"), "The repos its agents work in: names, or * for every repo."))
+      .child(row("On for", v_flex().gap(6)
+        .child(f(this.onFor, "pf-on"))
+        .child(this.matches(t)), "Comma-separated: org/repo for one repo, org/* for every repo of an org, * for every repo."))
       .child(row("Model", segmented(t, `${id}-model`, MODELS, this.agent.model ?? "", (v, cx) => { this.agent.model = v; cx.notify(); })))
       .child(row("Permissions", segmented(t, `${id}-perm`, PERMISSIONS, this.agent.permission_mode ?? "", (v, cx) => { this.agent.permission_mode = v; cx.notify(); })))
       .child(row("Effort", segmented(t, `${id}-effort`, EFFORTS, this.agent.effort ?? "", (v, cx) => { this.agent.effort = v; cx.notify(); })))

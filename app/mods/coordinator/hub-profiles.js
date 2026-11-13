@@ -21,7 +21,6 @@ export const EVENTS = [
 
 export const TEMPLATE = {
   on_for: ["*"],
-  skills: { "~/.claude/skills": ["code-review"] },
   agent: { model: "opus", permission_mode: "auto", effort: "high" },
   handlers: { agent_started: ["Read the repo's CLAUDE.md before you plan."], landed: [] },
   actions: [{ label: "Review", task: "Review the work on this track and report what you'd change." }],

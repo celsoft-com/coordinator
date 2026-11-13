@@ -13,6 +13,8 @@ import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
 import { checkoutOf } from "./repo-settings.js";
+import { byName } from "./repo-list.js";
+import { onFor } from "./shared.js";
 
 // The moments handlers are told at: agent_started in the agent's system prompt, the rest as messages.
 export const EVENTS = {
@@ -31,7 +33,7 @@ function check(p, where) {
   const wrong = (why) => {
     throw new Refusal(`${where}: ${why}.`, 2);
   };
-  if (p.on_for !== undefined && !(Array.isArray(p.on_for) && p.on_for.every((r) => typeof r === "string"))) wrong('on_for is a list of repo names, or "*"');
+  if (p.on_for !== undefined && !(Array.isArray(p.on_for) && p.on_for.every((r) => typeof r === "string"))) wrong('on_for is a list of org/repo, org/* or *');
   for (const [folder, pick] of Object.entries(p.skills ?? {})) if (pick !== "all" && !(Array.isArray(pick) && pick.every((s) => typeof s === "string"))) wrong(`skills from ${folder} are "all" or a list of names`);
   for (const k of Object.keys(p.agent ?? {})) if (!SETUP.includes(k)) wrong(`agent takes ${SETUP.join(", ")}`);
   for (const [e, texts] of Object.entries(p.handlers ?? {})) {
@@ -80,7 +82,8 @@ export function theirs(checkout, base) {
 
 // The profiles on for a repo: the repo's own (on for itself unless they say otherwise), then the user's on for it.
 export function forRepo(repo, checkout, base) {
-  const on = (p) => (p.on_for ?? []).includes("*") || (p.on_for ?? []).includes(repo);
+  const full = repo.includes("/") ? repo : byName(repo) ?? repo;
+  const on = (p) => onFor(p.on_for, full);
   return [...(checkout ? theirs(checkout, base) : []), ...own().filter(on)].filter((p) => p.from === "repo" || on(p)).sort((a, b) => (a.from === b.from ? a.name.localeCompare(b.name) : a.from === "repo" ? -1 : 1));
 }
 

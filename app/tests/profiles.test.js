@@ -121,3 +121,12 @@ esac
   assert.match(log, /label t7 coord\.briefed=1/);
   assert.match(coord(home, ["adopt", "t9"]).err, /t9 isn't a terminal in a slot's worktree/);
 });
+
+test("a profile's on_for: * every repo, org/* an org's, org/repo one, a bare name its repo of any org", async () => {
+  const { onFor } = await import(join(MOD, "shared.js"));
+  assert.ok(onFor(["*"], "org/api"));
+  assert.ok(onFor(["org/*"], "Org/api") && !onFor(["org/*"], "other/api"));
+  assert.ok(onFor(["org/api"], "org/api") && !onFor(["org/api"], "org/web"));
+  assert.ok(onFor(["api"], "other/api"), "older profiles' bare names still hold");
+  assert.ok(!onFor([], "org/api"));
+});

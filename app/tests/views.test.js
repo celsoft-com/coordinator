@@ -602,7 +602,7 @@ test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an 
     const a = args.join(" ");
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("skills")) return { code: 0, stdout: JSON.stringify([{ folder: "~/.claude/skills", skills: ["code-review", "plan"] }]), stderr: "" };
+    if (a.endsWith(" repos --json")) return { code: 0, stdout: JSON.stringify({ repos: ["org/api", "org/web", "other/demo"] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify([mine]), stderr: "" };
   };
   fake.props = { dialog: "settings" };
@@ -617,6 +617,12 @@ test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an 
   text = textOf(dialog.render(theme));
   for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Default, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
   const form = dialog.openProfile.form;
+  assert.ok(textOf(dialog.render(theme)).includes("Matches 3 of the hub's 3 repos:"), "* takes in every repo");
+  form.onFor.set_value("org/*");
+  text = textOf(dialog.render(theme));
+  assert.ok(text.includes("Matches 2 of the hub's 3 repos:") && text.includes("org/web") && !text.includes("other/demo"), "org/* takes in that org's");
+  form.onFor.set_value("nobody/x");
+  assert.ok(textOf(dialog.render(theme)).includes("Matches none of the hub's repos."));
   form.onFor.set_value("demo, api");
   find(dialog.render(theme), "st-pf-model-opus").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-pf-sk-mattpocock-skills-grilling").handlers.on_click(null, cx);

@@ -52,6 +52,18 @@ Say which part of the work you're in with \`coord stage <name> "<what you're doi
 When your work is done and committed, \`coord land --summary "<one line>" --built "<what you built>" --challenges "<what was hard, or empty>"\` lands it: it checks the branch is clean and on top of the default branch (rebase if it says so), then pushes it or opens its PR, as the repo's .coordinator/settings.json says, and records your slot landed on its issue, which closes once every slot has; use \`coord land --more\` for a piece of the work that isn't the end of your part. You get a message here when a PR merges or closes; never push to the default branch yourself. \`coord push\` pushes your branch without landing; \`coord pr --title "<t>"\` opens a PR that's part of the work (a preview), never a landing; \`coord changes <repo>\` reads what landed before.
 Secrets live in .env.secrets (your worktree starts with a copy of the repo's): never read or print its values; source it for commands that need them. \`coord secrets\` lists the names and whether each is filled; \`coord secrets add <NAME>\` adds one your work needs, and the user fills it.`;
 
+// Whether a profile's on_for takes in a repo (org/repo): "*" every repo, "org/*" every repo of an org, "org/repo"
+// that one; a bare name, as older profiles have, its repo of any org. Case aside.
+export function onFor(patterns, repo) {
+  const [org, name] = String(repo ?? "").toLowerCase().split("/");
+  return (patterns ?? []).some((p) => {
+    const [po, pn] = String(p).trim().toLowerCase().split("/");
+    if (po === "*") return true;
+    if (pn === undefined) return po === (name ?? org);
+    return po === org && (pn === "*" || pn === name);
+  });
+}
+
 // Who sent a message or set something: its slot, the coordinator itself, or the user (from the app).
 export const sender = (from) => from?.slot ?? from?.name ?? "the user";
 
