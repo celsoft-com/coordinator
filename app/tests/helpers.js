@@ -143,6 +143,8 @@ if (a[0] === "machine" && a[1] === "add") {
   process.exit(0);
 }
 if (a[0] === "exec") {
+  const timeout = a.includes("--timeout") ? Number(a[a.indexOf("--timeout") + 1]) : 60;
+  if (!(timeout > 0 && timeout <= 600)) { console.error(JSON.stringify({ error: { kind: "invalid_params", message: "timeout must be more than 0 and at most 600 seconds" } })); process.exit(2); }
   const on = a[a.indexOf("--on") + 1], argv = a.slice(a.indexOf("--") + 1);
   const home = path.join(process.env.HOME, "m", on);
   fs.mkdirSync(home, { recursive: true });

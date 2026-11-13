@@ -117,12 +117,18 @@ export function update(name) {
   return { changed: changed.map((f) => f.path) };
 }
 
-// coord run on a machine under the hub: its output, or an error with what it said.
-export function coordOn(name, args, timeoutSeconds = 900) {
+// coord run on a machine under the hub (herdr-core allows it at most 600 seconds): its output, or an error saying
+// what went wrong, herdr-core's own message when it refused.
+export function coordOn(name, args, timeoutSeconds = 600) {
   try {
-    return run(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args]);
+    return run(["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args]);
   } catch (e) {
-    throw new Error(String(e.stderr || e.message).trim().split("\n").pop());
+    const said = String(e.stderr || e.stdout || e.message).trim();
+    let message = said.split("\n").pop();
+    try {
+      message = JSON.parse(said).error?.message ?? message;
+    } catch {}
+    throw new Error(message);
   }
 }
 
