@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOf, sender, LABEL } from "./shared.js";
-import { Landings, pushBranch, workPr } from "./land.js";
+import { Landings } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
@@ -158,14 +158,12 @@ export function serve(path) {
       try {
         return landings.land(p);
       } catch (e) {
-        const s = slotOf(p.cwd);
+        const s = p.slot ? parseSlot(p.slot) : slotOf(p.cwd);
         if (e instanceof Refusal && s) e.message += handlersFor(slotName(s.repo, s.track), "land_refused");
         throw e;
       }
     },
     stage,
-    push: ({ cwd }) => pushBranch(cwd),
-    pr: (p) => workPr(p.cwd, p),
     changes: (p) => {
       const { checkout, base } = p.from ? checkoutOf(p.repo) : {};
       return history.read(p.repo, { ...p, checkout, base });

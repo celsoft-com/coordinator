@@ -78,6 +78,12 @@ export const TYPES = {
     required: ["repo"],
     args: (b, _me, track) => ["issue", "follower", track, b.repo],
   },
+  land: {
+    about: "Lands your committed work, as your repo's settings say: the hub checks your branch is clean and on top of the default branch (rebase if it says so), then pushes it there or opens its PR and watches it, records your slot landed on its issue (more: a piece of the work, not the end of your part), and keeps your summary in the repo's history. Same as coord land in your shell.",
+    body: { summary: str("one line: what this landing does"), built: str("what you built (optional)"), challenges: str("what was hard (optional)"), title: str("its title (optional; default: your last commit's)"), more: { type: "boolean", description: "a piece of the work, not the end of your part (optional)" } },
+    required: ["summary"],
+    args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : [])],
+  },
   changes: {
     about: "What landed in a repo before, newest first.",
     body: { repo: str("the repo's name"), before: int("only those before this number (optional)") },
@@ -100,6 +106,7 @@ function wrong(type, body) {
     if (!s) return `${type} takes ${Object.keys(t.body).join(", ") || "nothing"}; not ${k}.`;
     if (s.type === "string" && typeof v !== "string") return `${k} is text.`;
     if (s.type === "integer" && !Number.isInteger(v)) return `${k} is a whole number.`;
+    if (s.type === "boolean" && typeof v !== "boolean") return `${k} is true or false.`;
   }
   return null;
 }

@@ -28,6 +28,7 @@ coord land [--more] [--title "<t>"] --summary "<one line>" [--built "<what>"] [-
                                summary) and watch it until it merges; that records the slot landed on its issue
                                (--more: a piece of it), and its summary in the repo's history (coord changes)
 coord push                     push this slot's branch under its own name, landing nothing
+coord landing <step>           on a slot's machine, for the hub: one step of a landing's git work (JSON on stdin and stdout)
 coord pr --title "<t>" [--body "<b>"] [--base <branch>] [--head <branch>]
                                a PR that's part of the work (a preview, a bootstrap), never a landing: not watched
 coord changes <repo> [--before <n>] [--from <commit> [--to <commit>]]   the repo's landings, newest first
@@ -275,9 +276,35 @@ else if (command === "send") {
   console.log(JSON.stringify(await call("seen", { slot: args[0] ?? "" }), null, 2));
 } else if (command === "land") {
   const f = flags(args);
-  const r = await call("land", { cwd: process.cwd(), more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null });
+  const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
+  const here = slotOf(process.cwd());
+  const launch = here && !process.env.COORD_AS_SLOT ? (await import("./start.js")).readLaunch(STATE, here.repo, here.track) : null;
+  // An agent's shell, on any machine: the hub lands it, known by the agent's own token from its launch file.
+  if (launch?.hub?.url && launch.token) {
+    const res = await fetch(`${launch.hub.url}/bus`, { method: "POST", headers: { authorization: `Bearer ${launch.token}`, "content-type": "application/json" }, body: JSON.stringify({ type: "land", body: Object.fromEntries(Object.entries(p).filter(([, v]) => v)) }) })
+      .catch((e) => fail(`Couldn't reach the hub at ${launch.hub.url}: ${e.message}`));
+    if (res.status === 401) fail("The hub doesn't know this agent's token: a newer agent took this slot.");
+    if (res.status === 503) fail("The hub is restarting on new code; land again in a moment.");
+    const r = await res.json();
+    if (r.stdout?.trim()) console.log(r.stdout.trim());
+    if (r.stderr?.trim()) console.error(r.stderr.trim());
+    process.exit(r.code ?? 1);
+  }
+  // On the hub: as the slot the API names, or this worktree's (a Claude taken on here has no launch file).
+  if (!existsSync(issues.HUB)) fail(here ? `${slotName(here.repo, here.track)} has no launch file here: start its agent from Coordinator, then land.` : "Run coord land in a slot's worktree.", 3);
+  const r = await call("land", process.env.COORD_AS_SLOT ? { ...p, slot: process.env.COORD_AS_SLOT } : { ...p, cwd: process.cwd() });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
+} else if (command === "landing") {
+  // On a slot's machine, for the hub: one step of a landing's git work, its JSON in on stdin and out on stdout.
+  const { here } = await import("./land.js");
+  const step = Object.hasOwn(here, args[0] ?? "") ? here[args[0]] : null;
+  if (!step) fail(`There's no landing step ${args[0]}; there are ${Object.keys(here).join(", ")}.`, 2);
+  try {
+    console.log(JSON.stringify(step(JSON.parse(readFileSync(0, "utf8"))) ?? null));
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "doc") {
   const [sub, ...rest] = args;
   const f = flags(rest);
@@ -342,13 +369,21 @@ else if (command === "send") {
     : sub === "done" ? await call("throttleDone", { slot: f.rest[0] })
     : await call("throttle");
   console.log(JSON.stringify(r, null, 2));
-} else if (command === "push") {
-  const r = await call("push", { cwd: process.cwd() });
-  console.log(`Pushed ${r.branch} at ${r.commit}.`);
-} else if (command === "pr") {
+} else if (command === "push" || command === "pr") {
+  // Git and gh here, in the slot's worktree on whatever machine it is: no server needed.
+  const { pushBranch, workPr } = await import("./land.js");
   const f = flags(args);
-  const r = await call("pr", { cwd: process.cwd(), title: f.title, body: f.body, base: f.base, head: f.head });
-  console.log(`${r.url}: a work PR, not a landing; it isn't watched.`);
+  try {
+    if (command === "push") {
+      const r = pushBranch(process.cwd());
+      console.log(`Pushed ${r.branch} at ${r.commit}.`);
+    } else {
+      const r = workPr(process.cwd(), { title: f.title, body: f.body, base: f.base, head: f.head });
+      console.log(`${r.url}: a work PR, not a landing; it isn't watched.`);
+    }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "changes") {
   const f = flags(args);
   if (!f.rest[0]) fail(USAGE, 2);
