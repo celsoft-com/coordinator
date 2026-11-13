@@ -8,7 +8,7 @@ import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from ".
 import { syncer, syncStatus } from "./sync.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
-import { accountSync, githubStatus, homeHub, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
+import { githubStatus, startSignIn, checkSignIn, signOut, DEVICE } from "./github.js";
 import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { sectionHeading, about, settingRow, toggle, smallButton, field, progress, segmented, listRow, note, link } from "./ui.js";
@@ -184,7 +184,7 @@ export class SettingsDialog {
             await writeHubSettings(machine, { throttle: hub.throttle === false });
             await load();
           }))))
-        .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(machine),
+        .child(settingRow(t, "GitHub", ghMissing ? "gh isn't installed there yet: Set up says how." : this.ghLine(),
           link(t, `st-gh-${id}`, "GitHub settings", (_e, cx) => { this.section = "github"; cx.notify(); }, { size: 12 }))));
   }
 
@@ -372,17 +372,10 @@ export class SettingsDialog {
 
   // GitHub ----------------------------------------------------------------
 
-  // What a hub has of the accounts signed in on the GitHub hub.
-  ghLine(machine) {
+  // The hub's GitHub accounts, in a line.
+  ghLine() {
     const g = githubStatus();
-    const home = homeHub();
-    if (home === undefined || !g?.accounts?.length) return "Not signed in yet: sign in once in Settings, GitHub, and every hub gets it.";
-    const h = g.hubs?.[machineKey(machine)];
-    if (machineKey(machine) === machineKey(home)) return `Signed in here: ${g.accounts.map((a) => a.login).join(", ")}; every other hub gets them from here.`;
-    if (!h) return "Getting your accounts…";
-    if (h.error) return `Couldn't reach it: ${h.error}`;
-    const failed = Object.entries(h.accounts).filter(([, v]) => v.state === "failed");
-    return failed.length ? failed.map(([l, v]) => `${l}: ${v.error}`).join("; ") : `Has ${Object.keys(h.accounts).join(", ")}, from ${machineLabel(home)}.`;
+    return g?.accounts?.length ? `Signed in: ${g.accounts.map((a) => a.login).join(", ")}.` : "Not signed in yet: sign in in Settings, GitHub.";
   }
 
   pollSignIn(cx) {
@@ -392,7 +385,7 @@ export class SettingsDialog {
     cx.spawn(async (cx) => {
       try {
         const r = await checkSignIn(s.machine || null, hubs());
-        if (r?.state === "done") this.notes.github = { ok: true, message: `Signed in${r.login ? ` as ${r.login}` : ""}: every hub gets it now.` };
+        if (r?.state === "done") this.notes.github = { ok: true, message: `Signed in${r.login ? ` as ${r.login}` : ""}.` };
       } catch (e) {
         this.notes.github = { ok: false, message: String(e?.message ?? e) };
       }
@@ -403,26 +396,18 @@ export class SettingsDialog {
 
   github(t) {
     const g = githubStatus();
-    const online = hubs().filter((h) => h.online);
-    const home = homeHub();
-    const where = home !== undefined ? home : (this.signInHub !== undefined ? this.signInHub : online[0]?.machine ?? null);
+    const hub = hubs()[0] ?? null;
     const wait = g?.signIn?.state === "waiting" ? g.signIn.code : null;
-    const holders = (login) => {
-      const have = hubs().filter((h) => g?.hubs?.[machineKey(h.machine)]?.accounts?.[login]?.state === "ok").map((h) => machineLabel(h.machine));
-      const failed = hubs().filter((h) => g?.hubs?.[machineKey(h.machine)]?.accounts?.[login]?.state === "failed").map((h) => machineLabel(h.machine));
-      return [have.length ? `on ${have.join(", ")}` : "reaching your hubs…", failed.length ? `couldn't reach ${failed.join(", ")}` : null].filter(Boolean).join(" · ");
-    };
+    const accounts = g?.accounts ?? [];
     const start = (cx) => this.act(cx, "github", "Starting GitHub's sign-in…", async (cx) => {
-      const r = await startSignIn(where);
+      const r = await startSignIn(hub.machine);
       cx.write_to_clipboard(r.code);
       await openLink(r.url ?? DEVICE);
     });
     return v_flex().w_full()
       .child(sectionHeading(t, "GitHub"))
-      .child(about(t, "Sign in once: every hub gets your accounts and keeps them current, so agents there can clone, push and open pull requests, each org's repos as the account GitHub by org picks. gh keeps them on the hub you sign in on; the others get them from it, straight from gh to gh, never shown or kept by Coordinator."))
-      .when(home === undefined && online.length > 1, (el) => el.child(settingRow(t, "Sign in on", "The hub gh keeps your accounts on; the others get them from it.",
-        segmented(t, "st-gh-where", online.map((h) => [machineKey(h.machine), machineLabel(h.machine)]), machineKey(where), (v, cx) => { this.signInHub = v || null; cx.notify(); }))))
-      .when(home !== undefined, (el) => el.child(div().pb(8).text_size(12.5).text_color(t.muted).child(`Signed in on ${machineLabel(home)}.${g?.error ? ` ${g.error}` : ""}`)))
+      .child(about(t, `Your GitHub accounts, kept by gh on the hub${hub ? `, ${machineLabel(hub.machine)}` : ""}, so agents can clone, push and open pull requests, each org's repos as the account GitHub by org picks. Coordinator never sees or keeps them.`))
+      .when(Boolean(g?.error), (el) => el.child(div().pb(8).text_size(12.5).text_color(t.blocked).child(g.error)))
       .when(Boolean(wait), (el) => el.child(v_flex().w_full().mb(12).p(12).gap(8).rounded(8).bg(t.accent + "1a").border_1().border_color(t.accent + "55")
         .child(div().text_size(13).text_color(t.foreground).child("Paste this code on GitHub's page, then approve:"))
         .child(h_flex().gap(12).items_center()
@@ -430,24 +415,15 @@ export class SettingsDialog {
           .child(smallButton(t, "st-gh-copy", "Copy", (cx) => cx.write_to_clipboard(wait)))
           .child(smallButton(t, "st-gh-open", "Open GitHub", () => openLink(DEVICE))))
         .child(div().text_size(12).text_color(t.muted).child("It's on your clipboard, and GitHub's page is open in your browser. This finishes by itself once you approve."))))
-      .children((g?.accounts ?? []).map((a) => listRow(t, `st-gh-acct-${a.login}`, {
+      .children(accounts.map((a) => listRow(t, `st-gh-acct-${a.login}`, {
         icon: "mods/coordinator/github.svg",
         name: a.login,
-        detail: holders(a.login),
-        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, async () => {
-          await signOut(a.login);
-          await accountSync.tick(hubs());
-        }, `Signed out ${a.login} on every hub.`), { size: 12 }),
+        right: link(t, `st-gh-out-${a.login}`, "Sign out", (_e, cx) => this.act(cx, "github", `Signing out ${a.login}…`, () => signOut(hub.machine, a.login), `Signed out ${a.login}.`), { size: 12 }),
       })))
-      .when(!online.length, (el) => el.child(note(t, "No hub is online: GitHub is signed in on a hub.")))
-      .when(online.length > 0 && !(g?.accounts ?? []).length && !wait, (el) => el.child(note(t, "Not signed in yet.")))
-      .when(online.length > 0, (el) => el.child(h_flex().pt(10).gap(8)
-        .child(smallButton(t, "st-gh-signin", (g?.accounts ?? []).length ? "Add another account" : "Sign in to GitHub", start, { strong: !(g?.accounts ?? []).length }))
-        .when((g?.accounts ?? []).length > 0, (el) => el.child(smallButton(t, "st-gh-sync", "Send to hubs now", (cx) => this.act(cx, "github", "Sending…", async () => {
-          const r = await accountSync.tick(hubs());
-          const bad = Object.entries(r?.hubs ?? {}).flatMap(([k, h]) => (h.error ? [`${k}: ${h.error}`] : Object.entries(h.accounts).filter(([, v]) => v.state === "failed").map(([l, v]) => `${k}, ${l}: ${v.error}`)));
-          if (bad.length) throw new Error(bad.join("; "));
-        }, "Every hub is up to date."))))))
+      .when(!hub?.online, (el) => el.child(note(t, hub ? "The hub is out of reach." : "No hub yet: pick one in Settings, Hub.")))
+      .when(Boolean(hub?.online) && !accounts.length && !wait, (el) => el.child(note(t, "Not signed in yet.")))
+      .when(Boolean(hub?.online), (el) => el.child(h_flex().pt(10).gap(8)
+        .child(smallButton(t, "st-gh-signin", accounts.length ? "Add another account" : "Sign in to GitHub", start, { strong: !accounts.length }))))
       .when(Boolean(progress(t, this.busy.github, this.notes.github)), (el) => el.child(div().pt(8).child(progress(t, this.busy.github, this.notes.github))))
       .when(Boolean(this.orgs(t)), (el) => el.child(this.orgs(t)));
   }

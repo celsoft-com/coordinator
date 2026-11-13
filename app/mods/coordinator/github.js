@@ -130,6 +130,6 @@ export async function checkSignIn(machine, hubs) {
 }
 
 // An account signed out at the home; the other hubs are signed out of it at the next sync.
-export async function signOut(login) {
-  await coordJson(homeHub(), ["github", "forget", login]);
+export async function signOut(machine, login) {
+  await coordJson(machine, ["github", "forget", login]);
 }

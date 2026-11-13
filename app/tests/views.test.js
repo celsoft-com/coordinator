@@ -280,7 +280,7 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   const cx = fakeCx();
   const tree = new SettingsDialog(null, cx).render(theme);
   const text = textOf(tree);
-  for (const want of ["Coordinator", "Hub", "Sidebar", "Mod sync", "this computer", "mini", "Development folder", "Has someone, from x.", "Machines"]) assert.ok(text.includes(want), want);
+  for (const want of ["Coordinator", "Hub", "Sidebar", "Mod sync", "this computer", "mini", "Development folder", "Signed in: someone.", "Machines"]) assert.ok(text.includes(want), want);
   assert.ok(find(tree, "st-hub-mini") && find(tree, "st-hub-"), "every machine is a choice for the hub");
   assert.ok(!find(tree, "st-h-hub-mini"), "no switch per machine for being a hub");
 
@@ -343,7 +343,7 @@ test("Settings, Hub: a machine still running a hub that isn't the chosen one is 
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], running: [] };
 });
 
-test("Settings, GitHub: the accounts on the home hub and the hubs that have them, the sign-in's code, and Sign out", async () => {
+test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; nothing to send anywhere", async () => {
   fake.props = { dialog: "settings", section: "github" };
   fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" }, api: { mini: API("mini") } };
   fake.shared["coordinator.github"] = { home: "mini", accounts: [{ login: "someone", fp: "a" }, { login: "someone-work", fp: "b" }], hubs: { mini: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } } }, signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
@@ -355,7 +355,8 @@ test("Settings, GitHub: the accounts on the home hub and the hubs that have them
   const cx = fakeCx();
   const view = new SettingsDialog(null, cx);
   const text = textOf(view.render(theme));
-  for (const want of ["GitHub", "Sign in once", "Signed in on mini", "someone", "on mini", "AB12-CD34", "Paste this code", "Add another account", "Send to hubs now"]) assert.ok(text.includes(want), want);
+  for (const want of ["GitHub", "kept by gh on the hub, mini", "someone", "AB12-CD34", "Paste this code", "Add another account"]) assert.ok(text.includes(want), want);
+  for (const gone of ["Send to hubs", "every hub"]) assert.ok(!text.includes(gone), gone);
   find(view.render(theme), "st-gh-out-someone").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("github forget someone")), "signed out at the home");
