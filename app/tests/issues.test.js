@@ -360,6 +360,7 @@ test("a lead: set on one of the issue's repos, told in each slot's brief; a mess
     try { m.send({ from: { slot: "demo@t9" }, to: "web@t9", message: "x" }); } catch (e) { refused = e.message; }
     console.log(JSON.stringify({ prompt: a[a.indexOf("--append-system-prompt") + 1], follower: leadBrief("t9", "api"), sent: sent.state, waiting: m.waiting(), refused }));`);
   assert.match(r.prompt, /You lead issue t9: its other slots follow you \(api@t9\)/);
+  assert.match(r.prompt, /There's no coord command for you: coord is the system's own\./, "every agent is told the bus is its only way to Coordinator");
   assert.match(r.follower, /^demo@t9 leads issue t9/);
   assert.equal(r.sent, "queued");
   assert.deepEqual(r.waiting, { "api@t9": 1 });

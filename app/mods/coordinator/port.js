@@ -33,7 +33,7 @@ async function tool() {
   const listed = types.map((t) => `- ${t.type}: ${t.about} Body: ${JSON.stringify(t.body.properties)}${t.body.required.length ? `, required ${t.body.required.join(", ")}` : ""}.`).join("\n");
   return {
     name: "send",
-    description: `Everything you do on Coordinator's bus: messages, your stage, your issue, plans, documents, your slot's properties and badges. One request, typed:\n${listed || "(the hub can't be reached now; try again)"}`,
+    description: `Everything you do with Coordinator: messages, issues, plans and documents, landing, your slot, repos and their settings, profiles, skills, the throttle, machines. One request, typed:\n${listed || "(the hub can't be reached now; try again)"}`,
     inputSchema: { type: "object", properties: { type: { type: "string", enum: types.length ? types.map((t) => t.type) : undefined }, body: { type: "object" } }, required: ["type"] },
   };
 }

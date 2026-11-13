@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { scratch, makeHub, env, node, MOD } from "./helpers.js";
@@ -174,4 +174,66 @@ test("coord does only system work: a hub command run as coord is refused, pointi
   assert.match(refused.stderr, /coord issue new isn't a coord command: coord does only a machine's system work\. Agents: use your bus tool, send\(type, body\)/);
   assert.equal(execFileSync("node", [join(MOD, "coord.js"), "remind"], { env: env(home), encoding: "utf8" }), "", "system work runs");
   assert.match(execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "t1", "A thing"], { env: env(home), encoding: "utf8" }), /t1: A thing/, "the hub's own process runs any command");
+});
+
+// Every command coord.js dispatches, as "command" or "command sub", read from its source.
+function hubCommands() {
+  const src = readFileSync(join(MOD, "coord.js"), "utf8");
+  const out = new Set();
+  let current = null;
+  for (const line of src.split("\n")) {
+    const top = /^(?:\} else )?if \(command === "([\w-]+)"(?: && args\[0\] === "([\w-]+)")?/.exec(line) ?? /^\} else if \(command === "([\w-]+)"(?: && \(args\[0\] === "([\w-]+)")?/.exec(line);
+    if (top) {
+      current = top[1];
+      out.add(top[2] ? `${top[1]} ${top[2]}` : top[1]);
+      continue;
+    }
+    if (/^async function issue\(/.test(line)) current = "issue";
+    for (const m of line.matchAll(/(?:sub|args\[0\]|f\.rest\[0\]) === "([\w-]+)"/g)) if (current) out.add(`${current} ${m[1]}`);
+  }
+  return out;
+}
+
+test("agents do everything through the bus: every hub command has a bus type, except system work and those named as the user's or the server's own", async () => {
+  const { TYPES, OFF_BUS } = await import(join(MOD, "bus.js"));
+  const { system } = await import(join(MOD, "coord.js"));
+  const all = hubCommands();
+  const subs = new Set([...all].filter((c) => c.includes(" ")).map((c) => c.split(" ").join("\u0000")));
+  const name = (args) => (subs.has(`${args[0]}\u0000${args[1]}`) ? `${args[0]} ${args[1]}` : args[0]);
+  const sample = (s) => (s.type === "boolean" ? true : s.type === "integer" ? 1 : "x");
+  const covered = new Set();
+  for (const t of Object.values(TYPES)) {
+    if (!t.args) continue;
+    const required = Object.fromEntries((t.required ?? []).map((k) => [k, sample(t.body[k])]));
+    for (const body of [required, ...Object.entries(t.body).map(([k, s]) => ({ ...required, [k]: sample(s) }))]) covered.add(name(t.args(body, "demo@t1", "t1", "/tmp/f")));
+  }
+  covered.add("doc publish");
+  // doc takes a subcommand always: there's no plain doc.
+  all.delete("doc");
+  const missing = [...all].filter((c) => !system(c.split(" ")) && !Object.hasOwn(OFF_BUS, c) && !covered.has(c));
+  assert.deepEqual(missing, [], "hub commands an agent can't reach through the bus");
+});
+
+test("an agent changes an issue on the bus as the user would: edits it, links it, sets its leash, lists its documents, then closes it", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "coordinator@fix-login": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  execFileSync("node", [join(MOD, "hub-run.js"), "issue", "new", "fix-login", "Fix login", "--repos", "coordinator"], { env: env(home) });
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); a.newToken(); const s = a.listen();
+    const url = "http://127.0.0.1:" + process.env.COORD_API_PORT;
+    const bus = (type, body) => fetch(url + "/bus", { method: "POST", headers: { authorization: "Bearer agent-token" }, body: JSON.stringify({ type, body }) }).then((r) => r.json());
+    const out = {};
+    out.edit = await bus("edit", { title: "Fix the login page", type: "bug" });
+    out.link = await bus("link", { label: "Ticket", url: "https://example.com/T-1" });
+    out.leash = await bus("leash", { leash: "free" });
+    out.docs = await bus("docs", {});
+    out.close = await bus("close", { note: "done elsewhere" });
+    s.forEach((x) => x.close()); console.log(JSON.stringify(out));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  for (const [k, v] of Object.entries(r)) assert.equal(v.code, 0, `${k}: ${v.stderr}`);
+  const issue = JSON.parse(r.close.stdout);
+  assert.deepEqual([issue.title, issue.type, issue.leash, issue.state, issue.closed.note], ["Fix the login page", "bug", "free", "closed", "done elsewhere"]);
+  assert.deepEqual(issue.links.map((l) => [l.label, l.url, l.by]), [["Ticket", "https://example.com/T-1", "coordinator@fix-login"]], "linked as the agent's slot");
+  assert.deepEqual(JSON.parse(r.docs.stdout), []);
 });

@@ -10,6 +10,7 @@ import { parseSlot } from "./shared.js";
 
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
+const bool = (description) => ({ type: "boolean", description });
 
 // Each type: when to use it, its body (JSON schema), and the coord command it runs for the slot (`me`: repo@track,
 // `track`: its track). A file the command needs is written here first (`file`).
@@ -117,12 +118,131 @@ export const TYPES = {
     body: {},
     args: () => ["paused"],
   },
+  edit: {
+    about: "Changes an issue (default: your track's): its title, what it's about, its repos or its type; what you leave out stays.",
+    body: { slug: str("the issue (optional)"), title: str("one line (optional)"), body: str("what it's about (optional)"), repos: str("its repos, comma-separated (optional)"), type: str("bug, feature, task or chore (optional)") },
+    args: (b, _me, track) => ["issue", "edit", b.slug ?? track, ...(b.title !== undefined ? ["--title", b.title] : []), ...(b.body !== undefined ? ["--body", b.body] : []), ...(b.repos !== undefined ? ["--repos", b.repos] : []), ...(b.type !== undefined ? ["--type", b.type] : []), "--json"],
+  },
+  close: {
+    about: "Closes an issue by hand (it closes by itself once every slot has landed), or reopens one.",
+    body: { slug: str("the issue (optional; default: your track's)"), note: str("why (optional)"), reopen: bool("reopen it instead (optional)") },
+    args: (b, _me, track) => (b.reopen ? ["issue", "reopen", b.slug ?? track, "--json"] : ["issue", "close", b.slug ?? track, ...(b.note ? ["--note", b.note] : []), "--json"]),
+  },
+  link: {
+    about: "A link on an issue (default: your track's) to its work elsewhere: its ticket, a page; or one removed.",
+    body: { slug: str("the issue (optional)"), label: str("what it is"), url: str("where it is"), remove: bool("remove it instead (optional)") },
+    required: ["label"],
+    args: (b, _me, track) => ["issue", "link", b.slug ?? track, b.label, ...(b.url ? [b.url] : []), ...(b.remove ? ["--remove"] : []), "--json"],
+  },
+  block: {
+    about: "An issue (default: your track's) waits until another has landed; or stops waiting.",
+    body: { slug: str("the issue (optional)"), other: str("the issue it waits on"), unblock: bool("stop waiting instead (optional)") },
+    required: ["other"],
+    args: (b, _me, track) => ["issue", b.unblock ? "unblock" : "block", b.slug ?? track, b.other, "--json"],
+  },
+  move: {
+    about: "An open issue's place among the open issues.",
+    body: { slug: str("the issue"), where: str("top, up or down") },
+    required: ["slug", "where"],
+    args: (b) => ["issue", "move", b.slug, b.where, "--json"],
+  },
+  lead: {
+    about: "The repo whose slot leads an issue's others (default: your track's), or none; each started slot is told.",
+    body: { slug: str("the issue (optional)"), repo: str("the repo, or none") },
+    required: ["repo"],
+    args: (b, _me, track) => ["issue", "lead", b.slug ?? track, b.repo, "--json"],
+  },
+  leash: {
+    about: "An issue's leash (default: your track's): gated (its agents ask before building and landing) or free.",
+    body: { slug: str("the issue (optional)"), leash: str("gated or free") },
+    required: ["leash"],
+    args: (b, _me, track) => ["issue", "leash", b.slug ?? track, b.leash, "--json"],
+  },
+  draft: {
+    about: "A new issue's track (one not taken), title and type, drafted by Claude from what it's about; open it with open.",
+    body: { about: str("what the issue is about") },
+    required: ["about"],
+    args: (b) => ["issue", "draft", b.about, "--json"],
+  },
+  docs: {
+    about: "An issue's documents (default: your track's), each with its versions; or one document's files (its newest version, or the one given).",
+    body: { slug: str("the issue (optional)"), name: str("a document, for its files (optional)"), version: int("its version (optional)") },
+    args: (b, _me, track) => (b.name ? ["doc", "files", b.name, "--issue", b.slug ?? track, ...(b.version ? ["--version", String(b.version)] : [])] : ["doc", "ls", "--issue", b.slug ?? track, "--json"]),
+  },
+  github: {
+    about: "Which GitHub account acts for each org on this hub, with its commit name, email and SSH.",
+    body: {},
+    args: () => ["github", "--json"],
+  },
+  slot: {
+    about: "A slot's record (default: yours): its machine, stage, landing, properties and badges.",
+    body: { slot: str("repo@track (optional)") },
+    args: (b, me) => ["slot", b.slot ?? me, "--json"],
+  },
+  agents: {
+    about: "The agents running, by slot, with each one's status.",
+    body: {},
+    args: () => ["ls"],
+  },
+  repos: {
+    about: "The hub's list of repos it works with; or one added (org/repo or a GitHub URL) or removed.",
+    body: { add: str("a repo to add (optional)"), remove: str("a repo to remove (optional)") },
+    args: (b) => (b.add ? ["repos", "add", b.add, "--json"] : b.remove ? ["repos", "rm", b.remove, "--json"] : ["repos", "--json"]),
+  },
+  repo: {
+    about: "How a repo lands on this hub (each setting, and whether it's the user's own, the repo's, or the default); give a setting to change the user's own, or clear to drop one.",
+    body: { repo: str("the repo"), land: str("push or pr (optional)"), defaults: bool("whether its agents get the Default skills (optional)"), pre_land: str("a .mjs in the repo run before landing (optional)"), during_land: str("one run while its PR is open (optional)"), during_every: int("minutes between those (optional)"), post_land: str("one run after landing (optional)"), clear: str("a setting to drop (optional)") },
+    required: ["repo"],
+    args: (b) => {
+      const set = [["land", "--land"], ["pre_land", "--pre-land"], ["during_land", "--during-land"], ["post_land", "--post-land"], ["clear", "--clear"]].flatMap(([k, f]) => (b[k] !== undefined ? [f, b[k]] : []));
+      if (b.during_every !== undefined) set.push("--during-every", String(b.during_every));
+      if (b.defaults !== undefined) set.push("--defaults", b.defaults ? "on" : "off");
+      return set.length ? ["repo", "set", b.repo, ...set, "--json"] : ["repo", b.repo, "--json"];
+    },
+  },
+  profiles: {
+    about: "The user's profiles on this hub (or those on for a repo, combined: what its agents get); or one saved (JSON: on_for, skills, agent, handlers, actions, reminders) or deleted.",
+    body: { repo: str("only those on for this repo (optional)"), combined: bool("what the repo's agents get, combined (optional)"), save: str("a profile's name to save (optional)"), profile: str("its JSON, to save"), delete: str("a profile's name to delete (optional)") },
+    args: (b) => (b.save ? ["profiles", "save", b.save, b.profile ?? ""] : b.delete ? ["profiles", "delete", b.delete] : ["profiles", ...(b.repo ? ["--repo", b.repo] : []), ...(b.combined ? ["--combined"] : []), "--json"]),
+  },
+  skills: {
+    about: "The hub's skill installs, applied to it and every machine under it, and each machine's state; groups: what profiles pick from; or an install added (an npx skills source, org/repo, or a plugin, plugin@org/marketplace-repo) or removed, or all applied again.",
+    body: { groups: bool("the skill groups instead (optional)"), add: str("an install to add (optional)"), remove: str("an install to remove (optional)"), sync: bool("apply them everywhere again (optional)") },
+    args: (b) => (b.add ? ["skills", "add", b.add] : b.remove ? ["skills", "rm", b.remove] : b.sync ? ["skills", "sync"] : b.groups ? ["skills", "groups"] : ["skills"]),
+  },
+  throttle: {
+    about: "The throttles: the worst level, each machine's, and the agents away and ready to come back.",
+    body: {},
+    args: () => ["throttle", "--json"],
+  },
+  machines: {
+    about: "The machines under this hub, and which run agents.",
+    body: {},
+    args: () => ["machine", "ls", "--json"],
+  },
+  hub: {
+    about: "The hub's own settings; give set (JSON) to change some, keeping the rest.",
+    body: { set: str("the settings to change, as JSON (optional)") },
+    args: (b) => ["hub", "settings", ...(b.set ? ["--set", b.set] : []), "--json"],
+  },
   changes: {
     about: "What landed in a repo before, newest first.",
     body: { repo: str("the repo's name"), before: int("only those before this number (optional)") },
     required: ["repo"],
     args: (b) => ["changes", b.repo, "--json", ...(b.before ? ["--before", String(b.before)] : [])],
   },
+};
+
+// The hub's commands with no bus type, each with why: the user's own decisions and credentials, and what only the
+// mod or the hub's server runs. Every other hub command has one (a test holds it).
+export const OFF_BUS = {
+  inbox: "the user's own messages", seen: "the user's own messages", "plan approve": "the user's approval",
+  "issue follower-answer": "the user's answer", "hub pair": "the user's browser", "github sign-in": "the user's GitHub sign-in",
+  "github sign-in-status": "the user's GitHub sign-in", "github set": "the user's GitHub identities", "github apply": "the user's GitHub identities",
+  "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
+  "machine rm": "the user's machines", "slot prepare": "the mod's start", "slot take": "an agent's start", adopt: "the mod's Take it on",
+  "landings watch": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
+  "secrets set": "the user's secret values", "throttle admit": "the mod's start", "throttle done": "the mod's start",
 };
 
 // The catalog an agent is shown: each type, when to use it, and its body.
