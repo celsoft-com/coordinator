@@ -1,4 +1,4 @@
-// Profiles on each hub, as the mod reads and changes them; and the actions they give an issue's repos.
+// Profiles on the hub, as the mod reads and changes them; and the actions they give an issue's repos.
 
 import { coordJson } from "./install.js";
 import { startIssue } from "./slots.js";

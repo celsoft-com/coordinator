@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { closeOverlay, props, theme, settings as appSettings, notify } from "herdr";
-import { hubs, hubOf } from "./store.js";
+import { hub as chosenHub } from "./store.js";
 import { machineLabel } from "./machine.js";
 import { trackError, titleError } from "./shared.js";
 import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
@@ -21,10 +21,8 @@ const TYPES = ["bug", "feature", "task", "chore"];
 export class IssueDialog {
   constructor(_view, cx) {
     const p = props() ?? {};
-    const online = hubs().filter((h) => h.online);
-    // The issue's hub ("" is this computer), else the only one there is.
-    const given = p.hub === undefined ? undefined : p.hub || null;
-    this.hub = given !== undefined ? hubOf(given) : online.length === 1 ? online[0] : null;
+    // The hub keeps it; where its slots run is picked below.
+    this.hub = chosenHub();
     this.machine = this.hub?.machine ?? null;
     // Where its slots start: one of the machines agents run on, preset to the last picked, else the first.
     this.on = presetMachine(this.hub);
@@ -106,7 +104,7 @@ export class IssueDialog {
   // each stays editable.
   draft(cx) {
     this.act(cx, "draft", async () => {
-      if (!this.hub) throw new Error("Pick the hub it's on.");
+      if (!this.hub) throw new Error("No hub yet: choose one in Coordinator's Settings.");
       if (!this.body.value().trim()) throw new Error("Say what it's about first.");
       const d = await draftIssue(this.machine, this.body.value());
       this.slugInput.set_value(d.track);
@@ -116,19 +114,9 @@ export class IssueDialog {
     });
   }
 
-  // A new issue's hub, chosen in the dialog: its repos are read again.
-  pickHub(h, cx) {
-    this.hub = h;
-    this.machine = h.machine;
-    this.repos = null;
-    this.chosen = new Set();
-    this.error = null;
-    this.load(cx);
-  }
-
   // What stops it being saved, in the words shown, or null: checked before anything is written.
   problem() {
-    if (!this.hub) return "Pick the hub it's on.";
+    if (!this.hub) return "No hub yet: choose one in Coordinator's Settings.";
     return (this.slug ? null : trackError(this.slugInput.value().trim())) ?? titleError(this.title.value());
   }
 
@@ -187,7 +175,7 @@ export class IssueDialog {
     const wanted = repoName(this.filter.value());
     const cloneable = this.hub && this.repos !== null && wanted && !repos.some((r) => r.toLowerCase() === wanted.toLowerCase()) ? wanted : null;
     const note = (text) => div().px(10).py(8).child(words(t, text, { tone: "dim" }));
-    if (!this.hub) return [note("Pick its hub first.")];
+    if (!this.hub) return [note("No hub yet: choose one in Coordinator's Settings.")];
     if (this.repos === null) return [note(this.error ? "Couldn't read its repos." : "Reading repos…")];
     const rows = shown.map((r) => {
       const on = this.chosen.has(short(r));
@@ -204,7 +192,6 @@ export class IssueDialog {
 
   render(t) {
     const closed = this.issue?.state === "closed";
-    const online = hubs().filter((h) => h.online);
     const trackWrong = !this.slug && this.slugInput.value() ? trackError(this.slugInput.value()) : null;
     const titleWrong = this.title.value() ? titleError(this.title.value()) : null;
     return dialogFrame(v_flex().id("issue").track_focus(this.handle).size_full().min_h(0).p(18), t)
@@ -216,14 +203,10 @@ export class IssueDialog {
       .child(dialogHeader(t, this.slug ? this.issue?.title ?? this.slug : "New issue", () => this.close(),
         closed ? badge(t, "Closed", "neutral") : null))
       .child(intro(t,
-        hubs().length === 0 ? "No hub yet: switch on a machine as a hub in Coordinator's Settings."
-        : this.slug ? `Track ${this.slug} on ${machineLabel(this.machine)}. Start puts an agent on it in each repo not started yet.`
-        : this.hub ? `On ${machineLabel(this.machine)}. Its track is its name; Start puts an agent on it in each repo.`
-        : "Which hub is it on? Its agents will work there."))
+        !this.hub ? "No hub yet: choose one in Coordinator's Settings."
+        : this.slug ? `Track ${this.slug}. Start puts an agent on it in each repo not started yet, on the machine picked below.`
+        : "Its track is its name; Start puts an agent on it in each repo, on the machine picked below."))
       .child(v_flex().id("is-body").flex_1().min_h(0).overflow_y_scrollbar()
-        .when(!this.slug && online.length > 1, (el) => el
-          .child(label(t, "Hub"))
-          .child(h_flex().child(segmented(t, "is-h", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), this.hub ? this.hub.machine ?? "" : null, (v, cx) => { this.pickHub(online.find((h) => (h.machine ?? "") === v), cx); cx.notify(); }))))
         // A new issue starts from what it's about; Claude drafts the rest from that.
         .when(!this.slug, (el) => el
           .child(label(t, "What's it about?"))

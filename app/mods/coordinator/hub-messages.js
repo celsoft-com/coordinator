@@ -1,4 +1,4 @@
-// Messages on each hub, as the mod reads and sends them: the user's inbox by slot, a slot's conversation, the
+// Messages on the hub, as the mod reads and sends them: the user's inbox by slot, a slot's conversation, the
 // slots whose messages wait for an agent, and the user's own messages to a slot.
 
 import { hubs } from "./store.js";
@@ -6,7 +6,7 @@ import { coordJson } from "./install.js";
 import { lacks } from "./hub-issues.js";
 import { machineKey } from "./machine.js";
 
-// { [machine key]: { inbox: { slot: { unread, last } }, waiting: { slot: count } } } from every hub that can answer.
+// { [machine key]: { inbox: { slot: { unread, last } }, waiting: { slot: count } } } from the hub, when it can answer.
 export async function readMail() {
   const out = {};
   for (const h of hubs().filter((h) => h.online && lacks(h.machine).length === 0)) {

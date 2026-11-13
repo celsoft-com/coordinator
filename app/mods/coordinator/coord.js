@@ -85,7 +85,7 @@ coord slot relabel             show this slot's kept stage on this terminal agai
 coord slot take                the messages kept for this slot, taken (each agent's start begins with them)
 coord slot property <name> [<value>] [--link <https url>] [--slot <slot>]   set one (no value clears it)
 coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [--slot <slot>]
-coord status                   the landings this machine's server is watching
+coord status                   the landings the hub's server is watching
 coord issue [<slug>]           an issue (default: this slot's track's); issues live on the hub
 coord issue ls [--all]         open and held issues, with each slot's status (--all: closed ones too)
 coord issue new <slug> "<title>" [--body "<text>"] [--repos a,b] [--type bug|feature|task|chore]
@@ -445,11 +445,10 @@ else if (command === "send") {
       execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.briefed}=1`], { stdio: "ignore" });
     } catch {}
   }
-  let first;
-  if (handed) {
-    first = handed.first ?? "";
-    if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
-  } else first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
+  // Every start and resume is prepared by the hub first, which leaves it.
+  if (!handed) fail(`The hub hasn't prepared ${slotName(slot.repo, slot.track)} here: start or resume it from Coordinator.`, 3);
+  const first = handed.first ?? "";
+  if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
   const { launch } = await import("./launch.js");
   process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: args.includes("--resume"), first, handed }));
 } else if (command === "github") {

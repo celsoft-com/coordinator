@@ -1,7 +1,7 @@
-// The Coordinator panel in the sidebar: each hub (a band, with its setup notes and a new space there), its
+// The Coordinator panel in the sidebar: the hub (a band, with its setup notes and a new space there), its
 // started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
 // repo, latest message, stage and status; Resume on hover). Everything it shows comes from Herdr
-// live, and from each hub's issues, read when a hub says they changed. A watch loop does what drawing mustn't:
+// live, and from the hub's issues, read when the hub says they changed. A watch loop does what drawing mustn't:
 // reading, keeping hubs working, and telling the user when a stage moves on.
 
 import { div } from "gpui-kit";
@@ -33,7 +33,7 @@ const ISSUES_MS = 60_000;
 const KEEP_MS = 10 * 60_000;
 // Landing's own stages, shown as a badge; an agent's own word goes on its row's second line.
 const LANDING_STAGES = ["landing", "pr", "landed"];
-// GitHub accounts brought to every hub: often enough that a new hub or a renewed token is sorted within a minute.
+// The hub's GitHub accounts and how its machines have them, read for Settings.
 const GITHUB_MS = 60_000;
 
 // Runs a slot action, telling the user when it fails.
@@ -100,7 +100,7 @@ export class PanelView {
     });
   }
 
-  // Every hub's issues, by hub, for the titles over their tracks.
+  // The hub's issues, for the titles over their tracks.
   readIssues(cx) {
     if (this.reading) return;
     this.reading = true;
@@ -166,7 +166,7 @@ export class PanelView {
       }
   }
 
-  // Each hub's throttle: its level for its heading, and the agents ready to come back, brought back here (a slot
+  // The hub's throttles: the worst level for its heading, and the agents ready to come back, brought back here (a slot
   // resumed, a held start run), each told back to its hub.
   readThrottles(cx) {
     cx.spawn(async (cx) => {

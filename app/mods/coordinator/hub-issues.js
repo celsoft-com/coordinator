@@ -1,4 +1,4 @@
-// Every hub's issues, read with coord on each: the one way the panel and Issues read them.
+// The hub's issues, read through its API: the one way the panel and Issues read them.
 
 import { hubs } from "./store.js";
 import { checksOf } from "./check.js";

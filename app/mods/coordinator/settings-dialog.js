@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { machines, spaces, agents, closeOverlay, props, settings as appSettings } from "herdr";
 import { slotOfSpace } from "./slots.js";
-import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
+import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels, hub as chosenHub } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
@@ -46,7 +46,7 @@ export class SettingsDialog {
     // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
     cx.timer.every(2000, (cx) => this.pollSignIn(cx));
     if (this.section === "github") this.readOrgs(cx);
-    if (this.section === "profiles") this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
+    if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
     this.handle.focus();
   }
 
@@ -96,7 +96,7 @@ export class SettingsDialog {
 
   // A machine picked as the hub: nothing changes until the prompt below the choice is answered.
   pickHub(machine, cx) {
-    const hub = hubs()[0] ?? null;
+    const hub = chosenHub();
     this.pending = hub && sameMachine(hub.machine, machine) ? null : { machine };
     if (this.pending) this.dev(machine);
     cx.notify();
@@ -104,7 +104,7 @@ export class SettingsDialog {
 
   // The picked machine made the hub (a hub it was before comes back whole); the old one shut down, or left running.
   setUpHub(cx, machine, { shutDown = false } = {}) {
-    const was = hubs()[0] ?? null;
+    const was = chosenHub();
     this.act(cx, "hub", "Setting up the hub…", async () => {
       if (!(await switchHub(machine, true))) await writeHubSettings(machine, { development: this.dev(machine).value().trim() || "~/Development" });
       if (was && shutDown) await shutDownHub(was.machine);
@@ -116,7 +116,7 @@ export class SettingsDialog {
 
   // The prompt for a machine picked as the hub: set it up, and say what becomes of the one before.
   hubPrompt(t, machine) {
-    const was = hubs()[0] ?? null;
+    const was = chosenHub();
     const back = settings().running.some((m) => sameMachine(m, machine));
     const key = machineKey(machine);
     const cancel = button(t, "st-hub-cancel", "Cancel", (cx) => { this.pending = null; cx.notify(); });
@@ -232,7 +232,7 @@ export class SettingsDialog {
   }
 
   hubs(t) {
-    const hub = hubs()[0] ?? null;
+    const hub = chosenHub();
     const choices = machines().filter((m) => m.layout === "ready" || (hub && sameMachine(m.name ?? null, hub.machine))).map((m) => [machineKey(m.name ?? null), machineLabel(m.name ?? null)]);
     const note = progress(t, this.busy.hub, this.notes.hub);
     return v_flex().w_full()
@@ -250,7 +250,7 @@ export class SettingsDialog {
 
   // Who acts for each org on the hub, read when GitHub opens.
   readOrgs(cx) {
-    const machine = hubs()[0]?.machine ?? null;
+    const machine = chosenHub()?.machine ?? null;
     this.orgsHub = machine;
     this.orgInfo = null;
     this.openOrg = null;
@@ -373,13 +373,10 @@ export class SettingsDialog {
   }
 
   profiles(t) {
-    const online = hubs().filter((h) => h.online);
-    const machine = this.profilesHub !== undefined ? this.profilesHub : online[0]?.machine;
     const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} group${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null, (p.reminders ?? []).length ? "reminders" : null].filter(Boolean).join(" · ");
     return v_flex().w_full()
       .child(sectionHeading(t, "Profiles"))
-      .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), actions that start work, and reminders every so many turns. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
-      .when(online.length > 1, (el) => el.child(settingRow(t, "Hub", null, segmented(t, "st-ph", online.map((h) => [h.machine ?? "", machineLabel(h.machine)]), machine ?? "", (v, cx) => this.readProfiles(cx, v || null)))))
+      .child(about(t, "What agents get: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), actions that start work, and reminders every so many turns. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
       .children((this.profileList ?? []).map((p) => surface(v_flex(), t, "line")
         .child(listRow(t, `st-profile-${p.name}`, { icon: I("shield"), name: p.name, detail: what(p), selected: this.openProfile?.name === p.name, onClick: (cx) => this.pickProfile(cx, p) }))
         .when(this.openProfile?.name === p.name && !this.openProfile.isNew, (el) => el.child(this.profileEditor(t)))))
@@ -415,7 +412,7 @@ export class SettingsDialog {
 
   github(t) {
     const g = githubStatus();
-    const hub = hubs()[0] ?? null;
+    const hub = chosenHub();
     const wait = g?.signIn?.state === "waiting" ? g.signIn.code : null;
     const accounts = g?.accounts ?? [];
     const start = (cx) => this.act(cx, "github", "Starting GitHub's sign-in…", async (cx) => {
@@ -459,7 +456,7 @@ export class SettingsDialog {
     const flip = (key) => (_e, cx) => this.act(cx, `side-${key}`, "Saving…", () => this.saveLocal({ [key]: !s[key] }));
     return v_flex().w_full()
       .child(sectionHeading(t, "Sidebar"))
-      .child(settingRow(t, "Herdr's Spaces list", "Coordinator lists every hub's spaces; show Herdr's own list too.", toggle(t, "st-spaces", s.spaces, flip("spaces"))))
+      .child(settingRow(t, "Herdr's Spaces list", "Coordinator lists every slot's space; show Herdr's own list too.", toggle(t, "st-spaces", s.spaces, flip("spaces"))))
       .child(settingRow(t, "Herdr's Agents list", "Coordinator shows each space's agent; show Herdr's own list too.", toggle(t, "st-agents", s.agents, flip("agents"))));
   }
 
@@ -505,7 +502,7 @@ export class SettingsDialog {
         return navItem(t, `st-s-${x.id}`, x.icon, x.title, on, (cx) => {
             this.section = x.id;
             if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
-            if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, hubs().find((h) => h.online)?.machine ?? null);
+            if (x.id === "profiles" && this.profileList === undefined) this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
             // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
             // fixed) is never shown stale.
             if (x.id === "skills") this.skillsView.read(cx);

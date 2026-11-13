@@ -1,5 +1,5 @@
-// Issues: every hub's issues, in the side panel beside Files and Changes,
-// under each hub's name when there are several. A click shows one in place
+// Issues: the hub's issues, in the side panel beside Files and Changes.
+// A click shows one in place
 // (its description, repos, and whether its track has started), with Start,
 // Edit and Close. An issue's track exists only once it's started: Start makes
 // its slots on its hub, one per repo.
@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { openOverlay, notify, shared, spaces, agents, run } from "herdr";
 import { panelShown, SHOW } from "./layout.js";
-import { hubs, hubOf } from "./store.js";
+import { hub as chosenHub, hubOf, hubs } from "./store.js";
 import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
@@ -116,8 +116,8 @@ export class IssuesView {
 
   list(t) {
     const q = this.filter.value().trim().toLowerCase();
-    const all = hubs();
-    const several = all.length > 1;
+    const one = chosenHub();
+    const all = one ? [one] : [];
     const out = [];
     if (all.length === 0) out.push(note(t, "No hub yet. In Coordinator's Settings, switch on a machine as a hub; its issues show here."));
     else if (this.issues === null) out.push(note(t, "Reading issues…"));
@@ -127,7 +127,6 @@ export class IssuesView {
           .filter((i) => machineKey(i.machine) === machineKey(h.machine))
           .filter((i) => (this.closed ? i.state === "closed" : i.state !== "closed"))
           .filter((i) => !q || `${i.slug} ${i.title}`.toLowerCase().includes(q));
-        if (several) out.push(hubHeader(t, h.machine, [!h.online && words(t, "Out of reach", { size: "meta", tone: "blocked" })], { first: out.length === 0 }));
         const error = this.errors[machineKey(h.machine)];
         const missing = lacks(h.machine);
         if (!h.online) out.push(note(t, `${machineLabel(h.machine)} is out of reach; its issues show again when it's back.`));
@@ -212,7 +211,7 @@ export class IssuesView {
     const open = (name, version) => (cx) => this.act(cx, "open", () => openDoc(i.machine, i.slug, name, version));
     const openPlan = (p) => (p.doc ? open(p.target) : () => openLink(p.target));
     const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const meta = [i.slug, i.type ?? "task", hubs().length > 1 ? machineLabel(i.machine) : null, i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
+    const meta = [i.slug, i.type ?? "task", i.slots.length ? `${landed} of ${i.slots.length} landed` : null].filter(Boolean).join(" · ");
     const leash = i.leash ?? "gated";
 
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
@@ -348,7 +347,7 @@ export class IssuesView {
           .child(badge(t, ...state, { tooltip: i.closed?.note ?? undefined }))
           .child(link(t, "iv-edit", "Edit", () => openIssueDialog({ hub: machineKey(i.machine), slug: i.slug })))
           .child(link(t, "iv-state", i.state === "closed" ? "Reopen" : "Close", (_e, cx) => this.act(cx, "state", () => (i.state === "closed" ? reopenIssue : closeIssue)(i.machine, i.slug))))
-        : hubs().length > 0 ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
+        : chosenHub() ? link(t, "iv-new", "New issue", () => openIssueDialog({})) : null,
     });
   }
 }

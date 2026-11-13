@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { shared } from "herdr";
-import { hubs } from "./store.js";
+import { hub as chosenHub } from "./store.js";
 import { reposOf } from "./hub-repos.js";
 import { openRepoDialog, openAddRepo, REPOS_CHANGED } from "./repo-dialog.js";
 import { iconButton } from "./ui-controls.js";
@@ -41,7 +41,7 @@ export class ReposView {
   }
 
   hub() {
-    return hubs()[0] ?? null;
+    return chosenHub();
   }
 
   read(cx) {

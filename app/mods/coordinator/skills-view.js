@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { settings as appSettings } from "herdr";
-import { hubs } from "./store.js";
+import { hub as chosenHub } from "./store.js";
 import { skillsOf, addSkills, removeSkills } from "./hub-skills.js";
 import { words, button, link, field, segmented, surface } from "./ui-controls.js";
 import { listRow, about, progress, note } from "./ui.js";
@@ -47,7 +47,7 @@ export class SkillsSettings {
   }
 
   hub() {
-    return hubs()[0] ?? null;
+    return chosenHub();
   }
 
   // What's typed, as the hub takes it (org/repo, or plugin@org/repo), or "" while incomplete.

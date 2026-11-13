@@ -13,7 +13,7 @@ import { parseSlot, LABEL } from "./shared.js";
 const ROOT = join(homedir(), ".local/state/coordinator/slots");
 export const TONES = ["neutral", "info", "success", "warning", "danger"];
 
-// Every Herdr client sees terminals' labels live: a change bumps one on this machine's server terminal,
+// Every Herdr client sees terminals' labels live: a change bumps one on the hub's server terminal,
 // so the app reads slots and issues again at once.
 export function announce() {
   try {

@@ -5,7 +5,7 @@
 // space opened there, so Herdr nests it under the repo's.
 
 import { run, spaces, agents, panes } from "herdr";
-import { hubs, hubOf } from "./store.js";
+import { hubOf, hub as chosenHub } from "./store.js";
 import { writeHubSettings } from "./hub.js";
 import { sh, sameMachine } from "./machine.js";
 import { slotOf } from "./shared.js";
@@ -69,7 +69,7 @@ export async function startSlot(on, base, repo, track, hub) {
 }
 
 // A slot's agent brought back in its space, on the space's machine, prepared afresh by the hub.
-export async function resume(space, slot, hub = hubs()[0]?.machine ?? null) {
+export async function resume(space, slot, hub = chosenHub()?.machine ?? null) {
   await installCoord(space.machine);
   const repo = (await reposOf(hub)).find((r) => r.split("/").pop() === slot.repo);
   if (!repo) throw new Error(`${slot.repo} isn't on the hub's list of repos: add it in Repos.`);

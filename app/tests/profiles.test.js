@@ -86,7 +86,13 @@ test("coord agent runs Claude in the slot's terminal; a resume with nothing to c
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$1" >> "${home}/claude.log"\ncase "$1" in --continue) exit 1 ;; esac\nexit 0\n`);
   chmodSync(join(bin, "claude"), 0o755);
-  execFileSync("node", [join(MOD, "coord.js"), "agent", "--resume"], { cwd: demo, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8" });
+  const run = () => execFileSync("node", [join(MOD, "coord.js"), "agent", "--resume"], { cwd: demo, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  // Only from a launch file the hub prepared.
+  assert.throws(run, /The hub hasn't prepared demo@t2 here: start or resume it from Coordinator/);
+  const dir = join(home, ".local/state/coordinator/launch/demo/t2");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", track: "t2" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x" }));
+  run();
   const log = readFileSync(join(home, "claude.log"), "utf8").trim().split("\n");
   assert.deepEqual(log, ["--continue", "--setting-sources"]);
 });

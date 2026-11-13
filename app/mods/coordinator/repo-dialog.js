@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared } from "herdr";
-import { hubs } from "./store.js";
+import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, removeRepo, repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
 import { SecretsEditor } from "./secrets-view.js";
@@ -27,7 +27,7 @@ export class RepoDialog {
   constructor(_view, cx) {
     this.repo = props()?.repo ?? "";
     this.name = this.repo.split("/").pop();
-    this.machine = hubs()[0]?.machine ?? null;
+    this.machine = chosenHub()?.machine ?? null;
     this.settings = null;
     this.changes = null;
     this.error = null;
@@ -144,7 +144,7 @@ export const openAddRepo = () => openOverlay({ mod: "coordinator", kind: "dialog
 // A repo added to the hub's list, from Repos' +: org/repo or its GitHub URL.
 export class AddRepoDialog {
   constructor(_view, cx) {
-    this.machine = hubs()[0]?.machine ?? null;
+    this.machine = chosenHub()?.machine ?? null;
     this.error = null;
     this.busy = false;
     this.focused = true;

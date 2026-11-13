@@ -1,7 +1,7 @@
-// Coordinator's settings store (no UI; Settings is settings-dialog.js). This computer's own (the sidebar lists, Mod sync's source)
-// are a file beside Herdr's settings.json (coordinator/settings.json); each hub's
-// (its development folder) are on the hub (hub.js). Shared state carries both,
-// and the hubs as last seen, so every view sees a change at once.
+// Coordinator's settings store (no UI; Settings is settings-dialog.js). This computer's own (the sidebar lists, Mod sync's source,
+// the hub it chose and its API token) are a file beside Herdr's settings.json (coordinator/settings.json); the hub's (its
+// development folder, machines) are on the hub (hub.js). Shared state carries both, and the hub as last seen, so every
+// view sees a change at once.
 
 import { readTextFile, appHome, machines, run, shared, setShared, layout, watchFolder } from "herdr";
 import * as fs from "fs/promises";
@@ -24,6 +24,8 @@ export function settings() {
 }
 
 export const hubs = () => settings().hubs;
+// The user's one hub, or null before they've chosen one.
+export const hub = () => settings().hubs[0] ?? null;
 export const hubOf = (machine) => hubs().find((h) => sameMachine(h.machine, machine)) ?? null;
 
 

@@ -111,7 +111,7 @@ export function openShell(machine) {
   run("space.new", { machine: machine ?? "" });
 }
 
-// The latest check of each hub, by machine ("" is this computer), in shared state so every copy sees it.
+// The latest check of each machine checked, by machine ("" is this computer), in shared state so every copy sees it.
 const CHECKS = "coordinator.checks";
 
 export function checksOf(machine) {

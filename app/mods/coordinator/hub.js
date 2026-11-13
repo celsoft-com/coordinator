@@ -56,7 +56,7 @@ export async function shutDownHub(machine) {
   await switchHub(machine, false);
 }
 
-// What each hub's server last announced (labels on its coordinator terminal: LABEL.changed, inbox, pending),
+// What the hub's server last announced (labels on its coordinator terminal: LABEL.changed, inbox, pending),
 // by machine key ("" here): { [key]: labels }.
 export function serverLabels() {
   const out = {};
@@ -68,5 +68,5 @@ export function serverLabels() {
   return out;
 }
 
-// When each hub's issues last changed, by machine key.
+// When the hub's issues last changed, by machine key.
 export const changeStamps = () => Object.fromEntries(Object.entries(serverLabels()).map(([k, l]) => [k, l[LABEL.changed] ?? ""]));

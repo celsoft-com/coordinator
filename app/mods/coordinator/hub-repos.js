@@ -1,4 +1,4 @@
-// Repos' settings on each hub, as the mod reads and sets them: how each lands there (coord repo).
+// Repos' settings on the hub, as the mod reads and sets them: how each lands (coord repo).
 
 import { coordJson } from "./install.js";
 
