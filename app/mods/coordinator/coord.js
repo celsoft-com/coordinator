@@ -21,7 +21,10 @@ import * as docs from "./docs.js";
 import * as repoSettings from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 
-const USAGE = `coord ls                       the agents on this machine, by slot
+const USAGE = `coord: the hub's commands (for the user and the mod), each machine's local work (for the hub), and an agent's
+start. Agents use their bus tool, never coord. In a slot's worktree, a command's slot defaults to that one.
+
+coord ls                       the agents on this machine, by slot
 coord send <slot|user> "<message>" [--about <issue>]
                                a message to that slot's agent (repo@track), kept for its next agent when none
                                is running; or to the user, who sees it in Coordinator
@@ -30,7 +33,7 @@ coord land [--more] [--title "<t>"] --summary "<one line>" [--built "<what>"] [-
                                land this worktree's work: push it, or open its PR (its description from the
                                summary) and watch it until it merges; that records the slot landed on its issue
                                (--more: a piece of it), and its summary in the repo's history (coord changes)
-coord push                     push this slot's branch under its own name, landing nothing
+coord push [--slot <slot>]     push a slot's branch under its own name, on its machine, landing nothing
 coord step <name>              on a slot's machine, for the hub: one step of its local work (steps.js; JSON on stdin and stdout)
 coord pr --title "<t>" [--body "<b>"] [--base <branch>] [--head <branch>]
                                a PR that's part of the work (a preview, a bootstrap), never a landing: not watched
@@ -52,7 +55,7 @@ coord repos [add <org/repo|url> | rm <repo>]   the hub's list of repos it works 
 coord repo <repo>              how it lands here: each setting, and whether it's yours, the repo's, or the default
 coord repo set <repo> [--defaults on|off] [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
-coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
+coord paused                   (the bus's paused) a slot's agent stopping as the throttle asked: it closes, and comes back once memory is clear
 coord throttle [--json]        the throttles on the hub: the worst level, each machine's, and the agents away and ready to come back
 coord stats                    this machine's memory and each of its agents', for the hub's throttle
 coord github [set <org> [--login <account>] [--name "<n>"] [--email <e>] [--ssh "<command>"] | set <org> --forget | apply <repo>]
@@ -68,8 +71,8 @@ coord machine ls | add <name> <target> | update [<name>] | rm <name>
                                kept there exactly as here
 coord git-credential get        git's helper for GitHub: the org's account, from gh (set by receive)
 coord secrets [<repo|slot>]    the names in its .env.secrets and secrets.tmpl, each filled, empty or missing (never a value)
-coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to the repo's file (--worktree: your worktree's
-                               only) for the user to fill; the file's values reach your commands, never ask for them
+coord secrets add <NAME> --slot <slot> [--worktree]   a secret a slot's work needs, added empty to the repo's file here and
+                               the slot's worktree on its machine (--worktree: only there), for the user to fill
 coord adopt <address> [--slot repo@track]  take on a Claude started in a slot outside Coordinator: it's told what an agent here is told
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
@@ -79,9 +82,8 @@ coord slot prepare <slot> --repo <org/repo> --on <machine>
 coord skills [add <source> | rm <source> | sync | sync-soon | groups]
                                the hub's skill installs, applied to it and every machine under it: an npx skills
                                source (org/repo) or a plugin (plugin@org/marketplace-repo); groups: what profiles pick from
-coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
+coord stage <name> ["<text>"]  (the bus's stage) a slot's stage (planning, building, or a word of its own), with what it's doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
-coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
 coord slot take                the messages kept for this slot, taken (each agent's start begins with them)
 coord slot property <name> [<value>] [--link <https url>] [--slot <slot>]   set one (no value clears it)
 coord slot badge <name> [<label>] [--tone neutral|info|success|warning|danger] [--slot <slot>]
@@ -724,15 +726,12 @@ else if (command === "send") {
   }
 } else if (command === "slot") {
   const [sub, ...rest] = args;
-  const onOwn = ["property", "badge", "take", "relabel"].includes(sub);
+  const onOwn = ["property", "badge", "take"].includes(sub);
   const f = flags(onOwn ? rest : args);
   const target = (sub === "property" || sub === "badge" ? f.slot : onOwn ? f.slot ?? null : f.rest[0]) ?? me().slot;
   if (!target) fail("Name the slot (repo@track): this isn't a slot's worktree.", 2);
   if (sub === "take") {
     io().out((await call("take", { slot: target })) ?? "");
-  } else if (sub === "relabel") {
-    const r = await call("relabel", { from: me() });
-    if (f.json) print(JSON.stringify(r, null, 2));
   } else if (sub === "property") {
     const [name, ...value] = f.rest;
     const r = await call("property", { from: me(), slot: target, name, value: value.join(" "), link: f.link });

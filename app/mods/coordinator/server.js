@@ -97,16 +97,7 @@ function stage({ from, name, text }) {
   return { slot: from.slot, stage: name, text: line || null };
 }
 
-// A slot's kept stage shown again on its agent's new terminal (a resume, a restart): its landing's when that's
-// newer than what the agent last named.
-function relabel({ from }) {
-  if (!from.slot || !from.address) return { slot: from.slot, stage: null };
-  const { name, text } = keptStage(readSlot(from.slot));
-  try {
-    hc("label", from.address, `${STAGE}=${name}`, `${STAGE_TEXT}=${text}`, `${LABEL.briefed}=1`);
-  } catch {}
-  return { slot: from.slot, stage: name || null };
-}
+
 
 
 // path: the client's PATH, since the terminal herdr-core runs this in may have a thinner one (no hc, gh, git).
@@ -200,7 +191,6 @@ export function serve(path) {
     },
     status: () => ({ landings: landings.store.landings, stuck: landings.store.stuck }),
     slot: ({ slot }) => ({ ...readSlot(slot), watching: landings.store.landings[slot] ?? null }),
-    relabel,
     throttle: () => throttle.status(),
     admit: (p) => throttle.admit(p),
     paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
