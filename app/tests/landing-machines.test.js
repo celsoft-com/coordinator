@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scratch, makeHub, makeRepo, startSlot, coord, sh, env, MOD } from "./helpers.js";
 
@@ -86,8 +86,9 @@ test("agents land, push, open work PRs and add secrets on the bus, each run on t
     await bus.handle("demo@t8", "pr", { title: "Preview" }, run);
     await bus.handle("demo@t8", "secrets", {}, run);
     await bus.handle("demo@t8", "secret", { name: "STRIPE_KEY" }, run);
+    await bus.handle("demo@t8", "paused", {}, run);
     console.log(JSON.stringify(ran));`], { env: env(home), encoding: "utf8" }).trim());
-  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8"]);
+  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8", "paused"]);
   // coord land off the hub is refused: agents land on the bus.
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t8");
@@ -105,4 +106,23 @@ test("land on the bus runs coord land as the asking slot", async (t) => {
     console.log(JSON.stringify({ ran, bad }));`], { env: env(home), encoding: "utf8" }).trim());
   assert.deepEqual(r.ran, [{ args: ["land", "--summary", "Does it", "--more"], env: { COORD_AS_SLOT: "demo@t9" } }]);
   assert.match(r.bad.stderr, /more is true or false/);
+});
+
+test("off the hub, coord does its local work and never starts a server; an agent's start labels its own terminal from its launch file", (t) => {
+  const home = scratch(t);
+  makeRepo(home, "demo");
+  const demo = startSlot(home, "demo", "t10");
+  env(home);
+  writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${home}/hc.log"\n`);
+  chmodSync(join(home, ".test-bin/hc"), 0o755);
+  writeFileSync(join(home, ".test-bin/claude"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(home, ".test-bin/claude"), 0o755);
+  assert.match(coord(home, ["send", "user", "hi"]).err, /isn't the hub/);
+  const dir = join(home, ".local/state/coordinator/launch/demo/t10");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "launch.json"), JSON.stringify({ slot: { repo: "demo", track: "t10" }, full: "org/demo", mine: [], settings: {}, lead: "", first: "", hub: null, token: "x", stage: { name: "building", text: "the thing" } }));
+  const r = execFileSync("node", [join(MOD, "coord.js"), "agent"], { cwd: demo, env: { ...env(home), HC_TERMINAL_ID: "t5" }, encoding: "utf8" });
+  const log = readFileSync(join(home, "hc.log"), "utf8");
+  assert.match(log, /^label t5 coord\.stage=building coord\.stage_text=the thing coord\.briefed=1$/m);
+  assert.ok(!/^run /m.test(log), "no server started");
 });

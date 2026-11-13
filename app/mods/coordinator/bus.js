@@ -106,6 +106,11 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["secrets", "add", b.name, "--slot", me],
   },
+  paused: {
+    about: "Stops you for now, when the throttle asked (memory is nearly out on your machine): send it once you've stopped at a safe point and committed what you can. You close, and are brought back once it's clear, carrying on from here.",
+    body: {},
+    args: () => ["paused"],
+  },
   changes: {
     about: "What landed in a repo before, newest first.",
     body: { repo: str("the repo's name"), before: int("only those before this number (optional)") },

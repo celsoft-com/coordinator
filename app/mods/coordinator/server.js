@@ -174,7 +174,7 @@ export function serve(path) {
     relabel,
     throttle: () => throttle.status(),
     admit: (p) => throttle.admit(p),
-    paused: ({ from }) => throttle.paused(from.slot, from.address),
+    paused: ({ from }) => throttle.paused(from.slot, from.address ?? agents().find((a) => a.slot === from.slot)?.address ?? null),
     throttleDone: ({ slot }) => throttle.done(slot),
     property: ({ from, slot, name, value, link }) => {
       if (!parseSlot(slot)) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);

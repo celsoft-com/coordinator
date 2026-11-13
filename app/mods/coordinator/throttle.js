@@ -138,7 +138,7 @@ export class Throttle {
       this.s.away = [...this.s.away.filter((x) => x.slot !== p.slot), { slot: p.slot, why: p.act === "force" ? "paused" : "idle", at: now }];
     } else if (p.act === "ask") {
       this.s.asked[p.slot] = { at: now, address: p.address };
-      this.d.tell(p.slot, "Memory is nearly out on this machine: stop at a safe point, commit what you can, then run coord paused. You'll be brought back once it's clear, and carry on from here.");
+      this.d.tell(p.slot, "Memory is nearly out on this machine: stop at a safe point, commit what you can, then send paused. You'll be brought back once it's clear, and carry on from here.");
     } else if (p.act === "return") {
       const back = this.s.away.find((x) => x.slot === p.slot);
       this.s.away = this.s.away.filter((x) => x.slot !== p.slot);

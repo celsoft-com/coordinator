@@ -141,6 +141,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // while the mod is installing (half the files new), and one restart at a time: a call that finds another
 // restarting waits for its server.
 async function ready() {
+  // Only the hub has a server: anywhere else, coord does its local work and nothing more.
+  if (!existsSync(issues.HUB)) throw new Error("This machine isn't the hub: Coordinator's server runs only there.");
   await waitWhile(INSTALLING);
   const want = codeVersion();
   const serving = async () => {
@@ -432,10 +434,16 @@ else if (command === "send") {
   // The agent's own start in its slot (what Herdr runs in its tab): everything it's given worked out here.
   const slot = slotOf(cwd());
   if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
-  await attempt("relabel", { from: me() });
   // The launch file the hub left for it (start.js): its messages are given once, then cleared from the file.
   const start = await import("./start.js");
   const handed = start.readLaunch(STATE, slot.repo, slot.track);
+  // Its terminal marked as Coordinator's, with the stage the hub keeps for it: herdr-core here, no server.
+  if (process.env.HC_TERMINAL_ID) {
+    const stage = handed?.stage ?? { name: "", text: "" };
+    try {
+      execFileSync(HC, ["label", process.env.HC_TERMINAL_ID, `${LABEL.stage}=${stage.name}`, `${LABEL.stageText}=${stage.text}`, `${LABEL.briefed}=1`], { stdio: "ignore" });
+    } catch {}
+  }
   let first;
   if (handed) {
     first = handed.first ?? "";

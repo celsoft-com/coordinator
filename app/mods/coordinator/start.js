@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { HUB, leadBrief } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { parseSlot } from "./shared.js";
-import { writeSlot } from "./records.js";
+import { readSlot, writeSlot, keptStage } from "./records.js";
 import * as profiles from "./profiles.js";
 import * as repoSettings from "./repo-settings.js";
 import * as machines from "./machines.js";
@@ -59,6 +59,8 @@ export function prepare({ slot, full, on, first = "", hub = null }) {
     secrets: secretsOf(full),
     hub,
     token,
+    // Its stage as the hub keeps it, shown on its terminal again at start.
+    stage: keptStage(readSlot(slot)),
   };
   machines.coordOn(on, ["slot", "receive", slot], 120, JSON.stringify(launch));
   return { slot, machine: on };
