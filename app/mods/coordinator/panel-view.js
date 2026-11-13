@@ -22,6 +22,7 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
+import { openTakeOn } from "./start-dialog.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface } from "./ui-controls.js";
@@ -220,6 +221,11 @@ export class PanelView {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));
       })))
+      // A space that isn't a slot is taken on as one from here (SAMPLE: the dialog doesn't act yet).
+      .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `take-${s.id}`, "Take it on", (_e, cx) => {
+        cx.stop_propagation();
+        openTakeOn({ folder: placeOf(s), machine: s.machine ?? "this computer", claude: Boolean(a), track: s.name });
+      })))
       // A space that isn't a slot opens in Zed from here; a slot's Zed and Remove are in its Slot view, away from clicks
       // meant for the row.
       .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
@@ -296,7 +302,11 @@ export class PanelView {
     const labels = new Map(terminals().map((x) => [x.address, x.labels ?? {}]));
     const rows = hubs().flatMap((h, i) => this.hubRows(t, h, i === 0, labels));
     return surface(v_flex().size_full().min_h(0), t, "chrome")
-      .child(sidebarHeader(t, "Coordinator", [tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings())]))
+      .child(sidebarHeader(t, "Coordinator", [
+        // SAMPLE: the console, your own Claude on the bus as you, opened or focused here.
+        tabBarButton(t, "co-console", "mods/coordinator/console.svg", "Console (sample): your own Claude on the bus", false, () => notify({ title: "Sample", body: "The console would open here: your own Claude, on the bus as you, kept running on the hub.", level: "info" })),
+        tabBarButton(t, "co-settings", "mods/coordinator/gear.svg", "Settings", false, () => openSettings()),
+      ]))
       .when(hubs().length === 0, (el) => el.child(div().px(16).child(note(t, "No hub yet. In Settings, switch on a machine as a hub: Coordinator works there."))))
       .child(v_flex().id("co-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().children(rows));
   }

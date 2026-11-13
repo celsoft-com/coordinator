@@ -16,9 +16,10 @@ import { RemoveDialog } from "./remove-dialog.js";
 import { SettingsDialog } from "./settings-dialog.js";
 import { CheckDialog } from "./check-view.js";
 import { RepoDialog, AddRepoDialog } from "./repo-dialog.js";
+import { StartDialog } from "./start-dialog.js";
 
 const SYNC_MS = 2000;
-const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, remove: RemoveDialog, repo: RepoDialog, "repo-add": AddRepoDialog };
+const DIALOGS = { settings: SettingsDialog, issue: IssueDialog, check: CheckDialog, remove: RemoveDialog, repo: RepoDialog, "repo-add": AddRepoDialog, start: StartDialog };
 const VIEWS = { issues: IssuesView, slot: SlotView, repos: ReposView, "issues-button": PanelButtons };
 
 export default class Coordinator extends View {

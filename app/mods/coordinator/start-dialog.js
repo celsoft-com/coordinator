@@ -1,0 +1,88 @@
+// Start an agent on one of the hub's repos, on a track of its own (its issue made with it, for its plans and
+// landing); or take on what's already there as a slot (a worktree, with or without a Claude running in it).
+// SAMPLE: drawn for the user to judge; nothing here acts yet.
+
+import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { closeOverlay, openOverlay, props, theme, notify, settings as appSettings } from "herdr";
+import { hub as chosenHub } from "./store.js";
+import { trackError } from "./shared.js";
+import { agentMachines, presetMachine } from "./slots.js";
+import { hubState, follow } from "./hub-state.js";
+import { words, button, field, box, segmented, badge } from "./ui-controls.js";
+import { dialogFrame, dialogHeader, intro, label, warning } from "./ui.js";
+
+const short = (repo) => repo.split("/").pop();
+
+export const openStart = (repo) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.7, props: { dialog: "start", mode: "start", repo } });
+export const openTakeOn = (found) => openOverlay({ mod: "coordinator", kind: "dialog", width: 560, height: 0.6, props: { dialog: "start", mode: "adopt", ...found } });
+
+const SAMPLE = () => notify({ title: "Sample", body: "Not wired yet: this is how it would look.", level: "info" });
+
+export class StartDialog {
+  constructor(_view, cx) {
+    follow(cx);
+    const p = props() ?? {};
+    this.mode = p.mode ?? "start";
+    this.hub = chosenHub();
+    this.on = p.machine ?? presetMachine(this.hub);
+    this.repo = p.repo ?? null;
+    // Taking on: where it is, and whether a Claude runs there.
+    this.folder = p.folder ?? null;
+    this.claude = Boolean(p.claude);
+    this.track = InputState.new({ value: p.track ?? "", placeholder: "track-name" });
+    this.track.on("change", (_e, cx) => cx.notify());
+    const th = theme();
+    this.task = EditorState.new({ language: "markdown", value: "", font_family: appSettings().font_family, font_size: 12.5, syntax: { keyword: th.ansi5, string: th.ansi2, comment: th.dim } });
+    this.focused = null;
+    this.track.on("focus", (_e, cx) => { this.focused = "track"; cx.notify(); });
+    this.track.on("blur", (_e, cx) => { this.focused = null; cx.notify(); });
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+  }
+
+  get repos() {
+    return hubState()?.repos ?? [];
+  }
+
+  close() {
+    closeOverlay();
+  }
+
+  render(t) {
+    const start = this.mode === "start";
+    const typed = this.track.value().trim();
+    const wrong = typed ? trackError(typed) : null;
+    const taken = typed && hubState()?.issues?.[typed];
+    return dialogFrame(v_flex().id("start").track_focus(this.handle).size_full().min_h(0).p(18), t)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, start ? `Start an agent in ${short(this.repo ?? "")}` : "Take it on as a slot", () => this.close(), badge(t, "Sample", "warning")))
+      .child(intro(t, start
+        ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
+        : this.claude
+          ? `${this.folder} on ${this.on}: its Claude restarts as the slot's agent, carrying on its conversation, with the bus and its profiles.`
+          : `${this.folder} on ${this.on}: it becomes a slot with no agent yet; Resume starts one there.`))
+      .child(v_flex().id("sd-body").flex_1().min_h(0).overflow_y_scrollbar()
+        .when(!start, (el) => el
+          .child(label(t, "Repo"))
+          .child(h_flex().flex_wrap().child(segmented(t, "sd-repo", this.repos.slice(0, 6).map((r) => [r, short(r)]), this.repo, (v, cx) => { this.repo = v; cx.notify(); }))))
+        .child(label(t, "Track"))
+        .child(field(t, Input.new(this.track), this.focused === "track"))
+        .when(Boolean(wrong), (el) => el.child(warning(t, wrong)))
+        .when(!wrong && Boolean(taken), (el) => el.child(words(t, `On issue ${typed}: ${taken?.title ?? ""}.`, { size: "small", tone: "dim" })))
+        .when(start, (el) => el
+          .child(label(t, "First task"))
+          .child(box(t, Editor.new(this.task).size_full()).h(110).flex_none())
+          .child(label(t, "Runs on"))
+          .child(agentMachines(this.hub).length
+            ? segmented(t, "sd-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
+            : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))))
+      .child(h_flex().pt(14).gap(8).items_center()
+        .child(words(t, "", { grow: true, size: "small" }))
+        .child(button(t, "sd-cancel", "Cancel", () => this.close(), { size: "dialog" }))
+        .child(button(t, "sd-go", start ? "Start" : "Take it on", () => SAMPLE(), { size: "dialog", kind: "primary" })));
+  }
+}
