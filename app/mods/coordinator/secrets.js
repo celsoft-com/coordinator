@@ -76,6 +76,18 @@ export function add(dir, name) {
   return true;
 }
 
+// A worktree given the repo's secrets as the hub keeps them, when it has none and git ignores the file there.
+export function give(worktree, text) {
+  try {
+    if (existsSync(join(worktree, FILE)) || !ignored(worktree)) return false;
+    writeFileSync(join(worktree, FILE), text, { mode: 0o600 });
+    chmodSync(join(worktree, FILE), 0o600);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // A new worktree starts with the main checkout's file, when it has none and git ignores it there; never a reason
 // for an agent's start to fail.
 export function seed(worktree, checkout) {

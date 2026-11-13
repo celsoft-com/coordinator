@@ -136,16 +136,17 @@ export function update(name) {
 
 // coord run on a machine under the hub (herdr-core allows it at most 600 seconds): its output, or an error saying
 // what went wrong, herdr-core's own message when it refused.
-export function coordOn(name, args, timeoutSeconds = 600) {
+// `input` is given on its stdin (how anything secret reaches a machine: never on a command line).
+export function coordOn(name, args, timeoutSeconds = 600, input) {
   if (isSelf(name)) {
     try {
-      return execFileSync(process.execPath, [join(HERE, "coord.js"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
+      return execFileSync(process.execPath, [join(HERE, "coord.js"), ...args], { encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
     } catch (e) {
       throw new Error(String(e.stderr || e.message).trim().split("\n").pop());
     }
   }
   try {
-    return run(["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args]);
+    return run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], input);
   } catch (e) {
     const said = String(e.stderr || e.stdout || e.message).trim();
     let message = said.split("\n").pop();

@@ -65,6 +65,8 @@ coord adopt <address>          take on a Claude started in a slot's worktree out
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
 coord profiles save <name> '<json>' | delete <name>   change the user's own
+coord slot prepare <slot> --repo <org/repo> --on <machine>
+                               a slot's start handed to a machine agents run on (the mod then opens its space there)
 coord skills [add <source> | rm <source> | sync | sync-soon | groups]
                                the hub's skill installs, applied to it and every machine under it: an npx skills
                                source (org/repo) or a plugin (plugin@org/marketplace-repo); groups: what profiles pick from
@@ -336,9 +338,16 @@ else if (command === "send") {
   const slot = slotOf(process.cwd());
   if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
   await attempt("relabel", { from: me() });
-  const first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
+  // The launch file the hub left for it (start.js): its messages are given once, then cleared from the file.
+  const start = await import("./start.js");
+  const handed = start.readLaunch(STATE, slot.repo, slot.track);
+  let first;
+  if (handed) {
+    first = handed.first ?? "";
+    if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
+  } else first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
   const { launch } = await import("./launch.js");
-  process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first }));
+  process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first, handed }));
 } else if (command === "github") {
   // GitHub by org on this hub: gh's accounts, and which acts for each org with its commit name, email and SSH.
   const accounts = await import("./accounts.js");
@@ -534,6 +543,27 @@ else if (command === "send") {
   if (!args[0]) fail(USAGE, 2);
   const r = await call("stage", { from: me(), name: args[0], text: args.slice(1).join(" ") });
   console.log(`${r.slot} is ${r.stage}${r.text ? `: ${r.text}` : ""}.`);
+} else if (command === "slot" && (args[0] === "prepare" || args[0] === "receive")) {
+  // prepare (on the hub): a slot's start handed to the machine the user picked. receive (on that machine): its
+  // launch file kept, read from stdin.
+  const start = await import("./start.js");
+  const f = flags(args.slice(1));
+  const slot = f.rest[0];
+  if (!slot) fail(USAGE, 2);
+  try {
+    if (args[0] === "receive") console.log(JSON.stringify(start.receive(STATE, slot, readFileSync(0, "utf8"))));
+    else {
+      if (!f.repo || !f.on) fail("coord slot prepare <slot> --repo <org/repo> --on <machine>", 2);
+      const api = await import("./api.js");
+      // The messages kept for it go in its launch file, and stop being kept only once the machine has that.
+      const first = (await attempt("peek", { slot })) ?? "";
+      const r = start.prepare({ slot, full: f.repo, on: f.on, first, hub: api.reach() });
+      if (first) await attempt("take", { slot });
+      console.log(JSON.stringify(r, null, 2));
+    }
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "slot") {
   const [sub, ...rest] = args;
   const onOwn = ["property", "badge", "take", "relabel"].includes(sub);

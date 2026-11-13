@@ -400,6 +400,25 @@ test("New issue starts from what it's about, and Draft fills in its track, title
   assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));
 });
 
+test("New issue says where it runs: a choice of the machines agents run on, preset to the last picked; none switched on says where to switch one on", async () => {
+  const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
+  fake.props = { dialog: "issue" };
+  const kept = fake.shared["coordinator.settings"];
+  try {
+    let text = textOf(new IssueDialog(null, fakeCx()).render(theme));
+    assert.ok(text.includes("Runs on") && text.includes("No machine runs agents yet: switch one on in Settings, Hub, Machines."));
+    fake.shared["coordinator.settings"] = { ...kept, hubs: kept.hubs.map((h) => ({ ...h, machines: ["box", "far"], last_machine: "far" })) };
+    const dialog = new IssueDialog(null, fakeCx());
+    assert.equal(dialog.on, "far", "the last pick, preset");
+    const tree = dialog.render(theme);
+    assert.ok(find(tree, "is-on-box") && find(tree, "is-on-far") && !find(tree, "is-on-mini"), "only the machines agents run on, never the hub as such");
+    find(tree, "is-on-box").handlers.on_click(null, fakeCx());
+    assert.equal(dialog.on, "box");
+  } finally {
+    fake.shared["coordinator.settings"] = kept;
+  }
+});
+
 test("Start with no repos picked says so and saves nothing; Save closes the dialog", async () => {
   const { IssueDialog } = await import(join(MOD, "issue-dialog.js"));
   fake.props = { dialog: "issue" };

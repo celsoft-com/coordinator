@@ -139,3 +139,20 @@ test("a profile's on_for: * every repo, org/* an org's, org/repo one, a bare nam
   assert.ok(onFor(["api"], "other/api"), "older profiles' bare names still hold");
   assert.ok(!onFor([], "org/api"));
 });
+
+test("on a machine that isn't the hub, an agent starts from the launch file alone: the user's profiles, settings and lead as the hub handed them over", (t) => {
+  const home = scratch(t);
+  skills(home);
+  makeRepo(home, "demo");
+  const demo = startSlot(home, "demo", "t9");
+  const handed = { full: "org/demo", mine: [{ name: "mine", from: "yours", on_for: ["org/*"], skills: { "me-my-skills": ["plan"] }, handlers: { agent_started: ["Be brief."] } }], settings: { defaults: false }, lead: "api@t9 leads this issue." };
+  const r = node(home, `
+    const { launchArgs } = await import(mod + "/launch.js");
+    console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t9" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/state", handed: ${JSON.stringify(handed)} })));`);
+  const a = r.args;
+  const prompt = a[a.indexOf("--append-system-prompt") + 1];
+  assert.match(prompt, /api@t9 leads this issue\.\n\nBe brief\.$/);
+  const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
+  assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["me-my-skills"], "its repo's Default skills turned off, as handed over");
+  assert.ok(!existsSync(join(home, ".local/state/coordinator/hub")), "no hub here");
+});

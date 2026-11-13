@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "./shared.js";
 import { leadBrief } from "./issues.js";
-import { seed } from "./secrets.js";
+import { seed, give } from "./secrets.js";
 import { apply } from "./accounts.js";
 import { forRepo, combine, buildPlugins, setupFlags, keepReminders } from "./profiles.js";
 import { effective } from "./repo-settings.js";
@@ -25,8 +25,9 @@ function repoOf(cwd) {
   return { checkout, base };
 }
 
-// What an agent in the slot is told at its start: the brief, its issue's lead, its profiles' agent_started handlers.
-const startPrompt = (slot, given) => [brief(slot.repo, slot.track), leadBrief(slot.track, slot.repo), ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
+// What an agent in the slot is told at its start: the brief, its issue's lead (as the hub handed it over, else read
+// here on the hub), its profiles' agent_started handlers.
+const startPrompt = (slot, given, lead = leadBrief(slot.track, slot.repo)) => [brief(slot.repo, slot.track), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
 
 // What a Claude started in a slot outside Coordinator is told to take it on: what an agent's start says, and
 // where coord is, since its shell may not have it. Its profiles' skills and setup come at its next start.
@@ -42,15 +43,16 @@ export function adoption(slot, cwd) {
 // own that keep commits and PRs unattributed.
 const SETTINGS = { attribution: { commit: "", pr: "" } };
 
-export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
+// `handed`: the slot's launch file from the hub (start.js), with what only the hub knows; without it, read here.
+export function launchArgs({ slot, cwd, state, resume = false, first = "", handed = null }) {
   const name = slotName(slot.repo, slot.track);
   const { checkout, base } = repoOf(cwd);
   let defaults = true;
   try {
-    defaults = effective(slot.repo, checkout, base).defaults;
+    defaults = (handed ? effective(slot.repo, checkout, base, handed.settings ?? {}) : effective(slot.repo, checkout, base)).defaults;
   } catch {}
-  const given = combine(forRepo(slot.repo, checkout, base), { defaults });
-  const prompt = startPrompt(slot, given);
+  const given = combine(forRepo(slot.repo, checkout, base, handed ? { mine: handed.mine ?? [], full: handed.full } : {}), { defaults });
+  const prompt = handed ? startPrompt(slot, given, handed.lead ?? "") : startPrompt(slot, given);
   const dir = join(state, "launch", slot.repo, slot.track);
   keepReminders(dir, given.reminders);
   const hooks = given.reminders.length ? { UserPromptSubmit: [{ hooks: [{ type: "command", command: `"${process.execPath}" "${fileURLToPath(new URL("./coord.js", import.meta.url))}" remind` }] }] } : null;
@@ -73,7 +75,8 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
 // Runs Claude for the slot in this terminal until it ends; a resume with nothing to continue starts fresh.
 export function launch(opts) {
   const { checkout } = repoOf(opts.cwd);
-  seed(opts.cwd, checkout);
+  if (opts.handed?.secrets) give(opts.cwd, opts.handed.secrets);
+  else seed(opts.cwd, checkout);
   // Its org's GitHub identity where the repo lacks it: <development>/repos/<org>/<repo>.
   try {
     apply(checkout, dirname(dirname(dirname(checkout))));

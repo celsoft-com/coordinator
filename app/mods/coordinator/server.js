@@ -144,6 +144,7 @@ export function serve(path) {
     send: (p) => mail.send(p),
     log: (p) => mail.log(p),
     take: (p) => mail.take(p),
+    peek: (p) => mail.peek(p),
     waiting: () => mail.waiting(),
     inbox: () => mail.inbox(),
     seen: (p) => mail.markSeen(p),

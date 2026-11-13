@@ -2,10 +2,10 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, realpathSync, readFileSync } from "node:fs";
+import { existsSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, env, MOD, API } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API } from "./helpers.js";
 import { execFileSync } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -128,17 +128,35 @@ test("repos are listed from the development folder, empty before there is one", 
   assert.deepEqual(repos, ["org/demo"]);
 });
 
-test("starting a slot makes its worktree where Herdr puts them and opens its space with the agent", async (t) => {
+// A machine that runs agents and is also the hub's own computer (switched on in Settings, Hub, Machines).
+function agentHub(home) {
+  makeHub(home);
+  writeFileSync(join(home, ".local/state/coordinator/hub/settings.json"), JSON.stringify({ self: "m", machines: ["m"] }));
+}
+
+test("starting a slot makes its worktree on its machine, has the hub prepare it there, and opens its space with the agent", async (t) => {
   const home = scratch(t);
   fake.homes = { m: home };
   makeRepo(home, "demo");
+  agentHub(home);
+  writeFileSync(join(home, "Development/repos/org/demo/.env.secrets"), "TOKEN=abc\n");
   fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
   machine.forgetPath("m");
   const { base } = await repoMod.listRepos("m", "~/Development");
   // coord's install runs on the machine too: give it the mod's files.
   fake.appHome = join(MOD, "../..");
-  assert.equal(await slots.startSlot("m", base, "org/demo", "t1"), "started");
+  const ran = [];
+  fake.exec = async (cmd, args, opts) => { ran.push([cmd, ...(args ?? [])].join(" ")); return realExec(cmd, args, opts); };
+  try {
+    assert.equal(await slots.startSlot("m", base, "org/demo", "t1", "m"), "started on m");
+  } finally {
+    fake.exec = null;
+  }
   assert.ok(existsSync(join(home, ".herdr/worktrees/demo/t1/.git")));
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json"), "utf8"));
+  assert.equal(statSync(join(home, ".local/state/coordinator/launch/demo/t1/launch.json")).mode & 0o777, 0o600);
+  assert.deepEqual([launch.full, launch.secrets, launch.token.length], ["org/demo", "TOKEN=abc\n", 64], "the hub hands over what only it has");
+  assert.ok(!ran.some((r) => r.includes(launch.token)), "the token is never on a command line");
   const [name, args] = fake.runs.at(-1);
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
@@ -172,8 +190,9 @@ test("a new slot's branch starts from origin's latest default branch, not a chec
   const originMain = execFileSync("git", ["rev-parse", "origin/main"], { cwd: checkout, encoding: "utf8" }).trim();
   fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
   fake.appHome = join(MOD, "../..");
+  agentHub(home);
   const { base } = await repoMod.listRepos("m", "~/Development");
-  await slots.startSlot("m", base, "org/demo", "t2");
+  await slots.startSlot("m", base, "org/demo", "t2", "m");
   const slotHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: join(home, ".herdr/worktrees/demo/t2"), encoding: "utf8" }).trim();
   assert.equal(slotHead, originMain);
 });
@@ -468,4 +487,10 @@ test("machines the user switched on are brought under the hub: the hub's key add
     fake.hc = null;
     fake.machines = [{ name: null, layout: "ready" }];
   }
+});
+
+test("a start's machine: one of those agents run on, preset to the last picked, else the first; none switched on, none", () => {
+  assert.equal(slots.presetMachine({ machines: ["box", "far"], last_machine: "far" }), "far");
+  assert.equal(slots.presetMachine({ machines: ["box", "far"], last_machine: "gone" }), "box", "a last pick switched off since isn't preset");
+  assert.equal(slots.presetMachine({ machines: [] }), null);
 });

@@ -11,7 +11,7 @@ import { LABEL } from "./shared.js";
 import { readHubIssues, lacks } from "./hub-issues.js";
 import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
 import { upkeep } from "./upkeep.js";
-import { resume, startIssue, placeOf, slotOfSpace } from "./slots.js";
+import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
 import { readThrottle, broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
 import { openRemove } from "./remove-dialog.js";
 import { followSettings, hubs } from "./store.js";
@@ -141,11 +141,12 @@ export class PanelView {
     const all = agents();
     for (const [key, m] of Object.entries(mail))
       for (const [slotName, count] of Object.entries(m.waiting ?? {})) {
-        const space = spaces().find((s) => machineKey(s.machine) === key && slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === slotName);
+        // Kept on the hub (key), for a slot on whichever machine it runs on.
+        const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === slotName);
         if ((space && all.some((a) => a.space === space.id)) || this.resumed[`${key}|${slotName}`] === count) continue;
         if (space) {
           this.resumed[`${key}|${slotName}`] = count;
-          act(`Couldn't bring ${slotName} back`, () => resume(space, slotOfSpace(space)));
+          act(`Couldn't bring ${slotName} back`, () => resume(space, slotOfSpace(space), hubs().find((h) => machineKey(h.machine) === key)?.machine ?? null));
           continue;
         }
         // Not started yet: a slot on one of the hub's issues (a lead brought its repo on), started to read it.
@@ -170,8 +171,8 @@ export class PanelView {
             const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
             if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true }));
           } else {
-            const space = spaces().find((s) => machineKey(s.machine) === machineKey(h.machine) && slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
-            if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space)));
+            const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
+            if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space), h.machine));
           }
           await broughtBack(h.machine, r.slot);
         }
@@ -210,9 +211,10 @@ export class PanelView {
     ], { first });
   }
 
-  slotRow(t, { s, slot, a, repo }, labels) {
+  slotRow(t, { s, h, many, slot, a, repo }, labels) {
     const l = a ? labels.get(a.address) ?? {} : {};
-    const unread = slot ? this.mail[machineKey(s.machine)]?.inbox?.[`${slot.repo}@${slot.track}`]?.unread ?? 0 : 0;
+    // Messages live on the hub, whatever machine the slot is on.
+    const unread = slot ? this.mail[machineKey(h.machine)]?.inbox?.[`${slot.repo}@${slot.track}`]?.unread ?? 0 : 0;
     const hovered = this.hovered === s.id;
     // Its second line: what its agent says it's doing, else the latest message.
     const stage = l[LABEL.stage];
@@ -234,11 +236,14 @@ export class PanelView {
       })
       .child(programIcon(t, a?.program))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+        .child(h_flex().gap(6).min_w(0)
+          .child(div().truncate().text_color(s.active || (s.status && s.status !== "idle") ? t.foreground : t.muted).child(repo))
+          // Its machine, when agents run on more than one.
+          .when(many && Boolean(slot), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(machineLabel(s.machine)))))
         .when(Boolean(second), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(second))))
       .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
-        act(`Couldn't resume ${repo}`, () => resume(s, slot));
+        act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));
       }, { size: 11 })))
       // Any space opens in Zed, on its machine: where its focused terminal is, else its folder.
       .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
@@ -278,11 +283,14 @@ export class PanelView {
   hubRows(t, h, first, labels) {
     const all = agents();
     const issues = new Map((this.issues[machineKey(h.machine)] ?? []).map((i) => [i.slug, i]));
+    // Every slot on the machines agents run on, wherever it is; other spaces on those machines under Other.
+    const on = new Set(agentMachines(h).map((m) => machineKey(m)));
+    const many = on.size > 1;
     const list = spaces()
-      .filter((s) => machineKey(s.machine) === machineKey(h.machine))
+      .filter((s) => on.has(machineKey(s.machine)) || machineKey(s.machine) === machineKey(h.machine))
       .map((s) => {
         const slot = slotOfSpace(s);
-        return { s, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? null, repo: slot?.repo ?? s.name };
+        return { s, h, many, slot, a: all.find((a) => a.space === s.id), track: slot?.track ?? null, repo: slot?.repo ?? s.name };
       })
       .sort((x, y) => (x.track === null) - (y.track === null) || (x.track ?? "").localeCompare(y.track ?? "") || x.repo.localeCompare(y.repo));
     const rows = [this.hubHeading(t, h, first)];

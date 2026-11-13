@@ -5,6 +5,8 @@
 // space opened there, so Herdr nests it under the repo's.
 
 import { run, spaces, agents, panes } from "herdr";
+import { hubs, hubOf } from "./store.js";
+import { writeHubSettings } from "./hub.js";
 import { sh, sameMachine } from "./machine.js";
 import { slotOf } from "./shared.js";
 import { agentArgv, installCoord, coordJson } from "./install.js";
@@ -33,26 +35,45 @@ else
   git -C "$repo" worktree add -q --no-track -b "$branch" "$path" "$base" >&2
 fi && echo "$path"`;
 
-// An agent in the slot of repo (org/repo under base) on track: its space opened, or a tab added to it when
-// it has no agent; nothing when it already has one. Says which it did.
-export async function startSlot(machine, base, repo, track) {
-  await installCoord(machine);
+// The machines agents run on (switched on in Settings, Hub, Machines), and the one a start presets: the last
+// picked, else the first. The hub itself is never a choice.
+export const agentMachines = (hub) => hub?.machines ?? [];
+export const presetMachine = (hub) => {
+  const all = agentMachines(hub);
+  return all.includes(hub?.last_machine) ? hub.last_machine : all[0] ?? null;
+};
+
+// The hub prepares the slot on its machine (start.js: its launch file, token, secrets, kept messages), then the
+// slot's space is opened there: only Herdr's app makes spaces, so the hub never starts the agent itself.
+async function prepare(hub, on, repo, track) {
+  await coordJson(hub, ["slot", "prepare", `${repo.split("/").pop()}@${track}`, "--repo", repo, "--on", on], { timeout: 180000 });
+}
+
+// An agent in the slot of repo (org/repo under base) on track, on machine `on`: its space opened, or a tab added
+// to it when it has no agent; nothing when it already has one. Says which it did.
+export async function startSlot(on, base, repo, track, hub) {
+  await installCoord(on);
   const name = repo.split("/").pop();
-  const r = await sh(machine, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
-  if (r.code !== 0) throw new Error(`couldn't make ${name}@${track}'s worktree: ${r.stderr.trim()}`);
+  const r = await sh(on, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
+  if (r.code !== 0) throw new Error(`couldn't make ${name}@${track}'s worktree on ${on}: ${r.stderr.trim()}`);
   const folder = r.stdout.trim();
-  const space = spaces().find((s) => sameMachine(s.machine, machine) && placeOf(s)?.replace(/\/$/, "") === folder);
+  const space = spaces().find((s) => sameMachine(s.machine, on) && placeOf(s)?.replace(/\/$/, "") === folder);
   if (space && agents().some((a) => a.space === space.id)) return "running";
+  await prepare(hub, on, repo, track);
   if (space) {
     run("tab.new", { space: space.id, folder, argv: agentArgv(true) });
     return "resumed";
   }
-  run("space.new", { folder, machine: machine ?? "", argv: agentArgv() });
-  return "started";
+  run("space.new", { folder, machine: on ?? "", argv: agentArgv() });
+  return `started on ${on}`;
 }
 
-export async function resume(space, slot) {
+// A slot's agent brought back in its space, on the space's machine, prepared afresh by the hub.
+export async function resume(space, slot, hub = hubs()[0]?.machine ?? null) {
   await installCoord(space.machine);
+  const repo = (await reposOf(hub)).find((r) => r.split("/").pop() === slot.repo);
+  if (!repo) throw new Error(`${slot.repo} isn't on the hub's list of repos: add it in Repos.`);
+  await prepare(hub, space.machine, repo, slot.track);
   run("tab.new", { space: space.id, folder: space.folder, argv: agentArgv(true) });
 }
 
@@ -84,26 +105,33 @@ export async function removeSlot(machine, space, state) {
   if (r.code !== 0) throw new Error(r.stderr.trim() || "git worktree remove failed.");
 }
 
-// An agent in each of an issue's repos' slots on its track; says what happened in each.
-export async function startIssue(machine, development, issue, { admitted = false } = {}) {
+// An agent in each of an issue's repos' slots on its track, on machine `on` (picked by the user, kept as the hub's
+// last pick; else the preset); says what happened in each. `hubMachine`: the hub, which keeps the list of repos
+// and prepares each slot.
+export async function startIssue(hubMachine, development, issue, { admitted = false, on: picked = null } = {}) {
   if (issue.blocked?.length) throw new Error(`${issue.slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`);
-  await ready(machine, development);
+  const hub = hubOf(hubMachine);
+  const on = picked ?? presetMachine(hub);
+  if (!on) throw new Error("No machine runs agents yet: switch one on in Settings, Hub, Machines.");
+  if (!agentMachines(hub).includes(on)) throw new Error(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`);
+  if (picked && picked !== hub?.last_machine) await writeHubSettings(hubMachine, { last_machine: picked });
+  await ready(on, development);
   // Held while memory is short on the hub: it starts once it's clear (the panel runs it then).
-  if (!admitted && (await admit(machine, { slot: issue.slug, issue: issue.slug, repos: issue.repos })).held)
-    return `held: memory is short on ${machine ?? "this computer"}, so it starts once it's clear.`;
+  if (!admitted && (await admit(hubMachine, { slot: issue.slug, issue: issue.slug, repos: issue.repos })).held)
+    return `held: memory is short, so it starts once it's clear.`;
   if (!issue.repos.length) throw new Error("Pick the repos it touches first (Edit).");
-  // The hub's list says which repo each name is; it's cloned where the work is, when it isn't yet.
-  const listed = await reposOf(machine);
-  let { base, repos: cloned } = await listRepos(machine, development);
+  // The hub's list says which repo each name is; it's cloned on the machine, when it isn't there yet.
+  const listed = await reposOf(hubMachine);
+  let { base, repos: cloned } = await listRepos(on, development);
   const said = [];
   for (const name of issue.repos) {
     const repo = listed.find((r) => r.split("/").pop() === name);
     if (!repo) throw new Error(`${name} isn't on the hub's list of repos: add it in Repos.`);
     if (!cloned.includes(repo)) {
-      await cloneRepo(machine, development, repo);
-      ({ base, repos: cloned } = await listRepos(machine, development));
+      await cloneRepo(on, development, repo);
+      ({ base, repos: cloned } = await listRepos(on, development));
     }
-    said.push(`${name}: ${await startSlot(machine, base, repo, issue.slug)}`);
+    said.push(`${name}: ${await startSlot(on, base, repo, issue.slug, hubMachine)}`);
   }
   return said.join(", ");
 }

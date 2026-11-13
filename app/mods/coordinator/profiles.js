@@ -82,10 +82,11 @@ export function theirs(checkout, base) {
 }
 
 // The profiles on for a repo: the repo's own (on for itself unless they say otherwise), then the user's on for it.
-export function forRepo(repo, checkout, base) {
-  const full = repo.includes("/") ? repo : byName(repo) ?? repo;
+// On a machine that isn't the hub, the hub hands over the user's profiles and the repo's org/repo (`mine`, `full`).
+export function forRepo(repo, checkout, base, { mine, full: given } = {}) {
+  const full = given ?? (repo.includes("/") ? repo : byName(repo) ?? repo);
   const on = (p) => onFor(p.on_for, full);
-  return [...(checkout ? theirs(checkout, base) : []), ...own().filter(on)].filter((p) => p.from === "repo" || on(p)).sort((a, b) => (a.from === b.from ? a.name.localeCompare(b.name) : a.from === "repo" ? -1 : 1));
+  return [...(checkout ? theirs(checkout, base) : []), ...(mine ?? own()).filter(on)].filter((p) => p.from === "repo" || on(p)).sort((a, b) => (a.from === b.from ? a.name.localeCompare(b.name) : a.from === "repo" ? -1 : 1));
 }
 
 // What the profiles give an agent together: { skills: { folder: "all" | [names] }, agent: { setup }, handlers:

@@ -10,10 +10,9 @@ import { machineLabel } from "./machine.js";
 import { dialogHeader, intro, label, field, box, primary, secondary, segmented, listRow, warning } from "./ui.js";
 import { trackError, titleError } from "./shared.js";
 import { showIssue, draftIssue, createIssue, editIssue, closeIssue, reopenIssue, setLeash } from "./hub-issues.js";
-import { startIssue } from "./slots.js";
+import { startIssue, agentMachines, presetMachine } from "./slots.js";
 import { repoName } from "./repos.js";
 import { reposOf, addRepo } from "./hub-repos.js";
-import { ready } from "./check.js";
 
 const short = (repo) => repo.split("/").pop();
 const TYPES = ["bug", "feature", "task", "chore"];
@@ -26,6 +25,8 @@ export class IssueDialog {
     const given = p.hub === undefined ? undefined : p.hub || null;
     this.hub = given !== undefined ? hubOf(given) : online.length === 1 ? online[0] : null;
     this.machine = this.hub?.machine ?? null;
+    // Where its slots start: one of the machines agents run on, preset to the last picked, else the first.
+    this.on = presetMachine(this.hub);
     this.slug = p.slug ?? null;
     this.issue = null;
     this.chosen = new Set(p.repos ?? []);
@@ -150,12 +151,11 @@ export class IssueDialog {
   async start() {
     const wrong = this.problem() ?? (this.chosen.size === 0 ? "Pick the repos it touches." : null);
     if (wrong) throw new Error(wrong);
-    await ready(this.machine, this.hub.development);
     const started = new Set((this.issue?.slots ?? []).filter((x) => x.status !== "not started").map((x) => x.repo));
     if ([...this.chosen].every((r) => started.has(r))) throw new Error("Every repo on it has started already.");
     await this.write();
     const toStart = this.issue.slots.filter((x) => x.status === "not started").map((x) => x.repo);
-    const said = await startIssue(this.machine, this.hub.development, { ...this.issue, repos: toStart });
+    const said = await startIssue(this.machine, this.hub.development, { ...this.issue, repos: toStart }, { on: this.on });
     notify({ title: `${this.slug} started`, body: said, level: "info" });
     closeOverlay(props().overlay);
   }
@@ -249,6 +249,10 @@ export class IssueDialog {
         .child(label(t, "Repos"))
         .child(field(t, Input.new(this.filter), this.focused === "repos"))
         .child(v_flex().id("is-repos").pt(4).children(this.repoRows(t)))
+        .child(label(t, "Runs on"))
+        .child(agentMachines(this.hub).length
+          ? segmented(t, "is-on", agentMachines(this.hub).map((m) => [m, m]), this.on, (v, cx) => { this.on = v; cx.notify(); })
+          : div().text_size(12).text_color(t.blocked).child("No machine runs agents yet: switch one on in Settings, Hub, Machines."))
         .when(Boolean(this.slug), (el) => el
           .child(label(t, "Description"))
           .child(box(t, Editor.new(this.body).size_full()).h(160).flex_none())))

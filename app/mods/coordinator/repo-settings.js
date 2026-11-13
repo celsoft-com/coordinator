@@ -44,9 +44,9 @@ export function theirs(checkout, base) {
   return parse(text, `.coordinator/settings.json on origin/${base}`);
 }
 
-// What applies: { ...settings, from: { setting: "yours" | "repo" | "default" } }.
-export function effective(repo, checkout, base) {
-  const mine = own(repo);
+// What applies: { ...settings, from: { setting: "yours" | "repo" | "default" } }. On a machine that isn't the hub,
+// the hub hands over the user's own settings for the repo (`mine`).
+export function effective(repo, checkout, base, mine = own(repo)) {
   const repoOwn = checkout ? theirs(checkout, base) : {};
   const out = { from: {} };
   for (const k of Object.keys(SETTINGS)) {

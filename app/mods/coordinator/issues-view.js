@@ -11,8 +11,8 @@ import { panelShown, SHOW } from "./layout.js";
 import { hubs, hubOf } from "./store.js";
 import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
-import { hubHeader, panelFrame, link, note, smallButton, badge, text, field, panelSection, panelRow, slotGlyph, callout, composer } from "./ui.js";
-import { startIssue, slotOfSpace } from "./slots.js";
+import { hubHeader, panelFrame, link, note, smallButton, badge, text, field, panelSection, panelRow, slotGlyph, callout, composer, segmented } from "./ui.js";
+import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
 import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { actionsFor, runAction } from "./hub-profiles.js";
@@ -225,7 +225,8 @@ export class IssuesView {
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(live && (toStart.length > 0 || (this.actions ?? []).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(smallButton(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
-          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }), level: "info" })), { strong: true })))
+          (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }, { on: this.on ?? presetMachine(hub) }), level: "info" })), { strong: true })))
+        .when(toStart.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), this.on ?? presetMachine(hub), (v, cx) => { this.on = v; cx.notify(); })))
         .children((this.actions ?? []).map((a, n) => smallButton(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(i.machine, hub?.development ?? "~/Development", i, a);
           notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });

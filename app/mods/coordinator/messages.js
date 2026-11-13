@@ -87,11 +87,17 @@ export function messages({ state, agents, hc }) {
     return (slot ? all.filter((m) => m.to === slot || m.from?.slot === slot) : all).slice(-limit);
   }
 
+  // Messages kept for a slot's next agent, as the text its agent starts with ("" when none wait), left kept.
+  function peek({ slot }) {
+    const waiting = readLines(pending(slot));
+    return waiting.length ? `Messages came for this slot while no agent was running here:\n\n${waiting.map(signed).join("\n\n")}` : "";
+  }
+
   // Messages kept for a slot's next agent, taken: the text its agent starts with, or "" when none wait.
   function take({ slot }) {
-    const waiting = readLines(pending(slot));
+    const text = peek({ slot });
     rmSync(pending(slot), { force: true });
-    return waiting.length ? `Messages came for this slot while no agent was running here:\n\n${waiting.map(signed).join("\n\n")}` : "";
+    return text;
   }
 
   // Slots with messages waiting for their next agent: { slot: count }.
@@ -129,5 +135,5 @@ export function messages({ state, agents, hc }) {
     return { slot, seen: s[slot] };
   }
 
-  return { send, log, take, waiting, inbox, markSeen };
+  return { peek, send, log, take, waiting, inbox, markSeen };
 }

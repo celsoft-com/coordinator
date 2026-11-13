@@ -1,0 +1,87 @@
+// A slot's start, prepared by the hub for the machine the user picked: everything the hub alone knows (the user's
+// profiles and settings for the repo, who leads its issue, the messages kept for it, the repo's secrets, an agent
+// token of its own) handed to that machine as one launch file, which `coord agent` there runs. The hub never
+// starts the agent: only the user's Herdr app makes spaces, so the mod opens the slot's there.
+// Run by Node on the hub and on each machine, never loaded by the mod.
+
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { HUB, leadBrief } from "./issues.js";
+import { Refusal } from "./refusal.js";
+import { parseSlot } from "./shared.js";
+import { writeSlot } from "./records.js";
+import * as profiles from "./profiles.js";
+import * as repoSettings from "./repo-settings.js";
+import * as machines from "./machines.js";
+import { FILE as SECRETS } from "./secrets.js";
+
+const TOKENS = () => join(HUB, "agents.json");
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+const readJson = (file, or) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return or;
+  }
+};
+
+// Where a slot's launch file is on its machine.
+export const launchFile = (state, repo, track) => join(state, "launch", repo, track, "launch.json");
+
+// The repo's secrets as the hub has them (its own clone's .env.secrets, under its development folder), or null.
+function secretsOf(full) {
+  const dev = (readJson(join(HUB, "settings.json"), {}).development ?? "~/Development").replace(/^~(?=$|\/)/, homedir());
+  const f = join(dev, "repos", full, SECRETS);
+  return existsSync(f) ? readFileSync(f, "utf8") : null;
+}
+
+// The slot prepared on machine `on`: its machine recorded, a new agent token (the one before stops working), and
+// the launch file written there. `first`: the messages kept for it, as its first prompt. `hub`: how its agent
+// reaches the hub ({ url }).
+export function prepare({ slot, full, on, first = "", hub = null }) {
+  const s = parseSlot(slot);
+  if (!s) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+  if (!machines.agentMachines().includes(on)) throw new Refusal(`${on} doesn't run agents: switch it on in Settings, Hub, Machines.`, 2);
+  const token = randomBytes(32).toString("hex");
+  const tokens = readJson(TOKENS(), {});
+  tokens[slot] = sha(token);
+  writeFileSync(TOKENS(), `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
+  writeSlot(slot, { machine: on });
+  const launch = {
+    slot: s,
+    full,
+    mine: profiles.own(),
+    settings: repoSettings.own(s.repo),
+    lead: leadBrief(s.track, s.repo),
+    first,
+    secrets: secretsOf(full),
+    hub,
+    token,
+  };
+  machines.coordOn(on, ["slot", "receive", slot], 120, JSON.stringify(launch));
+  return { slot, machine: on };
+}
+
+// The slot a token belongs to, or null.
+export function slotOfToken(token) {
+  if (!token) return null;
+  const h = sha(token);
+  return Object.entries(readJson(TOKENS(), {})).find(([, v]) => v === h)?.[0] ?? null;
+}
+
+// On the machine: the launch file kept where `coord agent` finds it, private to the user.
+export function receive(state, slot, text) {
+  const s = parseSlot(slot);
+  if (!s) throw new Refusal(`${slot} isn't a slot: repo@track.`, 2);
+  const launch = JSON.parse(text);
+  const f = launchFile(state, s.repo, s.track);
+  mkdirSync(join(state, "launch", s.repo, s.track), { recursive: true, mode: 0o700 });
+  writeFileSync(f, JSON.stringify(launch), { mode: 0o600 });
+  chmodSync(f, 0o600);
+  return { slot, kept: true };
+}
+
+// On the machine: the slot's launch file, or null when the hub hasn't prepared it.
+export const readLaunch = (state, repo, track) => readJson(launchFile(state, repo, track), null);

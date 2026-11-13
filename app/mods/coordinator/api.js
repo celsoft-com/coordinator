@@ -38,6 +38,12 @@ export function address() {
   return "127.0.0.1";
 }
 
+// How an agent reaches the hub's API ({ url }), or null while the hub has none.
+export function reach() {
+  const k = kept();
+  return k ? { url: `http://${address()}:${k.port ?? PORT}` } : null;
+}
+
 // A new token for the user's mod: { url, token }, the token printed only now. The one before stops working.
 export function newToken() {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't the hub.", 6);
