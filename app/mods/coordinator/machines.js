@@ -122,17 +122,44 @@ const WRITE = `f="$HOME/$1/$2"; mkdir -p "$(dirname "$f")" && cat > "$f" && case
 
 const on = (name, script, args, input) => run(["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], input);
 
+// The same, never holding up the process that asks.
+const onAsync = (name, script, args, input) =>
+  new Promise((resolve, reject) => {
+    const child = execFile(HC, ["exec", ...(input === undefined ? [] : ["-i"]), "--on", name, "--timeout", "120", "--", "sh", "-c", script, "sh", ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
+      e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { stderr })) : resolve(stdout));
+    if (input !== undefined) child.stdin.end(input);
+  });
+
+// What differs between the hub's coord and a machine's, from the machine's sums ("sum path" lines).
+const differing = (sums) => {
+  const have = new Map(sums.split("\n").filter(Boolean).map((l) => l.split(" ").reverse()));
+  return files().filter((f) => have.get(f.path) !== f.sum);
+};
+const MARK = `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`;
+const UNMARK = `rm -f "$HOME/$1/.installing"`;
+
 // coord there made exactly the hub's: changed files written, marked installing meanwhile. { changed: [paths] }.
 export function update(name) {
-  const want = files();
-  const have = new Map(on(name, SUMS, [COORD_HOME]).split("\n").filter(Boolean).map((l) => l.split(" ").reverse()));
-  const changed = want.filter((f) => have.get(f.path) !== f.sum);
+  const changed = differing(on(name, SUMS, [COORD_HOME]));
   if (!changed.length) return { changed: [] };
-  on(name, `mkdir -p "$HOME/$1" && touch "$HOME/$1/.installing"`, [COORD_HOME]);
+  on(name, MARK, [COORD_HOME]);
   try {
     for (const f of changed) on(name, WRITE, [COORD_HOME, f.path], f.text);
   } finally {
-    on(name, `rm -f "$HOME/$1/.installing"`, [COORD_HOME]);
+    on(name, UNMARK, [COORD_HOME]);
+  }
+  return { changed: changed.map((f) => f.path) };
+}
+
+// The same, never holding up the process that asks (the hub's server).
+async function updateAsync(name) {
+  const changed = differing(await onAsync(name, SUMS, [COORD_HOME]));
+  if (!changed.length) return { changed: [] };
+  await onAsync(name, MARK, [COORD_HOME]);
+  try {
+    for (const f of changed) await onAsync(name, WRITE, [COORD_HOME, f.path], f.text);
+  } finally {
+    await onAsync(name, UNMARK, [COORD_HOME]).catch(() => null);
   }
   return { changed: changed.map((f) => f.path) };
 }
@@ -172,15 +199,18 @@ export function coordOn(name, args, timeoutSeconds = 600, input) {
 }
 
 // coordOn without holding up the hub's server while the machine answers: its stdout.
-export function coordOnAsync(name, args, timeoutSeconds = 60) {
-  try {
-    makeCurrent(name);
-  } catch (e) {
-    return Promise.reject(new Error(String(e.stderr || e.message).trim().split("\n").pop()));
-  }
+const making = new Map();
+const makeCurrentAsync = (name) => {
+  if (current.has(name)) return Promise.resolve();
+  if (!making.has(name)) making.set(name, updateAsync(name).then(() => current.add(name)).finally(() => making.delete(name)));
+  return making.get(name);
+};
+
+export async function coordOnAsync(name, args, timeoutSeconds = 60) {
+  await makeCurrentAsync(name);
   return new Promise((resolve, reject) =>
     execFile(HC, ["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (e, stdout, stderr) =>
-      e ? reject(new Error(String(stderr || e.message).trim().split("\n").pop())) : resolve(stdout)));
+      e ? reject(Object.assign(new Error(String(stderr || e.message).trim()), { code: e.code ?? 1 })) : resolve(stdout)));
 }
 
 // coord made current on every machine under the hub: { [name]: { changed } | { error } }.

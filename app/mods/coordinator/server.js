@@ -142,14 +142,15 @@ export function serve(path) {
       // The hub's own computer, when agents run on it.
       if (agentMachines().includes(self) || terminals.some((t) => ownTerminal(t) && t.status && slotOf(t.cwd))) readings[self] = stats(terminals);
       else delete readings[self];
-      for (const m of agentMachines().filter((m) => !isSelf(m))) {
+      // Every machine at once, so one asleep or out of reach delays none of the others.
+      await Promise.all(agentMachines().filter((m) => !isSelf(m)).map(async (m) => {
         try {
           const r = JSON.parse(await coordOnAsync(m, ["stats"], 30));
           readings[m] = { sample: r.sample, memory: Object.fromEntries(Object.entries(r.memory ?? {}).map(([a, b]) => [`${m}/${a}`, b])) };
         } catch {
           delete readings[m];
         }
-      }
+      }));
       throttle.tick();
     } catch (e) {
       console.error(`throttle: ${e.message}`);

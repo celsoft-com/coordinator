@@ -51,6 +51,23 @@ test("a machine is added with its host keys trusted for its host, and gets coord
   assert.equal(readFileSync(join(there, "steps.js"), "utf8"), readFileSync(join(MOD, "steps.js"), "utf8"), step.err);
 });
 
+test("reading a machine for the throttle makes its coord the hub's first, without holding anything up", (t) => {
+  const home = hubHome(t);
+  coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
+  const there = join(home, "m/box/.local/share/coordinator");
+  writeFileSync(join(there, "throttle.js"), "export const stats = () => ({});\n");
+  const r = node(home, `
+    const { coordOnAsync } = await import(mod + "/machines.js");
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 1);
+    const out = JSON.parse(await coordOnAsync("box", ["stats"], 30));
+    clearInterval(timer);
+    console.log(JSON.stringify({ total: out.sample.total, ticks }));`);
+  assert.ok(r.total > 0, "the current coord's stats");
+  assert.ok(r.ticks > 0, "the process went on meanwhile");
+  assert.equal(readFileSync(join(there, "throttle.js"), "utf8"), readFileSync(join(MOD, "throttle.js"), "utf8"));
+});
+
 test("a refusal on a machine reaches the hub whole, with its code", (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);

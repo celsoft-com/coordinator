@@ -135,6 +135,7 @@ const file = path.join(process.env.HOME, ".fake-hc.json");
 const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
 const a = process.argv.slice(2);
 if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
+if (a[0] === "ls") { console.log(JSON.stringify({ terminals: [] })); process.exit(0); }
 if (a[0] === "machine" && a[1] === "add") {
   const name = a[a.indexOf("--name") + 1], target = a[a.length - 1];
   if (process.env.HC_REFUSE) { console.error("ssh: connect refused"); process.exit(1); }
