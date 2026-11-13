@@ -4,7 +4,7 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { machineLabel, machineKey } from "./machine.js";
-import { words, icon, button, link, escKey, inputField, badge, dot, spinner, surface } from "./ui-controls.js";
+import { words, icon, button, link, iconButton, escKey, inputField, badge, dot, spinner, surface } from "./ui-controls.js";
 import { ROW } from "./ui-scale.js";
 
 // A path in a home folder, as people write it: ~/...
@@ -140,9 +140,9 @@ export const tabBarButton = (t, id, path, title, on, onClick) => button(t, id, t
 
 // A button on a list row's right end, drawn over the row so the row keeps its size.
 export const rowButton = (t, id, path, title, onClick) => div().absolute().right(1).top(1).child(button(t, id, title, onClick, { kind: "quiet", icon: path, stop: true }));
-// A row's buttons on hover, in its own line (its detail cut short to make room, never drawn under them):
-// [id, icon path or null, title, onClick].
-export const rowButtons = (t, items) => h_flex().flex_none().gap(4).children(items.map(([id, path, title, onClick]) => button(t, id, title, onClick, { kind: "quiet", ...(path ? { icon: path } : {}), stop: true })));
+// A row's buttons on hover: small icons in its own line, named by their tooltips, no taller than the row and narrow
+// enough to leave its name as it was: [id, icon path, what it does, onClick].
+export const rowButtons = (t, items) => h_flex().flex_none().gap(2).children(items.map(([id, path, title, onClick]) => iconButton(t, id, path, title, onClick)));
 
 // A sidebar section's header, as Herdr's own: its name, dim, and links on the right.
 export const sidebarHeader = (t, title, right) =>

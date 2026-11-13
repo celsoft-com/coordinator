@@ -57,7 +57,7 @@ export class ReposView {
   row(t, r) {
     return panelRow(t, `rv-repo-${r}`, {
       name: short(r),
-      right: this.hovered === r ? rowButtons(t, [[`rv-start-${r}`, "mods/workspace-chrome/plus.svg", "Start", () => openStart(r)], [`rv-gear-${r}`, "mods/coordinator/gear.svg", "Configure", () => openRepoDialog(r)]]) : null,
+      right: this.hovered === r ? rowButtons(t, [[`rv-start-${r}`, "mods/workspace-chrome/plus.svg", "Start an agent", () => openStart(r)], [`rv-gear-${r}`, "mods/coordinator/gear.svg", "Configure", () => openRepoDialog(r)]]) : null,
     }).relative().on_hover(this.hovering(r));
   }
 
@@ -71,8 +71,8 @@ export class ReposView {
       detail: `${w.machine} · not a slot`,
       right: this.hovered === id
         ? rowButtons(t, [
-          [`rv-take-${r}-${w.track}`, null, "Take it on", () => openTakeOn({ repo: r, track: w.track, machine: w.machine, claude: false, folder: `~/.herdr/worktrees/${short(r)}/${w.track}` })],
-          [`rv-delete-${r}-${w.track}`, null, "Delete", () => notify({ title: "Sample", body: `Delete would remove the worktree ${w.track} on ${w.machine} and its branch, after asking.`, level: "info" })],
+          [`rv-take-${r}-${w.track}`, "mods/coordinator/take.svg", "Take it on as a slot", () => openTakeOn({ repo: r, track: w.track, machine: w.machine, claude: false, folder: `~/.herdr/worktrees/${short(r)}/${w.track}` })],
+          [`rv-delete-${r}-${w.track}`, "mods/coordinator/trash.svg", "Delete the worktree and its branch", () => notify({ title: "Sample", body: `Delete would remove the worktree ${w.track} on ${w.machine} and its branch, after asking.`, level: "info" })],
         ])
         : badge(t, "Sample", "warning"),
     }).relative().on_hover(this.hovering(id));
