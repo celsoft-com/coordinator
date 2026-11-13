@@ -69,3 +69,10 @@ test("removing an install takes it off the list and uninstalls it everywhere", a
   coord(home, ["skills", "uninstall-everywhere", JSON.stringify({ kind: "npx", source: "me/my-skills" })]);
   assert.ok(!existsSync(join(home, ".claude/skills/my-skills-skill")));
 });
+
+test("why an install failed is read from what it printed, stdout included, without its colors and spinners", (t) => {
+  const home = hubHome(t);
+  const out = "◒  Cloning repository…\u001b[1G\u001b[J■  Failed to clone repository\n│\n│  [SKILLS_GIT_AUTH_FAILED] Authentication failed for https://github.com/org/private.git.\n│\n└  Installation failed\n\u001b[1G\u001b[J■  Canceled";
+  const r = node(home, `const s = await import(mod + "/skills.js"); console.log(JSON.stringify([s.reason(${JSON.stringify(out)}), s.reason("plain\\nlast words\\n")]));`);
+  assert.deepEqual(r, ["[SKILLS_GIT_AUTH_FAILED] Authentication failed for https://github.com/org/private.git.", "last words"]);
+});

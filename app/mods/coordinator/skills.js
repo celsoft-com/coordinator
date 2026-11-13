@@ -178,11 +178,17 @@ export function view() {
 function shell(script, args) {
   const sh = process.env.COORD_SHELL || userInfo().shell || process.env.SHELL || "/bin/sh";
   try {
-    execFileSync(sh, ["-lic", script, "sh", ...args], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", timeout: 600_000 });
+    execFileSync(sh, ["-lic", script, "sh", ...args], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
   } catch (e) {
-    const said = String(e.stderr ?? "").trim().split("\n").filter((l) => l && !/^\s*$/.test(l));
-    throw new Error(said.pop() ?? e.message);
+    throw new Error(reason(`${e.stdout ?? ""}\n${e.stderr ?? ""}`) ?? e.message);
   }
+}
+
+// Why a command failed, from what it printed (npx skills says it on stdout, in color, with spinners): a line naming
+// its error code when there is one, else the last line that says something.
+export function reason(output) {
+  const lines = output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").split(/[\r\n]+/).map((l) => l.replace(/^[\s│■◇└┌◒◐◓◑]+/, "").trim()).filter(Boolean);
+  return lines.find((l) => /\[[A-Z][A-Z_]+\]/.test(l)) ?? lines.filter((l) => !/^(Canceled|Installation failed)$/.test(l)).pop() ?? null;
 }
 
 const marketplaceName = (repo) => {
