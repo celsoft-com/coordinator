@@ -424,6 +424,7 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
     const a = [cmd, ...(args ?? [])].join(" ");
     calls.push([opts?.on ?? null, a]);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.includes("hub settings")) return { code: 0, stdout: "{}", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
   const cx = fakeCx();

@@ -59,6 +59,8 @@ export const IMPORTS = {
   },
   // changes/<repo>.jsonl.
   changes: (dir) => Object.fromEntries([["changes", Object.fromEntries(files(join(dir, "changes"), ".jsonl").map((f) => [f.slice(0, -6), lines(join(dir, "changes", f))]))]]),
+  // hub/settings.json.
+  hub: (dir) => ({ hub: json(join(dir, "hub", "settings.json"), {}) }),
   // slots/<repo>/<track>.json.
   slots: (dir) => {
     const slots = {};

@@ -6,7 +6,7 @@
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {} });
 
 // The areas whose files from before the log are in State (State made before imports were recorded had messages).
 export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
@@ -38,6 +38,15 @@ const EVENTS = {
   "doc.saved": (s, { slug, name, doc }) => ({ ...s, docs: { ...(s.docs ?? {}), [slug]: { ...(s.docs?.[slug] ?? {}), [name]: doc } } }),
   // A Change Summary: a landing that reached a repo's default branch, numbered after the repo's last.
   "change.added": (s, { repo, change }) => ({ ...s, changes: { ...(s.changes ?? {}), [repo]: [...(s.changes?.[repo] ?? []), change] } }),
+  // Some of the hub's settings changed; a null takes one out.
+  "hub.settings": (s, { change }) => {
+    const hub = { ...(s.hub ?? {}) };
+    for (const [k, v] of Object.entries(change)) {
+      if (v === null) delete hub[k];
+      else hub[k] = v;
+    }
+    return { ...s, hub };
+  },
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),
   // A slot's property by name: replaced in place, or taken out with no value.

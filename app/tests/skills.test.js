@@ -4,11 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { coord, json, node, hubHome } from "./helpers.js";
+import { coord, json, node, hubHome, setHub } from "./helpers.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\n";
 // The machines switched on for agents, the hub's own computer (hub) among them, as Settings writes them.
-const switchOn = (home, machines) => writeFileSync(join(home, ".local/state/coordinator/hub/settings.json"), JSON.stringify({ self: "hub", machines }));
+const switchOn = (home, machines) => setHub(home, { self: "hub", machines });
 const view = (home) => json(home, ["skills"]);
 
 test("an install is an npx skills source or plugin@org/marketplace-repo; anything else is refused", (t) => {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync, readFileSync, readlinkSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, node, sh, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, node, sh, env, MOD, setHub } from "./helpers.js";
 
 // Skills installed for Claude as npx skills puts them: in ~/.claude/skills, the source in ~/.agents/.skill-lock.json;
 // they're the group me-my-skills.
@@ -176,7 +176,7 @@ test("an agent's start has no hook of Coordinator's, and coord remind, still run
 test("coord adopt prepares a hand-started Claude's slot and answers its session, which coord agent carries on", (t) => {
   const home = scratch(t);
   makeHub(home);
-  writeFileSync(join(home, ".local/state/coordinator/hub/settings.json"), JSON.stringify({ self: "m", machines: ["m"] }));
+  setHub(home, { self: "m", machines: ["m"] });
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t4");
   env(home);

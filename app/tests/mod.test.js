@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub } from "./helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -22,10 +22,11 @@ beforeEach(() => {
 test("a machine becomes a hub, keeps its settings, and comes back as it was after being switched off", async (t) => {
   fake.homes = { a: scratch(t), b: scratch(t) };
   fake.machines = [{ name: "a", layout: "ready" }, { name: "b", layout: "ready" }];
+  fake.appHome = join(MOD, "../..");
   assert.deepEqual((await hub.probeMachines()).map((m) => [m.machine, m.hub]), [["a", null], ["b", null]]);
   await hub.switchHub("a", true);
   await hub.writeHubSettings("a", { development: "~/Dev" });
-  await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't a hub/);
+  await assert.rejects(hub.writeHubSettings("b", { development: "x" }), /isn't the hub/);
   assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: true, machines: [] });
   await hub.writeHubSettings("a", { throttle: false });
   assert.deepEqual((await hub.probeMachines())[0].hub, { development: "~/Dev", throttle: false, machines: [] }, "one setting changed, the rest kept");
@@ -131,7 +132,7 @@ test("repos are listed from the development folder, empty before there is one", 
 // A machine that runs agents and is also the hub's own computer (switched on in Settings, Hub, Machines).
 function agentHub(home) {
   makeHub(home);
-  writeFileSync(join(home, ".local/state/coordinator/hub/settings.json"), JSON.stringify({ self: "m", machines: ["m"] }));
+  setHub(home, { self: "m", machines: ["m"] });
 }
 
 test("starting a slot makes its worktree on its machine, has the hub prepare it there, and opens its space with the agent", async (t) => {

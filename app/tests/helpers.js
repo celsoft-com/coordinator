@@ -167,3 +167,6 @@ export function hubHome(t) {
 
 // A slot's record as the hub's State keeps it (read through its log, as the hub does).
 export const slotRecord = (home, slot) => node(home, `const { readSlot } = await import(mod + "/records.js"); console.log(JSON.stringify(readSlot(${JSON.stringify(slot)})));`);
+
+// Some of the hub's settings changed, as the hub changes them (an Event on its log).
+export const setHub = (home, change) => node(home, `const { setHubSettings } = await import(mod + "/hub-settings.js"); console.log(JSON.stringify(setHubSettings(${JSON.stringify(change)})));`);

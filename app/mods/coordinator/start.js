@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { HUB, leadBrief } from "./issues.js";
 import { Refusal } from "./refusal.js";
+import { development } from "./hub-settings.js";
 import { parseSlot } from "./shared.js";
 import { readSlot, writeSlot, keptStage } from "./records.js";
 import * as profiles from "./profiles.js";
@@ -33,7 +34,7 @@ const readJson = (file, or) => {
 export const launchFile = (state, repo, track) => join(state, "launch", repo, track, "launch.json");
 
 // The hub's own clone of a repo, under its development folder.
-const cloneOf = (full) => join((readJson(join(HUB, "settings.json"), {}).development ?? "~/Development").replace(/^~(?=$|\/)/, homedir()), "repos", full);
+const cloneOf = (full) => join(development(), "repos", full);
 
 // The repo's secrets as the hub has them (its own clone's .env.secrets), or null.
 function secretsOf(full) {

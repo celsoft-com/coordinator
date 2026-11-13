@@ -19,6 +19,7 @@ import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
 import { messages, sendArgs } from "./messages.js";
 import { hubLog as openHubLog } from "./hub-log.js";
+import { hubSettings } from "./hub-settings.js";
 import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
 import { hc, HC } from "./hc.js";
@@ -184,7 +185,7 @@ export function serve(path) {
       inSlots(JSON.parse(hc()).terminals).map((a) => ({ ...a, machine: machineOfTerminal(a) })),
     readings: () => readings,
     // Switched off in the hub's settings ("throttle": false), it holds and closes nothing.
-    on: () => readJson(join(HUB, "settings.json"))?.throttle !== false,
+    on: () => hubSettings().throttle !== false,
     save: (all) => writeFileSync(THROTTLE, `${JSON.stringify(all, null, 2)}\n`),
   });
   let reading = false;

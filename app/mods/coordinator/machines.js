@@ -10,6 +10,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
+import { hubSettings } from "./hub-settings.js";
 import { SHIM } from "./shared.js";
 import { HUB } from "./issues.js";
 
@@ -30,13 +31,7 @@ export function hubKey() {
   return readFileSync(`${KEY()}.pub`, "utf8").trim();
 }
 
-const settings = () => {
-  try {
-    return JSON.parse(readFileSync(join(HUB, "settings.json"), "utf8"));
-  } catch {
-    return {};
-  }
-};
+const settings = () => hubSettings();
 
 // The machines agents run on: exactly those the user switched on (Settings, Hub, Machines), by the names their
 // Herdr knows them by. Being the hub has nothing to do with it: the hub's own computer is one only if switched on.

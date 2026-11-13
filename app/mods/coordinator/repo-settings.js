@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
+import { development } from "./hub-settings.js";
 
 // Every setting: its default, and what it takes.
 export const SETTINGS = {
@@ -81,11 +82,7 @@ export function set(repo, change) {
 
 // A repo's main checkout on this hub (in its development folder's repos/<org>/<repo>) and default branch.
 export function checkoutOf(repo) {
-  let development = "~/Development";
-  try {
-    development = JSON.parse(readFileSync(join(HUB, "settings.json"), "utf8")).development ?? development;
-  } catch {}
-  const dev = development.replace(/^~(?=$|\/)/, process.env.HOME);
+  const dev = development();
   const root = join(dev, "repos");
   const org = existsSync(root) ? readdirSync(root).find((o) => existsSync(join(root, o, repo, ".git"))) : null;
   if (!org) throw new Refusal(`There's no ${repo} in ${development}/repos here.`, 3);

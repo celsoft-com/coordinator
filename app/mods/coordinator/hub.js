@@ -5,7 +5,8 @@
 
 import { machines, terminals } from "herdr";
 import { sh, machineLabel } from "./machine.js";
-import { LABEL, parseJson } from "./shared.js";
+import { LABEL, parseJson, COORD_HOME } from "./shared.js";
+import { coordJson } from "./install.js";
 
 const HUB = ".local/state/coordinator/hub";
 
@@ -21,7 +22,8 @@ export async function probeMachines() {
   const ready = machines().filter((m) => m.layout === "ready").map((m) => m.name);
   const probed = await Promise.all(
     ready.map(async (machine) => {
-      const r = await sh(machine, `cd "$HOME/${HUB}" 2>/dev/null || exit 9; cat settings.json 2>/dev/null; exit 0`, [], { timeout: 20000 }).catch(() => null);
+      // A hub's settings are its State's: coord reads them there (a hub always has coord).
+      const r = await sh(machine, `[ -d "$HOME/${HUB}" ] || exit 9; c="$HOME/${COORD_HOME}/bin/coord"; [ -x "$c" ] && exec "$c" hub settings; exit 0`, [], { timeout: 20000 }).catch(() => null);
       if (!r || (r.code !== 0 && r.code !== 9)) return null;
       const kept = parseJson(r.stdout.trim()) ?? {};
       return { machine, hub: r.code === 9 ? null : { development: kept.development ?? DEFAULTS.development, throttle: kept.throttle !== false, machines: Array.isArray(kept.machines) ? kept.machines : [] } };
@@ -30,12 +32,9 @@ export async function probeMachines() {
   return probed.filter(Boolean);
 }
 
-// Changes some of a hub's settings, keeping the rest as they are on the hub.
+// Changes some of a hub's settings, keeping the rest as they are on the hub: an Event on its log, through coord.
 export async function writeHubSettings(machine, change) {
-  const now = await sh(machine, `cat "$HOME/${HUB}/settings.json" 2>/dev/null; exit 0`, [], { timeout: 20000 });
-  const text = `${JSON.stringify({ ...(parseJson(now.stdout.trim()) ?? {}), ...change }, null, 2)}\n`;
-  const r = await sh(machine, `d="$HOME/${HUB}"; [ -d "$d" ] && printf %s "$1" > "$d/settings.json"`, [text], { timeout: 20000 });
-  if (r.code !== 0) throw new Error(`couldn't save ${machineLabel(machine)}'s hub settings: ${r.stderr.trim() || "it isn't a hub"}`);
+  await coordJson(machine, ["hub", "settings", "--set", JSON.stringify(change)]);
 }
 
 // On: the hub folder made, or the latest one switched off brought back (true). Off: the folder kept, renamed.

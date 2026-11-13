@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
+import { hubSettings, setHubSettings } from "./hub-settings.js";
 
-const SETTINGS = () => join(HUB, "settings.json");
 // On a machine: what the hub gave it (the accounts it sent, which account acts for each org), kept beside the hub's
 // folder, never in it, so a machine never looks like a hub.
 const GIVEN = () => join(dirname(HUB), "github.json");
@@ -28,13 +28,6 @@ const config = (dir, key) => {
   }
 };
 
-const hubSettings = () => {
-  try {
-    return JSON.parse(readFileSync(SETTINGS(), "utf8"));
-  } catch {
-    return {};
-  }
-};
 
 const expand = (p) => p.replace(/^~(?=$|\/)/, homedir());
 
@@ -69,13 +62,11 @@ export function orgs(development) {
 export function setOrg(org, value) {
   if (!/^[A-Za-z0-9._-]+$/.test(org ?? "")) throw new Refusal(`${org} isn't an org name.`, 2);
   if (!existsSync(HUB)) throw new Refusal("This machine isn't a hub.", 6);
-  const s = hubSettings();
-  s.orgs ??= {};
-  if (value === null) delete s.orgs[org];
-  else s.orgs[org] = Object.fromEntries(Object.entries(value).filter(([k, v]) => k in KEYS && v));
-  mkdirSync(HUB, { recursive: true });
-  writeFileSync(SETTINGS(), `${JSON.stringify(s, null, 2)}\n`);
-  return s.orgs[org] ?? null;
+  const orgs = { ...(hubSettings().orgs ?? {}) };
+  if (value === null) delete orgs[org];
+  else orgs[org] = Object.fromEntries(Object.entries(value).filter(([k, v]) => k in KEYS && v));
+  setHubSettings({ orgs });
+  return orgs[org] ?? null;
 }
 
 // The org's identity written into a repo's own config where it's missing (never over what's there); says what it set.

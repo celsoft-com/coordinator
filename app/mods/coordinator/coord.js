@@ -66,6 +66,7 @@ coord github give [<machine>] | given | orgs-receive   the hub's accounts and or
                                that last went, and (on a machine) which account acts for each org, piped in by the hub
 coord github sign-in | sign-in-status   gh's browser sign-in here, kept by the server: its one-time code at once, then whether it finished
 coord hub token                 a new token for the user's mod to reach this hub's API with (printed once, as JSON with the API's url)
+coord hub settings [--set <json>]  the hub's own settings; --set changes some, keeping the rest
 coord hub pair                  a code to pair the user's browser with this hub's pages, good once for 10 minutes
 coord hub key                   the hub's public SSH key, which the user's mod adds to each machine under the hub
 coord machine ls | add <name> <target> | update [<name>] | rm <name>
@@ -527,7 +528,7 @@ else if (command === "send") {
   const f = flags(args);
   const [sub, org] = f.rest;
   // The development folder: the hub's setting, or on a machine the one the hub hands over (--dev).
-  const dev = f.dev || (JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development");
+  const dev = f.dev || ((await import("./hub-settings.js")).hubSettings().development ?? "~/Development");
   try {
     if (sub === "set") {
       const r = accounts.setOrg(org, f.forget ? null : { login: f.login, name: f.name, email: f.email, ssh: f.ssh });
@@ -585,6 +586,16 @@ else if (command === "send") {
     if (e instanceof Exit) throw e;
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }
+} else if (command === "hub" && args[0] === "settings") {
+  // The hub's own settings, from its State; --set <json> changes some (a null takes one out), keeping the rest.
+  const { hubSettings, setHubSettings } = await import("./hub-settings.js");
+  const f = flags(args.slice(1));
+  try {
+    print(JSON.stringify(f.set ? setHubSettings(JSON.parse(f.set)) : hubSettings()));
+  } catch (e) {
+    if (e instanceof Exit) throw e;
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
 } else if (command === "hub" && args[0] === "pair") {
   // A code to pair the user's browser with this hub's pages (its documents), good once for 10 minutes; the one
   // before stops working.
@@ -623,7 +634,7 @@ else if (command === "send") {
       r = machines.add(name, target, io().input());
       // The hub's GitHub accounts go with it, so its agents can clone, push and open PRs from the start.
       const { giveAll } = await import("./accounts.js");
-      const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
+      const dev = (await import("./hub-settings.js")).hubSettings().development ?? "~/Development";
       try {
         r = { ...r, github: giveAll([name], machines.coordOn, dev)[name] };
       } catch (e) {
@@ -641,7 +652,7 @@ else if (command === "send") {
   // git's credential helper for GitHub (set by coord github receive): the org's account's token, on output only.
   if (args[0] === "get") {
     const accounts = await import("./accounts.js");
-    const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
+    const dev = (await import("./hub-settings.js")).hubSettings().development ?? "~/Development";
     io().out(accounts.credential(io().input(), dev, cwd()));
   }
 } else if (command === "secrets") {
