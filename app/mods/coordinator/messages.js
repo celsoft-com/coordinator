@@ -123,8 +123,9 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
   const waiting = () => waitingOf(state());
   const inbox = () => inboxOf(state());
 
-  // The user has seen a slot's messages.
+  // The user has seen a slot's messages: recorded only while some are unread.
   function markSeen({ slot }) {
+    if (!inbox()[slot]?.unread) return { slot, seen: state().seen?.[slot] ?? null };
     const at = new Date().toISOString();
     log.append({ type: "message.seen", slot, at });
     tryHc("label", "coordinator", `${LABEL.inbox}=${Date.now()}`);

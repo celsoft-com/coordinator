@@ -44,14 +44,20 @@ test("a message to a slot with no agent is kept and taken by its next agent", (t
   assert.deepEqual(r.after, {});
 });
 
-test("a message to the user is kept, unread on its slot until the user has seen it", (t) => {
+test("a message to the user is kept, unread on its slot until the user has seen it, which is recorded only while some are unread", (t) => {
   const r = run(scratch(t), `
     m.send({ from: { slot: "demo@t1", address: "t5" }, to: "user", message: "PR is up" });
     m.send({ from: { slot: "demo@t1", address: "t5" }, to: "user", message: "and green" });
     const before = m.inbox();
     m.markSeen({ slot: "demo@t1" });
-    console.log(JSON.stringify({ before, after: m.inbox() }));`);
+    const after = m.inbox();
+    const events = () => hubLog.after(0).filter((e) => e.type === "message.seen").length;
+    const marked = events();
+    m.markSeen({ slot: "demo@t1" });
+    m.markSeen({ slot: "web@t1" });
+    console.log(JSON.stringify({ before, after, marked, again: events() }));`);
   assert.equal(r.before["demo@t1"].unread, 2);
+  assert.deepEqual([r.marked, r.again], [1, 1], "seen again with nothing unread: nothing recorded");
   assert.equal(r.before["demo@t1"].last.message, "and green");
   assert.equal(r.after["demo@t1"].unread, 0);
 });
