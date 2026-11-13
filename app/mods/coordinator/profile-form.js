@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
 import { EVENTS } from "./hub-profiles.js";
-import { field, box, segmented, smallButton, link, chip, note, badge } from "./ui.js";
+import { field, box, segmented, smallButton, link, chip, note } from "./ui.js";
 import { onFor } from "./shared.js";
 
 const MODELS = [["", "Default"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]];
@@ -71,15 +71,15 @@ export class ProfileForm {
     cx.notify();
   }
 
-  // The hub's repos its On for takes in, listed as they're typed.
+  // How many of the hub's repos each pattern of its On for takes in, as they're typed; one that takes in none in red.
   matches(t) {
     const patterns = this.onFor.value().split(",").map((r) => r.trim()).filter(Boolean);
-    const hit = this.repos.filter((r) => onFor(patterns, r));
     if (!patterns.length) return div().text_size(11.5).text_color(t.dim).child("On for no repo yet.");
-    if (!hit.length) return div().text_size(11.5).text_color(t.blocked).child("Matches none of the hub's repos.");
-    return v_flex().gap(4)
-      .child(div().text_size(11.5).text_color(t.dim).child(`Matches ${hit.length} of the hub's ${this.repos.length} repos:`))
-      .child(h_flex().gap(6).flex_wrap().children(hit.map((r) => badge(t, r))));
+    return v_flex().gap(2).children(patterns.map((p, n) => {
+      const hit = this.repos.filter((r) => onFor([p], r)).length;
+      return div().id(`pf-match-${n}`).text_size(11.5).text_color(hit ? t.dim : t.blocked)
+        .child(`${p}: ${hit ? `${hit} of the hub's ${this.repos.length} repos` : "none of the hub's repos"}`);
+    }));
   }
 
   toggleSkill(group, name, cx) {

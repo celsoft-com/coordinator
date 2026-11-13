@@ -670,12 +670,10 @@ test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an 
   text = textOf(dialog.render(theme));
   for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Extra, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
   const form = dialog.openProfile.form;
-  assert.ok(textOf(dialog.render(theme)).includes("Matches 3 of the hub's 3 repos:"), "* takes in every repo");
-  form.onFor.set_value("org/*");
+  assert.ok(textOf(dialog.render(theme)).includes("*: 3 of the hub's 3 repos"), "* takes in every repo");
+  form.onFor.set_value("org/*, nobody/x");
   text = textOf(dialog.render(theme));
-  assert.ok(text.includes("Matches 2 of the hub's 3 repos:") && text.includes("org/web") && !text.includes("other/demo"), "org/* takes in that org's");
-  form.onFor.set_value("nobody/x");
-  assert.ok(textOf(dialog.render(theme)).includes("Matches none of the hub's repos."));
+  assert.ok(text.includes("org/*: 2 of the hub's 3 repos") && text.includes("nobody/x: none of the hub's repos") && !text.includes("org/web"), "a count for each pattern, never the repos listed");
   form.onFor.set_value("demo, api");
   find(dialog.render(theme), "st-pf-model-opus").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-pf-sk-mattpocock-skills-grilling").handlers.on_click(null, cx);
