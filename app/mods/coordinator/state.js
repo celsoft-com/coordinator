@@ -6,7 +6,7 @@
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {} });
 
 // The areas whose files from before the log are in State (State made before imports were recorded had messages).
 export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
@@ -57,6 +57,15 @@ const EVENTS = {
     if (profile === null) delete profiles[name];
     else profiles[name] = profile;
     return { ...s, profiles };
+  },
+  // The hub's list of skill installs, whole.
+  "skills.set": (s, { installs }) => ({ ...s, skills: installs }),
+  // How one machine has an install (installing, ok, failed with why); a null state takes the install's out.
+  "skills.status": (s, { source, machine, state }) => {
+    const all = { ...(s.skillsStatus ?? {}) };
+    if (state === null) delete all[source];
+    else all[source] = { ...(all[source] ?? {}), [machine]: state };
+    return { ...s, skillsStatus: all };
   },
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),

@@ -13,12 +13,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
+import { hubLog, hubState } from "./hub-log.js";
 import * as machines from "./machines.js";
 import { exclusive, waitWhile } from "./lock.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const LIST = () => join(HUB, "skills.json");
-const STATUS = () => join(HUB, "skills-status.json");
 const SHIPPED = { default: "Default", extra: "Extra" };
 
 const readJson = (file) => {
@@ -107,25 +106,22 @@ export function parse(text) {
   return null;
 }
 
-export const list = () => readJson(LIST())?.installs ?? [];
-const status = () => readJson(STATUS()) ?? {};
+export const list = () => hubState().skills ?? [];
+const status = () => hubState().skillsStatus ?? {};
 
 function save(installs) {
   if (!existsSync(HUB)) throw new Refusal("This machine isn't the hub.", 6);
-  writeFileSync(LIST(), `${JSON.stringify({ installs }, null, 2)}\n`);
+  hubLog().append({ type: "skills.set", installs });
 }
 
-function setStatus(source, machine, state) {
-  const all = status();
-  all[source] = { ...(all[source] ?? {}), [machine]: { ...state, at: Date.now() } };
-  writeFileSync(STATUS(), `${JSON.stringify(all, null, 2)}\n`);
-}
+const setStatus = (source, machine, state) => hubLog().append({ type: "skills.status", source, machine, state: state === null ? null : { ...state, at: Date.now() } });
 
 // Every machine skills go on: each one agents run on (switched on in Settings, Hub, Machines).
 const everywhere = () => machines.agentMachines();
 
 // Added to the list, then installed everywhere in the background.
-export function add(text) {
+export const add = (text) => hubLog().locked(() => add_(text));
+function add_(text) {
   const install = parse(text);
   if (!install) throw new Refusal(`${text} isn't something to install: an npx skills source (org/repo), or plugin@org/marketplace-repo.`, 2);
   if (list().some((i) => i.source === install.source)) return { install, added: false };
@@ -136,13 +132,12 @@ export function add(text) {
 }
 
 // Taken off the list, then uninstalled everywhere in the background.
-export function remove(source) {
+export const remove = (source) => hubLog().locked(() => remove_(source));
+function remove_(source) {
   const install = list().find((i) => i.source === source);
   if (!install) throw new Refusal(`${source} isn't on the hub's list of skills.`, 3);
   save(list().filter((i) => i.source !== source));
-  const all = status();
-  delete all[source];
-  writeFileSync(STATUS(), `${JSON.stringify(all, null, 2)}\n`);
+  setStatus(source, null, null);
   spawn(process.execPath, [join(HERE, "coord.js"), "skills", "uninstall-everywhere", JSON.stringify(install)], { detached: true, stdio: "ignore" }).unref();
   return { install, removed: true };
 }

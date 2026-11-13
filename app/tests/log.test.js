@@ -18,7 +18,9 @@ test("an Event applies once and in order: one already in is skipped, one after a
   assert.equal(apply(one, sent(1, "user", "hi")), one, "already in: State unchanged");
   assert.throws(() => apply(one, sent(3, "user", "late")), (e) => e.gap === true);
   assert.throws(() => apply(one, { seq: 2, type: "nothing.known" }), (e) => e.unknown === true);
-  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {} }, "applying never changes the State it's given");
+  const given = empty();
+  apply(given, sent(1, "user", "hi"));
+  assert.deepEqual(given, empty(), "applying never changes the State it's given");
 });
 
 test("the log: each Event on disk before it counts; a restart replays it to the same State; saved State drops older Events", async (t) => {

@@ -65,6 +65,8 @@ export const IMPORTS = {
     repoSettings: Object.fromEntries(files(join(dir, "hub", "repos"), ".json").map((f) => [f.slice(0, -5), json(join(dir, "hub", "repos", f), {})])),
     profiles: Object.fromEntries(files(join(dir, "hub", "profiles"), ".json").map((f) => [f.slice(0, -5), json(join(dir, "hub", "profiles", f), {})])),
   }),
+  // hub/skills.json and skills-status.json.
+  skills: (dir) => ({ skills: json(join(dir, "hub", "skills.json"), {}).installs ?? [], skillsStatus: json(join(dir, "hub", "skills-status.json"), {}) }),
   // hub/settings.json.
   hub: (dir) => ({ hub: json(join(dir, "hub", "settings.json"), {}) }),
   // slots/<repo>/<track>.json.
