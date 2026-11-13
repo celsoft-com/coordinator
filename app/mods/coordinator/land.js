@@ -4,12 +4,11 @@
 // or closes. The slot's stage is a label on its agent's terminal (coord.stage),
 // which every Herdr client sees live. Run by Node, never loaded by the mod.
 
-import { readFileSync, writeFileSync } from "node:fs";
 import { slotName, slotOf, parseSlot, LABEL } from "./shared.js";
-import { lockedSync } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
 import { readSlot, writeSlot, addWorkPr } from "./records.js";
+import { hubLog } from "./hub-log.js";
 import { own } from "./repo-settings.js";
 import { isSelf } from "./machines.js";
 import { handlersFor } from "./profiles.js";
@@ -19,27 +18,16 @@ const STAGE = LABEL.stage;
 
 
 // The landings being watched and the checkouts stuck after one: { landings, stuck }, read with get() and changed
-// one entry at a time with put(kind, key, value or undefined). fileStore keeps them in a file several processes
-// share (a landing, the watcher), each change a locked read-modify-write so none undoes another's; memoryStore
-// keeps a plain object ({ landings, stuck, save() }).
-export function fileStore(file) {
-  const read = () => {
-    try {
-      const d = JSON.parse(readFileSync(file, "utf8"));
-      return { landings: d.landings ?? {}, stuck: d.stuck ?? {} };
-    } catch {
-      return { landings: {}, stuck: {} };
-    }
-  };
+// one entry at a time with put(kind, key, value or undefined). logStore keeps them in the hub's State, each change
+// an Event on its log, which every process (a landing, the watcher) shares; memoryStore keeps a plain object
+// ({ landings, stuck, save() }).
+export function logStore() {
   return {
-    get: read,
-    put: (kind, key, value) =>
-      lockedSync(`${file}.lock`, () => {
-        const d = read();
-        if (value === undefined) delete d[kind][key];
-        else d[kind][key] = value;
-        writeFileSync(file, `${JSON.stringify(d, null, 2)}\n`);
-      }),
+    get: () => {
+      const s = hubLog().state();
+      return { landings: s.landings ?? {}, stuck: s.stuck ?? {} };
+    },
+    put: (kind, key, value) => hubLog().append({ type: "watch.put", kind, key, value: value === undefined ? null : value }),
   };
 }
 export function memoryStore(o) {
@@ -55,7 +43,7 @@ export function memoryStore(o) {
   };
 }
 
-// store: the landings being watched, kept across restarts (fileStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
+// store: the landings being watched, kept across restarts (logStore or memoryStore); hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done.
 export class Landings {

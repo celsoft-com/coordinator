@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD, slotRecord } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, sh, env, MOD, slotRecord, node } from "./helpers.js";
 
 // Landings on the hub, the slot recorded on machine "mini", whose steps run here (the same disk) and are logged.
 const onMini = (home, code, bin) =>
@@ -143,13 +143,12 @@ test("coord land lands in a process of its own, never the hub's server, and the 
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in "pr view https://"*) echo '{"state":"MERGED","title":"x","mergeCommit":{"oid":"abcdef1"}}' ;; *) exit 1 ;; esac\n`);
   chmodSync(join(bin, "gh"), 0o755);
-  const state = join(home, ".local/state/coordinator/state.json");
-  writeFileSync(state, JSON.stringify({ landings: { "demo@t11": { url: "https://github.com/o/demo/pull/9", machine: null, checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo" } }, stuck: {} }));
+  const watched = () => node(home, `const { logStore } = await import(mod + "/land.js"); console.log(JSON.stringify(logStore().get().landings));`);
+  node(home, `const { logStore } = await import(mod + "/land.js"); logStore().put("landings", "demo@t11", ${JSON.stringify({ url: "https://github.com/o/demo/pull/9", machine: null, checkout: join(home, "Development/repos/org/demo"), base: "main", more: false, told: {}, repo: "demo" })}); console.log("{}");`);
   execFileSync("node", [join(MOD, "coord.js"), "landings", "watch"], { cwd: home, env: { ...env(home), PATH: `${bin}:${env(home).PATH}` } });
-  assert.deepEqual(JSON.parse(readFileSync(state, "utf8")).landings, {}, "settled and let go");
+  assert.deepEqual(watched(), {}, "settled and let go");
   // Two processes changing the shared store at once lose nothing.
-  const file = join(home, ".local/state/coordinator/state.json");
-  const many = (who) => `const { fileStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = fileStore(${JSON.stringify(file)}); for (let i = 0; i < 25; i++) s.put("landings", "${who}" + i, { i });`;
-  await Promise.all(["a", "b"].map((who) => new Promise((done, fail) => execFile("node", ["--input-type=module", "-e", many(who)], (e) => (e ? fail(e) : done())))));
-  assert.equal(Object.keys(JSON.parse(readFileSync(file, "utf8")).landings).length, 50);
+  const many = (who) => `const { logStore } = await import(${JSON.stringify(MOD + "/land.js")}); const s = logStore(); for (let i = 0; i < 25; i++) s.put("landings", "${who}" + i, { i });`;
+  await Promise.all(["a", "b"].map((who) => new Promise((done, fail) => execFile("node", ["--input-type=module", "-e", many(who)], { env: env(home) }, (e) => (e ? fail(e) : done())))));
+  assert.equal(Object.keys(watched()).length, 50);
 });

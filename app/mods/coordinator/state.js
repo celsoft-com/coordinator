@@ -6,7 +6,7 @@
 // Messages kept in State: the latest this many.
 const MESSAGES = 5000;
 
-export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {} });
+export const empty = () => ({ seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {}, hub: {}, repos: [], repoSettings: {}, profiles: {}, skills: [], skillsStatus: {}, landings: {}, stuck: {}, throttle: {} });
 
 // The areas whose files from before the log are in State (State made before imports were recorded had messages).
 export const importedOf = (s) => s.imported ?? (s.messages ? ["messages"] : []);
@@ -67,6 +67,15 @@ const EVENTS = {
     else all[source] = { ...(all[source] ?? {}), [machine]: state };
     return { ...s, skillsStatus: all };
   },
+  // A landing being watched, or a checkout stuck after one, by its key; a null value lets it go.
+  "watch.put": (s, { kind, key, value }) => {
+    const all = { ...(s[kind] ?? {}) };
+    if (value === null) delete all[key];
+    else all[key] = value;
+    return { ...s, [kind]: all };
+  },
+  // The throttles, every machine's, whole.
+  "throttle.saved": (s, { throttle }) => ({ ...s, throttle }),
   // Fields of a slot's record set (machine, stage, landing, reminders), the rest kept.
   "slot.set": (s, { slot, fields, at }) => withSlot(s, slot, { ...slotOf(s, slot), ...fields, slot, updated: at }),
   // A slot's property by name: replaced in place, or taken out with no value.

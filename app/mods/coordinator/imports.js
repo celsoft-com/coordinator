@@ -67,6 +67,11 @@ export const IMPORTS = {
   }),
   // hub/skills.json and skills-status.json.
   skills: (dir) => ({ skills: json(join(dir, "hub", "skills.json"), {}).installs ?? [], skillsStatus: json(join(dir, "hub", "skills-status.json"), {}) }),
+  // state.json (the landings being watched, the checkouts stuck after one) and throttle.json.
+  watching: (dir) => {
+    const d = json(join(dir, "state.json"), {});
+    return { landings: d.landings ?? {}, stuck: d.stuck ?? {}, throttle: json(join(dir, "throttle.json"), {}) };
+  },
   // hub/settings.json.
   hub: (dir) => ({ hub: json(join(dir, "hub", "settings.json"), {}) }),
   // slots/<repo>/<track>.json.

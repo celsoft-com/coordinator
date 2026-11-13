@@ -337,11 +337,11 @@ else if (command === "send") {
   if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
   // Landed here, in this process of its own (never in the hub's server, which a long landing would hold up); the
   // server is asked only for quick things: the agents there are, and messages to send.
-  const { Landings, fileStore } = await import("./land.js");
+  const { Landings, logStore } = await import("./land.js");
   const { changes } = await import("./changes.js");
   const told = [];
   const agents = (await attempt("ls")) ?? [];
-  const landings = new Landings(fileStore(join(STATE, "state.json")), {
+  const landings = new Landings(logStore(), {
     hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
     tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
     addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
@@ -364,13 +364,13 @@ else if (command === "send") {
 } else if (command === "landings" && args[0] === "watch") {
   // One look at every open landing PR and stuck checkout, in a process of its own, one at a time (the hub's
   // server starts it each minute; one still running when the next is due lets it go).
-  const { Landings, fileStore } = await import("./land.js");
+  const { Landings, logStore } = await import("./land.js");
   const { changes } = await import("./changes.js");
   const { exclusive } = await import("./lock.js");
   const told = [];
   await exclusive(join(STATE, "watch.lock"), { stale: 30 * 60_000 }, async () => {
     const agents = (await attempt("ls")) ?? [];
-    new Landings(fileStore(join(STATE, "state.json")), {
+    new Landings(logStore(), {
       hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
       tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
       addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,

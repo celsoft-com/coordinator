@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSlot, slotName, slotOfTerminal, sender, LABEL } from "./shared.js";
-import { fileStore } from "./land.js";
+import { logStore } from "./land.js";
 import { changes } from "./changes.js";
 import { checkoutOf } from "./repo-settings.js";
 import { handlersFor } from "./profiles.js";
@@ -34,7 +34,6 @@ import { createInterface } from "node:readline";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
-const STORE = join(STATE, "state.json");
 const WATCH_MS = 60_000;
 const GIVE_MS = 10 * 60_000;
 const READ_MS = 20_000;
@@ -62,7 +61,6 @@ const readJson = (file) => {
   }
 };
 
-// What survives a restart, the landings being watched, is in STORE (land.js fileStore).
 
 // On the hub, a terminal on a machine agents run on (machine/t7): its agents are the hub's to deliver to.
 const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
@@ -170,12 +168,11 @@ export function serve(path) {
   hubLog.follow();
   const mail = messages({ log: hubLog, agents, hc, deliver });
   const history = changes();
-  const THROTTLE = join(STATE, "throttle.json");
   // Each machine's memory and its agents', read every 20 seconds (the hub's own computer here, the rest with coord
   // stats there, never holding the server up); a machine out of reach has no reading, and its level holds.
   const readings = {};
   const machineOfTerminal = (t) => (String(t.address).includes("/") ? String(t.address).split("/")[0] : selfName());
-  const throttle = new Throttles(readJson(THROTTLE) ?? {}, {
+  const throttle = new Throttles(hubLog.state().throttle ?? {}, {
     // On its own, never waiting here (closing an agent waits while the user has a draft in its terminal).
     hc: (...a) => execFile(HC, a, () => {}),
     tell: (slot, message) => mail.send({ from: { name: "coordinator" }, to: slot, message }),
@@ -186,7 +183,7 @@ export function serve(path) {
     readings: () => readings,
     // Switched off in the hub's settings ("throttle": false), it holds and closes nothing.
     on: () => hubSettings().throttle !== false,
-    save: (all) => writeFileSync(THROTTLE, `${JSON.stringify(all, null, 2)}\n`),
+    save: (all) => hubLog.append({ type: "throttle.saved", throttle: all }),
   });
   let reading = false;
   const readMachines = async () => {
@@ -215,7 +212,7 @@ export function serve(path) {
     }
   };
   const withAddress = (from) => addressed(from, agents);
-  const landingStore = fileStore(STORE);
+  const landingStore = logStore();
   rmSync(SOCKET, { force: true });
   const version = codeVersion();
   const fresh = () => !existsSync(join(HERE, ".installing")) && codeVersion() === version;
