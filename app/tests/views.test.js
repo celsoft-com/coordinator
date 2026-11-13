@@ -214,6 +214,15 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   assert.ok(calls.some((c) => c.includes("adopt t2 --slot coordinator@herdr-mod --repo org/coordinator --on mini")), "the slot named, since herdr-core's folder is where the terminal started");
   const [opened, closed] = fake.runs.slice(-2);
   assert.deepEqual([opened[0], opened[1].folder, opened[1].argv.slice(-2), closed[0]], ["tab.new", "/Users/u/.herdr/worktrees/coordinator/herdr-mod", ["--session", "s1"], "tab.close"], "its conversation carried on as the slot's agent in its worktree, its old tab closed");
+  // A Coordinator agent, restarted from its Slot view: its conversation carried on as the slot's agent, the same way.
+  fake.terminals = [{ address: "mini/t2", labels: { ...LABELS, "coord.slot": "coordinator@herdr-mod" }, argv: COORD_START, cwd: "/Users/u" }];
+  assert.ok(!find(view.render(theme), "slot-adopt"), "no Take it on for Coordinator's own agent");
+  const before = fake.runs.length;
+  find(view.render(theme), "slot-restart").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.equal(view.error, null);
+  const [reopened, reclosed] = fake.runs.slice(before);
+  assert.deepEqual([reopened[0], reopened[1].argv.slice(-2), reclosed[0]], ["tab.new", ["--session", "s1"], "tab.close"], "Restart carries its conversation on as the slot's agent");
   // An error belongs to the slot it happened on: moving to another slot clears it.
   view.error = "t2 isn't a terminal here.";
   fake.spaces = [...fake.spaces, { ...fake.spaces[0], id: "other", folder: "/Users/u/.herdr/worktrees/api/fix", name: "fix" }];

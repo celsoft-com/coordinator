@@ -111,15 +111,16 @@ export class SlotView {
     this.error = String(e?.message ?? e);
   }
 
-  // A hand-started Claude taken on: its conversation carries on in a new tab as the slot's agent.
-  adopt(cx, c, a) {
+  // Its agent restarted, or a hand-started Claude taken on: its conversation carries on in a new tab as the slot's
+  // agent, on the latest code, with the bus and its profiles.
+  adopt(cx, c, a, done = "taken on") {
     if (this.adopting) return;
     this.adopting = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         await adopt(c.space, c.slot, a);
-        notify({ title: `${c.name} taken on`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
+        notify({ title: `${c.name} ${done}`, body: "Its conversation carries on as the slot's agent, with the bus and its profiles.", level: "info" });
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
@@ -187,8 +188,10 @@ export class SlotView {
       .child(h_flex().gap(6).items_center()
         .child(icon(t, "mods/workspace-chrome/branch.svg", { tone: "dim" }))
         .child(words(t, `${c.slot.track} · ${machineLabel(c.space.machine)}`, { grow: true, truncate: true, size: "meta", tone: "dim" })))
-      // Its buttons: Zed on its machine (where its focused terminal is, else its worktree), and Remove.
+      // Its buttons: Restart its agent (its conversation carried on as the slot's agent, on the latest code, bus and
+      // profiles), Zed on its machine (where its focused terminal is, else its worktree), and Remove.
       .child(h_flex().pt(8).gap(6).items_center()
+        .when(Boolean(a), (el) => el.child(button(t, "slot-restart", this.adopting ? "Restarting…" : "Restart", (cx) => this.adopt(cx, c, a, "restarted"))))
         .when(Boolean(placeOf(c.space)), (el) => el.child(button(t, "slot-zed", "Zed", () => {
           const cwd = c.space.active ? focused()?.cwd : null;
           openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => notify({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
