@@ -73,7 +73,6 @@ export class ReposView {
     const hub = this.hub();
     if (!hub) return panelFrame(t, "repos", "Repos", v_flex().p(14).child(note(t, "No hub yet: pick one in Coordinator's Settings, Hub.")));
     const body = v_flex().id("rv-list").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(6).pb(12)
-      .child(div().pb(4).text_size(11.5).line_height("16px").text_color(t.dim).child("The repos the hub works with. Each is cloned where work needs it."))
       .children(this.repos === null ? [note(t, hub.online ? "Reading…" : "The hub is out of reach.")]
         : this.repos.length ? byOrg(this.repos).flatMap(([org, repos]) => [panelSection(t, org), ...repos.map((r) => this.row(t, r))])
         : [note(t, "None yet: add one with +.")])

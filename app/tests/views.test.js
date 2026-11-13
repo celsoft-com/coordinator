@@ -542,7 +542,7 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   const view = new ReposView(null, cx);
   await cx.settle();
   let text = textOf(view.render(theme));
-  assert.ok(text.includes("demo") && text.includes("The repos the hub works with"));
+  assert.ok(text.includes("demo"));
   assert.ok(text.indexOf("Acme") < text.indexOf("tools") && text.indexOf("tools") < text.indexOf("org") && text.indexOf("org") < text.indexOf("demo"), "grouped by org, orgs in order");
   assert.ok(!calls.some((c) => c.includes('cd "$d/repos"')), "never read from a machine's clones");
   find(view.render(theme), "rv-add").handlers.on_click(null, cx);
