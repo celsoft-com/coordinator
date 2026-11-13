@@ -54,7 +54,9 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
   await cx.settle();
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
-  view.shown.issues = { mini: [{ slug: "herdr-mod", title: "The rebuild", state: "held", plans: [{ name: "Plan", approved: null }], slots: [{ repo: "coordinator", status: "working" }, { repo: "api", status: "not started" }] }] };
+  fake.hubState = { seq: ++hubSeq, imported: [], messages: [], pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { machine: "mini", properties: [], badges: [] } }, issues: { "herdr-mod": { title: "The rebuild", repos: ["coordinator", "api"], plans: [{ name: "Plan", approved: null }], body: "" } }, docs: {}, changes: {}, hub: {} };
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  await followHub(() => {}, { forever: false, wait: async () => {} });
   const tree = view.render(cx);
   for (const want of ["The rebuild", "Plan waits", "api", "not started"]) assert.ok(textOf(tree).includes(want), want);
   find(tree, "ns-mini-herdr-mod-api").handlers.on_hover(true, cx);
@@ -880,24 +882,21 @@ test("an issue's actions, from the profiles on for its repos, give its slots the
 });
 
 test("a plan newly waiting for the user is told once, never one waiting when the app started", async () => {
-  const issue = (plans) => [{ slug: "t1", title: "One", state: "held", repos: ["demo"], slots: [], plans }];
-  let now = issue([{ name: "Old plan", approved: null }]);
-  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: JSON.stringify(args.includes("ls") ? now : {}), stderr: "" });
+  const kept = (plans) => ({ title: "One", repos: ["demo"], plans, body: "" });
+  fake.hubState = { seq: ++hubSeq, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: { t1: kept([{ name: "Old plan", approved: null }]) }, docs: {}, changes: {}, hub: {} };
+  fake.hubEvents = [];
+  fake.exec = async (_cmd, args) => (args.join(" ").includes("printenv") ? { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" } : { code: 0, stdout: "{}", stderr: "" });
   fake.notes = [];
   const view = new Coordinator();
   const cx = fakeCx();
   view.init({}, cx);
   await cx.settle();
-  // This stand-in hub answers only coord: its setup check (run at start) is put back to ready.
-  fake.shared["coordinator.checks"] = { mini: { problems: [], at: 0 } };
-  view.shown.readIssues(cx);
-  await cx.settle();
-  assert.ok(!fake.notes.some((n) => /waits for you/.test(n.title)));
-  now = issue([{ name: "Old plan", approved: null }, { name: "Phase 2", approved: null }]);
-  view.shown.readIssues(cx);
-  await cx.settle();
-  view.shown.readIssues(cx);
-  await cx.settle();
-  const { readHubIssues } = await import(join(MOD, "hub-issues.js"));
+  const { followHub } = await import(join(MOD, "hub-state.js"));
+  const step = () => followHub(() => view.shown.onState(), { forever: false, wait: async () => {} });
+  await step();
+  assert.ok(!fake.notes.some((n) => /waits for you/.test(n.title)), "nothing told for what was there when State came");
+  fake.hubEvents = [{ seq: fake.hubState.seq + 1, type: "issue.saved", slug: "t1", issue: kept([{ name: "Old plan", approved: null }, { name: "Phase 2", approved: null }]), at: "t" }];
+  await step();
+  await step();
   assert.deepEqual(fake.notes.filter((n) => /waits for you/.test(n.title)).map((n) => n.title), ["t1: Phase 2 waits for you"]);
 });

@@ -66,3 +66,15 @@ export function inboxOf(state) {
 
 // An issue's documents: each record with its name.
 export const docsOf = (state, slug) => Object.entries(state.docs?.[slug] ?? {}).map(([name, d]) => ({ name, ...d }));
+
+// The throttles as the hub reports them: the worst level, what's away, ready to come back and asked, overall and by
+// machine ("" the hub's own computer).
+export function throttleOf(state) {
+  const saved = state.throttle ?? {};
+  const machines = saved.machines ?? (Object.keys(saved).length ? { "": saved } : {});
+  const RANKED = ["ok", "soft", "hard"];
+  const each = Object.fromEntries(Object.entries(machines).map(([k, s]) => [k, { level: s.level ?? "ok", away: s.away ?? [], ready: s.ready ?? [], asked: Object.keys(s.asked ?? {}) }]));
+  const list = Object.values(each);
+  const level = list.reduce((w, x) => (RANKED.indexOf(x.level) > RANKED.indexOf(w) ? x.level : w), "ok");
+  return { level, away: list.flatMap((x) => x.away), ready: list.flatMap((x) => x.ready), asked: list.flatMap((x) => x.asked), machines: each };
+}

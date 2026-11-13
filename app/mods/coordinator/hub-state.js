@@ -35,8 +35,8 @@ async function keep() {
 // Event, or after a while with none), on the view's own timer; cx.notify() whenever State or how current it is
 // changes, after `changed()` when given.
 let following = false;
-let busy = false;
 export function follow(cx, changed) {
+  let busy = false;
   const once = () => {
     if (busy) return;
     busy = true;

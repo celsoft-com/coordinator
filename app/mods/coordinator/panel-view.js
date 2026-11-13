@@ -8,13 +8,14 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, terminals, run, notify, focused } from "herdr";
 import { LABEL } from "./shared.js";
-import { readHubIssues, lacks } from "./hub-issues.js";
-import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
+import { lacks } from "./hub-issues.js";
+import { newForUser, lastSeenTimes } from "./hub-messages.js";
+import { hubState, follow } from "./hub-state.js";
+import { issuesOf, inboxOf, waitingOf, throttleOf } from "./derive.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
-import { readThrottle, broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
+import { broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
 import { followSettings, hubs } from "./store.js";
-import { serverLabels } from "./hub.js";
 import { machineKey, machineLabel } from "./machine.js";
 import { checksOf } from "./check.js";
 import { openCheck } from "./check-view.js";
@@ -29,7 +30,6 @@ import { hubHeader, note, stageBadge, agentStatus, programIcon, trackHeader, gro
 
 const WATCH_MS = 1000;
 // Hubs say when issues change (a label on their server's terminal); this look is for a hub whose server isn't running.
-const ISSUES_MS = 60_000;
 const KEEP_MS = 10 * 60_000;
 // Landing's own stages, shown as a badge; an agent's own word goes on its row's second line.
 const LANDING_STAGES = ["landing", "pr", "landed"];
@@ -48,17 +48,14 @@ const act = (title, work) => work().catch((e) => notify({ title, body: String(e?
 export class PanelView {
   constructor(_view, cx) {
     ensureLayout();
-    this.issues = {};
-    this.mail = {};
-    this.throttles = {};
     this.mailSeen = undefined;
     this.resumed = {};
     this.stages = {};
     this.hovered = null;
     this.checking = new Set();
     followSettings(cx);
+    follow(cx, () => this.onState());
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
-    cx.timer.every(ISSUES_MS, (cx) => this.readIssues(cx));
     cx.timer.every(KEEP_MS, (cx) => this.keepAll(cx));
     cx.timer.every(GITHUB_MS, () => accountSync.tick(hubs()));
     accountSync.tick(hubs());
@@ -66,29 +63,49 @@ export class PanelView {
     this.keepAll(cx);
   }
 
-  // What changed since the last look: a hub's issues (read them), a hub never checked (check it), a stage moved on (say so).
+  // A hub never checked (check it), a stage moved on (say so).
   watch(cx) {
-    const online = hubs().map((h) => [machineKey(h.machine), h.online]);
-    const labels = serverLabels();
-    const issuesStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.changed]])]);
-    if (issuesStamp !== this.issuesStamp) {
-      this.issuesStamp = issuesStamp;
-      this.readIssues(cx);
-    }
-    const throttleStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.throttle], l[LABEL.ready]])]);
-    if (throttleStamp !== this.throttleStamp) {
-      this.throttleStamp = throttleStamp;
-      this.readThrottles(cx);
-    }
-    const mailStamp = JSON.stringify([online, Object.entries(labels).map(([k, l]) => [k, l[LABEL.inbox], l[LABEL.pending]])]);
-    if (mailStamp !== this.mailStamp) {
-      this.mailStamp = mailStamp;
-      this.readMail(cx);
-    }
     for (const h of hubs()) if (h.online && !checksOf(h.machine)) this.keep(cx, h);
     const { next, notes } = stageNotices(this.stages, this.agentStages());
     this.stages = next;
     for (const n of notes) notify(n);
+  }
+
+  // The hub's State as this copy has it, by the hub's machine key, as the panel draws it: its issues, the user's
+  // messages and the slots whose messages wait, and its throttles.
+  get issues() {
+    const h = hubs()[0];
+    return h && hubState() ? { [machineKey(h.machine)]: issuesOf(hubState(), { all: true }).map((i) => ({ machine: h.machine, ...i })) } : {};
+  }
+  get mail() {
+    const h = hubs()[0];
+    return h && hubState() ? { [machineKey(h.machine)]: { inbox: inboxOf(hubState()), waiting: waitingOf(hubState()) } } : {};
+  }
+  get throttles() {
+    const h = hubs()[0];
+    return h && hubState() ? { [machineKey(h.machine)]: throttleOf(hubState()) } : {};
+  }
+
+  // State changed: a plan newly waiting and a message newly to the user each told once (none for what was there
+  // when State first came), slots whose messages wait brought back, and the throttle's ready ones brought back.
+  onState() {
+    const issues = this.issues;
+    for (const h of hubs()) {
+      const key = machineKey(h.machine);
+      const waiting = (issues[key] ?? []).filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
+      this.plansSeen ??= {};
+      if (this.plansSeen[key])
+        for (const [k, i, p] of waiting)
+          if (!this.plansSeen[key].has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
+      this.plansSeen[key] = new Set(waiting.map(([k]) => k));
+    }
+    const mail = this.mail;
+    if (this.mailSeen !== undefined)
+      for (const n of newForUser(this.mailSeen, mail))
+        notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
+    this.mailSeen = lastSeenTimes(mail);
+    this.bringBack(mail);
+    this.bringThrottled();
   }
 
   agentStages() {
@@ -97,50 +114,6 @@ export class PanelView {
       const space = spaces().find((s) => s.id === a.space);
       const slot = space ? slotOfSpace(space) : null;
       return slot ? [{ address: a.address, pane: a.pane, slot: `${slot.repo}@${slot.track}`, stage: labels.get(a.address)?.[LABEL.stage] ?? null }] : [];
-    });
-  }
-
-  // The hub's issues, for the titles over their tracks.
-  readIssues(cx) {
-    if (this.reading) return;
-    this.reading = true;
-    cx.spawn(async (cx) => {
-      const { issues, errors } = await readHubIssues();
-      const next = {};
-      for (const i of issues) (next[machineKey(i.machine)] ??= []).push(i);
-      // A plan newly waiting for the user is told once; those waiting when a hub's issues are first read aren't.
-      this.plansSeen ??= {};
-      for (const h of hubs().filter((h) => h.online && !errors[machineKey(h.machine)] && lacks(h.machine).length === 0)) {
-        const key = machineKey(h.machine);
-        const waiting = (next[key] ?? []).filter((i) => i.state !== "closed").flatMap((i) => (i.plans ?? []).filter((p) => !p.approved).map((p) => [`${i.slug}|${p.name}`, i, p]));
-        if (this.plansSeen[key])
-          for (const [k, i, p] of waiting)
-            if (!this.plansSeen[key].has(k)) notify({ title: `${i.slug}: ${p.name} waits for you`, body: `${i.title}. Open it in Issues to read and approve it.`, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "issues" } } });
-        this.plansSeen[key] = new Set(waiting.map(([k]) => k));
-      }
-      if (JSON.stringify(next) !== JSON.stringify(this.issues)) {
-        this.issues = next;
-        cx.notify();
-      }
-      this.reading = false;
-    });
-  }
-
-  // The user's messages (each new one told), and slots whose messages wait for an agent: each brought back,
-  // once per new message, as a message to a slot always did.
-  readMail(cx) {
-    if (this.readingMail) return;
-    this.readingMail = true;
-    cx.spawn(async (cx) => {
-      const mail = await readMail();
-      if (this.mailSeen !== undefined)
-        for (const n of newForUser(this.mailSeen, mail))
-          notify({ title: `From ${n.slot}`, body: n.message.message, level: "info", action: { name: "layout.select", args: { stack: "panel-body", child: "slot" } } });
-      this.mailSeen = lastSeenTimes(mail);
-      this.mail = mail;
-      this.bringBack(mail);
-      this.readingMail = false;
-      cx.notify();
     });
   }
 
@@ -166,26 +139,25 @@ export class PanelView {
       }
   }
 
-  // The hub's throttles: the worst level for its heading, and the agents ready to come back, brought back here (a slot
-  // resumed, a held start run), each told back to its hub.
-  readThrottles(cx) {
-    cx.spawn(async (cx) => {
-      for (const h of hubs().filter((h) => h.online)) {
-        const th = await readThrottle(h.machine);
-        this.throttles[machineKey(h.machine)] = th;
-        for (const r of th?.ready ?? []) {
-          if (r.why === "held" && r.start) {
-            const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
-            if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true, on: r.start.on ?? null }));
-          } else {
-            const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
-            if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space), h.machine));
-          }
-          await broughtBack(h.machine, r.slot);
+  // The throttles' agents ready to come back, brought back here (a slot resumed, a held start run), each told back to
+  // the hub once.
+  bringThrottled() {
+    for (const h of hubs().filter((h) => h.online)) {
+      const th = this.throttles[machineKey(h.machine)];
+      for (const r of th?.ready ?? []) {
+        const k = `${machineKey(h.machine)}|${r.slot}|${r.at}`;
+        if (this.brought?.has(k)) continue;
+        (this.brought ??= new Set()).add(k);
+        if (r.why === "held" && r.start) {
+          const issue = (this.issues[machineKey(h.machine)] ?? []).find((i) => i.slug === r.start.issue);
+          if (issue) act(`Couldn't start ${issue.slug}`, () => startIssue(h.machine, h.development, { ...issue, repos: r.start.repos?.length ? r.start.repos : issue.repos }, { admitted: true, on: r.start.on ?? null }));
+        } else {
+          const space = spaces().find((s) => slotOfSpace(s) && `${slotOfSpace(s).repo}@${slotOfSpace(s).track}` === r.slot);
+          if (space && !agents().some((a) => a.space === space.id)) act(`Couldn't bring ${r.slot} back`, () => resume(space, slotOfSpace(space), h.machine));
         }
+        broughtBack(h.machine, r.slot);
       }
-      cx.notify();
-    });
+    }
   }
 
   keepAll(cx) {
