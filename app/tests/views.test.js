@@ -360,6 +360,26 @@ test("Settings, Hub: picking a machine changes nothing until its prompt is answe
   fake.exec = null;
 });
 
+test("a machine with agents still running can't be switched off, naming them", async () => {
+  fake.props = { dialog: "settings" };
+  const kept = { settings: fake.shared["coordinator.settings"], machines: fake.machines, spaces: fake.spaces, agents: fake.agents };
+  const hubs = kept.settings.hubs.map((h) => ({ ...h, machines: ["box"] }));
+  fake.shared["coordinator.settings"] = { ...kept.settings, hubs };
+  fake.machines = [...kept.machines, { name: "box", layout: "ready" }];
+  fake.spaces = [{ id: "sb", name: "demo", machine: "box", folder: "/home/u/.herdr/worktrees/demo/t1", tabs: [] }];
+  fake.agents = [{ address: "box/t4", space: "sb", pane: "p9", status: "working" }];
+  try {
+    const cx = fakeCx();
+    const dialog = new SettingsDialog(null, cx);
+    find(dialog.render(theme), "st-m-box").handlers.on_click(null, cx);
+    await cx.settle();
+    assert.match(dialog.notes.machines?.message ?? "", /box still has agents running: demo@t1\. Stop them first\./);
+  } finally {
+    Object.assign(fake, { machines: kept.machines, spaces: kept.spaces, agents: kept.agents });
+    fake.shared["coordinator.settings"] = kept.settings;
+  }
+});
+
 test("Settings, Hub: a machine still running a hub that isn't the chosen one is shown, with Shut down", () => {
   fake.props = { dialog: "settings" };
   fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], running: ["old"] };

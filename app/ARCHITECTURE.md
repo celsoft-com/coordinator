@@ -52,11 +52,13 @@ The mod installs and updates the hub; the hub installs and updates the commands 
 
 ## Building it
 
+Alongside step 3: the bus (each agent's Port with its one `send` tool, answered by the hub as its slot) and leads and followers.
+
 Each step works on its own and is committed as it's done; the rest of the rebuild keeps working meanwhile.
 
-1. **One hub, reached by its API:** the hub's `coord` server answers HTTP on the tailnet (encrypted by it) with the user's token; the mod talks to the hub that way, and Settings has one hub.
-2. **Machines under the hub:** the hub adds each machine to its own herdr-core and keeps `coord` current there.
-3. **Agents on any machine:** the user picks the machine; the hub prepares the slot there (worktree, secrets, launch file, token); the mod opens its space running the agent, which reaches the hub over MCP with its own token.
+1. **One hub, reached by its API** (done): the hub's `coord` server answers HTTP on the tailnet (encrypted by it) with the user's token; the mod talks to the hub that way, and Settings has one hub.
+2. **Machines under the hub** (done): the hub adds each machine to its own herdr-core and keeps `coord` current there.
+3. **Agents on any machine** (done): the user picks the machine; the hub prepares the slot there (worktree, secrets, launch file, token); the mod opens its space running the agent, which reaches the hub over MCP with its own token.
 4. **Landing and PR watching,** run by the hub on the slot's machine.
 5. **The user's logins,** sent by the hub to every machine.
 6. **Moving a slot** from one machine to another.

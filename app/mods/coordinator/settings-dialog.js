@@ -3,7 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { machines, closeOverlay, props, settings as appSettings } from "herdr";
+import { machines, spaces, agents, closeOverlay, props, settings as appSettings } from "herdr";
+import { slotOfSpace } from "./slots.js";
 import { settings, hubs, hubOf, load, writeLocal, publish, applyPanels } from "./store.js";
 import { syncer, syncStatus } from "./sync.js";
 import { checksOf } from "./check.js";
@@ -212,6 +213,9 @@ export class SettingsDialog {
     const flip = (m) => (_e, cx) => {
       const name = nameOf(m);
       this.act(cx, "machines", on.has(name) ? "Releasing…" : "Getting it ready…", async () => {
+        // Never while a slot there has a live agent: it would lose the hub.
+        const live = on.has(name) ? spaces().filter((sp) => sameMachine(sp.machine ?? null, m.name ?? null) && slotOfSpace(sp) && agents().some((a) => a.space === sp.id)) : [];
+        if (live.length) throw new Error(`${name} still has agents running: ${live.map((sp) => `${slotOfSpace(sp).repo}@${slotOfSpace(sp).track}`).join(", ")}. Stop them first.`);
         const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
         if (on.has(name) && !self(m)) await release(hub.machine, name);
         await writeHubSettings(hub.machine, { machines: next, self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
