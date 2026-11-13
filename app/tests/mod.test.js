@@ -40,7 +40,7 @@ test("commands run with the PATH the user's own shell sets", async (t) => {
   fake.exec = (cmd, args, opts) => (args.join(" ").includes("printenv PATH") ? { code: 0, stdout: "/bin/zsh\nnoise from .zshrc\n/opt/tools/bin:/usr/bin:/bin\n", stderr: "" } : realExec(cmd, args, opts));
   machine.forgetPath("m");
   const r = await machine.sh("m", 'printf "%s|%s" "$PATH" "$1"', ["two words"]);
-  assert.match(r.stdout, /^\/opt\/tools\/bin:/);
+  assert.match(r.stdout, /^(?:[^:|]*coord-test-hc-[^:|]*:)?\/opt\/tools\/bin:/, "the user's PATH first (after the tests' stand-in hc)");
   assert.match(r.stdout, /\|two words$/);
   assert.equal((await machine.userShell("m")).shell, "/bin/zsh");
 });

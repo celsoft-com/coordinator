@@ -1,8 +1,9 @@
 // A fake of Herdr's herdr module: state a test sets on `fake`, commands it records, and exec that runs
 // real programs with each machine's own scratch home (fake.homes[machine ?? ""]).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 export const fake = {
   shared: {},
@@ -24,10 +25,19 @@ export const fake = {
   knownAgents: null,
 };
 
+// A stand-in hc that refuses everything, first on every machine's PATH: a coord a test runs there must never reach
+// the real herdr-core (it would start or replace the real hub's server, named coordinator like its own).
+const STAND_IN = mkdtempSync(join(tmpdir(), "coord-test-hc-"));
+writeFileSync(join(STAND_IN, "hc"), "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n");
+chmodSync(join(STAND_IN, "hc"), 0o755);
+process.on("exit", () => rmSync(STAND_IN, { recursive: true, force: true }));
+
 export function realExec(cmd, args = [], { on = null, timeout = 30000 } = {}) {
   const home = fake.homes[on ?? ""];
+  // machine.js runs commands as `sh -c '…PATH="$1:$PATH"…' sh <the user's PATH> …`: the stand-in goes first there too.
+  const argv = cmd === "sh" && args[0] === "-c" && String(args[1]).includes('PATH="$1:$PATH"') ? [...args.slice(0, 3), `${STAND_IN}:${args[3] ?? ""}`, ...args.slice(4)] : args;
   try {
-    const stdout = execFileSync(cmd, args, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(home ? { HOME: home } : {}) } });
+    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${STAND_IN}:${process.env.PATH}`, ...(home ? { HOME: home } : {}) } });
     return { code: 0, stdout, stderr: "" };
   } catch (e) {
     return { code: e.status ?? -1, stdout: e.stdout ?? "", stderr: e.stderr ?? String(e.message) };
