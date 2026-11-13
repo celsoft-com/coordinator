@@ -3,7 +3,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { sectionHeading, about, listRow, link, field, smallButton, note, progress } from "./ui.js";
+import { about, listRow, link, field, smallButton, note, progress } from "./ui.js";
 
 const SAMPLE = {
   shipped: [
@@ -46,10 +46,15 @@ export class SkillsSettings {
       div().text_size(11.5).text_color(s.state === "failed" ? t.blocked : s.state === "ok" ? t.dim : t.muted).child(`${m}: ${s.state === "failed" ? `${STATE.failed}, ${s.error}` : STATE[s.state]}`)));
   }
 
+  // How many groups profiles pick from.
+  count() {
+    return this.data.shipped.length + this.data.installs.length;
+  }
+
   render(t) {
     const d = this.data;
     return v_flex().w_full()
-      .child(sectionHeading(t, "Skills", { sample: this.sample }))
+      .when(this.sample, (el) => el.child(div().pb(6).text_size(11.5).text_color(t.dim).child("Sample")))
       .child(about(t, "Installed for Claude on every machine under the hub, the hub's own included, and on each machine switched on later. An agent sees only the skills its profiles pick, from these groups."))
       .child(div().pt(8).pb(4).text_size(12).font_medium().text_color(t.dim).child("Shipped with Coordinator"))
       .children(d.shipped.map((g) => listRow(t, `sk-group-${g.name}`, { icon: "mods/coordinator/skills.svg", name: g.title, detail: `${g.skills.length} skills · ${g.about}` })))

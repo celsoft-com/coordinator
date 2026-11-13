@@ -86,6 +86,18 @@ export const sectionHeading = (t, text, { sample = false } = {}) =>
     .child(div().text_size(12).font_semibold().text_color(t.dim).child(text.toUpperCase()))
     .when(sample, (el) => el.child(div().px(5).rounded(4).bg(t.dim + "26").text_size(10).text_color(t.dim).child("Sample")));
 
+// Tabs across the top of a settings section that holds more than one list: [[id, label, count?]], the chosen one
+// underlined in the accent.
+export const tabs = (t, id, items, current, onPick) =>
+  h_flex().w_full().gap(18).mb(12).border_b(1).border_color(t.border)
+    .children(items.map(([value, label, count]) => {
+      const on = value === current;
+      return h_flex().id(`${id}-${value}`).gap(6).pb(8).items_center().cursor_pointer().border_b(2).border_color(on ? t.accent : "#00000000")
+        .on_click((_e, cx) => onPick(value, cx))
+        .child(div().text_size(13).text_color(on ? t.foreground : t.muted).child(label))
+        .when(count !== undefined, (el) => el.child(div().text_size(11.5).text_color(t.dim).child(String(count))));
+    }));
+
 // What a section or setting is for.
 export const about = (t, text) => div().pb(8).text_size(12.5).line_height("18px").text_color(t.dim).child(text);
 

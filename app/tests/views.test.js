@@ -587,15 +587,15 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "the list read again, without it");
 });
 
-test("Settings, Skills: what ships with Coordinator, what's installed on every machine and how each has it, and Install everywhere (sample)", async () => {
+test("Settings, Skills, its Skills tab: what ships with Coordinator, what's installed on every machine and how each has it, and Install everywhere (sample)", async () => {
   fake.props = { dialog: "settings", section: "skills" };
   const dialog = new SettingsDialog(null, fakeCx());
   const text = textOf(dialog.render(theme));
-  for (const want of ["SKILLS", "Sample", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude isn't installed there", "Install everywhere"]) assert.ok(text.includes(want), want);
+  for (const want of ["SKILLS", "Skills", "Profiles", "Sample", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude isn't installed there", "Install everywhere"]) assert.ok(text.includes(want), want);
   assert.ok(find(dialog.render(theme), "sk-remove-widgetco"));
 });
 
-test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
+test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
   const calls = [];
   const mine = { name: "mine", from: "yours", on_for: ["*"], skills: { "mattpocock-skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] };
   fake.exec = async (_cmd, args) => {
@@ -608,10 +608,11 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   fake.props = { dialog: "settings" };
   const cx = fakeCx();
   const dialog = new SettingsDialog(null, cx);
-  find(dialog.render(theme), "st-s-profiles").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-s-skills").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-sk-tab-profiles").handlers.on_click(null, cx);
   await cx.settle();
   let text = textOf(dialog.render(theme));
-  for (const want of ["PROFILES", "mine", "every repo · skills from 1 group · 1 action", "New profile"]) assert.ok(text.includes(want), want);
+  for (const want of ["SKILLS", "Profiles", "mine", "every repo · skills from 1 group · 1 action", "New profile"]) assert.ok(text.includes(want), want);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   text = textOf(dialog.render(theme));
   for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Default, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
