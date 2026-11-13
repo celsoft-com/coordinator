@@ -13,6 +13,7 @@ export function el() {
       };
       if (k === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
       if (k === "id") return (v) => ((target._id = v), proxy);
+      if (k === "text_color") return (v) => ((target.color = v), proxy);
       if (k === "on_click" || k === "on_hover" || k === "on_key_down") return (fn) => ((target.handlers[k] = fn), proxy);
       return () => proxy;
     },
