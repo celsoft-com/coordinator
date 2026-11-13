@@ -206,6 +206,14 @@ export const tabBarButton = (t, id, icon, title, on, onClick) =>
     .on_click(() => onClick())
     .child(svg(icon).size(14)).child(title);
 
+// The tab bar's button at the size of a slot row's links (11), for a list row, drawn over the row's right end so the row keeps its size.
+export const rowButton = (t, id, icon, title, onClick) =>
+  h_flex().id(id).absolute().right(4).top(5).h(18).px(5).gap(4).items_center().rounded(4).cursor_pointer()
+    .text_size(11).bg(t.chrome).text_color(t.muted)
+    .hover((s) => s.bg(t.selected).text_color(t.foreground))
+    .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
+    .child(svg(icon).size(11)).child(title);
+
 // A small icon button, as Herdr's + on a machine's heading.
 export const iconButton = (t, id, icon, tooltip, onClick) =>
   div().id(id).flex_none().p(4).rounded(5).cursor_pointer().text_color(t.muted).tooltip(tooltip)
