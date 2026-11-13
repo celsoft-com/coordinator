@@ -1,6 +1,7 @@
-// An agent's start in its slot, on the hub: the brief and its profiles' agent_started handlers as its system
-// prompt, a plugin of the skills its profiles give it, its profiles' setup as Claude's flags, its slot's kept
-// stage shown again, and the messages kept for its slot as its first prompt. Run by Node, never loaded by the mod.
+// An agent's start in its slot, on the slot's machine, from the launch file the hub prepared there: the brief and
+// its profiles' agent_started handlers as its system prompt, a plugin per skill group its profiles pick, its
+// profiles' setup as Claude's flags, Coordinator's MCP server (the Port) beside the user's own, and the messages
+// kept for its slot as its first prompt. Run by Node, never loaded by the mod.
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";

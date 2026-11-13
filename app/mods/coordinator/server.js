@@ -1,8 +1,8 @@
-// coord serve: this machine's coordinator server. One per machine, run by
-// herdr-core as the hidden terminal "coordinator" and started on demand by the
-// coord client; it answers newline-delimited JSON calls on a socket in its
-// state folder. herdr-core does the listing and delivery; this keeps the
-// record and the landings, and watches landing PRs.
+// coord serve: the hub's server, the only one there is, run by herdr-core on the hub as the terminal
+// "coordinator" and started on demand by coord there. It answers the mod and agents over the hub's API (the quick
+// requests itself), and coord on the hub over a socket in its state folder; keeps the records; lands slots and
+// watches their PRs; reads every machine for the throttle; and keeps the user's GitHub accounts given to every
+// machine. herdr-core does the listing and delivery.
 // Run by Node, never loaded by the mod.
 
 import { createServer } from "node:net";

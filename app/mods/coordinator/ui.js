@@ -68,13 +68,6 @@ export const settingRow = (t, title, s, control) =>
       .when(Boolean(s), (el) => el.child(words(t, s, { tone: "dim" }))))
     .when(Boolean(control), (el) => el.child(div().flex_none().child(control)));
 
-// A form's line: its name in a fixed column on the left, what's set on the right, and what it's for under it.
-export const formRow = (t, title, control, { about: s, width = 130 } = {}) =>
-  v_flex().w_full().gap(4)
-    .child(h_flex().w_full().gap(12).items_center()
-      .child(words(t, title, { size: "body", width }))
-      .child(div().flex_1().min_w(0).child(control)))
-    .when(Boolean(s), (el) => el.child(div().pl(width + 12).child(words(t, s, { size: "meta", tone: "dim" }))));
 
 // What an action is doing (a spinner) or how it ended (in green or red), under its row.
 export function progress(t, busy, done) {
@@ -102,11 +95,6 @@ export const note = (t, s, tone = "dim") => div().w_full().min_w(0).px(8).py(6).
 // An error under what it's about.
 export const failure = (t, s) => div().pt(8).child(words(t, s, { size: "small", tone: "blocked" }));
 
-// One fact: its name on the left, its value on the right, as Files lists a file's details.
-export const fact = (t, name, value, extra) =>
-  h_flex().w_full().py(5).gap(12).items_start()
-    .child(words(t, name, { size: "small", tone: "dim", width: 90 }))
-    .child(v_flex().flex_1().min_w(0).gap(2).child(value).when(Boolean(extra), (el) => el.child(extra)));
 
 // A paragraph or a message.
 export const text = (t, s, tone = "foreground") => words(t, s, { tone });

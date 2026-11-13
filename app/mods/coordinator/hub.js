@@ -1,8 +1,7 @@
-// Hubs: the machines the user works on through Coordinator, each its own world
-// (its agents, issues, and settings in ~/<HUB>); nothing passes between them. A
-// machine is a hub while that folder is there, so every computer with Herdr sees
-// the same hubs. Switched off, the folder is kept as hub.off-<time> and comes
-// back when the hub is switched on again.
+// The hub, as the mod finds and keeps it: the one machine holding everything (issues, messages, settings, the
+// user's logins, in ~/<HUB>), which the user chooses in Settings. A machine is a hub while that folder is there,
+// so every computer with Herdr finds it the same way. Moved or shut down, its folder is kept as hub.off-<time>
+// and comes back if that machine is made the hub again.
 
 import { machines, terminals } from "herdr";
 import { sh, machineLabel } from "./machine.js";

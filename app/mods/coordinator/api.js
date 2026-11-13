@@ -1,7 +1,9 @@
-// The hub's API: what the user's mod calls, over HTTP on the tailnet (which encrypts it), with the user's token.
-// The hub keeps only the token's hash (hub/api.json); `coord hub token` makes a new one, printed once for the mod
-// that asked, and the one before stops working. A call runs one coord command here, as the user, and answers its
-// output and exit code. Run by Node, never loaded by the mod.
+// The hub's API, over HTTP on the tailnet (which encrypts it): the user's mod calls /coord with the user's token,
+// and each agent's Port calls /bus with the agent's own (start.js). The hub keeps only tokens' hashes (hub/api.json,
+// hub/agents.json); `coord hub token` makes a new user token, printed once for the mod that asked, and the one
+// before stops working. A call runs one coord command, as the user or as the agent's slot: a quick one in this
+// server, the rest in a process of their own; it answers the output and exit code. Run by Node, never loaded by
+// the mod.
 
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";

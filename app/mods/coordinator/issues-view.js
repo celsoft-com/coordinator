@@ -2,7 +2,7 @@
 // A click shows one in place
 // (its description, repos, and whether its track has started), with Start,
 // Edit and Close. An issue's track exists only once it's started: Start makes
-// its slots on its hub, one per repo.
+// its slots, one per repo, on the machine picked.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";

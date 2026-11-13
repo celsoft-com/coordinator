@@ -1,8 +1,7 @@
-// Slots on a hub: starting an agent in a repo's slot on a track, resuming one,
-// and removing one. A slot's worktree is made the way
-// Herdr's own worktree mod makes it (~/.herdr/worktrees/<repo>/<track>, the
-// branch checked out if it exists, else new from the checkout's HEAD), and its
-// space opened there, so Herdr nests it under the repo's.
+// Slots, as the mod starts them: an agent in a repo's slot on a track, on the machine the user picks (the hub
+// prepares it there), resuming one on its own machine, and removing one. A slot's worktree is made the way
+// Herdr's own worktree mod makes it (~/.herdr/worktrees/<repo>/<track>, the branch checked out if it exists,
+// else new from origin's default branch), and its space opened there, so Herdr nests it under the repo's.
 
 import { run, spaces, agents, panes } from "herdr";
 import { hubOf, hub as chosenHub } from "./store.js";

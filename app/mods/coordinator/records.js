@@ -1,6 +1,6 @@
-// Slot records: what each slot keeps on its machine beyond any one agent, at
-// ~/.local/state/coordinator/slots/<repo>/<track>.json: its stage (as its agent
-// named it), its landing (method, state, PR or commit), and its own properties
+// Slot records: what each slot keeps on the hub beyond any one agent, at
+// ~/.local/state/coordinator/slots/<repo>/<track>.json: the machine it runs on, its stage (as its agent
+// named it), its landing (method, state, PR or commit), its work PRs, and its own properties
 // (name, value, link) and badges (label, tone), set by anyone. Its issue reads
 // its status from here. Run by Node, never loaded by the mod.
 

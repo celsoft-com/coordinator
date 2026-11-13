@@ -1,4 +1,4 @@
-// Documents and plans on an issue, kept on its hub. A document is an HTML page (a file, or a folder with an
+// Documents and plans on an issue, kept on the hub. A document is an HTML page (a file, or a folder with an
 // index.html) an agent publishes into its issue under a name, kept in numbered versions: a publish replaces the
 // newest until work on the issue lands after it, then adds the next, so each version is the page as one landing
 // left it. A plan is a document (or any link) recorded on the issue, approved by the user; approval records the

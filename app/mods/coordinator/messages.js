@@ -1,4 +1,4 @@
-// Messages on a hub: between slots, from the user, and to the user. Each is delivered into the receiving agent's
+// Messages on the hub: between slots, from the user, and to the user. Each is delivered into the receiving agent's
 // terminal (hc send), or kept for the slot's next agent when none is running (given to it as its first prompt),
 // and recorded in messages.jsonl. Messages to the user are kept as unread on their sender's slot until the user
 // has seen that slot. Run by Node, never loaded by the mod.

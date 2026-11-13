@@ -1,4 +1,4 @@
-// What a hub needs, checked on the machine: Node for coord, git for worktrees,
+// What a machine needs, checked there: Node for coord, git for worktrees,
 // Claude Code for agents (as Herdr's knownAgents sees it, so the two agree), herdr-core's hc, gh (logged in) for landing by PR,
 // (Folders, and repos, are made when they're needed.) Each problem comes with what to do about
 // it, for that machine's OS. Nothing is installed for the user.

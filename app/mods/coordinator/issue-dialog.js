@@ -1,6 +1,6 @@
-// An issue on a hub, new or open: its hub (set once, asked when there are
-// several), its slug (its track, set once), title, repos and description; Save writes it with coord issue, Start puts an agent
-// on its track in each of its repos, Close and Reopen change its state.
+// An issue, new or open: its slug (its track, set once), title, type, repos and description; Save writes it on the
+// hub, Start puts an agent on its track in each of its repos on the machine picked, Close and Reopen change its
+// state.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
