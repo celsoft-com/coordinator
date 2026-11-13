@@ -12,6 +12,7 @@ import { seed, give } from "./secrets.js";
 import { apply } from "./accounts.js";
 import { forRepo, combine, buildPlugins, setupFlags, keepReminders } from "./profiles.js";
 import { effective } from "./repo-settings.js";
+import { launchFile } from "./start.js";
 import { fileURLToPath } from "node:url";
 
 // The repo's main checkout and default branch, from the worktree.
@@ -59,10 +60,16 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
   const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"), hooks);
   const settings = join(dir, "settings.json");
   writeFileSync(settings, `${JSON.stringify(SETTINGS, null, 2)}\n`);
+  // Its one MCP server, the Port (port.js), reading the hub's address and its token from its launch file; with
+  // none (an agent started on the hub before the bus), no MCP server at all.
+  const mcp = join(dir, "mcp.json");
+  writeFileSync(mcp, `${JSON.stringify({ mcpServers: handed ? { bus: { command: process.execPath, args: [fileURLToPath(new URL("./port.js", import.meta.url)), launchFile(state, slot.repo, slot.track)] } } : {} }, null, 2)}\n`);
   const args = [
     ...(resume ? ["--continue"] : []),
     "--setting-sources", "project,local",
     "--settings", settings,
+    "--mcp-config", mcp,
+    "--strict-mcp-config",
     "--append-system-prompt", prompt,
     ...setupFlags(given.agent),
     ...plugins.flatMap((p) => ["--plugin-dir", p]),

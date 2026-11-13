@@ -24,6 +24,7 @@ import { hc } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { startSignIn, signInStatus } from "./accounts.js";
 import * as api from "./api.js";
+import { agentMachines } from "./machines.js";
 import { writeSlot, readSlot, setProperty, setBadge, keptStage, TONES } from "./records.js";
 
 export const STATE = join(homedir(), ".local/state/coordinator");
@@ -65,10 +66,14 @@ function store() {
   return s;
 }
 
-// Live terminals whose program reports an agent status, in a slot's worktree.
+// On the hub, a terminal on a machine agents run on (machine/t7): its agents are the hub's to deliver to.
+const onAgentMachine = (t) => existsSync(HUB) && agentMachines().includes(String(t.address ?? "").split("/")[0]);
+
+// Live terminals whose program reports an agent status, in a slot's worktree: this machine's own, and on the hub,
+// those on every machine agents run on.
 function agents() {
   return JSON.parse(hc("ls", "--json"))
-    .terminals.filter((t) => t.status && ownTerminal(t))
+    .terminals.filter((t) => t.status && (ownTerminal(t) || onAgentMachine(t)))
     .map((t) => ({ address: t.address, status: t.status, ...slotOf(t.cwd) }))
     .filter((a) => a.repo)
     .map((a) => ({ ...a, slot: slotName(a.repo, a.track) }));

@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseSlot, sender, LABEL } from "./shared.js";
 import { Refusal } from "./refusal.js";
+import { readSlot } from "./records.js";
 import { show as showIssue } from "./issues.js";
 
 export const USER = "user";
@@ -68,7 +69,8 @@ export function messages({ state, agents, hc }) {
       } else {
         const slot = parseSlot(to);
         // A slot not started yet is kept for when it is, if it's on an issue (Coordinator starts it to read this).
-        if (!existsSync(join(WORKTREES, slot.repo, slot.track)) && !onIssue(slot)) throw new Refusal(`There's no slot ${to} on this machine (no worktree at ~/.herdr/worktrees/${slot.repo}/${slot.track}, and ${slot.repo} isn't on an open issue ${slot.track}).`, 3);
+        // Or a slot the hub prepared on a machine agents run on (its record names the machine).
+        if (!existsSync(join(WORKTREES, slot.repo, slot.track)) && !onIssue(slot) && !readSlot(to).machine) throw new Refusal(`There's no slot ${to} (no worktree at ~/.herdr/worktrees/${slot.repo}/${slot.track}, no machine it was started on, and ${slot.repo} isn't on an open issue ${slot.track}).`, 3);
         m.state = "queued";
         mkdirSync(dirname(pending(to)), { recursive: true });
         appendFileSync(pending(to), `${JSON.stringify(m)}\n`);

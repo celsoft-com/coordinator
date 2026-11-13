@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
+import { slotOfToken } from "./start.js";
+import { catalog, handle as ask } from "./bus.js";
 
 const FILE = () => join(HUB, "api.json");
 export const PORT = 7787;
@@ -63,9 +65,9 @@ export function allowed(header) {
 }
 
 // One coord command run here for the API: { code, stdout, stderr }.
-export function runCoord(args, input) {
+export function runCoord(args, input, env = {}) {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [COORD, ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
+    const child = execFile(process.execPath, [COORD, ...args], { env: { ...process.env, COORD_AS_SLOT: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
       resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr }));
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();
@@ -85,8 +87,11 @@ export function listen(log = () => {}, current = () => true) {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
-    if (req.method !== "POST" || req.url !== "/coord") return answer(404, { error: "POST /coord" });
-    if (!allowed(req.headers.authorization)) return answer(401, { error: "not the user's token" });
+    if (req.method !== "POST" || !["/coord", "/bus"].includes(req.url)) return answer(404, { error: "POST /coord or /bus" });
+    // /bus: an agent, known by its own token (start.js), acting as its slot alone; /coord: the user's mod.
+    const agent = req.url === "/bus" ? slotOfToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1]) : null;
+    if (req.url === "/bus" && !agent) return answer(401, { error: "not an agent's token" });
+    if (req.url === "/coord" && !allowed(req.headers.authorization)) return answer(401, { error: "not the user's token" });
     if (!current()) {
       if (!restarting) {
         restarting = true;
@@ -107,6 +112,10 @@ export function listen(log = () => {}, current = () => true) {
         call = JSON.parse(body);
       } catch {
         return answer(400, { error: "not JSON" });
+      }
+      if (agent) {
+        if (call.type === "catalog") return answer(200, { code: 0, stdout: JSON.stringify(catalog()), stderr: "" });
+        return answer(200, await ask(agent, call.type, call.body, (args, env) => runCoord(args, undefined, env)));
       }
       if (!Array.isArray(call.args) || !call.args.every((a) => typeof a === "string")) return answer(400, { error: "args is a list of strings" });
       answer(200, await runCoord(call.args, call.input));

@@ -62,5 +62,5 @@ test("refusals: nothing to say, not a slot, one's own slot, a slot not on this m
   assert.match(r[0], /Say something/);
   assert.match(r[1], /isn't a slot/);
   assert.match(r[2], /your own slot/);
-  assert.match(r[3], /no slot api@t9 on this machine/);
+  assert.match(r[3], /no slot api@t9 \(no worktree/);
 });

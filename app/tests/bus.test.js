@@ -1,0 +1,91 @@
+// The bus: agents ask the hub through their Port's one MCP tool, send(type, body), known by their own token.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { scratch, makeHub, env, node, MOD } from "./helpers.js";
+
+test("a request runs as the asking slot alone, typed: wrong types and bodies refused before anything runs", async (t) => {
+  const home = scratch(t);
+  const r = node(home, `
+    const bus = await import(mod + "/bus.js");
+    const ran = [];
+    const run = async (args, env) => { ran.push({ args, env }); return { code: 0, stdout: "ok", stderr: "" }; };
+    const out = [
+      await bus.handle("api@fix", "message", { to: "user", text: "Done with the API part." }, run),
+      await bus.handle("api@fix", "issue", {}, run),
+      await bus.handle("api@fix", "nope", {}, run),
+      await bus.handle("api@fix", "message", { to: "user" }, run),
+      await bus.handle("api@fix", "stage", { name: "building", extra: 1 }, run),
+    ];
+    console.log(JSON.stringify({ out, ran, types: bus.catalog().map((c) => c.type) }));`);
+  assert.deepEqual(r.ran[0], { args: ["send", "user", "Done with the API part."], env: { COORD_AS_SLOT: "api@fix" } });
+  assert.deepEqual(r.ran[1].args, ["issue", "fix", "--json"], "its own track's issue by default");
+  assert.equal(r.ran.length, 2);
+  assert.match(r.out[2].stderr, /There's no type nope/);
+  assert.match(r.out[3].stderr, /message needs text/);
+  assert.match(r.out[4].stderr, /stage takes name, text; not extra/);
+  assert.ok(["message", "read", "stage", "issue", "plan", "doc"].every((x) => r.types.includes(x)));
+});
+
+test("the hub's API answers an agent only by its own token, as its slot; the user's token isn't an agent's", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const port = String(20000 + Math.floor(Math.random() * 20000));
+  writeFileSync(join(home, ".local/state/coordinator/hub/agents.json"), JSON.stringify({ "api@fix": execFileSync("sh", ["-c", "printf agent-token | shasum -a 256 | cut -d' ' -f1"], { encoding: "utf8" }).trim() }));
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `const mod = ${JSON.stringify(MOD)};
+    const a = await import(mod + "/api.js"); const made = a.newToken(); const s = a.listen();
+    const call = (token, body) => fetch(made.url + "/bus", { method: "POST", headers: { authorization: "Bearer " + token }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    const catalog = await call("agent-token", { type: "catalog" });
+    const user = await call(made.token, { type: "catalog" });
+    const nobody = await call("nope", { type: "catalog" });
+    const bad = await call("agent-token", { type: "message", body: { to: "user" } });
+    s.forEach((x) => x.close()); console.log(JSON.stringify({ catalog, user: user.status, nobody: nobody.status, bad }));`], { env: { ...env(home), COORD_API_HOST: "127.0.0.1", COORD_API_PORT: port }, encoding: "utf8" }).trim().split("\n").pop());
+  assert.equal(r.catalog.status, 200);
+  assert.ok(JSON.parse(r.catalog.body.stdout).some((c) => c.type === "message"));
+  assert.deepEqual([r.user, r.nobody], [401, 401]);
+  assert.match(r.bad.body.stderr, /message needs text/);
+});
+
+test("the Port speaks MCP: one tool, send, described with the hub's catalog; a call reaches the hub with the agent's token from its launch file", async (t) => {
+  const home = scratch(t);
+  const seen = [];
+  const hub = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const call = JSON.parse(body);
+      seen.push({ auth: req.headers.authorization, ...call });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(call.type === "catalog" ? { code: 0, stdout: JSON.stringify([{ type: "message", about: "A message.", body: { properties: { to: {}, text: {} }, required: ["to", "text"] } }]), stderr: "" } : { code: 0, stdout: "kept for the user", stderr: "" }));
+    });
+  }).listen(0, "127.0.0.1");
+  t.after(() => hub.close());
+  await new Promise((r) => hub.once("listening", r));
+  const file = join(home, "launch.json");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(file, JSON.stringify({ hub: { url: `http://127.0.0.1:${hub.address().port}` }, token: "agent-token" }), { mode: 0o600 });
+  const child = spawn("node", [join(MOD, "port.js"), file], { stdio: ["pipe", "pipe", "inherit"] });
+  t.after(() => child.kill());
+  const lines = [];
+  let buf = "";
+  child.stdout.on("data", (c) => {
+    buf += c;
+    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+  });
+  const ask = async (id, method, params) => {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    for (let n = 0; n < 200 && !lines.some((l) => l.id === id); n++) await new Promise((r) => setTimeout(r, 10));
+    return lines.find((l) => l.id === id);
+  };
+  assert.equal((await ask(1, "initialize", { protocolVersion: "2025-06-18" })).result.serverInfo.name, "bus");
+  const tools = (await ask(2, "tools/list")).result.tools;
+  assert.deepEqual(tools.map((x) => x.name), ["send"], "one tool, ever");
+  assert.match(tools[0].description, /- message: A message\./);
+  const r = (await ask(3, "tools/call", { name: "send", arguments: { type: "message", body: { to: "user", text: "hi" } } })).result;
+  assert.deepEqual([r.content[0].text, r.isError], ["kept for the user", false]);
+  assert.deepEqual(seen.at(-1), { auth: "Bearer agent-token", type: "message", body: { to: "user", text: "hi" } });
+  assert.ok(!child.spawnargs.join(" ").includes("agent-token"), "the token never on its command line");
+});

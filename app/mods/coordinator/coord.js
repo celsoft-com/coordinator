@@ -149,7 +149,10 @@ async function call(method, params) {
 // A call that may go unanswered (the server can't start): null then, never an exit.
 const attempt = (method, params) => ready().then(() => request(method, params)).catch(() => null);
 
+// Who's running this: an agent the hub's API knows by its token runs as its slot (COORD_AS_SLOT, set by the API
+// alone); else the slot of the worktree it's run in.
 function me() {
+  if (process.env.COORD_AS_SLOT) return { slot: process.env.COORD_AS_SLOT, address: null };
   const s = slotOf(process.cwd());
   return { slot: s ? slotName(s.repo, s.track) : null, address: process.env.HC_TERMINAL_ID ?? null };
 }
