@@ -8,6 +8,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { HUB } from "./issues.js";
 import { Refusal } from "./refusal.js";
@@ -88,7 +89,8 @@ export async function answer(args, input, as = null, methods = null) {
 // One coord command run in a process of its own: { code, stdout, stderr }.
 export function runCoord(args, input, env = {}) {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [COORD, ...args], { env: { ...process.env, COORD_AS_SLOT: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
+    // From the home folder, so no slot is worked out from where the server happens to run.
+    const child = execFile(process.execPath, [COORD, ...args], { cwd: homedir(), env: { ...process.env, COORD_AS_SLOT: "", ...env }, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 }, (e, stdout, stderr) =>
       resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr }));
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();

@@ -109,6 +109,9 @@ const context = new AsyncLocalStorage();
 const PROCESS = { out: (t) => process.stdout.write(t), err: (t) => process.stderr.write(t), input: () => readFileSync(0, "utf8"), as: () => process.env.COORD_AS_SLOT || null, methods: null };
 const io = () => context.getStore() ?? PROCESS;
 const print = (...a) => io().out(`${format(...a)}\n`);
+// The folder a run is in: this process's, run as a command; none for a request the hub's server answers, so no
+// slot is ever worked out from where the server happens to run.
+const cwd = () => (io() === PROCESS ? process.cwd() : "/");
 
 function fail(message, code = 1) {
   io().err(`${message}\n`);
@@ -192,7 +195,7 @@ const attempt = async (method, params) => {
 // alone); else the slot of the worktree it's run in.
 function me() {
   if (io().as()) return { slot: io().as(), address: null };
-  const s = slotOf(process.cwd());
+  const s = slotOf(cwd());
   return { slot: s ? slotName(s.repo, s.track) : null, address: process.env.HC_TERMINAL_ID ?? null };
 }
 
@@ -281,7 +284,7 @@ async function issue(args) {
     else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
     else {
       const g = flags(args);
-      const named = g.rest[0] ?? slotOf(process.cwd())?.track;
+      const named = g.rest[0] ?? slotOf(cwd())?.track;
       if (!named) fail(USAGE, 2);
       printIssue(issues.show(named), g.json);
     }
@@ -316,10 +319,10 @@ else if (command === "send") {
 } else if (command === "land") {
   const f = flags(args);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
-  const here = slotOf(process.cwd());
+  const here = slotOf(cwd());
   // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
   if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
-  const r = await call("land", io().as() ? { ...p, slot: io().as() } : { ...p, cwd: process.cwd() });
+  const r = await call("land", io().as() ? { ...p, slot: io().as() } : { ...p, cwd: cwd() });
   if (r.method === "push") print(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
   else print(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
 } else if (command === "step") {
@@ -336,7 +339,7 @@ else if (command === "send") {
 } else if (command === "doc") {
   const [sub, ...rest] = args;
   const f = flags(rest);
-  const slug = f.issue ?? slotOf(process.cwd())?.track;
+  const slug = f.issue ?? slotOf(cwd())?.track;
   if (!slug) fail("Name the issue (--issue <slug>): this isn't a slot's worktree.", 2);
   try {
     if (sub === "publish") {
@@ -356,7 +359,7 @@ else if (command === "send") {
 } else if (command === "plan") {
   const approving = args[0] === "approve";
   const f = flags(approving ? args.slice(1) : args);
-  const slug = f.issue ?? slotOf(process.cwd())?.track;
+  const slug = f.issue ?? slotOf(cwd())?.track;
   if (!slug || !f.rest[0]) fail(USAGE, 2);
   try {
     if (approving) {
@@ -404,7 +407,7 @@ else if (command === "send") {
   // The slot's branch pushed, or a work PR opened, on the slot's machine; a work PR recorded on the slot here.
   const { pushSlot, workPr } = await import("./land.js");
   const f = flags(args);
-  const here = slotOf(process.cwd());
+  const here = slotOf(cwd());
   const slot = io().as() || f.slot || (here && slotName(here.repo, here.track));
   if (!slot) fail(`Name the slot (--slot repo@track), or run coord ${command} in its worktree.`, 2);
   try {
@@ -427,7 +430,7 @@ else if (command === "send") {
   else for (const c of found) print(`#${c.n} ${c.at.slice(0, 10)} ${c.slot} ${c.commit ?? ""} ${c.title}\n   ${c.summary}${c.built ? `\n   built: ${c.built}` : ""}${c.challenges ? `\n   challenges: ${c.challenges}` : ""}`);
 } else if (command === "agent") {
   // The agent's own start in its slot (what Herdr runs in its tab): everything it's given worked out here.
-  const slot = slotOf(process.cwd());
+  const slot = slotOf(cwd());
   if (!slot) fail("coord agent runs in a slot's worktree, ~/.herdr/worktrees/<repo>/<track>.", 2);
   await attempt("relabel", { from: me() });
   // The launch file the hub left for it (start.js): its messages are given once, then cleared from the file.
@@ -439,7 +442,7 @@ else if (command === "send") {
     if (first) start.receive(STATE, slotName(slot.repo, slot.track), JSON.stringify({ ...handed, first: "" }));
   } else first = (await attempt("take", { slot: slotName(slot.repo, slot.track) })) ?? "";
   const { launch } = await import("./launch.js");
-  process.exit(launch({ slot, cwd: process.cwd(), state: STATE, resume: args.includes("--resume"), first, handed }));
+  process.exit(launch({ slot, cwd: cwd(), state: STATE, resume: args.includes("--resume"), first, handed }));
 } else if (command === "github") {
   // GitHub by org on this hub: gh's accounts, and which acts for each org with its commit name, email and SSH.
   const accounts = await import("./accounts.js");
@@ -549,7 +552,7 @@ else if (command === "send") {
   if (args[0] === "get") {
     const accounts = await import("./accounts.js");
     const dev = JSON.parse((() => { try { return readFileSync(join(issues.HUB, "settings.json"), "utf8"); } catch { return "{}"; } })()).development ?? "~/Development";
-    io().out(accounts.credential(io().input(), dev, process.cwd()));
+    io().out(accounts.credential(io().input(), dev, cwd()));
   }
 } else if (command === "secrets") {
   // A repo's .env.secrets (its main checkout here), or a slot's (its worktree, on the slot's machine): names and
@@ -559,7 +562,7 @@ else if (command === "send") {
   const { stepsOn, machineOf } = await import("./steps.js");
   const f = flags(args);
   const [sub, ...rest] = f.rest;
-  const here = slotOf(process.cwd());
+  const here = slotOf(cwd());
   const mine = io().as() || f.slot || (here && slotName(here.repo, here.track)) || null;
   const repoDir = (repo) => repoSettings.checkoutOf(repo).checkout;
   try {
@@ -615,7 +618,7 @@ else if (command === "send") {
   print(f.json ? JSON.stringify({ slot: slotName(slot.repo, slot.track), address }) : `Told ${address} it's ${slotName(slot.repo, slot.track)}'s agent.`);
 } else if (command === "remind") {
   // Run by the agent's own hook as each of its turns starts: the reminders due, as context for the turn.
-  const slot = slotOf(process.cwd());
+  const slot = slotOf(cwd());
   if (slot) {
     const { remind } = await import("./profiles.js");
     const text = remind(join(STATE, "launch", slot.repo, slot.track));
