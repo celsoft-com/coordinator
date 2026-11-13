@@ -16,7 +16,9 @@ const WORKTREES = join(homedir(), ".herdr/worktrees");
 const line = (text) => text.split("\n")[0].slice(0, 200);
 
 // state: the server's folder; agents(): the live agents by slot; hc(...args): herdr-core's command.
-export function messages({ state, agents, hc }) {
+// deliver(address, text, failed): types a message into an agent's terminal (hc send, which waits while the user
+// has an unfinished draft there); the hub's server gives one that never waits, calling failed() if it couldn't.
+export function messages({ state, agents, hc, deliver = (address, text) => hc("send", address, text) }) {
   const LOG = join(state, "messages.jsonl");
   const SEEN = join(state, "seen.json");
   const pending = (slot) => join(state, "pending", ...slot.split("@")) + ".jsonl";
@@ -64,7 +66,12 @@ export function messages({ state, agents, hc }) {
       if (found.length === 1) {
         m.address = found[0].address;
         m.state = "delivered";
-        hc("send", m.address, signed(m));
+        // Not delivered after all (its agent ended meanwhile): kept for the slot's next agent instead.
+        deliver(m.address, signed(m), () => {
+          mkdirSync(dirname(pending(to)), { recursive: true });
+          appendFileSync(pending(to), `${JSON.stringify({ ...m, state: "queued" })}\n`);
+          tryHc("label", "coordinator", `${LABEL.pending}=${Date.now()}`);
+        });
         tryHc("label", m.address, `${LABEL.message}=← ${sender(from)}: ${line(message)}`);
       } else {
         const slot = parseSlot(to);

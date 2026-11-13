@@ -64,3 +64,19 @@ test("refusals: nothing to say, not a slot, one's own slot, a slot not on this m
   assert.match(r[2], /your own slot/);
   assert.match(r[3], /no slot api@t9 \(no worktree/);
 });
+
+test("delivery never waits on the agent's terminal; one that fails is kept for the slot's next agent", async (t) => {
+  const home = scratch(t);
+  const r = node(home, `
+    const { messages } = await import(mod + "/messages.js");
+    const later = [];
+    const mail = messages({ state: process.env.HOME + "/state", agents: () => [{ slot: "api@fix", address: "box/t4" }], hc: () => "", deliver: (address, text, failed) => later.push({ address, text, failed }) });
+    const m = mail.send({ from: { name: "the user" }, to: "api@fix", message: "hi" });
+    const before = mail.peek({ slot: "api@fix" });
+    later[0].failed();
+    console.log(JSON.stringify({ m, sent: later.map(({ address, text }) => ({ address, text })), before, after: mail.peek({ slot: "api@fix" }) }));`);
+  assert.equal(r.m.state, "delivered");
+  assert.deepEqual(r.sent, [{ address: "box/t4", text: "From the user: hi" }]);
+  assert.equal(r.before, "");
+  assert.match(r.after, /From the user: hi/, "kept for its next agent");
+});

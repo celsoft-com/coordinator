@@ -6,7 +6,7 @@
 // Run by Node, never loaded by the mod.
 
 import { createServer } from "node:net";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,7 +20,7 @@ import { handlersFor } from "./profiles.js";
 import { messages } from "./messages.js";
 import { Throttles, stats } from "./throttle.js";
 import { HUB } from "./issues.js";
-import { hc } from "./hc.js";
+import { hc, HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { startSignIn, signInStatus } from "./accounts.js";
 import * as api from "./api.js";
@@ -98,7 +98,15 @@ export const addressed = (from, agents) => (from?.slot && !from.address ? { ...f
 export function serve(path) {
   if (path) process.env.PATH = path;
   mkdirSync(STATE, { recursive: true });
-  const mail = messages({ state: STATE, agents, hc });
+  // Delivery never holds this server up: hc send waits while the user has an unfinished draft in the agent's
+  // terminal, so it runs on its own.
+  const deliver = (address, text, failed) =>
+    execFile(HC, ["send", address, text], { encoding: "utf8" }, (e, _out, err) => {
+      if (!e) return;
+      console.error(`delivering to ${address}: ${String(err || e.message).trim()}`);
+      failed();
+    });
+  const mail = messages({ state: STATE, agents, hc, deliver });
   const history = changes(STATE);
   const THROTTLE = join(STATE, "throttle.json");
   // Each machine's memory and its agents', read every 20 seconds (the hub's own computer here, the rest with coord
