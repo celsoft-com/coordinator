@@ -67,6 +67,7 @@ test("an agent's start: the brief and its start handlers as its system prompt, n
   assert.deepEqual(a.slice(a.indexOf("--model"), a.indexOf("--model") + 4), ["--model", "opus", "--permission-mode", "auto"]);
   assert.deepEqual(a.slice(a.indexOf("--setting-sources"), a.indexOf("--setting-sources") + 2), ["--setting-sources", "project,local"], "none of the user's own skills, plugins or settings");
   assert.deepEqual(JSON.parse(readFileSync(a[a.indexOf("--settings") + 1], "utf8")).attribution, { commit: "", pr: "" });
+  assert.ok(a.includes("--mcp-config") && !a.includes("--strict-mcp-config"), "Coordinator's MCP server beside the user's own");
   const plugins = a.flatMap((x, n) => (x === "--plugin-dir" ? [a[n + 1]] : []));
   assert.deepEqual(plugins.map((p) => JSON.parse(readFileSync(join(p, ".claude-plugin/plugin.json"), "utf8")).name), ["default", "me-my-skills"], "a plugin per group, so a skill is group:skill");
   assert.ok(existsSync(join(plugins[0], "skills/git-workflow/SKILL.md")), "the shipped Default skills, for every repo");
@@ -126,7 +127,7 @@ esac
   const log = readFileSync(join(home, "hc.log"), "utf8");
   assert.match(log, /^send t7 Coordinator is taking you on as this slot's agent\. You are the agent for demo on track t4/);
   assert.match(log, /Be brief\./);
-  assert.match(log, /\.local\/share\/coordinator\/bin\/coord/);
+  assert.match(log, /you don't have its bus tool yet: it comes when the user starts this slot's agent from Coordinator/);
   assert.match(log, /label t7 coord\.briefed=1/);
   assert.match(coord(home, ["adopt", "t9"]).err, /t9 isn't a terminal here/);
   // herdr-core's folder is where a terminal started, so the app names the slot from its space.

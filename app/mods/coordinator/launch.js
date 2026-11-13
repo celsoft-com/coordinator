@@ -30,12 +30,12 @@ function repoOf(cwd) {
 // here on the hub), its profiles' agent_started handlers.
 const startPrompt = (slot, given, lead = leadBrief(slot.track, slot.repo)) => [brief(slot.repo, slot.track), lead, ...(given.handlers.agent_started ?? [])].filter(Boolean).join("\n\n");
 
-// What a Claude started in a slot outside Coordinator is told to take it on: what an agent's start says, and
-// where coord is, since its shell may not have it. Its profiles' skills and setup come at its next start.
+// What a Claude started in a slot outside Coordinator is told to take it on: what an agent's start says, and that
+// its bus tool (and its profiles' skills and setup) come only with a start from Coordinator.
 export function adoption(slot, cwd) {
   const { checkout, base } = repoOf(cwd);
   const given = combine(forRepo(slot.repo, checkout, base));
-  return `Coordinator is taking you on as this slot's agent. ${startPrompt(slot, given)}\n\ncoord is at ~/${COORD_HOME}/bin/coord; if your shell doesn't find it, run export PATH="$HOME/${COORD_HOME}/bin:$PATH" first.`;
+  return `Coordinator is taking you on as this slot's agent. ${startPrompt(slot, given)}\n\nYou were started outside Coordinator, so you don't have its bus tool yet: it comes when the user starts this slot's agent from Coordinator (Resume). Until then, tell the user here what you'd send on the bus.`;
 }
 
 // Claude's arguments for an agent in `slot` (from cwd), resuming or not, with `first` as its first prompt.
@@ -60,8 +60,8 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
   const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"), hooks);
   const settings = join(dir, "settings.json");
   writeFileSync(settings, `${JSON.stringify(SETTINGS, null, 2)}\n`);
-  // Its one MCP server, the Port (port.js), reading the hub's address and its token from its launch file; with
-  // none (an agent started on the hub before the bus), no MCP server at all.
+  // Coordinator's one MCP server, the Port (port.js), reading the hub's address and its token from its launch file,
+  // beside the user's own MCP servers; with no launch file (an agent started on the hub before the bus), none.
   const mcp = join(dir, "mcp.json");
   writeFileSync(mcp, `${JSON.stringify({ mcpServers: handed ? { bus: { command: process.execPath, args: [fileURLToPath(new URL("./port.js", import.meta.url)), launchFile(state, slot.repo, slot.track)] } } : {} }, null, 2)}\n`);
   const args = [
@@ -69,7 +69,6 @@ export function launchArgs({ slot, cwd, state, resume = false, first = "", hande
     "--setting-sources", "project,local",
     "--settings", settings,
     "--mcp-config", mcp,
-    "--strict-mcp-config",
     "--append-system-prompt", prompt,
     ...setupFlags(given.agent),
     ...plugins.flatMap((p) => ["--plugin-dir", p]),

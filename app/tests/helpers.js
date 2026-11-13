@@ -122,8 +122,8 @@ export function fakeHubApi(fake) {
   globalThis.fetch = async (url, init) => {
     const m = /^http:\/\/([^/]+)\.hub\.test\/coord$/.exec(String(url));
     if (!m) return real(url, init);
-    const { args } = JSON.parse(init.body);
-    const r = await (fake.exec ?? (async () => ({ code: 1, stdout: "", stderr: "no exec" })))("sh", ["-c", "coord", "sh", "", "", ...args], { on: m[1] === "local" ? null : m[1] });
+    const { args, input } = JSON.parse(init.body);
+    const r = await (fake.exec ?? (async () => ({ code: 1, stdout: "", stderr: "no exec" })))("sh", ["-c", "coord", "sh", "", "", ...args], { on: m[1] === "local" ? null : m[1], input });
     return { ok: true, status: 200, json: async () => r };
   };
 }

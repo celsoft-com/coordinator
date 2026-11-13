@@ -4,140 +4,23 @@
 // or closes. The slot's stage is a label on its agent's terminal (coord.stage),
 // which every Herdr client sees live. Run by Node, never loaded by the mod.
 
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { slotName, slotOf, parseSlot, LABEL } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import * as issues from "./issues.js";
 import { readSlot, writeSlot } from "./records.js";
-import { effective, own } from "./repo-settings.js";
-import { coordOn, isSelf } from "./machines.js";
-import { runScript } from "./scripts.js";
+import { own } from "./repo-settings.js";
+import { isSelf } from "./machines.js";
 import { handlersFor } from "./profiles.js";
-import { ghEnv } from "./accounts.js";
+import { machineOf, stepsOn } from "./steps.js";
 
 const STAGE = LABEL.stage;
 
-
-// gh acts as the repo's own account (accounts.js); git as its config says.
-function run(cmd, args, cwd) {
-  try {
-    return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: cmd === "gh" ? ghEnv(cwd) : process.env }).trim();
-  } catch (e) {
-    throw new Refusal(`${cmd} ${args[0]} failed: ${(e.stderr || e.message).trim()}`);
-  }
-}
-
-const git = (cwd, ...args) => run("git", args, cwd);
-const tryGit = (cwd, ...args) => {
-  try {
-    return git(cwd, ...args);
-  } catch {
-    return null;
-  }
-};
-
-
-// The main checkout brought up to the landed default branch, when it sits there with nothing uncommitted.
-// The main checkout brought up to the landed default branch: null when it is, else why it can't be (it isn't on
-// that branch, it has uncommitted changes, or git refuses the fast-forward).
-function fastForward(checkout, base) {
-  tryGit(checkout, "fetch", "-q", "origin");
-  const on = tryGit(checkout, "branch", "--show-current");
-  if (on !== base) return `it's on ${on || "no branch"}, not ${base}`;
-  if (tryGit(checkout, "status", "--porcelain")) return "it has uncommitted changes";
-  return tryGit(checkout, "merge", "--ff-only", "-q", `origin/${base}`) === null ? `git won't fast-forward it to origin/${base}` : null;
-}
-
-// A landing's git work, on the machine its slot's worktree is on (`here`), or asked of that machine by the hub
-// (`on(machine)`, each step a `coord landing <step>` run there with JSON in and out). The hub keeps everything
-// else: the record, the issue, the Change Summary, the PR it watches.
-const worktree = (slot) => join(homedir(), ".herdr", "worktrees", slot.repo, slot.track);
-const baseOf = (checkout) => (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
-
-export const here = {
-  // Checked, the Before landing script run, then pushed to the default branch or opened as a PR. `mine`: the
-  // user's own settings for the repo, from the hub.
-  work({ name, cwd, more = false, title = null, summary = null, built = null, challenges = null, mine }) {
-    const slot = parseSlot(name);
-    cwd ??= worktree(slot);
-    if (!existsSync(cwd)) throw new Refusal(`${name} has no worktree here (${cwd}).`);
-    const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-    const branch = git(cwd, "branch", "--show-current");
-    if (branch !== slot.track) throw new Refusal(`This worktree is on ${branch || "no branch"}, not ${slot.track}.`);
-    if (git(cwd, "status", "--porcelain")) throw new Refusal("There are uncommitted changes: commit or discard them, then land.");
-    git(cwd, "fetch", "-q", "origin");
-    const base = baseOf(checkout);
-    if (git(cwd, "rev-list", "--count", `origin/${base}..HEAD`) === "0") throw new Refusal(`Nothing to land: no commits ahead of origin/${base}.`);
-    if (tryGit(cwd, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD") === null)
-      throw new Refusal(`origin/${base} has moved on: rebase onto it, check your work again, then land.`);
-    const settings = mine === undefined ? effective(slot.repo, checkout, base) : effective(slot.repo, checkout, base, mine);
-    if (settings.pre_land) {
-      const r = runScript({ path: settings.pre_land, root: checkout, cwd, slot: name, phase: "before" });
-      if (!r.ok) throw new Refusal(`Before landing (${settings.pre_land}) failed, so nothing was pushed:\n${r.output}`);
-    }
-    const out = { method: settings.land, checkout, base, cwd, title: title ?? git(cwd, "log", "-1", "--format=%s"), post_land: settings.post_land ?? null };
-    if (settings.land === "push") {
-      git(cwd, "push", "-q", "origin", `HEAD:refs/heads/${base}`);
-      return { ...out, commit: git(cwd, "rev-parse", "--short", "HEAD") };
-    }
-    git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
-    let url = (() => {
-      try {
-        return run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
-      } catch {
-        return null;
-      }
-    })();
-    // Its description from the summary when there is one, else from its commits.
-    const body = summary ? [summary, built && `**Built:** ${built}`, challenges && `**Challenges:** ${challenges}`].filter(Boolean).join("\n\n") : null;
-    url ??= run("gh", ["pr", "create", "--base", base, "--head", branch, ...(body ? ["--title", out.title, "--body", body] : ["--fill"])], cwd).split("\n").pop();
-    return { ...out, url };
-  },
-  // The main checkout brought up to the landed default branch: null when it is, else why it can't be.
-  fastForward: ({ checkout, base }) => fastForward(checkout, base),
-  script: (p) => runScript(p),
-  // The landing PR as gh sees it, or null when gh can't say.
-  pr({ url, checkout }) {
-    try {
-      return JSON.parse(run("gh", ["pr", "view", url, "--json", "state,reviews,comments,statusCheckRollup,mergeable,mergeCommit,title"], checkout));
-    } catch {
-      return null;
-    }
-  },
-  // The repo's settings that apply there, for watching a PR (null when they can't be read).
-  settings({ repo, checkout, base, mine }) {
-    try {
-      return effective(repo, checkout, base, mine);
-    } catch {
-      return null;
-    }
-  },
-};
-
-// The same steps, asked of `machine` by the hub. A refusal there is a refusal here.
-export const on = (machine) => {
-  const ask = (step, p) => {
-    try {
-      return JSON.parse(coordOn(machine, ["landing", step], 600, JSON.stringify(p)));
-    } catch (e) {
-      throw new Refusal(`On ${machine}: ${e.message}`);
-    }
-  };
-  return { work: (p) => ask("work", p), fastForward: (p) => ask("fastForward", p), script: (p) => ask("script", p), pr: (p) => ask("pr", p), settings: (p) => ask("settings", p) };
-};
-
-// Which machine does a slot's git work: the one it was started on (machines.js), else this one.
-const machineOf = (name) => readSlot(name)?.machine ?? null;
-const steps = (machine) => (!machine || isSelf(machine) ? here : on(machine));
 
 // store: the landings being watched, kept across restarts; hc: herdr-core's command; tell(slot, text): a message
 // to a slot's agent (kept for its next one when none runs); addressOf(slot): its agent's terminal, or null;
 // stepsFor(machine): where a slot's git work is done.
 export class Landings {
-  constructor(store, { hc, tell, addressOf, history = null, stepsFor = steps }) {
+  constructor(store, { hc, tell, addressOf, history = null, stepsFor = stepsOn }) {
     this.store = store;
     this.store.stuck ??= {};
     this.hc = hc;
@@ -327,43 +210,20 @@ export function feedback(l, pr) {
   }
   const failed = (pr.statusCheckRollup ?? []).filter((c) => ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"].includes(c.conclusion ?? c.state)).map((c) => c.name ?? c.context ?? "a check");
   const newly = failed.filter((n) => !told.failed.includes(n));
-  if (newly.length) said.push(`Checks failed on ${l.url}: ${newly.join(", ")}. Read why with gh run view, fix it, commit, and coord land again.`);
+  if (newly.length) said.push(`Checks failed on ${l.url}: ${newly.join(", ")}. Read why with gh run view, fix it, commit, and land again.`);
   told.failed = failed;
   const conflict = pr.mergeable === "CONFLICTING";
-  if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then coord land to update the PR.`);
+  if (conflict && !told.conflict) said.push(`${l.url} has conflicts with ${l.base}: rebase onto origin/${l.base}, check your work again, then land again to update the PR.`);
   told.conflict = conflict;
   return { told, said };
 }
 
-// The slot's own branch pushed under its own name, landing nothing (refused for the default branch).
-export function pushBranch(cwd) {
-  const slot = slotOf(cwd);
-  if (!slot) throw new Refusal("Run coord push in a slot's worktree.", 2);
-  const branch = git(cwd, "branch", "--show-current");
-  const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-  const base = (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
-  if (!branch || branch === base) throw new Refusal(`coord push pushes the slot's own branch, never ${base}: use coord land.`, 4);
-  git(cwd, "push", "-q", "--force-with-lease", "origin", `HEAD:refs/heads/${branch}`);
-  return { slot: slotName(slot.repo, slot.track), branch, commit: git(cwd, "rev-parse", "--short", "HEAD") };
-}
+// The slot's branch pushed, on its machine.
+export const pushSlot = (name, stepsFor = stepsOn) => ({ slot: name, ...stepsFor(machineOf(name)).push({ name }) });
 
-// A PR that is part of the work (a preview, a bootstrap), never a landing: its head pushed and the PR opened
-// (or the open one kept), recorded on the slot, never watched.
-export function workPr(cwd, { head, base, title, body }) {
-  const slot = slotOf(cwd);
-  if (!slot) throw new Refusal("Run coord pr in a slot's worktree.", 2);
-  const branch = head ?? git(cwd, "branch", "--show-current");
-  const checkout = dirname(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"));
-  const main = (tryGit(checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") ?? "origin/main").replace(/^origin\//, "");
-  if (branch === main) throw new Refusal(`A work PR's head is never ${main}.`, 4);
-  if (!title?.trim()) throw new Refusal("A work PR needs a title.", 2);
-  git(cwd, "push", "-q", "--force-with-lease", "origin", `${branch}:refs/heads/${branch}`);
-  let url = null;
-  try {
-    url = run("gh", ["pr", "view", branch, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url'], cwd) || null;
-  } catch {}
-  url ??= run("gh", ["pr", "create", "--base", base ?? main, "--head", branch, "--title", title, "--body", body ?? ""], cwd).split("\n").pop();
-  const name = slotName(slot.repo, slot.track);
-  writeSlot(name, (r) => ({ workPrs: [...(r.workPrs ?? []).filter((p) => p.url !== url), { url, head: branch, base: base ?? main, title, at: new Date().toISOString() }] }));
-  return { slot: name, url };
+// A work PR opened on the slot's machine, recorded on the slot here, never watched.
+export function workPr(name, { head, base, title, body }, stepsFor = stepsOn) {
+  const r = stepsFor(machineOf(name)).workPr({ name, head, base, title, body });
+  writeSlot(name, (rec) => ({ workPrs: [...(rec.workPrs ?? []).filter((p) => p.url !== r.url), { url: r.url, head: r.head, base: r.base, title, at: new Date().toISOString() }] }));
+  return { slot: name, url: r.url };
 }

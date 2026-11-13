@@ -28,7 +28,7 @@ coord land [--more] [--title "<t>"] --summary "<one line>" [--built "<what>"] [-
                                summary) and watch it until it merges; that records the slot landed on its issue
                                (--more: a piece of it), and its summary in the repo's history (coord changes)
 coord push                     push this slot's branch under its own name, landing nothing
-coord landing <step>           on a slot's machine, for the hub: one step of a landing's git work (JSON on stdin and stdout)
+coord step <name>              on a slot's machine, for the hub: one step of its local work (steps.js; JSON on stdin and stdout)
 coord pr --title "<t>" [--body "<b>"] [--base <branch>] [--head <branch>]
                                a PR that's part of the work (a preview, a bootstrap), never a landing: not watched
 coord changes <repo> [--before <n>] [--from <commit> [--to <commit>]]   the repo's landings, newest first
@@ -280,28 +280,16 @@ else if (command === "send") {
   const f = flags(args);
   const p = { more: Boolean(f.more), title: f.title ?? null, summary: f.summary ?? null, built: f.built ?? null, challenges: f.challenges ?? null };
   const here = slotOf(process.cwd());
-  const launch = here && !process.env.COORD_AS_SLOT ? (await import("./start.js")).readLaunch(STATE, here.repo, here.track) : null;
-  // An agent's shell, on any machine: the hub lands it, known by the agent's own token from its launch file.
-  if (launch?.hub?.url && launch.token) {
-    const res = await fetch(`${launch.hub.url}/bus`, { method: "POST", headers: { authorization: `Bearer ${launch.token}`, "content-type": "application/json" }, body: JSON.stringify({ type: "land", body: Object.fromEntries(Object.entries(p).filter(([, v]) => v)) }) })
-      .catch((e) => fail(`Couldn't reach the hub at ${launch.hub.url}: ${e.message}`));
-    if (res.status === 401) fail("The hub doesn't know this agent's token: a newer agent took this slot.");
-    if (res.status === 503) fail("The hub is restarting on new code; land again in a moment.");
-    const r = await res.json();
-    if (r.stdout?.trim()) console.log(r.stdout.trim());
-    if (r.stderr?.trim()) console.error(r.stderr.trim());
-    process.exit(r.code ?? 1);
-  }
-  // On the hub: as the slot the API names, or this worktree's (a Claude taken on here has no launch file).
-  if (!existsSync(issues.HUB)) fail(here ? `${slotName(here.repo, here.track)} has no launch file here: start its agent from Coordinator, then land.` : "Run coord land in a slot's worktree.", 3);
+  // On the hub: as the slot the API names (an agent's land on the bus), or this worktree's.
+  if (!existsSync(issues.HUB)) fail("Landing is the hub's: agents land with land on the bus.", 3);
   const r = await call("land", process.env.COORD_AS_SLOT ? { ...p, slot: process.env.COORD_AS_SLOT } : { ...p, cwd: process.cwd() });
   if (r.method === "push") console.log(`Landed ${r.slot} at ${r.commit}; the main checkout was ${r.checkout}.${r.issue ? ` ${r.issue}` : ""}${r.then ? `\n\n${r.then}` : ""}`);
   else console.log(`Opened ${r.url} for ${r.slot}. You'll get a message here when it merges or closes.`);
-} else if (command === "landing") {
-  // On a slot's machine, for the hub: one step of a landing's git work, its JSON in on stdin and out on stdout.
-  const { here } = await import("./land.js");
+} else if (command === "step") {
+  // On a slot's machine, for the hub: one step of its local work (steps.js), its JSON in on stdin and out on stdout.
+  const { here } = await import("./steps.js");
   const step = Object.hasOwn(here, args[0] ?? "") ? here[args[0]] : null;
-  if (!step) fail(`There's no landing step ${args[0]}; there are ${Object.keys(here).join(", ")}.`, 2);
+  if (!step) fail(`There's no step ${args[0]}; there are ${Object.keys(here).join(", ")}.`, 2);
   try {
     console.log(JSON.stringify(step(JSON.parse(readFileSync(0, "utf8"))) ?? null));
   } catch (e) {
@@ -372,15 +360,18 @@ else if (command === "send") {
     : await call("throttle");
   console.log(JSON.stringify(r, null, 2));
 } else if (command === "push" || command === "pr") {
-  // Git and gh here, in the slot's worktree on whatever machine it is: no server needed.
-  const { pushBranch, workPr } = await import("./land.js");
+  // The slot's branch pushed, or a work PR opened, on the slot's machine; a work PR recorded on the slot here.
+  const { pushSlot, workPr } = await import("./land.js");
   const f = flags(args);
+  const here = slotOf(process.cwd());
+  const slot = process.env.COORD_AS_SLOT || f.slot || (here && slotName(here.repo, here.track));
+  if (!slot) fail(`Name the slot (--slot repo@track), or run coord ${command} in its worktree.`, 2);
   try {
     if (command === "push") {
-      const r = pushBranch(process.cwd());
+      const r = pushSlot(slot);
       console.log(`Pushed ${r.branch} at ${r.commit}.`);
     } else {
-      const r = workPr(process.cwd(), { title: f.title, body: f.body, base: f.base, head: f.head });
+      const r = workPr(slot, { title: f.title, body: f.body, base: f.base, head: f.head });
       console.log(`${r.url}: a work PR, not a landing; it isn't watched.`);
     }
   } catch (e) {
@@ -515,38 +506,40 @@ else if (command === "send") {
     process.stdout.write(accounts.credential(readFileSync(0, "utf8"), dev, process.cwd()));
   }
 } else if (command === "secrets") {
-  // A repo's main checkout's .env.secrets, or a slot's worktree's: names and states; set by the user's app; a
-  // name added by an agent, the user told.
+  // A repo's .env.secrets (its main checkout here), or a slot's (its worktree, on the slot's machine): names and
+  // states, never a value; values set from the user's app, on input only; a name an agent's work needs, added
+  // empty to both and the user told.
   const secrets = await import("./secrets.js");
+  const { stepsOn, machineOf } = await import("./steps.js");
   const f = flags(args);
   const [sub, ...rest] = f.rest;
-  const where = (target) => {
-    if (!target) {
-      const s = slotOf(process.cwd());
-      if (!s) fail("Name a repo or a slot (repo@track), or run it in a slot's worktree.", 2);
-      return f.worktree ? process.cwd() : repoSettings.checkoutOf(s.repo).checkout;
-    }
-    const s = parseSlot(target);
-    return s ? join(homedir(), ".herdr/worktrees", s.repo, s.track) : repoSettings.checkoutOf(target).checkout;
-  };
+  const here = slotOf(process.cwd());
+  const mine = process.env.COORD_AS_SLOT || f.slot || (here && slotName(here.repo, here.track)) || null;
+  const repoDir = (repo) => repoSettings.checkoutOf(repo).checkout;
   try {
     if (sub === "set") {
-      const values = JSON.parse(Buffer.from(rest[1] ?? "", "base64").toString("utf8") || "{}");
-      const v = secrets.set(where(rest[0]), values);
+      const target = rest[0];
+      const values = JSON.parse(readFileSync(0, "utf8") || "{}");
+      const v = parseSlot(target) ? stepsOn(machineOf(target)).setSecrets({ name: target, values }) : secrets.set(repoDir(target), values);
       console.log(f.json ? JSON.stringify(v, null, 2) : "Saved.");
     } else if (sub === "add") {
-      const dir = where(f.repo ?? null);
-      const added = secrets.add(dir, rest[0]);
-      // The agent's own worktree started as a copy of the repo's, so it gets the name too.
-      if (!f.worktree && slotOf(process.cwd()) && dir !== process.cwd()) {
+      const name = rest[0];
+      if (!mine) fail("Name the slot (--slot repo@track).", 2);
+      const s = parseSlot(mine);
+      // The repo's file here (the hub's, which every later start hands on), then the slot's worktree.
+      let added = false;
+      if (!f.worktree) {
         try {
-          secrets.add(process.cwd(), rest[0]);
+          added = secrets.add(repoDir(s.repo), name);
         } catch {}
       }
-      if (added) await attempt("send", { from: me(), to: "user", message: `Added ${rest[0]} to ${dir.replace(homedir(), "~")}/.env.secrets: it needs a value (Coordinator, the slot or its repo, Secrets).` });
-      console.log(added ? `Added ${rest[0]}; the user was told it needs a value.` : `${rest[0]} is there already.`);
+      added = stepsOn(machineOf(mine)).addSecret({ name: mine, secret: name }).added || added;
+      if (added) await attempt("send", { from: { slot: mine, address: null }, to: "user", message: `${mine} needs ${name} in its .env.secrets: give it a value (Coordinator, the slot or its repo, Secrets).` });
+      console.log(added ? `Added ${name}; the user was told it needs a value.` : `${name} is there already.`);
     } else {
-      const v = secrets.view(where(sub));
+      const target = sub ?? mine;
+      if (!target) fail("Name a repo or a slot (repo@track), or run it in a slot's worktree.", 2);
+      const v = parseSlot(target) ? stepsOn(machineOf(target)).secrets({ name: target }) : secrets.view(repoDir(target));
       if (f.json) console.log(JSON.stringify(v, null, 2));
       else {
         if (!v.ignored) console.log("git doesn't ignore .env.secrets here, so nothing is written to it.");

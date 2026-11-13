@@ -9,7 +9,7 @@ import { scratch, makeHub, makeRepo, startSlot, node, sh, env, MOD } from "./hel
 // Runs code with Landings (and its history) on a machine with this home, a stand-in gh on PATH when given.
 const withLandings = (home, code, bin) =>
   JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings, pushBranch, workPr } = await import(${JSON.stringify(MOD + "/land.js")});
+    const { Landings, pushSlot, workPr } = await import(${JSON.stringify(MOD + "/land.js")});
     const { changes } = await import(${JSON.stringify(MOD + "/changes.js")});
     const history = changes(process.env.HOME + "/state");
     const store = { landings: {}, stuck: {}, save() {} };
@@ -80,7 +80,7 @@ test("a main checkout that can't be brought up is told once, retried, and told a
   assert.match(r.told[1], /is current again/);
 });
 
-test("coord push pushes the slot's own branch, never the default one; a work PR is recorded on its slot", (t) => {
+test("push pushes the slot's own branch, never the default one; a work PR is recorded on its slot", (t) => {
   const home = scratch(t);
   makeHub(home);
   makeRepo(home, "demo");
@@ -88,14 +88,14 @@ test("coord push pushes the slot's own branch, never the default one; a work PR 
   sh(home, "git commit -q --allow-empty -m wip", demo);
   const bin = gh(home, {});
   const r = withLandings(home, `
-    const pushed = pushBranch(${JSON.stringify(demo)});
-    const pr = workPr(${JSON.stringify(demo)}, { title: "Preview" });
+    const pushed = pushSlot("demo@t4");
+    const pr = workPr("demo@t4", { title: "Preview" });
     const { readSlot } = await import(${JSON.stringify(MOD + "/records.js")});
     console.log(JSON.stringify({ pushed, pr, record: readSlot("demo@t4").workPrs }));`, bin);
   assert.equal(r.pushed.branch, "t4");
   assert.equal(r.pr.url, "https://github.com/o/demo/pull/5");
   assert.deepEqual(r.record.map((p) => [p.title, p.head, p.base]), [["Preview", "t4", "main"]]);
   sh(home, "git checkout -q --ignore-other-worktrees main", demo);
-  const refused = withLandings(home, `let e = null; try { pushBranch(${JSON.stringify(demo)}); } catch (x) { e = x.message; } console.log(JSON.stringify(e));`);
+  const refused = withLandings(home, `let e = null; try { pushSlot("demo@t4"); } catch (x) { e = x.message; } console.log(JSON.stringify(e));`);
   assert.match(refused, /never main/);
 });

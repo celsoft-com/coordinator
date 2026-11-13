@@ -150,11 +150,14 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
 });
 
 // A hub answering coord: a slot record, its messages, and what a send says.
+// Inputs sent with coord calls (values never in arguments), as hubAnswers' fake hub saw them.
+const inputs = [];
 function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
   const calls = [];
-  fake.exec = async (_cmd, args) => {
+  fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
     calls.push(a);
+    if (opts?.input !== undefined) inputs.push({ args: a, input: opts.input });
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (args.includes("log")) return { code: 0, stdout: JSON.stringify(messages), stderr: "" };
     if (args.includes("plan")) return { code: 0, stdout: "{}", stderr: "" };
@@ -189,9 +192,9 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   view.secrets.inputs.API_KEY.set_value("s3cret");
   find(view.render(theme), "slot-secrets-save").handlers.on_click(null, cx);
   await cx.settle();
-  const set = calls.find((c) => c.includes("secrets set coordinator@herdr-mod"));
-  assert.deepEqual(JSON.parse(Buffer.from(set.split(" ").at(-2), "base64").toString()), { API_KEY: "s3cret" });
-  assert.ok(!calls.some((c) => c.includes("s3cret")), "never in plain words");
+  const set = inputs.find((c) => c.args.includes("secrets set coordinator@herdr-mod"));
+  assert.deepEqual(JSON.parse(set.input), { API_KEY: "s3cret" }, "values as input");
+  assert.ok(!calls.some((c) => c.includes("s3cret") || c.includes(Buffer.from('{"API_KEY":"s3cret"}').toString("base64"))), "never in any argument");
   assert.ok(textOf(view.render(theme)).includes("Saved API_KEY."));
   find(view.render(theme), "slot-adopt").handlers.on_click(null, cx);
   await cx.settle();

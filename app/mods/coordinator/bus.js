@@ -84,6 +84,28 @@ export const TYPES = {
     required: ["summary"],
     args: (b) => ["land", "--summary", b.summary, ...(b.built ? ["--built", b.built] : []), ...(b.challenges ? ["--challenges", b.challenges] : []), ...(b.title ? ["--title", b.title] : []), ...(b.more ? ["--more"] : [])],
   },
+  push: {
+    about: "Pushes your slot's branch under its own name (never the default branch), landing nothing.",
+    body: {},
+    args: (_b, me) => ["push", "--slot", me],
+  },
+  pr: {
+    about: "Opens a PR that's part of the work (a preview, a bootstrap), never a landing: your branch pushed and the PR opened, or the open one kept; it isn't watched.",
+    body: { title: str("its title"), body: str("its description (optional)"), base: str("the branch it merges into (optional; default: the default branch)"), head: str("its head branch (optional; default: yours)") },
+    required: ["title"],
+    args: (b, me) => ["pr", "--slot", me, "--title", b.title, ...(b.body ? ["--body", b.body] : []), ...(b.base ? ["--base", b.base] : []), ...(b.head ? ["--head", b.head] : [])],
+  },
+  secrets: {
+    about: "The names in your worktree's .env.secrets (and the repo's secrets.tmpl), each filled, empty or missing; never a value. Source the file for commands that need them; never read or print it.",
+    body: {},
+    args: (_b, me) => ["secrets", me, "--json"],
+  },
+  secret: {
+    about: "A secret your work needs, added by name, empty, to your worktree's .env.secrets and the repo's; the user is told to fill it. Never ask for a value.",
+    body: { name: str("its name, such as STRIPE_KEY") },
+    required: ["name"],
+    args: (b, me) => ["secrets", "add", b.name, "--slot", me],
+  },
   changes: {
     about: "What landed in a repo before, newest first.",
     body: { repo: str("the repo's name"), before: int("only those before this number (optional)") },

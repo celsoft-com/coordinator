@@ -1,17 +1,17 @@
 // Landing a slot on a machine that isn't the hub: the hub lands it, asking the slot's machine for each git step
-// (coord landing <step> there), and keeps the record, the issue, the history and the PR it watches.
+// (coord step <name> there), and keeps the record, the issue, the history and the PR it watches.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { scratch, makeHub, makeRepo, startSlot, coord, sh, env, MOD } from "./helpers.js";
 
 // Landings on the hub, the slot recorded on machine "mini", whose steps run here (the same disk) and are logged.
 const onMini = (home, code, bin) =>
   JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
-    const { Landings, here } = await import(${JSON.stringify(MOD + "/land.js")});
+    const { Landings } = await import(${JSON.stringify(MOD + "/land.js")});
+    const { here } = await import(${JSON.stringify(MOD + "/steps.js")});
     const { writeSlot, readSlot } = await import(${JSON.stringify(MOD + "/records.js")});
     const store = { landings: {}, stuck: {}, save() {} };
     const told = [], asked = [];
@@ -61,48 +61,37 @@ test("a landing PR of a slot on another machine is watched from the hub, gh aske
   assert.equal(r.record.landing.state, "landed");
 });
 
-test("coord landing runs one step of a landing's git work on a machine, its JSON in and out; others are refused", (t) => {
+test("coord step runs one step of a slot's local work on its machine, its JSON in and out; others are refused", (t) => {
   const home = scratch(t);
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t7");
   sh(home, "git commit -q --allow-empty -m 'Do it'", demo);
-  const r = coord(home, ["landing", "work"], home, JSON.stringify({ name: "demo@t7", mine: {} }));
+  const r = coord(home, ["step", "work"], home, JSON.stringify({ name: "demo@t7", mine: {} }));
   assert.equal(r.code, 0, r.err);
   const out = JSON.parse(r.out);
   assert.equal(out.method, "push");
   assert.equal(out.title, "Do it");
   assert.equal(sh(home, "git rev-parse --short origin/main", demo).trim(), out.commit);
-  assert.match(coord(home, ["landing", "toString"], home, "{}").err, /no landing step toString/);
-  assert.match(coord(home, ["landing", "work"], home, JSON.stringify({ name: "demo@t7", mine: {} })).err, /Nothing to land/);
+  assert.match(coord(home, ["step", "toString"], home, "{}").err, /no step toString/);
+  assert.match(coord(home, ["step", "work"], home, JSON.stringify({ name: "demo@t7", mine: {} })).err, /Nothing to land/);
 });
 
-test("coord land in an agent's shell asks the hub to land it, with the agent's own token from its launch file", async (t) => {
+test("agents land, push, open work PRs and add secrets on the bus, each run on the hub as their slot", async (t) => {
   const home = scratch(t);
+  const r = JSON.parse(execFileSync("node", ["--input-type=module", "-e", `
+    const bus = await import(${JSON.stringify(MOD + "/bus.js")});
+    const ran = [];
+    const run = async (args, env) => { ran.push(args.join(" ")); return { code: 0, stdout: "", stderr: "" }; };
+    await bus.handle("demo@t8", "push", {}, run);
+    await bus.handle("demo@t8", "pr", { title: "Preview" }, run);
+    await bus.handle("demo@t8", "secrets", {}, run);
+    await bus.handle("demo@t8", "secret", { name: "STRIPE_KEY" }, run);
+    console.log(JSON.stringify(ran));`], { env: env(home), encoding: "utf8" }).trim());
+  assert.deepEqual(r, ["push --slot demo@t8", "pr --slot demo@t8 --title Preview", "secrets demo@t8 --json", "secrets add STRIPE_KEY --slot demo@t8"]);
+  // coord land off the hub is refused: agents land on the bus.
   makeRepo(home, "demo");
   const demo = startSlot(home, "demo", "t8");
-  const seen = [];
-  const hub = createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      seen.push({ auth: req.headers.authorization, url: req.url, ...JSON.parse(body) });
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ code: 0, stdout: "Landed demo@t8 at abc1234.", stderr: "" }));
-    });
-  }).listen(0, "127.0.0.1");
-  t.after(() => hub.close());
-  await new Promise((r) => hub.once("listening", r));
-  const dir = join(home, ".local/state/coordinator/launch/demo/t8");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "launch.json"), JSON.stringify({ hub: { url: `http://127.0.0.1:${hub.address().port}` }, token: "agent-token" }), { mode: 0o600 });
-  const child = spawn("node", [join(MOD, "coord.js"), "land", "--summary", "Does it", "--more"], { cwd: demo, env: env(home) });
-  let out = "";
-  child.stdout.on("data", (c) => (out += c));
-  const code = await new Promise((r) => child.on("exit", r));
-  assert.equal(code, 0);
-  assert.equal(out.trim(), "Landed demo@t8 at abc1234.");
-  assert.deepEqual(seen, [{ auth: "Bearer agent-token", url: "/bus", type: "land", body: { more: true, summary: "Does it" } }]);
-  assert.ok(!child.spawnargs.join(" ").includes("agent-token"));
+  assert.match(coord(home, ["land", "--summary", "s"], demo).err, /agents land with land on the bus/);
 });
 
 test("land on the bus runs coord land as the asking slot", async (t) => {
