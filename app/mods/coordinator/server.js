@@ -168,7 +168,7 @@ export function serve(path) {
   // Events other processes append (coord land, the PR watcher) reach the mod's waiting requests at once.
   hubLog.follow();
   const mail = messages({ log: hubLog, agents, hc, deliver });
-  const history = changes(STATE);
+  const history = changes();
   const THROTTLE = join(STATE, "throttle.json");
   // Each machine's memory and its agents', read every 20 seconds (the hub's own computer here, the rest with coord
   // stats there, never holding the server up); a machine out of reach has no reading, and its level holds.

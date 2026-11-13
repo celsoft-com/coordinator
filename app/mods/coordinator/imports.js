@@ -47,6 +47,18 @@ export const IMPORTS = {
     }
     return { issues };
   },
+  // hub/issues/<slug>/docs/<name>/doc.json (the record; its pages stay where they are).
+  docs: (dir) => {
+    const docs = {};
+    for (const slug of dirs(join(dir, "hub", "issues")))
+      for (const name of dirs(join(dir, "hub", "issues", slug, "docs"))) {
+        const d = json(join(dir, "hub", "issues", slug, "docs", name, "doc.json"), null);
+        if (d) (docs[slug] ??= {})[name] = d;
+      }
+    return { docs };
+  },
+  // changes/<repo>.jsonl.
+  changes: (dir) => Object.fromEntries([["changes", Object.fromEntries(files(join(dir, "changes"), ".jsonl").map((f) => [f.slice(0, -6), lines(join(dir, "changes", f))]))]]),
   // slots/<repo>/<track>.json.
   slots: (dir) => {
     const slots = {};

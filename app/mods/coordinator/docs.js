@@ -10,18 +10,17 @@ import { basename, join } from "node:path";
 import { HUB, show, landedAt, setPlans } from "./issues.js";
 import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
+import { hubLog } from "./hub-log.js";
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MAX_BYTES = 64 * 1024 * 1024;
 const folder = (slug, name) => join(HUB, "issues", slug, "docs", name);
 const now = () => new Date().toISOString();
 
+// A document's record, as the hub's State keeps it.
 function readDoc(slug, name) {
-  try {
-    return { name, ...JSON.parse(readFileSync(join(folder(slug, name), "doc.json"), "utf8")) };
-  } catch {
-    return null;
-  }
+  const d = hubLog().state().docs?.[slug]?.[name];
+  return d ? { name, ...d } : null;
 }
 
 function size(path) {
@@ -31,7 +30,9 @@ function size(path) {
 }
 
 // Publishes path (an .html file, or a folder with index.html) as the issue's document `name`; says its version.
-export function publish({ slug, name, path, title, by }) {
+// Its record is read and saved holding the log's lock, so two publishes never take the same version.
+export const publish = (args) => hubLog().locked(() => publish_(args));
+function publish_({ slug, name, path, title, by }) {
   const issue = show(slug);
   if (!NAME.test(name ?? "")) throw new Refusal("A document's name is lowercase letters, digits and single dashes, like plan or design-notes.", 2);
   if (!path || !existsSync(path)) throw new Refusal(`There's nothing at ${path}.`, 2);
@@ -54,7 +55,7 @@ export function publish({ slug, name, path, title, by }) {
   const version = { n, at: now(), by };
   doc.versions = [...doc.versions.filter((v) => v.n !== n), version];
   if (title) doc.title = title;
-  writeFileSync(join(folder(slug, name), "doc.json"), `${JSON.stringify({ ...doc, name: undefined }, null, 2)}\n`);
+  hubLog().append({ type: "doc.saved", slug, name, doc: { ...doc, name: undefined } });
   announce();
   return { slug, name, title: doc.title, version: n, folder: into };
 }

@@ -1,27 +1,24 @@
 // Each repo's history of landings on a hub: one Change Summary per landing that reached its default branch,
 // as its agent wrote it (title, summary, what it built, what was hard), with its slot, issue, method, link and
-// commit; numbered from 1, newest last, in state/changes/<repo>.jsonl. Run by Node, never loaded by the mod.
+// commit; numbered from 1, newest last, in the hub's State (changed only by Events on its log). Run by Node, never
+// loaded by the mod.
 
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { announce } from "./records.js";
+import { hubLog } from "./hub-log.js";
 
-export function changes(state) {
-  const file = (repo) => join(state, "changes", `${repo}.jsonl`);
-  const all = (repo) => {
-    try {
-      return readFileSync(file(repo), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-    } catch {
-      return [];
-    }
-  };
+export function changes() {
+  const all = (repo) => hubLog().state().changes?.[repo] ?? [];
 
-  // Appends a landing's summary; says its number.
+  // Appends a landing's summary, numbered after the repo's last (holding the log's lock, so no two take a number);
+  // says its number.
   function add(repo, entry) {
-    const n = all(repo).length + 1;
-    mkdirSync(join(state, "changes"), { recursive: true });
-    appendFileSync(file(repo), `${JSON.stringify({ n, at: new Date().toISOString(), ...entry })}\n`);
+    const n = hubLog().locked(() => {
+      const n = all(repo).length + 1;
+      hubLog().append({ type: "change.added", repo, change: { n, at: new Date().toISOString(), ...entry } });
+      return n;
+    });
     announce();
     return n;
   }

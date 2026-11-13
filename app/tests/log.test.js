@@ -18,7 +18,7 @@ test("an Event applies once and in order: one already in is skipped, one after a
   assert.equal(apply(one, sent(1, "user", "hi")), one, "already in: State unchanged");
   assert.throws(() => apply(one, sent(3, "user", "late")), (e) => e.gap === true);
   assert.throws(() => apply(one, { seq: 2, type: "nothing.known" }), (e) => e.unknown === true);
-  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {} }, "applying never changes the State it's given");
+  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {}, docs: {}, changes: {} }, "applying never changes the State it's given");
 });
 
 test("the log: each Event on disk before it counts; a restart replays it to the same State; saved State drops older Events", async (t) => {
@@ -42,7 +42,7 @@ test("the log: each Event on disk before it counts; a restart replays it to the 
   assert.deepEqual(openLog(dir).state(), log.state(), "a refused Event is never written");
 });
 
-test("each area's files from before the log come in once: what waited still waits, and taken stays taken", (t) => {
+test("each area's files from before the log come in once: what waited still waits, and taken stays taken", async (t) => {
   const home = scratch(t);
   const dir = join(home, "state");
   mkdirSync(join(dir, "pending/api"), { recursive: true });
@@ -51,13 +51,17 @@ test("each area's files from before the log come in once: what waited still wait
   writeFileSync(join(dir, "pending/api/fix.jsonl"), `${JSON.stringify({ at: "1" })}\n`);
   writeFileSync(join(dir, "seen.json"), JSON.stringify({ "api@fix": "0" }));
   writeFileSync(join(dir, "slots/api/fix.json"), JSON.stringify({ machine: "box", stage: { name: "building", text: "it", at: "3" }, properties: [], badges: [] }));
+  mkdirSync(join(dir, "changes"), { recursive: true });
+  writeFileSync(join(dir, "changes/api.jsonl"), `${JSON.stringify({ n: 1, summary: "first" })}\n`);
+  mkdirSync(join(dir, "hub/issues/fix/docs/plan"), { recursive: true });
+  writeFileSync(join(dir, "hub/issues/fix/docs/plan/doc.json"), JSON.stringify({ title: "Plan", versions: [{ n: 1, at: "4" }] }));
   const r = node(home, `
     const { hubLog } = await import(mod + "/hub-log.js");
     const { messages } = await import(mod + "/messages.js");
     const dir = process.env.HOME + "/state/log";
     const log = hubLog(dir);
     const m = messages({ log, agents: () => [], hc: () => "" });
-    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"] };
+    const before = { waiting: m.waiting(), inbox: m.inbox(), slot: log.state().slots["api@fix"], changes: log.state().changes.api, doc: log.state().docs.fix.plan };
     m.take({ slot: "api@fix" });
     const { openLog } = await import(mod + "/log.js");
     const again = openLog(dir);
@@ -65,9 +69,12 @@ test("each area's files from before the log come in once: what waited still wait
   assert.deepEqual(r.before.waiting, { "api@fix": 1 }, "what waited for a next agent still does");
   assert.equal(r.before.inbox["api@fix"].unread, 1);
   assert.equal(r.before.slot.machine, "box", "a slot's record came in");
+  assert.deepEqual(r.before.changes, [{ n: 1, summary: "first" }], "a repo's Change Summaries came in");
+  assert.equal(r.before.doc.title, "Plan", "a document's record came in");
   assert.deepEqual(r.after, {}, "taken stays taken");
-  assert.deepEqual(r.imported, ["messages", "issues", "slots"]);
-  assert.equal(r.imports, 3, "each area once");
+  const { IMPORTS } = await import(join(MOD, "imports.js"));
+  assert.deepEqual(r.imported, Object.keys(IMPORTS));
+  assert.equal(r.imports, Object.keys(IMPORTS).length, "each area once");
 });
 
 test("an area already in State isn't brought in again, even by two processes at once", () => {
@@ -121,7 +128,7 @@ test("several processes append at once: one log, every Event numbered once in on
 });
 
 test("areas on the log write no files of their own: State changes only by Events", () => {
-  for (const f of ["records.js", "messages.js", "state.js", "issues.js"]) {
+  for (const f of ["records.js", "messages.js", "state.js", "issues.js", "changes.js"]) {
     const src = readFileSync(join(MOD, f), "utf8");
     assert.ok(!/\b(writeFileSync|appendFileSync|writeFile|appendFile|rmSync|renameSync|mkdirSync)\b/.test(src), `${f} writes files`);
   }

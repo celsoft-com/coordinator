@@ -344,7 +344,7 @@ else if (command === "send") {
     hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
     tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
     addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
-    history: changes(STATE),
+    history: changes(),
   });
   const asked = io().as() ? { ...p, slot: io().as() } : { ...p, cwd: cwd() };
   let r;
@@ -373,7 +373,7 @@ else if (command === "send") {
       hc: (...a) => execFileSync(HC, a, { stdio: "ignore" }),
       tell: (to, message) => told.push(attempt("send", { from: { name: "coordinator" }, to, message })),
       addressOf: (slot) => agents.find((a) => a.slot === slot)?.address ?? null,
-      history: changes(STATE),
+      history: changes(),
     }).watch();
     await Promise.all(told);
   }, async () => {});
