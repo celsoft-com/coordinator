@@ -54,6 +54,10 @@ export const exec = async (cmd, args, opts) => {
 };
 export const hc = async (args) => (fake.hc ? fake.hc(args) : { code: 0, stdout: "", stderr: "" });
 export const shared = (k) => fake.shared[k];
+// The mod's own commands: each nextCommand() waits for a test to give one with fake.command(name).
+const waiting = [];
+export const nextCommand = () => new Promise((resolve) => waiting.push(resolve));
+fake.command = (name) => waiting.splice(0).forEach((resolve) => resolve(name));
 export const setShared = (k, v) => {
   fake.shared[k] = v;
   return null;

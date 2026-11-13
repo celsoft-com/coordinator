@@ -286,7 +286,8 @@ test("opening a document opens it live on the hub, newest or a version; pairing 
   const first = await hubIssues.openDoc("m", "fix-login", "plan");
   const url = first.url;
   assert.match(first.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/, "no browser paired yet: a code to type");
-  assert.deepEqual(hubIssues.pairingNote(first), { title: "Pair this browser", body: `Type ${first.code} on the page that opened. It works once, for 10 minutes.`, level: "info" });
+  assert.deepEqual(hubIssues.pairingNote(first), { title: "Pair this browser", body: `Click to copy ${first.code}, then paste it on the page that opened. It works once, for 10 minutes.`, level: "info", action: { name: "coordinator.copy-pairing" } });
+  assert.equal(fake.shared["coordinator.pairing"], first.code, "kept for the click that copies it");
   writeFileSync(join(home, ".local/state/coordinator/hub/browsers.json"), JSON.stringify([{ sha256: "x", paired: "now" }]));
   const later = await hubIssues.openDoc("m", "fix-login", "plan", 1);
   const old = later.url;

@@ -3,6 +3,7 @@
 import { hubs } from "./store.js";
 import { checksOf } from "./check.js";
 import { coordJson, hubUrl } from "./install.js";
+import { keepPairing } from "./commands.js";
 import { machineKey, openLink } from "./machine.js";
 
 // What a hub lacks before its issues can be read (Node, or being reachable), from its latest check.
@@ -60,12 +61,14 @@ export async function openDoc(machine, slug, name, version) {
   const pairing = await coordJson(machine, ["hub", "pair", "--unless-paired"]);
   const url = `${await hubUrl(machine)}/docs/${encodeURIComponent(slug)}/${encodeURIComponent(name)}/${version ? `v${version}/` : ""}`;
   await openLink(url);
+  if (pairing.code) keepPairing(pairing.code);
   return { url, ...(pairing.code ? { code: pairing.code, minutes: pairing.minutes } : {}) };
 }
 
-// What to tell the user about a document just opened: the code to pair the browser with, or nothing.
+// What to tell the user about a document just opened: the code to pair the browser with (a click copies it), or
+// nothing.
 export const pairingNote = (opened) =>
-  opened?.code ? { title: "Pair this browser", body: `Type ${opened.code} on the page that opened. It works once, for ${opened.minutes} minutes.`, level: "info" } : null;
+  opened?.code ? { title: "Pair this browser", body: `Click to copy ${opened.code}, then paste it on the page that opened. It works once, for ${opened.minutes} minutes.`, level: "info", action: { name: "coordinator.copy-pairing" } } : null;
 
 // A code to pair the user's browser with the hub's pages, and the hub's pairing page opened to type it: { code, minutes }.
 export async function pairBrowser(machine) {

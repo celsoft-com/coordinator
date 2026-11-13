@@ -2,7 +2,8 @@
 // the Slot, Issues and Repos views in the side panel, their buttons after the tab bar, and its dialogs.
 
 import { View } from "gpui-kit";
-import { theme, props, shared } from "herdr";
+import { theme, props, shared, nextCommand } from "herdr";
+import { handle } from "./commands.js";
 import { syncer } from "./sync.js";
 import { settings } from "./store.js";
 import { PanelView } from "./panel-view.js";
@@ -27,7 +28,13 @@ export default class Coordinator extends View {
     this.shown = new Shown(this, cx);
     // Mod sync runs from the buttons, there whenever Coordinator's layout is, so updates keep coming even if the
     // sidebar panel is lost.
-    if (Shown === PanelButtons) cx.timer.every(SYNC_MS, () => syncer.tick(settings().sync));
+    if (Shown === PanelButtons) {
+      cx.timer.every(SYNC_MS, () => syncer.tick(settings().sync));
+      // The mod's own commands (coordinator.<command>), heard here, where Coordinator always is.
+      cx.spawn(async (cx) => {
+        for (;;) handle(await nextCommand(), cx);
+      });
+    }
   }
 
   render(cx) {

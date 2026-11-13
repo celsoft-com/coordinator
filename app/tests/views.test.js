@@ -281,7 +281,22 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   fake.exec = answer;
   assert.equal(docs.error, null);
   assert.deepEqual(opened, ["http://mini.hub.test/docs/herdr-mod/doc-plan/"]);
-  assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "Type ABCD-2345 on the page that opened. It works once, for 10 minutes.", level: "info" });
+  assert.deepEqual(fake.notes.at(-1), { title: "Pair this browser", body: "Click to copy ABCD-2345, then paste it on the page that opened. It works once, for 10 minutes.", level: "info", action: { name: "coordinator.copy-pairing" } });
+});
+
+test("clicking the pairing notification copies its code: Coordinator hears its own command where its buttons are", async () => {
+  fake.props = { view: "issues-button" };
+  fake.shared["coordinator.pairing"] = "ABCD-2345";
+  fake.notes = [];
+  const cx = fakeCx();
+  new Coordinator().init({}, cx);
+  await new Promise((r) => setTimeout(r, 0));
+  fake.command("copy-pairing");
+  for (let n = 0; n < 50 && !cx.clipboard; n++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(cx.clipboard, "ABCD-2345");
+  assert.equal(fake.notes.at(-1).title, "Copied");
+  fake.props = {};
+  delete fake.shared["coordinator.pairing"];
 });
 
 test("the Slot view says when the focused space isn't a slot", () => {
