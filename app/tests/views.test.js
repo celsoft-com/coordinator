@@ -152,8 +152,13 @@ test("a hub that needs setup says so in the panel, and the note opens the setup 
 // A hub answering coord: a slot record, its messages, and what a send says.
 // Inputs sent with coord calls (values never in arguments), as hubAnswers' fake hub saw them.
 const inputs = [];
+let hubSeq = 0;
 function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
   const calls = [];
+  // The hub's State, as it would hold these: the focused slot's record and messages, and its issue.
+  const { slots: _s, state: kept, ...meta } = issue ?? {};
+  fake.hubState = { seq: ++hubSeq, imported: [], messages, pending: {}, seen: {}, slots: { "coordinator@herdr-mod": { properties: [], badges: [], ...record } }, issues: issue ? { [issue.slug]: { ...meta, ...(kept === "closed" ? { state: "closed" } : {}), body: "" } } : {}, docs: {}, changes: {}, hub: {} };
+  fake.hubEvents = [];
   fake.exec = async (_cmd, args, opts) => {
     const a = args.join(" ");
     calls.push(a);

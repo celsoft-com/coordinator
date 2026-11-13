@@ -31,8 +31,30 @@ async function keep() {
   await fs.rename(`${file()}.tmp`, file());
 }
 
-// Follows the chosen hub for as long as this copy runs: `changed()` whenever State or how current it is changes.
-// `wait(ms)` and `get` are the test's hooks; the app's are a timer and the hub's API.
+// Keeps this copy following the chosen hub from a view: one request at a time (the hub answers when it has an
+// Event, or after a while with none), on the view's own timer; cx.notify() whenever State or how current it is
+// changes, after `changed()` when given.
+let following = false;
+let busy = false;
+export function follow(cx, changed) {
+  const once = () => {
+    if (busy) return;
+    busy = true;
+    cx.spawn(async (cx) => {
+      await followHub(() => {
+        changed?.();
+        cx.notify();
+      }, { forever: false, wait: async () => {} }).catch(() => null);
+      busy = false;
+    });
+  };
+  once();
+  if (!following) cx.timer.every(1000, () => once());
+  following = true;
+}
+
+// Follows the chosen hub: `changed()` whenever State or how current it is changes. One step (forever false) or for
+// as long as this copy runs. `wait(ms)` and `get` are the test's hooks; the app's are a timer and the hub's API.
 export function followHub(changed, { wait = (ms) => new Promise((r) => setTimeout(r, ms)), get = hubGet, forever = true } = {}) {
   let kept = 0;
   const step = async () => {
@@ -54,8 +76,11 @@ export function followHub(changed, { wait = (ms) => new Promise((r) => setTimeou
         changed();
       }
       const { events } = await get(h.machine, `/events?after=${held.seq}`);
+      // The Events since this copy's are gone from the hub's log (saved over): State loaded again, at once.
       if (events === null) {
-        held.behind = true;
+        const r = await get(h.machine, "/state");
+        held = { key, seq: r.seq, state: r.state, at: Date.now(), behind: false };
+        changed();
         return;
       }
       let state = held.state;

@@ -125,6 +125,17 @@ export const API = (machine) => ({ url: `http://${machine}.hub.test`, token: "te
 export function fakeHubApi(fake) {
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
+    // The hub's State and Events, as the test gives them: fake.hubState (State) and fake.hubEvents (after it).
+    const read = /^http:\/\/([^/]+)\.hub\.test\/(state|events\?after=(\d+))$/.exec(String(url));
+    if (read) {
+      if (!fake.hubState) return { ok: false, status: 503, json: async () => ({}) };
+      // Events after a number the test's log doesn't have from (older than its State): gone, as a hub saved over.
+      const after = Number(read[3]);
+      const events = (fake.hubEvents ?? []).filter((e) => e.seq > after);
+      const gone = after < fake.hubState.seq && events[0]?.seq !== after + 1;
+      const body = read[2] === "state" ? { seq: fake.hubState.seq, state: fake.hubState } : { events: gone ? null : events };
+      return { ok: true, status: 200, json: async () => body };
+    }
     const m = /^http:\/\/([^/]+)\.hub\.test\/coord$/.exec(String(url));
     if (!m) return real(url, init);
     const { args, input } = JSON.parse(init.body);

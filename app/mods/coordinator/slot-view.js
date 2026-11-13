@@ -7,13 +7,14 @@ import { v_flex, h_flex, InputState } from "gpui-base";
 import { focused, spaces, agents, terminals, notify } from "herdr";
 import { LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
-import { serverLabels } from "./hub.js";
-import { slotRecord, slotOfSpace, placeOf, adopt } from "./slots.js";
+import { slotOfSpace, placeOf, adopt } from "./slots.js";
+import { hubState, follow } from "./hub-state.js";
+import { slotRecordOf, messagesOf, issueOf, inboxOf } from "./derive.js";
 import { openRemove } from "./remove-dialog.js";
 import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
-import { slotMessages, sendToSlot, markSeen } from "./hub-messages.js";
-import { showIssue, approvePlan, openDoc, pairingNote } from "./hub-issues.js";
+import { sendToSlot, markSeen } from "./hub-messages.js";
+import { approvePlan, openDoc, pairingNote } from "./hub-issues.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, icon, button, link, badge } from "./ui-controls.js";
 import { panelFrame, note, failure, stageBadge, agentStatus, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
@@ -26,9 +27,6 @@ const LANDING = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed:
 export class SlotView {
   constructor(_view, cx) {
     this.key = null;
-    this.record = null;
-    this.issue = null;
-    this.messages = null;
     this.error = null;
     this.sending = false;
     this.draft = InputState.new({ placeholder: "Message its agent" });
@@ -38,8 +36,24 @@ export class SlotView {
     this.secrets = new SecretsEditor("slot-secrets");
     this.draft.on("focus", (_e, cx) => { this.focusedDraft = true; cx.notify(); });
     this.draft.on("blur", (_e, cx) => { this.focusedDraft = false; cx.notify(); });
+    follow(cx, () => this.watch(cx));
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     this.watch(cx);
+  }
+
+  // What the hub's State says of the focused slot (this copy's own, kept current from the hub's Events): its record,
+  // its last messages and its issue; null before this copy has State.
+  get record() {
+    const c = this.current();
+    return c && hubState() ? slotRecordOf(hubState(), c.name) : null;
+  }
+  get messages() {
+    const c = this.current();
+    return c && hubState() ? messagesOf(hubState(), { slot: c.name, limit: 30 }) : null;
+  }
+  get issue() {
+    const c = this.current();
+    return c && hubState() ? issueOf(hubState(), c.slot.track) : null;
   }
 
   // The focused space's slot: { space, slot, name } or null.
@@ -50,11 +64,16 @@ export class SlotView {
     return slot ? { space, slot, name: `${slot.repo}@${slot.track}` } : null;
   }
 
-  // Reads the slot again when focus moves to another, or its hub says something changed.
+  // When focus moves to another slot: its error cleared, its secrets read; and its messages to the user marked
+  // seen whenever any are unread.
   watch(cx) {
     const c = this.current();
-    const server = c ? serverLabels()[machineKey(c.space.machine)] ?? {} : {};
-    const key = c ? JSON.stringify([c.space.id, server[LABEL.changed], server[LABEL.inbox], server[LABEL.pending], this.sent]) : null;
+    const unread = c && hubState() ? inboxOf(hubState())[c.name]?.unread ?? 0 : 0;
+    if (c && unread && !this.marking) {
+      this.marking = true;
+      markSeen(c.space.machine ?? null, c.name).catch(() => null).finally(() => (this.marking = false));
+    }
+    const key = c ? c.space.id : null;
     if (key === this.key) return;
     this.key = key;
     // An error is about the slot it happened on.
@@ -64,15 +83,7 @@ export class SlotView {
     const machine = c.space.machine ?? null;
     // Its secrets read once per slot, so values being typed aren't cleared by a message arriving.
     if (this.secrets.target !== c.name) this.secrets.load(cx, machine, c.name);
-    cx.spawn(async (cx) => {
-      const [record, messages, issue] = await Promise.all([slotRecord(machine, c.name), slotMessages(machine, c.name).catch(() => null), showIssue(machine, c.slot.track)]);
-      if (this.current()?.name !== c.name) return;
-      this.record = record;
-      this.issue = issue;
-      this.messages = messages;
-      if ((messages ?? []).some((m) => m.to === "user")) await markSeen(machine, c.name).catch(() => null);
-      cx.notify();
-    });
+    cx.notify();
   }
 
   // The plans its agent made on its issue (they're the issue's, made by this slot): Open, and Approve while one waits.
@@ -86,7 +97,7 @@ export class SlotView {
       this.approving = p.name;
       cx.notify();
       cx.spawn(async (cx) => {
-        await approvePlan(machine, slug, p.name).then(() => (this.key = null)).catch((e) => this.fail(e));
+        await approvePlan(machine, slug, p.name).catch((e) => this.fail(e));
         this.approving = null;
         cx.notify();
       });
@@ -141,7 +152,7 @@ export class SlotView {
         const m = await sendToSlot(c.space.machine ?? null, c.name, message);
         this.draft.set_value("");
         if (m.state === "queued") notify({ title: `Kept for ${c.name}`, body: "It has no agent running: its next one starts with your message.", level: "info" });
-        this.sent = m.at;
+
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
