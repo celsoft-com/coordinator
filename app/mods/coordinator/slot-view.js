@@ -93,7 +93,7 @@ export class SlotView {
     };
     const live = this.issue?.state !== "closed";
     return {
-      waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `${p.name} waits for your approval.`, [
+      waiting: live ? mine.filter((p) => !p.approved).map((p, n) => callout(t, `slot-plan-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
         button(t, `slot-plan-open-${n}`, "Open", open(p)),
         button(t, `slot-plan-approve-${n}`, this.approving === p.name ? "Approving…" : "Approve", approve(p), { kind: "primary" }),
       ])) : [],

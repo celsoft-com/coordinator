@@ -260,7 +260,7 @@ test("the Slot view shows the plans its own agent made, waiting ones first with 
   await cx.settle();
   const tree = view.render(theme);
   const text = textOf(tree);
-  for (const want of ["Rebuild plan waits for your approval.", "Plans", "Waiting for you"]) assert.ok(text.includes(want), want);
+  for (const want of ["A plan waits for your approval: Rebuild plan. Open it to read it; Approve lets the agent build it.", "Plans", "Waiting for you"]) assert.ok(text.includes(want), want);
   assert.ok(!text.includes("API plan"), "another slot's plan stays on the issue");
   find(tree, "slot-plan-approve-0").handlers.on_click(null, cx);
   await cx.settle();
@@ -325,7 +325,7 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
   await cx.settle();
   const tree = view.render(theme);
   const detail = textOf(tree);
-  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · 1 of 2 landed", "Phase 1 waits for your approval.", "Approve", "Start other", "demo", "landed · abc123", "other", "not started", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead", "Make lead"]) assert.ok(detail.includes(want), want);
+  for (const want of ["Two repos", "Held", "Edit", "Close", "t1 · feature · 1 of 2 landed", "A plan waits for your approval: Phase 1. Open it to read it; Approve lets the agent build it.", "Approve", "Start other", "demo", "landed · abc123", "other", "not started", "Gated", "plan first and wait for your approval", "Waiting for you", "Do it.", "Lead", "No lead", "Make lead"]) assert.ok(detail.includes(want), want);
   find(tree, "iv-lead-other").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("issue lead t1 other")));

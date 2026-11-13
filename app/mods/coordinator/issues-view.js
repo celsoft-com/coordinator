@@ -217,7 +217,7 @@ export class IssuesView {
     const body = v_flex().id("iv-detail").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       .child(words(t, meta, { size: "meta", tone: "dim" }))
       // What waits on the user comes first: a plan to approve, then what blocks the issue.
-      .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `${p.name} waits for your approval.`, [
+      .children(live ? waiting.map((p, n) => callout(t, `iv-waits-${n}`, `A plan waits for your approval: ${p.name}. Open it to read it; Approve lets the agent build it.`, [
         button(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
         button(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.machine, i.slug, p.name)), { kind: "primary" }),
       ])) : [])
