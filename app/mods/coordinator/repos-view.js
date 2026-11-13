@@ -1,13 +1,13 @@
-// Repos: the hub's one list of repos it works with, in the side panel beside Files and Changes, grouped by org. A
-// repo is added by org/repo or its GitHub URL; its gear, shown on hover, opens its settings (repo-dialog.js).
+// Repos: the hub's one list of repos it works with, in the side panel beside Files and Changes, grouped by org. Its
+// + adds one, and a repo's Configure, shown on hover, opens its settings (repo-dialog.js).
 
 import { div } from "gpui-kit";
-import { v_flex, InputState } from "gpui-base";
+import { v_flex } from "gpui-base";
 import { shared } from "herdr";
 import { hubs } from "./store.js";
-import { reposOf, addRepo } from "./hub-repos.js";
-import { openRepoDialog, REPOS_CHANGED } from "./repo-dialog.js";
-import { panelFrame, panelSection, panelRow, note, composer, text, rowButton } from "./ui.js";
+import { reposOf } from "./hub-repos.js";
+import { openRepoDialog, openAddRepo, REPOS_CHANGED } from "./repo-dialog.js";
+import { panelFrame, panelSection, panelRow, note, text, rowButton, iconButton } from "./ui.js";
 
 const EVERY_MS = 60_000;
 const CHANGED_MS = 1000;
@@ -26,17 +26,10 @@ export class ReposView {
   constructor(_view, cx) {
     this.repos = null;
     this.error = null;
-    this.busy = null;
-    this.focused = false;
     this.hovered = null;
     this.changed = shared(REPOS_CHANGED) ?? null;
-    this.draft = InputState.new({ placeholder: "org/repo or its GitHub URL" });
-    this.draft.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
-    this.draft.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
-    this.draft.on("submit", (_e, cx) => this.add(cx));
-    this.draft.on("change", (_e, cx) => cx.notify());
     cx.timer.every(EVERY_MS, (cx) => this.read(cx));
-    // A repo removed in its dialog: read again at once.
+    // A repo added or removed in a dialog: read again at once.
     cx.timer.every(CHANGED_MS, (cx) => {
       const now = shared(REPOS_CHANGED) ?? null;
       if (now === this.changed) return;
@@ -65,25 +58,6 @@ export class ReposView {
     });
   }
 
-  add(cx) {
-    const typed = this.draft.value().trim();
-    if (!typed || this.busy) return;
-    this.busy = "Adding…";
-    this.error = null;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        await addRepo(this.hub().machine, typed);
-        this.draft.set_value("");
-        this.repos = await reposOf(this.hub().machine);
-      } catch (e) {
-        this.error = String(e?.message ?? e);
-      }
-      this.busy = null;
-      cx.notify();
-    });
-  }
-
   row(t, r) {
     return panelRow(t, `rv-repo-${r}`, {
       name: short(r),
@@ -102,10 +76,8 @@ export class ReposView {
       .child(div().pb(4).text_size(11.5).line_height("16px").text_color(t.dim).child("The repos the hub works with. Each is cloned where work needs it."))
       .children(this.repos === null ? [note(t, hub.online ? "Reading…" : "The hub is out of reach.")]
         : this.repos.length ? byOrg(this.repos).flatMap(([org, repos]) => [panelSection(t, org), ...repos.map((r) => this.row(t, r))])
-        : [note(t, "None yet: add one below.")])
+        : [note(t, "None yet: add one with +.")])
       .when(Boolean(this.error), (el) => el.child(div().pt(8).child(text(t, this.error, t.blocked))));
-    return panelFrame(t, "repos", "Repos", v_flex().flex_1().min_h(0)
-      .child(body)
-      .child(composer(t, "rv-add", this.draft, this.focused, this.busy ?? "Add", (cx) => this.add(cx), { enabled: Boolean(this.draft.value().trim()) && !this.busy })));
+    return panelFrame(t, "repos", "Repos", body, { right: iconButton(t, "rv-add", "mods/workspace-chrome/plus.svg", "Add a repo", () => openAddRepo()) });
   }
 }

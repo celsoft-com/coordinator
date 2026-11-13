@@ -6,9 +6,9 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared } from "herdr";
 import { hubs } from "./store.js";
 import { openLink } from "./machine.js";
-import { removeRepo, repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
+import { addRepo, removeRepo, repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { dialogHeader, intro, label, note, link, segmented, field, panelRow } from "./ui.js";
+import { dialogHeader, intro, label, note, link, segmented, field, panelRow, primary, secondary } from "./ui.js";
 
 const SCRIPTS = [
   ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
@@ -133,5 +133,64 @@ export class RepoDialog {
       .child(intro(t, `${this.repo}: how its work lands, its secrets, and what has landed. Kept on the hub.`))
       .child(v_flex().id("rd-body").w_full().flex_1().min_h(0).overflow_y_scrollbar().child(this.body(t)))
       .when(Boolean(this.error && this.settings), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.error)));
+  }
+}
+
+export const openAddRepo = () => openOverlay({ mod: "coordinator", kind: "dialog", width: 480, height: 230, props: { dialog: "repo-add" } });
+
+// A repo added to the hub's list, from Repos' +: org/repo or its GitHub URL.
+export class AddRepoDialog {
+  constructor(_view, cx) {
+    this.machine = hubs()[0]?.machine ?? null;
+    this.error = null;
+    this.busy = false;
+    this.focused = true;
+    this.draft = InputState.new({ placeholder: "org/repo or its GitHub URL" });
+    this.draft.on("focus", (_e, cx) => { this.focused = true; cx.notify(); });
+    this.draft.on("blur", (_e, cx) => { this.focused = false; cx.notify(); });
+    this.draft.on("submit", (_e, cx) => this.add(cx));
+    this.draft.on("change", (_e, cx) => { this.error = null; cx.notify(); });
+    this.draft.focus();
+  }
+
+  close() {
+    closeOverlay(props().overlay);
+  }
+
+  add(cx) {
+    const typed = this.draft.value().trim();
+    if (!typed || this.busy) return;
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await addRepo(this.machine, typed);
+        setShared(REPOS_CHANGED, Date.now());
+        this.close();
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.busy = false;
+      cx.notify();
+    });
+  }
+
+  render(t) {
+    const typed = Boolean(this.draft.value().trim());
+    return v_flex().id("repo-add").size_full().min_h(0).p(18).gap(10).bg(t.popover).text_color(t.foreground).text_size(13)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.close();
+      })
+      .child(dialogHeader(t, "Add a repo", () => this.close()))
+      .child(intro(t, "Added to the hub's list. It's cloned where work needs it."))
+      .child(field(t, Input.new(this.draft), this.focused))
+      .child(div().flex_1())
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.blocked).child(this.error ?? ""))
+        .child(secondary(t, "ra-cancel", "Cancel", () => this.close()))
+        .child(primary(t, "ra-add", this.busy ? "Adding…" : "Add", (cx) => this.add(cx), { disabled: !typed || this.busy })));
   }
 }

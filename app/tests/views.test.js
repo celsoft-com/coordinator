@@ -522,7 +522,7 @@ test("Settings, GitHub: who acts for each org on the hub, opened and set there",
   assert.ok(calls.some((c) => c.includes("github set org --login alice --email alice@example.com")));
 });
 
-test("Repos panel: the hub's one list by org, a repo added by URL; its gear on hover opens its dialog: how it lands, set there, and removed", async () => {
+test("Repos panel: the hub's one list by org, a repo added by URL from +; its Configure on hover opens its dialog: how it lands, set there, and removed", async () => {
   const { ReposView } = await import(join(MOD, "repos-view.js"));
   const calls = [];
   let list = ["org/demo", "Acme/tools"];
@@ -545,10 +545,18 @@ test("Repos panel: the hub's one list by org, a repo added by URL; its gear on h
   assert.ok(text.includes("demo") && text.includes("The repos the hub works with"));
   assert.ok(text.indexOf("Acme") < text.indexOf("tools") && text.indexOf("tools") < text.indexOf("org") && text.indexOf("org") < text.indexOf("demo"), "grouped by org, orgs in order");
   assert.ok(!calls.some((c) => c.includes('cd "$d/repos"')), "never read from a machine's clones");
-  view.draft.set_value("https://github.com/org/api");
   find(view.render(theme), "rv-add").handlers.on_click(null, cx);
+  assert.equal(fake.overlays.at(-1).props.dialog, "repo-add", "+ opens Add a repo");
+  const { RepoDialog, AddRepoDialog } = await import(join(MOD, "repo-dialog.js"));
+  fake.props = { dialog: "repo-add", overlay: "o0" };
+  const adding = new AddRepoDialog(null, cx);
+  adding.draft.set_value("https://github.com/org/api");
+  find(adding.render(theme), "ra-add").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("repos add https://github.com/org/api")));
+  view.changed = null;
+  view.read(cx);
+  await cx.settle();
   assert.ok(find(view.render(theme), "rv-repo-org/api"), "listed once added");
 
   assert.ok(!find(view.render(theme), "rv-gear-org/demo"), "no gear until hovered");
@@ -557,7 +565,6 @@ test("Repos panel: the hub's one list by org, a repo added by URL; its gear on h
   const opened = fake.overlays.at(-1);
   assert.deepEqual([opened.props.dialog, opened.props.repo], ["repo", "org/demo"]);
 
-  const { RepoDialog } = await import(join(MOD, "repo-dialog.js"));
   fake.props = { ...opened.props, overlay: "o1" };
   const dialog = new RepoDialog(null, cx);
   await cx.settle();
