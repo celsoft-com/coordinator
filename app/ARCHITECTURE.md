@@ -8,7 +8,7 @@ This is a working record agents keep up to date, not a list of the user's decisi
 
 1. **User:** one person. Coordinator is single-user; teams coordinate through their own tools (Jira, GitHub).
 2. **Hub:** the user's one central place, on a machine they choose (now `2026-mac-mini`). It holds everything: the bus, issues, plans, documents, profiles, settings and the user's logins. It controls all work. If anything else is lost, the hub restores it.
-3. **Machine:** any machine in the user's Herdr with the agent server (`coord`) installed, switched on in Settings, Hub, Machines. A place agents run. It keeps only its worktrees' code, nothing that matters. Being the hub and being a machine are unrelated: the hub's own computer runs agents only if it's switched on as a machine, and the hub is never itself a choice of where work runs.
+3. **Machine:** any machine in the user's Herdr switched on in Settings, Hub, Machines, with `coord` kept there by the hub. A place agents run. It runs no server of ours and keeps only its worktrees' code and its slots' launch files, nothing that matters. Being the hub and being a machine are unrelated: the hub's own computer runs agents only if it's switched on as a machine, and the hub is never itself a choice of where work runs.
 4. **Mod:** the user's view of the hub, from any computer running Herdr. It holds nothing; a new computer connects and sees everything as it was. The laptop can close at any time.
 5. **Agent:** one Claude session working in a slot, on a machine.
 
@@ -22,6 +22,7 @@ This is a working record agents keep up to date, not a list of the user's decisi
 6. **Profile:** global on the hub, switched on for chosen repos: skills, agent setup, what agents are told at each event, actions, reminders.
 7. **Secrets:** a repo's `.env.secrets`, kept by the hub, given to a slot's machine before its agent starts. No other ignored file is moved.
 8. **Account:** a GitHub login, kept by the hub, given to machines.
+9. **Throttle:** one per machine agents run on, kept by the hub from that machine's own readings of its memory and its agents': when a machine runs short, starts there are held and agents there closed or asked to stop.
 
 ## Moving a slot
 
@@ -29,10 +30,11 @@ The old agent pushes its branch and stops. The hub prepares the slot on the new 
 
 ## Talking
 
-1. **Mod to hub:** the hub's API, HTTP over the user's tailnet (which encrypts it), with the user's token; the hub keeps only its hash, and a new one (`coord hub token`, through Herdr) ends the one before. Herdr is used only to install and update the hub, and to get the token.
-2. **Agent to hub:** MCP to the hub over the same API, each agent with its own token given at launch, so the hub knows which slot is speaking and can cut off one agent alone.
-3. **Hub to machine:** commands only, run through the hub's own herdr-core: prepare a slot (worktree, branch, secrets, launch file), and the work agents hand it (landing, watching PRs), with the user's logins there. The hub never starts terminals: only the user's Herdr app makes spaces, so every agent runs in a space the mod opens.
-4. **To an agent:** delivered by herdr-core (`hc send`, which waits on the user's unfinished draft and tags the sender), recorded on the hub first.
+1. **Mod to hub:** the hub's API, HTTP over the user's tailnet (which encrypts it), with the user's token; the hub keeps only its hash, and a new one (`coord hub token`, through Herdr) ends the one before. The mod reaches machines through Herdr only for what the hub can't do for itself: installing and updating `coord` on the hub, getting the token, restarting the hub's server on new code, the setup check, and giving a machine the hub's SSH key (with its host keys) when the user switches it on.
+2. **Agent to hub:** everything an agent does with Coordinator is one MCP tool, `send(type, body)`, on its Port, which calls the hub over the same API with the agent's own token given at launch, so the hub knows which slot is speaking and can cut off one agent alone. Agents never run `coord`; the Port sits beside the user's own MCP servers.
+3. **The hub answering:** its server answers quick requests itself (messages, issues, documents, plans, stage, slot records) and runs slow ones (landing, anything on a machine, gh, Claude drafting an issue) in a process of their own, so nothing holds it up.
+4. **Hub to machine:** `coord` commands only, run through the hub's own herdr-core, each the machine's local work: `coord slot receive` (a slot's launch file), `coord step <name>` (a landing's git work, pushing a branch, a work PR, a worktree's secrets), `coord stats` (memory, for the throttle), `coord github receive` and `orgs-receive` (the user's accounts). The hub makes a machine's `coord` its own before it first runs it there. The hub never starts terminals: only the user's Herdr app makes spaces, so every agent runs in a space the mod opens.
+5. **To an agent:** delivered by herdr-core (`hc send`, which waits on the user's unfinished draft and tags the sender), recorded on the hub first.
 
 ## Trust
 
@@ -47,18 +49,16 @@ The mod installs and updates the hub; the hub installs and updates the commands 
 ## Open
 
 1. What the mod shows, and how the hub tells it of changes.
-2. The hub's API and MCP tools, one by one.
-3. Moving today's rebuild (per-machine servers, hubs as worlds, logins on the laptop) to this shape.
 
 ## Building it
 
-Alongside step 3: the bus (each agent's Port with its one `send` tool, answered by the hub as its slot) and leads and followers.
+Alongside the steps: the bus (each agent's Port with its one `send` tool, answered by the hub as its slot, every agent action a type of it), leads and followers, the hub's server answering quick requests itself, `coord` doing only each machine's local work, and a throttle per machine (all done).
 
 Each step works on its own and is committed as it's done; the rest of the rebuild keeps working meanwhile.
 
 1. **One hub, reached by its API** (done): the hub's `coord` server answers HTTP on the tailnet (encrypted by it) with the user's token; the mod talks to the hub that way, and Settings has one hub.
 2. **Machines under the hub** (done): the hub adds each machine to its own herdr-core and keeps `coord` current there.
 3. **Agents on any machine** (done): the user picks the machine; the hub prepares the slot there (worktree, secrets, launch file, token); the mod opens its space running the agent, which reaches the hub over MCP with its own token.
-4. **Landing and PR watching** (done): the hub lands every slot, asking the slot's machine for each git step (`coord landing <step>`), and watches PRs from the hub; an agent lands with `land` on the bus or `coord land`, which asks the hub with its token. gh on a machine needs step 5's logins.
+4. **Landing and PR watching** (done): the hub lands every slot, asking the slot's machine for each git step (`coord step <name>`), and watches PRs from the hub; an agent lands with `land` on the bus. Pushing a branch, work PRs and secrets go the same way.
 5. **The user's logins** (done): the hub gives every gh account, and which acts for each org, to every machine agents run on (`coord github give`), on a timer, when a machine is added, and after a sign-in or sign-out.
 6. **Moving a slot** from one machine to another.
