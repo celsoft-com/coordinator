@@ -2,11 +2,11 @@
 // shells and git in each machine's scratch home.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
 import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi } from "./helpers.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
 const machine = await import(join(MOD, "machine.js"));
@@ -161,6 +161,48 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   assert.equal(name, "space.new");
   assert.equal(args.folder, join(home, ".herdr/worktrees/demo/t1"));
   assert.equal(args.argv.join(" "), 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh');
+});
+
+test("Take it on: a Claude started by hand in a space opened at home carries its session on as the slot's agent, in its worktree, once the old one ends", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  makeRepo(home, "demo");
+  agentHub(home);
+  machine.forgetPath("m");
+  execFileSync("node", [join(MOD, "coord.js"), "repos", "add", "org/demo"], { env: env(home) });
+  const worktree = join(home, ".herdr/worktrees/demo/t5");
+  execFileSync("git", ["-C", join(home, "Development/repos/org/demo"), "worktree", "add", "-q", "-b", "t5", worktree], { env: env(home) });
+  // The hand-started Claude: a process under terminal t7's, with Claude's own record of its session.
+  const old = spawn("sleep", ["30"]);
+  t.after(() => old.kill());
+  mkdirSync(join(home, ".claude/sessions"), { recursive: true });
+  writeFileSync(join(home, ".claude/sessions", `${old.pid}.json`), JSON.stringify({ pid: old.pid, sessionId: "abc-123" }));
+  writeFileSync(join(home, ".test-bin/hc"), `#!/bin/sh
+case "$1" in
+  get) [ "$2" = t7 ] && printf '{"address":"t7","pid":${process.pid}}' || exit 1 ;;
+  *) printf '%s\\n' "$*" >> "${home}/hc.log" ;;
+esac
+`);
+  chmodSync(join(home, ".test-bin/hc"), 0o755);
+  fake.appHome = join(MOD, "../..");
+  fake.bin = join(home, ".test-bin");
+  t.after(() => (fake.bin = null));
+  const space = { id: "sp1", machine: "m", folder: home };
+  await slots.adopt(space, { repo: "demo", track: "t5" }, { address: "m/t7", tab: "tb1" }, "m");
+  const [[opened, args], [closed, closing]] = fake.runs.slice(-2);
+  assert.deepEqual([opened, args.space, args.folder, closed, closing.id], ["tab.new", "sp1", worktree, "tab.close", "tb1"], "opened in the slot's worktree, not the space's folder");
+  assert.equal(JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t5/launch.json"), "utf8")).token.length, 64, "prepared as any start");
+  // The tab's own command, run where Herdr runs it: Claude carries the session on, with the bus, only once the old one has ended.
+  writeFileSync(join(home, ".test-bin/claude"), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}/claude.args"\n`);
+  chmodSync(join(home, ".test-bin/claude"), 0o755);
+  setTimeout(() => old.kill(), 600);
+  const began = Date.now();
+  const tab = new Promise((resolve) => spawn(args.argv[0], args.argv.slice(1), { cwd: args.folder, env: { ...env(home), PATH: `${join(home, ".local/share/coordinator/bin")}:${env(home).PATH}` }, stdio: "ignore" }).on("exit", resolve));
+  assert.equal(await tab, 0);
+  assert.ok(Date.now() - began >= 500, "waited for the old Claude to end");
+  const ran = readFileSync(join(home, "claude.args"), "utf8");
+  assert.match(ran, /^--resume abc-123 /);
+  assert.match(ran, /--mcp-config /);
 });
 
 test("removing a slot says what would be lost, closes its space, and deletes its worktree, keeping the branch", async (t) => {

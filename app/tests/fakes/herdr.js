@@ -23,6 +23,8 @@ export const fake = {
   // Machines whose coord already matches the mod's: its install there finds every file the same.
   coordCurrent: [],
   knownAgents: null,
+  // A folder of a test's own stand-ins (its own hc), put before the refusing one.
+  bin: null,
 };
 
 // A stand-in hc that refuses everything, first on every machine's PATH: a coord a test runs there must never reach
@@ -34,10 +36,11 @@ process.on("exit", () => rmSync(STAND_IN, { recursive: true, force: true }));
 
 export function realExec(cmd, args = [], { on = null, timeout = 30000 } = {}) {
   const home = fake.homes[on ?? ""];
+  const first = fake.bin ? `${fake.bin}:${STAND_IN}` : STAND_IN;
   // machine.js runs commands as `sh -c '…PATH="$1:$PATH"…' sh <the user's PATH> …`: the stand-in goes first there too.
-  const argv = cmd === "sh" && args[0] === "-c" && String(args[1]).includes('PATH="$1:$PATH"') ? [...args.slice(0, 3), `${STAND_IN}:${args[3] ?? ""}`, ...args.slice(4)] : args;
+  const argv = cmd === "sh" && args[0] === "-c" && String(args[1]).includes('PATH="$1:$PATH"') ? [...args.slice(0, 3), `${first}:${args[3] ?? ""}`, ...args.slice(4)] : args;
   try {
-    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${STAND_IN}:${process.env.PATH}`, ...(home ? { HOME: home } : {}) } });
+    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${first}:${process.env.PATH}`, ...(home ? { HOME: home } : {}) } });
     return { code: 0, stdout, stderr: "" };
   } catch (e) {
     return { code: e.status ?? -1, stdout: e.stdout ?? "", stderr: e.stderr ?? String(e.message) };
