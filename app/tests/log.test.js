@@ -18,7 +18,7 @@ test("an Event applies once and in order: one already in is skipped, one after a
   assert.equal(apply(one, sent(1, "user", "hi")), one, "already in: State unchanged");
   assert.throws(() => apply(one, sent(3, "user", "late")), (e) => e.gap === true);
   assert.throws(() => apply(one, { seq: 2, type: "nothing.known" }), (e) => e.unknown === true);
-  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {} }, "applying never changes the State it's given");
+  assert.deepEqual(empty(), { seq: 0, imported: [], messages: [], pending: {}, seen: {}, slots: {}, issues: {} }, "applying never changes the State it's given");
 });
 
 test("the log: each Event on disk before it counts; a restart replays it to the same State; saved State drops older Events", async (t) => {
@@ -66,8 +66,8 @@ test("each area's files from before the log come in once: what waited still wait
   assert.equal(r.before.inbox["api@fix"].unread, 1);
   assert.equal(r.before.slot.machine, "box", "a slot's record came in");
   assert.deepEqual(r.after, {}, "taken stays taken");
-  assert.deepEqual(r.imported, ["messages", "slots"]);
-  assert.equal(r.imports, 2, "each area once");
+  assert.deepEqual(r.imported, ["messages", "issues", "slots"]);
+  assert.equal(r.imports, 3, "each area once");
 });
 
 test("an area already in State isn't brought in again, even by two processes at once", () => {
@@ -121,8 +121,24 @@ test("several processes append at once: one log, every Event numbered once in on
 });
 
 test("areas on the log write no files of their own: State changes only by Events", () => {
-  for (const f of ["records.js", "messages.js", "state.js"]) {
+  for (const f of ["records.js", "messages.js", "state.js", "issues.js"]) {
     const src = readFileSync(join(MOD, f), "utf8");
     assert.ok(!/\b(writeFileSync|appendFileSync|writeFile|appendFile|rmSync|renameSync|mkdirSync)\b/.test(src), `${f} writes files`);
   }
+});
+
+test("an issue changed by several processes at once keeps every change: each reads and saves holding the log's lock", async (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  node(home, `const i = await import(mod + "/issues.js"); i.create({ slug: "busy", title: "Busy" }); console.log("{}");`);
+  const commenter = (n) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", `const i = await import(${JSON.stringify(join(MOD, "issues.js"))});
+        for (let k = 0; k < 10; k++) i.comment("busy", { text: "c${n}-" + k, by: "w${n}" });`], { env: env(home) });
+      child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`commenter ${n} exited ${code}`))));
+    });
+  await Promise.all([0, 1, 2].map(commenter));
+  const comments = node(home, `const i = await import(mod + "/issues.js"); console.log(JSON.stringify(i.show("busy").comments.map((c) => c.text)));`);
+  assert.equal(comments.length, 30, "no comment lost");
+  assert.equal(new Set(comments).size, 30);
 });

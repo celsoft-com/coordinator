@@ -222,10 +222,8 @@ test("an edit made while the issue closes never reopens it", (t) => {
     const issues = await import(mod + "/issues.js");
     const stale = issues.show("t10");
     issues.close("t10", { how: "landed", note: "abc" });
-    const fs = await import("node:fs");
-    // An edit that read the issue before it closed, saving now:
-    const { update } = issues;
-    const before = JSON.parse(fs.readFileSync(process.env.HOME + "/.local/state/coordinator/hub/issues/t10/issue.json", "utf8")).state;
+    const { hubLog } = await import(mod + "/hub-log.js");
+    const before = hubLog().state().issues.t10.state;
     issues.update("t10", { title: "Renamed" });
     console.log(JSON.stringify({ before, after: issues.show("t10") }));`);
   assert.equal(r.before, "closed");

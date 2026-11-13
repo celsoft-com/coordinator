@@ -23,6 +23,20 @@ export function openLog(dir, { seed = empty } = {}) {
   const since = [];
   const waiting = new Set();
 
+  // The lock, taken once however deep: work done while holding it (locked) appends without taking it again.
+  let held = false;
+  const withLock = (work) => {
+    if (held) return work();
+    return lockedSync(LOCK, () => {
+      held = true;
+      try {
+        return work();
+      } finally {
+        held = false;
+      }
+    });
+  };
+
   const inode = () => (existsSync(LOG) ? statSync(LOG).ino : null);
   function reload() {
     state = existsSync(SAVED) ? JSON.parse(readFileSync(SAVED, "utf8")) : empty();
@@ -68,7 +82,7 @@ export function openLog(dir, { seed = empty } = {}) {
     since.length = 0;
   }
 
-  lockedSync(LOCK, () => {
+  withLock(() => {
     // The very first time, State is seeded (from what was kept before the log) and saved at once, so never twice.
     if (!existsSync(SAVED) && !existsSync(LOG)) {
       state = seed();
@@ -81,7 +95,7 @@ export function openLog(dir, { seed = empty } = {}) {
   // One Event ({ type, ...its fields }) appended: numbered after every Event before it, on disk, then applied.
   // Says it as appended; refuses one State can't take, writing nothing.
   function append(event) {
-    const e = lockedSync(LOCK, () => {
+    const e = withLock(() => {
       catchUp();
       const e = { ...event, seq: state.seq + 1, at: event.at ?? new Date().toISOString() };
       const next = apply(state, e);
@@ -147,5 +161,13 @@ export function openLog(dir, { seed = empty } = {}) {
     } catch {}
   }
 
-  return { state: current, append, after, wait, save: () => lockedSync(LOCK, () => (catchUp(), save())), follow };
+  // Runs `work` with State current and no other process appending until it's done: a read, then the Events it
+  // appends from what it read, can't be undercut by another process's change between them. Says what it returns.
+  const locked = (work) =>
+    withLock(() => {
+      catchUp();
+      return work();
+    });
+
+  return { state: current, append, after, wait, locked, save: () => withLock(() => (catchUp(), save())), follow };
 }

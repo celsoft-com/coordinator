@@ -33,6 +33,20 @@ export const IMPORTS = {
       }
     return { messages: lines(join(dir, "messages.jsonl")).slice(-5000), pending, seen: json(join(dir, "seen.json"), {}) };
   },
+  // hub/issues/<slug>/issue.json and body.md.
+  issues: (dir) => {
+    const issues = {};
+    for (const slug of dirs(join(dir, "hub", "issues"))) {
+      const meta = json(join(dir, "hub", "issues", slug, "issue.json"), null);
+      if (!meta) continue;
+      let body = "";
+      try {
+        body = readFileSync(join(dir, "hub", "issues", slug, "body.md"), "utf8");
+      } catch {}
+      issues[slug] = { ...meta, body };
+    }
+    return { issues };
+  },
   // slots/<repo>/<track>.json.
   slots: (dir) => {
     const slots = {};

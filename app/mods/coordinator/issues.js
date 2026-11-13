@@ -9,14 +9,13 @@
 // about). Read and written only by coord on the hub, for agents and the mod
 // alike. Run by Node, never loaded by the mod.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { TRACK, parseSlot, trackError, titleError } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, announce } from "./records.js";
+import { hubLog } from "./hub-log.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
 const ROOT = join(HUB, "issues");
@@ -52,39 +51,30 @@ function view(slug, meta, body) {
   return { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], plans: [], leash: "gated", created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state, slots, body };
 }
 
+// The issue as the hub's State keeps it, viewed; null when there's none.
 function read(slug) {
-  try {
-    const meta = JSON.parse(readFileSync(join(folder(slug), "issue.json"), "utf8"));
-    let body = "";
-    try {
-      body = readFileSync(join(folder(slug), "body.md"), "utf8");
-    } catch {}
-    return view(slug, meta, body);
-  } catch {
-    return null;
-  }
+  const kept = hubLog().state().issues?.[slug];
+  if (!kept) return null;
+  const { body = "", ...meta } = kept;
+  return view(slug, meta, body);
 }
 
+// An issue's change, read and saved with no other process's change between: the work runs holding the log's lock.
+const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
+
 // Saves what's kept (never the state worked out from the slots), then announces the change. Only closing and
-// reopening change whether it's closed: any other save keeps what's on disk as it writes, so an edit made while
+// reopening change whether it's closed: any other save keeps what State has as it saves, so an edit made while
 // its last slot lands never reopens it.
 function save(issue, { changesState = false } = {}) {
   const { slug, body, slots, state, record, blocked, ...meta } = issue;
   let kept = { state: state === "closed" ? "closed" : "open", closed: meta.closed ?? null };
-  if (!changesState) {
-    try {
-      const disk = JSON.parse(readFileSync(join(folder(slug), "issue.json"), "utf8"));
-      kept = { state: disk.state === "closed" ? "closed" : "open", closed: disk.closed ?? null };
-    } catch {}
-  }
-  mkdirSync(folder(slug), { recursive: true });
-  writeFileSync(join(folder(slug), "issue.json"), `${JSON.stringify({ ...meta, ...kept, updated: now() }, null, 2)}\n`);
-  writeFileSync(join(folder(slug), "body.md"), body ?? "");
+  const was = hubLog().state().issues?.[slug];
+  if (!changesState && was) kept = { state: was.state === "closed" ? "closed" : "open", closed: was.closed ?? null };
+  hubLog().append({ type: "issue.saved", slug, issue: { ...meta, ...kept, updated: now(), body: body ?? "" } });
   announce();
   const saved = read(slug);
   return { ...saved, blocked: blockers(saved) };
 }
-
 
 function repos(list) {
   const out = [...new Set((list ?? []).map((r) => r.trim()).filter(Boolean))];
@@ -96,10 +86,9 @@ function repos(list) {
 // Open and held issues (all: closed ones too), held first, then newest.
 export function list({ all = false } = {}) {
   hub();
-  if (!existsSync(ROOT)) return [];
   const rank = { held: 0, open: 1, closed: 2 };
   const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");
-  return readdirSync(ROOT)
+  return Object.keys(hubLog().state().issues ?? {})
     .map(read)
     .filter((i) => i && (all || i.state !== "closed"))
     .map((i) => ({ ...i, blocked: blockers(i) }))
@@ -114,16 +103,17 @@ export function show(slug) {
   return { ...issue, blocked: blockers(issue) };
 }
 
-export function create({ slug, title, body = "", repos: names = [], type = "task" }) {
+function create_({ slug, title, body = "", repos: names = [], type = "task" }) {
   hub();
   const wrong = trackError(slug) ?? titleError(title) ?? (TYPES.includes(type) ? null : `A type is ${TYPES.join(", ")}.`);
   if (wrong) throw new Refusal(wrong, 2);
   if (read(slug)) throw new Refusal(`There's an issue ${slug} already.`, 4);
   return save({ slug, title: title.trim(), type, repos: repos(names), links: [], created: now(), body, state: "open" });
 }
+export const create = atomic(create_);
 
 // Changes what's given: title, body, repos (the whole list; a slot already working or landed stays on it).
-export function update(slug, change) {
+function update_(slug, change) {
   const issue = show(slug);
   const wrong = (change.title !== undefined ? titleError(change.title) : null) ?? (change.type !== undefined && !TYPES.includes(change.type) ? `A type is ${TYPES.join(", ")}.` : null);
   if (wrong) throw new Refusal(wrong, 2);
@@ -141,23 +131,26 @@ export function update(slug, change) {
     repos: names
   });
 }
+export const update = atomic(update_);
 
 // Closed by hand (or, with how "landed", once every slot has landed).
-export function close(slug, { how = "closed", note = null } = {}) {
+function close_(slug, { how = "closed", note = null } = {}) {
   const issue = show(slug);
   if (issue.state === "closed") return issue;
   return save({ ...issue, state: "closed", closed: { at: now(), how, note } }, { changesState: true });
 }
+export const close = atomic(close_);
 
-export function reopen(slug) {
+function reopen_(slug) {
   const issue = show(slug);
   if (issue.state !== "closed") return issue;
   return save({ ...issue, state: "open", closed: null }, { changesState: true });
 }
+export const reopen = atomic(reopen_);
 
 // After a slot's landing (recorded on its slot record): its issue closes once every slot has landed.
 // Nothing when the track has no issue on this hub. Says the issue as it stands after.
-export function settleLanding(slotName) {
+function settleLanding_(slotName) {
   const slot = parseSlot(slotName);
   if (!slot || !existsSync(HUB)) return null;
   const issue = read(slot.track);
@@ -165,58 +158,13 @@ export function settleLanding(slotName) {
   if (issue.slots.every((s) => s.status === "landed")) return close(slot.track, { how: "landed", note: issue.slots.map((s) => `${s.repo}: ${s.landed.note ?? "landed"}`).join("; ") });
   return issue;
 }
+export const settleLanding = atomic(settleLanding_);
 
 // Every track name in use on this machine: its issues' slugs and its slots' tracks.
-function takenTracks() {
-  const out = new Set(existsSync(ROOT) ? readdirSync(ROOT) : []);
+export function takenTracks() {
+  const out = new Set(Object.keys(hubLog().state().issues ?? {}));
   if (existsSync(WORKTREES)) for (const repo of readdirSync(WORKTREES)) for (const track of readdirSync(join(WORKTREES, repo))) out.add(track);
   return out;
-}
-
-const SCHEMA = { type: "object", properties: { track: { type: "string" }, title: { type: "string" }, type: { type: "string", enum: TYPES } }, required: ["track", "title", "type"] };
-
-// One bare Claude call (Haiku, no tools, MCP servers, skills or saved session, from an empty folder): { track, title, type }.
-function ask(text, taken) {
-  const prompt = [
-    "Name this piece of work for an issue tracker.",
-    "track: its branch name, 2 to 5 lowercase words joined by single dashes, at most 40 characters, distinctive, saying what the work is.",
-    "title: one line in sentence case, at most 80 characters.",
-    "type: bug, feature, task or chore.",
-    taken.size ? `Taken tracks, never use one: ${[...taken].join(", ")}.` : "",
-    `The work:\n${text}`,
-  ].filter(Boolean).join("\n");
-  const dir = mkdtempSync(join(tmpdir(), "coord-draft-"));
-  try {
-    const out = execFileSync("claude", ["-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--setting-sources", "project", "--output-format", "json", "--json-schema", JSON.stringify(SCHEMA), prompt], { cwd: dir, encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"] });
-    return JSON.parse(out).structured_output ?? {};
-  } catch (e) {
-    throw new Refusal(`Claude couldn't draft it: ${(e.stderr || e.message || "").toString().trim().split("\n").pop()}`, 5);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-// Claude drafts a new issue's track (one no issue or slot here uses), title and type from what it's about:
-// asked again with every taken name when its track is taken or breaks the rule, up to three times, then numbered.
-export function draft(text) {
-  hub();
-  if (!text?.trim()) throw new Refusal("Say what it's about first.", 2);
-  const taken = takenTracks();
-  let d = {};
-  for (let i = 0; i < 3; i++) {
-    d = ask(text.trim(), taken);
-    if (d.track && !trackError(d.track) && !taken.has(d.track)) break;
-    if (d.track) taken.add(d.track);
-  }
-  let track = trackError(d.track ?? "") ? "work" : d.track;
-  if (taken.has(track)) {
-    const base = track.slice(0, 56);
-    let n = 2;
-    while (taken.has(`${base}-${n}`)) n++;
-    track = `${base}-${n}`;
-  }
-  const title = titleError(d.title ?? "") ? text.trim().split("\n")[0].slice(0, 120) : d.title.trim();
-  return { track, title, type: TYPES.includes(d.type) ? d.type : "task" };
 }
 
 // When work on the issue last landed (its slots' landings), or null.
@@ -226,42 +174,47 @@ export function landedAt(issue) {
 }
 
 // The issue's plans, replaced (docs.js keeps their rules).
-export function setPlans(slug, plans) {
+function setPlans_(slug, plans) {
   return save({ ...show(slug), plans });
 }
+export const setPlans = atomic(setPlans_);
 
 // Gated (its agents ask before building and before landing) or free.
 export const LEASHES = ["gated", "free"];
-export function setLeash(slug, leash) {
+function setLeash_(slug, leash) {
   if (!LEASHES.includes(leash)) throw new Refusal(`A leash is ${LEASHES.join(" or ")}.`, 2);
   return save({ ...show(slug), leash });
 }
+export const setLeash = atomic(setLeash_);
 
 // The repo whose slot leads the issue's others (its followers), or none (null).
-export function setLead(slug, repo) {
+function setLead_(slug, repo) {
   const issue = show(slug);
   if (repo !== null && !issue.repos.includes(repo)) throw new Refusal(`${repo} isn't on ${slug}; its repos are ${issue.repos.join(", ") || "none yet"}.`, 2);
   return save({ ...issue, lead: repo });
 }
+export const setLead = atomic(setLead_);
 
 // A repo asked for by the issue's lead, to follow it: kept for the user to answer.
-export function requestFollower(slug, repo, by) {
+function requestFollower_(slug, repo, by) {
   const issue = show(slug);
   if (!issue.lead || by !== `${issue.lead}@${slug}`) throw new Refusal(`Only ${slug}'s lead asks for followers${issue.lead ? `: ${issue.lead}@${slug}` : ", and it has none"}.`, 4);
   if (issue.repos.includes(repo)) throw new Refusal(`${repo} is on ${slug} already.`, 4);
   const requests = (issue.follower_requests ?? []).filter((r) => r.repo !== repo);
   return save({ ...issue, follower_requests: [...requests, { repo, by, at: now() }] });
 }
+export const requestFollower = atomic(requestFollower_);
 
 // A repo added to the issue to follow its lead, by the user: at once, or answering the lead's request (no: the
 // request is dropped). Says the issue after.
-export function addFollower(slug, repo, { yes = true } = {}) {
+function addFollower_(slug, repo, { yes = true } = {}) {
   const issue = show(slug);
   const requests = (issue.follower_requests ?? []).filter((r) => r.repo !== repo);
   if (!yes) return save({ ...issue, follower_requests: requests });
   if (!issue.lead) throw new Refusal(`${slug} has no lead to follow: make one of its slots lead first.`, 4);
   return save({ ...issue, follower_requests: requests, repos: issue.repos.includes(repo) ? issue.repos : [...issue.repos, repo] });
 }
+export const addFollower = atomic(addFollower_);
 
 // Who a landing tells, when the issue has a lead and isn't closed: the lead landing tells each follower not landed
 // yet; a follower landing tells the lead. [{ to: slot, message }].
@@ -290,7 +243,7 @@ export function leadBrief(slug, repo) {
 }
 
 // Links to an issue's work elsewhere (its ticket, a page): one per URL, oldest first.
-export function link(slug, { label, url, by, remove = false }) {
+function link_(slug, { label, url, by, remove = false }) {
   const issue = show(slug);
   if (!/^https?:\/\//.test(url ?? "")) throw new Refusal("A link is an http(s) URL.", 2);
   const links = (issue.links ?? []).filter((l) => l.url !== url);
@@ -300,13 +253,15 @@ export function link(slug, { label, url, by, remove = false }) {
   }
   return save({ ...issue, links });
 }
+export const link = atomic(link_);
 
 // A comment on the issue, by a slot or the user.
-export function comment(slug, { text, by }) {
+function comment_(slug, { text, by }) {
   const issue = show(slug);
   if (!text?.trim()) throw new Refusal("Say something.", 2);
   return save({ ...issue, comments: [...(issue.comments ?? []), { by, at: now(), text: text.trim() }] });
 }
+export const comment = atomic(comment_);
 
 const landed = (i) => i?.state === "closed" && i.closed?.how === "landed";
 
@@ -316,7 +271,7 @@ export function blockers(issue) {
 }
 
 // The issue depends on another on this hub, refused when that would never be met or would make a cycle.
-export function block(slug, on) {
+function block_(slug, on) {
   const issue = show(slug);
   const other = show(on);
   if (on === slug) throw new Refusal("An issue can't wait on itself.", 4);
@@ -330,14 +285,16 @@ export function block(slug, on) {
   if (waitsOn(on)) throw new Refusal(`${on} already waits on ${slug}: that would be a cycle.`, 4);
   return save({ ...issue, blocked_by: [...new Set([...(issue.blocked_by ?? []), on])] });
 }
+export const block = atomic(block_);
 
-export function unblock(slug, on) {
+function unblock_(slug, on) {
   const issue = show(slug);
   return save({ ...issue, blocked_by: (issue.blocked_by ?? []).filter((d) => d !== on) });
 }
+export const unblock = atomic(unblock_);
 
 // Open issues' order: top, up or down one; new ones go last.
-export function move(slug, where) {
+function move_(slug, where) {
   const issue = show(slug);
   if (issue.state !== "open") throw new Refusal("Only open issues are ordered.", 4);
   const open = list().filter((i) => i.state === "open");
@@ -353,6 +310,7 @@ export function move(slug, where) {
   });
   return show(slug);
 }
+export const move = atomic(move_);
 
 // Issues on this hub waiting on this one that it was the last thing they waited on: ready now it has landed.
 export function readied(slug) {

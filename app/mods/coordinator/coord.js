@@ -287,7 +287,7 @@ async function issue(args) {
     } else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
     } else if (sub === "draft") {
-      const d = issues.draft(f.rest.join(" "));
+      const d = (await import("./draft.js")).draft(f.rest.join(" "));
       if (f.json) return print(JSON.stringify(d, null, 2));
       print(`${d.track}\t${d.type}\t${d.title}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task" }), f.json);
