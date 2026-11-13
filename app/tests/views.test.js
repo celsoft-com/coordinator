@@ -292,8 +292,8 @@ test("Settings opens on the Hub: one choice of machine, its settings, then every
   try {
     const under = new SettingsDialog(null, fakeCx()).render(theme);
     for (const want of ["Ready.", "ssh: connect refused", "Not used."]) assert.ok(textOf(under).includes(want), want);
-    assert.ok(find(under, "st-m-media") && find(under, "st-m-box"), "each other machine has its switch");
-    assert.ok(!find(under, "st-m-mini"), "the hub's own machine has none");
+    assert.ok(find(under, "st-m-media") && find(under, "st-m-box"), "each machine has its switch");
+    assert.ok(find(under, "st-m-mini"), "the hub's own computer too, like any other: being the hub has nothing to do with running agents");
   } finally {
     fake.machines = saved;
     fake.shared["coordinator.settings"] = { ...fake.shared["coordinator.settings"], hubs };

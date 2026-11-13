@@ -194,27 +194,35 @@ export class SettingsDialog {
 
   // Every other machine in the user's Herdr, each switched on for the hub to run agents there, with how it was
   // when the panel last brought it under the hub.
+  // The machines agents run on: every machine in the user's Herdr, the hub's own computer among them like any
+  // other (being the hub has nothing to do with running agents), each switched on or off.
   machinesUnder(t, hub) {
-    const others = machines().filter((m) => m.name && !sameMachine(m.name, hub.machine));
+    const all = machines().filter((m) => m.name || sameMachine(null, hub.machine));
+    const nameOf = (m) => m.name ?? machineLabel(null);
+    const self = (m) => sameMachine(m.name ?? null, hub.machine);
     const on = new Set(hub.machines ?? []);
     const st = machinesStatus()?.machines ?? {};
     const line = (m) => {
-      if (!on.has(m.name)) return "Not used.";
+      if (!on.has(nameOf(m))) return "Not used.";
+      if (self(m)) return "Ready.";
       if (m.layout !== "ready") return "Out of reach now.";
       const v = st[m.name];
       return !v ? "Getting ready…" : v.error ? v.error : "Ready.";
     };
-    const flip = (name) => (_e, cx) => this.act(cx, "machines", on.has(name) ? "Releasing…" : "Getting it ready…", async () => {
-      const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
-      if (on.has(name)) await release(hub.machine, name);
-      await writeHubSettings(hub.machine, { machines: next });
-      await load();
-      if (!on.has(name)) await upkeep(hubOf(hub.machine));
-    });
+    const flip = (m) => (_e, cx) => {
+      const name = nameOf(m);
+      this.act(cx, "machines", on.has(name) ? "Releasing…" : "Getting it ready…", async () => {
+        const next = on.has(name) ? [...on].filter((n) => n !== name) : [...on, name];
+        if (on.has(name) && !self(m)) await release(hub.machine, name);
+        await writeHubSettings(hub.machine, { machines: next, self: hub.machine ? machineLabel(hub.machine) : machineLabel(null) });
+        await load();
+        if (!on.has(name)) await upkeep(hubOf(hub.machine));
+      });
+    };
     return v_flex().w_full().pt(18)
       .child(sectionHeading(t, "Machines"))
-      .child(about(t, others.length ? `Where the hub runs agents, besides ${machineLabel(hub.machine)} itself. Machines come from Herdr's Settings, Machines.` : "Only the hub's own: machines added in Herdr's Settings, Machines, can be switched on here."))
-      .children(others.map((m) => settingRow(t, m.name, line(m), toggle(t, `st-m-${m.name}`, on.has(m.name), flip(m.name), hub.online && !this.busy.machines))))
+      .child(about(t, "Where agents run, each switched on here: Coordinator's agent server is installed there and kept current. Machines come from Herdr's Settings, Machines."))
+      .children(all.map((m) => settingRow(t, nameOf(m), line(m), toggle(t, `st-m-${nameOf(m)}`, on.has(nameOf(m)), flip(m), hub.online && !this.busy.machines))))
       .when(Boolean(progress(t, this.busy.machines, this.notes.machines)), (el) => el.child(div().pt(8).child(progress(t, this.busy.machines, this.notes.machines))));
   }
 
@@ -224,7 +232,7 @@ export class SettingsDialog {
     const note = progress(t, this.busy.hub, this.notes.hub);
     return v_flex().w_full()
       .child(sectionHeading(t, "Hub"))
-      .child(about(t, "Coordinator's one central place: it keeps your issues, plans, settings and logins, and runs every agent. Machines come from Herdr's Settings, Machines."))
+      .child(about(t, "Coordinator's one central place: it keeps your issues, plans, settings and logins, and prepares the work on the machines agents run on."))
       .child(settingRow(t, "Hub", hub ? null : "None yet: pick the machine that keeps everything.",
         segmented(t, "st-hub", choices, this.pending ? machineKey(this.pending.machine) : hub ? machineKey(hub.machine) : null, (key, cx) => this.pickHub(key || null, cx))))
       .when(Boolean(this.pending), (el) => el.child(this.hubPrompt(t, this.pending?.machine ?? null)))

@@ -8,7 +8,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { homedir, hostname, userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HUB } from "./issues.js";
@@ -28,9 +28,6 @@ const readJson = (file) => {
     return null;
   }
 };
-
-// This machine's name, as Herdr knows it.
-export const here = () => hostname().split(".")[0];
 
 // A group's name from where it came from: lowercase words joined by dashes.
 export const groupName = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -124,14 +121,8 @@ function setStatus(source, machine, state) {
   writeFileSync(STATUS(), `${JSON.stringify(all, null, 2)}\n`);
 }
 
-// Every machine skills go on: the hub itself, then each machine under it.
-const everywhere = () => {
-  let under = [];
-  try {
-    under = machines.list().map((m) => m.name);
-  } catch {}
-  return [here(), ...under];
-};
+// Every machine skills go on: each one agents run on (switched on in Settings, Hub, Machines).
+const everywhere = () => machines.agentMachines();
 
 // Added to the list, then installed everywhere in the background.
 export function add(text) {
@@ -217,7 +208,7 @@ export function uninstallHere(install) {
   if (name) shell(`claude plugin uninstall "$1" --scope user`, [`${install.plugin}@${name}`]);
 }
 
-// Each install made on every machine that lacks it (the hub's own here, the rest through coord there), one sync at
+// Each install made on every machine that lacks it (through coord there; the hub's own computer directly), one sync at
 // a time: one that finds another running waits for it, which keeps going until nothing new is left.
 export async function sync() {
   const lock = join(HUB, "skills-sync.lock");
@@ -231,8 +222,7 @@ export async function sync() {
         tried.add(`${m} ${install.source}`);
         setStatus(install.source, m, { state: "installing" });
         try {
-          if (m === here()) installHere(install);
-          else machines.coordOn(m, ["skills", "install-here", JSON.stringify(install)]);
+          machines.coordOn(m, ["skills", "install-here", JSON.stringify(install)]);
           setStatus(install.source, m, { state: "ok" });
         } catch (e) {
           setStatus(install.source, m, { state: "failed", error: String(e?.message ?? e) });
@@ -246,8 +236,7 @@ export async function sync() {
 export function uninstallEverywhere(install) {
   for (const m of everywhere()) {
     try {
-      if (m === here()) uninstallHere(install);
-      else machines.coordOn(m, ["skills", "uninstall-here", JSON.stringify(install)]);
+      machines.coordOn(m, ["skills", "uninstall-here", JSON.stringify(install)]);
     } catch {}
   }
 }

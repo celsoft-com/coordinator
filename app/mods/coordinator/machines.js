@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
 import { SHIM } from "./shared.js";
+import { HUB } from "./issues.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SSH = () => join(homedir(), ".ssh");
@@ -28,6 +29,22 @@ export function hubKey() {
   }
   return readFileSync(`${KEY()}.pub`, "utf8").trim();
 }
+
+const settings = () => {
+  try {
+    return JSON.parse(readFileSync(join(HUB, "settings.json"), "utf8"));
+  } catch {
+    return {};
+  }
+};
+
+// The machines agents run on: exactly those the user switched on (Settings, Hub, Machines), by the names their
+// Herdr knows them by. Being the hub has nothing to do with it: the hub's own computer is one only if switched on.
+export const agentMachines = () => settings().machines ?? [];
+
+// Whether a machine is the hub's own computer (its name in the user's Herdr, as the mod tells the hub): reached
+// directly, never through herdr-core or SSH.
+export const isSelf = (name) => (settings().self ?? null) === name;
 
 // The machines in the hub's herdr-core: [{ name, target, via }].
 export const list = () => JSON.parse(run(["machine", "ls", "--json"])).machines ?? [];
@@ -72,7 +89,7 @@ export function add(name, target, hostKeys) {
 
 // The machine forgotten by the hub's herdr-core (its terminals keep running there).
 export function remove(name) {
-  if (list().some((m) => m.name === name)) run(["machine", "rm", name]);
+  if (!isSelf(name) && list().some((m) => m.name === name)) run(["machine", "rm", name]);
   return { name, removed: true };
 }
 
@@ -120,6 +137,13 @@ export function update(name) {
 // coord run on a machine under the hub (herdr-core allows it at most 600 seconds): its output, or an error saying
 // what went wrong, herdr-core's own message when it refused.
 export function coordOn(name, args, timeoutSeconds = 600) {
+  if (isSelf(name)) {
+    try {
+      return execFileSync(process.execPath, [join(HERE, "coord.js"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024 });
+    } catch (e) {
+      throw new Error(String(e.stderr || e.message).trim().split("\n").pop());
+    }
+  }
   try {
     return run(["exec", "--on", name, "--timeout", String(Math.min(timeoutSeconds, 600)), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args]);
   } catch (e) {

@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { coord, json, node, hubHome } from "./helpers.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\n";
+// The machines switched on for agents, the hub's own computer (hub) among them, as Settings writes them.
+const switchOn = (home, machines) => writeFileSync(join(home, ".local/state/coordinator/hub/settings.json"), JSON.stringify({ self: "hub", machines }));
 const view = (home) => json(home, ["skills"]);
 
 test("an install is an npx skills source or plugin@org/marketplace-repo; anything else is refused", (t) => {
@@ -29,13 +31,14 @@ test("every machine has the shipped Default and Extra skills, unpacked from coor
 test("an install is made on the hub and on every machine under it, each machine's state kept; its skills become a group", async (t) => {
   const home = hubHome(t);
   coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
+  switchOn(home, ["hub", "box"]);
   assert.equal(json(home, ["skills", "add", "me/my-skills"]).added, true);
   assert.equal(json(home, ["skills", "add", "tools@acme/market"]).added, true);
   coord(home, ["skills", "sync"]);
   const v = view(home);
   const npx = v.installs.find((i) => i.source === "me/my-skills");
-  const hub = Object.keys(npx.machines).find((m) => m !== "box");
-  assert.deepEqual(npx.machines[hub].state, "ok");
+  assert.deepEqual(Object.keys(npx.machines), ["hub", "box"], "exactly the machines switched on");
+  assert.deepEqual(npx.machines.hub.state, "ok", "the hub's own computer, directly");
   assert.deepEqual(npx.machines.box.state, "ok", "through coord on the machine");
   assert.equal(npx.group, "me-my-skills");
   assert.equal(npx.skills, 1);
@@ -49,12 +52,14 @@ test("an install is made on the hub and on every machine under it, each machine'
 
 test("a machine that can't install says why, and a machine switched on later gets every install at the next sync", (t) => {
   const home = hubHome(t);
+  switchOn(home, ["hub"]);
   writeFileSync(join(home, ".refuse-installs"), "");
   json(home, ["skills", "add", "me/my-skills"]);
   coord(home, ["skills", "sync"]);
   const failed = Object.values(view(home).installs[0].machines)[0];
   assert.deepEqual([failed.state, failed.error], ["failed", "npm error could not reach the registry"]);
   coord(home, ["machine", "add", "late", "u@late"], home, KEYS);
+  switchOn(home, ["hub", "late"]);
   assert.equal(view(home).installs[0].machines.late.state, "missing");
   coord(home, ["skills", "sync"]);
   assert.equal(view(home).installs[0].machines.late.state, "ok");
@@ -62,6 +67,7 @@ test("a machine that can't install says why, and a machine switched on later get
 
 test("removing an install takes it off the list and uninstalls it everywhere", async (t) => {
   const home = hubHome(t);
+  switchOn(home, ["hub"]);
   json(home, ["skills", "add", "me/my-skills"]);
   coord(home, ["skills", "sync"]);
   assert.equal(json(home, ["skills", "rm", "me/my-skills"]).removed, true);
