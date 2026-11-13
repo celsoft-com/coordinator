@@ -5,7 +5,7 @@ import { chmodSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
+import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD, keepProfile } from "./helpers.js";
 
 const land = (home, cwd, more = false) =>
   node(home, `const { Landings } = await import(mod + "/land.js"); console.log(JSON.stringify(new Landings({ landings: {}, save() {} }, { hc: () => "", tell: () => {}, addressOf: () => null }).land({ cwd: ${JSON.stringify(cwd)}, more: ${more} })));`);
@@ -431,4 +431,28 @@ test("followers: only the lead's agent asks for one, kept for the user; the user
   assert.deepEqual(news.lead.map((n) => n.to), ["api@t8", "web@t8"], "the lead landing tells each follower");
   assert.match(news.lead[0].message, /your lead\) has landed; t8 closes once you and the other followers have/);
   assert.deepEqual(news.follower.map((n) => n.to), ["demo@t8"], "a follower landing tells the lead");
+});
+
+test("a profile's words for the lead events reach its slots: a lead set and cleared, a follower added and taken off", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  for (const r of ["demo", "api", "web"]) makeRepo(home, r);
+  keepProfile(home, "team", { on_for: ["*"], handlers: { lead_given: ["Agree a plan with your lead."], lead_cleared: ["Carry on as peers."], follower_added: ["Brief the new follower."], follower_removed: ["Drop its part from the plan."] } });
+  coord(home, ["issue", "new", "t7", "Together", "--repos", "demo,api"]);
+  startSlot(home, "demo", "t7");
+  startSlot(home, "api", "t7");
+  const run = (args) => node(home, `
+    const { runHere } = await import(mod + "/coord.js");
+    const sent = [];
+    const r = await runHere(${JSON.stringify(args)}, { methods: { send: (m) => (sent.push({ to: m.to, message: m.message }), { state: "delivered" }) } });
+    console.log(JSON.stringify({ code: r.code, err: r.stderr, sent }));`);
+  const given = run(["issue", "lead", "t7", "demo"]);
+  assert.equal(given.code, 0, given.err);
+  assert.deepEqual(given.sent.map((m) => [m.to, /Agree a plan with your lead\.$/.test(m.message)]), [["demo@t7", true], ["api@t7", true]]);
+  const added = run(["issue", "follower", "t7", "web"]);
+  assert.match(added.sent.find((m) => m.to === "demo@t7").message, /web@t7 follows you now.*\n\nBrief the new follower\.$/s);
+  const removed = run(["issue", "edit", "t7", "--repos", "demo,api"]);
+  assert.match(removed.sent.find((m) => m.to === "demo@t7").message, /web@t7 is off t7 now: it no longer follows you\.\n\nDrop its part from the plan\.$/);
+  const cleared = run(["issue", "lead", "t7", "none"]);
+  assert.ok(cleared.sent.every((m) => /No one leads t7 now.*Carry on as peers\.$/s.test(m.message)) && cleared.sent.length === 2);
 });

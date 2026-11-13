@@ -15,6 +15,10 @@ export const EVENTS = [
   ["land_refused", "Landing refused", "With what was wrong when its landing is refused."],
   ["pr_feedback", "PR feedback", "With a review, comment, failed check or conflict on its PR."],
   ["landed", "Landed", "With the message that its work has landed."],
+  ["lead_given", "Lead set", "With the message that its issue has a lead: who leads, who follows."],
+  ["lead_cleared", "Lead cleared", "With the message that no one leads its issue now."],
+  ["follower_added", "Follower added", "To a lead, with the message that a repo follows it now."],
+  ["follower_removed", "Follower removed", "To a lead, with the message that a follower is off its issue."],
 ];
 
 export const TEMPLATE = {

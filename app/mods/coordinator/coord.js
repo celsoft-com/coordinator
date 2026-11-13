@@ -213,14 +213,14 @@ async function issue(args) {
         const yes = sub === "follower" || f.rest[2] === "yes";
         i = issues.addFollower(slug, repo, { yes });
         const lead = `${i.lead}@${slug}`;
-        if (i.lead) await attempt("send", { from: { name: "the user" }, to: lead, about: slug, message: yes ? `${repo}@${slug} follows you now: it starts on your machine; give it its task with message.` : `The user declined bringing ${repo} onto ${slug}.` });
+        if (i.lead) await attempt("send", { from: { name: "the user" }, to: lead, about: slug, message: yes ? `${repo}@${slug} follows you now: it starts on your machine; give it its task with message.${handlersFor(lead, "follower_added")}` : `The user declined bringing ${repo} onto ${slug}.` });
       }
       printIssue(i, f.json);
     } else if (sub === "lead") {
       // The lead, or none; each started slot is told what changed.
       const i = issues.setLead(slug, title === "none" || !title ? null : title);
       for (const s of i.slots.filter((s) => s.status === "working"))
-        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: issues.leadBrief(slug, s.repo) || `No one leads ${slug} now: work with its other slots as peers.` });
+        await attempt("send", { from: { name: "the user" }, to: s.slot, about: slug, message: `${issues.leadBrief(slug, s.repo) || `No one leads ${slug} now: work with its other slots as peers.`}${handlersFor(s.slot, i.lead ? "lead_given" : "lead_cleared")}` });
       printIssue(i, f.json);
     } else if (sub === "leash") {
       printIssue(issues.setLeash(slug, title), f.json);
@@ -229,7 +229,15 @@ async function issue(args) {
       if (f.json) return print(JSON.stringify(d, null, 2));
       print(`${d.track}\t${d.type}\t${d.title}`);
     } else if (sub === "new") printIssue(issues.create({ slug, title, body: f.body ?? "", repos: split(f.repos) ?? [], type: f.type ?? "task" }), f.json);
-    else if (sub === "edit") printIssue(issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type }), f.json);
+    else if (sub === "edit") {
+      const before = issues.show(slug).repos;
+      const i = issues.update(slug, { title: f.title, body: f.body, repos: split(f.repos), type: f.type });
+      // A follower taken off the issue: its lead is told.
+      if (i.lead)
+        for (const gone of before.filter((r) => !i.repos.includes(r) && r !== i.lead))
+          await attempt("send", { from: { name: "the user" }, to: `${i.lead}@${slug}`, about: slug, message: `${gone}@${slug} is off ${slug} now: it no longer follows you.${handlersFor(`${i.lead}@${slug}`, "follower_removed")}` });
+      printIssue(i, f.json);
+    }
     else if (sub === "close") printIssue(issues.close(slug, { note: f.note ?? null }), f.json);
     else if (sub === "reopen") printIssue(issues.reopen(slug), f.json);
     else {

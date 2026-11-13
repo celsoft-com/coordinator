@@ -16,6 +16,7 @@ import { hubLog, hubState } from "./hub-log.js";
 import { checkoutOf } from "./repo-settings.js";
 import { byName } from "./repo-list.js";
 import { onFor } from "./shared.js";
+import { combine } from "./derive.js";
 import { groups } from "./skills.js";
 
 // The moments handlers are told at: agent_started in the agent's system prompt, the rest as messages.
@@ -25,6 +26,10 @@ export const EVENTS = {
   land_refused: "when its landing is refused (what was wrong follows)",
   pr_feedback: "when its PR has a review, comment, failed check or conflict",
   landed: "when its work has landed",
+  lead_given: "when a lead is set on its issue (with who leads and who follows)",
+  lead_cleared: "when its issue's lead is cleared",
+  follower_added: "when it leads and a repo comes on to follow it",
+  follower_removed: "when it leads and a follower is taken off its issue",
 };
 const SETUP = ["model", "permission_mode", "effort", "tools"];
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -89,7 +94,7 @@ export function forRepo(repo, checkout, base, { mine, full: given } = {}) {
   return [...(checkout ? theirs(checkout, base) : []), ...(mine ?? own()).filter(on)].filter((p) => p.from === "repo" || on(p)).sort((a, b) => (a.from === b.from ? a.name.localeCompare(b.name) : a.from === "repo" ? -1 : 1));
 }
 
-export { combine } from "./derive.js";
+export { combine };
 
 // The plugins of an agent's skills, written fresh at `into`: one per group its profiles pick from (named for the
 // group, so a skill is group:skill), each skill linked where Claude has it on this machine. Says the plugins'
