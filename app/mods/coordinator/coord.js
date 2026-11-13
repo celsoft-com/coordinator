@@ -44,7 +44,7 @@ coord issue block|unblock <slug> <other>   it waits until the other has landed
 coord issue move <slug> top|up|down        its place among the open issues
 coord repos [add <org/repo|url> | rm <repo>]   the hub's list of repos it works with
 coord repo <repo>              how it lands here: each setting, and whether it's yours, the repo's, or the default
-coord repo set <repo> [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
+coord repo set <repo> [--defaults on|off] [--land push|pr] [--pre-land <path>] [--post-land <path>] [--during-land <path>]
                       [--during-every <minutes>] [--clear <setting>]   your own settings for it on this hub
 coord paused                   stop for now, as the throttle asked: this agent closes, and is brought back once memory is clear
 coord throttle [--json]        this machine's throttle: its level, and the agents away and ready to come back
@@ -64,7 +64,10 @@ coord secrets add <NAME> [--worktree]   a secret your work needs, added empty to
 coord adopt <address>          take on a Claude started in a slot's worktree outside Coordinator: it's told what an agent here is told
 coord agent [--resume]         start this slot's agent here (what Herdr runs in its tab): its brief, profiles and skills
 coord profiles [--repo <repo>] [--combined]   the user's profiles on this hub, or those on for a repo
-coord profiles save <name> '<json>' | delete <name> | skills   change the user's own; the skill folders here
+coord profiles save <name> '<json>' | delete <name>   change the user's own
+coord skills [add <source> | rm <source> | sync | sync-soon | groups]
+                               the hub's skill installs, applied to it and every machine under it: an npx skills
+                               source (org/repo) or a plugin (plugin@org/marketplace-repo); groups: what profiles pick from
 coord stage <name> ["<text>"]  your slot's stage (planning, building, or your own word), with what you're doing
 coord slot [<slot>]            a slot's record: stage, landing, properties, badges (default: this slot)
 coord slot relabel             show this slot's kept stage on this terminal again (run at each agent's start)
@@ -294,7 +297,7 @@ else if (command === "send") {
   if (!repo) fail(USAGE, 2);
   try {
     if (setting) {
-      const change = { land: f.land, pre_land: f["pre-land"], post_land: f["post-land"], during_land: f["during-land"], during_every: f["during-every"] === undefined ? undefined : Number(f["during-every"]) };
+      const change = { land: f.land, pre_land: f["pre-land"], post_land: f["post-land"], during_land: f["during-land"], during_every: f["during-every"] === undefined ? undefined : Number(f["during-every"]), defaults: f.defaults === undefined ? undefined : f.defaults === "on" };
       if (f.clear) change[f.clear.replace(/-/g, "_")] = null;
       repoSettings.set(repo, change);
     }
@@ -503,14 +506,27 @@ else if (command === "send") {
       console.log(JSON.stringify(profiles.save(f.rest[1], null), null, 2));
       process.exit(0);
     }
-    if (f.rest[0] === "skills") {
-      console.log(JSON.stringify(profiles.skillFolders(), null, 2));
-      process.exit(0);
-    }
     const repo = f.repo;
     const where = repo ? repoSettings.checkoutOf(repo) : {};
     const list = repo ? profiles.forRepo(repo, where.checkout, where.base) : profiles.own();
     console.log(JSON.stringify(f.combined ? profiles.combine(list) : list, null, 2));
+  } catch (e) {
+    fail(e.message, typeof e.code === "number" ? e.code : 1);
+  }
+} else if (command === "skills") {
+  const skills = await import("./skills.js");
+  const [sub, arg] = args.filter((a) => a !== "--json");
+  try {
+    if (!sub) console.log(JSON.stringify(skills.view(), null, 2));
+    else if (sub === "add") console.log(JSON.stringify(skills.add(arg), null, 2));
+    else if (sub === "rm") console.log(JSON.stringify(skills.remove(arg), null, 2));
+    else if (sub === "sync") await skills.sync();
+    else if (sub === "sync-soon") skills.syncSoon();
+    else if (sub === "install-here") skills.installHere(JSON.parse(arg));
+    else if (sub === "uninstall-here") skills.uninstallHere(JSON.parse(arg));
+    else if (sub === "uninstall-everywhere") skills.uninstallEverywhere(JSON.parse(arg));
+    else if (sub === "groups") console.log(JSON.stringify(skills.groups().map((g) => ({ name: g.name, title: g.title, kind: g.kind, skills: g.skills.map((k) => k.name) })), null, 2));
+    else fail(USAGE, 2);
   } catch (e) {
     fail(e.message, typeof e.code === "number" ? e.code : 1);
   }

@@ -8,7 +8,7 @@ import { hubs } from "./store.js";
 import { openLink } from "./machine.js";
 import { addRepo, removeRepo, repoSettingsOf, setRepoSetting, changesOf } from "./hub-repos.js";
 import { SecretsEditor } from "./secrets-view.js";
-import { dialogHeader, intro, label, note, link, segmented, field, panelRow, primary, secondary } from "./ui.js";
+import { dialogHeader, intro, label, note, link, segmented, field, panelRow, primary, secondary, toggle } from "./ui.js";
 
 const SCRIPTS = [
   ["pre_land", "Before landing", "Runs in the slot's worktree once its checks pass; a failure refuses the landing."],
@@ -112,6 +112,8 @@ export class RepoDialog {
         s.land === "push" ? "Its work is pushed to the default branch." : "Its work opens a pull request, watched until it merges.", true))
       .children(SCRIPTS.map(([key, title, about]) => titled(`${title}${s[key] ? ` · ${FROM[s.from[key]]}` : ""}`, field(t, Input.new(this.inputs[key]), this.focused === `rd-${key}`), about)))
       .child(titled("Every (minutes)", field(t, Input.new(this.inputs.during_every), this.focused === "rd-during_every").w(80), `While its PR is open: ${s.during_every} minutes, ${FROM[s.from.during_every]}.`))
+      .child(titled("Default skills", toggle(t, "rd-defaults", s.defaults, (_e, cx) => this.save(cx, "defaults", !s.defaults)),
+        s.defaults ? "Its agents get the Default skills Coordinator ships, before what their profiles pick." : "Its agents get only what their profiles pick."))
       .child(div().pt(16).child(this.secrets.render(t)))
       .child(label(t, "Landed"))
       .children((this.changes ?? []).length ? this.changes.slice(0, 12).map((c) => panelRow(t, `rd-change-${c.n}`, {

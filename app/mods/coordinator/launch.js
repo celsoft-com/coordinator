@@ -4,12 +4,14 @@
 
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { brief, slotName, COORD_HOME } from "./shared.js";
 import { leadBrief } from "./issues.js";
 import { seed } from "./secrets.js";
 import { apply } from "./accounts.js";
-import { forRepo, combine, buildPlugin, setupFlags, keepReminders } from "./profiles.js";
+import { forRepo, combine, buildPlugins, setupFlags, keepReminders } from "./profiles.js";
+import { effective } from "./repo-settings.js";
 import { fileURLToPath } from "node:url";
 
 // The repo's main checkout and default branch, from the worktree.
@@ -35,20 +37,33 @@ export function adoption(slot, cwd) {
 }
 
 // Claude's arguments for an agent in `slot` (from cwd), resuming or not, with `first` as its first prompt.
+// An agent sees only what Coordinator gives it, as the old coordinator's did: no user-level settings, skills or
+// plugins (--setting-sources project,local), its skills as a plugin per group its profiles pick, and settings of its
+// own that keep commits and PRs unattributed.
+const SETTINGS = { attribution: { commit: "", pr: "" } };
+
 export function launchArgs({ slot, cwd, state, resume = false, first = "" }) {
   const name = slotName(slot.repo, slot.track);
   const { checkout, base } = repoOf(cwd);
-  const given = combine(forRepo(slot.repo, checkout, base));
+  let defaults = true;
+  try {
+    defaults = effective(slot.repo, checkout, base).defaults;
+  } catch {}
+  const given = combine(forRepo(slot.repo, checkout, base), { defaults });
   const prompt = startPrompt(slot, given);
   const dir = join(state, "launch", slot.repo, slot.track);
   keepReminders(dir, given.reminders);
   const hooks = given.reminders.length ? { UserPromptSubmit: [{ hooks: [{ type: "command", command: `"${process.execPath}" "${fileURLToPath(new URL("./coord.js", import.meta.url))}" remind` }] }] } : null;
-  const { plugin, missing } = buildPlugin(given.skills, join(dir, "plugin"), hooks);
+  const { plugins, missing } = buildPlugins(given.skills, join(dir, "plugins"), hooks);
+  const settings = join(dir, "settings.json");
+  writeFileSync(settings, `${JSON.stringify(SETTINGS, null, 2)}\n`);
   const args = [
     ...(resume ? ["--continue"] : []),
+    "--setting-sources", "project,local",
+    "--settings", settings,
     "--append-system-prompt", prompt,
     ...setupFlags(given.agent),
-    ...(plugin ? ["--plugin-dir", plugin] : []),
+    ...plugins.flatMap((p) => ["--plugin-dir", p]),
     "--name", name,
     ...(first ? [first] : []),
   ];

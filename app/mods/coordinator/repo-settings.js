@@ -15,6 +15,7 @@ export const SETTINGS = {
   pre_land: { default: null, check: (v) => v === null || typeof v === "string" || "pre_land is a script's path in the repo" },
   post_land: { default: null, check: (v) => v === null || typeof v === "string" || "post_land is a script's path in the repo" },
   during_land: { default: null, check: (v) => v === null || typeof v === "string" || "during_land is a script's path in the repo" },
+  defaults: { default: true, check: (v) => typeof v === "boolean" || "defaults is true or false" },
   during_every: { default: 2, check: (v) => (Number.isInteger(v) && v >= 1 && v <= 60) || "during_every is minutes, 1 to 60" },
 };
 const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default]));

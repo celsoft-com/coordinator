@@ -15,6 +15,7 @@ import { announce } from "./records.js";
 import { checkoutOf } from "./repo-settings.js";
 import { byName } from "./repo-list.js";
 import { onFor } from "./shared.js";
+import { groups } from "./skills.js";
 
 // The moments handlers are told at: agent_started in the agent's system prompt, the rest as messages.
 export const EVENTS = {
@@ -90,8 +91,8 @@ export function forRepo(repo, checkout, base) {
 // What the profiles give an agent together: { skills: { folder: "all" | [names] }, agent: { setup }, handlers:
 // { event: [texts] }, actions: [{ label, task, profile }], reminders: [{ every, text }] }. Later profiles' setup
 // wins; the rest add up.
-export function combine(profiles) {
-  const out = { skills: {}, agent: {}, handlers: {}, actions: [], reminders: [] };
+export function combine(profiles, { defaults = true } = {}) {
+  const out = { skills: defaults ? { default: "all" } : {}, agent: {}, handlers: {}, actions: [], reminders: [] };
   for (const p of profiles) {
     for (const [folder, pick] of Object.entries(p.skills ?? {})) {
       const was = out.skills[folder];
@@ -105,44 +106,41 @@ export function combine(profiles) {
   return out;
 }
 
-// The skills in a folder: one skill (a SKILL.md), or a folder of them; { name: path }.
-export function skillsIn(folder) {
-  const dir = expand(folder);
-  if (!existsSync(dir)) return {};
-  if (existsSync(join(dir, "SKILL.md"))) return { [basename(dir)]: dir };
-  const root = existsSync(join(dir, "skills")) && statSync(join(dir, "skills")).isDirectory() ? join(dir, "skills") : dir;
-  return Object.fromEntries(readdirSync(root).filter((n) => existsSync(join(root, n, "SKILL.md"))).map((n) => [n, join(root, n)]));
-}
-
-// A Claude plugin of the chosen skills (each linked where it lives) and any hooks, written fresh for an agent
-// at `into`. Says the plugin's folder, or null when it would be empty; and the skills named but missing.
-export function buildPlugin(skills, into, hooks = null) {
+// The plugins of an agent's skills, written fresh at `into`: one per group its profiles pick from (named for the
+// group, so a skill is group:skill), each skill linked where Claude has it on this machine, and one of Coordinator's
+// own for its hooks. Says the plugins' folders, and the skills picked but missing here (group:skill).
+export function buildPlugins(skills, into, hooks = null) {
   rmSync(into, { recursive: true, force: true });
+  const have = Object.fromEntries(groups().map((g) => [g.name, g]));
+  const plugins = [];
   const missing = [];
-  let any = false;
-  for (const [folder, pick] of Object.entries(skills)) {
-    const found = skillsIn(folder);
-    for (const name of pick === "all" ? Object.keys(found) : pick) {
-      if (!found[name]) {
-        missing.push(`${folder}:${name}`);
-        continue;
-      }
-      mkdirSync(join(into, "skills"), { recursive: true });
+  const plugin = (name, description) => {
+    const dir = join(into, name);
+    mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+    writeFileSync(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify({ name, description, version: "1.0.0" }, null, 2)}\n`);
+    plugins.push(dir);
+    return dir;
+  };
+  for (const [group, pick] of Object.entries(skills)) {
+    const g = have[group];
+    const chosen = !g ? [] : pick === "all" ? g.skills : g.skills.filter((k) => pick.includes(k.name));
+    if (!g) missing.push(...(pick === "all" ? [`${group}:*`] : pick.map((n) => `${group}:${n}`)));
+    else if (pick !== "all") missing.push(...pick.filter((n) => !g.skills.some((k) => k.name === n)).map((n) => `${group}:${n}`));
+    if (!chosen.length) continue;
+    const dir = plugin(group, `${g.title}: the skills this agent's profiles pick`);
+    mkdirSync(join(dir, "skills"), { recursive: true });
+    for (const k of chosen) {
       try {
-        symlinkSync(found[name], join(into, "skills", name));
-        any = true;
+        symlinkSync(k.path, join(dir, "skills", k.name));
       } catch {}
     }
   }
   if (hooks) {
-    mkdirSync(join(into, "hooks"), { recursive: true });
-    writeFileSync(join(into, "hooks", "hooks.json"), `${JSON.stringify({ hooks }, null, 2)}\n`);
-    any = true;
+    const dir = plugin("coordinator", "Coordinator's hooks for this agent");
+    mkdirSync(join(dir, "hooks"), { recursive: true });
+    writeFileSync(join(dir, "hooks", "hooks.json"), `${JSON.stringify({ hooks }, null, 2)}\n`);
   }
-  if (!any) return { plugin: null, missing };
-  mkdirSync(join(into, ".claude-plugin"), { recursive: true });
-  writeFileSync(join(into, ".claude-plugin", "plugin.json"), `${JSON.stringify({ name: "coordinator-skills", description: "The skills this agent's profiles give it", version: "1.0.0" }, null, 2)}\n`);
-  return { plugin: into, missing };
+  return { plugins, missing };
 }
 
 // Claude's flags for an agent's setup.
@@ -182,14 +180,6 @@ export function handlersFor(slot, event) {
   } catch {
     return "";
   }
-}
-
-// The folders of skills on this machine to choose from: Claude's own, npx skills', and any a profile names;
-// [{ folder, skills: [names] }].
-export function skillFolders() {
-  const named = own().flatMap((p) => Object.keys(p.skills ?? {}));
-  const folders = [...new Set(["~/.claude/skills", "~/.agents/skills", ...named])];
-  return folders.map((folder) => ({ folder, skills: Object.keys(skillsIn(folder)).sort() })).filter((f) => f.skills.length || named.includes(f.folder));
 }
 
 // Reminders: an agent's profiles' texts, each given every so many of its turns as context on its prompt (a

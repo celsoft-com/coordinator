@@ -16,15 +16,61 @@ export function scratch(t) {
 
 // A machine with this home: never the real herdr-core. A stand-in hc that refuses everything comes first on
 // PATH, so nothing a test runs can reach the live one (its server, its terminals).
+// So with npx and claude: stand-ins that install as npx skills and claude plugin do, into this home (and refuse
+// while $HOME/.refuse-installs exists), run through a shell that runs a command as it is, never a login shell's.
 export function env(home) {
   const bin = join(home, ".test-bin");
-  if (!existsSync(join(bin, "hc"))) {
+  const stand = { hc: "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n", "plain-shell": '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', npx: FAKE_NPX, claude: FAKE_CLAUDE };
+  for (const [f, text] of Object.entries(stand)) {
+    if (existsSync(join(bin, f))) continue;
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "hc"), "#!/bin/sh\necho 'no herdr-core in tests' >&2\nexit 1\n");
-    chmodSync(join(bin, "hc"), 0o755);
+    writeFileSync(join(bin, f), text);
+    chmodSync(join(bin, f), 0o755);
   }
-  return { ...process.env, ...GIT, HOME: home, PATH: `${bin}:${process.env.PATH}` };
+  return { ...process.env, ...GIT, HOME: home, PATH: `${bin}:${process.env.PATH}`, COORD_SHELL: join(bin, "plain-shell") };
 }
+
+const FAKE_NPX = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path"), H = process.env.HOME;
+fs.appendFileSync(path.join(H, ".installs.log"), "npx " + process.argv.slice(2).join(" ") + "\\n");
+if (fs.existsSync(path.join(H, ".refuse-installs"))) { console.error("npm error could not reach the registry"); process.exit(1); }
+const a = process.argv.slice(2).filter((x) => x !== "-y"), lockFile = path.join(H, ".agents/.skill-lock.json");
+const lock = fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, "utf8")) : { skills: {} };
+if (a[0] === "skills" && a[1] === "add") {
+  const src = a[2], name = src.split("/").pop() + "-skill", dir = path.join(H, ".claude/skills", name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "SKILL.md"), "---\\nname: " + name + "\\ndescription: from " + src + "\\n---\\n");
+  lock.skills[name] = { source: src };
+} else if (a[0] === "skills" && a[1] === "remove") {
+  for (const n of a.slice(2).filter((x) => !x.startsWith("-"))) { delete lock.skills[n]; fs.rmSync(path.join(H, ".claude/skills", n), { recursive: true, force: true }); }
+}
+fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+fs.writeFileSync(lockFile, JSON.stringify(lock));
+`;
+
+const FAKE_CLAUDE = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path"), H = process.env.HOME, P = path.join(H, ".claude/plugins");
+fs.appendFileSync(path.join(H, ".installs.log"), "claude " + process.argv.slice(2).join(" ") + "\\n");
+if (fs.existsSync(path.join(H, ".refuse-installs"))) { console.error("claude: not signed in"); process.exit(1); }
+const a = process.argv.slice(2), read = (f, d) => (fs.existsSync(path.join(P, f)) ? JSON.parse(fs.readFileSync(path.join(P, f), "utf8")) : d);
+fs.mkdirSync(P, { recursive: true });
+if (a[0] === "plugin" && a[1] === "marketplace" && a[2] === "add") {
+  const known = read("known_marketplaces.json", {});
+  known[a[3].split("/").pop()] = { source: { source: "github", repo: a[3] } };
+  fs.writeFileSync(path.join(P, "known_marketplaces.json"), JSON.stringify(known));
+} else if (a[0] === "plugin" && a[1] === "install") {
+  const [plugin] = a[2].split("@"), at = path.join(H, ".fake-plugins", plugin), skill = path.join(at, "skills", plugin + "-skill");
+  fs.mkdirSync(skill, { recursive: true });
+  fs.writeFileSync(path.join(skill, "SKILL.md"), "---\\nname: " + plugin + "-skill\\n---\\n");
+  const installed = read("installed_plugins.json", { version: 2, plugins: {} });
+  installed.plugins[a[2]] = [{ scope: "user", installPath: at }];
+  fs.writeFileSync(path.join(P, "installed_plugins.json"), JSON.stringify(installed));
+} else if (a[0] === "plugin" && a[1] === "uninstall") {
+  const installed = read("installed_plugins.json", { version: 2, plugins: {} });
+  delete installed.plugins[a[2]];
+  fs.writeFileSync(path.join(P, "installed_plugins.json"), JSON.stringify(installed));
+}
+`;
 
 export function sh(home, script, cwd) {
   return execFileSync("sh", ["-c", script], { cwd, env: env(home), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -81,3 +127,37 @@ export function fakeHubApi(fake) {
     return { ok: true, status: 200, json: async () => r };
   };
 }
+
+// A hub whose herdr-core is a stand-in hc: machines kept in a file; `exec --on <m>` runs there as a home of its own (<home>/m/<m>).
+const FAKE_HC = `#!/usr/bin/env node
+const fs = require("fs"), { spawnSync } = require("child_process"), path = require("path");
+const file = path.join(process.env.HOME, ".fake-hc.json");
+const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
+const a = process.argv.slice(2);
+if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
+if (a[0] === "machine" && a[1] === "add") {
+  const name = a[a.indexOf("--name") + 1], target = a[a.length - 1];
+  if (process.env.HC_REFUSE) { console.error("ssh: connect refused"); process.exit(1); }
+  state.machines.push({ name, target, via: null });
+  fs.writeFileSync(file, JSON.stringify(state));
+  process.exit(0);
+}
+if (a[0] === "exec") {
+  const on = a[a.indexOf("--on") + 1], argv = a.slice(a.indexOf("--") + 1);
+  const home = path.join(process.env.HOME, "m", on);
+  fs.mkdirSync(home, { recursive: true });
+  const r = spawnSync(argv[0], argv.slice(1), { cwd: home, env: { ...process.env, HOME: home }, stdio: [a.includes("-i") ? "inherit" : "ignore", "inherit", "inherit"] });
+  process.exit(r.status ?? 1);
+}
+console.error("unknown"); process.exit(1);
+`;
+
+export function hubHome(t) {
+  const home = scratch(t);
+  makeHub(home);
+  mkdirSync(join(home, ".test-bin"), { recursive: true });
+  writeFileSync(join(home, ".test-bin/hc"), FAKE_HC);
+  chmodSync(join(home, ".test-bin/hc"), 0o755);
+  return home;
+}
+

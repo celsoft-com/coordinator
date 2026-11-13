@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+//MISE description="Bundle the skills Coordinator ships (skills/default and skills/extra) into app/mods/coordinator/skills-bundle.json; --check fails when it's out of date"
+import { readdirSync, readFileSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { join, relative } from "node:path";
+const root = process.env.MISE_PROJECT_ROOT ?? process.cwd();
+const out = join(root, "app/mods/coordinator/skills-bundle.json");
+const files = {};
+for (const kind of ["default", "extra"]) {
+  const base = join(root, "skills", kind, "skills");
+  const walk = (dir) => {
+    for (const name of readdirSync(dir).sort()) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else files[`${kind}/${relative(base, path)}`] = { text: readFileSync(path, "utf8"), x: (statSync(path).mode & 0o111) !== 0 };
+    }
+  };
+  walk(base);
+}
+const text = `${JSON.stringify({ files }, null, 1)}\n`;
+if (process.argv.includes("--check")) {
+  if (!existsSync(out) || readFileSync(out, "utf8") !== text) {
+    console.error("app: skills-bundle.json is out of date with skills/: run mise run app-skills");
+    process.exit(1);
+  }
+  console.log("app: skills-bundle.json is current");
+} else {
+  writeFileSync(out, text);
+  console.log(`app: bundled ${Object.keys(files).length} files into skills-bundle.json`);
+}

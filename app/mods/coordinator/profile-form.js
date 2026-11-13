@@ -12,13 +12,12 @@ const PERMISSIONS = [["", "Default"], ["auto", "Auto"], ["acceptEdits", "Accept 
 const EFFORTS = [["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]];
 
 export class ProfileForm {
-  // body: the profile as saved (without its name); groups: [{ name, title, skills }] to pick from, `sample` while
-  // they're sample data; onFocus(id): which field has focus.
+  // body: the profile as saved (without its name); groups: [{ name, title, skills }] to pick from; onFocus(id):
+  // which field has focus.
   // repos: the hub's list (org/repo), to show which an On for takes in.
-  constructor(body, groups, onFocus, { sample = false, repos = [] } = {}) {
+  constructor(body, groups, onFocus, { repos = [] } = {}) {
     this.groups = groups ?? [];
     this.repos = repos;
-    this.sampleGroups = sample;
     this.onFocus = onFocus;
     this.json = false;
     this.load(body);
@@ -135,14 +134,14 @@ export class ProfileForm {
       .child(row("Model", segmented(t, `${id}-model`, MODELS, this.agent.model ?? "", (v, cx) => { this.agent.model = v; cx.notify(); })))
       .child(row("Permissions", segmented(t, `${id}-perm`, PERMISSIONS, this.agent.permission_mode ?? "", (v, cx) => { this.agent.permission_mode = v; cx.notify(); })))
       .child(row("Effort", segmented(t, `${id}-effort`, EFFORTS, this.agent.effort ?? "", (v, cx) => { this.agent.effort = v; cx.notify(); })))
-      .child(row("Skills", v_flex().gap(8).children(this.groups.length ? this.groups.map((g) => {
+      .child(row("Skills", v_flex().gap(8).children(this.groups.length ? this.groups.filter((g) => g.name !== "default").map((g) => {
         const pick = this.skills[g.name];
         return v_flex().gap(4)
           .child(div().text_size(11.5).text_color(t.dim).child(g.title))
           .child(h_flex().gap(6).flex_wrap()
             .child(chip(t, `${id}-sk-${g.name}-all`, "All", pick === "all", (cx) => this.toggleSkill(g.name, null, cx)))
             .children(g.skills.map((s) => chip(t, `${id}-sk-${g.name}-${s}`, s, pick === "all" || (pick ?? []).includes(s), (cx) => this.toggleSkill(g.name, s, cx)))));
-      }) : [note(t, "No skills installed yet: add them in Settings, Skills.")]), `${this.sampleGroups ? "Sample. " : ""}Its agents see only these, by group: All keeps up as the group changes.`))
+      }) : [note(t, "No skills installed yet: add them in Settings, Skills.")]), "Its agents see only these, by group; the Default group they get anyway, unless their repo turns it off. All keeps up as the group changes."))
       .children(EVENTS.map(([e, title, about]) => row(title, box(t, Editor.new(this.handlers[e]).size_full()).h(64).flex_none(), about)))
       .child(row("Actions", v_flex().gap(6)
         .children(this.actions.map((a, n) => h_flex().gap(8).items_center()

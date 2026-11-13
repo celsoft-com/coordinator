@@ -3,40 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { scratch, coord, json, makeHub, node, MOD } from "./helpers.js";
-
-// A stand-in hc: machines kept in a file; `exec --on <m>` runs there as a home of its own (<home>/m/<m>).
-const HC = `#!/usr/bin/env node
-const fs = require("fs"), { spawnSync } = require("child_process"), path = require("path");
-const file = path.join(process.env.HOME, ".fake-hc.json");
-const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { machines: [] };
-const a = process.argv.slice(2);
-if (a[0] === "machine" && a[1] === "ls") { console.log(JSON.stringify({ machines: state.machines })); process.exit(0); }
-if (a[0] === "machine" && a[1] === "add") {
-  const name = a[a.indexOf("--name") + 1], target = a[a.length - 1];
-  if (process.env.HC_REFUSE) { console.error("ssh: connect refused"); process.exit(1); }
-  state.machines.push({ name, target, via: null });
-  fs.writeFileSync(file, JSON.stringify(state));
-  process.exit(0);
-}
-if (a[0] === "exec") {
-  const on = a[a.indexOf("--on") + 1], argv = a.slice(a.indexOf("--") + 1);
-  const home = path.join(process.env.HOME, "m", on);
-  fs.mkdirSync(home, { recursive: true });
-  const r = spawnSync(argv[0], argv.slice(1), { cwd: home, env: { ...process.env, HOME: home }, stdio: [a.includes("-i") ? "inherit" : "ignore", "inherit", "inherit"] });
-  process.exit(r.status ?? 1);
-}
-console.error("unknown"); process.exit(1);
-`;
-
-function hubHome(t) {
-  const home = scratch(t);
-  makeHub(home);
-  mkdirSync(join(home, ".test-bin"), { recursive: true });
-  writeFileSync(join(home, ".test-bin/hc"), HC);
-  chmodSync(join(home, ".test-bin/hc"), 0o755);
-  return home;
-}
+import { scratch, coord, json, node, MOD, hubHome } from "./helpers.js";
 
 const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\necdsa-sha2-nistp256 AAAAE2Vjabc root@box\n";
 

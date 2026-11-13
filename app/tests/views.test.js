@@ -587,12 +587,44 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "the list read again, without it");
 });
 
-test("Settings, Skills, its Skills tab: what ships with Coordinator, what's installed on every machine and how each has it, and Install everywhere (sample)", async () => {
+// The hub's skills as coord skills answers them.
+const SKILLS = {
+  shipped: [{ name: "default", title: "Default", skills: ["git-workflow", "github"] }, { name: "extra", title: "Extra", skills: ["serve"] }],
+  installs: [
+    { kind: "npx", source: "seanodell/common-skills", group: "seanodell-common-skills", skills: 2, machines: { "2026-mac-mini": { state: "ok" }, "seans-mac-mini": { state: "installing" } } },
+    { kind: "plugin", source: "widgetco@Widgetco/widgetco-skills", plugin: "widgetco", marketplace: "Widgetco/widgetco-skills", group: "widgetco", skills: 1, machines: { "2026-mac-mini": { state: "ok" }, "seans-mac-mini": { state: "failed", error: "claude: not signed in" } } },
+  ],
+  groups: [
+    { name: "default", title: "Default, shipped", kind: "default", skills: ["git-workflow", "github"] },
+    { name: "extra", title: "Extra, shipped", kind: "extra", skills: ["serve"] },
+    { name: "mattpocock-skills", title: "mattpocock/skills", kind: "npx", skills: ["code-review", "grilling"] },
+  ],
+};
+
+test("Settings, Skills, its Skills tab: what ships with Coordinator, each install and how every machine has it, Install everywhere and Remove", async () => {
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (a.endsWith(" skills --json")) return { code: 0, stdout: JSON.stringify(SKILLS), stderr: "" };
+    return { code: 0, stdout: "{}", stderr: "" };
+  };
   fake.props = { dialog: "settings", section: "skills" };
-  const dialog = new SettingsDialog(null, fakeCx());
+  const cx = fakeCx();
+  const dialog = new SettingsDialog(null, cx);
+  await cx.settle();
   const text = textOf(dialog.render(theme));
-  for (const want of ["SKILLS", "Skills", "Profiles", "Sample", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude isn't installed there", "Install everywhere"]) assert.ok(text.includes(want), want);
-  assert.ok(find(dialog.render(theme), "sk-remove-widgetco"));
+  for (const want of ["SKILLS", "Skills", "Profiles", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills · 2 skills · group seanodell-common-skills", "seans-mac-mini: installing…", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude: not signed in", "Install everywhere"]) assert.ok(text.includes(want), want);
+  assert.ok(!text.includes("Sample"));
+  dialog.skillsView.draft.set_value("mattpocock/skills");
+  find(dialog.render(theme), "sk-add").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("skills add mattpocock/skills")));
+  find(dialog.render(theme), "sk-remove-widgetco@Widgetco/widgetco-skills").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("skills rm widgetco@Widgetco/widgetco-skills")));
+  fake.exec = null;
 });
 
 test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
@@ -603,6 +635,7 @@ test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an 
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (a.endsWith(" repos --json")) return { code: 0, stdout: JSON.stringify({ repos: ["org/api", "org/web", "other/demo"] }), stderr: "" };
+    if (a.endsWith(" skills --json")) return { code: 0, stdout: JSON.stringify(SKILLS), stderr: "" };
     return { code: 0, stdout: JSON.stringify([mine]), stderr: "" };
   };
   fake.props = { dialog: "settings" };
@@ -615,7 +648,7 @@ test("Settings, Skills, its Profiles tab: the hub's profiles, each opened in an 
   for (const want of ["SKILLS", "Profiles", "mine", "every repo · skills from 1 group · 1 action", "New profile"]) assert.ok(text.includes(want), want);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   text = textOf(dialog.render(theme));
-  for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Default, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
+  for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Extra, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
   const form = dialog.openProfile.form;
   assert.ok(textOf(dialog.render(theme)).includes("Matches 3 of the hub's 3 repos:"), "* takes in every repo");
   form.onFor.set_value("org/*");

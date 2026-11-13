@@ -17,7 +17,7 @@ import { release } from "./hub-machines.js";
 import { githubOf, setGithubOrg, reposOf } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
-import { SkillsSettings, SAMPLE_GROUPS } from "./skills-view.js";
+import { SkillsSettings } from "./skills-view.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
@@ -41,7 +41,7 @@ export class SettingsDialog {
     this.folder = this.input(settings().sync.folder, "~/path/to/app/mods", "sync", (cx) => this.saveSync(cx));
     // Inputs can't be made while drawing: one per machine now, and for a machine added later, when it's switched on.
     for (const m of machines()) this.dev(m.name ?? null);
-    this.skillsView = new SkillsSettings();
+    this.skillsView = new SkillsSettings(cx);
     // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
     cx.timer.every(2000, (cx) => this.pollSignIn(cx));
     if (this.section === "github") this.readOrgs(cx);
@@ -315,7 +315,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     const { name, from, ...body } = p ?? { name: "", ...TEMPLATE };
-    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, SAMPLE_GROUPS, undefined, { sample: true, repos: this.repos ?? [] }) };
+    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, this.skillsView.groups(), undefined, { repos: this.repos ?? [] }) };
     if (!p) this.profileName = this.input("", "profile-name", "profile-name", () => {});
     cx.notify();
   }

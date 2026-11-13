@@ -10,6 +10,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HC } from "./hc.js";
 import { Refusal } from "./refusal.js";
+import { SHIM } from "./shared.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SSH = () => join(homedir(), ".ssh");
@@ -86,10 +87,9 @@ export function files() {
     }
   };
   walk(HERE);
-  return out.sort().map((path) => {
-    const text = readFileSync(join(HERE, path), "utf8");
-    return { path, text, sum: createHash("sha256").update(text).digest("hex") };
-  });
+  const files = out.filter((p) => p !== "bin/coord" && p !== "package.json").sort().map((path) => ({ path, text: readFileSync(join(HERE, path), "utf8") }));
+  // coord's launcher and its package, always, whatever the hub's own copy holds.
+  return [...files, { path: "bin/coord", text: SHIM }, { path: "package.json", text: '{ "type": "module" }\n' }].map((f) => ({ ...f, sum: createHash("sha256").update(f.text).digest("hex") }));
 }
 
 // Prints "sum path" for each file of coord there (shasum or sha256sum, whichever it has).
@@ -115,6 +115,15 @@ export function update(name) {
     on(name, `rm -f "$HOME/$1/.installing"`, [COORD_HOME]);
   }
   return { changed: changed.map((f) => f.path) };
+}
+
+// coord run on a machine under the hub: its output, or an error with what it said.
+export function coordOn(name, args, timeoutSeconds = 900) {
+  try {
+    return run(["exec", "--on", name, "--timeout", String(timeoutSeconds), "--", "sh", "-c", 'c="$HOME/$1/bin/coord"; shift; exec "$c" "$@"', "sh", COORD_HOME, ...args]);
+  } catch (e) {
+    throw new Error(String(e.stderr || e.message).trim().split("\n").pop());
+  }
 }
 
 // coord made current on every machine under the hub: { [name]: { changed } | { error } }.

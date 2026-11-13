@@ -7,7 +7,6 @@ import { sendToSlot } from "./hub-messages.js";
 export const listProfiles = (machine) => coordJson(machine, ["profiles"]);
 export const saveProfile = (machine, name, profile) => coordJson(machine, ["profiles", "save", name, JSON.stringify(profile)]);
 export const deleteProfile = (machine, name) => coordJson(machine, ["profiles", "delete", name]);
-export const skillFolders = (machine) => coordJson(machine, ["profiles", "skills"]).catch(() => []);
 
 // A new profile to start from: every field, as an example.
 // The moments a profile's handlers are told at, as the user reads them (profiles.js on the hub has the same names).

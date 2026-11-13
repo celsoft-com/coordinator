@@ -4,15 +4,9 @@
 import { readTextFile, appHome } from "herdr";
 import { sh, machineLabel, machineKey } from "./machine.js";
 import { settings, hubOf, writeLocal, publish } from "./store.js";
-import { COORD_HOME, LABEL } from "./shared.js";
+import { COORD_HOME, LABEL, SHIM } from "./shared.js";
 
-// Run from the user's shell (machine.js) or a bare terminal (an agent's tab); in a bare one, node is looked for
-// on the PATH the user's login shell gives (where version managers such as mise put it).
-export const SHIM = `#!/bin/sh
-command -v node >/dev/null 2>&1 || PATH="$("\${SHELL:-/bin/sh}" -lic 'printf "\\ncoord-path:%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^coord-path://p'):$PATH"
-command -v node >/dev/null 2>&1 || { echo "coord needs Node 18 or newer on this machine, and your shell there finds none. Install it, then try again." >&2; exit 127; }
-exec node "$(dirname "$0")/../coord.js" "$@"
-`;
+export { SHIM };
 
 // Writes $2 to $HOME/$1 unless it already holds exactly that.
 const WRITE = `f="$HOME/$1"; mkdir -p "$(dirname "$f")"
@@ -21,7 +15,7 @@ case "$f" in */bin/*) chmod +x "$f";; esac`;
 
 async function files() {
   const own = async (name) => [name, await readTextFile(`${appHome()}/mods/coordinator/${name}`)];
-  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
+  return [...(await Promise.all(["coord.js", "server.js", "land.js", "shared.js", "issues.js", "records.js", "refusal.js", "lock.js", "hc.js", "messages.js", "docs.js", "repo-settings.js", "scripts.js", "throttle.js", "changes.js", "profiles.js", "launch.js", "secrets.js", "accounts.js", "api.js", "machines.js", "repo-list.js", "skills.js", "skills-bundle.json"].map(own))), ["package.json", '{ "type": "module" }\n'], ["bin/coord", SHIM]];
 }
 
 // Installs coord's files on a machine, marked as installing meanwhile so coord there never runs half of them.

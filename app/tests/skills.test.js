@@ -1,0 +1,71 @@
+// Skills: the hub's list of installs, made for Claude on the hub and every machine under it, and read back as the
+// groups profiles pick from. npx and claude are stand-ins (helpers.js) that install into the machine's home.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { coord, json, node, hubHome } from "./helpers.js";
+
+const KEYS = "ssh-ed25519 AAAAC3Nzabc root@box\n";
+const view = (home) => json(home, ["skills"]);
+
+test("an install is an npx skills source or plugin@org/marketplace-repo; anything else is refused", (t) => {
+  const home = hubHome(t);
+  const r = node(home, `const s = await import(mod + "/skills.js"); console.log(JSON.stringify(["me/my-skills", "widgetco@Widgetco/widgetco-skills", "rm -rf /", ""].map(s.parse)));`);
+  assert.deepEqual(r[0], { kind: "npx", source: "me/my-skills" });
+  assert.deepEqual(r[1], { kind: "plugin", source: "widgetco@Widgetco/widgetco-skills", plugin: "widgetco", marketplace: "Widgetco/widgetco-skills" });
+  assert.deepEqual(r.slice(2), [null, null]);
+  assert.equal(coord(home, ["skills", "add", "a b"]).code, 2);
+});
+
+test("every machine has the shipped Default and Extra skills, unpacked from coord's bundle", (t) => {
+  const home = hubHome(t);
+  const v = view(home);
+  assert.deepEqual(v.shipped.map((g) => g.title), ["Default", "Extra"]);
+  assert.ok(v.shipped[0].skills.includes("git-workflow"));
+  assert.ok(existsSync(join(home, ".local/state/coordinator/skills-shipped/default/git-workflow/SKILL.md")));
+});
+
+test("an install is made on the hub and on every machine under it, each machine's state kept; its skills become a group", async (t) => {
+  const home = hubHome(t);
+  coord(home, ["machine", "add", "box", "u@box"], home, KEYS);
+  assert.equal(json(home, ["skills", "add", "me/my-skills"]).added, true);
+  assert.equal(json(home, ["skills", "add", "tools@acme/market"]).added, true);
+  coord(home, ["skills", "sync"]);
+  const v = view(home);
+  const npx = v.installs.find((i) => i.source === "me/my-skills");
+  const hub = Object.keys(npx.machines).find((m) => m !== "box");
+  assert.deepEqual(npx.machines[hub].state, "ok");
+  assert.deepEqual(npx.machines.box.state, "ok", "through coord on the machine");
+  assert.equal(npx.group, "me-my-skills");
+  assert.equal(npx.skills, 1);
+  assert.ok(existsSync(join(home, "m/box/.claude/skills/my-skills-skill/SKILL.md")), "installed for Claude there");
+  const plugin = v.installs.find((i) => i.kind === "plugin");
+  assert.equal(plugin.group, "tools");
+  assert.deepEqual(v.groups.map((g) => g.name), ["default", "extra", "me-my-skills", "tools"]);
+  assert.match(readFileSync(join(home, ".installs.log"), "utf8"), /npx -y skills add me\/my-skills -g -a claude-code -s \* -y/);
+  assert.match(readFileSync(join(home, ".installs.log"), "utf8"), /claude plugin install tools@market --scope user/);
+});
+
+test("a machine that can't install says why, and a machine switched on later gets every install at the next sync", (t) => {
+  const home = hubHome(t);
+  writeFileSync(join(home, ".refuse-installs"), "");
+  json(home, ["skills", "add", "me/my-skills"]);
+  coord(home, ["skills", "sync"]);
+  const failed = Object.values(view(home).installs[0].machines)[0];
+  assert.deepEqual([failed.state, failed.error], ["failed", "npm error could not reach the registry"]);
+  coord(home, ["machine", "add", "late", "u@late"], home, KEYS);
+  assert.equal(view(home).installs[0].machines.late.state, "missing");
+  coord(home, ["skills", "sync"]);
+  assert.equal(view(home).installs[0].machines.late.state, "ok");
+});
+
+test("removing an install takes it off the list and uninstalls it everywhere", async (t) => {
+  const home = hubHome(t);
+  json(home, ["skills", "add", "me/my-skills"]);
+  coord(home, ["skills", "sync"]);
+  assert.equal(json(home, ["skills", "rm", "me/my-skills"]).removed, true);
+  assert.deepEqual(view(home).installs, []);
+  coord(home, ["skills", "uninstall-everywhere", JSON.stringify({ kind: "npx", source: "me/my-skills" })]);
+  assert.ok(!existsSync(join(home, ".claude/skills/my-skills-skill")));
+});
