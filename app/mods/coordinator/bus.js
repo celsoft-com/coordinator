@@ -72,6 +72,12 @@ export const TYPES = {
     required: ["name"],
     args: (b, me) => ["slot", "badge", b.name, ...(b.label ? [b.label] : []), "--slot", me, ...(b.tone ? ["--tone", b.tone] : [])],
   },
+  follower: {
+    about: "As your issue's lead: asks the user to bring another repo onto it, its slot following you on your machine.",
+    body: { repo: str("the repo's name") },
+    required: ["repo"],
+    args: (b, _me, track) => ["issue", "follower", track, b.repo],
+  },
   changes: {
     about: "What landed in a repo before, newest first.",
     body: { repo: str("the repo's name"), before: int("only those before this number (optional)") },

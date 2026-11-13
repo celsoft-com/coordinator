@@ -53,6 +53,9 @@ export const setLeash = (machine, slug, leash) => coordJson(machine, ["issue", "
 // The repo whose slot leads the issue's others, or null for none; its started slots are told.
 export const setLead = (machine, slug, repo) => coordJson(machine, ["issue", "lead", slug, repo ?? "none"]);
 
+// The user's answer to the lead's ask to bring a repo on (yes adds it, following the lead); says the issue after.
+export const answerFollower = (machine, slug, repo, yes) => coordJson(machine, ["issue", "follower-answer", slug, repo, yes ? "yes" : "no"]);
+
 // Opens a version of a document (the newest when none is given) in the user's browser: its files copied from
 // the hub into the app's folder on this computer, then index.html opened. Says where it was copied.
 export async function openDoc(machine, slug, name, version) {

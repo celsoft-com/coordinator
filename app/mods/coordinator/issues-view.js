@@ -13,7 +13,7 @@ import { changeStamps } from "./hub.js";
 import { machineLabel, openLink } from "./machine.js";
 import { hubHeader, panelFrame, link, note, smallButton, badge, text, field, panelSection, panelRow, slotGlyph, callout, composer, segmented } from "./ui.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
-import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
+import { readHubIssues, lacks, closeIssue, reopenIssue, listDocs, approvePlan, setLeash, setLead, answerFollower, openDoc, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
 import { actionsFor, runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
@@ -222,6 +222,15 @@ export class IssuesView {
         smallButton(t, `iv-plan-open-${n}`, "Open", openPlan(p)),
         smallButton(t, `iv-plan-approve-${n}`, this.busy === "approve" ? "Approving…" : "Approve", (cx) => this.act(cx, "approve", () => approvePlan(i.machine, i.slug, p.name)), { strong: true }),
       ])) : [])
+      // A lead's ask to bring another repo on, its slot following the lead on the lead's machine.
+      .children(live ? (i.follower_requests ?? []).map((r, n) => callout(t, `iv-follow-${n}`, `${r.by} asks to bring ${r.repo} onto it, following its lead.`, [
+        smallButton(t, `iv-follow-no-${n}`, "Decline", (cx) => this.act(cx, "follower", () => answerFollower(i.machine, i.slug, r.repo, false))),
+        smallButton(t, `iv-follow-yes-${n}`, this.busy === "follower" ? "Starting…" : "Approve", (cx) => this.act(cx, "follower", async () => {
+          const after = await answerFollower(i.machine, i.slug, r.repo, true);
+          const leadOn = after.slots.find((x) => x.lead)?.machine ?? null;
+          notify({ title: `${r.repo} follows on ${i.slug}`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...after, repos: [r.repo] }, { on: leadOn ?? presetMachine(hub) }), level: "info" });
+        }), { strong: true }),
+      ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
       .when(live && (toStart.length > 0 || (this.actions ?? []).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(smallButton(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
@@ -238,7 +247,7 @@ export class IssuesView {
       .children(i.slots.length ? i.slots.map((x) => panelRow(t, `iv-slot-${x.repo}`, {
         glyph: slotGlyph(t, x.status),
         name: x.repo,
-        detail: x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working",
+        detail: [x.status === "landed" ? `landed${x.landed?.note ? ` · ${x.landed.note}` : ""}` : x.status === "not started" ? "not started" : x.stage?.name ? `${x.stage.name.replace(/_/g, " ")}${x.stage.text ? `: ${x.stage.text}` : ""}` : "working", x.machine].filter(Boolean).join(" · "),
         right: [
           x.lead && badge(t, "Lead", "info", { tooltip: "Its agent directs the issue's other slots, and can bring another repo onto it." }),
           live && i.slots.length > 1 && link(t, `iv-lead-${x.repo}`, x.lead ? "No lead" : "Make lead", (_e, cx) => { cx.stop_propagation(); this.act(cx, "lead", () => setLead(i.machine, i.slug, x.lead ? null : x.repo)); }, { size: 11 }),

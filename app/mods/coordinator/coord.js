@@ -37,6 +37,8 @@ coord doc ls [--issue <slug>]  the issue's documents
 coord plan <document|url> [--name "<name>"] [--issue <slug>]   record a plan on the issue
 coord plan approve <plan> [--issue <slug>]                     the user's approval; its slots are told
 coord issue lead <slug> <repo>|none   the repo whose slot leads the issue's others; each started slot is told
+coord issue follower <slug> <repo>   a repo brought onto the issue to follow its lead (from its lead's agent: asked of the user)
+coord issue follower-answer <slug> <repo> yes|no   the user's answer to the lead's request
 coord issue leash <slug> gated|free   gated: its agents ask before building and before landing
 coord issue link <slug> "<label>" <url> [--remove]   a link to its work elsewhere (its ticket, a page)
 coord issue comment <slug> "<text>"   a comment (the user's are also told to its working slots)
@@ -180,7 +182,8 @@ function printIssue(i, json) {
   for (const l of i.links ?? []) console.log(`  ${l.label}: ${l.url}`);
   for (const c of i.comments ?? []) console.log(`  ${c.by}, ${c.at}: ${c.text}`);
   for (const p of i.plans ?? []) console.log(`  plan "${p.name}": ${p.target}${p.approved ? `, approved${p.approved.version ? ` (version ${p.approved.version})` : ""}` : ", not approved yet"}`);
-  for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
+  for (const s of i.slots) console.log(`  ${s.slot}: ${s.status}${s.machine ? ` on ${s.machine}` : ""}${s.lead ? ", leads" : ""}${s.landed?.note ? ` (${s.landed.note})` : ""}`);
+  for (const r of i.follower_requests ?? []) console.log(`  ${r.by} asks to bring ${r.repo} on, following it`);
   if (!i.slots.length) console.log("  no repos yet");
   console.log(`\n${i.body.trim() || "(no description)"}`);
 }
@@ -207,7 +210,23 @@ async function issue(args) {
     } else if (sub === "block") printIssue(issues.block(slug, title), f.json);
     else if (sub === "unblock") printIssue(issues.unblock(slug, title), f.json);
     else if (sub === "move") printIssue(issues.move(slug, title), f.json);
-    else if (sub === "lead") {
+    else if (sub === "follower" || sub === "follower-answer") {
+      // A repo to follow the issue's lead: asked by the lead's agent (kept for the user), or added by the user at
+      // once (follower), or the user's answer to the lead's request (follower-answer <slug> <repo> yes|no).
+      const repo = f.rest[1];
+      const asker = me().slot;
+      let i;
+      if (sub === "follower" && asker) {
+        i = issues.requestFollower(slug, repo, asker);
+        await attempt("send", { from: me(), to: "user", about: slug, message: `${asker} asks to bring ${repo} onto ${slug} as its follower: answer in Coordinator's Issues.` });
+      } else {
+        const yes = sub === "follower" || f.rest[2] === "yes";
+        i = issues.addFollower(slug, repo, { yes });
+        const lead = `${i.lead}@${slug}`;
+        if (i.lead) await attempt("send", { from: { name: "the user" }, to: lead, about: slug, message: yes ? `${repo}@${slug} follows you now: it starts on your machine; give it its task with message.` : `The user declined bringing ${repo} onto ${slug}.` });
+      }
+      printIssue(i, f.json);
+    } else if (sub === "lead") {
       // The lead, or none; each started slot is told what changed.
       const i = issues.setLead(slug, title === "none" || !title ? null : title);
       for (const s of i.slots.filter((s) => s.status === "working"))

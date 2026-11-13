@@ -403,3 +403,30 @@ test("the hub's API on code that's no longer coord's files answers 503, so the m
     s.forEach((x) => x.close()); console.log(JSON.stringify({ status: r.status }));`], { env: e, encoding: "utf8" }).trim().split("\n").pop());
   assert.equal(answer.status, 503);
 });
+
+test("followers: only the lead's agent asks for one, kept for the user; the user's yes brings the repo on, a no drops the ask; a landing tells the lead or its followers", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  coord(home, ["issue", "new", "t8", "Followers", "--repos", "demo,api"]);
+  const asks = (slot, repo) => node(home, `
+    const issues = await import(mod + "/issues.js");
+    try { console.log(JSON.stringify(issues.requestFollower("t8", ${JSON.stringify(repo)}, ${JSON.stringify(slot)}).follower_requests)); } catch (e) { console.log(JSON.stringify(e.message)); }`);
+  assert.match(asks("demo@t8", "web"), /it has none/, "no lead, no asking");
+  coord(home, ["issue", "lead", "t8", "demo"]);
+  assert.match(asks("api@t8", "web"), /Only t8's lead asks for followers: demo@t8/);
+  assert.match(asks("demo@t8", "api"), /api is on t8 already/);
+  assert.deepEqual(asks("demo@t8", "web").map((r) => [r.repo, r.by]), [["web", "demo@t8"]]);
+  assert.match(coord(home, ["issue", "t8"]).out, /demo@t8 asks to bring web on, following it/);
+  const no = json(home, ["issue", "follower-answer", "t8", "web", "no"]);
+  assert.deepEqual([no.repos, no.follower_requests], [["demo", "api"], []]);
+  asks("demo@t8", "web");
+  const yes = json(home, ["issue", "follower-answer", "t8", "web", "yes"]);
+  assert.deepEqual([yes.repos, yes.follower_requests], [["demo", "api", "web"], []]);
+  const news = node(home, `
+    const issues = await import(mod + "/issues.js");
+    const i = issues.show("t8");
+    console.log(JSON.stringify({ lead: issues.landingNews(i, "demo@t8"), follower: issues.landingNews(i, "api@t8") }));`);
+  assert.deepEqual(news.lead.map((n) => n.to), ["api@t8", "web@t8"], "the lead landing tells each follower");
+  assert.match(news.lead[0].message, /your lead\) has landed; t8 closes once you and the other followers have/);
+  assert.deepEqual(news.follower.map((n) => n.to), ["demo@t8"], "a follower landing tells the lead");
+});

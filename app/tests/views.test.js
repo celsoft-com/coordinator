@@ -231,6 +231,32 @@ test("the Slot view says when the focused space isn't a slot", () => {
   assert.match(textOf(new SlotView(null, fakeCx()).render(theme)), /isn't a slot/);
 });
 
+test("a lead's ask for a follower shows on its issue with Approve and Decline; Decline answers no", async () => {
+  const issues = [{ slug: "t3", title: "Led", state: "held", leash: "free", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t3", status: "working", lead: true, machine: "box" }], follower_requests: [{ repo: "web", by: "demo@t3" }], body: "" }];
+  const calls = [];
+  fake.exec = async (_cmd, args) => {
+    const a = args.join(" ");
+    calls.push(a);
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
+    return { code: 0, stdout: JSON.stringify(a.includes("follower-answer") ? issues[0] : issues), stderr: "" };
+  };
+  const cx = fakeCx();
+  const view = new IssuesView(null, cx);
+  await cx.settle();
+  view.open = { machine: "mini", slug: "t3" };
+  view.watch(cx);
+  await cx.settle();
+  const tree = view.render(theme);
+  const text = textOf(tree);
+  assert.ok(text.includes("demo@t3 asks to bring web onto it, following its lead.") && text.includes("Approve") && text.includes("Decline"));
+  assert.ok(text.includes("working · box"), "each slot says its machine");
+  find(tree, "iv-follow-no-0").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.includes("issue follower-answer t3 web no")));
+  fake.exec = null;
+});
+
 test("Issues lists a hub's issues, held first, and opens one with its slots, leash, plans and documents", async () => {
   const issues = [
     { slug: "t1", title: "Two repos", state: "held", type: "feature", leash: "gated", repos: ["demo", "other"], slots: [{ repo: "demo", slot: "demo@t1", status: "landed", lead: true, landed: { note: "abc123" } }, { repo: "other", slot: "other@t1", status: "not started" }],

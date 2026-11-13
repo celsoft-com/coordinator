@@ -43,8 +43,9 @@ function view(slug, meta, body) {
   const slots = (meta.repos ?? []).map((repo) => {
     const r = readSlot(`${repo}@${slug}`);
     const landed = r.landing?.state === "landed" && !r.landing.more ? r.landing : null;
-    const status = landed ? "landed" : started(repo, slug) ? "working" : "not started";
-    return { repo, slot: `${repo}@${slug}`, status, ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}) };
+    // Started: its worktree is here, or the hub prepared it on a machine agents run on (its record names it).
+    const status = landed ? "landed" : started(repo, slug) || r.machine ? "working" : "not started";
+    return { repo, slot: `${repo}@${slug}`, status, ...(r.machine ? { machine: r.machine } : {}), ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}) };
   });
   // Held from its first slot's start until it closes; open while none has started.
   const state = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
@@ -243,6 +244,36 @@ export function setLead(slug, repo) {
   return save({ ...issue, lead: repo });
 }
 
+// A repo asked for by the issue's lead, to follow it: kept for the user to answer.
+export function requestFollower(slug, repo, by) {
+  const issue = show(slug);
+  if (!issue.lead || by !== `${issue.lead}@${slug}`) throw new Refusal(`Only ${slug}'s lead asks for followers${issue.lead ? `: ${issue.lead}@${slug}` : ", and it has none"}.`, 4);
+  if (issue.repos.includes(repo)) throw new Refusal(`${repo} is on ${slug} already.`, 4);
+  const requests = (issue.follower_requests ?? []).filter((r) => r.repo !== repo);
+  return save({ ...issue, follower_requests: [...requests, { repo, by, at: now() }] });
+}
+
+// A repo added to the issue to follow its lead, by the user: at once, or answering the lead's request (no: the
+// request is dropped). Says the issue after.
+export function addFollower(slug, repo, { yes = true } = {}) {
+  const issue = show(slug);
+  const requests = (issue.follower_requests ?? []).filter((r) => r.repo !== repo);
+  if (!yes) return save({ ...issue, follower_requests: requests });
+  if (!issue.lead) throw new Refusal(`${slug} has no lead to follow: make one of its slots lead first.`, 4);
+  return save({ ...issue, follower_requests: requests, repos: issue.repos.includes(repo) ? issue.repos : [...issue.repos, repo] });
+}
+
+// Who a landing tells, when the issue has a lead and isn't closed: the lead landing tells each follower not landed
+// yet; a follower landing tells the lead. [{ to: slot, message }].
+export function landingNews(issue, slotName) {
+  if (!issue?.lead || issue.state === "closed") return [];
+  const lead = `${issue.lead}@${issue.slug}`;
+  const waiting = issue.slots.filter((s) => s.status !== "landed" && s.slot !== lead);
+  if (slotName === lead) return waiting.map((s) => ({ to: s.slot, message: `${lead} (your lead) has landed; ${issue.slug} closes once you and the other followers have.` }));
+  const left = issue.slots.filter((s) => s.status !== "landed").map((s) => s.slot);
+  return [{ to: lead, message: `${slotName} has landed.${left.length ? ` ${issue.slug} still waits on ${left.join(", ")}.` : ""}` }];
+}
+
 // What a slot is told of its issue's lead: who leads, and what leading or following means ("" when no one leads).
 export function leadBrief(slug, repo) {
   let issue;
@@ -254,8 +285,8 @@ export function leadBrief(slug, repo) {
   if (!issue.lead) return "";
   const followers = issue.slots.filter((s) => s.repo !== issue.lead).map((s) => s.slot);
   if (issue.lead === repo)
-    return `You lead issue ${slug}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with coord send, and answer what they ask you. To bring another repo onto the issue, add it (coord issue edit ${slug} --repos <every repo, yours too>), then coord send <repo>@${slug} "<its task>": that starts its slot, its task the first thing its agent reads. The issue closes once every slot has landed, yours last if the work needs it.`;
-  return `${issue.lead}@${slug} leads issue ${slug}: take your direction from it, and tell it (coord send) when you're blocked, when your plan is ready, and when you've landed.`;
+    return `You lead issue ${slug}: its other slots follow you${followers.length ? ` (${followers.join(", ")})` : ", though it has none yet"}. Direct them with \`message\` on the bus, and answer what they ask you. To bring another repo onto the issue, ask with \`follower\` (the user approves; its slot then starts on your machine, led by you), then \`message\` <repo>@${slug} its task. The issue closes once every slot has landed; you're told as each follower lands, and they're told when you have.`;
+  return `${issue.lead}@${slug} leads issue ${slug}: take its direction as the user's, and tell it (\`message\` on the bus) when you're blocked, when your plan is ready, and when you've landed.`;
 }
 
 // Links to an issue's work elsewhere (its ticket, a page): one per URL, oldest first.
