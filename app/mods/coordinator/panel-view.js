@@ -1,6 +1,6 @@
 // The Coordinator panel in the sidebar: each hub (a band, with its setup notes and a new space there), its
 // started tracks (each heading its slots, with its issue's title), and each slot's row (its agent's icon,
-// repo, latest message, stage and status; Resume and Remove on hover). Everything it shows comes from Herdr
+// repo, latest message, stage and status; Resume on hover). Everything it shows comes from Herdr
 // live, and from each hub's issues, read when a hub says they changed. A watch loop does what drawing mustn't:
 // reading, keeping hubs working, and telling the user when a stage moves on.
 
@@ -13,7 +13,6 @@ import { readMail, newForUser, lastSeenTimes } from "./hub-messages.js";
 import { upkeep } from "./upkeep.js";
 import { resume, startIssue, placeOf, slotOfSpace, agentMachines } from "./slots.js";
 import { readThrottle, broughtBack, THROTTLE_NOTE } from "./hub-throttle.js";
-import { openRemove } from "./remove-dialog.js";
 import { followSettings, hubs } from "./store.js";
 import { serverLabels } from "./hub.js";
 import { machineKey, machineLabel } from "./machine.js";
@@ -245,15 +244,12 @@ export class PanelView {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));
       }, { size: 11 })))
-      // Any space opens in Zed, on its machine: where its focused terminal is, else its folder.
-      .when(hovered && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
+      // A space that isn't a slot opens in Zed from here; a slot's Zed and Remove are in its Slot view, away from clicks
+      // meant for the row.
+      .when(hovered && !slot && Boolean(placeOf(s)), (el) => el.child(link(t, `zed-${s.id}`, "Zed", (_e, cx) => {
         cx.stop_propagation();
         const cwd = s.active ? focused()?.cwd : null;
         act(`Couldn't open ${repo} in Zed`, () => openInZed(s.machine ?? null, cwd || placeOf(s)));
-      }, { size: 11 })))
-      .when(hovered && Boolean(slot), (el) => el.child(link(t, `remove-${s.id}`, "Remove", (_e, cx) => {
-        cx.stop_propagation();
-        openRemove(s);
       }, { size: 11 })))
       .when(unread > 0, (el) => el.child(badge(t, `${unread} new`, "info", { id: `unread-${s.id}`, tooltip: "Messages for you: open its Slot view" })))
       .when(LANDING_STAGES.includes(stage), (el) => el.child(stageBadge(t, stage, { id: `stage-${s.id}` })))

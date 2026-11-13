@@ -73,7 +73,7 @@ test("clicking a slot in the panel focuses its agent and opens its Slot view, as
   await cx.settle();
 });
 
-test("any space opens in Zed from its row, on its machine over SSH as herdr-core reaches it, where its focused terminal is", async () => {
+test("a slot opens in Zed from its Slot view (never its panel row, where clicks are meant for the row), on its machine over SSH as herdr-core reaches it, where its focused terminal is", async () => {
   const runs = [];
   fake.focused = { space: "sp1", cwd: "/Users/u/.herdr/worktrees/coordinator/herdr-mod/app" };
   fake.spaces = [{ ...SPACE, active: true }];
@@ -82,11 +82,16 @@ test("any space opens in Zed from its row, on its machine over SSH as herdr-core
     runs.push({ args, on: opts?.on ?? null });
     return { code: 0, stdout: "/bin/zsh\n/usr/local/bin:/usr/bin\n", stderr: "" };
   };
-  const view = new Coordinator();
+  const panel = new Coordinator();
+  const pcx = fakeCx();
+  panel.init({}, pcx);
+  find(panel.render(pcx), "s-sp1").handlers.on_hover(true, pcx);
+  const row = textOf(panel.render(pcx));
+  assert.ok(!row.includes("Zed") && !row.includes("Remove"), "nothing on the row to hit by accident");
   const cx = fakeCx();
-  view.init({}, cx);
-  find(view.render(cx), "s-sp1").handlers.on_hover(true, cx);
-  find(view.render(cx), "zed-sp1").handlers.on_click(null, cx);
+  const view = new SlotView(null, cx);
+  assert.ok(find(view.render(theme), "slot-remove"), "Remove is in the Slot view");
+  find(view.render(theme), "slot-zed").handlers.on_click(null, cx);
   await cx.settle();
   await new Promise((r) => setImmediate(r));
   const open = runs.find((r) => r.args?.includes("ssh://sean@mini.tail/Users/u/.herdr/worktrees/coordinator/herdr-mod/app"));
@@ -127,7 +132,7 @@ test("a space opened with + (no folder) is where its terminal is, as Herdr's Spa
   view.init({}, cx);
   assert.ok(!textOf(view.render(cx)).includes("Other"), "a slot, not Other");
   find(view.render(cx), "s-sp9").handlers.on_hover(true, cx);
-  assert.ok(find(view.render(cx), "zed-sp9"), "Zed on hover");
+  assert.ok(!textOf(view.render(cx)).includes("Zed"), "a slot's Zed is in its Slot view");
   fake.panes = [];
   await cx.settle();
 });

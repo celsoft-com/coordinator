@@ -8,7 +8,9 @@ import { focused, spaces, agents, terminals, notify } from "herdr";
 import { LABEL, sender } from "./shared.js";
 import { machineLabel, machineKey, openLink } from "./machine.js";
 import { serverLabels } from "./hub.js";
-import { slotRecord, slotOfSpace } from "./slots.js";
+import { slotRecord, slotOfSpace, placeOf } from "./slots.js";
+import { openRemove } from "./remove-dialog.js";
+import { openInZed } from "./zed.js";
 import { briefed } from "./install.js";
 import { slotMessages, sendToSlot, markSeen, adoptAgent } from "./hub-messages.js";
 import { showIssue, approvePlan, openDoc } from "./hub-issues.js";
@@ -185,7 +187,13 @@ export class SlotView {
     const body = v_flex().id("slot-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pt(10).pb(12)
       .child(h_flex().gap(6).items_center()
         .child(svg("mods/workspace-chrome/branch.svg").size(12).flex_none().text_color(t.dim))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`${c.slot.track} · ${machineLabel(c.space.machine)}`)))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`${c.slot.track} · ${machineLabel(c.space.machine)}`))
+        // Opened in Zed on its machine: where its focused terminal is, else its worktree.
+        .when(Boolean(placeOf(c.space)), (el) => el.child(link(t, "slot-zed", "Zed", () => {
+          const cwd = c.space.active ? focused()?.cwd : null;
+          openInZed(c.space.machine ?? null, cwd || placeOf(c.space)).catch((e) => notify({ title: `Couldn't open ${c.name} in Zed`, body: String(e?.message ?? e), level: "error" }));
+        }, { size: 11.5 })))
+        .child(link(t, "slot-remove", "Remove", () => openRemove(c.space), { size: 11.5 })))
       // What its agent is at: the stage it named, and what it said it's doing; then the slot's badges.
       .when(Boolean(stage) || r.badges.length > 0, (el) => el.child(h_flex().pt(8).gap(6).flex_wrap().items_center()
         .when(Boolean(stage), (el) => el.child(stageBadge(t, stage ?? "")))
