@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, realpathSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fake, realExec } from "herdr";
-import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile } from "./helpers.js";
+import { scratch, makeRepo, makeHub, env, MOD, API, fakeHubApi, slotRecord, setHub, keepProfile, node } from "./helpers.js";
 import { execFileSync, spawn } from "node:child_process";
 
 const hub = await import(join(MOD, "hub.js"));
@@ -170,6 +170,34 @@ test("starting a slot makes its worktree on its machine, has the hub prepare it 
   assert.equal(args.argv.join(" "), 'sh -c PATH="$HOME/.local/share/coordinator/bin:$PATH"; exec coord agent "$@" sh');
   const record = slotRecord(home, "demo@t1");
   assert.deepEqual(record.reminders, [{ every: 10, text: "Be succinct.", profiles: ["all"] }], "the hub keeps the reminders its profiles give, to send");
+});
+
+test("an agent started with a first task begins with it, and the task is never on a command line", async (t) => {
+  const home = scratch(t);
+  fake.homes = { m: home };
+  makeRepo(home, "demo");
+  agentHub(home);
+  fake.shared["coordinator.checks"] = { m: { problems: [], at: 0 } };
+  machine.forgetPath("m");
+  const { base } = await repoMod.listRepos("m", "~/Development");
+  fake.appHome = join(MOD, "../..");
+  const ran = [];
+  fake.exec = async (cmd, args, opts) => { ran.push([cmd, ...(args ?? [])].join(" ")); return realExec(cmd, args, opts); };
+  try {
+    assert.equal(await slots.startSlot("m", base, "org/demo", "t3", "m", "Fix the login page."), "started on m");
+  } finally {
+    fake.exec = null;
+  }
+  const launch = JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t3/launch.json"), "utf8"));
+  assert.equal(launch.first, "Your first task, from the user:\n\nFix the login page.");
+  // As the hub's server runs it, with messages kept for the slot: the task first, then them, taken once handed over.
+  const r = node(home, `const { runHere } = await import(mod + "/coord.js"); const taken = [];
+    const out = await runHere(["slot", "prepare", "demo@t3", "--repo", "org/demo", "--on", "m", "--task"], { input: "Fix the login page.", methods: { peek: () => "Messages came for this slot while no agent was running here:\\n\\nAlso check the docs.", take: (p) => taken.push(p.slot) } });
+    console.log(JSON.stringify({ code: out.code, err: out.stderr, taken }));`);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(r.taken, ["demo@t3"]);
+  assert.match(JSON.parse(readFileSync(join(home, ".local/state/coordinator/launch/demo/t3/launch.json"), "utf8")).first, /^Your first task, from the user:\n\nFix the login page\.\n\nMessages came for this slot while no agent was running here:\n\nAlso check the docs\.$/);
+  assert.ok(!ran.some((r) => r.includes("Fix the login page")), "the task goes as input, never an argument");
 });
 
 test("Take it on: a Claude started by hand in a space opened at home carries its session on as the slot's agent, in its worktree, once the old one ends", async (t) => {

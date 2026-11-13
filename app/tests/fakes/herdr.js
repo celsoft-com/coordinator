@@ -34,13 +34,13 @@ writeFileSync(join(STAND_IN, "hc"), "#!/bin/sh\necho 'no herdr-core in tests' >&
 chmodSync(join(STAND_IN, "hc"), 0o755);
 process.on("exit", () => rmSync(STAND_IN, { recursive: true, force: true }));
 
-export function realExec(cmd, args = [], { on = null, timeout = 30000 } = {}) {
+export function realExec(cmd, args = [], { on = null, timeout = 30000, input } = {}) {
   const home = fake.homes[on ?? ""];
   const first = fake.bin ? `${fake.bin}:${STAND_IN}` : STAND_IN;
   // machine.js runs commands as `sh -c '…PATH="$1:$PATH"…' sh <the user's PATH> …`: the stand-in goes first there too.
   const argv = cmd === "sh" && args[0] === "-c" && String(args[1]).includes('PATH="$1:$PATH"') ? [...args.slice(0, 3), `${first}:${args[3] ?? ""}`, ...args.slice(4)] : args;
   try {
-    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${first}:${process.env.PATH}`, ...(home ? { HOME: home } : {}) } });
+    const stdout = execFileSync(cmd, argv, { encoding: "utf8", timeout, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], env: { ...process.env, PATH: `${first}:${process.env.PATH}`, ...(home ? { HOME: home } : {}) } });
     return { code: 0, stdout, stderr: "" };
   } catch (e) {
     return { code: e.status ?? -1, stdout: e.stdout ?? "", stderr: e.stderr ?? String(e.message) };

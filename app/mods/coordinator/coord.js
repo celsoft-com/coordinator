@@ -155,7 +155,7 @@ function flags(args) {
   for (let i = 0; i < args.length; i++) {
     const m = args[i].match(/^--([a-z-]+)$/);
     if (!m) out.rest.push(args[i]);
-    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget"].includes(m[1])) out[m[1]] = true;
+    else if (["all", "json", "remove", "more", "combined", "resume", "worktree", "forget", "task"].includes(m[1])) out[m[1]] = true;
     else out[m[1]] = args[++i] ?? "";
   }
   return out;
@@ -766,10 +766,13 @@ else if (command === "send") {
     else {
       if (!f.repo || !f.on) fail("coord slot prepare <slot> --repo <org/repo> --on <machine>", 2);
       const api = await import("./api.js");
-      // The messages kept for it go in its launch file, and stop being kept only once the machine has that.
-      const first = (await attempt("peek", { slot })) ?? "";
+      // The messages kept for it go in its launch file, and stop being kept only once the machine has that; with
+      // --task, the user's first task for it (on stdin) goes before them.
+      const kept = (await attempt("peek", { slot })) ?? "";
+      const task = f.task ? io().input().trim() : "";
+      const first = [task && `Your first task, from the user:\n\n${task}`, kept].filter(Boolean).join("\n\n");
       const r = start.prepare({ slot, full: f.repo, on: f.on, first, hub: api.reach() });
-      if (first) await attempt("take", { slot });
+      if (kept) await attempt("take", { slot });
       print(JSON.stringify(r, null, 2));
     }
   } catch (e) {

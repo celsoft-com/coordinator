@@ -6,7 +6,9 @@ import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-bas
 import { closeOverlay, openOverlay, props, theme, notify, settings as appSettings } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { trackError } from "./shared.js";
-import { agentMachines, presetMachine } from "./slots.js";
+import { agentMachines, presetMachine, startIssue } from "./slots.js";
+import { createIssue, editIssue } from "./hub-issues.js";
+import { issueOf } from "./derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { words, button, field, box, segmented, badge } from "./ui-controls.js";
 import { dialogFrame, dialogHeader, intro, label, warning } from "./ui.js";
@@ -55,6 +57,42 @@ export class StartDialog {
     closeOverlay();
   }
 
+  // Runs one of its actions, showing what failed and staying open; closes once done.
+  go(cx, work) {
+    if (this.busy) return;
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const said = await work();
+        if (said) notify({ title: said, level: "info" });
+        this.close();
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.busy = false;
+      cx.notify();
+    });
+  }
+
+  // An agent on the repo, on the track typed: its issue made with it (named for the track, titled by its first task)
+  // or the repo brought onto the track's issue; the first task kept for the agent, which starts with it.
+  async start() {
+    const track = this.track.value().trim();
+    const wrong = trackError(track);
+    if (wrong) throw new Error(wrong);
+    const repo = short(this.repo);
+    const machine = this.hub?.machine ?? null;
+    const task = this.task.value().trim();
+    const kept = hubState()?.issues?.[track];
+    if (!kept) await createIssue(machine, track, { title: (task.split("\n")[0] || track).slice(0, 120), body: task, repos: [repo] });
+    else if (!(kept.repos ?? []).includes(repo)) await editIssue(machine, track, { repos: [...(kept.repos ?? []), repo] });
+    const issue = issueOf(hubState() ?? {}, track) ?? { slug: track, repos: [repo] };
+    const said = await startIssue(machine, this.hub?.development ?? "~/Development", { ...issue, slug: track, repos: [repo] }, { on: this.on, task });
+    return `${repo}@${track}: ${said}`;
+  }
+
   render(t) {
     const start = this.mode === "start";
     const typed = this.track.value().trim();
@@ -66,7 +104,7 @@ export class StartDialog {
         cx.stop_propagation();
         this.close();
       })
-      .child(dialogHeader(t, start ? `Start an agent in ${short(this.repo ?? "")}` : "Take it on as a slot", () => this.close(), badge(t, "Sample", "warning")))
+      .child(dialogHeader(t, start ? `Start an agent in ${short(this.repo ?? "")}` : "Take it on as a slot", () => this.close(), start ? null : badge(t, "Sample", "warning")))
       .child(intro(t, start
         ? "An agent on a track of its own. Its issue is made with it, named for the track, for its plans and its landing."
         : this.known
@@ -85,8 +123,8 @@ export class StartDialog {
           : words(t, "No machine runs agents yet: switch one on in Settings, Hub, Machines.", { size: "small", tone: "blocked" }))))
       .when(!start, (el) => el.child(v_flex().flex_1()))
       .child(h_flex().pt(14).gap(8).items_center()
-        .child(words(t, "", { grow: true, size: "small" }))
+        .child(words(t, this.error ?? "", { grow: true, size: "small", tone: "blocked" }))
         .child(button(t, "sd-cancel", "Cancel", () => this.close(), { size: "dialog" }))
-        .child(button(t, "sd-go", start ? "Start" : "Take it on", () => SAMPLE(), { size: "dialog", kind: "primary" })));
+        .child(button(t, "sd-go", this.busy ? (start ? "Starting…" : "Taking it on…") : start ? "Start" : "Take it on", (cx) => (start ? this.go(cx, () => this.start()) : SAMPLE()), { size: "dialog", kind: "primary" })));
   }
 }

@@ -45,13 +45,14 @@ export const presetMachine = (hub) => {
 // The hub prepares the slot on its machine (start.js: its launch file, token, secrets, kept messages), then the
 // slot's space is opened there: only Herdr's app makes spaces, so the hub never starts the agent itself.
 // Answers the slot's worktree on its machine, as the machine names it.
-async function prepare(hub, on, repo, track) {
-  return coordJson(hub, ["slot", "prepare", `${repo.split("/").pop()}@${track}`, "--repo", repo, "--on", on], { timeout: 180000 });
+// `task`: the user's first task for its agent, which starts with it.
+async function prepare(hub, on, repo, track, task = "") {
+  return coordJson(hub, ["slot", "prepare", `${repo.split("/").pop()}@${track}`, "--repo", repo, "--on", on, ...(task ? ["--task"] : [])], { timeout: 180000, ...(task ? { input: task } : {}) });
 }
 
 // An agent in the slot of repo (org/repo under base) on track, on machine `on`: its space opened, or a tab added
 // to it when it has no agent; nothing when it already has one. Says which it did.
-export async function startSlot(on, base, repo, track, hub) {
+export async function startSlot(on, base, repo, track, hub, task = "") {
   await installCoord(on);
   const name = repo.split("/").pop();
   const r = await sh(on, WORKTREE, [`${base}/${repo}`, track], { timeout: 60000 });
@@ -59,7 +60,7 @@ export async function startSlot(on, base, repo, track, hub) {
   const folder = r.stdout.trim();
   const space = spaces().find((s) => sameMachine(s.machine, on) && placeOf(s)?.replace(/\/$/, "") === folder);
   if (space && agents().some((a) => a.space === space.id)) return "running";
-  await prepare(hub, on, repo, track);
+  await prepare(hub, on, repo, track, task);
   if (space) {
     run("tab.new", { space: space.id, folder, argv: agentArgv(true) });
     return "resumed";
@@ -120,7 +121,7 @@ export async function removeSlot(machine, space, state) {
 // An agent in each of an issue's repos' slots on its track, on machine `on` (picked by the user, kept as the hub's
 // last pick; else the preset); says what happened in each. `hubMachine`: the hub, which keeps the list of repos
 // and prepares each slot.
-export async function startIssue(hubMachine, development, issue, { admitted = false, on: picked = null } = {}) {
+export async function startIssue(hubMachine, development, issue, { admitted = false, on: picked = null, task = "" } = {}) {
   if (issue.blocked?.length) throw new Error(`${issue.slug} waits on ${issue.blocked.join(", ")}: it starts once ${issue.blocked.length > 1 ? "they have" : "that has"} landed.`);
   const hub = hubOf(hubMachine);
   const on = picked ?? presetMachine(hub);
@@ -143,7 +144,7 @@ export async function startIssue(hubMachine, development, issue, { admitted = fa
       await cloneRepo(on, development, repo);
       ({ base, repos: cloned } = await listRepos(on, development));
     }
-    said.push(`${name}: ${await startSlot(on, base, repo, issue.slug, hubMachine)}`);
+    said.push(`${name}: ${await startSlot(on, base, repo, issue.slug, hubMachine, task)}`);
   }
   return said.join(", ");
 }

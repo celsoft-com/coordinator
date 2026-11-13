@@ -1004,3 +1004,29 @@ test("an issue opened to edit fills in from State as soon as this copy has it", 
   assert.deepEqual([dialog.type, dialog.leash, [...dialog.chosen]], ["bug", "free", ["demo"]]);
   fake.props = {};
 });
+
+test("Start an agent on a repo: its issue made for the track, titled by its first task, then started there; what fails shows in the dialog", async () => {
+  const { StartDialog } = await import(join(MOD, "start-dialog.js"));
+  await hubWith({ repos: ["org/demo"] });
+  fake.props = { dialog: "start", mode: "start", repo: "org/demo" };
+  const calls = [];
+  fake.exec = async (_cmd, args, opts) => {
+    const a = args.join(" ");
+    calls.push({ a, input: opts?.input });
+    if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ slug: "fix-login", title: "Fix the login page.", state: "open", repos: ["demo"], slots: [] }), stderr: "" };
+  };
+  const cx = fakeCx();
+  const dialog = new StartDialog(null, cx);
+  assert.ok(textOf(dialog.render(theme)).includes("Start an agent in demo"));
+  assert.ok(!textOf(dialog.render(theme)).includes("Sample"));
+  dialog.track.set_value("Bad Name");
+  assert.ok(textOf(dialog.render(theme)).includes("lowercase letters, digits and single dashes"));
+  dialog.track.set_value("fix-login");
+  dialog.task = { value: () => "Fix the login page.\nIt 500s on a bad password." };
+  find(dialog.render(theme), "sd-go").handlers.on_click(null, cx);
+  await cx.settle();
+  assert.ok(calls.some((c) => c.a.includes("issue new fix-login Fix the login page. --body Fix the login page.\nIt 500s on a bad password. --repos demo")), "its issue, titled by the task's first line");
+  // No machine runs agents in this test: the start is refused, said in the dialog, which stays open.
+  assert.match(dialog.error, /No machine runs agents yet/);
+});
