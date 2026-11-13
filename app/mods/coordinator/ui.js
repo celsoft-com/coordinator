@@ -50,14 +50,15 @@ export const secondary = (t, id, text, onClick) =>
     .cursor_pointer().hover((s) => s.opacity(0.88)).on_click((_e, cx) => onClick(cx)).child(text);
 
 // One of a few choices, as Settings' Appearance: [[value, label], ...].
+// Only as wide as its choices, wherever it's put: a row holds it, so a column's stretch never reaches it.
 export function segmented(t, id, choices, current, onPick) {
-  return h_flex().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
+  return h_flex().child(h_flex().flex_none().p(2).gap(2).rounded(8).border_1().border_color(t.border).bg(t.background)
     .children(choices.map(([value, text]) =>
       div().id(`${id}-${value}`).px(12).py(4).rounded(6).text_size(13).cursor_pointer()
         .when(current === value, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
         .when(current !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
         .on_click((_e, cx) => onPick(value, cx))
-        .child(text)));
+        .child(text))));
 }
 
 // A row of a list, as machine-add's: an icon, its name, a dim detail, and what's on its right.
