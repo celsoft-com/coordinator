@@ -587,9 +587,17 @@ test("Repos panel: the hub's one list by org, a repo added by URL from +; its Co
   assert.ok(!find(view.render(theme), "rv-repo-org/demo") && find(view.render(theme), "rv-repo-org/api"), "the list read again, without it");
 });
 
+test("Settings, Skills: what ships with Coordinator, what's installed on every machine and how each has it, and Install everywhere (sample)", async () => {
+  fake.props = { dialog: "settings", section: "skills" };
+  const dialog = new SettingsDialog(null, fakeCx());
+  const text = textOf(dialog.render(theme));
+  for (const want of ["SKILLS", "Sample", "Shipped with Coordinator", "Default", "Extra", "Installed on every machine", "seanodell/common-skills", "npx skills", "widgetco@Widgetco/widgetco-skills", "seans-mac-mini: failed, claude isn't installed there", "Install everywhere"]) assert.ok(text.includes(want), want);
+  assert.ok(find(dialog.render(theme), "sk-remove-widgetco"));
+});
+
 test("Settings, Profiles: the hub's profiles, each opened in an editor and saved; a new one from the template", async () => {
   const calls = [];
-  const mine = { name: "mine", from: "yours", on_for: ["*"], skills: { "~/.claude/skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] };
+  const mine = { name: "mine", from: "yours", on_for: ["*"], skills: { "mattpocock-skills": ["code-review"] }, actions: [{ label: "Review", task: "Review it." }] };
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     calls.push(a);
@@ -603,14 +611,14 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   find(dialog.render(theme), "st-s-profiles").handlers.on_click(null, cx);
   await cx.settle();
   let text = textOf(dialog.render(theme));
-  for (const want of ["PROFILES", "mine", "every repo · skills from 1 folder · 1 action", "New profile", "SKILL FOLDERS HERE", "code-review, plan"]) assert.ok(text.includes(want), want);
+  for (const want of ["PROFILES", "mine", "every repo · skills from 1 group · 1 action", "New profile"]) assert.ok(text.includes(want), want);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   text = textOf(dialog.render(theme));
-  for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "~/.claude/skills", "code-review", "plan", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
+  for (const want of ["On for", "Model", "Permissions", "Effort", "Skills", "Default, shipped", "mattpocock/skills", "code-review", "grilling", "When it starts", "Landed", "Actions", "Review", "Review it.", "Reminders", "Edit as JSON"]) assert.ok(text.includes(want), want);
   const form = dialog.openProfile.form;
   form.onFor.set_value("demo, api");
   find(dialog.render(theme), "st-pf-model-opus").handlers.on_click(null, cx);
-  find(dialog.render(theme), "st-pf-sk-~/.claude/skills-plan").handlers.on_click(null, cx);
+  find(dialog.render(theme), "st-pf-sk-mattpocock-skills-grilling").handlers.on_click(null, cx);
   form.newReminder.every.set_value("5");
   form.newReminder.text.set_value("Commit as you go.");
   find(dialog.render(theme), "st-pf-reminder-add").handlers.on_click(null, cx);
@@ -619,7 +627,7 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
   const call = calls.find((c) => c.includes("profiles save mine"));
   assert.ok(call, calls.join("\n"));
   const saved = JSON.parse(call.slice(call.indexOf("{"), call.lastIndexOf("}") + 1));
-  assert.deepEqual(saved, { on_for: ["demo", "api"], skills: { "~/.claude/skills": ["code-review", "plan"] }, agent: { model: "opus" }, actions: [{ label: "Review", task: "Review it." }], reminders: [{ every: 5, text: "Commit as you go." }] });
+  assert.deepEqual(saved, { on_for: ["demo", "api"], skills: { "mattpocock-skills": ["code-review", "grilling"] }, agent: { model: "opus" }, actions: [{ label: "Review", task: "Review it." }], reminders: [{ every: 5, text: "Commit as you go." }] });
   // As JSON and back, nothing lost.
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);
   find(dialog.render(theme), "st-profile-mine").handlers.on_click(null, cx);

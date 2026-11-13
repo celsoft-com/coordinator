@@ -17,11 +17,13 @@ import { release } from "./hub-machines.js";
 import { githubOf, setGithubOrg } from "./hub-repos.js";
 import { listProfiles, saveProfile, deleteProfile, skillFolders, TEMPLATE } from "./hub-profiles.js";
 import { ProfileForm } from "./profile-form.js";
+import { SkillsSettings, SAMPLE_GROUPS } from "./skills-view.js";
 
 const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
   { id: "hubs", title: "Hub", icon: I("server") },
   { id: "github", title: "GitHub", icon: "mods/coordinator/github.svg" },
+  { id: "skills", title: "Skills", icon: "mods/coordinator/skills.svg" },
   { id: "profiles", title: "Profiles", icon: I("shield") },
   { id: "sidebar", title: "Sidebar", icon: I("palette") },
   { id: "sync", title: "Mod sync", icon: I("refresh") },
@@ -38,6 +40,7 @@ export class SettingsDialog {
     this.folder = this.input(settings().sync.folder, "~/path/to/app/mods", "sync", (cx) => this.saveSync(cx));
     // Inputs can't be made while drawing: one per machine now, and for a machine added later, when it's switched on.
     for (const m of machines()) this.dev(m.name ?? null);
+    this.skillsView = new SkillsSettings();
     // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
     cx.timer.every(2000, (cx) => this.pollSignIn(cx));
     if (this.section === "github") this.readOrgs(cx);
@@ -310,7 +313,7 @@ export class SettingsDialog {
       return cx.notify();
     }
     const { name, from, ...body } = p ?? { name: "", ...TEMPLATE };
-    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, this.folders) };
+    this.openProfile = { name, isNew: !p, form: new ProfileForm(body, SAMPLE_GROUPS, undefined, { sample: true }) };
     if (!p) this.profileName = this.input("", "profile-name", "profile-name", () => {});
     cx.notify();
   }
@@ -354,7 +357,7 @@ export class SettingsDialog {
   profiles(t) {
     const online = hubs().filter((h) => h.online);
     const machine = this.profilesHub !== undefined ? this.profilesHub : online[0]?.machine;
-    const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} folder${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null, (p.reminders ?? []).length ? "reminders" : null].filter(Boolean).join(" · ");
+    const what = (p) => [p.on_for?.includes("*") ? "every repo" : (p.on_for ?? []).join(", ") || "no repo", Object.keys(p.skills ?? {}).length ? `skills from ${Object.keys(p.skills).length} group${Object.keys(p.skills).length > 1 ? "s" : ""}` : null, Object.keys(p.handlers ?? {}).length ? "handlers" : null, (p.actions ?? []).length ? `${p.actions.length} action${p.actions.length > 1 ? "s" : ""}` : null, (p.reminders ?? []).length ? "reminders" : null].filter(Boolean).join(" · ");
     return v_flex().w_full()
       .child(sectionHeading(t, "Profiles"))
       .child(about(t, "What agents get on a hub: skills, their setup (model, permission mode, effort), what they're told at each event (agent_started, plan_approved, land_refused, pr_feedback, landed), actions that start work, and reminders every so many turns. Yours live on the hub; a team's live in its repo's .coordinator/profiles/. Agents started from now on get changes."))
@@ -365,8 +368,6 @@ export class SettingsDialog {
       .when(this.profileList?.length === 0, (el) => el.child(note(t, "No profiles of yours on this hub yet.")))
       .child(h_flex().pt(10).child(smallButton(t, "st-profile-new", "New profile", (cx) => this.pickProfile(cx, null))))
       .when(Boolean(this.openProfile?.isNew), (el) => el.child(div().pt(8).child(this.profileEditor(t))))
-      .when((this.folders ?? []).length > 0, (el) => el.child(div().pt(14).child(sectionHeading(t, "Skill folders here")))
-        .children(this.folders.map((f) => settingRow(t, f.folder, f.skills.join(", ") || "none yet", null))))
       .when(Boolean(progress(t, this.busy.profiles, this.notes.profiles)), (el) => el.child(div().pt(8).child(progress(t, this.busy.profiles, this.notes.profiles))));
   }
 
@@ -500,7 +501,7 @@ export class SettingsDialog {
       .child(nav.h_full())
       .child(div().relative().flex_1().min_w(0).h_full()
         .child(div().id("co-st-body").size_full().overflow_y_scroll()
-          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "github" ? this.github(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
+          .child(div().px(28).py(22).child(this.section === "hubs" ? this.hubs(t) : this.section === "github" ? this.github(t) : this.section === "skills" ? this.skillsView.render(t) : this.section === "profiles" ? this.profiles(t) : this.section === "sidebar" ? this.sidebar(t) : this.sync(t))))
         .child(Scrollbar.vertical("co-st-body").mode("always").absolute().inset_0()));
   }
 }

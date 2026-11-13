@@ -11,9 +11,11 @@ const PERMISSIONS = [["", "Default"], ["auto", "Auto"], ["acceptEdits", "Accept 
 const EFFORTS = [["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]];
 
 export class ProfileForm {
-  // body: the profile as saved (without its name); folders: [{ folder, skills }] on the hub; onFocus(id): which field has focus.
-  constructor(body, folders, onFocus) {
-    this.folders = folders ?? [];
+  // body: the profile as saved (without its name); groups: [{ name, title, skills }] to pick from, `sample` while
+  // they're sample data; onFocus(id): which field has focus.
+  constructor(body, groups, onFocus, { sample = false } = {}) {
+    this.groups = groups ?? [];
+    this.sampleGroups = sample;
     this.onFocus = onFocus;
     this.json = false;
     this.load(body);
@@ -66,17 +68,17 @@ export class ProfileForm {
     cx.notify();
   }
 
-  toggleSkill(folder, name, cx) {
-    const pick = this.skills[folder];
-    const all = this.folders.find((f) => f.folder === folder)?.skills ?? [];
+  toggleSkill(group, name, cx) {
+    const pick = this.skills[group];
+    const all = this.groups.find((g) => g.name === group)?.skills ?? [];
     const now = new Set(pick === "all" ? all : pick ?? []);
     if (name === null) {
-      if (pick === "all") delete this.skills[folder];
-      else this.skills[folder] = "all";
+      if (pick === "all") delete this.skills[group];
+      else this.skills[group] = "all";
     } else {
       now.has(name) ? now.delete(name) : now.add(name);
-      if (now.size) this.skills[folder] = [...now];
-      else delete this.skills[folder];
+      if (now.size) this.skills[group] = [...now];
+      else delete this.skills[group];
     }
     cx.notify();
   }
@@ -116,14 +118,14 @@ export class ProfileForm {
       .child(row("Model", segmented(t, `${id}-model`, MODELS, this.agent.model ?? "", (v, cx) => { this.agent.model = v; cx.notify(); })))
       .child(row("Permissions", segmented(t, `${id}-perm`, PERMISSIONS, this.agent.permission_mode ?? "", (v, cx) => { this.agent.permission_mode = v; cx.notify(); })))
       .child(row("Effort", segmented(t, `${id}-effort`, EFFORTS, this.agent.effort ?? "", (v, cx) => { this.agent.effort = v; cx.notify(); })))
-      .child(row("Skills", v_flex().gap(8).children(this.folders.length ? this.folders.map((fo) => {
-        const pick = this.skills[fo.folder];
+      .child(row("Skills", v_flex().gap(8).children(this.groups.length ? this.groups.map((g) => {
+        const pick = this.skills[g.name];
         return v_flex().gap(4)
-          .child(div().text_size(11.5).text_color(t.dim).child(fo.folder))
+          .child(div().text_size(11.5).text_color(t.dim).child(g.title))
           .child(h_flex().gap(6).flex_wrap()
-            .child(chip(t, `${id}-sk-${fo.folder}-all`, "All", pick === "all", (cx) => this.toggleSkill(fo.folder, null, cx)))
-            .children(fo.skills.map((s) => chip(t, `${id}-sk-${fo.folder}-${s}`, s, pick === "all" || (pick ?? []).includes(s), (cx) => this.toggleSkill(fo.folder, s, cx)))));
-      }) : [note(t, "No folders of skills on this hub yet.")]), "All keeps up as the folder changes."))
+            .child(chip(t, `${id}-sk-${g.name}-all`, "All", pick === "all", (cx) => this.toggleSkill(g.name, null, cx)))
+            .children(g.skills.map((s) => chip(t, `${id}-sk-${g.name}-${s}`, s, pick === "all" || (pick ?? []).includes(s), (cx) => this.toggleSkill(g.name, s, cx)))));
+      }) : [note(t, "No skills installed yet: add them in Settings, Skills.")]), `${this.sampleGroups ? "Sample. " : ""}Its agents see only these, by group: All keeps up as the group changes.`))
       .children(EVENTS.map(([e, title, about]) => row(title, box(t, Editor.new(this.handlers[e]).size_full()).h(64).flex_none(), about)))
       .child(row("Actions", v_flex().gap(6)
         .children(this.actions.map((a, n) => h_flex().gap(8).items_center()
