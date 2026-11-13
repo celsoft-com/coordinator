@@ -94,6 +94,11 @@ export function makeRepo(home, name, land = "push") {
 export function startSlot(home, repo, track) {
   const path = join(home, ".herdr/worktrees", repo, track);
   sh(home, `git -C "${home}/Development/repos/org/${repo}" worktree add -q -b ${track} "${path}"`);
+  // On a hub, started as the hub starts a slot: prepared on a machine (here, its own), recorded on its slot.
+  if (existsSync(join(home, ".local/state/coordinator/hub")))
+    node(home, `const { writeSlot } = await import(mod + "/records.js"); const h = await import(mod + "/hub-settings.js");
+      if (!h.hubSettings().self) h.setHubSettings({ self: "hub" });
+      writeSlot(${JSON.stringify(`${repo}@${track}`)}, { machine: h.hubSettings().self }); console.log("{}");`);
   return path;
 }
 

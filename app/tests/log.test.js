@@ -206,3 +206,7 @@ test("replaying the log from nothing gives the State the hub holds, whatever kin
   assert.equal(r.same, true);
   assert.ok(r.kinds >= 12, "made by every kind of change");
 });
+
+test("State, its reducer and what's worked out from it are pure, so the mod loads the same code as the hub", () => {
+  for (const f of ["state.js", "derive.js"]) assert.ok(!/from "node:|from "fs|from "herdr"|import\(/.test(readFileSync(join(MOD, f), "utf8")), `${f} imports Node or Herdr`);
+});

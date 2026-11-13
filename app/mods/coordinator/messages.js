@@ -10,6 +10,7 @@ import { parseSlot, sender, LABEL } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot } from "./records.js";
 import { show as showIssue } from "./issues.js";
+import { messagesOf, waitingOf, inboxOf } from "./derive.js";
 
 export const USER = "user";
 const WORKTREES = join(homedir(), ".herdr/worktrees");
@@ -102,13 +103,8 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
     return state().messages.filter((m) => m.to === slot && ats.has(m.at));
   };
 
-  // The last `limit` messages, or those to or from one slot. One kept for a slot's next agent that it has since
-  // been given (no longer waiting) says so: "given".
-  function log_({ limit = 20, slot = null } = {}) {
-    const all = state().messages;
-    const waits = (m) => (state().pending[m.to] ?? []).includes(m.at);
-    return (slot ? all.filter((m) => m.to === slot || m.from?.slot === slot) : all).slice(-limit).map((m) => (m.state === "queued" && !waits(m) ? { ...m, state: "given" } : m));
-  }
+  // The last `limit` messages, or those to or from one slot (derive.js).
+  const log_ = (p = {}) => messagesOf(state(), p);
 
   // Messages kept for a slot's next agent, as the text its agent starts with ("" when none wait), left kept.
   function peek({ slot }) {
@@ -123,21 +119,9 @@ export function messages({ log, agents, hc, deliver = typeIn(hc) }) {
     return text;
   }
 
-  // Slots with messages waiting for their next agent: { slot: count }.
-  const waiting = () => Object.fromEntries(Object.entries(state().pending).filter(([, ats]) => ats.length).map(([slot, ats]) => [slot, ats.length]));
-
-  // The user's messages, by the slot that sent them: { slot: { unread, last } } (unread: since the user last saw it).
-  function inbox() {
-    const s = state().seen;
-    const out = {};
-    for (const m of state().messages.filter((m) => m.to === USER)) {
-      const slot = m.from?.slot ?? "";
-      const e = (out[slot] ??= { unread: 0, last: null });
-      e.last = m;
-      if (m.at > (s[slot] ?? "")) e.unread++;
-    }
-    return out;
-  }
+  // Slots with messages waiting for their next agent, and the user's messages by slot (derive.js).
+  const waiting = () => waitingOf(state());
+  const inbox = () => inboxOf(state());
 
   // The user has seen a slot's messages.
   function markSeen({ slot }) {

@@ -16,6 +16,7 @@ import { TRACK, parseSlot, trackError, titleError } from "./shared.js";
 import { Refusal } from "./refusal.js";
 import { readSlot, announce } from "./records.js";
 import { hubLog } from "./hub-log.js";
+import { issueOf, issuesOf } from "./derive.js";
 
 export const HUB = join(homedir(), ".local/state/coordinator/hub");
 const ROOT = join(HUB, "issues");
@@ -35,29 +36,8 @@ const folder = (slug) => join(ROOT, slug);
 const now = () => new Date().toISOString();
 
 
-const started = (repo, slug) => existsSync(join(WORKTREES, repo, slug));
-
-// The issue as it stands: each repo's slot with its status (from its slot record), and the state they give it.
-function view(slug, meta, body) {
-  const slots = (meta.repos ?? []).map((repo) => {
-    const r = readSlot(`${repo}@${slug}`);
-    const landed = r.landing?.state === "landed" && !r.landing.more ? r.landing : null;
-    // Started: its worktree is here, or the hub prepared it on a machine agents run on (its record names it).
-    const status = landed ? "landed" : started(repo, slug) || r.machine ? "working" : "not started";
-    return { repo, slot: `${repo}@${slug}`, status, ...(r.machine ? { machine: r.machine } : {}), ...(meta.lead === repo ? { lead: true } : {}), ...(landed ? { landed: { at: landed.at, note: landed.note } } : {}), ...(r.stage ? { stage: r.stage } : {}) };
-  });
-  // Held from its first slot's start until it closes; open while none has started.
-  const state = meta.state === "closed" ? "closed" : slots.some((s) => s.status !== "not started") ? "held" : "open";
-  return { slug, title: meta.title, repos: meta.repos ?? [], links: meta.links ?? [], plans: [], leash: "gated", created: meta.created, updated: meta.updated, closed: meta.closed ?? null, ...meta, state, slots, body };
-}
-
 // The issue as the hub's State keeps it, viewed; null when there's none.
-function read(slug) {
-  const kept = hubLog().state().issues?.[slug];
-  if (!kept) return null;
-  const { body = "", ...meta } = kept;
-  return view(slug, meta, body);
-}
+const read = (slug) => issueOf(hubLog().state(), slug);
 
 // An issue's change, read and saved with no other process's change between: the work runs holding the log's lock.
 const atomic = (work) => (...args) => hubLog().locked(() => work(...args));
@@ -86,13 +66,7 @@ function repos(list) {
 // Open and held issues (all: closed ones too), held first, then newest.
 export function list({ all = false } = {}) {
   hub();
-  const rank = { held: 0, open: 1, closed: 2 };
-  const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || (a.created ?? "").localeCompare(b.created ?? "");
-  return Object.keys(hubLog().state().issues ?? {})
-    .map(read)
-    .filter((i) => i && (all || i.state !== "closed"))
-    .map((i) => ({ ...i, blocked: blockers(i) }))
-    .sort((a, b) => rank[a.state] - rank[b.state] || (a.state === "open" ? byOrder(a, b) : (b.updated ?? "").localeCompare(a.updated ?? "")));
+  return issuesOf(hubLog().state(), { all });
 }
 
 export function show(slug) {
