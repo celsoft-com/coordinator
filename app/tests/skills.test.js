@@ -25,6 +25,7 @@ test("every machine has the shipped Default and Extra skills, unpacked from coor
   const v = view(home);
   assert.deepEqual(v.shipped.map((g) => g.title), ["Default", "Extra"]);
   assert.ok(v.shipped[0].skills.includes("git-workflow"));
+  assert.ok(["plan", "plan-page"].every((k) => v.shipped[0].skills.includes(k)), "planning and its page, given to every agent");
   assert.ok(existsSync(join(home, ".local/state/coordinator/skills-shipped/default/git-workflow/SKILL.md")));
 });
 

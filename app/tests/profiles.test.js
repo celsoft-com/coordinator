@@ -154,6 +154,8 @@ test("an agent's start has no hook of Coordinator's, and coord remind, still run
     const { launchArgs } = await import(mod + "/launch.js");
     console.log(JSON.stringify(launchArgs({ slot: { repo: "demo", track: "t3" }, cwd: ${JSON.stringify(demo)}, state: process.env.HOME + "/.local/state/coordinator" })));`);
   assert.ok(!r.args.some((a) => /plugins\/coordinator$/.test(a)), "no hooks plugin");
+  const shipped = r.args.find((a) => /plugins\/default$/.test(a));
+  assert.ok(shipped && ["plan", "plan-page"].every((k) => existsSync(join(shipped, "skills", k, "SKILL.md"))), "every agent gets the plan skill and its page's, in Default");
   // An agent started before then still runs coord remind from its hook as each prompt is sent: it must succeed
   // quietly, since a hook failing with 2 refuses the prompt.
   assert.deepEqual(coord(home, ["remind"], demo), { code: 0, out: "", err: "" });
