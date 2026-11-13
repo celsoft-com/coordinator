@@ -16,19 +16,15 @@ const ACTIONS = new Set([
 ]);
 // Reads of what isn't the hub's State, each for a reason.
 const READS = {
-  repoSettingsOf: "a repo's own settings, from its git",
-  githubOf: "who acts for each org, partly from repos' git config",
   secretsOf: "a slot's secrets' names, on its machine",
   skillsOf: "the shipped groups and each machine's installs, on the machines",
-  actionsFor: "a repo's own profiles, from its git",
-  githubStatus: "gh's own accounts on the hub",
   checkSignIn: "a GitHub sign-in while it's in progress",
   probeMachines: "which machines run a hub, before one is chosen",
   serverLabels: "Herdr's live labels on the hub's terminal",
   changeStamps: "Herdr's live labels on the hub's terminal",
 };
 // Plain helpers that reach nothing.
-const PURE = new Set(["lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "accountSync", "hubState", "hubStatus", "follow", "followHub"]);
+const PURE = new Set(["lacks", "pairingNote", "newForUser", "lastSeenTimes", "EVENTS", "TEMPLATE", "THROTTLE_NOTE", "STATUS", "DEVICE", "githubStatus", "hubState", "hubStatus", "follow", "followHub"]);
 // The modules that reach the hub; and what no view may take from anywhere: the hub's API or a machine's shell.
 const REACHING = ["hub-issues.js", "hub-machines.js", "hub-messages.js", "hub-profiles.js", "hub-repos.js", "hub-secrets.js", "hub-skills.js", "hub-throttle.js", "hub-state.js", "github.js", "hub.js"];
 const NEVER = new Set(["coord", "coordJson", "hubGet", "sh"]);

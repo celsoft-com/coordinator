@@ -208,7 +208,7 @@ test("every open view keeps up with the hub's State on its own timer, one reques
 
 // The hub's State holding these issues, as Issues and the panel show them (each a view: its slots' status worked
 // out from their records), with documents by issue.
-function useIssues(issues, docs = {}) {
+function useIssues(issues, docs = {}, more = {}) {
   const slots = {};
   const kept = {};
   for (const i of issues) {
@@ -220,8 +220,13 @@ function useIssues(issues, docs = {}) {
     const lead = ss.find((x) => x.lead)?.repo;
     kept[slug] = { ...meta, ...(lead ? { lead } : {}), ...(state === "closed" ? { state: "closed" } : {}), body: meta.body ?? "" };
   }
-  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots, issues: kept, docs, changes: {}, hub: {} };
+  fake.hubState = { seq: (hubSeq += 1000), imported: [], messages: [], pending: {}, seen: {}, slots, issues: kept, docs, changes: {}, hub: {}, ...more };
   fake.hubEvents = [];
+}
+// The hub's State holding these (GitHub, profiles, repos), no issues, and this copy caught up with it.
+async function hubWith(more) {
+  useIssues([], {}, more);
+  await stepHub();
 }
 function hubAnswers({ record = {}, messages = [], sent = { state: "delivered", at: "2026-11-12T00:00:00Z" }, issue = null } = {}) {
   const calls = [];
@@ -452,6 +457,7 @@ test("Issues lists a hub's issues, held first, and opens one with its slots, lea
 });
 
 test("Settings opens on the Hub: one choice of machine, its settings, then every other machine with its switch", async () => {
+  await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }], orgs: {} } });
   fake.props = { dialog: "settings" };
   const cx = fakeCx();
   const tree = new SettingsDialog(null, cx).render(theme);
@@ -558,7 +564,8 @@ test("Settings, Hub: a machine still running a hub that isn't the chosen one is 
 test("Settings, GitHub: the hub's accounts, the sign-in's code, and Sign out; nothing to send anywhere", async () => {
   fake.props = { dialog: "settings", section: "github" };
   fake.shared["coordinator.settings"] = { hubs: [HUB], github: { home: "mini" }, api: { mini: API("mini") } };
-  fake.shared["coordinator.github"] = { accounts: [{ login: "someone", fp: "a" }, { login: "someone-work", fp: "b" }], machines: { box: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } }, other: { at: 0, error: "out of reach", accounts: {} } }, signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
+  await hubWith({ github: { accounts: [{ login: "someone", fp: "a", active: true }, { login: "someone-work", fp: "b", active: false }], orgs: {} }, given: { box: { at: 0, error: null, accounts: { someone: { state: "ok" }, "someone-work": { state: "ok" } } }, other: { at: 0, error: "out of reach", accounts: {} } } });
+  fake.shared["coordinator.github"] = { signIn: { machine: "mini", state: "waiting", code: "AB12-CD34" } };
   const calls = [];
   fake.exec = async (cmd, args) => {
     calls.push([cmd, ...(args ?? [])].join(" "));
@@ -740,10 +747,9 @@ test("Settings, GitHub: who acts for each org on the hub, opened and set there",
     const a = args.join(" ");
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
-    if (args.includes("github") && args.includes("set")) return { code: 0, stdout: "{}", stderr: "" };
-    if (args.includes("github")) return { code: 0, stdout: JSON.stringify({ accounts: ["alice", "alice-work"], orgs: { org: { login: "alice-work", email: "a@work.example", from: "repos" } } }), stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   };
+  await hubWith({ github: { accounts: [{ login: "alice", fp: "a", active: true }, { login: "alice-work", fp: "b", active: false }], orgs: { org: { login: "alice-work", email: "a@work.example", from: "repos" } } } });
   fake.props = { dialog: "settings", section: "github" };
   const cx = fakeCx();
   const dialog = new SettingsDialog(null, cx);
@@ -935,14 +941,19 @@ test("Settings, Profiles: the hub's profiles, each opened in an editor and saved
 
 test("an issue's actions, from the profiles on for its repos, give its slots the action's task", async () => {
   const issue = { slug: "t5", title: "Fifth", state: "held", repos: ["demo"], slots: [{ repo: "demo", slot: "demo@t5", status: "working" }], body: "" };
-  useIssues([issue]);
+  // The user's profile on for every repo gives Review; the repo's own, read by the hub, gives Release; another
+  // repo's gives nothing here.
+  useIssues([issue], {}, {
+    repos: ["org/demo", "org/other"],
+    profiles: { mine: { on_for: ["*"], actions: [{ label: "Review", task: "Review the work." }] }, theirs: { on_for: ["org/other"], actions: [{ label: "Elsewhere", task: "x" }] } },
+    repoOwn: { "org/demo": { settings: {}, profiles: [{ name: "team", on_for: ["*"], actions: [{ label: "Release", task: "Cut a release." }] }], error: null } },
+  });
   const calls = [];
   fake.exec = async (_cmd, args) => {
     const a = args.join(" ");
     calls.push(a);
     if (a.includes("printenv")) return { code: 0, stdout: "/bin/zsh\n/usr/bin\n", stderr: "" };
     if (args.includes("doc")) return { code: 0, stdout: "[]", stderr: "" };
-    if (args.includes("--combined")) return { code: 0, stdout: JSON.stringify({ actions: [{ label: "Review", task: "Review the work.", profile: "mine" }] }), stderr: "" };
     if (args.includes("send")) return { code: 0, stdout: JSON.stringify({ state: "delivered", at: "x" }), stderr: "" };
     return { code: 0, stdout: JSON.stringify([issue]), stderr: "" };
   };
@@ -953,8 +964,9 @@ test("an issue's actions, from the profiles on for its repos, give its slots the
   view.watch(cx);
   await cx.settle();
   const tree = view.render(theme);
-  assert.ok(textOf(tree).includes("Review"));
-  find(tree, "iv-action-0").handlers.on_click(null, cx);
+  assert.ok(textOf(tree).includes("Release") && textOf(tree).includes("Review"), "the repo's own first, then the user's");
+  assert.ok(!textOf(tree).includes("Elsewhere"), "only profiles on for its repos");
+  find(tree, "iv-action-1").handlers.on_click(null, cx);
   await cx.settle();
   assert.ok(calls.some((c) => c.includes("send demo@t5 Review: Review the work.")));
 });

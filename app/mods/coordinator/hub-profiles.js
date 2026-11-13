@@ -25,16 +25,6 @@ export const TEMPLATE = {
   reminders: [{ every: 15, text: "Check your work still matches the plan, and tell the user if it's drifted." }],
 };
 
-// The actions the profiles on for an issue's repos give it, one per label.
-export async function actionsFor(machine, repos) {
-  const out = new Map();
-  for (const repo of repos) {
-    const c = await coordJson(machine, ["profiles", "--repo", repo, "--combined"]).catch(() => null);
-    for (const a of c?.actions ?? []) if (!out.has(a.label)) out.set(a.label, a);
-  }
-  return [...out.values()];
-}
-
 // An action pressed on an issue: its repos' slots started where they aren't, then each given the action's task
 // (kept for an agent still starting, which begins with it).
 export async function runAction(machine, development, issue, action) {

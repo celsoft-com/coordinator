@@ -350,6 +350,7 @@ export function giveAll(machines, coordOn, development) {
       out[name] = { at: new Date().toISOString(), error: String(e?.message ?? e).trim().split("\n").pop(), accounts: {} };
     }
   }
+  recordGithub(development);
   // Recorded only for machines where it went differently from last time (when it went aside): checked every 10
   // minutes, it mostly goes the same.
   const was = hubLog().state().given ?? {};
@@ -361,3 +362,11 @@ export function giveAll(machines, coordOn, development) {
 
 // On the hub: how giving to each machine last went.
 export const givenOut = () => hubState().given ?? {};
+
+// On the hub: gh's accounts here (fingerprints only, never a token) and which acts for each org, kept in State when
+// they change, so the mod has them without asking.
+export function recordGithub(development) {
+  const github = { accounts: signedIn().accounts.map(({ login, fp, active }) => ({ login, fp, active: Boolean(active) })), orgs: orgs(development) };
+  if (JSON.stringify(hubLog().state().github) !== JSON.stringify(github)) hubLog().append({ type: "github.read", github });
+  return github;
+}

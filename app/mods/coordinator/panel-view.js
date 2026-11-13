@@ -22,7 +22,6 @@ import { openCheck } from "./check-view.js";
 import { ensureLayout, showIssues, showSlot, openSettings } from "./layout.js";
 import { stageNotices } from "./notices.js";
 import { openInZed } from "./zed.js";
-import { accountSync } from "./github.js";
 import { settings } from "./store.js";
 import { ROW } from "./ui-scale.js";
 import { words, link, iconButton, badge, surface } from "./ui-controls.js";
@@ -57,8 +56,6 @@ export class PanelView {
     follow(cx, () => this.onState());
     cx.timer.every(WATCH_MS, (cx) => this.watch(cx));
     cx.timer.every(KEEP_MS, (cx) => this.keepAll(cx));
-    cx.timer.every(GITHUB_MS, () => accountSync.tick(hubs()));
-    accountSync.tick(hubs());
     this.watch(cx);
     this.keepAll(cx);
   }

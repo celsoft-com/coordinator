@@ -10,17 +10,10 @@ import { Refusal } from "./refusal.js";
 import { announce } from "./records.js";
 import { development } from "./hub-settings.js";
 import { hubLog, hubState } from "./hub-log.js";
+import { REPO_SETTINGS, settingsOver } from "./derive.js";
 
 // Every setting: its default, and what it takes.
-export const SETTINGS = {
-  land: { default: "pr", check: (v) => ["push", "pr"].includes(v) || 'land is "push" or "pr"' },
-  pre_land: { default: null, check: (v) => v === null || typeof v === "string" || "pre_land is a script's path in the repo" },
-  post_land: { default: null, check: (v) => v === null || typeof v === "string" || "post_land is a script's path in the repo" },
-  during_land: { default: null, check: (v) => v === null || typeof v === "string" || "during_land is a script's path in the repo" },
-  defaults: { default: true, check: (v) => typeof v === "boolean" || "defaults is true or false" },
-  during_every: { default: 2, check: (v) => (Number.isInteger(v) && v >= 1 && v <= 60) || "during_every is minutes, 1 to 60" },
-};
-const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.default]));
+export const SETTINGS = REPO_SETTINGS;
 
 const parse = (text, where) => {
   if (!text) return {};
@@ -46,15 +39,8 @@ export function theirs(checkout, base) {
 // What applies: { ...settings, from: { setting: "yours" | "repo" | "default" } }. On a machine that isn't the hub,
 // the hub hands over the user's own settings for the repo (`mine`).
 export function effective(repo, checkout, base, mine = own(repo)) {
-  const repoOwn = checkout ? theirs(checkout, base) : {};
-  const out = { from: {} };
-  for (const k of Object.keys(SETTINGS)) {
-    const [v, from] = k in mine ? [mine[k], "yours"] : k in repoOwn ? [repoOwn[k], "repo"] : [DEFAULTS[k], "default"];
-    const ok = SETTINGS[k].check(v);
-    if (ok !== true) throw new Refusal(`${from === "yours" ? `Your settings for ${repo}` : ".coordinator/settings.json"}: ${ok}.`);
-    out[k] = v;
-    out.from[k] = from;
-  }
+  const out = settingsOver(repo, mine, checkout ? theirs(checkout, base) : {});
+  if (out.error) throw new Refusal(out.error);
   return out;
 }
 

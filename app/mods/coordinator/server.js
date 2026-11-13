@@ -35,6 +35,7 @@ import { createInterface } from "node:readline";
 export const STATE = join(homedir(), ".local/state/coordinator");
 export const SOCKET = join(STATE, "coord.sock");
 const WATCH_MS = 60_000;
+const REPOS_MS = 2 * 60_000;
 const GIVE_MS = 10 * 60_000;
 const READ_MS = 20_000;
 const STAGE_TEXT = LABEL.stageText;
@@ -292,6 +293,11 @@ export function serve(path) {
   // Landings watched from a process of its own (coord landings watch), never in this one.
   const watch = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "landings", "watch"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
   setInterval(watch, WATCH_MS);
+  // Each repo's own settings and profiles read again now and then, from a process of its own, into State when they
+  // say something new (a landing changed them, a teammate pushed).
+  const readRepos = () => spawn(process.execPath, [join(HERE, "hub-run.js"), "repos", "read"], { detached: true, stdio: "ignore", env: { ...process.env, COORD_AS_SLOT: "" } }).unref();
+  setInterval(readRepos, REPOS_MS);
+  setTimeout(readRepos, 5_000).unref?.();
   // The hub's GitHub accounts kept given to every machine agents run on (a new account, a renewed token, one signed
   // out), from a process of its own, since reaching machines takes a while.
   const giveGithub = () => {

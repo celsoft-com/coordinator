@@ -14,7 +14,8 @@ import { writeHubSettings, switchHub, shutDownHub } from "./hub.js";
 import { machineLabel, machineKey, openLink, sameMachine } from "./machine.js";
 import { machinesStatus, upkeep } from "./upkeep.js";
 import { release } from "./hub-machines.js";
-import { githubOf, setGithubOrg } from "./hub-repos.js";
+import { setGithubOrg } from "./hub-repos.js";
+import { githubOf } from "./derive.js";
 import { saveProfile, deleteProfile, TEMPLATE } from "./hub-profiles.js";
 import { hubState, follow } from "./hub-state.js";
 import { pairBrowser } from "./hub-issues.js";
@@ -48,7 +49,6 @@ export class SettingsDialog {
     this.skillsView = new SkillsSettings(cx);
     // GitHub's sign-in finishes on its hub when the user approves it there: asked every 2 seconds while it waits.
     cx.timer.every(2000, (cx) => this.pollSignIn(cx));
-    if (this.section === "github") this.readOrgs(cx);
     if (this.section === "profiles") this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
     this.handle.focus();
   }
@@ -265,16 +265,9 @@ export class SettingsDialog {
 
   // Repos ----------------------------------------------------------------
 
-  // Who acts for each org on the hub, read when GitHub opens.
-  readOrgs(cx) {
-    const machine = chosenHub()?.machine ?? null;
-    this.orgsHub = machine;
-    this.orgInfo = null;
-    this.openOrg = null;
-    cx.spawn(async (cx) => {
-      this.orgInfo = await githubOf(machine).catch(() => null);
-      cx.notify();
-    });
+  // Who acts for each org on the hub, and gh's accounts there, as the hub's State has them.
+  get orgInfo() {
+    return hubState() ? githubOf(hubState()) : null;
   }
 
   // An org opened to who acts for it: gh's account, the commit name and email; fields made now, never while drawing.
@@ -291,8 +284,7 @@ export class SettingsDialog {
   saveOrg(cx) {
     const o = this.openOrg;
     this.act(cx, "github", "Saving…", async () => {
-      await setGithubOrg(this.orgsHub, o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
-      this.orgInfo = await githubOf(this.orgsHub);
+      await setGithubOrg(chosenHub()?.machine ?? null, o.org, { login: o.login, name: o.name.value().trim(), email: o.email.value().trim() });
       this.openOrg = null;
     }, `${o.org}'s repos act as ${o.login ?? "gh's active account"} from now on.`);
   }
@@ -509,7 +501,6 @@ export class SettingsDialog {
         const on = x.id === this.section;
         return navItem(t, `st-s-${x.id}`, x.icon, x.title, on, (cx) => {
             this.section = x.id;
-            if (x.id === "github" && this.orgInfo === undefined) this.readOrgs(cx);
             if (x.id === "profiles" && this.profilesHub === undefined) this.readProfiles(cx, (chosenHub()?.online ? chosenHub().machine : null));
             // Read again each time it's shown, so what changed meanwhile (a machine switched off, a failure since
             // fixed) is never shown stale.

@@ -51,6 +51,10 @@ const EVENTS = {
   "repos.set": (s, { repos }) => ({ ...s, repos }),
   // The user's own settings for a repo, whole ({} for none).
   "repo.settings": (s, { repo, settings }) => ({ ...s, repoSettings: { ...(s.repoSettings ?? {}), [repo]: settings } }),
+  // A repo's own settings and profiles, as the hub last read them from its default branch (an error when broken).
+  "repo.own": (s, { repo, own }) => ({ ...s, repoOwn: { ...(s.repoOwn ?? {}), [repo]: own } }),
+  // gh's accounts on the hub and which acts for each org, as the hub last read them (never a token).
+  "github.read": (s, { github }) => ({ ...s, github }),
   // One of the user's profiles saved, or taken out (null).
   "profile.saved": (s, { name, profile }) => {
     const profiles = { ...(s.profiles ?? {}) };

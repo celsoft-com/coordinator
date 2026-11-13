@@ -2,13 +2,7 @@
 
 import { coordJson } from "./install.js";
 
-// { land, pre_land, post_land, during_land, during_every, from: { setting: "yours" | "repo" | "default" } }.
-export const repoSettingsOf = (machine, repo) => coordJson(machine, ["repo", repo]);
-
 const FLAG = { defaults: "--defaults", land: "--land", pre_land: "--pre-land", post_land: "--post-land", during_land: "--during-land", during_every: "--during-every" };
-
-// GitHub by org on a hub: { accounts: [login], orgs: { org: { login, name, email, ssh, from: "repos" | "yours" } } }.
-export const githubOf = (machine) => coordJson(machine, ["github"]);
 
 // The user's own choice of account, name and email for an org's repos on a hub.
 export const setGithubOrg = (machine, org, { login, name, email }) =>

@@ -5,44 +5,25 @@
 
 import { shared, setShared } from "herdr";
 import { coordJson } from "./install.js";
+import { hubState } from "./hub-state.js";
 
 export const STATUS = "coordinator.github";
 export const DEVICE = "https://github.com/login/device";
 
-// { accounts: [{ login, fp }], machines: { name: { at, error, accounts: { login: { state, error } } } }, signIn, error } as last seen.
-export const githubStatus = () => shared(STATUS) ?? null;
-const publish = (change) => {
-  const next = { ...(githubStatus() ?? { accounts: [], machines: {}, signIn: null }), ...change };
-  if (JSON.stringify(next) !== JSON.stringify(githubStatus())) setShared(STATUS, next);
+// { accounts: [{ login, fp }], machines: { name: { at, error, accounts: { login: { state, error } } } }, signIn }: the
+// hub's accounts and how giving them to its machines last went, from the hub's State; a sign-in in progress, from
+// this computer.
+export const githubStatus = () => {
+  const s = hubState();
+  return { accounts: (s?.github?.accounts ?? []).filter((a) => a.fp).map(({ login, fp }) => ({ login, fp })), machines: s?.given ?? {}, signIn: shared(STATUS)?.signIn ?? null };
+};
+const publish = ({ signIn }) => {
+  if (JSON.stringify(signIn) !== JSON.stringify(shared(STATUS)?.signIn ?? null)) setShared(STATUS, { signIn });
 };
 
-// The hub's accounts, and how giving them to its machines last went, read from the hub.
-export class AccountSync {
-  constructor() {
-    this.busy = false;
-  }
-
-  async tick(hubs) {
-    const hub = hubs[0];
-    if (this.busy || !hub?.online) return githubStatus();
-    this.busy = true;
-    try {
-      const [mine, machines] = await Promise.all([coordJson(hub.machine, ["github", "accounts"]), coordJson(hub.machine, ["github", "given"])]);
-      publish({ accounts: mine.accounts.filter((a) => a.fp).map(({ login, fp }) => ({ login, fp })), machines, error: null });
-    } catch (e) {
-      publish({ error: String(e?.message ?? e) });
-    } finally {
-      this.busy = false;
-    }
-    return githubStatus();
-  }
-}
-
-// One for the whole mod, so the panel's loop and Settings never read at once.
-export const accountSync = new AccountSync();
-
-// The hub's accounts given to its machines now (after a sign-in or sign-out), not at its next round.
-const giveNow = (machine, hubs) => coordJson(machine, ["github", "give"], { timeout: 600000 }).catch(() => null).then(() => accountSync.tick(hubs));
+// The hub's accounts given to its machines now (after a sign-in or sign-out), not at its next round; State brings
+// how it went.
+const giveNow = (machine) => coordJson(machine, ["github", "give"], { timeout: 600000 }).catch(() => null);
 
 // gh's browser sign-in on a hub, kept there by its coord server: its one-time code, at once.
 export async function startSignIn(machine) {
@@ -63,12 +44,12 @@ export async function checkSignIn(machine, hubs) {
   if (!r || r.state === "waiting" || r.state === "starting") return r;
   publish({ signIn: null });
   if (r.state === "failed") throw new Error(r.error ?? "GitHub's sign-in didn't finish.");
-  await giveNow(machine, hubs);
+  await giveNow(machine);
   return r;
 }
 
 // An account signed out on the hub, and on its machines.
 export async function signOut(machine, login, hubs) {
   await coordJson(machine, ["github", "forget", login]);
-  await giveNow(machine, hubs);
+  await giveNow(machine);
 }

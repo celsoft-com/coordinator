@@ -6,7 +6,8 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared } from "herdr";
 import { hub as chosenHub } from "./store.js";
 import { openLink } from "./machine.js";
-import { addRepo, removeRepo, repoSettingsOf, setRepoSetting } from "./hub-repos.js";
+import { addRepo, removeRepo, setRepoSetting } from "./hub-repos.js";
+import { repoSettingsOf } from "./derive.js";
 import { hubState, follow } from "./hub-state.js";
 import { SecretsEditor } from "./secrets-view.js";
 import { words, button, link, field, toggle, segmented } from "./ui-controls.js";
@@ -26,11 +27,10 @@ export const openRepoDialog = (repo) => openOverlay({ mod: "coordinator", kind: 
 
 export class RepoDialog {
   constructor(_view, cx) {
-    follow(cx);
+    follow(cx, () => this.fill());
     this.repo = props()?.repo ?? "";
     this.name = this.repo.split("/").pop();
     this.machine = chosenHub()?.machine ?? null;
-    this.settings = null;
     this.error = null;
     this.busy = null;
     this.focused = null;
@@ -40,17 +40,27 @@ export class RepoDialog {
     this.secrets.load(cx, this.machine, this.name);
     this.inputs = {};
     for (const [key] of [...SCRIPTS, ["during_every"]]) this.inputs[key] = this.input(`rd-${key}`, key === "during_every" ? "2" : "path/in/the/repo", (cx) => this.save(cx, key));
-    cx.spawn(async (cx) => {
-      try {
-        const settings = await repoSettingsOf(this.machine, this.name);
-        this.settings = settings;
-        for (const [key, input] of Object.entries(this.inputs)) input.set_value(settings.from[key] === "default" ? "" : String(settings[key] ?? ""));
-      } catch (e) {
-        this.error = String(e?.message ?? e);
-      }
-      cx.notify();
-    });
+    this.fill();
   }
+
+  // Its settings as the hub's State has them (the user's own over the repo's over the defaults); null before
+  // State, or while the repo's own are broken (settingsError says how).
+  get settings() {
+    const s = hubState() ? repoSettingsOf(hubState(), this.name) : null;
+    return s?.error ? null : s;
+  }
+  get settingsError() {
+    return hubState() ? repoSettingsOf(hubState(), this.name).error ?? null : null;
+  }
+
+  // Its fields filled from its settings once they're here, never again while open (what's typed stays).
+  fill() {
+    const s = this.settings;
+    if (this.filled || !s) return;
+    this.filled = true;
+    for (const [key, input] of Object.entries(this.inputs)) input.set_value(s.from[key] === "default" ? "" : String(s[key] ?? ""));
+  }
+
   // The repo's Change Summaries from State, newest first.
   get changes() {
     return [...(hubState()?.changes?.[this.name] ?? [])].reverse();
@@ -93,7 +103,6 @@ export class RepoDialog {
     if (value === undefined && String(v ?? "") === String(now ?? "")) return;
     this.act(cx, "Saving…", async () => {
       await setRepoSetting(this.machine, this.name, key, key === "during_every" && v !== null ? Number(v) : v);
-      this.settings = await repoSettingsOf(this.machine, this.name);
     });
   }
 
@@ -107,7 +116,7 @@ export class RepoDialog {
 
   body(t) {
     const s = this.settings;
-    if (!s) return note(t, this.error ?? "Reading…");
+    if (!s) return note(t, this.settingsError ?? this.error ?? "Reading…");
     const land = s.from.land === "yours" ? s.land : "repo";
     const titled = (title, control, about, first = false) => v_flex().w_full()
       .child(label(t, title, { first }))

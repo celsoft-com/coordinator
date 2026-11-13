@@ -1,7 +1,7 @@
 // A repo's settings on a hub (the user's over the repo's over the defaults) and its landing scripts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { scratch, makeHub, makeRepo, startSlot, coord, json, node, sh, env, MOD } from "./helpers.js";
@@ -90,4 +90,31 @@ test("a during-landing script runs while its PR is open, its last run kept", (t)
   const during = JSON.parse(out);
   assert.equal(during.ok, true);
   assert.equal(during.output, "still open: during");
+});
+
+test("a repo's own settings and profiles are read by the hub into State when they change, and worked out there as the hub works them out", (t) => {
+  const home = scratch(t);
+  makeHub(home);
+  const checkout = makeRepo(home, "demo", "push");
+  coord(home, ["repos", "add", "org/demo"]);
+  const own = () => node(home, `const { hubState } = await import(mod + "/hub-log.js"); const d = await import(mod + "/derive.js");
+    const s = hubState(); console.log(JSON.stringify({ own: s.repoOwn?.["org/demo"] ?? null, settings: d.repoSettingsOf(s, "demo"), actions: d.actionsOf(s, ["demo"]) }));`);
+  const events = () => node(home, `const { hubLog } = await import(mod + "/hub-log.js"); console.log(JSON.stringify(hubLog().after(0).filter((e) => e.type === "repo.own").length));`);
+  let r = own();
+  assert.deepEqual([r.own.settings, r.settings.land, r.settings.from.land], [{ land: "push" }, "push", "repo"], "read when added");
+  assert.deepEqual(JSON.parse(coord(home, ["repo", "demo", "--json"]).out).from, r.settings.from, "the same as the hub works it out");
+  const before = events();
+  coord(home, ["repos", "read"]);
+  assert.equal(events(), before, "nothing new, nothing recorded");
+  mkdirSync(join(checkout, ".coordinator/profiles"), { recursive: true });
+  writeFileSync(join(checkout, ".coordinator/profiles/team.json"), JSON.stringify({ actions: [{ label: "Release", task: "Cut a release." }] }));
+  sh(home, "git add .coordinator && git commit -q -m profile && git push -q", checkout);
+  coord(home, ["repo", "set", "demo", "--land", "pr"]);
+  coord(home, ["repos", "read"]);
+  r = own();
+  assert.deepEqual([r.settings.land, r.settings.from.land, r.actions.map((a) => a.label)], ["pr", "yours", ["Release"]], "the user's own over the repo's; the repo's new profile's action");
+  writeFileSync(join(checkout, ".coordinator/settings.json"), "{ broken");
+  sh(home, "git commit -qam broken && git push -q", checkout);
+  coord(home, ["repos", "read"]);
+  assert.match(own().settings.error, /settings\.json on origin\/main isn't valid JSON/, "a broken one says so");
 });

@@ -156,3 +156,21 @@ test("how giving accounts to machines went is recorded only when it went differe
     console.log(JSON.stringify({ first, again, changed: count(), error: hubLog().state().given.box.error }));`);
   assert.deepEqual([r.first, r.again, r.changed, r.error], [1, 1, 2, "gh isn't signed in"]);
 });
+
+test("gh's accounts on the hub and who acts for each org are kept in State when they change: a sign-out at once, the rest at each giving", (t) => {
+  const hub = scratch(t);
+  makeHub(hub);
+  statefulGh(hub, { alice: "tok-alice", "alice-work": "tok-alice-work" }, "alice");
+  const read = () => node(hub, `const { hubLog } = await import(mod + "/hub-log.js"); const { githubOf } = await import(mod + "/derive.js");
+    console.log(JSON.stringify({ github: githubOf(hubLog().state()), events: hubLog().after(0).filter((e) => e.type === "github.read").length }));`);
+  coord(hub, ["github", "give"]);
+  let r = read();
+  assert.deepEqual([r.github.accounts, r.events], [["alice", "alice-work"], 1]);
+  assert.ok(r.github.signedIn.every((a) => a.fp && !JSON.stringify(a).includes("tok-")), "fingerprints, never a token");
+  coord(hub, ["github", "give"]);
+  assert.equal(read().events, 1, "the same again: nothing recorded");
+  coord(hub, ["github", "set", "org", "--login", "alice-work", "--name", "Alice W"]);
+  assert.deepEqual(read().github.orgs.org.login, "alice-work", "an org's choice at once");
+  coord(hub, ["github", "forget", "alice"]);
+  assert.deepEqual(read().github.accounts, ["alice-work"], "a sign-out at once");
+});

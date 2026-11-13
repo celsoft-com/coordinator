@@ -89,23 +89,7 @@ export function forRepo(repo, checkout, base, { mine, full: given } = {}) {
   return [...(checkout ? theirs(checkout, base) : []), ...(mine ?? own()).filter(on)].filter((p) => p.from === "repo" || on(p)).sort((a, b) => (a.from === b.from ? a.name.localeCompare(b.name) : a.from === "repo" ? -1 : 1));
 }
 
-// What the profiles give an agent together: { skills: { folder: "all" | [names] }, agent: { setup }, handlers:
-// { event: [texts] }, actions: [{ label, task, profile }], reminders: [{ every, text, profile }] }. Later profiles' setup
-// wins; the rest add up.
-export function combine(profiles, { defaults = true } = {}) {
-  const out = { skills: defaults ? { default: "all" } : {}, agent: {}, handlers: {}, actions: [], reminders: [] };
-  for (const p of profiles) {
-    for (const [folder, pick] of Object.entries(p.skills ?? {})) {
-      const was = out.skills[folder];
-      out.skills[folder] = was === "all" || pick === "all" ? "all" : [...new Set([...(was ?? []), ...pick])];
-    }
-    Object.assign(out.agent, p.agent ?? {});
-    for (const [e, texts] of Object.entries(p.handlers ?? {})) out.handlers[e] = [...(out.handlers[e] ?? []), ...texts];
-    for (const a of p.actions ?? []) out.actions.push({ ...a, profile: p.name });
-    out.reminders.push(...(p.reminders ?? []).map((r) => ({ ...r, profile: p.name })));
-  }
-  return out;
-}
+export { combine } from "./derive.js";
 
 // The plugins of an agent's skills, written fresh at `into`: one per group its profiles pick from (named for the
 // group, so a skill is group:skill), each skill linked where Claude has it on this machine. Says the plugins'

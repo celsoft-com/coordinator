@@ -12,10 +12,10 @@ import { hub as chosenHub, hubOf, hubs } from "./store.js";
 import { machineLabel, openLink } from "./machine.js";
 import { startIssue, slotOfSpace, agentMachines, presetMachine } from "./slots.js";
 import { hubState, hubStatus, follow } from "./hub-state.js";
-import { issuesOf, docsOf } from "./derive.js";
+import { issuesOf, docsOf, actionsOf } from "./derive.js";
 import { lacks, closeIssue, reopenIssue, approvePlan, setLeash, setLead, answerFollower, openDoc, pairingNote, addLink, removeLink, addComment, blockOn, unblockOn, moveIssue } from "./hub-issues.js";
 import { setupGuide } from "./check-view.js";
-import { actionsFor, runAction } from "./hub-profiles.js";
+import { runAction } from "./hub-profiles.js";
 import { machineKey } from "./machine.js";
 import { words, icon, button, link, field, inputField, segmented, badge, surface } from "./ui-controls.js";
 import { hubHeader, panelFrame, note, failure, panelSection, panelRow, slotGlyph, fileGlyph, callout, composer, messageRow } from "./ui.js";
@@ -171,15 +171,9 @@ export class IssuesView {
     });
   }
 
-  // An issue's actions (from its repos' profiles, the repos' own read from git), read when it's opened.
-  readActions(cx, i) {
-    const k = `${machineKey(i.machine)}|${i.slug}|${i.repos.join(",")}`;
-    if (this.actionsKey === k) return;
-    this.actionsKey = k;
-    cx.spawn(async (cx) => {
-      this.actions = i.repos.length ? await actionsFor(i.machine, i.repos) : [];
-      cx.notify();
-    });
+  // An issue's actions: those its repos' profiles give (the repos' own and the user's), as the hub's State has them.
+  actionsOf(i) {
+    return i.repos.length && hubState() ? actionsOf(hubState(), i.repos) : [];
   }
 
   // The slot's space on its hub, when it has one: a click on its row goes to its agent.
@@ -226,11 +220,11 @@ export class IssuesView {
         }), { kind: "primary" }),
       ])) : [])
       .when(live && blocked.length > 0, (el) => el.child(callout(t, "iv-blocked", `Waits on ${blocked.join(", ")}: it starts once ${blocked.length > 1 ? "they have" : "that has"} landed.`)))
-      .when(live && (toStart.length > 0 || (this.actions ?? []).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
+      .when(live && (toStart.length > 0 || this.actionsOf(i).length > 0), (el) => el.child(h_flex().pt(10).gap(8).flex_wrap()
         .when(toStart.length > 0, (el) => el.child(button(t, "iv-start", this.busy === "start" ? "Starting…" : toStart.length < i.slots.length ? `Start ${toStart.join(", ")}` : "Start",
           (cx) => this.act(cx, "start", async () => notify({ title: `${i.slug} started`, body: await startIssue(i.machine, hub?.development ?? "~/Development", { ...i, repos: toStart }, { on: this.on ?? presetMachine(hub) }), level: "info" })), { kind: "primary" })))
         .when(toStart.length > 0 && agentMachines(hub).length > 1, (el) => el.child(segmented(t, "iv-on", agentMachines(hub).map((m) => [m, m]), this.on ?? presetMachine(hub), (v, cx) => { this.on = v; cx.notify(); })))
-        .children((this.actions ?? []).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
+        .children(this.actionsOf(i).map((a, n) => button(t, `iv-action-${n}`, a.label, (cx) => this.act(cx, "action", async () => {
           await runAction(i.machine, hub?.development ?? "~/Development", i, a);
           notify({ title: `${a.label} on ${i.slug}`, body: a.task, level: "info" });
         }))))))
@@ -311,8 +305,6 @@ export class IssuesView {
       this.open = { machine: asked.machine ?? null, slug: asked.slug };
       cx.notify();
     }
-    const i = this.shownIssue();
-    if (i) this.readActions(cx, i);
   }
 
   shownIssue() {

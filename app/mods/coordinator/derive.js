@@ -2,6 +2,8 @@
 // the issues in order, a slot's record and messages, the user's inbox. Pure: loaded by Node on the hub and by the
 // mod, which draws from its own copy of State with it.
 
+import { onFor } from "./shared.js";
+
 export const USER = "user";
 
 // A slot's record: its machine, stage, landing, properties and badges ({} parts when there's none).
@@ -78,3 +80,76 @@ export function throttleOf(state) {
   const level = list.reduce((w, x) => (RANKED.indexOf(x.level) > RANKED.indexOf(w) ? x.level : w), "ok");
   return { level, away: list.flatMap((x) => x.away), ready: list.flatMap((x) => x.ready), asked: list.flatMap((x) => x.asked), machines: each };
 }
+
+// A repo's settings: each one's default and what it takes (repo-settings.js on the hub checks with the same).
+export const REPO_SETTINGS = {
+  land: { default: "pr", check: (v) => ["push", "pr"].includes(v) || 'land is "push" or "pr"' },
+  pre_land: { default: null, check: (v) => v === null || typeof v === "string" || "pre_land is a script's path in the repo" },
+  post_land: { default: null, check: (v) => v === null || typeof v === "string" || "post_land is a script's path in the repo" },
+  during_land: { default: null, check: (v) => v === null || typeof v === "string" || "during_land is a script's path in the repo" },
+  defaults: { default: true, check: (v) => typeof v === "boolean" || "defaults is true or false" },
+  during_every: { default: 2, check: (v) => (Number.isInteger(v) && v >= 1 && v <= 60) || "during_every is minutes, 1 to 60" },
+};
+
+// What applies of a repo's settings: the user's own (`mine`) over the repo's (`theirs`) over the defaults, each with
+// where it's from ("yours", "repo", "default"); an error names the first that's wrong.
+export function settingsOver(repo, mine, theirs) {
+  const out = { from: {} };
+  for (const [k, s] of Object.entries(REPO_SETTINGS)) {
+    const [v, from] = k in mine ? [mine[k], "yours"] : k in theirs ? [theirs[k], "repo"] : [s.default, "default"];
+    const ok = s.check(v);
+    if (ok !== true) return { error: `${from === "yours" ? `Your settings for ${repo}` : ".coordinator/settings.json"}: ${ok}.` };
+    out[k] = v;
+    out.from[k] = from;
+  }
+  return out;
+}
+
+// A repo as the hub's list names it (org/repo), from either that or its short name.
+export const repoNameOf = (state, repo) => (state.repos ?? []).find((r) => r === repo || r.split("/")[1] === repo) ?? repo;
+
+// A repo's settings as State has them: { ...settings, from }, or { error } (its own settings broken).
+export function repoSettingsOf(state, repo) {
+  const full = repoNameOf(state, repo);
+  const own = state.repoOwn?.[full];
+  if (own?.error) return { error: own.error };
+  return settingsOver(repo, state.repoSettings?.[repo] ?? state.repoSettings?.[full] ?? {}, own?.settings ?? {});
+}
+
+// The profiles on for a repo, as State has them: the repo's own (on for itself unless they say otherwise), then the
+// user's on for it, each kind by name.
+export function profilesOf(state, repo) {
+  const full = repoNameOf(state, repo);
+  const theirs = (state.repoOwn?.[full]?.profiles ?? []).map((p) => ({ ...p, from: "repo" }));
+  const mine = Object.keys(state.profiles ?? {}).sort().map((name) => ({ name, from: "yours", ...state.profiles[name] })).filter((p) => onFor(p.on_for, full));
+  return [...theirs.sort((a, b) => a.name.localeCompare(b.name)), ...mine];
+}
+
+// What the profiles give an agent together: { skills: { folder: "all" | [names] }, agent: { setup }, handlers:
+// { event: [texts] }, actions: [{ label, task, profile }], reminders: [{ every, text, profile }] }. Later profiles'
+// setup wins; the rest add up.
+export function combine(profiles, { defaults = true } = {}) {
+  const out = { skills: defaults ? { default: "all" } : {}, agent: {}, handlers: {}, actions: [], reminders: [] };
+  for (const p of profiles) {
+    for (const [folder, pick] of Object.entries(p.skills ?? {})) {
+      const was = out.skills[folder];
+      out.skills[folder] = was === "all" || pick === "all" ? "all" : [...new Set([...(was ?? []), ...pick])];
+    }
+    Object.assign(out.agent, p.agent ?? {});
+    for (const [e, texts] of Object.entries(p.handlers ?? {})) out.handlers[e] = [...(out.handlers[e] ?? []), ...texts];
+    for (const a of p.actions ?? []) out.actions.push({ ...a, profile: p.name });
+    out.reminders.push(...(p.reminders ?? []).map((r) => ({ ...r, profile: p.name })));
+  }
+  return out;
+}
+
+// The actions the profiles on for some repos give them, one per label.
+export function actionsOf(state, repos) {
+  const out = new Map();
+  for (const repo of repos) for (const a of combine(profilesOf(state, repo)).actions) if (!out.has(a.label)) out.set(a.label, a);
+  return [...out.values()];
+}
+
+// GitHub on the hub as it last read it: { accounts: [login], signedIn: [{ login, fp, active }], orgs: { org: { login,
+// name, email, ssh, from } } }; null before it has.
+export const githubOf = (state) => (state.github ? { accounts: state.github.accounts.map((a) => a.login), signedIn: state.github.accounts, orgs: state.github.orgs ?? {} } : null);

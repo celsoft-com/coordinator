@@ -242,7 +242,7 @@ export const OFF_BUS = {
   "github give": "the hub's server", "github given": "the user's Settings", "machine add": "the user's machines", "machine update": "the user's machines",
   "machine rm": "the user's machines", "slot prepare": "the mod's start", "slot take": "an agent's start", adopt: "the mod's Take it on",
   "landings watch": "the hub's server", "skills sync-soon": "the hub's server", "skills uninstall-everywhere": "the hub's server",
-  "secrets set": "the user's secret values", "throttle admit": "the mod's start", "throttle done": "the mod's start",
+  "secrets set": "the user's secret values", "repos read": "the hub's server", "throttle admit": "the mod's start", "throttle done": "the mod's start",
 };
 
 // The catalog an agent is shown: each type, when to use it, and its body.

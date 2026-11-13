@@ -477,6 +477,7 @@ else if (command === "send") {
   try {
     if (sub === "set") {
       const r = accounts.setOrg(org, f.forget ? null : { login: f.login, name: f.name, email: f.email, ssh: f.ssh });
+      accounts.recordGithub(dev);
       print(f.json ? JSON.stringify(r) : `Set ${org}.`);
     } else if (sub === "accounts") {
       const r = accounts.signedIn();
@@ -504,6 +505,7 @@ else if (command === "send") {
       print(JSON.stringify(accounts.givenOut()));
     } else if (sub === "forget") {
       const r = accounts.forget(org);
+      if (existsSync(issues.HUB)) accounts.recordGithub(dev);
       print(f.json ? JSON.stringify(r) : `Signed out ${r.login}.`);
     } else if (sub === "clone") {
       const to = accounts.clone(org, dev);
@@ -557,7 +559,14 @@ else if (command === "send") {
   const f = flags(args);
   const [sub, name] = f.rest;
   try {
+    // read: every repo's own settings and profiles read again (the hub's server, now and then).
+    if (sub === "read") {
+      const recorded = (await import("./repo-own.js")).recordOwn();
+      print(JSON.stringify({ recorded }));
+      throw new Exit(0);
+    }
     const r = sub === "add" ? repos.add(name) : sub === "rm" ? repos.remove(name) : { repos: repos.list() };
+    if (sub === "add") (await import("./repo-own.js")).recordOwn([r.repo]);
     print(f.json ? JSON.stringify(r, null, 2) : sub ? JSON.stringify(r) : r.repos.join("\n") || "No repos yet.");
   } catch (e) {
     if (e instanceof Exit) throw e;
