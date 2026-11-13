@@ -246,8 +246,7 @@ export class PanelView {
           .child(words(t, repo, { size: "body", truncate: true, tone: s.active || (s.status && s.status !== "idle") ? "foreground" : "muted" }))
           // Its machine, when agents run on more than one.
           .when(many && Boolean(slot), (el) => el.child(words(t, machineLabel(s.machine), { fixed: true, size: "tiny", tone: "dim" }))))
-        // Its stage stands out in the info color; a message stays dim.
-        .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: doing ? "working" : "dim" }))))
+        .when(Boolean(second), (el) => el.child(words(t, second, { truncate: true, size: "tiny", tone: "dim" }))))
       .when(hovered && Boolean(slot) && !a, (el) => el.child(link(t, `resume-${s.id}`, "Resume", (_e, cx) => {
         cx.stop_propagation();
         act(`Couldn't resume ${repo}`, () => resume(s, slot, h.machine));

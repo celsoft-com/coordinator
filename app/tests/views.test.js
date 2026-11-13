@@ -52,8 +52,6 @@ test("the panel lists each hub's tracks with their slots, stage and latest messa
   for (const want of ["Coordinator", "mini", "herdr-mod", "coordinator", "building: adding the badge"]) assert.ok(text.includes(want), want);
   assert.ok(find(view.render(cx), "co-settings"), "Settings is a gear at the panel's top right");
   assert.ok(!text.includes("got it"), "what it's doing comes before its latest message");
-  const holding = (node, s) => (node.texts.includes(s) ? node : node.kids.map((k) => holding(k, s)).find(Boolean) ?? null);
-  assert.equal(holding(view.render(cx), "building: adding the badge").color, theme.working, "its stage in the info color, to stand out");
   await cx.settle();
   // A started issue's track: a plan waiting for the user, and a repo not started yet, to start from here.
   view.shown.issues = { mini: [{ slug: "herdr-mod", title: "The rebuild", state: "held", plans: [{ name: "Plan", approved: null }], slots: [{ repo: "coordinator", status: "working" }, { repo: "api", status: "not started" }] }] };
@@ -183,6 +181,8 @@ test("the Slot view shows the focused space's slot: its facts, messages, landing
   const view = new SlotView(null, cx);
   await cx.settle();
   const text = textOf(view.render(theme));
+  const holding = (node, s) => (node.texts.includes(s) ? node : node.kids.map((k) => holding(k, s)).find(Boolean) ?? null);
+  assert.equal(holding(view.render(theme), "Building").color, theme.working, "the agent's own stage in the info color, to stand out");
   for (const want of ["coordinator@herdr-mod", "herdr-mod · mini", "Working", "Building", "adding the badge", "To you", "PR is up", "From api@herdr-mod · about herdr-mod", "ready?", "PR open", "org/coordinator/pull/7", "Preview", "pr-7.example.com", "Release: Publishing", "Send"]) assert.ok(text.includes(want), want);
   assert.ok(calls.some((c) => c.includes("seen")), "the user's messages marked seen");
   assert.ok(text.includes("started outside Coordinator"));

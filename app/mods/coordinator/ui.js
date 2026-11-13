@@ -99,10 +99,11 @@ export const failure = (t, s) => div().pt(8).child(words(t, s, { size: "small", 
 // A paragraph or a message.
 export const text = (t, s, tone = "foreground") => words(t, s, { tone });
 
-// A slot's stage as a badge: landing's own (landing, pr, landed) in their tones, an agent's own word neutral.
+// A slot's stage as a badge: landing's own (landing, pr, landed) in their tones, an agent's own word in info, to
+// stand out.
 const STAGES = { landing: ["Landing", "info"], pr: ["PR open", "info"], landed: ["Landed", "success"] };
 export function stageBadge(t, stage, { id, tooltip } = {}) {
-  const [l, tone] = STAGES[stage] ?? [stage.charAt(0).toUpperCase() + stage.slice(1).replace(/_/g, " "), "neutral"];
+  const [l, tone] = STAGES[stage] ?? [stage.charAt(0).toUpperCase() + stage.slice(1).replace(/_/g, " "), "info"];
   return badge(t, l, tone, { id, tooltip });
 }
 
